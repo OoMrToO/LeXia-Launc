@@ -161,6 +161,9 @@ class Ui(private val ctx: Context) {
      */
     fun lift(v: View, on: Boolean, s: Float = 1.1f, z: Number = 30) {
         val spring = on && !Fx.lite
+        // Stop the previous focus animation before applying the new target. This avoids
+        // competing scale/elevation animations when the remote moves quickly.
+        v.animate().cancel()
         v.animate()
             .scaleX(if (on) s else 1f)
             .scaleY(if (on) s else 1f)
