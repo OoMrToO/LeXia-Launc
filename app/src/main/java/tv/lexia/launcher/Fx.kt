@@ -122,6 +122,10 @@ object Fx {
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
 
         return { focused ->
+            // Cancel stale focus animations first; rapid D-pad movement must not leave a card tilted or glowing.
+            edge.animate().cancel()
+            card.animate().cancel()
+            shine.animate().cancel()
             edge.animate().alpha(if (focused) 1f else 0f).setDuration(D.FAST).start()
             // The card's own colour glows around it while focused (its shadow takes the film's light).
             if (focused && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
