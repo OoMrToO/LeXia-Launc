@@ -233,7 +233,7 @@ class TrailerActivity : Activity() {
     /** Each search for streams gets a number; an answer to an older search is dropped. */
     private var findGeneration = 0
     private var pendingStart = 0
-    private val finder = Executors.newCachedThreadPool()
+    private val finder = Workers.cached()
     /** Ayarlar › Fragman kalitesi (Full HD unless chosen otherwise: 4K/HDR wore the TV out, 29 Kasım). Films are not touched. */
     private val maxHeight by lazy { size(this).first }
     private val hdr by lazy { size(this).second }

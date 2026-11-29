@@ -117,6 +117,10 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
  * view models are built from them.
  */
 object LeXiaNuvio {
+    /** LeXia's subtitle add-ons for the player: (type, video id) → subtitles. Blocks; set by the app. */
+    @Volatile
+    var subtitleSource: ((String, String) -> List<com.nuvio.tv.domain.model.Subtitle>)? = null
+
     @Volatile private var dataStore: PluginDataStore? = null
     @Volatile private var manager: PluginManager? = null
     @Volatile private var client: OkHttpClient? = null

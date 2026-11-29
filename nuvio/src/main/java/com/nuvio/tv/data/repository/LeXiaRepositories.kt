@@ -111,5 +111,20 @@ class LeXiaSubtitleRepository : SubtitleRepository {
         filename: String?,
         onProgress: ((completed: Int, total: Int, addonName: String?) -> Unit)?,
         onSubtitlesEmitted: ((List<Subtitle>) -> Unit)?
-    ): List<Subtitle> = emptyList()
+    ): List<Subtitle> {
+        // LeXia's subtitle add-ons (and OpenSubtitles when none has Turkish), asked by the player
+        // itself once the film runs: a film started before the list arrived still gets its
+        // subtitles, and the player picks the preferred language by itself.
+        val source = com.nuvio.tv.LeXiaNuvio.subtitleSource ?: return emptyList()
+        val target = videoId?.takeIf { it.isNotBlank() } ?: id
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                source(type, target)
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        onSubtitlesEmitted?.invoke(found)
+        return found
+    }
 }

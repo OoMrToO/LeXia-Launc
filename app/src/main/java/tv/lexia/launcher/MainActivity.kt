@@ -754,8 +754,8 @@ class MainActivity : Activity() {
         cluster.addView(newDot, ui.ll(ui.u(12), ui.u(12), left = 14))
         bar.addView(cluster)
 
-        // "Ne izlesem?": a die among the buttons.
-        val ask = ui.iconButton(R.drawable.ic_dice, 60)
+        // "Ne izlesem?": a spark among the buttons (a die read as a game; TV, 29 Kasım).
+        val ask = ui.iconButton(R.drawable.ic_sparkle, 60)
         (ask.layoutParams as LinearLayout.LayoutParams).leftMargin = 0
         ask.setOnClickListener { askWhatToWatch() }
         ask.contentDescription = "Ne izlesem?"
@@ -787,7 +787,8 @@ class MainActivity : Activity() {
         tools.addView(explore)
 
         // İzlediklerim: what was left half way, the series and where they are, what was finished.
-        val watched = ui.iconButton(R.drawable.ic_history, 60)
+        val watched = ui.iconButton(R.drawable.ic_library, 60)
+        watched.contentDescription = "Kütüphanem"
         (watched.layoutParams as LinearLayout.LayoutParams).leftMargin = ui.u(14)
         watched.setOnClickListener { openHistory() }
         tools.addView(watched)
@@ -870,21 +871,45 @@ class MainActivity : Activity() {
         barCluster.animate().cancel()
         if (!animate || Fx.lite) barCluster.translationX = if (open) 0f else w
         else barCluster.animate().translationX(if (open) 0f else w).setDuration(if (open) 380L else 450L).setInterpolator(ease).start()
+        // The buttons fade with their own animators: the focus "lift" (scale) cancels a view's
+        // animate(), which used to leave a button half shown or invisible (TV, 29 Kasım: the die
+        // was missing from the capsule).
+        barFades.forEach { it.cancel() }
+        barFades.clear()
         for (i in 0 until barTools.childCount) {
             val c = barTools.getChildAt(i)
-            c.animate().cancel()
             if (!animate || Fx.lite) {
                 c.alpha = if (open) 1f else 0f
                 c.translationX = 0f
-            } else if (open) {
+                continue
+            }
+            val from = if (open) 0f else c.alpha
+            val shift = if (open) -ui.uf(18) else 0f
+            if (open) {
                 c.alpha = 0f
-                c.translationX = -ui.uf(18)
-                c.animate().alpha(1f).translationX(0f).setStartDelay(60L + i * 45L).setDuration(300).setInterpolator(ease).start()
-            } else {
-                c.animate().alpha(0f).setStartDelay(0).setDuration(220).start()
+                c.translationX = shift
+            }
+            barFades += ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = if (open) 60L + i * 45L else 0L
+                duration = if (open) 300L else 220L
+                interpolator = ease
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    c.alpha = if (open) t else from * (1f - t)
+                    if (open) c.translationX = shift * (1f - t)
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(a: android.animation.Animator) {
+                        c.alpha = if (barOpen) 1f else 0f
+                        c.translationX = 0f
+                    }
+                })
+                start()
             }
         }
     }
+
+    private val barFades = ArrayList<ValueAnimator>()
 
     private fun heroBlock(): View {
         hero = ui.vbox()
@@ -3468,7 +3493,45 @@ class MainActivity : Activity() {
         shelfRow.removeAllViews()
         for (p in list) shelfRow.addView(shelfCard(p))
         if (list.isEmpty()) shelfRow.addView(emptyListCard())
+        shelfRow.addView(libraryCard())
         showTopRows()
+    }
+
+    /** The row's last card: Kütüphanem (what was watched, Listem and reminders together). */
+    private fun libraryCard(): View {
+        val col = ui.vbox()
+        col.clipChildren = false
+        col.clipToPadding = false
+        val card = FrameLayout(this)
+        card.isFocusable = true
+        card.isClickable = true
+        val inner = ui.vbox()
+        inner.gravity = Gravity.CENTER
+        val icon = ImageView(this)
+        icon.setImageResource(R.drawable.ic_library)
+        inner.addView(icon, ui.ll(ui.u(54), ui.u(54)))
+        val name = ui.text("Kütüphanem", 24, C.TEXT, 700)
+        name.gravity = Gravity.CENTER
+        inner.addView(name, ui.ll(ui.wrap, ui.wrap, top = 12))
+        card.addView(inner, ui.fl(ui.match, ui.match))
+        fun style(f: Boolean) {
+            card.background = if (f) ui.round(Color.WHITE, D.CARD) else ui.round(C.GLASS, D.CARD, 1)
+            icon.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
+            name.setTextColor(if (f) C.INK else C.TEXT)
+        }
+        style(false)
+        card.setOnFocusChangeListener { _, f ->
+            style(f)
+            ui.lift(card, f, 1.1f, 30)
+            if (f) {
+                shiftTo(levelOf("list"))
+                tintTo(0)
+            }
+        }
+        card.setOnClickListener { openHistory() }
+        col.addView(card, ui.ll(ui.u(300), ui.u(169)))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
+        return col
     }
 
     private fun shelfCard(p: Pick): View {
@@ -3476,7 +3539,7 @@ class MainActivity : Activity() {
             val card = (col as ViewGroup).getChildAt(0)
             card.isLongClickable = true
             card.setOnLongClickListener {
-                rowMenu("list", card)
+                (card.getTag(R.id.lexia_menu) as? Runnable)?.run() ?: rowMenu("list", card)
                 true
             }
         }
@@ -3554,10 +3617,14 @@ class MainActivity : Activity() {
                 tintTo(0)
             }
         }
-        card.setOnClickListener {
+        // OK opens the film (TV, 29 Kasım: it only opened a menu); the menu is on a long press.
+        card.setTag(R.id.lexia_pick, p)
+        card.setOnClickListener { openDetail(p, card, img) }
+        card.setTag(R.id.lexia_menu, Runnable {
             showMenu(
                 p.title,
                 listOf(
+                    "Detaylar" to { closeMenu(false); openDetail(p, card, img) },
                     "Öne çıkar" to { closeMenu(false); feature(p) },
                     "Fragmanı izle" to { closeMenu(); trailer(p) },
                     "Listeden çıkar" to {
@@ -3571,11 +3638,12 @@ class MainActivity : Activity() {
                         } else {
                             focusFirst()
                         }
-                    }
+                    },
+                    "Satır seçenekleri" to { closeMenu(false); rowMenu("list", card) }
                 ),
                 card
             )
-        }
+        })
         col.addView(card, ui.ll(ui.u(300), ui.u(169)))
         col.addView(label, ui.ll(ui.u(300), ui.wrap, top = 16))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
@@ -4710,15 +4778,36 @@ class MainActivity : Activity() {
         return out
     }
 
+    private var rotationHeld = false
+
     private fun autoNext() {
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
         val busy = menu != null || moving != null || trailerBtn.hasFocus() || listBtn.hasFocus() || !hasWindowFocus() || level > 0
         val on = prefs.showPicks && (prefs.autoRotate || idle)
-        if (on && picks.size > 1 && !busy) next() else schedule()
+        when {
+            // Just let go: a full turn first, the film does not change under the remote at once.
+            on && picks.size > 1 && !busy && rotationHeld -> {
+                rotationHeld = false
+                schedule()
+            }
+            on && picks.size > 1 && !busy -> next()
+            // Waiting (the remote on Fragman or Listem, a menu, the rows): the bar stays full and
+            // the film turns once the remote moves on. It used to fill again and again on the same
+            // film (TV, 29 Kasım: "1/16 başa sarıp duruyor").
+            on && picks.size > 1 -> {
+                rotationHeld = true
+                progressAnim?.cancel()
+                progressFill?.scaleX = 1f
+                handler.removeCallbacks(rotate)
+                handler.postDelayed(rotate, 1_000L)
+            }
+            else -> schedule()
+        }
     }
 
     private fun schedule() {
+        rotationHeld = false
         handler.removeCallbacks(rotate)
         handler.postDelayed(rotate, rotateMs)
         startProgress()

@@ -198,13 +198,18 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         setSize()
     }
 
+    private var sizeAnim: android.animation.ValueAnimator? = null
+
     private fun setSize() {
         val h = ui.u(if (big) BIG else SMALL)
         val lp = panel.layoutParams ?: return
         if (lp.height == h) return
         val from = panel.height.takeIf { it > 0 } ?: lp.height
-        android.animation.ValueAnimator.ofInt(from, h).apply {
-            duration = if (Fx.lite) 0 else 380
+        // One resize at a time: up and down quickly used to run two of them against each other
+        // (the page jumped and stuttered).
+        sizeAnim?.cancel()
+        sizeAnim = android.animation.ValueAnimator.ofInt(from, h).apply {
+            duration = if (Fx.lite) 0 else 300
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
             addUpdateListener {
                 panel.layoutParams = panel.layoutParams.also { p -> p.height = it.animatedValue as Int }
@@ -314,6 +319,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     }
 
     fun release() {
+        sizeAnim?.cancel()
         handler.removeCallbacksAndMessages(null)
         trailer.release()
     }

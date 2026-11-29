@@ -23,7 +23,7 @@ class MediaAddonsActivity : Activity() {
     private val nuvioRepository by lazy { NuvioJsRepository(this) }
     private val memory by lazy { SourceMemory(this) }
     private val ui by lazy { Ui(this) }
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Workers.single()
     private lateinit var root: LinearLayout
     private lateinit var list: LinearLayout
     private lateinit var status: TextView

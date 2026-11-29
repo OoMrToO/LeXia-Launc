@@ -65,7 +65,7 @@ class ExploreActivity : Activity() {
     private var chips: LinearLayout? = null
     private val playback by lazy { MediaPlaybackStore(this) }
     /** Posters come in four at a time, not all at once. */
-    private val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+    private val pool = Workers.fixed(4)
     @Volatile private var gen = 0
 
     companion object {
@@ -156,6 +156,14 @@ class ExploreActivity : Activity() {
         private const val WIDE_H = 236
     }
 
+    /** Picture loading; after leaving (the pool is shut) a late request is dropped, not a crash. */
+    private fun runPool(job: () -> Unit) {
+        try {
+            pool.execute(job)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         pool.shutdownNow()
@@ -164,7 +172,12 @@ class ExploreActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        if (::stage.isInitialized) stage.pause()
+        // Leaving Keşfet: its trailer player and picture loading go now, before the home screen
+        // starts its own (TV, 29 Kasım: a freeze on the way out).
+        if (isFinishing) {
+            pool.shutdownNow()
+            if (::stage.isInitialized) stage.release()
+        } else if (::stage.isInitialized) stage.pause()
     }
 
     private var resumedOnce = false
@@ -1311,9 +1324,9 @@ class ExploreActivity : Activity() {
         poster.addView(img, ui.fl(ui.match, ui.match))
         img.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val g = gen
-        pool.execute {
+        runPool {
             // A filter changed meanwhile: this card is gone, skip its poster.
-            if (isFinishing || g != gen) return@execute
+            if (isFinishing || g != gen) return@runPool
             Img.tinyFirst(this, p.poster, "https://image.tmdb.org/t/p/w342" + p.poster, img) { g == gen }
             val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
@@ -1363,8 +1376,8 @@ class ExploreActivity : Activity() {
     private fun loadInto(img: ImageView, size: String, path: String, width: Int) {
         img.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val g = gen
-        pool.execute {
-            if (isFinishing || g != gen) return@execute
+        runPool {
+            if (isFinishing || g != gen) return@runPool
             Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/$size$path", img) { g == gen }
             val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", ui.u(width), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
@@ -1402,8 +1415,8 @@ class ExploreActivity : Activity() {
             llp.setMargins(ui.u(18), 0, 0, ui.u(22))
             box.addView(logo, llp)
             val g = gen
-            pool.execute {
-                if (isFinishing || g != gen) return@execute
+            runPool {
+                if (isFinishing || g != gen) return@runPool
                 val b = Net.bitmap("https://image.tmdb.org/t/p/w300$path", ui.u(220), false)?.takeIf { !Img.isDark(it) }
                 runOnUiThread {
                     if (b == null || isFinishing || g != gen) return@runOnUiThread
