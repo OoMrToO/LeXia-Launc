@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -871,7 +872,26 @@ internal fun LeXiaPauseOverlay(
     viewModel: PlayerViewModel,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(visible, enter = fadeIn(tween(600)), exit = fadeOut(tween(220)), modifier = modifier) {
+    // Paused a while: LeXia's own still screen (the film's picture, name, story and where it was
+    // left) instead of the TV's screen saver (TV, 25 Kasım). The screen stays on for it, at most
+    // AMBIENT_FOR_MS, after which the TV may sleep as usual.
+    var ambient by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(visible) {
+        ambient = false
+        if (!visible) return@LaunchedEffect
+        view.keepScreenOn = true
+        delay(AMBIENT_AFTER_MS)
+        ambient = true
+        delay(AMBIENT_FOR_MS)
+        view.keepScreenOn = false
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
+    androidx.compose.runtime.SideEffect { if (!visible && view.keepScreenOn) view.keepScreenOn = false }
+    AnimatedVisibility(visible && ambient, enter = fadeIn(tween(2500)), exit = fadeOut(tween(300)), modifier = modifier) {
+        LeXiaPauseAmbient(uiState, viewModel)
+    }
+    AnimatedVisibility(visible && !ambient, enter = fadeIn(tween(600)), exit = fadeOut(tween(220)), modifier = modifier) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
             Column(
@@ -902,6 +922,113 @@ internal fun LeXiaPauseOverlay(
             }
         }
     }
+}
+
+private const val AMBIENT_AFTER_MS = 90_000L
+private const val AMBIENT_FOR_MS = 45 * 60_000L
+
+/**
+ * The long pause: the film's picture drifting slowly, its logo or name, story, and where it was
+ * left. The words move a little now and then so nothing stays burnt on the screen.
+ */
+@Composable
+private fun LeXiaPauseAmbient(uiState: PlayerUiState, viewModel: PlayerViewModel) {
+    val timeline by viewModel.playbackTimeline.collectAsState()
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+    val zoom by drift.animateFloat(
+        initialValue = 1.0f, targetValue = 1.08f,
+        animationSpec = 
+androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "zoom"
+    )
+    var corner by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4 * 60_000L)
+            corner = (corner + 1) % 4
+        }
+    }
+    val shift by animateFloatAsState(if (corner % 2 == 0) 0f else 40f, tween(3000), label = "shift")
+    val lift by animateFloatAsState(if (corner < 2) 0f else 30f, tween(3000), label = "lift")
+    val series = uiState.currentSeason != null && uiState.currentEpisode != null
+    val name = if (series) uiState.contentName ?: uiState.title else uiState.title
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val backdrop = uiState.backdrop
+        if (!backdrop.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(backdrop).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.35f), Color.Transparent))
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.8f)))
+            )
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 64.dp, bottom = 56.dp, end = 64.dp)
+                .offset(x = shift.dp, y = (-lift).dp)
+                .widthIn(max = 620.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "DURAKLATILDI",
+                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Dim, letterSpacing = 2.sp)
+            )
+            Box(Modifier.align(Alignment.Start)) { PauseLogo(uiState.logo, name) }
+            if (series) {
+                Text(
+                    "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
+                        (uiState.currentEpisodeTitle?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            uiState.description?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it,
+                    style = TextStyle(fontSize = 15.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 22.sp),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val left = (timeline.duration - timeline.currentPosition).coerceAtLeast(0L)
+            if (timeline.duration > 0L) {
+                Text(
+                    "${ambientClock(timeline.currentPosition)} izlendi  ·  ${ambientLeft(left)} kaldı",
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Dim)
+                )
+            }
+            Text(
+                "OK: devam et",
+                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Dim2, letterSpacing = 0.6.sp),
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+    }
+}
+
+private fun ambientClock(ms: Long): String {
+    val s = ms / 1000
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, sec) else String.format(Locale.US, "%d:%02d", m, sec)
+}
+
+private fun ambientLeft(ms: Long): String {
+    val min = ((ms + 59_999) / 60_000).toInt()
+    return if (min >= 60) "${min / 60} sa ${min % 60} dk" else "$min dk"
 }
 
 /** The pause screen's logo: large and centred; the name in large light letters when there is no logo. */

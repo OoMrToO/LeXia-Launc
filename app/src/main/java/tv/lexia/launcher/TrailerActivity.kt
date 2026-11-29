@@ -305,7 +305,7 @@ class TrailerActivity : Activity() {
     /** Nothing played after this long: the YouTube app takes over (or the next trailer). */
     private val giveUp = Runnable {
         if (!playing) {
-            if (nativeMode) giveUpOnNative() else if (list.size > 1) nextTrailer() else fallBack()
+            if (nativeMode) giveUpOnNative() else if (!tryOtherTrailer()) { if (list.size > 1) nextTrailer() else fallBack() }
         }
     }
     /** The streams took too long to find: the embedded player starts instead. */
@@ -578,8 +578,11 @@ class TrailerActivity : Activity() {
         }
     }
 
-    /** The trailer on screen is Turkish-dubbed: then no subtitles. */
-    private fun currentTrailerDubbed(): Boolean = trailerLanguage() == "dub"
+    /**
+     * No subtitles of LeXia's on top: the trailer is Turkish-dubbed, or its picture already carries
+     * Turkish subtitles (TV photo, 25 Kasım: YouTube's translated lines showed under the trailer's own).
+     */
+    private fun currentTrailerDubbed(): Boolean = trailerLanguage().let { it == "dub" || it == "sub" }
 
     /** Films whose trailer was already changed for a Turkish one (or chosen by hand): once is enough. */
     private val switchedFor = HashSet<String>()
@@ -755,7 +758,8 @@ class TrailerActivity : Activity() {
                     t == "p" -> onPlaying()
                     t == "pause" -> onPaused()
                     t == "end" -> showEnd()
-                    t != null && t.startsWith("e:") -> if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
+                    t != null && t.startsWith("e:") -> if (tryOtherTrailer()) Unit
+                        else if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
                 }
             }
         }
@@ -1159,7 +1163,9 @@ class TrailerActivity : Activity() {
         guide.hide(quick = true)
         center.animate().cancel()
         center.alpha = 0f
-        shieldTo(0.6f)
+        // YouTube's embedded player (the fallback) blurs and marks its own picture when paused
+        // (TV photo, 25 Kasım: "cam düşüyor"): it goes almost dark under LeXia's pause instead.
+        shieldTo(if (nativeMode) 0.6f else 0.95f)
         if (onButtons) {
             showInfo()
             return
@@ -1473,6 +1479,36 @@ class TrailerActivity : Activity() {
     /** Trailer keys of the add-on that would not play here: the film's own trailer plays instead. */
     private val addonBad = HashSet<String>()
 
+    /** Trailers that would not play on this page (neither player): not tried again. */
+    private val triedBad = HashSet<String>()
+
+    /**
+     * The trailer on screen will not play at all: the same film's next best trailer starts (the
+     * add-on's failed one gives way to the film's own, then its other trailers), so a marathon
+     * does not skip the film (TV, 25 Kasım). False when the film has nothing else to try.
+     */
+    private fun tryOtherTrailer(): Boolean {
+        val p = film() ?: return false
+        if (done) return false
+        triedBad.add(id)
+        if (fromAddon(p)) {
+            addonBad.add(id)
+            StreailerTrailers.markBad(p, id)
+        }
+        val bad = triedBad + addonBad
+        val next = StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad }
+            ?: p.trailers.firstOrNull { it.key !in bad && ID.matches(it.key) }?.key
+            ?: return false
+        if (!ID.matches(next)) return false
+        id = next
+        shownSource = null
+        playing = false
+        startTrailer(0)
+        handler.removeCallbacks(giveUp)
+        handler.postDelayed(giveUp, 15000)
+        return true
+    }
+
     /**
      * The add-on's trailer [p] could not play: forgotten, and the film's own trailer starts in
      * LeXia's player. False when there is nothing else to try (the usual fallback carries on).
@@ -1623,7 +1659,7 @@ class TrailerActivity : Activity() {
             val line = when {
                 phase == TrailerReleasePhase.UPCOMING -> "Vizyona girdiğinde LeXia'da haber vereyim mi?"
                 phase == TrailerReleasePhase.RELEASES_TODAY -> "Film bugün vizyona giriyor."
-                p.id > 0 -> "Hazırsan filmi LeXia kaynaklarında arayabilirsin."
+                p.id > 0 -> "Şimdi izleyebilir ya da listene ekleyip sonraya bırakabilirsin."
                 else -> "Filmi listene ekleyip daha sonra kolayca bulabilirsin."
             }
             card.addView(ui.text(line, 27, C.TEXT2, 400), ui.ll(ui.wrap, ui.wrap, top = 18))
@@ -1643,15 +1679,9 @@ class TrailerActivity : Activity() {
             } else {
                 row.addView(listButton(p, primary = false).also { styleAccentAction(it) })
             }
-            if (!upcoming(p) && p.release.isNotEmpty()) {
-                val save = ui.pill(if (prefs.watchlist.any { it.key == p.key }) "✓   Listemde" else "+   Listeme ekle", 64, 23)
-                save.setOnClickListener {
-                    val saved = prefs.watchlist.any { it.key == p.key }
-                    prefs.watchlist = if (saved) prefs.watchlist.filterNot { it.key == p.key } else listOf(p) + prefs.watchlist
-                    save.text = if (saved) "+   Listeme ekle" else "✓   Listemde"
-                }
-                row.addView(save)
-            }
+            // Not watching now: it goes on the list from here (TV photo, 25 Kasım: no such button).
+            // (The other case already starts with the list button.)
+            if (!upcoming(p) && !inCinemas(p) && p.id > 0) row.addView(listButton(p, primary = false))
         }
         val again = ui.pill("Fragmanı tekrar izle", 64, 23)
         again.setOnClickListener { replay() }
@@ -1838,8 +1868,8 @@ class TrailerActivity : Activity() {
     /** Could not be played here: the YouTube app, once, then this screen closes. */
     private fun fallBack() {
         if (done) return
-        // Before leaving for the YouTube app: the film's own trailer, when the add-on's would not play.
-        if (leaveAddonTrailer(film())) return
+        // Before leaving for the YouTube app: another trailer of the same film.
+        if (tryOtherTrailer()) return
         done = true
         youtube(this, id)
         finish()

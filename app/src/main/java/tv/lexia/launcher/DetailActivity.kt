@@ -1185,7 +1185,7 @@ class DetailActivity : Activity() {
     private lateinit var trailerStage: FrameLayout
     private var pageTrailer: HeroTrailer? = null
     private val trailerSoon = Runnable {
-        if (!isFinishing && hasWindowFocus() && (!::scroll.isInitialized || scroll.scrollY == 0)) pageTrailer?.start(film.trailer)
+        if (!isFinishing && hasWindowFocus() && (!::scroll.isInitialized || scroll.scrollY == 0)) pageTrailer?.start(film.homeTrailer)
     }
 
     /** After five quiet seconds on the page, the silent trailer (Ayarlar › Görünüm › sessiz fragman). */

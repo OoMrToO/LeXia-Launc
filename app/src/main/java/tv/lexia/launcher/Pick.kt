@@ -63,8 +63,10 @@ class Pick(
      * (not a subtitled one that only says "Türkçe"), otherwise the main trailer.
      */
     val homeTrailer: String get() {
-        // A Turkish-dubbed trailer the trailer add-on (Streailer) already found; nothing is asked here.
-        StreailerTrailers.cached(this)?.takeIf { it.language == "dub" }?.let { return it.key }
+        // The trailer add-on (Streailer) first, as on the trailer page: what it already found is used,
+        // and a film it was not asked about yet is asked in the background for next time.
+        StreailerTrailers.cached(this)?.let { return StreailerTrailers.choose(this, it) }
+        StreailerTrailers.prefetch(this)
         val tr = java.util.Locale("tr", "TR")
         return trailers.firstOrNull { v ->
             val l = v.label.lowercase(tr)

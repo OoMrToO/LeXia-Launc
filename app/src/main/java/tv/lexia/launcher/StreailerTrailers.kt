@@ -169,6 +169,19 @@ internal object StreailerTrailers {
         try { Thread { lookup(p) }.apply { isDaemon = true }.start() } catch (_: Throwable) {}
     }
 
+    /** The add-on's keys handed out by [choose], with their film and the film's own trailer to fall back to. */
+    private val handedOut = HashMap<String, Pick>()
+
+    /**
+     * [key] would not play (any screen: home, page, marathon): when it was the add-on's, it is
+     * forgotten and the film's own trailer is answered, to try instead; otherwise null.
+     */
+    fun failed(key: String): String? {
+        val p = synchronized(handedOut) { handedOut.remove(key) } ?: return null
+        markBad(p, key)
+        return choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }
+    }
+
     /** [key] would not play: it is forgotten for [p] and not offered again for a while. */
     fun markBad(p: Pick, key: String) {
         val s = slot(p) ?: return
@@ -254,6 +267,7 @@ internal object StreailerTrailers {
 
     internal fun clearForTests() {
         synchronized(memory) { memory.clear() }
+        synchronized(handedOut) { handedOut.clear() }
         try { disk?.edit()?.clear()?.commit() } catch (_: Exception) {}
     }
 
@@ -272,7 +286,7 @@ internal object StreailerTrailers {
         // What the film list itself says of the add-on's key, when it has it too.
         val listed = f?.let { x -> p.trailers.firstOrNull { it.key == x.key } }?.let { label(it) }
         val fDub = f != null && (f.language == "dub" || (listed != null && "dubla" in listed && "altyaz" !in listed))
-        return when {
+        val key = when {
             fDub -> f!!.key
             ok(listDub) -> listDub!!
             f != null && f.turkish -> f.key
@@ -280,5 +294,10 @@ internal object StreailerTrailers {
             ok(p.trailer) -> p.trailer
             else -> p.trailers.firstOrNull { ok(it.key) }?.key ?: f?.key ?: p.trailer
         }
+        if (f != null && key == f.key && listed == null && key != p.trailer) synchronized(handedOut) {
+            handedOut[key] = p
+            while (handedOut.size > 200) handedOut.remove(handedOut.keys.first())
+        }
+        return key
     }
 }
