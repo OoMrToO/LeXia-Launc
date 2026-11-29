@@ -955,7 +955,7 @@ class MediaSourcePickerActivity : Activity() {
             if (lowHidden.isNotEmpty()) showMessage(
                 "Yalnızca düşük kaliteli kaynak bulundu",
                 "${lowHidden.size} kaynak ${prefs.playMinRes}p'nin altındaydı, gösterilmedi. " +
-                    "İstersen Ayarlar › Oynatma ve Takip › En düşük kalite'den değiştirebilirsin."
+                    "İstersen Ayarlar › Oynatma › En düşük kalite'den değiştirebilirsin."
             ) else showMessage(
                 if (film.isSeries) "Bu bölüm için kaynak bulunamadı" else "Oynatılabilir kaynak bulunamadı",
                 whyNothing()

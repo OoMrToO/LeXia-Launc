@@ -3749,7 +3749,7 @@ class MainActivity : Activity() {
                     prefs.toggleRow(id)
                     showTopRows()
                     focusFirst()
-                    Glass.toast(this, "“$name” gizlendi. Ayarlar › Ana ekran satırları'ndan geri açabilirsin.", long = true)
+                    Glass.toast(this, "“$name” gizlendi. Ayarlar › Ana ekran › Satırlar'dan geri açabilirsin.", long = true)
                 }
             ),
             owner
@@ -5581,7 +5581,7 @@ class MainActivity : Activity() {
         Dialogs.confirm(
             this, "Hafif mod açılsın mı?",
             "Bu TV'nin belleği az. Hafif mod eğilme, ışık ve bulanık cam efektlerini kapatır; " +
-                "LeXia daha akıcı gezer. İstediğin zaman Ayarlar › Görünüm › Hafif mod'dan değiştirebilirsin."
+                "LeXia daha akıcı gezer. İstediğin zaman Ayarlar › Hız ve bakım › Hafif mod'dan değiştirebilirsin."
         ) {
             prefs.lite = true
             Fx.lite = true

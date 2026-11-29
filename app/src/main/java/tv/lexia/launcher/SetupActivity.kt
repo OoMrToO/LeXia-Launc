@@ -191,7 +191,7 @@ class SetupActivity : Activity() {
                 setTexts(
                     R.drawable.ic_heart, "Ne tür filmler seversin?",
                     "Birkaç tür seç; ana ekrandaki öneriler ve “Sana göre” satırları ilk günden onlarla başlar. " +
-                        "Sonra Ayarlar › Filmler'den değiştirebilirsin."
+                        "Sonra Ayarlar › Ana ekran › Sevdiğin türler'den değiştirebilirsin."
                 )
                 buttons.addView(genreGrid())
             }
