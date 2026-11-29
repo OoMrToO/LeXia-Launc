@@ -175,6 +175,7 @@ object Press {
         code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
 
     private fun key(a: Activity, e: KeyEvent) {
+        held(a, e)
         if (!isOk(e.keyCode)) return
         val v = a.currentFocus
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
@@ -187,6 +188,24 @@ object Press {
             }
         } else if (e.action == KeyEvent.ACTION_UP) {
             stopRing()
+        }
+    }
+
+    /**
+     * Basılı tutunca hızlı kaydırma: while a direction key is held (repeating), cards pass without
+     * growing ([Fx.held]); on letting go, the card the remote stopped on comes forward as usual.
+     */
+    private fun held(a: Activity, e: KeyEvent) {
+        val dir = e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+        if (!dir) return
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            // A fresh press always starts normal (a lost key-up never leaves the cards flat).
+            if (e.repeatCount == 0) Fx.held = false
+            if (e.repeatCount >= 2) Fx.held = true
+        } else if (e.action == KeyEvent.ACTION_UP && Fx.held) {
+            Fx.held = false
+            a.currentFocus?.let { v -> v.post { if (v.isFocused) v.onFocusChangeListener?.onFocusChange(v, true) } }
         }
     }
 

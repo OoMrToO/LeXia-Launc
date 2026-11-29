@@ -109,7 +109,9 @@ internal class HomePeek(
     }
 
     /** The poster under the remote, from the row called [row]. */
-    fun film(p: Pick, row: String) = later(p.key) {
+    fun film(p: Pick, row: String) = run { Preload.soon(activity, p); filmNow(p, row) }
+
+    private fun filmNow(p: Pick, row: String) = later(p.key) {
         kicker.text = row.uppercase(tr)
         kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
         title.text = p.title

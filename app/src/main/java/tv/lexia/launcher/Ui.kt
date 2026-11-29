@@ -160,6 +160,14 @@ class Ui(private val ctx: Context) {
      * settles. Losing focus is a plain ease back. Light mode keeps the plain ease both ways.
      */
     fun lift(v: View, on: Boolean, s: Float = 1.1f, z: Number = 30) {
+        if (Fx.held) {
+            // A direction key is held: no growing while the cards fly past (it comes on letting go).
+            v.animate().cancel()
+            v.scaleX = 1f
+            v.scaleY = 1f
+            v.translationZ = 0f
+            return
+        }
         val spring = on && !Fx.lite
         // Stop the previous focus animation before applying the new target. This avoids
         // competing scale/elevation animations when the remote moves quickly.

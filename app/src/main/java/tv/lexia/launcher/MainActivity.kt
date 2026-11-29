@@ -3659,6 +3659,7 @@ class MainActivity : Activity() {
         val width = ui.u(300)
         into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         Img.run(this) {
+            Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/w780$path", into) { true }
             val bmp = Net.bitmap("https://image.tmdb.org/t/p/w780$path", width, true)
             runOnUiThread {
                 if (bmp != null) {
@@ -4199,6 +4200,7 @@ class MainActivity : Activity() {
         if (prefs.saverHoldMin > 0) handler.postDelayed(holdRelease, prefs.saverHoldMin * 60000L)
         schedule()
         Housekeeping.prefetch(this)
+        Housekeeping.warmPictures(this)
         // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
         saverTrailersUntil = if (prefs.saverStyle == "trailers" && !Fx.lite) System.currentTimeMillis() + SAVER_TRAILERS_MS else 0L
         handler.removeCallbacks(saverTrailer)

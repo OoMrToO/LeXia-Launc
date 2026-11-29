@@ -149,6 +149,8 @@ class ExploreActivity : Activity() {
         }
 
         private const val MAX = 30
+        /** Keşfet rows built at once; the rest come as the remote nears them. */
+        private const val FIRST_ROWS = 5
         /** A wide (scene) card, in design units. */
         private const val WIDE_W = 420
         private const val WIDE_H = 236
@@ -262,6 +264,7 @@ class ExploreActivity : Activity() {
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        frame.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> buildMoreRows(now) }
         Sound.attach(this)
 
         // The list is read off the main thread, so the page opens at once.
@@ -294,7 +297,13 @@ class ExploreActivity : Activity() {
                 // The same poster keeps the remote, not the page's top or a tab.
                 val spot = FocusKeep.save(this)
                 show()
-                if (!FocusKeep.restore(this, spot) && focus != null) filterBar.findViewWithTag<View>("tab:" + currentTab())?.requestFocus()
+                // The poster may be in a row not built yet: the rest of the rows first, then again.
+                val back = FocusKeep.restore(this, spot) || (laterRows.isNotEmpty() && run {
+                    building = true
+                    try { while (laterRows.isNotEmpty()) laterRows.removeFirst().invoke() } finally { building = false }
+                    FocusKeep.restore(this, spot)
+                })
+                if (!back && focus != null) filterBar.findViewWithTag<View>("tab:" + currentTab())?.requestFocus()
             }
         }
     }
@@ -836,7 +845,54 @@ class ExploreActivity : Activity() {
         return (fresh.take(3) + top.take(3) + best).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }.take(6)
     }
 
+    // ---------- Rows built as they come near ----------
+
+    /** Rows of Keşfet not built yet, in order; the first few are built at once. */
+    private val laterRows = ArrayDeque<() -> Unit>()
+    /** True while [showRows] lays out the page: rows past the first few wait in [laterRows]. */
+    private var lazyRows = false
+    private var rowsNow = 0
+    private var building = false
+
+    /** Queues a row while the page is laid out lazily; true when it was queued (not built now). */
+    private fun defer(build: () -> Unit): Boolean {
+        if (!lazyRows || building) return false
+        if (rowsNow < FIRST_ROWS && laterRows.isEmpty()) {
+            rowsNow++
+            return false
+        }
+        val g = gen
+        laterRows.addLast { if (g == gen) build() }
+        return true
+    }
+
+    /** The remote is near the last built rows: the next few are built now (and their posters asked for). */
+    private fun buildMoreRows(focus: View?) {
+        if (laterRows.isEmpty() || focus == null) return
+        var v: View? = focus
+        while (v != null && v.parent !== grid) v = v.parent as? View
+        val at = if (v == null) -1 else grid.indexOfChild(v)
+        if (at < 0 || at < grid.childCount - 8) return
+        building = true
+        try {
+            repeat(3) { laterRows.removeFirstOrNull()?.invoke() }
+        } finally {
+            building = false
+        }
+    }
+
     private fun showRows() {
+        laterRows.clear()
+        rowsNow = 0
+        lazyRows = true
+        try {
+            showRowsNow()
+        } finally {
+            lazyRows = false
+        }
+    }
+
+    private fun showRowsNow() {
         val mine = all.filter { ofKind(it) && inGenrePage(it) }
         val noun = if (kind == "tv") "dizi" else "film"
         val sub = genrePage.isNotEmpty()
@@ -1056,6 +1112,7 @@ class ExploreActivity : Activity() {
 
     /** "Türler": one tile per genre, the genre's best film behind its colour; a tile opens its page. */
     private fun addGenreTiles(mine: List<Pick>, today: List<Pick>) {
+        if (defer { addGenreTiles(mine, today) }) return
         val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
         if (counts.size < 3) return
         addRowTitle("Türler")
@@ -1086,6 +1143,7 @@ class ExploreActivity : Activity() {
      * titles already on the page are left out.
      */
     private fun addRow(title: String, items: List<Pick>, style: Style = Style.POSTER, more: ((Int) -> List<Pick>)? = null) {
+        if (defer { addRow(title, items, style, more) }) return
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
         if (items.isEmpty() && !online) return
         addRowTitle(title)
@@ -1269,6 +1327,7 @@ class ExploreActivity : Activity() {
         runPool {
             // A filter changed meanwhile: this card is gone, skip its poster.
             if (isFinishing || g != gen) return@runPool
+            Img.tinyFirst(this, p.poster, "https://image.tmdb.org/t/p/w342" + p.poster, img) { g == gen }
             val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
@@ -1319,6 +1378,7 @@ class ExploreActivity : Activity() {
         val g = gen
         runPool {
             if (isFinishing || g != gen) return@runPool
+            Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/$size$path", img) { g == gen }
             val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", ui.u(width), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
@@ -1445,6 +1505,7 @@ class ExploreActivity : Activity() {
 
     /** "Ruh hâline göre": one tile per mood with at least three titles. */
     private fun addMoodTiles(mine: List<Pick>, today: List<Pick>) {
+        if (defer { addMoodTiles(mine, today) }) return
         val found = moods.map { m -> m to mine.count { m.fits(it) } }.filter { it.second >= 3 }
         if (found.size < 2) return
         addRowTitle("Ruh hâline göre")
@@ -1456,6 +1517,7 @@ class ExploreActivity : Activity() {
 
     /** "Platformlar": one tile per streaming platform in its own colours; a tile opens all of it. */
     private fun addPlatformTiles(mine: List<Pick>, today: List<Pick>) {
+        if (defer { addPlatformTiles(mine, today) }) return
         val counts = mine.flatMap { platformsOf(it) }.groupingBy { it }.eachCount().entries
             .filter { it.value >= 3 }.sortedByDescending { it.value }
         if (counts.size < 2) return

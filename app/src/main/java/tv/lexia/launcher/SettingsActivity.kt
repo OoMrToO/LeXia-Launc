@@ -955,6 +955,11 @@ class SettingsActivity : Activity() {
                     Glass.toast(this, "Yazılar böyle görünecek: Bu akşam ne izlesek?")
                 }
             ),
+            toggle(
+                "Gece önceden hazırlık",
+                "TV boştayken (ekran koruyucu açıkken) günün listelerinin afişleri önceden indirilir; sabah ana ekran ve Keşfet anında dolar. Günde yaklaşık 5–10 MB.",
+                { prefs.warmPictures }, { prefs.warmPictures = it }
+            ),
             Header("ÜST ÇUBUK"),
             toggle("Karşılama", "Sol üstte “Günaydın”, “İyi akşamlar” gibi selamlama.", { prefs.greet }, { prefs.greet = it }),
             Row(

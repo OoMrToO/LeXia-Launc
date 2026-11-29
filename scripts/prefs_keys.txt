@@ -156,3 +156,5 @@ keyRed text
 keyGreen text
 keyYellow text
 keyBlue text
+warmPictures bool
+picturesWarmed text
