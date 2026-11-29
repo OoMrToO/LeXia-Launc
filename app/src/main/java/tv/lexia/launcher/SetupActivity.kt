@@ -205,7 +205,7 @@ class SetupActivity : Activity() {
                 buttons.addView(button("Ana ekrana git", true) {
                     prefs.setupDone = true
                     finish()
-                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                    overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
                 })
             }
         }

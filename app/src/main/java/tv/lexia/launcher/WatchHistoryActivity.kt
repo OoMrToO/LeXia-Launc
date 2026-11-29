@@ -18,6 +18,7 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
+ * Kütüphanem (as Netflix's "My Netflix"): Listem and Hatırlattıkların beside what was watched.
  * İzlediklerim: everything watched in LeXia in three tabs. Yarım kalanlar (a press goes on where
  * it stopped), Diziler (where each series is, the next episode), Bitirdiklerim (with the day).
  * Above them, the month in one line: "Bu ay 6 film, 14 bölüm izledin".
@@ -27,7 +28,7 @@ class WatchHistoryActivity : Activity() {
     companion object {
         fun open(context: Activity) {
             context.startActivity(Intent(context, WatchHistoryActivity::class.java))
-            context.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            context.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         private val EPISODE = Regex(":(\\d+):(\\d+)$")
@@ -41,8 +42,8 @@ class WatchHistoryActivity : Activity() {
     private val tr = Locale("tr", "TR")
     private val store by lazy { MediaPlaybackStore(this) }
     private val history by lazy { WatchHistory(this) }
-    /** "left" (yarım kalanlar), "series", "done". */
-    private var tab = "left"
+    /** "list" (Listem), "left" (yarım kalanlar), "series", "done", "remind" (Hatırlattıkların). */
+    private var tab = ""
     private var entries: List<WatchHistory.Entry> = emptyList()
     private var seenChanges = -1
 
@@ -66,7 +67,7 @@ class WatchHistoryActivity : Activity() {
         page.setPadding(ui.u(110), ui.u(64), ui.u(110), 0)
         page.clipChildren = false
         page.clipToPadding = false
-        page.addView(ui.text("İzlediklerim", 54, C.TEXT, 700))
+        page.addView(ui.text("Kütüphanem", 54, C.TEXT, 700))
         summary = ui.text("", 22, C.TEXT2, 500)
         page.addView(summary, ui.ll(w, w, top = 6))
         tabBar = ui.hbox()
@@ -95,7 +96,16 @@ class WatchHistoryActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // Back from the player: where things stand changed.
-        if (seenChanges == MediaPlaybackStore.changes) return
+        if (seenChanges == MediaPlaybackStore.changes) {
+            // Back from a film page: Listem or the reminders may have changed.
+            if (tab.isNotEmpty()) {
+                val spot = FocusKeep.save(this)
+                buildTabs()
+                show()
+                FocusKeep.restore(this, spot)
+            }
+            return
+        }
         seenChanges = MediaPlaybackStore.changes
         Thread {
             // Titles played before the history was kept, while still in the day's list.
@@ -113,6 +123,8 @@ class WatchHistoryActivity : Activity() {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 entries = list
+                // The first tab with something in it: what was left half way, else Listem.
+                if (tab.isEmpty()) tab = if (leftOff().isNotEmpty()) "left" else if (prefs.watchlist.isNotEmpty()) "list" else "left"
                 summary.text = monthLine()
                 val spot = FocusKeep.save(this)
                 buildTabs()
@@ -146,33 +158,60 @@ class WatchHistoryActivity : Activity() {
     private fun finished() = entries.filter { !it.pick.isSeries && it.finishedAt > 0 && stateOf(it)?.fraction == null }
         .sortedByDescending { it.finishedAt }
 
+    /** Listem and the reminders, as cards of this page (they were not played: no dates). */
+    private fun listed() = prefs.watchlist.map { WatchHistory.Entry(it, 0L, 0L) }
+    /** Days until a date ("yyyy-MM-dd"), or null. */
+    private fun until(date: String) = if (date.isBlank()) null else Episodes.daysUntil(date)
+
+    /** The nearest date still to come for [p]: in cinemas, then at home (digital); a series' next episode. */
+    private fun nextDate(p: Pick): Int? =
+        listOfNotNull(until(p.release), until(p.digital), Episodes.of(p)?.let { until(it.date) }).filter { it >= 0 }.minOrNull()
+
+    /**
+     * Beklediklerim: what was asked to be reminded of, and Listem's titles not out yet (not in
+     * cinemas, or in cinemas but not at home yet), the nearest first; the ones already out last.
+     */
+    private fun reminded(): List<WatchHistory.Entry> {
+        val waiting = prefs.watchlist.filter { p -> !p.isSeries && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
+        return (prefs.reminders + waiting).distinctBy { it.key }
+            .sortedBy { nextDate(it) ?: 9999 }
+            .map { WatchHistory.Entry(it, 0L, 0L) }
+    }
+
     private fun buildTabs() {
         tabBar.removeAllViews()
         fun add(label: String, value: String, count: Int) {
             val b = ui.pill(if (count > 0) "$label  ·  $count" else label, 58, 22, primary = tab == value)
+            b.tag = "tab:$value"
             b.setOnClickListener {
                 if (tab == value) return@setOnClickListener
                 tab = value
                 buildTabs()
                 show()
-                tabBar.getChildAt(listOf("left", "series", "done").indexOf(value))?.requestFocus()
+                tabBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             tabBar.addView(b)
         }
+        add("Listem", "list", prefs.watchlist.size)
         add("Yarım kalanlar", "left", leftOff().size)
         add("Diziler", "series", series().size)
         add("Bitirdiklerim", "done", finished().size)
+        add("Beklediklerim", "remind", reminded().size)
     }
 
     private fun show() {
         grid.removeAllViews()
         val list = when (tab) {
+            "list" -> listed()
+            "remind" -> reminded()
             "series" -> series()
             "done" -> finished()
             else -> leftOff()
         }
         if (list.isEmpty()) {
             val (icon, title, hint) = when (tab) {
+                "list" -> Triple(R.drawable.ic_list, "Listen boş", "Bir filmin sayfasında “Listeme ekle”ye bas; sonra izlemek istediklerin burada toplanır.")
+                "remind" -> Triple(R.drawable.ic_bell, "Beklediğin film yok", "Çıkmamış bir filmin sayfasında “Hatırlat”a bas ya da Listene ekle; vizyona ve dijitale çıkacağı gün burada sayılır.")
                 "series" -> Triple(R.drawable.ic_tv, "Henüz dizi yok", "İzlediğin diziler burada, kaldığın bölümle birlikte görünür.")
                 "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
@@ -203,6 +242,10 @@ class WatchHistoryActivity : Activity() {
             return if (minutes >= 60) "${minutes / 60} sa ${minutes % 60} dk kaldı" else "$minutes dk kaldı"
         }
         return when (tab) {
+            "list" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
+                ?: left(last)
+                ?: listOfNotNull(e.pick.year.takeIf { it.isNotBlank() }, if (e.pick.isSeries) "Dizi" else e.pick.genres.firstOrNull()).joinToString("  ·  ")
+            "remind" -> releaseLine(e.pick)
             "done" -> java.text.SimpleDateFormat("d MMMM", tr).format(java.util.Date(e.finishedAt)) + suffix(e.finishedAt) + " izledin"
             "series" -> {
                 val m = EPISODE.find(last) ?: return "Henüz bölüm izlenmedi"
@@ -215,6 +258,30 @@ class WatchHistoryActivity : Activity() {
         }
     }
 
+    /**
+     * The countdown: "Vizyonda: 12 gün", "Yarın sinemalarda", then "Dijitalde: 3 Ocak" once it is in
+     * cinemas; a series' next episode; "Çıktı" when nothing is left to wait for.
+     */
+    private fun releaseLine(p: Pick): String {
+        if (p.isSeries) return Episodes.of(p)?.let { Episodes.badge(it) } ?: "Çıktı"
+        fun day(date: String, d: Int): String = when {
+            d == 0 -> "bugün"
+            d == 1 -> "yarın"
+            d < 14 -> "$d gün"
+            else -> try {
+                java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
+            } catch (e: Exception) { "$d gün" }
+        }
+        val cinema = until(p.release)
+        val home = until(p.digital)
+        val parts = ArrayList<String>()
+        if (cinema != null && cinema > 0) parts.add(if (cinema == 1) "Yarın sinemalarda" else "Vizyonda: " + day(p.release, cinema))
+        else if (cinema != null && cinema == 0) parts.add("Bugün sinemalarda")
+        else if (cinema != null && home != null && home > 0) parts.add("Sinemada")
+        if (home != null && home >= 0) parts.add("Dijitalde: " + day(p.digital, home))
+        return parts.joinToString("  ·  ").ifEmpty { "Çıktı" }
+    }
+
     /** "'de", "'da", "'te", "'ta" after "12 Kasım" and the like: the month's last sound decides. */
     private fun suffix(at: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = at }
@@ -225,7 +292,7 @@ class WatchHistoryActivity : Activity() {
     /** Where a press goes: the film on (it opens where it stopped), a series on its next episode. */
     private fun play(e: WatchHistory.Entry) {
         val p = e.pick
-        if (tab == "done") {
+        if (tab == "done" || tab == "remind" || tab == "list" && store.last(p.key).isBlank()) {
             DetailActivity.open(this, p)
             return
         }
@@ -253,7 +320,7 @@ class WatchHistoryActivity : Activity() {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w500", p.poster.ifEmpty { p.backdrop }, ui.u(cw), img)
-        if (tab != "done") WatchMarks.add(ui, poster, stateOf(e))
+        if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, stateOf(e))
         // A series with a new episode out this week, not watched yet.
         if (tab == "series") Episodes.recent(p)?.let { r ->
             val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
@@ -282,6 +349,21 @@ class WatchHistoryActivity : Activity() {
         poster.setOnClickListener { play(e) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
+            if (tab == "list" || tab == "remind") {
+                // In Beklediklerim a title may be there as a reminder or from Listem.
+                val mine = tab == "list" || prefs.reminders.none { it.key == p.key }
+                Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "")) { i ->
+                    if (i == 0) DetailActivity.open(this, p)
+                    else {
+                        if (mine) prefs.watchlist = prefs.watchlist.filter { it.key != p.key }
+                        else prefs.reminders = prefs.reminders.filter { it.key != p.key }
+                        buildTabs()
+                        show()
+                        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+                    }
+                }
+                return@setOnLongClickListener true
+            }
             // Fixing a wrong record: what was marked by mistake goes back.
             val last = store.last(p.key)
             val finished = last.isNotBlank() && store.isFinished(last)
@@ -328,6 +410,6 @@ class WatchHistoryActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

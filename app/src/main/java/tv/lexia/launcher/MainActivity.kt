@@ -251,7 +251,7 @@ class MainActivity : Activity() {
     /** Watched or turned down: left out of every suggestion. */
     private var skipNow: Set<String> = emptySet()
     /** Text size the screen was built with; a change in the settings rebuilds it. */
-    private var builtBig = false
+    private var builtBig = 1
     private var markSig = ""
     /** Weather for the weather-matched film: Open-Meteo code (-1 unknown) and °C. */
     private var weatherCode = -1
@@ -570,7 +570,7 @@ class MainActivity : Activity() {
         frame.addView(hint, hlp)
 
         setContentView(frame)
-        builtBig = prefs.bigText
+        builtBig = prefs.textSize
         heroStart = prefs.heroTurn
         prefs.heroTurn = heroStart + 1
         Fx.lite = prefs.lite
@@ -592,7 +592,7 @@ class MainActivity : Activity() {
         }
         setupShown = true
         startActivity(android.content.Intent(this, SetupActivity::class.java))
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     /** First start after the TV boots: open the chosen app, if any. */
@@ -1896,7 +1896,7 @@ class MainActivity : Activity() {
             closeMenu(false)
             idleOff()
             startActivity(Intent(this, CalendarActivity::class.java))
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         val weekend = noticeRow(R.drawable.ic_film, "Hafta sonu rehberi", "Bu hafta sinemada, platformlarda ve dizilerde neler var", false, focused = { tint(null) })
         weekend.setOnClickListener {
@@ -2820,7 +2820,7 @@ class MainActivity : Activity() {
                 tintTo(appColors.getOrPut(app.key) { colorOf(art) })
             }
         }
-        card.setOnClickListener { if (appNews[app.key] != null) showAppNews(app) else launch(app) }
+        card.setOnClickListener { if (appNews[app.key] != null) showAppNews(app) else launch(app, card) }
         card.setOnLongClickListener {
             appMenu(app, col)
             true
@@ -2895,7 +2895,7 @@ class MainActivity : Activity() {
             "calendar" -> {
                 idleOff()
                 startActivity(Intent(this, CalendarActivity::class.java))
-                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }
     }
@@ -2914,7 +2914,7 @@ class MainActivity : Activity() {
         Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
             ?: ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
         startActivity(Intent(this, ExploreActivity::class.java))
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private fun openAllApps() {
@@ -2924,7 +2924,7 @@ class MainActivity : Activity() {
         Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
             ?: ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
         startActivity(Intent(this, AppsActivity::class.java))
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     /** The handle at the left edge: shows the apps are there; a mouse opens them by pointing at it. */
@@ -2995,7 +2995,7 @@ class MainActivity : Activity() {
             line?.addView(item, ui.ll(ui.u(SIDE_TILE_W), ui.wrap, right = if (n % 2 == 0) 24 else 0))
             item.setOnClickListener {
                 closeMenu(false)
-                launch(app)
+                launch(app, item)
             }
             item.setOnLongClickListener {
                 closeMenu(false)
@@ -3290,15 +3290,18 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun launch(app: AppEntry) {
+    /** Opens [app]; from a tile ([from]) the app grows out of it, as on Apple TV (and feels quicker). */
+    private fun launch(app: AppEntry, from: View? = null) {
         prefs.markUsed(app.key)
         HomeButtonService.opened(app.pkg)
-        open(Apps.launchIntent(app))
+        open(Apps.launchIntent(app), from)
     }
 
-    private fun open(i: Intent) {
+    private fun open(i: Intent, from: View? = null) {
         try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val grow = from?.takeIf { it.isAttachedToWindow && it.width > 0 && !Fx.lite }
+                ?.let { android.app.ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), grow)
         } catch (e: Exception) {
             Glass.toast(this, "Açılamadı")
         }
@@ -3814,7 +3817,7 @@ class MainActivity : Activity() {
             idleOff()
             Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
             startActivity(Intent(this, SettingsActivity::class.java))
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         panel.addView(own, ui.ll(ui.match, ui.u(74)))
 
@@ -4038,8 +4041,24 @@ class MainActivity : Activity() {
         }
     }
 
+    /** When the Home key last brought us here, for "twice: Uygulama geçişi". */
+    private var lastHome = 0L
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        // Home pressed twice (by Android, or by our Home key helper): the strip of last used apps.
+        val home = intent?.hasCategory(Intent.CATEGORY_HOME) == true || intent?.getBooleanExtra(HomeButtonService.HOME_KEY, false) == true
+        if (home) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val twice = now - lastHome < 700
+            lastHome = if (twice) 0L else now
+            if (twice || AppSwitcher.isOpen) {
+                if (idle) exitIdle()
+                closeMenu(false)
+                if (!AppSwitcher.show(this) { app, from -> launch(app, from) } && twice) Glass.toast(this, "Henüz LeXia'dan bir uygulama açmadın")
+                return
+            }
+        }
         if (idle) exitIdle()
         closeMenu(false)
         endMove()
@@ -5254,8 +5273,8 @@ class MainActivity : Activity() {
         super.onResume()
         liveIcons(true)
         if (level == 0 && !idle) queueHeroTrailer()
-        // Ayarlar › Görünüm › Büyük yazı changed: build the screen again with the new text size.
-        if (prefs.bigText != builtBig) {
+        // Ayarlar › Görünüm › Yazı boyutu changed: build the screen again with the new text size.
+        if (prefs.textSize != builtBig) {
             recreate()
             return
         }
@@ -5268,6 +5287,8 @@ class MainActivity : Activity() {
         handler.postDelayed({ ExploreActivity.warm(this) }, 4_000L)
         // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
         handler.postDelayed({ YerliTv.warm(this) }, 6_000L)
+        // "Yükselişte" badges for Keşfet and the search page.
+        handler.postDelayed({ Thread { try { TmdbDiscover.loadRising() } catch (_: Exception) {} }.start() }, 8_000L)
         Fx.lite = prefs.lite
         NightSleep.schedule(this)
         Fx.zoomReset(frame)

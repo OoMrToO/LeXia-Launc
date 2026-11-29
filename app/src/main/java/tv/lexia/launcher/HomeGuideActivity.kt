@@ -45,7 +45,7 @@ object HomeGuide {
 
     fun open(a: Activity) {
         a.startActivity(Intent(a, HomeGuideActivity::class.java))
-        a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }
 
@@ -196,6 +196,6 @@ class HomeGuideActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

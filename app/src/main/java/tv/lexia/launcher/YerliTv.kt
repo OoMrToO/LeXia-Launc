@@ -48,7 +48,7 @@ object YerliTv {
         else -> "#5A5F6B"
     })
 
-    private const val FILE = "yerli_tv.json"
+    private const val FILE = "yerli_tv2.json"
     private const val FRESH_MS = 6 * 3600_000L
 
     @Volatile var shows: List<Show> = emptyList()
@@ -99,13 +99,15 @@ object YerliTv {
         val out = java.util.Collections.synchronizedList(ArrayList<Pair<Int, JSONObject>>())
         ids.keys.forEachIndexed { order, id ->
             pool.execute {
-                val d = try { TmdbDiscover.json("tv/$id") } catch (e: Exception) { null } ?: return@execute
+                // The series' logo comes with it (Turkish first, else English or without words).
+                val d = try { TmdbDiscover.json("tv/$id", mapOf("append_to_response" to "images", "include_image_language" to "tr,en,null")) } catch (e: Exception) { null } ?: return@execute
                 val channel = channelOf(d.optJSONArray("networks")) ?: return@execute
                 val pick = ids[id] ?: return@execute
                 out.add(order to JSONObject()
                     .put("pick", pick.toJson().put("seasons", d.optInt("number_of_seasons")).put("ended", !d.optBoolean("in_production", true))
                         // The channel stands where a platform would: the page's badge and its "open the app" find it.
-                        .put("provider", channel))
+                        .put("provider", channel)
+                        .put("logo", logoOf(d)))
                     .put("channel", channel)
                     .put("first", d.optString("first_air_date"))
                     .put("last", ep(d.optJSONObject("last_episode_to_air")))
@@ -209,7 +211,17 @@ object YerliTv {
             .put("episode", o.optInt("episode_number")).put("kind", kind)
     }
 
-    private fun channelOf(networks: JSONArray?): String? {
+    /** The best logo of a series: Turkish, then English, then one without words; "" when none. */
+    private fun logoOf(d: JSONObject): String {
+        val a = d.optJSONObject("images")?.optJSONArray("logos") ?: return ""
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("file_path").let { f -> f.startsWith("/") && (f.endsWith(".png") || f.endsWith(".jpg")) } }
+        val pick = all.firstOrNull { it.optString("iso_639_1") == "tr" }
+            ?: all.firstOrNull { it.optString("iso_639_1") == "en" }
+            ?: all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
+        return pick?.optString("file_path").orEmpty()
+    }
+
+        private fun channelOf(networks: JSONArray?): String? {
         for (i in 0 until (networks?.length() ?: 0)) {
             val n = networks!!.optJSONObject(i) ?: continue
             if (n.optString("origin_country").let { it.isNotEmpty() && it != "TR" }) continue

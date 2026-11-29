@@ -107,12 +107,45 @@ class ExploreActivity : Activity() {
         fun warm(ctx: android.content.Context) {
             val app = ctx.applicationContext
             Thread { try { parsed(app) } catch (e: Exception) { } }.start()
+            Thread { try { TmdbDiscover.loadRising() } catch (e: Exception) { } }.start()
+        }
+
+        /** A genre's two colours (dark, bright), for its tile here and in the search page. */
+        fun genreColors(name: String): Pair<Int, Int> {
+            val n = name.lowercase(java.util.Locale("tr", "TR"))
+            fun c(x: String, y: String) = Color.parseColor(x) to Color.parseColor(y)
+            return when {
+                "korku" in n -> c("#3A0A0F", "#8E1B24")
+                "gerilim" in n -> c("#1B1530", "#4B2E83")
+                "komedi" in n -> c("#7A4A00", "#E0A21B")
+                "aksiyon" in n -> c("#5A1405", "#D9480F")
+                "macera" in n -> c("#0D3B2E", "#2F9E44")
+                "bilim" in n -> c("#06243F", "#1C7ED6")
+                "fantastik" in n || "fantazi" in n -> c("#2B0B46", "#9C36B5")
+                "dram" in n -> c("#1F2A44", "#5C7CFA")
+                "romantik" in n -> c("#4A0D2A", "#E64980")
+                "animasyon" in n || "aile" in n || "çocuk" in n -> c("#003C4F", "#15AABF")
+                "suç" in n -> c("#1A1A1A", "#5C5F66")
+                "gizem" in n -> c("#14213D", "#3B5BDB")
+                "belgesel" in n -> c("#2B2A1A", "#94812B")
+                "tarih" in n || "savaş" in n -> c("#3B2A14", "#A0782C")
+                "müzik" in n -> c("#3D0A3A", "#D6336C")
+                else -> listOf(c("#1F2A44", "#5C7CFA"), c("#0D3B2E", "#2F9E44"), c("#3B2A14", "#A0782C"), c("#2B0B46", "#9C36B5"))[Math.floorMod(n.hashCode(), 4)]
+            }
+        }
+
+        private const val EXTRA_GENRE = "genre"
+
+        /** Keşfet opened on a genre's own page ("Korku"): from the search page's genre tiles. */
+        fun openGenre(a: Activity, genre: String, series: Boolean = false) {
+            a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_GENRE, genre).putExtra(EXTRA_SERIES, series))
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** Keşfet narrowed to one platform ("Netflix"): from the home screen's platform tiles. */
         fun openPlatform(a: Activity, name: String, series: Boolean) {
             a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_WHERE, name).putExtra(EXTRA_SERIES, series))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         private const val MAX = 30
@@ -148,6 +181,10 @@ class ExploreActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
+        intent.getStringExtra(EXTRA_GENRE)?.takeIf { it.isNotBlank() }?.let {
+            genrePage = it
+            if (intent.getBooleanExtra(EXTRA_SERIES, false)) kind = "tv"
+        }
         intent.getStringExtra(EXTRA_WHERE)?.takeIf { it.isNotBlank() }?.let {
             where = it
             if (intent.getBooleanExtra(EXTRA_SERIES, false)) kind = "tv"
@@ -1221,6 +1258,7 @@ class ExploreActivity : Activity() {
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
+        ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
@@ -1292,6 +1330,7 @@ class ExploreActivity : Activity() {
         }
         WatchMarks.add(ui, box, WatchMarks.of(playback, p))
         channelBadge(box, p)
+        ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 1
@@ -1448,31 +1487,8 @@ class ExploreActivity : Activity() {
     }
 
     /** Each genre's own two colours (deep, then lighter); others get one of a few by their name. */
-    private fun genreColors(name: String): Pair<Int, Int> {
-        val n = name.lowercase(tr)
-        fun c(x: String, y: String) = Color.parseColor(x) to Color.parseColor(y)
-        return when {
-            "korku" in n -> c("#3A0A0F", "#8E1B24")
-            "gerilim" in n -> c("#1B1530", "#4B2E83")
-            "komedi" in n -> c("#7A4A00", "#E0A21B")
-            "aksiyon" in n -> c("#5A1405", "#D9480F")
-            "macera" in n -> c("#0D3B2E", "#2F9E44")
-            "bilim" in n -> c("#06243F", "#1C7ED6")
-            "fantastik" in n || "fantazi" in n -> c("#2B0B46", "#9C36B5")
-            "dram" in n -> c("#1F2A44", "#5C7CFA")
-            "romantik" in n -> c("#4A0D2A", "#E64980")
-            "animasyon" in n || "aile" in n || "çocuk" in n -> c("#003C4F", "#15AABF")
-            "suç" in n -> c("#1A1A1A", "#5C5F66")
-            "gizem" in n -> c("#14213D", "#3B5BDB")
-            "belgesel" in n -> c("#2B2A1A", "#94812B")
-            "tarih" in n || "savaş" in n -> c("#3B2A14", "#A0782C")
-            "müzik" in n -> c("#3D0A3A", "#D6336C")
-            else -> listOf(c("#1F2A44", "#5C7CFA"), c("#0D3B2E", "#2F9E44"), c("#3B2A14", "#A0782C"), c("#2B0B46", "#9C36B5"))[Math.floorMod(n.hashCode(), 4)]
-        }
-    }
-
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

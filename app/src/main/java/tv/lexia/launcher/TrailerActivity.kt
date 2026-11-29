@@ -95,6 +95,46 @@ class TrailerActivity : Activity() {
          */
         fun bestTrailer(p: Pick): String = StreailerTrailers.choose(p, StreailerTrailers.cached(p))
 
+        private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
+
+        /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
+        fun size(a: Activity): Pair<Int, Boolean> {
+            if (Fx.lite) return 720 to false
+            val wanted = Prefs(a).trailerRes
+            if (wanted < 2160) return wanted.coerceIn(720, 1080) to false
+            if (!can4k(a)) return 1080 to false
+            return 2160 to TrailerDecoders.screenHdr(a)
+        }
+
+        /** The screen shows 4K. */
+        fun can4k(a: Activity): Boolean {
+            @Suppress("DEPRECATION")
+            val tallest = a.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
+            return tallest >= 2000
+        }
+
+        /**
+         * Readies [p]'s trailer before it is asked for (the remote is on "Fragmanı izle"): the add-on's
+         * answer, then the video address at the size this page will want. Only the address, no video;
+         * once per film per run, and not in light mode or with the embedded player.
+         */
+        fun warm(a: Activity, p: Pick) {
+            if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !warmed.add(p.key)) return
+            // The same size the trailer page asks for.
+            val (height, hdr) = size(a)
+            try {
+                Thread {
+                    try {
+                        StreailerTrailers.lookup(p)
+                        val id = bestTrailer(p)
+                        if (ID.matches(id)) YouTubeStreams.find(id, height, TrailerDecoders::canDecode, hdr)
+                    } catch (_: Exception) {
+                    }
+                }.apply { isDaemon = true }.start()
+            } catch (_: Throwable) {
+            }
+        }
+
         /** The film's Turkish-dubbed trailer, else its Turkish-subtitled one; null when it has neither. */
         fun turkishTrailer(p: Pick): String? {
             val tr = java.util.Locale("tr", "TR")
@@ -120,7 +160,7 @@ class TrailerActivity : Activity() {
                     .putStringArrayListExtra(EXTRA_LIST, ArrayList(ok.map { ids[it] }))
                     .putStringArrayListExtra(EXTRA_TITLES, ArrayList(ok.map { titles.getOrElse(it) { "" } }))
             )
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         private val ID = Regex("^[A-Za-z0-9_-]{6,20}$")
 
@@ -133,7 +173,7 @@ class TrailerActivity : Activity() {
             val prefs = Prefs(a)
             if (prefs.trailerInApp) {
                 a.startActivity(Intent(a, TrailerActivity::class.java).putExtra(EXTRA_ID, id).putExtra(EXTRA_TITLE, title))
-                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             } else {
                 pendingFilms = emptyList()
                 youtube(a, id)
@@ -194,13 +234,9 @@ class TrailerActivity : Activity() {
     private var findGeneration = 0
     private var pendingStart = 0
     private val finder = Executors.newCachedThreadPool()
-    private val maxHeight by lazy {
-        @Suppress("DEPRECATION")
-        val tallest = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
-        if (Fx.lite) 720 else if (tallest >= 2000) 2160 else 1080
-    }
-    /** HDR trailers on an HDR screen (the player draws on a surface, which shows HDR). */
-    private val hdr by lazy { !Fx.lite && TrailerDecoders.screenHdr(this) }
+    /** Ayarlar › Fragman kalitesi (Full HD unless chosen otherwise: 4K/HDR wore the TV out, 29 Kasım). Films are not touched. */
+    private val maxHeight by lazy { size(this).first }
+    private val hdr by lazy { size(this).second }
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
     private lateinit var frame: FrameLayout
@@ -308,11 +344,20 @@ class TrailerActivity : Activity() {
             if (nativeMode) giveUpOnNative() else if (list.size > 1) nextTrailer() else fallBack()
         }
     }
-    /** The streams took too long to find: the embedded player starts instead. */
+    /**
+     * The streams took too long to find: once on this page the film's next trailer is tried in
+     * LeXia's player; a second time (or with none left) the embedded player starts instead.
+     */
     private val nativeTooSlow = Runnable {
+        findGeneration++
+        if (!slowOnce) {
+            slowOnce = true
+            if (anotherTrailer()) return@Runnable
+        }
         nativeFailed()
         playInWeb(pendingStart)
     }
+    private var slowOnce = false
     private val nativeListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!nativeMode) return
@@ -531,7 +576,10 @@ class TrailerActivity : Activity() {
                 if (source == null) {
                     // The add-on's trailer has no streams here: the film's own one, still in LeXia's player.
                     if (leaveAddonTrailer(film())) return@runOnUiThread
-                    nativeFailed()
+                    // Only this video would not open: the film's next trailer, quietly, in LeXia's player.
+                    if (anotherTrailer()) return@runOnUiThread
+                    // None of them opens: YouTube is not answering LeXia now; the embedded player, as a last resort.
+                    webOnly()
                     playInWeb(startSec)
                 } else {
                     playNative(source, startSec)
@@ -546,8 +594,39 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
-        nativeFailed()
+        if (anotherTrailer()) return
+        webOnly()
         playInWeb(if (nativeStarted) at else pendingStart)
+    }
+
+    /** Trailers that LeXia's player could not open on this page. */
+    private val nativeBad = HashSet<String>()
+
+    /**
+     * The trailer on screen would not open in LeXia's player: the film's next one (dubbed, subtitled,
+     * its own, the others) starts instead, with no message. False when none is left to try.
+     */
+    private fun anotherTrailer(): Boolean {
+        val p = film() ?: return false
+        if (done) return false
+        nativeBad.add(id)
+        val bad = nativeBad + addonBad
+        val next = StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad && ID.matches(it) }
+            ?: p.trailers.map { it.key }.firstOrNull { it !in bad && ID.matches(it) }
+            ?: return false
+        id = next
+        shownSource = null
+        playing = false
+        startTrailer(0)
+        handler.removeCallbacks(giveUp)
+        handler.postDelayed(giveUp, 15000)
+        return true
+    }
+
+    /** Every trailer failed in LeXia's player: YouTube is not answering it; the embedded player for 15 minutes. */
+    private fun webOnly() {
+        nativeFailures = 0
+        nativeOffUntil = System.currentTimeMillis() + 15 * 60_000L
     }
 
     /** What the trailer on screen was found to be, once its streams are known (its YouTube title, its dubs). */
@@ -2139,7 +2218,7 @@ class TrailerActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     override fun onPause() {

@@ -42,7 +42,7 @@ class CinemaNightActivity : Activity() {
             pending = films
             pendingListem = withListem
             a.startActivity(Intent(a, CinemaNightActivity::class.java))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** A film shown stays away two days; one passed over ("Başka film seç") two weeks. */
@@ -552,6 +552,6 @@ class CinemaNightActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

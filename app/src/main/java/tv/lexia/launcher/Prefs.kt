@@ -247,6 +247,8 @@ class Prefs(ctx: Context) {
     var trailerInApp: Boolean get() = bool("trailerInApp", true); set(v) = putBool("trailerInApp", v)
     /** Trailers play in LeXia's own player, without YouTube's page; the embedded player is the fallback. */
     var trailerNative: Boolean get() = bool("trailerNative", true); set(v) = putBool("trailerNative", v)
+    /** Ayarlar › Fragman kalitesi: the tallest trailer picture, 720, 1080 (default) or 2160 (4K, with HDR on an HDR screen). */
+    var trailerRes: Int get() = int("trailerRes", 1080); set(v) = putInt("trailerRes", v)
     /** Sound to start a film with: "" the TV's language, "orig" whatever the file puts first, or a language code. */
     var playAudioLang: String get() = str("playAudioLang"); set(v) = putStr("playAudioLang", v)
     /** Subtitles to start a film with: "" the TV's language, "off" none, or a language code. */
@@ -299,6 +301,8 @@ class Prefs(ctx: Context) {
     var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
+    /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
+    var textSize: Int get() = int("textSize", if (bigText) 2 else 1); set(v) = putInt("textSize", v)
     /** Glass behind panels and menus: 0 dark, 1 medium, 2 see-through. */
     var glass: Int get() = int("glass", 1); set(v) = putInt("glass", v)
     /** The genre step of the first-run guide was shown. */

@@ -63,8 +63,8 @@ class Ui(private val ctx: Context) {
 
     private val scale = ctx.resources.displayMetrics.widthPixels / 1920f
     private val prefs = Prefs(ctx)
-    /** Ayarlar › Görünüm › Büyük yazı: every text 12% larger. */
-    private val textScale get() = if (prefs.bigText) 1.12f else 1f
+    /** Ayarlar › Görünüm › Yazı boyutu: every text a little smaller or larger. */
+    private val textScale get() = when (prefs.textSize) { 0 -> 0.92f; 2 -> 1.12f; 3 -> 1.25f; else -> 1f }
     /** Ayarlar › Görünüm › Cam: how much of the picture shows through panels and menus. */
     private val glass get() = prefs.glass
 
@@ -263,6 +263,19 @@ class Ui(private val ctx: Context) {
         t.text = if (name.isEmpty()) "SİNEMADA" else "▶  " + name.uppercase(java.util.Locale("tr", "TR"))
         t.setTextColor(ink)
         t.background = round(bg, D.BADGE)
+    }
+
+    /** "↑ Yükselişte" on a card whose title is climbing fast ([TmdbDiscover.rising]); nothing otherwise. */
+    fun risingBadge(card: FrameLayout, p: Pick, gravity: Int = Gravity.TOP or Gravity.START) {
+        if (p.id <= 0 || "${p.kind}:${p.id}" !in TmdbDiscover.rising) return
+        val t = text("↑ Yükselişte", 14, C.INK, 800)
+        t.includeFontPadding = false
+        t.setPadding(u(10), u(5), u(10), u(5))
+        t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
+        t.elevation = uf(4)
+        val lp = fl(wrap, wrap, gravity)
+        lp.setMargins(u(10), u(10), u(10), 0)
+        card.addView(t, lp)
     }
 
     /** Age rating as a small outlined box ("13+"), next to the IMDb badge. */
