@@ -1119,6 +1119,12 @@ class TrailerActivity : Activity() {
                 pick.setOnClickListener { chooseTrailer(p) }
                 buttons.addView(compact(pick, ""))
             }
+            if (p.trailers.isNotEmpty() || StreailerTrailers.cached(p) != null) {
+                val now = when (trailerLanguage()) { "dub", "tr" -> "Dublaj"; "sub" -> "Altyazılı"; else -> "Orijinal" }
+                val lang = ui.iconPill("Dil · $now", R.drawable.ic_language)
+                lang.setOnClickListener { chooseLanguage(p) }
+                buttons.addView(compact(lang, ""))
+            }
             if (hasSubtitles) {
                 val subs = ui.pill("", 64, 23)
                 compact(subs, "CC")
@@ -2098,7 +2104,15 @@ class TrailerActivity : Activity() {
         Dialogs.list(this, "Fragmanlar", p.trailers.map { it.label to "" }, subtitle = p.title,
             icon = R.drawable.ic_film, current = cur) { i ->
             val v = p.trailers[i]
-            if (v.key == id) return@list
+            switchTo(p, v.key, v.label)
+        }
+    }
+
+    /** Plays [key] (a trailer of [p]) in place of the one on screen. */
+    private fun switchTo(p: Pick, key: String, label: String) {
+        run {
+            val v = Video(key, label)
+            if (v.key == id) return
             removeEnd()
             leaveButtons()
             // Chosen by hand: this film's trailer is not changed for a Turkish one any more.
@@ -2117,6 +2131,41 @@ class TrailerActivity : Activity() {
             startTrailer(0)
             handler.removeCallbacks(giveUp)
             handler.postDelayed(giveUp, 15000)
+        }
+    }
+
+    /** "dub", "sub" or "orig" for a trailer's label (as [trailerLanguage] reads the one on screen). */
+    private fun languageOfLabel(label: String): String {
+        val l = label.lowercase(java.util.Locale("tr", "TR"))
+        return when {
+            "altyaz" in l || "subtitled" in l -> "sub"
+            "dubla" in l -> "dub"
+            "türkçe" in l || "turkish" in l -> "dub"
+            else -> "orig"
+        }
+    }
+
+    /**
+     * Dil: Türkçe dublaj, Türkçe altyazılı or Orijinal, whenever the film has trailers; a language
+     * this film's trailers do not have is shown dim (TV, 29 Kasım: the choice was hard to find).
+     */
+    private fun chooseLanguage(p: Pick) {
+        guide.hide(quick = true)
+        val byLang = LinkedHashMap<String, Pair<String, String>>()
+        StreailerTrailers.cached(p)?.let { f -> byLang.getOrPut(f.language.ifBlank { "orig" }) { f.key to f.title } }
+        for (v in p.trailers) byLang.getOrPut(languageOfLabel(v.label)) { v.key to v.label }
+        val order = listOf("dub" to "Türkçe dublaj", "sub" to "Türkçe altyazılı", "orig" to "Orijinal ses")
+        val now = trailerLanguage().let { if (it == "tr") "dub" else it.ifBlank { "orig" } }
+        val rows = order.map { (k, name) -> name to (if (k in byLang) (if (k == now) "Şu an bu" else "") else "Bu filmin fragmanlarında yok") }
+        Dialogs.list(this, "Dil", rows, subtitle = p.title, icon = R.drawable.ic_language,
+            current = order.indexOfFirst { it.first == now }) { i ->
+            val pick = byLang[order[i].first]
+            if (pick == null) {
+                Glass.toast(this, "Bu filmin ${order[i].second.lowercase(java.util.Locale("tr", "TR"))} fragmanı yok")
+                return@list
+            }
+            switchedFor.add(p.key)
+            switchTo(p, pick.first, pick.second)
         }
     }
 

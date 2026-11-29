@@ -851,6 +851,7 @@ class MediaSourcePickerActivity : Activity() {
         // Sources found for this a little while ago: on the page (and the best one started) at
         // once; the fresh search below adds what is new.
         val kept = memory.kept(key)
+        if (kept.isEmpty()) addSkeleton()
         if (kept.isNotEmpty()) {
             addStreams(kept)
             if (this.auto != Auto.NO && resumeFrom == null) playBestNow()
@@ -889,6 +890,26 @@ class MediaSourcePickerActivity : Activity() {
             status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(resumeFrom)}"
             resumeTry = resumeFrom
             play(resumeFrom)
+        }
+    }
+
+    /**
+     * While the sources are looked for: the page's shape, softly shining (the Önerilen card and two
+     * rows of cards), instead of an empty page with one line of text. The first sources replace it.
+     */
+    private fun addSkeleton() {
+        val glow = Color.argb(34, 255, 255, 255)
+        val hero = View(this).apply { background = Fx.Shimmer(glow, dp(22).toFloat()) }
+        content.addView(hero, LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(4); bottomMargin = dp(26) })
+        val label = View(this).apply { background = Fx.Shimmer(glow, dp(4).toFloat()) }
+        content.addView(label, LinearLayout.LayoutParams(dp(180), dp(12)).apply { bottomMargin = dp(16) })
+        repeat(2) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 0 until GRID_COLUMNS) {
+                val tile = View(this).apply { background = Fx.Shimmer(glow, dp(18).toFloat()); alpha = 1f - it * 0.35f }
+                row.addView(tile, LinearLayout.LayoutParams(0, dp(96), 1f).apply { if (i > 0) leftMargin = dp(14) })
+            }
+            content.addView(row, fullWidthParams(bottom = 16))
         }
     }
 

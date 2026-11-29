@@ -2942,19 +2942,29 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * The blurred colour behind Keşfet, Kütüphanem, apps and settings: the film picture on screen,
+     * melted (a few milliseconds), instead of drawing the whole home screen again by hand at the
+     * moment the page opens (that froze the remote for a moment on the TV).
+     */
+    private fun pageBackdrop(): android.graphics.Bitmap? {
+        val pic = ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        // A little darker, as the home screen's own shades made it.
+        return pic?.let { p -> Fx.blurred(p, scale = 24, passes = 4)?.also { android.graphics.Canvas(it).drawColor(Color.argb(70, 0, 0, 0)) } ?: p }
+            ?: Fx.snapshotBlur(frame, scale = 28, passes = 4)
+    }
+
     private fun openHistory() {
         closeMenu(false)
         idleOff()
-        Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
-            ?: ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        Fx.backdrop = pageBackdrop()
         WatchHistoryActivity.open(this)
     }
 
     private fun openExplore() {
         closeMenu(false)
         idleOff()
-        Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
-            ?: ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        Fx.backdrop = pageBackdrop()
         startActivity(Intent(this, ExploreActivity::class.java))
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
@@ -2963,8 +2973,7 @@ class MainActivity : Activity() {
         closeMenu(false)
         idleOff()
         // Behind the grid: the home screen, blurred; in light mode (no blur) the film picture itself.
-        Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
-            ?: ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        Fx.backdrop = pageBackdrop()
         startActivity(Intent(this, AppsActivity::class.java))
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
@@ -3901,7 +3910,7 @@ class MainActivity : Activity() {
         own.setOnClickListener {
             closeMenu()
             idleOff()
-            Fx.backdrop = Fx.snapshotBlur(frame, scale = 28, passes = 4)
+            Fx.backdrop = pageBackdrop()
             startActivity(Intent(this, SettingsActivity::class.java))
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
@@ -4780,6 +4789,16 @@ class MainActivity : Activity() {
 
     private var rotationHeld = false
 
+    private val rowsAgain = Runnable {
+        if (isFinishing) return@Runnable
+        val spot = FocusKeep.save(this)
+        refreshMarks()
+        refreshContinue()
+        refreshRecent()
+        refreshShelf()
+        if (spot != null && FocusKeep.save(this)?.key != spot.key) FocusKeep.restore(this, spot)
+    }
+
     private fun autoNext() {
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
@@ -5401,12 +5420,9 @@ class MainActivity : Activity() {
         NightSleep.schedule(this)
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
-        val spot = FocusKeep.save(this)
-        refreshMarks()
-        refreshContinue()
-        refreshRecent()
-        refreshShelf()
-        if (spot != null && FocusKeep.save(this)?.key != spot.key) FocusKeep.restore(this, spot)
+        // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).
+        handler.removeCallbacks(rowsAgain)
+        handler.postDelayed(rowsAgain, 220L)
         // Films put in Listem by older versions get a date now, for "Listende 3 haftadır bekliyor".
         if (prefs.listAdded.isEmpty() && prefs.watchlist.isNotEmpty()) prefs.watchlist = prefs.watchlist
         handler.removeCallbacks(morningCheck)
@@ -5534,6 +5550,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(rowsAgain)
         // The living weather icons rest while another page or app is on screen: no work for nothing.
         liveIcons(false)
         if (::heroStage.isInitialized) heroStage.wake()
