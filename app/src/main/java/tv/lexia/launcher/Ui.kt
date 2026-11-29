@@ -279,9 +279,11 @@ class Ui(private val ctx: Context) {
 
     /**
      * What an empty list shows instead of a bare line: a soft glowing icon, a short title and one
-     * sentence. Used by Listem, the bell and the calendar.
+     * sentence. Used by Listem, the bell and the calendar. With [action] a button follows (as
+     * "Tekrar dene" after a failed load), so the remote always has somewhere to go; it is the
+     * box's tag, for callers that want to put the remote on it.
      */
-    fun emptyState(icon: Int, title: String, sub: String, size: Int = 1): LinearLayout {
+    fun emptyState(icon: Int, title: String, sub: String, size: Int = 1, action: String? = null, onAction: (() -> Unit)? = null): LinearLayout {
         val box = vbox()
         box.gravity = Gravity.CENTER_HORIZONTAL
         val d = if (size == 0) 76 else 104
@@ -311,8 +313,19 @@ class Ui(private val ctx: Context) {
         s.setLineSpacing(0f, 1.25f)
         s.maxWidth = u(if (size == 0) 480 else 760)
         box.addView(s, ll(wrap, wrap, top = 10))
+        if (action != null && onAction != null) {
+            val b = pill(action, 64, 23, primary = true)
+            b.setOnClickListener { onAction() }
+            b.layoutParams = ll(wrap, u(64), top = 30)
+            box.addView(b)
+            box.tag = b
+        }
         return box
     }
+
+    /** A page that could not load: what happened and "Tekrar dene". */
+    fun offlineState(onRetry: () -> Unit, sub: String = "İnternet bağlantısını kontrol edip yeniden dene.", size: Int = 1): LinearLayout =
+        emptyState(R.drawable.ic_wifi, "Şu an ulaşılamadı", sub, size, "Tekrar dene", onRetry)
 
     /** Round glass button with a vector icon. */
     fun iconButton(res: Int, size: Int = 64): FrameLayout {

@@ -296,6 +296,8 @@ class Prefs(ctx: Context) {
     var weekendSeen: String get() = str("weekendSeen"); set(v) = putStr("weekendSeen", v)
     /** Hafta sonu programı: this week's films for Friday evening, Saturday and Sunday (JSON). */
     var weekendPlan: String get() = str("weekendPlan"); set(v) = putStr("weekendPlan", v)
+    /** Arama: the last searches whose results were opened, newest first, one per line (at most 8). */
+    var searches: String get() = str("searches"); set(v) = putStr("searches", v)
     /** The morning card ("Günaydın") after the first start of the day. */
     var morningCard: Boolean get() = bool("morningCard", true); set(v) = putBool("morningCard", v)
     /** Day ("yyyy-MM-dd") the morning card was shown. */
