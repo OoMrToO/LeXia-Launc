@@ -97,6 +97,22 @@ class TrailerActivity : Activity() {
 
         private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
 
+        /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
+        fun size(a: Activity): Pair<Int, Boolean> {
+            if (Fx.lite) return 720 to false
+            val wanted = Prefs(a).trailerRes
+            if (wanted < 2160) return wanted.coerceIn(720, 1080) to false
+            if (!can4k(a)) return 1080 to false
+            return 2160 to TrailerDecoders.screenHdr(a)
+        }
+
+        /** The screen shows 4K. */
+        fun can4k(a: Activity): Boolean {
+            @Suppress("DEPRECATION")
+            val tallest = a.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
+            return tallest >= 2000
+        }
+
         /**
          * Readies [p]'s trailer before it is asked for (the remote is on "Fragmanı izle"): the add-on's
          * answer, then the video address at the size this page will want. Only the address, no video;
@@ -104,9 +120,8 @@ class TrailerActivity : Activity() {
          */
         fun warm(a: Activity, p: Pick) {
             if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !warmed.add(p.key)) return
-            // The same size the trailer page asks for (Full HD, no HDR).
-            val height = 1080
-            val hdr = false
+            // The same size the trailer page asks for.
+            val (height, hdr) = size(a)
             try {
                 Thread {
                     try {
@@ -219,9 +234,9 @@ class TrailerActivity : Activity() {
     private var findGeneration = 0
     private var pendingStart = 0
     private val finder = Executors.newCachedThreadPool()
-    /** Trailers at most in Full HD, never HDR: 4K/HDR trailers wore the TV out (29 Kasım). Films are not touched. */
-    private val maxHeight by lazy { if (Fx.lite) 720 else 1080 }
-    private val hdr = false
+    /** Ayarlar › Fragman kalitesi (Full HD unless chosen otherwise: 4K/HDR wore the TV out, 29 Kasım). Films are not touched. */
+    private val maxHeight by lazy { size(this).first }
+    private val hdr by lazy { size(this).second }
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
     private lateinit var frame: FrameLayout

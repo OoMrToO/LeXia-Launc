@@ -893,9 +893,20 @@ class SettingsActivity : Activity() {
             toggle(
                 "Fragmanlar YouTube çerçevesi olmadan oynasın",
                 "Fragman doğrudan LeXia'nın oynatıcısında, YouTube'un yazıları ve önerileri olmadan oynar. " +
-                    "YouTube bir şey değiştirirse bu yol çalışmayabilir; o zaman fragman kendiliğinden YouTube'un gömülü oynatıcısında açılır. " +
+                    "Bir fragman açılmazsa sıradaki kendiliğinden başlar; YouTube hiçbirini açtırmazsa fragman bir süre YouTube'un gömülü oynatıcısında açılır. " +
                     "Fragmanlarda sorun görürsen kapat.",
                 { prefs.trailerNative }, { prefs.trailerNative = it }
+            ),
+            if (TrailerActivity.can4k(this)) choice(
+                "Fragman kalitesi",
+                "Fragmanların en yüksek görüntü kalitesi. 1080p önerilir; 4K daha net ama TV'yi yorar, takılabilir (HDR ekranda HDR de açılır). Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
+                listOf(720, 1080, 2160), listOf("720p", "1080p", "4K"),
+                { prefs.trailerRes }, { prefs.trailerRes = it }
+            ) else choice(
+                "Fragman kalitesi",
+                "Fragmanların en yüksek görüntü kalitesi. 720p daha hafiftir, internet yavaşsa ya da fragman takılırsa seç. Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
+                listOf(720, 1080), listOf("720p", "1080p"),
+                { prefs.trailerRes.coerceAtMost(1080) }, { prefs.trailerRes = it }
             ),
             Header("İZLEME TAKİBİ"),
             Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", value = { "${prefs.watched.size} içerik" }),

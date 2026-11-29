@@ -140,6 +140,7 @@ nuvioPlayer bool
 choices text
 episodes text
 trailerNative bool
+trailerRes int
 imdb:$type:$tmdbId text
 contRowAdded bool
 homeV2 bool
