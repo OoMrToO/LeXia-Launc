@@ -242,6 +242,10 @@ class MediaSourcePickerActivity : Activity() {
                 startActivity(Intent(this@MediaSourcePickerActivity, MediaAddonsActivity::class.java))
             }
         }
+        // Sırala, Grupla and Bitince uyu in one sheet: the page starts with the sources, not with
+        // a row of switches (TV, 29 Kasım).
+        val options = action("Seçenekler").apply { setOnClickListener { showOptions() } }
+        top.addView(options, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
         top.addView(manage)
         root.addView(top)
 
@@ -276,8 +280,6 @@ class MediaSourcePickerActivity : Activity() {
                 if (streams.isNotEmpty()) renderStreams()
             }
         }
-        sourceControls.addView(sortButton)
-        sourceControls.addView(groupButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
         // Only the favourite provider was asked: this asks all of them, for this page.
         allButton = action("Tüm kaynaklar").apply {
             setOnClickListener {
@@ -286,7 +288,7 @@ class MediaSourcePickerActivity : Activity() {
                 rerun?.invoke()
             }
         }
-        sourceControls.addView(allButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        sourceControls.addView(allButton)
         // The TV sleeps when this film (or episode) ends.
         sleepButton = action("").apply {
             setOnClickListener {
@@ -296,7 +298,6 @@ class MediaSourcePickerActivity : Activity() {
                     if (Sleep.afterPlayback) "Bitince TV bir dakikalık uyarıdan sonra uykuya geçecek" else "Bitince uyku kapandı")
             }
         }
-        sourceControls.addView(sleepButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
         root.addView(sourceControls)
 
         scroll = ScrollView(this).apply {
@@ -324,7 +325,24 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun clearContent(showSourceControls: Boolean = false) {
         content.removeAllViews()
-        sourceControls.visibility = if (showSourceControls) View.VISIBLE else View.GONE
+        // The row only holds "Tüm kaynaklar" now (the rest is under Seçenekler).
+        sourceControls.visibility = if (showSourceControls && favoriteName.isNotBlank()) View.VISIBLE else View.GONE
+    }
+
+    /** Sırala, Grupla, Bitince uyu: one sheet; each row switches its choice. */
+    private fun showOptions() {
+        val rows = listOf(
+            "Sırala" to (if (sortByQuality) "Kaliteye göre" else "Ada göre"),
+            "Grupla" to (if (groupByProvider) "Sağlayıcıya göre" else "Hepsi bir arada"),
+            "Bitince uyu" to (if (Sleep.afterPlayback) "Açık: film bitince TV uyur" else "Kapalı")
+        )
+        Dialogs.list(this, "Seçenekler", rows, "OK ile değiştir", R.drawable.ic_gear) { i ->
+            when (i) {
+                0 -> sortButton.performClick()
+                1 -> groupButton.performClick()
+                2 -> sleepButton.performClick()
+            }
+        }
     }
 
     // ---------- What to show ----------
@@ -1336,15 +1354,28 @@ class MediaSourcePickerActivity : Activity() {
         updateStatus()
         val inList = content.findFocus() != null
         clearContent(showSourceControls = true)
-        addSectionTitle("KAYNAKLAR  ·  ${streams.size}" +
+        var focus: View? = null
+        var firstCard: View? = null
+        // On top, large: the source LeXia would start itself; the remote starts on it (TV, 29 Kasım:
+        // the page opened on "Bitince uyu").
+        val hero = if (streams.size < 2) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
+            ?: streams.filter { it.url !in failed && !unreliable(it) && it.tags.troubleOn(tv).isEmpty() }
+                .maxWithOrNull(compareBy<MediaStream> { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
+        if (hero != null) {
+            val card = recommendedCard(hero)
+            content.addView(card, fullWidthParams(top = 4, bottom = 26))
+            firstCard = card
+            if (hero.url == focusedUrl) focus = card
+        }
+        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size}" +
             if (lowHidden.isNotEmpty()) "  ·  ${lowHidden.size} düşük kaliteli gizlendi" else "")
         addSourceSummary()
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
-        var focus: View? = null
-        var firstCard: View? = null
-        groups.forEach { (provider, list) ->
+        groups.forEach { (provider, all) ->
+            val list = all.filter { it.url != hero?.url }
+            if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(
                     compareByDescending<MediaStream> { it.tags.troubleOn(tv).isEmpty() }.thenByDescending { tier(it) }
@@ -1354,11 +1385,13 @@ class MediaSourcePickerActivity : Activity() {
                 .sortedBy { unreliable(it) }
             val note = if (ordered.all { unreliable(it) }) "  ·  SIK AÇILMIYOR" else ""
             if (groupByProvider && groups.size > 1) addSectionTitle("${provider.uppercase(tr)}  ·  ${ordered.size}$note")
-            addSourceGrid(ordered, number) { stream, card ->
+            // The same site's copies in one card ("PatronDortK · 8 seçenek"); OK lists them.
+            val bundles = ordered.groupByTo(LinkedHashMap()) { sourceName(it).lowercase(tr) }.values.toList()
+            addSourceGrid(bundles, number) { bundle, card ->
                 if (firstCard == null) firstCard = card
-                if (stream.url == focusedUrl) focus = card
+                if (bundle.any { it.url == focusedUrl }) focus = card
             }
-            number += ordered.size
+            number += bundles.size
         }
         if (film.isSeries) addBackToEpisodes()
         // A list that is still filling keeps the remote where it was (on its source, or on a button
@@ -1443,7 +1476,8 @@ class MediaSourcePickerActivity : Activity() {
         val frame = android.widget.FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 8, 10)) }
         val picture = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.6f
+            // Softened and dimmed: a light picture no longer washes the page out (TV, 29 Kasım).
+            alpha = 0.5f
         }
         frame.addView(picture, android.widget.FrameLayout.LayoutParams(-1, -1))
         // Near-black shades, warmed a little toward the film's own colour once its picture is in.
@@ -1454,11 +1488,11 @@ class MediaSourcePickerActivity : Activity() {
         fun paint(accent: Int) {
             vertical.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(shade(Color.rgb(10, 10, 12), 110, accent), shade(Color.rgb(10, 10, 12), 200, accent), shade(Color.rgb(6, 6, 8), 245, accent))
+                intArrayOf(shade(Color.rgb(10, 10, 12), 165, accent), shade(Color.rgb(10, 10, 12), 215, accent), shade(Color.rgb(6, 6, 8), 250, accent))
             )
             horizontal.background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(shade(Color.rgb(6, 6, 8), 215, accent), shade(Color.rgb(10, 10, 12), 90, accent), shade(Color.rgb(6, 6, 8), 60, accent))
+                intArrayOf(shade(Color.rgb(6, 6, 8), 225, accent), shade(Color.rgb(10, 10, 12), 120, accent), shade(Color.rgb(6, 6, 8), 90, accent))
             )
         }
         paint(0)
@@ -1467,6 +1501,7 @@ class MediaSourcePickerActivity : Activity() {
         frame.addView(page, android.widget.FrameLayout.LayoutParams(-1, -1))
         Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture, opaque = false) { ok ->
             val bmp = if (ok) (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap else null
+            bmp?.let { Fx.blurred(it, scale = 6, passes = 2) }?.let { picture.setImageBitmap(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) { paint(c); filmAccent = c }
         }
@@ -1533,7 +1568,7 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     /** Sources four to a row, as tiles. */
-    private fun addSourceGrid(list: List<MediaStream>, firstNumber: Int, onCard: (MediaStream, View) -> Unit) {
+    private fun addSourceGrid(list: List<List<MediaStream>>, firstNumber: Int, onCard: (List<MediaStream>, View) -> Unit) {
         list.chunked(GRID_COLUMNS).forEachIndexed { rowIndex, chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1542,7 +1577,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(84), 1f).apply {
+                val params = LinearLayout.LayoutParams(0, dp(96), 1f).apply {
                     if (i > 0) leftMargin = dp(14)
                 }
                 if (stream == null) {
@@ -1553,22 +1588,81 @@ class MediaSourcePickerActivity : Activity() {
                 row.addView(card, params)
                 onCard(stream, card)
             }
-            content.addView(row, fullWidthParams(bottom = 14))
+            content.addView(row, fullWidthParams(bottom = 16))
         }
     }
 
-    private fun sourceTile(stream: MediaStream, number: Int): View {
-        val broken = stream.url in failed
+    /** "2,1 GB" when the source says how big it is. */
+    private fun sizeText(stream: MediaStream): String {
+        if (stream.sizeBytes > 0) {
+            val gb = stream.sizeBytes / 1_073_741_824.0
+            return if (gb >= 1) String.format(Locale.forLanguageTag("tr-TR"), "%.1f GB", gb)
+            else "${(stream.sizeBytes / 1_048_576)} MB"
+        }
+        return stream.size.trim().takeIf { it.length in 2..12 }.orEmpty()
+    }
+
+    /** What this TV learnt of the site, as a short badge: "★ Senin için", "✓ Sorunsuz", "⚡ Hızlı". */
+    private fun memoryBadge(stream: MediaStream): String? {
+        val name = sourceName(stream)
+        return when {
+            stream.url == bestUrl -> "★ Senin için"
+            memory.proven(name) && memory.fast(name) -> "✓ Sorunsuz  ·  Hızlı"
+            memory.proven(name) -> "✓ Sorunsuz"
+            memory.fast(name) -> "⚡ Hızlı"
+            else -> null
+        }
+    }
+
+    /** A small label on a card; dark on the white plate when the card is chosen. */
+    private fun cardBadge(label: String): Pair<TextView, (Boolean) -> Unit> {
+        val idle = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(40, 255, 255, 255)) }
+        val on = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(26, 0, 0, 0)) }
+        val t = TextView(this).apply {
+            text = label
+            textSize = 12f
+            typeface = ui.font(700)
+            maxLines = 1
+            setTextColor(Color.argb(225, 255, 255, 255))
+            setPadding(dp(9), dp(3), dp(9), dp(4))
+            background = idle
+        }
+        return t to { f: Boolean ->
+            t.background = if (f) on else idle
+            t.setTextColor(if (f) C.INK else Color.argb(225, 255, 255, 255))
+        }
+    }
+
+    /** The same site's copies: OK lets one choose among them. */
+    private fun chooseCopy(bundle: List<MediaStream>) {
+        val rows = bundle.map { s ->
+            val trouble = s.tags.troubleOn(tv)
+            sourceLine(s) to listOf(sizeText(s), trouble, failed[s.url].orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
+        }
+        Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play) { i ->
+            val stream = bundle.getOrNull(i) ?: return@list
+            remember("choices", signature(stream))
+            play(stream)
+        }
+    }
+
+    private fun sourceTile(bundle: List<MediaStream>, number: Int): View {
+        val stream = bundle[0]
+        val broken = bundle.all { it.url in failed }
         fun tileBackground(focused: Boolean) = if (focused) focusedBackground() else panelBackground()
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(10), dp(16), dp(10))
+            setPadding(dp(20), dp(12), dp(16), dp(12))
             background = tileBackground(false)
             isFocusable = true
             isClickable = true
             alpha = if (broken) 0.5f else 1f
             tag = stream.url
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
             text = sourceName(stream).ifBlank { "Kaynak $number" }
@@ -1578,39 +1672,134 @@ class MediaSourcePickerActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
+        head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        val badges = ArrayList<(Boolean) -> Unit>()
+        val badgeText = when {
+            broken -> null
+            memory.unreliable(sourceName(stream)) -> "Sık açılmıyor"
+            else -> memoryBadge(stream)
+        }
+        badgeText?.let {
+            val (b, paint) = cardBadge(it)
+            head.addView(b, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+            badges += paint
+        }
+        val more = if (bundle.size > 1) "  ·  ${bundle.size} seçenek" else ""
         val line = TextView(this).apply {
             text = when {
                 broken -> failed[stream.url] ?: "Oynatılamadı"
                 stream.tags.troubleOn(tv).isNotEmpty() -> "${stream.tags.troubleOn(tv)}  ·  ${sourceLine(stream)}"
-                memory.unreliable(sourceName(stream)) -> "Sık açılmıyor  ·  ${sourceLine(stream)}"
-                // Only what this TV saw: a site that played here, and how fast it usually starts.
-                stream.url == bestUrl -> "★ Senin için en iyi kaynak  ·  ${sourceLine(stream)}"
-                memory.proven(sourceName(stream)) && memory.fast(sourceName(stream)) ->
-                    "✓ Daha önce sorunsuz çalıştı  ·  hızlı açılıyor  ·  ${sourceLine(stream)}"
-                memory.proven(sourceName(stream)) -> "✓ Daha önce sorunsuz çalıştı  ·  ${sourceLine(stream)}"
-                memory.fast(sourceName(stream)) -> "⚡ Hızlı açılıyor  ·  ${sourceLine(stream)}"
-                else -> sourceLine(stream)
+                else -> listOf(sourceLine(stream), sizeText(stream)).filter { it.isNotBlank() }.joinToString("  ·  ") + more
             }
             textSize = 14f
-            setTextColor(Color.argb(170, 255, 255, 255))
+            setTextColor(Color.argb(175, 255, 255, 255))
             typeface = ui.font(500)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
-        tile.addView(title)
+        tile.addView(head)
         tile.addView(line)
         tile.setOnClickListener {
+            if (bundle.size > 1) {
+                chooseCopy(bundle)
+                return@setOnClickListener
+            }
             remember("choices", signature(stream))
             play(stream)
         }
         tile.setOnFocusChangeListener { view, focused ->
             view.background = tileBackground(focused)
             ink(view, focused)
+            badges.forEach { it(focused) }
             grow(view, focused, 1.05f)
             if (focused) focusedUrl = stream.url
         }
         return tile
+    }
+
+    /** "Önerilen": the source LeXia would start itself, large, with a play button. */
+    private fun recommendedCard(stream: MediaStream): View {
+        val radius = dp(22).toFloat()
+        fun idle() = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                if (filmAccent != 0) Fx.blend(filmAccent, Color.BLACK, 0.35f).let { Color.argb(150, Color.red(it), Color.green(it), Color.blue(it)) }
+                else Color.argb(70, 255, 255, 255),
+                Color.argb(36, 255, 255, 255)
+            )
+        ).apply {
+            cornerRadius = radius
+            setStroke(dp(1), Color.argb(60, 255, 255, 255))
+        }
+        val focusedLook = GradientDrawable().apply { cornerRadius = radius; setColor(Color.WHITE) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(26), dp(20), dp(28), dp(20))
+            background = idle()
+            isFocusable = true
+            isClickable = true
+            tag = stream.url
+        }
+        val disc = android.widget.FrameLayout(this)
+        val discIdle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+        val discOn = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.INK) }
+        disc.background = discIdle
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_play)
+            setColorFilter(C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+            setPadding(dp(17), dp(17), dp(15), dp(17))
+        }
+        disc.addView(icon, android.widget.FrameLayout.LayoutParams(-1, -1))
+        card.addView(disc, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this).apply {
+            text = "ÖNERİLEN"
+            textSize = 12f
+            letterSpacing = 0.22f
+            setTextColor(Color.argb(165, 255, 255, 255))
+            typeface = ui.font(700)
+        })
+        col.addView(TextView(this).apply {
+            text = "Oynat  ·  ${sourceName(stream)}"
+            textSize = 26f
+            setTextColor(Color.WHITE)
+            typeface = ui.font(700)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
+        })
+        col.addView(TextView(this).apply {
+            text = listOf(sourceLine(stream), sizeText(stream)).filter { it.isNotBlank() }.joinToString("  ·  ")
+            textSize = 16f
+            setTextColor(Color.argb(185, 255, 255, 255))
+            typeface = ui.font(500)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4), 0, 0)
+        })
+        card.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(22) })
+        val badges = ArrayList<(Boolean) -> Unit>()
+        memoryBadge(stream)?.let {
+            val (b, paint) = cardBadge(it)
+            card.addView(b, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16) })
+            badges += paint
+        }
+        card.setOnClickListener {
+            remember("choices", signature(stream))
+            play(stream)
+        }
+        card.setOnFocusChangeListener { view, focused ->
+            view.background = if (focused) focusedLook else idle()
+            disc.background = if (focused) discOn else discIdle
+            icon.setColorFilter(if (focused) Color.WHITE else C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+            ink(view, focused)
+            badges.forEach { it(focused) }
+            grow(view, focused, 1.03f)
+            if (focused) focusedUrl = stream.url
+        }
+        return card
     }
 
     private fun addSectionTitle(title: String) {
@@ -1754,14 +1943,14 @@ class MediaSourcePickerActivity : Activity() {
 
     /** Dark glass over the film's picture, like the rest of LeXia. */
     private fun panelBackground() = GradientDrawable().apply {
-        cornerRadius = dp(16).toFloat()
-        setColor(Color.argb(34, 255, 255, 255))
-        setStroke(dp(1), Color.argb(26, 255, 255, 255))
+        cornerRadius = dp(18).toFloat()
+        setColor(Color.argb(130, 22, 22, 26))
+        setStroke(dp(1), Color.argb(38, 255, 255, 255))
     }
 
     /** Selected: a white plate with dark text, as everywhere else. */
     private fun focusedBackground() = GradientDrawable().apply {
-        cornerRadius = dp(16).toFloat()
+        cornerRadius = dp(18).toFloat()
         setColor(Color.WHITE)
     }
 
