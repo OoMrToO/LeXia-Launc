@@ -149,6 +149,9 @@ object Fx {
     /** Direction of the last D-pad move: -1 left, 1 right, -2 up, 2 down, 0 none. */
     @Volatile var lastDir = 0
 
+    /** A direction key is being held: cards pass without growing, tilting or shining (Press.held). */
+    @Volatile var held = false
+
     /** Blurred copy of the home screen, used behind panels and the settings screen. */
     @Volatile var backdrop: Bitmap? = null
 
@@ -181,10 +184,19 @@ object Fx {
         card.addView(edge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
 
-        return { focused ->
+        return fx@{ focused ->
             // Cancel stale focus animations first; rapid D-pad movement must not leave a card tilted or glowing.
             edge.animate().cancel()
             shine.animate().cancel()
+            if (held) {
+                // Passing by with the key held: only the white edge, at once.
+                edge.alpha = if (focused) 1f else 0f
+                shine.alpha = 0f
+                card.animate().cancel()
+                card.rotationX = 0f
+                card.rotationY = 0f
+                return@fx
+            }
             edge.animate().alpha(if (focused) 1f else 0f).setDuration(D.FAST).start()
             // The card's own colour glows around it while focused (its shadow takes the film's light).
             if (focused && !lite && android.os.Build.VERSION.SDK_INT >= 28) {

@@ -174,6 +174,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     /** The remote is on a poster below: after a breath, the picture and the facts are its. */
     fun focusOn(p: Pick) {
+        Preload.soon(activity, p)
         if (big) leaveShowcase()
         pending = p
         handler.removeCallbacks(followFocus)

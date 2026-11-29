@@ -51,6 +51,44 @@ internal object Housekeeping {
         }.start()
     }
 
+    private val warming = AtomicBoolean(false)
+
+    /**
+     * Gece önceden hazırlık: once a day, while the TV is idle (the screensaver), the posters of the
+     * day's lists (home rows and Keşfet's first rows) go to the disk folder, so in the morning
+     * everything shows at once. About 5–10 MB; Ayarlar › Görünüm can turn it off.
+     */
+    fun warmPictures(ctx: Context) {
+        val app = ctx.applicationContext
+        val prefs = Prefs(app)
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        if (!prefs.warmPictures || prefs.picturesWarmed == today || LeXiaCinema.playing || !warming.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val o = org.json.JSONObject(java.io.File(app.filesDir, "pick.json").readText())
+                val posters = LinkedHashSet<String>()
+                for (n in listOf("picks", "top10", "top10tv", "cinema", "platforms", "local", "soon")) {
+                    val a = o.optJSONArray(n) ?: continue
+                    for (i in 0 until minOf(a.length(), 20)) {
+                        a.optJSONObject(i)?.optString("poster")?.takeIf { it.startsWith("/") }?.let { posters.add(it) }
+                    }
+                }
+                var done = true
+                for (p in posters) {
+                    if (stop || LeXiaCinema.playing) { done = false; break }
+                    // The home screen's size and Keşfet's.
+                    Net.keep("https://image.tmdb.org/t/p/w500$p")
+                    Net.keep("https://image.tmdb.org/t/p/w342$p")
+                }
+                if (done) prefs.picturesWarmed = today
+            } catch (e: Exception) {
+                Log.w("LeXiaHousekeeping", "Pictures not readied: ${e.message}")
+            } finally {
+                warming.set(false)
+            }
+        }.start()
+    }
+
     /** The screensaver came on: Listem's films get their sources looked up, one after another. */
     fun prefetch(ctx: Context) {
         val app = ctx.applicationContext

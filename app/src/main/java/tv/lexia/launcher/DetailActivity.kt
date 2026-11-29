@@ -73,7 +73,8 @@ class DetailActivity : Activity() {
             if (row != null) siblings = row
             ctx.startActivity(
                 Intent(ctx, DetailActivity::class.java)
-                    .putExtra(EXTRA, p.toJson().toString())
+                    // The fuller copy readied while the remote stayed on its poster (Preload), if any.
+                    .putExtra(EXTRA, Preload.better(p).toJson().toString())
                     .putExtra(SURPRISE, surprise)
                     .putExtra(WHY, why)
             )
@@ -344,6 +345,9 @@ class DetailActivity : Activity() {
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
             ui.lift(playBtn, f, 1.08f, 18)
+            // The remote stays on "Oynat": the film's sources are looked up now, so a press starts it at once.
+            playBtn.removeCallbacks(readySources)
+            if (f) playBtn.postDelayed(readySources, 2_000)
         }
         if (!film.isSeries && isUpcoming()) cinemaState = "soon"
         playBtn.setOnClickListener {
@@ -1221,6 +1225,22 @@ class DetailActivity : Activity() {
                 row.animate().alpha(1f).setDuration(D.MED).start()
             }
         }.start()
+    }
+
+    /** Sources asked for once on this page (Oynat kept the remote two seconds). */
+    private var sourcesReadied = false
+
+    /**
+     * Oynat'ta kaynak hazırlığı: a film (not a series, not only in cinemas or still to come) gets
+     * its sources looked up in the background; they are kept for a few hours, so the source page
+     * starts at once. Once per page.
+     */
+    private val readySources = Runnable {
+        if (sourcesReadied || isFinishing || film.isSeries || film.id <= 0 || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
+        sourcesReadied = true
+        val p = film
+        val app = applicationContext
+        Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
