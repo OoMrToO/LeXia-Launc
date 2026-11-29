@@ -1268,7 +1268,7 @@ class ExploreActivity : Activity() {
         val g = gen
         runPool {
             // A filter changed meanwhile: this card is gone, skip its poster.
-            if (isFinishing || g != gen) return@execute
+            if (isFinishing || g != gen) return@runPool
             val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
@@ -1318,7 +1318,7 @@ class ExploreActivity : Activity() {
         img.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val g = gen
         runPool {
-            if (isFinishing || g != gen) return@execute
+            if (isFinishing || g != gen) return@runPool
             val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", ui.u(width), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
@@ -1356,7 +1356,7 @@ class ExploreActivity : Activity() {
             box.addView(logo, llp)
             val g = gen
             runPool {
-                if (isFinishing || g != gen) return@execute
+                if (isFinishing || g != gen) return@runPool
                 val b = Net.bitmap("https://image.tmdb.org/t/p/w300$path", ui.u(220), false)?.takeIf { !Img.isDark(it) }
                 runOnUiThread {
                     if (b == null || isFinishing || g != gen) return@runOnUiThread
