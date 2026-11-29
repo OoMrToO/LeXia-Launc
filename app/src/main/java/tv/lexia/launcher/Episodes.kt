@@ -98,11 +98,21 @@ object Episodes {
 
     private val lastById = HashMap<Int, Next>()
     private val lastByBackdrop = HashMap<String, Next>()
+    /** Yerli diziler (YerliTv): dates of Turkish channel series that the daily list may not carry; kept through [load]. */
+    private val extraLast = HashMap<Int, Next>()
+    private val extraNext = HashMap<Int, Next>()
+
+    fun extra(id: Int, last: Next?, next: Next?) = synchronized(this) {
+        if (id <= 0) return@synchronized
+        if (last != null) extraLast[id] = last else extraLast.remove(id)
+        if (next != null) extraNext[id] = next else extraNext.remove(id)
+        version++
+    }
 
     /** The episode of [p] that came out in the last [days] days, or null. */
     fun recent(p: Pick, days: Int = 7): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) lastById[p.id] else null) ?: lastByBackdrop[p.backdrop] } ?: return null
+        val n = synchronized(this) { (if (p.id > 0) lastById[p.id] ?: extraLast[p.id] else null) ?: lastByBackdrop[p.backdrop] } ?: return null
         val d = daysUntil(n.date) ?: return null
         return if (d in -days..0) n else null
     }
@@ -110,7 +120,7 @@ object Episodes {
     /** The coming episode of [p], or null if none is announced or it is already out. */
     fun of(p: Pick): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) byId[p.id] else null) ?: byBackdrop[p.backdrop] } ?: return null
+        val n = synchronized(this) { (if (p.id > 0) byId[p.id] ?: extraNext[p.id] else null) ?: byBackdrop[p.backdrop] } ?: return null
         val d = daysUntil(n.date) ?: return null
         return if (d >= 0) n else null
     }

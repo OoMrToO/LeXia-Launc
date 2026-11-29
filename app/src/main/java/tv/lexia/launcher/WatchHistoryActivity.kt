@@ -172,12 +172,12 @@ class WatchHistoryActivity : Activity() {
             else -> leftOff()
         }
         if (list.isEmpty()) {
-            val hint = when (tab) {
-                "series" -> "İzlediğin diziler burada, kaldığın bölümle birlikte görünür."
-                "done" -> "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür."
-                else -> "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün."
+            val (icon, title, hint) = when (tab) {
+                "series" -> Triple(R.drawable.ic_tv, "Henüz dizi yok", "İzlediğin diziler burada, kaldığın bölümle birlikte görünür.")
+                "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
+                else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
             }
-            grid.addView(ui.text(hint, 24, C.TEXT2, 400), ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))
+            grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 60))
             return
         }
         val cols = 7

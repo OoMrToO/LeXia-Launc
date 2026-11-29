@@ -16,6 +16,9 @@ internal object TmdbDiscover {
     /** TMDB's genre ids by their Turkish names (the names pick.json uses), per "movie" / "tv". */
     private val genres = HashMap<String, Map<String, Int>>()
 
+    /** Any TMDB page in Turkish (null without a key or on failure), for the few callers outside this file. */
+    fun json(path: String, params: Map<String, String> = emptyMap()): JSONObject? = get(path, params)
+
     private fun get(path: String, params: Map<String, String>): JSONObject? {
         val key = BuildConfig.TMDB_API_KEY
         if (key.isBlank()) return null
