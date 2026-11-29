@@ -4778,15 +4778,36 @@ class MainActivity : Activity() {
         return out
     }
 
+    private var rotationHeld = false
+
     private fun autoNext() {
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
         val busy = menu != null || moving != null || trailerBtn.hasFocus() || listBtn.hasFocus() || !hasWindowFocus() || level > 0
         val on = prefs.showPicks && (prefs.autoRotate || idle)
-        if (on && picks.size > 1 && !busy) next() else schedule()
+        when {
+            // Just let go: a full turn first, the film does not change under the remote at once.
+            on && picks.size > 1 && !busy && rotationHeld -> {
+                rotationHeld = false
+                schedule()
+            }
+            on && picks.size > 1 && !busy -> next()
+            // Waiting (the remote on Fragman or Listem, a menu, the rows): the bar stays full and
+            // the film turns once the remote moves on. It used to fill again and again on the same
+            // film (TV, 29 Kasım: "1/16 başa sarıp duruyor").
+            on && picks.size > 1 -> {
+                rotationHeld = true
+                progressAnim?.cancel()
+                progressFill?.scaleX = 1f
+                handler.removeCallbacks(rotate)
+                handler.postDelayed(rotate, 1_000L)
+            }
+            else -> schedule()
+        }
     }
 
     private fun schedule() {
+        rotationHeld = false
         handler.removeCallbacks(rotate)
         handler.postDelayed(rotate, rotateMs)
         startProgress()
