@@ -5266,6 +5266,8 @@ class MainActivity : Activity() {
         if (!prefs.lite && !prefs.liteAsked) handler.postDelayed(liteCheck, 25_000L)
         // Keşfet's list read ahead, quietly, so it opens at once.
         handler.postDelayed({ ExploreActivity.warm(this) }, 4_000L)
+        // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
+        handler.postDelayed({ YerliTv.warm(this) }, 6_000L)
         Fx.lite = prefs.lite
         NightSleep.schedule(this)
         Fx.zoomReset(frame)
