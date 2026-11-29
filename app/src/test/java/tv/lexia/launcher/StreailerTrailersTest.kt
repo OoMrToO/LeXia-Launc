@@ -160,19 +160,27 @@ class StreailerTrailersTest {
         assertNull(StreailerTrailers.cached(p))
     }
 
-    // 10. The home screen never waits: it reads only what is known, and asks nothing.
-    @Test fun homeTrailerNeverAsks() {
+    // 10. The home screen never waits: it answers at once from what is known (asking only in the background).
+    @Test fun homeTrailerAnswersAtOnceAndUsesTheAddonOnceKnown() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        StreailerTrailers.fetch = { gate.await(5, java.util.concurrent.TimeUnit.SECONDS); null }
         val p = film(Video("CCCCCCCCCC3", "Fragman"))
+        val t0 = System.nanoTime()
         assertEquals("CCCCCCCCCC3", p.homeTrailer)
-        assertEquals(0, asked)
+        assertTrue(System.nanoTime() - t0 < 1_000_000_000L)
+        gate.countDown()
+        // The background question finishes (no answer) before the next part starts.
+        val until = System.currentTimeMillis() + 3_000
+        while (!StreailerTrailers.known(p) && System.currentTimeMillis() < until) Thread.sleep(20)
+        StreailerTrailers.clearForTests()
+        StreailerTrailers.fetch = { asked++; answer }
         answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
         StreailerTrailers.lookup(p)
         assertEquals("AAAAAAAAAA1", p.homeTrailer)
-        // A subtitled one does not replace the home screen's trailer.
-        StreailerTrailers.clearForTests()
-        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Altyazılı Fragman", "AAAAAAAAAA1")
-        StreailerTrailers.lookup(p)
+        // It would not play: the film's own trailer, and the add-on's is not offered again.
+        assertEquals("CCCCCCCCCC3", StreailerTrailers.failed("AAAAAAAAAA1"))
         assertEquals("CCCCCCCCCC3", p.homeTrailer)
+        assertNull(StreailerTrailers.failed("CCCCCCCCCC3"))
     }
 
     // 11 + 12. Subtitles: a dubbed one gets none, a subtitled/original one keeps the YouTube Turkish ones.

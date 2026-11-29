@@ -813,6 +813,9 @@ class MainActivity : Activity() {
             val inBar = now != null && isInBar(now)
             if (inBar && barOpen) barGlass?.sweep(Fx.lastDir)
             setBarOpen(inBar)
+            // The trailer behind the film plays only while the film's buttons are chosen: moving to the
+            // top bar, a panel or a menu brings the picture back (TV, 25 Kasım: it kept playing).
+            if (now != null && ::buttons.isInitialized && !isInside(now, buttons)) stopHeroTrailer()
         }
         return bar
     }
@@ -1081,6 +1084,15 @@ class MainActivity : Activity() {
     }
 
     private var barQuiet = false
+
+    private fun isInside(v: View, parent: View): Boolean {
+        var x: View? = v
+        while (x != null) {
+            if (x === parent) return true
+            x = x.parent as? View
+        }
+        return false
+    }
 
     private fun isInBar(v: View): Boolean {
         var x: View? = v
@@ -1918,11 +1930,16 @@ class MainActivity : Activity() {
             if (first == null) first = weekend
             shortcuts.add(weekend)
         }
-        // Which one subscription covers most of Listem this month.
-        val best = PlatformMonthActivity.tally(this).first.firstOrNull()
-        if (best != null && "month" !in shortcutsOff) {
-            val total = prefs.watchlist.count { it.key !in prefs.watched }
-            val month = noticeRow(R.drawable.ic_tv, "Bu ay hangi platform?", "Listendeki $total filmin ${best.second.size} tanesi ${TrailerActivity.locative(best.first)}", false, focused = { tint(null) })
+        // What is new on the platforms this month (watched in LeXia; the platform is only information).
+        val fresh = PlatformMonthActivity.fresh(this)
+        if (fresh.isNotEmpty() && "month" !in shortcutsOff) {
+            val count = fresh.sumOf { it.second.size }
+            val where = when (fresh.size) {
+                1 -> TrailerActivity.locative(fresh[0].first)
+                2 -> "${fresh[0].first} ve ${TrailerActivity.locative(fresh[1].first)}"
+                else -> "${fresh[0].first}, ${fresh[1].first} ve diğerlerinde"
+            }
+            val month = noticeRow(R.drawable.ic_tv, "Bu ay platformlarda yeni", "$where $count yeni yapım", false, focused = { tint(null) })
             month.setOnClickListener {
                 closeMenu(false)
                 idleOff()
@@ -1931,7 +1948,7 @@ class MainActivity : Activity() {
             panel.addView(month, ui.ll(ui.match, ui.wrap, bottom = 4))
             if (first == null) first = month
             shortcuts.add(month)
-            shortcutMenu(month, "month", "Bu ay hangi platform?")
+            shortcutMenu(month, "month", "Bu ay platformlarda yeni")
         }
         // The line under the shortcuts, when there are any.
         if (shortcuts.isNotEmpty()) {
@@ -3641,7 +3658,7 @@ class MainActivity : Activity() {
             val added = prefs.listAdded
             val month = System.currentTimeMillis() - 30 * 86400_000L
             val old = prefs.watchlist.filter { (added[it.key] ?: Long.MAX_VALUE) < month }
-            if (prefs.watchlist.isNotEmpty()) tidy.add("Bu ay hangi platform?" to { closeMenu(false); PlatformMonthActivity.open(this) })
+            tidy.add("Bu ay platformlarda yeni" to { closeMenu(false); PlatformMonthActivity.open(this) })
             if (watched.isNotEmpty()) tidy.add("İzlediklerimi çıkar (${watched.size})" to { closeMenu(false); dropFromList(watched) })
             if (old.isNotEmpty()) tidy.add("Bir aydan eskileri çıkar (${old.size})" to { closeMenu(false); dropFromList(old) })
         }

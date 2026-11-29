@@ -89,7 +89,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             }
             activity.runOnUiThread {
                 if (mine != token || activity.isFinishing) return@runOnUiThread
-                if (source == null) finish(mine) else play(source, mine)
+                if (source != null) play(source, mine)
+                // The trailer add-on's trailer has no streams: the film's own one instead.
+                else StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
             }
         }
     }
@@ -127,7 +129,10 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (mine == token) finish(mine)
+                if (mine != token) return
+                // Failed before showing anything: the film's own trailer, when this was the add-on's.
+                val alt = if (texture.alpha == 0f) StreailerTrailers.failed(current) else null
+                if (alt != null) start(alt) else finish(mine)
             }
 
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
@@ -138,7 +143,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         // Its Turkish subtitles (its own, or YouTube's translation) come along, for the full screen.
         val hints = HashMap<String, SubtitleHint>()
-        source.turkishSubtitles?.let { address ->
+        // Not over a dubbed trailer, nor over one whose picture already has Turkish subtitles.
+        val title = source.title.lowercase(java.util.Locale("tr", "TR"))
+        source.turkishSubtitles?.takeUnless { source.turkishAudio || "dubla" in title || "altyaz" in title }?.let { address ->
             val uri = android.net.Uri.parse(address)
             hints[uri.toString()] = SubtitleHint("tr", SubtitleText.VTT)
             item.setSubtitleConfigurations(listOf(
