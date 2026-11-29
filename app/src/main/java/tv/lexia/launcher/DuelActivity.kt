@@ -80,8 +80,29 @@ class DuelActivity : Activity() {
         next()
     }
 
+    /** Behind the duel: the chosen film's picture, melted into colour, changing with the remote. */
+    private var ambient: ImageView? = null
+
+    private fun glowOf(img: ImageView) {
+        val a = ambient ?: return
+        val bmp = (img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        val soft = Fx.blurred(bmp, scale = 10, passes = 3) ?: return
+        a.animate().cancel()
+        a.animate().alpha(0f).setDuration(160).withEndAction {
+            a.setImageBitmap(soft)
+            a.animate().alpha(0.55f).setDuration(420).start()
+        }.start()
+    }
+
     private fun build() {
         frame.removeAllViews()
+        val amb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0f
+        }
+        frame.addView(amb, ui.fl(ui.match, ui.match))
+        ambient = amb
+        frame.addView(View(this).apply { setBackgroundColor(Color.argb(120, 0, 0, 0)) }, ui.fl(ui.match, ui.match))
         val head = ui.vbox()
         head.gravity = Gravity.CENTER_HORIZONTAL
         roundText = ui.label("")
@@ -158,7 +179,9 @@ class DuelActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(620), img)
+        Img.load(this, "w780", p.backdrop, ui.u(620), img) { ok -> if (ok && box.isFocused) glowOf(img) }
+        // The light sweep and coloured glow every chosen LeXia card has.
+        val shine = Fx.decorate(ui, box, 22)
         val ring = View(this)
         ring.background = ui.round(Color.TRANSPARENT, D.CARD, 5, Color.WHITE)
         ring.alpha = 0f
@@ -173,11 +196,15 @@ class DuelActivity : Activity() {
         if (p.runtime > 0) bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
         if (p.genres.isNotEmpty()) bits.add(p.genres.first())
         col.addView(ui.text(bits.joinToString("  ·  "), 20, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 8))
-        col.alpha = 0.75f
+        col.alpha = 0.6f
         box.setOnFocusChangeListener { _, f ->
-            ui.lift(col, f, 1.05f, 24)
+            // The chosen one comes forward, the other steps back a little.
+            ui.lift(col, f, 1.06f, 24)
+            if (!f) col.animate().scaleX(0.96f).scaleY(0.96f).setDuration(D.FAST).start()
             ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
-            col.animate().alpha(if (f) 1f else 0.75f).setDuration(D.FAST).start()
+            col.animate().alpha(if (f) 1f else 0.6f).setDuration(D.FAST).start()
+            shine(f)
+            if (f) glowOf(img)
         }
         // The picture takes focus and the press; the column only carries it.
         col.tag = box
@@ -192,7 +219,15 @@ class DuelActivity : Activity() {
         img.alpha = 0f
         frame.addView(img, ui.fl(ui.match, ui.match))
         val w = resources.displayMetrics.widthPixels
-        Img.load(this, if (w > 1280) "original" else "w1280", p.backdrop, w, img) { img.animate().alpha(1f).setDuration(D.SLOW).start() }
+        // Like a cinema screen opening: the picture grows from the middle, then drifts slowly closer.
+        img.scaleX = 0.82f
+        img.scaleY = 0.82f
+        Img.load(this, if (w > 1280) "original" else "w1280", p.backdrop, w, img) {
+            img.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(900)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .withEndAction { if (!Fx.lite) img.animate().scaleX(1.06f).scaleY(1.06f).setDuration(20_000).setInterpolator(android.view.animation.LinearInterpolator()).start() }
+                .start()
+        }
         val shade = View(this)
         shade.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, Color.argb(235, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(20, 0, 0, 0))
         frame.addView(shade, ui.fl(ui.match, ui.match))

@@ -120,6 +120,7 @@ class MediaAddonsActivity : Activity() {
         } ?: bg
         setContentView(root)
         Sound.attach(this)
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> lightCard(now) }
         addButton = add
         // The remote starts on the first button; a focused container would swallow every D-pad press.
         add.requestFocus()
@@ -637,9 +638,30 @@ class MediaAddonsActivity : Activity() {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = if (horizontal) Gravity.CENTER_VERTICAL else Gravity.NO_GRAVITY
         setPadding(ui.u(36), ui.u(30), ui.u(36), ui.u(30))
-        background = ui.round(Color.argb(24, 255, 255, 255), 30, 1, Color.argb(26, 255, 255, 255))
+        // Liquid Glass, as Ayarlar and the film page: the rim light glides with the remote.
+        background = ui.glass(Color.argb(ui.panelAlpha() - 60, 0x16, 0x16, 0x1B), 30, 2)
+        tag = CARD
         clipChildren = false
         clipToPadding = false
+    }
+
+    private val CARD = "lexia-glass-card"
+
+    /** The pane the remote is in: a little lighter, its rim light gliding the way the remote went. */
+    private var litCard: View? = null
+
+    private fun lightCard(focus: View?) {
+        var v: View? = focus
+        while (v != null && v.tag != CARD) v = v.parent as? View
+        if (v === litCard) {
+            (v?.background as? LiquidGlass)?.sweep(Fx.lastDir)
+            return
+        }
+        litCard?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(D.FAST)?.start()
+        litCard = v
+        v ?: return
+        (v.background as? LiquidGlass)?.sweep(Fx.lastDir)
+        v.animate().scaleX(1.01f).scaleY(1.01f).setDuration(D.SPRING).start()
     }
 
     private fun cardParams() = LinearLayout.LayoutParams(

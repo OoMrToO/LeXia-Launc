@@ -52,7 +52,7 @@ internal object SeasonDone {
 
         val poster = ImageView(a)
         poster.scaleType = ImageView.ScaleType.CENTER_CROP
-        poster.background = ui.round(C.CARD, 18)
+        poster.background = ui.round(C.CARD, D.CARD)
         poster.clipToOutline = true
         poster.elevation = ui.uf(20)
         card.addView(poster, ui.ll(ui.u(250), ui.u(375), right = 46))

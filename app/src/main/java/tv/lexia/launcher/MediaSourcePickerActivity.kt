@@ -582,48 +582,101 @@ class MediaSourcePickerActivity : Activity() {
                 } else onClick()
             }
         }
-        val still = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        // Apple TV's episode row: a wide still with its progress on it, the number over the name.
+        val frame = android.widget.FrameLayout(this).apply {
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
                 }
             }
             setBackgroundColor(Color.argb(40, 255, 255, 255))
         }
-        card.addView(still, LinearLayout.LayoutParams(dp(208), dp(117)).apply { rightMargin = dp(18) })
+        val still = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        frame.addView(still, android.widget.FrameLayout.LayoutParams(-1, -1))
+        card.addView(frame, LinearLayout.LayoutParams(dp(256), dp(144)).apply { rightMargin = dp(22) })
         // No still yet (a series not out): the series' own picture, dimmed, instead of an empty box.
-        if (episode.thumbnail.isNotBlank()) Img.load(this, "w300", episode.thumbnail, dp(208), still)
+        if (episode.thumbnail.isNotBlank()) Img.load(this, "w300", episode.thumbnail, dp(256), still)
         else if (film.backdrop.isNotBlank()) {
             still.alpha = 0.5f
-            Img.load(this, "w300", film.backdrop, dp(208), still)
+            Img.load(this, "w300", film.backdrop, dp(256), still)
         }
         val named = !placeholderName(episode.title)
+        val progress = playback.progress(episode.id)
+        val finished = progress == null && playback.isFinished(episode.id)
+        // A soft shade at the bottom of the still, for the bar on it.
+        if (progress != null || finished) frame.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(170, 0, 0, 0), Color.TRANSPARENT))
+        }, android.widget.FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
+        // How much of it was watched, on the still itself.
+        if (progress != null) {
+            val track = android.widget.FrameLayout(this).apply {
+                background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(Color.argb(90, 255, 255, 255)) }
+            }
+            val fill = View(this).apply {
+                background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(Color.WHITE) }
+            }
+            track.addView(fill, android.widget.FrameLayout.LayoutParams(0, -1))
+            track.post {
+                fill.layoutParams = fill.layoutParams.apply { width = (track.width * progress.coerceAtLeast(0.03f)).toInt() }
+            }
+            frame.addView(track, android.widget.FrameLayout.LayoutParams(-1, dp(4), Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(10)) })
+        }
+        // Watched: a small tick in the corner.
+        if (finished) {
+            still.alpha = 0.6f
+            frame.addView(TextView(this).apply {
+                text = "✓"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(C.INK)
+                typeface = ui.font(800)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            }, android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
+        }
+        // Chosen: a play button rises in the middle of the still.
+        val play = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(215, 255, 255, 255)) }
+            alpha = 0f
+            scaleX = 0.8f
+            scaleY = 0.8f
+        }
+        play.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_play)
+            setColorFilter(C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+            setPadding(dp(13), dp(12), dp(11), dp(12))
+        }, android.widget.FrameLayout.LayoutParams(-1, -1))
+        if (!isUnreleased(episode)) frame.addView(play, android.widget.FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
 
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (episode.episode > 0) texts.addView(TextView(this).apply {
+            text = "${episode.episode}. BÖLÜM"
+            textSize = 12f
+            letterSpacing = 0.2f
+            setTextColor(hue())
+            typeface = ui.font(800)
+            setPadding(0, 0, 0, dp(4))
+        })
         texts.addView(TextView(this).apply {
             text = if (named) episode.title else if (episode.episode > 0) "${episode.episode}. Bölüm" else "Bölüm"
-            textSize = 19f
+            textSize = 21f
             setTextColor(Color.WHITE)
             typeface = ui.font(700)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        val progress = playback.progress(episode.id)
-        val finished = progress == null && playback.isFinished(episode.id)
         val facts = listOfNotNull(
-            if (episode.episode > 0 && named) "${episode.episode}. Bölüm" else null,
             "✓ İzlendi".takeIf { finished },
+            progress?.let { "Yarıda kaldı" },
             releaseDay(episode).takeIf { it.isNotBlank() },
             episode.runtime.takeIf { it > 0 }?.let { "$it dk" },
             "Henüz yayınlanmadı".takeIf { isUnreleased(episode) }
         )
-        texts.addView(TextView(this).apply {
+        if (facts.isNotEmpty()) texts.addView(TextView(this).apply {
             text = facts.joinToString("  ·  ")
             textSize = 13f
-            setTextColor(hue())
-            typeface = ui.font(700)
+            setTextColor(Color.argb(170, 255, 255, 255))
+            typeface = ui.font(600)
             setPadding(0, dp(5), 0, 0)
         })
         if (episode.overview.isNotBlank()) texts.addView(TextView(this).apply {
@@ -632,35 +685,16 @@ class MediaSourcePickerActivity : Activity() {
             setTextColor(Color.argb(150, 255, 255, 255))
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.1f)
-            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, dp(8), 0, 0)
         })
-        // How much of it was watched, as a thin bar under the text.
-        if (progress != null) {
-            val track = android.widget.FrameLayout(this).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(2).toFloat()
-                    setColor(Color.argb(60, 255, 255, 255))
-                }
-            }
-            val fill = View(this).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(2).toFloat()
-                    setColor(hue())
-                }
-            }
-            track.addView(fill, android.widget.FrameLayout.LayoutParams(0, -1))
-            track.post {
-                fill.layoutParams = fill.layoutParams.apply { width = (track.width * progress.coerceAtLeast(0.03f)).toInt() }
-            }
-            texts.addView(track, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(10); rightMargin = dp(40) })
-        }
-        if (finished) still.alpha = 0.55f
         card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.setOnFocusChangeListener { view, focused ->
             view.background = if (focused) focusedBackground() else panelBackground()
             ink(view, focused)
             grow(view, focused, 1.015f)
+            play.animate().alpha(if (focused) 1f else 0f).scaleX(if (focused) 1f else 0.8f).scaleY(if (focused) 1f else 0.8f)
+                .setDuration(if (focused) D.SPRING else D.FAST).start()
         }
         content.addView(card, fullWidthParams(bottom = 10))
         return card
