@@ -375,6 +375,12 @@ class DetailActivity : Activity() {
             }
         }
         if (film.trailer.isEmpty()) trailer.visibility = View.GONE
+        // The remote on "Fragmanı izle": the trailer's video address is found now, so it starts at once.
+        val style = trailer.onFocusChangeListener
+        trailer.setOnFocusChangeListener { v, f ->
+            style?.onFocusChange(v, f)
+            if (f) TrailerActivity.warm(this, film)
+        }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
         if (film.trailer.isEmpty() && film.id > 0) completeFromTmdb()
@@ -407,7 +413,7 @@ class DetailActivity : Activity() {
         another.setOnClickListener {
             Surprise.next(this)
             finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         if (!surprise) another.visibility = View.GONE
         for (b in listOf(playBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, remindBtn, another)) {
@@ -994,7 +1000,7 @@ class DetailActivity : Activity() {
         stopPageTrailer()
         Sound.event(Sound.OPEN)
         open(this, next)
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         super.finish()
         return true
     }
@@ -1113,7 +1119,7 @@ class DetailActivity : Activity() {
         Sound.event(Sound.BACK)
         @Suppress("DEPRECATION")
         super.onBackPressed()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private lateinit var tonight: TextView

@@ -196,7 +196,7 @@ class SettingsActivity : Activity() {
             slideOut(-1) { render(back, true) }
         } else {
             finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -906,7 +906,7 @@ class SettingsActivity : Activity() {
     }
     private fun lookPage() = Page(
         "Görünüm", R.drawable.ic_brush,
-        keys = listOf("bg", "card", "appShape", "heroSource", "greet", "clock24", "weather", "ambience", "heroTrailer", "heroTrailerSound", "navSound", "soundSet", "morningCard", "lite", "bigText", "glass"),
+        keys = listOf("bg", "card", "appShape", "heroSource", "greet", "clock24", "weather", "ambience", "heroTrailer", "heroTrailerSound", "navSound", "soundSet", "morningCard", "lite", "bigText", "textSize", "glass"),
         preview = "home"
     ) {
         listOf(
@@ -934,10 +934,15 @@ class SettingsActivity : Activity() {
                 listOf(0, 1, 2), listOf("Koyu", "Orta", "Şeffaf"),
                 { prefs.glass }, { prefs.glass = it }
             ),
-            toggle(
-                "Büyük yazı",
-                "Bütün yazılar biraz büyür; uzaktan okumak kolaylaşır. Ana ekran yeniden çizilir.",
-                { prefs.bigText }, { prefs.bigText = it }
+            choice(
+                "Yazı boyutu",
+                "Bütün yazıların boyutu; uzaktan okumak için büyüt. Seçince altta yeni boyutta bir örnek çıkar, ana ekran yeniden çizilir.",
+                listOf(0, 1, 2, 3), listOf("Küçük", "Normal", "Büyük", "Çok büyük"),
+                { prefs.textSize }, {
+                    prefs.textSize = it
+                    // The message is drawn with the new size: what every page will look like.
+                    Glass.toast(this, "Yazılar böyle görünecek: Bu akşam ne izlesek?")
+                }
             ),
             Header("ÜST ÇUBUK"),
             toggle("Karşılama", "Sol üstte “Günaydın”, “İyi akşamlar” gibi selamlama.", { prefs.greet }, { prefs.greet = it }),
@@ -1355,7 +1360,7 @@ class SettingsActivity : Activity() {
         val home = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(home)
         finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private fun safetyPage() = Page("Güvenlik", R.drawable.ic_lock) {

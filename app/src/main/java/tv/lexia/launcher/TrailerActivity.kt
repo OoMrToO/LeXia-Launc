@@ -95,6 +95,32 @@ class TrailerActivity : Activity() {
          */
         fun bestTrailer(p: Pick): String = StreailerTrailers.choose(p, StreailerTrailers.cached(p))
 
+        private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
+
+        /**
+         * Readies [p]'s trailer before it is asked for (the remote is on "Fragmanı izle"): the add-on's
+         * answer, then the video address at the size this page will want. Only the address, no video;
+         * once per film per run, and not in light mode or with the embedded player.
+         */
+        fun warm(a: Activity, p: Pick) {
+            if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !warmed.add(p.key)) return
+            @Suppress("DEPRECATION")
+            val tallest = a.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
+            val height = if (tallest >= 2000) 2160 else 1080
+            val hdr = TrailerDecoders.screenHdr(a)
+            try {
+                Thread {
+                    try {
+                        StreailerTrailers.lookup(p)
+                        val id = bestTrailer(p)
+                        if (ID.matches(id)) YouTubeStreams.find(id, height, TrailerDecoders::canDecode, hdr)
+                    } catch (_: Exception) {
+                    }
+                }.apply { isDaemon = true }.start()
+            } catch (_: Throwable) {
+            }
+        }
+
         /** The film's Turkish-dubbed trailer, else its Turkish-subtitled one; null when it has neither. */
         fun turkishTrailer(p: Pick): String? {
             val tr = java.util.Locale("tr", "TR")
@@ -120,7 +146,7 @@ class TrailerActivity : Activity() {
                     .putStringArrayListExtra(EXTRA_LIST, ArrayList(ok.map { ids[it] }))
                     .putStringArrayListExtra(EXTRA_TITLES, ArrayList(ok.map { titles.getOrElse(it) { "" } }))
             )
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         private val ID = Regex("^[A-Za-z0-9_-]{6,20}$")
 
@@ -133,7 +159,7 @@ class TrailerActivity : Activity() {
             val prefs = Prefs(a)
             if (prefs.trailerInApp) {
                 a.startActivity(Intent(a, TrailerActivity::class.java).putExtra(EXTRA_ID, id).putExtra(EXTRA_TITLE, title))
-                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             } else {
                 pendingFilms = emptyList()
                 youtube(a, id)
@@ -2139,7 +2165,7 @@ class TrailerActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     override fun onPause() {

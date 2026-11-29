@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LeXia's page change: a short fade (Android's own fade_in takes half a second). -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="170"
+    android:fromAlpha="0.0"
+    android:toAlpha="1.0"
+    android:interpolator="@android:anim/decelerate_interpolator" />

@@ -28,7 +28,7 @@ class PersonActivity : Activity() {
 
         fun open(activity: Activity, name: String, directing: Boolean = false) {
             activity.startActivity(Intent(activity, PersonActivity::class.java).putExtra(NAME, name).putExtra(DIRECTING, directing))
-            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -266,6 +266,6 @@ class PersonActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

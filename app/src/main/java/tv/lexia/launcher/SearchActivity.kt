@@ -43,7 +43,7 @@ class SearchActivity : Activity() {
         fun open(ctx: Context, query: String = "", local: List<Pick> = emptyList()) {
             if (local.isNotEmpty()) pool = local
             ctx.startActivity(Intent(ctx, SearchActivity::class.java).putExtra(QUERY, query))
-            (ctx as? Activity)?.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            (ctx as? Activity)?.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** How long the typing must pause before TMDB is asked. */
@@ -63,6 +63,9 @@ class SearchActivity : Activity() {
     private lateinit var recentLabel: android.widget.TextView
     private lateinit var recentRow: LinearLayout
     private lateinit var recentScroll: HorizontalScrollView
+    /** "TÜRLER": while nothing is typed, genre tiles that open Keşfet on that genre. */
+    private lateinit var genreLabel: android.widget.TextView
+    private lateinit var genreScroll: HorizontalScrollView
     private lateinit var titlesLabel: android.widget.TextView
     private lateinit var titlesRow: LinearLayout
     private lateinit var titlesScroll: HorizontalScrollView
@@ -169,6 +172,14 @@ class SearchActivity : Activity() {
         titlesScroll = scroller(titlesRow)
         page.addView(titlesScroll, ui.ll(m, ui.u(420)))
 
+        genreLabel = ui.label("TÜRLER", C.TEXT3)
+        page.addView(genreLabel, ui.ll(w, w, top = 4, bottom = 6))
+        val genreRow = row()
+        Prefs.GENRES.sortedBy { g -> prefs().likedGenres().indexOf(g).let { if (it < 0) 99 else it } }
+            .take(12).forEach { genreRow.addView(genreTile(it)) }
+        genreScroll = scroller(genreRow)
+        page.addView(genreScroll, ui.ll(m, w))
+
         peopleLabel = ui.label("KİŞİLER", C.TEXT3)
         peopleLabel.visibility = View.GONE
         page.addView(peopleLabel, ui.ll(w, w, top = 4, bottom = 6))
@@ -224,7 +235,7 @@ class SearchActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -256,6 +267,7 @@ class SearchActivity : Activity() {
             return
         }
         showRecent(false)
+        showGenres(false)
         status.text = "Aranıyor…"
         if (isDestroyed) return
         worker.execute {
@@ -301,6 +313,7 @@ class SearchActivity : Activity() {
         titlesLabel.text = "BUGÜN POPÜLER"
         status.text = if (list.isEmpty()) "Bir film, dizi ya da oyuncu adı yaz" else ""
         showRecent(true)
+        showGenres(true)
         titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, list.map { titleCard(it) })
@@ -328,6 +341,40 @@ class SearchActivity : Activity() {
         titles.firstOrNull()?.let { backdrop(it) }
         if (total == 0) jumpWhenReady = false
         if (jumpWhenReady) jumpToResults()
+    }
+
+    // ---------- Genres ----------
+
+    private var prefsCache: Prefs? = null
+    private fun prefs() = prefsCache ?: Prefs(this).also { prefsCache = it }
+
+    private fun showGenres(on: Boolean) {
+        val vis = if (on) View.VISIBLE else View.GONE
+        genreLabel.visibility = vis
+        genreScroll.visibility = vis
+    }
+
+    /** A genre in its own colours, its name over the bottom; OK opens Keşfet on it. */
+    private fun genreTile(name: String): View {
+        val (dark, bright) = ExploreActivity.genreColors(name)
+        val tile = FrameLayout(this)
+        tile.isFocusable = true
+        tile.isClickable = true
+        tile.background = ui.gradient(GradientDrawable.Orientation.BL_TR, dark, bright, radius = D.CARD)
+        tile.clipToOutline = true
+        val t = ui.text(name, 24, C.TEXT, 800)
+        t.maxLines = 1
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
+        lp.setMargins(ui.u(20), 0, ui.u(16), ui.u(16))
+        tile.addView(t, lp)
+        val fx = Fx.decorate(ui, tile, D.CARD)
+        tile.setOnFocusChangeListener { _, f ->
+            ui.lift(tile, f, 1.08f, 30)
+            fx(f)
+        }
+        tile.setOnClickListener { ExploreActivity.openGenre(this, name) }
+        tile.layoutParams = ui.ll(ui.u(250), ui.u(130), right = 24)
+        return tile
     }
 
     // ---------- Recent searches ----------

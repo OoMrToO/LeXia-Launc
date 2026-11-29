@@ -102,6 +102,7 @@ soundSet text
 startApp text
 success:$address long
 tasteAsked bool
+textSize int
 tester bool
 trailerAt text
 trailerInApp bool

@@ -63,8 +63,8 @@ class Ui(private val ctx: Context) {
 
     private val scale = ctx.resources.displayMetrics.widthPixels / 1920f
     private val prefs = Prefs(ctx)
-    /** Ayarlar › Görünüm › Büyük yazı: every text 12% larger. */
-    private val textScale get() = if (prefs.bigText) 1.12f else 1f
+    /** Ayarlar › Görünüm › Yazı boyutu: every text a little smaller or larger. */
+    private val textScale get() = when (prefs.textSize) { 0 -> 0.92f; 2 -> 1.12f; 3 -> 1.25f; else -> 1f }
     /** Ayarlar › Görünüm › Cam: how much of the picture shows through panels and menus. */
     private val glass get() = prefs.glass
 

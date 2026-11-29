@@ -299,6 +299,8 @@ class Prefs(ctx: Context) {
     var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
+    /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
+    var textSize: Int get() = int("textSize", if (bigText) 2 else 1); set(v) = putInt("textSize", v)
     /** Glass behind panels and menus: 0 dark, 1 medium, 2 see-through. */
     var glass: Int get() = int("glass", 1); set(v) = putInt("glass", v)
     /** The genre step of the first-run guide was shown. */

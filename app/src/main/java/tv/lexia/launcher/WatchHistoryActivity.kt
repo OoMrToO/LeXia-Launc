@@ -27,7 +27,7 @@ class WatchHistoryActivity : Activity() {
     companion object {
         fun open(context: Activity) {
             context.startActivity(Intent(context, WatchHistoryActivity::class.java))
-            context.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            context.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         private val EPISODE = Regex(":(\\d+):(\\d+)$")
@@ -328,6 +328,6 @@ class WatchHistoryActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

@@ -46,7 +46,7 @@ class MediaSourcePickerActivity : Activity() {
         /** Source tiles in a row. */
         private const val GRID_COLUMNS = 4
         /** Once the first sources are in, how long the rest get before the best so far is played. */
-        private const val AUTO_WAIT_MS = 6_000L
+        private const val AUTO_WAIT_MS = 4_000L
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
@@ -60,7 +60,7 @@ class MediaSourcePickerActivity : Activity() {
                     .putExtra(EXTRA_FILM, film.toJson().toString())
                     .putExtra(EXTRA_RESUME, resumeEpisode)
             )
-            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -887,6 +887,16 @@ class MediaSourcePickerActivity : Activity() {
         renderStreams()
         // The favourite provider answered: its best source starts now, nothing else is waited for.
         if (auto != Auto.NO && searching && fresh.any { isFavorite(it) }) {
+            playBestNow()
+            return
+        }
+        // A site that opens quickly here and has always played well, in Full HD or better, that this TV
+        // shows well: started now instead of waiting for the slower add-ons (the film starts sooner).
+        if (auto != Auto.NO && searching && favoriteName.isBlank() && fresh.any { st ->
+                val site = sourceName(st)
+                memory.fast(site) && memory.proven(site) && st.tags.tier(tv) > 0 && !st.tags.belowMin(1080) &&
+                    st.tags.troubleOn(tv).isEmpty() && !st.tags.cinemaCopy
+            }) {
             playBestNow()
             return
         }

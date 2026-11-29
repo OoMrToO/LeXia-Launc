@@ -85,7 +85,7 @@ class WeekendActivity : Activity() {
         fun open(a: Activity) {
             Prefs(a).weekendSeen = weekKey()
             a.startActivity(Intent(a, WeekendActivity::class.java))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -692,6 +692,6 @@ class WeekendActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }
