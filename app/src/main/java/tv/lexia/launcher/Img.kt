@@ -72,7 +72,6 @@ object Img {
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
         cache.get(url)?.let {
             into.setImageBitmap(it)
-            Fx.glowFrom(into, it)
             done(true)
             return
         }
