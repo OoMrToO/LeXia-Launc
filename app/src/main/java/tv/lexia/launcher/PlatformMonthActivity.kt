@@ -82,13 +82,29 @@ class PlatformMonthActivity : Activity() {
     private var at = 0
     private val tr = Locale("tr", "TR")
 
+    /** The chosen film's picture behind the page, softly changing as the remote moves. */
+    private lateinit var backdrop: ImageView
+    private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
-        fresh = fresh(this)
-        listed = tally(this).first.toMap()
         val frame = FrameLayout(this)
         frame.setBackgroundColor(Color.parseColor("#0A0B10"))
+        backdrop = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0.55f
+        }
+        frame.addView(backdrop, ui.fl(ui.match, ui.match))
+        // Dark from the left (where the words are) and from the bottom: the film shows on the right.
+        frame.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(240, 8, 9, 13), Color.argb(170, 8, 9, 13), Color.argb(60, 8, 9, 13)))
+        }, ui.fl(ui.match, ui.match))
+        frame.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.argb(235, 8, 9, 13), Color.TRANSPARENT))
+        }, ui.fl(ui.match, ui.u(360), android.view.Gravity.BOTTOM))
         body = ui.vbox()
         body.setPadding(ui.u(130), ui.u(80), ui.u(130), ui.u(60))
         body.clipChildren = false
@@ -96,7 +112,17 @@ class PlatformMonthActivity : Activity() {
         frame.addView(body, ui.fl(ui.match, ui.match))
         setContentView(frame)
         Sound.attach(this)
-        show()
+        // The list is read off the main thread: the page opens at once.
+        Thread {
+            val f = fresh(this)
+            val l = tally(this).first.toMap()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                fresh = f
+                listed = l
+                show()
+            }
+        }.start()
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()
     }
@@ -169,18 +195,40 @@ class PlatformMonthActivity : Activity() {
         row.clipToPadding = false
         row.addView(posters)
         body.addView(row, ui.ll(ui.match, ui.wrap, top = 20))
-        val title = ui.text(films.first().title, 30, C.TEXT, 700)
+        val title = ui.text(films.first().title, 34, C.TEXT, 700)
         body.addView(title, ui.ll(ui.wrap, ui.wrap, top = 6))
+        val story = ui.text("", 22, C.TEXT2, 400)
+        story.maxLines = 2
+        story.ellipsize = android.text.TextUtils.TruncateAt.END
+        story.maxWidth = ui.u(1100)
+        story.setLineSpacing(0f, 1.15f)
+        body.addView(story, ui.ll(ui.wrap, ui.wrap, top = 8))
         for (k in 0 until posters.childCount) {
             val v = posters.getChildAt(k)
             val p = films[k]
+            val glow = (v.getTag(R.id.lexia_anim) as? (Boolean) -> Unit)
             v.setOnFocusChangeListener { _, f ->
                 ui.lift(v, f, 1.08f)
-                if (f) title.text = listOfNotNull(p.title, p.year.takeIf { it.isNotBlank() }).joinToString("  ·  ")
+                glow?.invoke(f)
+                if (f) {
+                    title.text = listOfNotNull(p.title, p.year.takeIf { it.isNotBlank() }, p.genres.firstOrNull()).joinToString("  ·  ")
+                    story.text = p.overview
+                    showPicture(p)
+                }
             }
             v.setOnClickListener { DetailActivity.open(this, p) }
         }
         (chosen ?: posters.getChildAt(0))?.requestFocus()
+    }
+
+    /** The film's picture behind the page, a moment after the remote stops on it. */
+    private fun showPicture(p: Pick) {
+        pictureSoon.removeCallbacksAndMessages(null)
+        if (p.backdrop.isBlank()) return
+        pictureSoon.postDelayed({
+            if (isFinishing) return@postDelayed
+            Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false)
+        }, 260)
     }
 
     private fun poster(p: Pick): View {
@@ -190,6 +238,8 @@ class PlatformMonthActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
+        // The light and glow every LeXia poster has when chosen.
+        box.setTag(R.id.lexia_anim, Fx.decorate(ui, box, D.CARD))
         Img.load(this, "w500", p.poster, ui.u(150), img)
         box.layoutParams = ui.ll(ui.u(150), ui.u(225), right = 18)
         box.isFocusable = true

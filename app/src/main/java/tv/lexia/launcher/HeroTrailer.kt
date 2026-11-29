@@ -145,6 +145,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                     texture.animate().alpha(1f).setDuration(1400).start()
                     onShowing?.invoke(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
+                    watchEnd(mine)
                 }
             }
 
@@ -188,6 +189,44 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         )
         exo.prepare()
         exo.playWhenReady = true
+    }
+
+    /**
+     * The end, softly: a little before the trailer's last seconds (often black frames or a studio
+     * card) the picture comes forward a touch and melts into the film's still, the sound going with
+     * it, instead of cutting back to the picture at once (TV, 29 Kasım).
+     */
+    private fun watchEnd(mine: Int) {
+        stage.postDelayed(object : Runnable {
+            override fun run() {
+                if (mine != token) return
+                val p = player ?: return
+                val left = p.duration - p.currentPosition
+                if (p.duration > 10_000 && left in 1..END_FADE_MS) {
+                    endSoftly(mine)
+                    return
+                }
+                stage.postDelayed(this, 250)
+            }
+        }, 1_000)
+    }
+
+    private fun endSoftly(mine: Int) {
+        val v = view ?: return finish(mine)
+        onShowing?.invoke(false)
+        volumeRise?.cancel()
+        player?.let { p ->
+            if (p.volume > 0.02f) volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, 0f).apply {
+                duration = 1_400
+                addUpdateListener { player?.volume = it.animatedValue as Float }
+                start()
+            }
+        }
+        v.animate().cancel()
+        v.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1_600)
+            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+            .withEndAction { if (mine == token) finish(mine) }
+            .start()
     }
 
     private fun finish(mine: Int) {
@@ -238,6 +277,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     private companion object {
         const val SOUND_AFTER_MS = 4_000L
+        /** How long before the trailer's end its picture starts melting into the film's still. */
+        const val END_FADE_MS = 2_500L
         const val SOUND_LEVEL = 0.7f
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
         const val STUTTER_FRAMES = 40
