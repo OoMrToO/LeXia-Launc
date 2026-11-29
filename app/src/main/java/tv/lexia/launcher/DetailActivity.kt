@@ -247,19 +247,16 @@ class DetailActivity : Activity() {
             top.addView(t, ui.ll(w, w, top = 14))
         }
         val meta = ui.hbox()
-        if (film.imdb > 0) {
-            val imdb = ui.text("IMDb", 15, Color.BLACK, 800)
-            imdb.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-            imdb.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
-            meta.addView(imdb)
-            meta.addView(
-                ui.text(String.format(Locale("tr", "TR"), "%.1f", film.imdb), 22, C.TEXT, 600),
-                ui.ll(w, w, left = 12, right = 26)
-            )
-        }
+        // The IMDb score as a ring that fills to it.
+        if (film.imdb > 0) meta.addView(ScoreRing(this, ui, film.imdb), ui.ll(ui.u(78), ui.u(78), right = 26))
         if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, right = 24))
         meta.addView(ui.text(film.details(), 21, C.TEXT2, 500))
         top.addView(meta, ui.ll(w, w, top = 22))
+        // What the best copy found for it is ("4K · Dolby Vision · Atmos 5.1"), when sources are known.
+        val quality = ui.hbox()
+        quality.visibility = View.GONE
+        top.addView(quality, ui.ll(w, w, top = 16))
+        showQuality(quality)
         Episodes.of(film)?.let {
             val ep = ui.text(Episodes.line(it), 21, C.TEXT, 600)
             // The film's own colour once its picture is in.
@@ -1170,6 +1167,47 @@ class DetailActivity : Activity() {
         }
         tonight.text = "◷  " + parts.joinToString("  ·  ")
         tonight.visibility = View.VISIBLE
+    }
+
+    /**
+     * Quality badges from the sources found lately for this film (or the one it last played from):
+     * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
+     */
+    private fun showQuality(row: LinearLayout) {
+        if (film.isSeries) return
+        val key = film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
+        if (key.isEmpty()) return
+        val tv = TvAbility.of(this)
+        Thread {
+            val memory = SourceMemory(applicationContext)
+            val known = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key)))
+                .filter { !it.tags.cinemaCopy && it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
+            val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
+                ?: return@Thread
+            val t = best.tags
+            val bits = listOfNotNull(
+                t.resolutionName.takeIf { it.isNotEmpty() },
+                t.hdr.takeIf { it.isNotEmpty() },
+                listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() },
+                t.turkish.takeIf { it.isNotEmpty() }
+            )
+            if (bits.isEmpty()) return@Thread
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                row.removeAllViews()
+                for (b in bits) {
+                    val v = ui.text(b, 16, C.TEXT, 700)
+                    v.letterSpacing = 0.06f
+                    v.includeFontPadding = false
+                    v.setPadding(ui.u(12), ui.u(6), ui.u(12), ui.u(6))
+                    v.background = ui.round(Color.argb(40, 255, 255, 255), D.BADGE, 1, Color.argb(150, 255, 255, 255))
+                    row.addView(v, ui.ll(ui.wrap, ui.wrap, right = 12))
+                }
+                row.alpha = 0f
+                row.visibility = View.VISIBLE
+                row.animate().alpha(1f).setDuration(D.MED).start()
+            }
+        }.start()
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */

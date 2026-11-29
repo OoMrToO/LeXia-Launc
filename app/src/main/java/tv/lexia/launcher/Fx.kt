@@ -450,6 +450,7 @@ object Fx {
 
     /** Puts [bmp] on [into] with a short cross-fade from what was there (a shimmer, a soft picture). */
     fun fadeIn(into: android.widget.ImageView, bmp: Bitmap, ms: Int = 320) {
+        glowFrom(into, bmp)
         val old = into.drawable
         if (old == null || lite) {
             into.setImageBitmap(bmp)
@@ -463,6 +464,35 @@ object Fx {
         td.startTransition(ms)
         // A plain picture afterwards, so whoever copies it (the zoom into a film page) gets the picture.
         into.postDelayed({ if (into.drawable === td) into.setImageBitmap(bmp) }, ms + 40L)
+    }
+
+    /**
+     * The card holding [img] glows in its picture's own colour when it is lifted (focused): its
+     * shadow takes the picture's average colour, brightened, as on Apple TV. Android 9 and later
+     * (older TVs keep the plain shadow); nothing in light mode. One 1×1 copy of the picture.
+     */
+    fun glowFrom(img: View, bmp: Bitmap) {
+        if (lite || android.os.Build.VERSION.SDK_INT < 28) return
+        var card: View? = img
+        for (i in 0 until 3) {
+            if (card == null || card.isFocusable) break
+            card = card.parent as? View
+        }
+        val target = card?.takeIf { it.isFocusable } ?: return
+        val c = try {
+            val one = Bitmap.createScaledBitmap(bmp, 1, 1, true)
+            val px = one.getPixel(0, 0)
+            if (one !== bmp) one.recycle()
+            px
+        } catch (e: Exception) { return }
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(c, hsv)
+        // Grey pictures glow soft white; coloured ones in a livelier shade of their colour.
+        hsv[1] = if (hsv[1] < 0.12f) 0f else (hsv[1] * 1.4f).coerceIn(0.45f, 0.9f)
+        hsv[2] = 1f
+        val glow = android.graphics.Color.HSVToColor(hsv)
+        target.outlineSpotShadowColor = glow
+        target.outlineAmbientShadowColor = glow
     }
 
     /**
