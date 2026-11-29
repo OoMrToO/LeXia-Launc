@@ -160,7 +160,23 @@ class WatchHistoryActivity : Activity() {
 
     /** Listem and the reminders, as cards of this page (they were not played: no dates). */
     private fun listed() = prefs.watchlist.map { WatchHistory.Entry(it, 0L, 0L) }
-    private fun reminded() = prefs.reminders.map { WatchHistory.Entry(it, 0L, 0L) }
+    /** Days until a date ("yyyy-MM-dd"), or null. */
+    private fun until(date: String) = if (date.isBlank()) null else Episodes.daysUntil(date)
+
+    /** The nearest date still to come for [p]: in cinemas, then at home (digital); a series' next episode. */
+    private fun nextDate(p: Pick): Int? =
+        listOfNotNull(until(p.release), until(p.digital), Episodes.of(p)?.let { until(it.date) }).filter { it >= 0 }.minOrNull()
+
+    /**
+     * Beklediklerim: what was asked to be reminded of, and Listem's titles not out yet (not in
+     * cinemas, or in cinemas but not at home yet), the nearest first; the ones already out last.
+     */
+    private fun reminded(): List<WatchHistory.Entry> {
+        val waiting = prefs.watchlist.filter { p -> !p.isSeries && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
+        return (prefs.reminders + waiting).distinctBy { it.key }
+            .sortedBy { nextDate(it) ?: 9999 }
+            .map { WatchHistory.Entry(it, 0L, 0L) }
+    }
 
     private fun buildTabs() {
         tabBar.removeAllViews()
@@ -180,8 +196,7 @@ class WatchHistoryActivity : Activity() {
         add("Yarım kalanlar", "left", leftOff().size)
         add("Diziler", "series", series().size)
         add("Bitirdiklerim", "done", finished().size)
-        val reminders = prefs.reminders.size
-        if (reminders > 0 || tab == "remind") add("Hatırlattıkların", "remind", reminders)
+        add("Beklediklerim", "remind", reminded().size)
     }
 
     private fun show() {
@@ -196,7 +211,7 @@ class WatchHistoryActivity : Activity() {
         if (list.isEmpty()) {
             val (icon, title, hint) = when (tab) {
                 "list" -> Triple(R.drawable.ic_list, "Listen boş", "Bir filmin sayfasında “Listeme ekle”ye bas; sonra izlemek istediklerin burada toplanır.")
-                "remind" -> Triple(R.drawable.ic_bell, "Hatırlatma yok", "Çıkmamış bir filmin sayfasında “Hatırlat”a bas; çıkınca haber veririm.")
+                "remind" -> Triple(R.drawable.ic_bell, "Beklediğin film yok", "Çıkmamış bir filmin sayfasında “Hatırlat”a bas ya da Listene ekle; vizyona ve dijitale çıkacağı gün burada sayılır.")
                 "series" -> Triple(R.drawable.ic_tv, "Henüz dizi yok", "İzlediğin diziler burada, kaldığın bölümle birlikte görünür.")
                 "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
@@ -243,19 +258,28 @@ class WatchHistoryActivity : Activity() {
         }
     }
 
-    /** "3 gün sonra çıkıyor", "12 Aralık'ta çıkıyor", "Çıktı". */
+    /**
+     * The countdown: "Vizyonda: 12 gün", "Yarın sinemalarda", then "Dijitalde: 3 Ocak" once it is in
+     * cinemas; a series' next episode; "Çıktı" when nothing is left to wait for.
+     */
     private fun releaseLine(p: Pick): String {
-        val date = p.release.ifEmpty { p.digital }
-        val d = Episodes.daysUntil(date) ?: return p.year
-        return when {
-            d <= 0 -> "Çıktı"
-            d == 1 -> "Yarın çıkıyor"
-            d < 7 -> "$d gün sonra çıkıyor"
+        if (p.isSeries) return Episodes.of(p)?.let { Episodes.badge(it) } ?: "Çıktı"
+        fun day(date: String, d: Int): String = when {
+            d == 0 -> "bugün"
+            d == 1 -> "yarın"
+            d < 14 -> "$d gün"
             else -> try {
-                val at = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!.time
-                java.text.SimpleDateFormat("d MMMM", tr).format(java.util.Date(at)) + suffix(at) + " çıkıyor"
-            } catch (e: Exception) { p.year }
+                java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
+            } catch (e: Exception) { "$d gün" }
         }
+        val cinema = until(p.release)
+        val home = until(p.digital)
+        val parts = ArrayList<String>()
+        if (cinema != null && cinema > 0) parts.add(if (cinema == 1) "Yarın sinemalarda" else "Vizyonda: " + day(p.release, cinema))
+        else if (cinema != null && cinema == 0) parts.add("Bugün sinemalarda")
+        else if (cinema != null && home != null && home > 0) parts.add("Sinemada")
+        if (home != null && home >= 0) parts.add("Dijitalde: " + day(p.digital, home))
+        return parts.joinToString("  ·  ").ifEmpty { "Çıktı" }
     }
 
     /** "'de", "'da", "'te", "'ta" after "12 Kasım" and the like: the month's last sound decides. */
@@ -326,7 +350,8 @@ class WatchHistoryActivity : Activity() {
         poster.isLongClickable = true
         poster.setOnLongClickListener {
             if (tab == "list" || tab == "remind") {
-                val mine = tab == "list"
+                // In Beklediklerim a title may be there as a reminder or from Listem.
+                val mine = tab == "list" || prefs.reminders.none { it.key == p.key }
                 Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "")) { i ->
                     if (i == 0) DetailActivity.open(this, p)
                     else {
