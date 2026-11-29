@@ -1265,7 +1265,7 @@ class SettingsActivity : Activity() {
         keys = listOf("keyRed", "keyGreen", "keyYellow", "keyBlue")
     ) {
         val actions = listOf("night", "bell", "history", "explore", "search", "apps", "calendar", "none")
-        val names = listOf("Sinema Gecesi", "Bildirimler", "İzlediklerim", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
+        val names = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
         listOf(
             Note("Ana ekranda kumandanın renkli tuşlarına basınca seçtiğin yer hemen açılır."),
             choice("Kırmızı tuş", "", actions, names, { prefs.colorKey("red") }, { prefs.setColorKey("red", it) }),

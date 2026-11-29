@@ -265,6 +265,19 @@ class Ui(private val ctx: Context) {
         t.background = round(bg, D.BADGE)
     }
 
+    /** "↑ Yükselişte" on a card whose title is climbing fast ([TmdbDiscover.rising]); nothing otherwise. */
+    fun risingBadge(card: FrameLayout, p: Pick, gravity: Int = Gravity.TOP or Gravity.START) {
+        if (p.id <= 0 || "${p.kind}:${p.id}" !in TmdbDiscover.rising) return
+        val t = text("↑ Yükselişte", 14, C.INK, 800)
+        t.includeFontPadding = false
+        t.setPadding(u(10), u(5), u(10), u(5))
+        t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
+        t.elevation = uf(4)
+        val lp = fl(wrap, wrap, gravity)
+        lp.setMargins(u(10), u(10), u(10), 0)
+        card.addView(t, lp)
+    }
+
     /** Age rating as a small outlined box ("13+"), next to the IMDb badge. */
     fun certBadge(text: String = ""): TextView {
         val t = text(text, 16, C.TEXT, 700)

@@ -476,6 +476,7 @@ class SearchActivity : Activity() {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w500", p.poster, ui.u(cw), img)
+        ui.risingBadge(poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 19, C.TEXT2, 500)
         title.maxLines = 1

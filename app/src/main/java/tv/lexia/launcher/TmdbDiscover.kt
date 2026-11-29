@@ -16,6 +16,36 @@ internal object TmdbDiscover {
     /** TMDB's genre ids by their Turkish names (the names pick.json uses), per "movie" / "tv". */
     private val genres = HashMap<String, Map<String, Int>>()
 
+    /**
+     * "Yükselişte": titles climbing fast, as "movie:123" / "tv:123": in today's top 15 of TMDB's
+     * trending list while far lower (or absent) in this week's. Asked at most every six hours.
+     */
+    @Volatile var rising: Set<String> = emptySet()
+        private set
+    @Volatile private var risingAt = 0L
+
+    fun loadRising() {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || System.currentTimeMillis() - risingAt < 6 * 3600_000L) return
+        val out = HashSet<String>()
+        var reached = false
+        for (kind in listOf("movie", "tv")) {
+            fun ids(window: String, pages: Int): List<Int> = (1..pages).flatMap { pg ->
+                val a = get("trending/$kind/$window", mapOf("page" to pg.toString()))?.optJSONArray("results") ?: return@flatMap emptyList<Int>()
+                reached = true
+                (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id")?.takeIf { id -> id > 0 } }
+            }
+            val day = ids("day", 1).take(15)
+            val week = ids("week", 2)
+            day.forEachIndexed { rank, id ->
+                val before = week.indexOf(id)
+                if (before < 0 || before - rank >= 8) out.add("$kind:$id")
+            }
+        }
+        if (!reached) return
+        rising = out
+        risingAt = System.currentTimeMillis()
+    }
+
     /** Any TMDB page in Turkish (null without a key or on failure), for the few callers outside this file. */
     fun json(path: String, params: Map<String, String> = emptyMap()): JSONObject? = get(path, params)
 

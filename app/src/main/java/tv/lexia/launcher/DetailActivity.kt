@@ -256,7 +256,11 @@ class DetailActivity : Activity() {
         val quality = ui.hbox()
         quality.visibility = View.GONE
         top.addView(quality, ui.ll(w, w, top = 16))
-        showQuality(quality)
+        // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
+        val voices = ui.text("", 19, C.TEXT2, 600)
+        voices.visibility = View.GONE
+        top.addView(voices, ui.ll(w, w, top = 12))
+        showQuality(quality, voices)
         Episodes.of(film)?.let {
             val ep = ui.text(Episodes.line(it), 21, C.TEXT, 600)
             // The film's own colour once its picture is in.
@@ -1173,23 +1177,32 @@ class DetailActivity : Activity() {
      * Quality badges from the sources found lately for this film (or the one it last played from):
      * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
      */
-    private fun showQuality(row: LinearLayout) {
+    private fun showQuality(row: LinearLayout, voices: TextView) {
         if (film.isSeries) return
         val key = film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
         if (key.isEmpty()) return
         val tv = TvAbility.of(this)
         Thread {
             val memory = SourceMemory(applicationContext)
-            val known = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key)))
-                .filter { !it.tags.cinemaCopy && it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
+            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
+            val langs = listOfNotNull(
+                "Türkçe dublaj".takeIf { all.any { it.tags.turkish == "Dublaj" } },
+                "Türkçe altyazılı".takeIf { all.any { it.tags.turkish == "Altyazılı" } },
+                "Orijinal".takeIf { all.any { it.tags.turkish.isEmpty() } }
+            )
+            if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                voices.text = "Bulunan kopyalar:  " + langs.joinToString("  ·  ")
+                voices.visibility = View.VISIBLE
+            }
+            val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
             val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
                 ?: return@Thread
             val t = best.tags
             val bits = listOfNotNull(
                 t.resolutionName.takeIf { it.isNotEmpty() },
                 t.hdr.takeIf { it.isNotEmpty() },
-                listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() },
-                t.turkish.takeIf { it.isNotEmpty() }
+                listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() }
             )
             if (bits.isEmpty()) return@Thread
             runOnUiThread {

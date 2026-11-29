@@ -5287,6 +5287,8 @@ class MainActivity : Activity() {
         handler.postDelayed({ ExploreActivity.warm(this) }, 4_000L)
         // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
         handler.postDelayed({ YerliTv.warm(this) }, 6_000L)
+        // "Yükselişte" badges for Keşfet and the search page.
+        handler.postDelayed({ Thread { try { TmdbDiscover.loadRising() } catch (_: Exception) {} }.start() }, 8_000L)
         Fx.lite = prefs.lite
         NightSleep.schedule(this)
         Fx.zoomReset(frame)

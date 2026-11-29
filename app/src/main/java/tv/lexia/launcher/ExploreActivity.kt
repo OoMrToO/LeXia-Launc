@@ -107,6 +107,7 @@ class ExploreActivity : Activity() {
         fun warm(ctx: android.content.Context) {
             val app = ctx.applicationContext
             Thread { try { parsed(app) } catch (e: Exception) { } }.start()
+            Thread { try { TmdbDiscover.loadRising() } catch (e: Exception) { } }.start()
         }
 
         /** A genre's two colours (dark, bright), for its tile here and in the search page. */
@@ -1257,6 +1258,7 @@ class ExploreActivity : Activity() {
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
+        ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
@@ -1328,6 +1330,7 @@ class ExploreActivity : Activity() {
         }
         WatchMarks.add(ui, box, WatchMarks.of(playback, p))
         channelBadge(box, p)
+        ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 1
