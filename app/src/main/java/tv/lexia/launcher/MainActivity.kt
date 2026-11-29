@@ -2083,7 +2083,7 @@ class MainActivity : Activity() {
             for (f in n.films) {
                 val col = ui.vbox()
                 val tile = FrameLayout(this)
-                tile.background = ui.round(C.CARD, 14)
+                tile.background = ui.round(C.CARD, D.CARD)
                 tile.clipToOutline = true
                 val img = ImageView(this)
                 img.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2117,7 +2117,7 @@ class MainActivity : Activity() {
         fun countdownCard(n: Notice, unread: Boolean, w: Int): FrameLayout {
             val p = n.pick
             val card = FrameLayout(this)
-            card.background = ui.round(C.CARD, 20)
+            card.background = ui.round(C.CARD, D.CARD)
             card.clipToOutline = true
             val pic = ImageView(this)
             pic.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2315,7 +2315,7 @@ class MainActivity : Activity() {
         if (pick != null && (pick.poster.isNotEmpty() || pick.backdrop.isNotEmpty())) {
             val v = ImageView(this)
             v.scaleType = ImageView.ScaleType.CENTER_CROP
-            v.background = ui.round(C.CARD, 10)
+            v.background = ui.round(C.CARD, D.CARD)
             v.clipToOutline = true
             row.addView(v, ui.ll(ui.u(54), ui.u(80), right = 20))
             Img.load(this, "w185", pick.poster.ifEmpty { pick.backdrop }, ui.u(54), v)

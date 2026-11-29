@@ -153,14 +153,14 @@ class DuelActivity : Activity() {
         val box = FrameLayout(this)
         box.isFocusable = true
         box.isClickable = true
-        box.background = ui.round(C.CARD, 22)
+        box.background = ui.round(C.CARD, D.CARD)
         box.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w780", p.backdrop, ui.u(620), img)
         val ring = View(this)
-        ring.background = ui.round(Color.TRANSPARENT, 22, 5, Color.WHITE)
+        ring.background = ui.round(Color.TRANSPARENT, D.CARD, 5, Color.WHITE)
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
         col.addView(box, ui.ll(ui.u(620), ui.u(350)))

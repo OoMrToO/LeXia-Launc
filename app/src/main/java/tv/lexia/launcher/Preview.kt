@@ -108,7 +108,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
             i.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
             row.addView(i, ui.ll(ui.u(size), ui.u(size), right = 6))
         }
-        row.addView(ui.text(Fx.weatherTemp, size, C.TEXT, 500))
+        row.addView(ui.miniText(Fx.weatherTemp, size, C.TEXT, 500))
         return row
     }
 
@@ -134,11 +134,11 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         }
         scrim(box, false)
         val col = ui.vbox()
-        val title = ui.text("", 20, C.TEXT, 600)
+        val title = ui.miniText("", 20, C.TEXT, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         title.maxWidth = ui.u(330)
-        val line = ui.text("", 12, C.TEXT2, 400)
+        val line = ui.miniText("", 12, C.TEXT2, 400)
         line.maxLines = 2
         line.ellipsize = TextUtils.TruncateAt.END
         line.maxWidth = ui.u(330)
@@ -210,7 +210,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
             box.addView(g, ui.fl(ui.match, ui.match))
         }
         // The preview is about a third of the screen: the subtitle shrinks with it.
-        val line = ui.text("— Bu gece her şey değişecek.\n— Hazır mısın?", 11 * size / 100, Color.WHITE, if (look == 2) 800 else 600)
+        val line = ui.miniText("— Bu gece her şey değişecek.\n— Hazır mısın?", 11 * size / 100, Color.WHITE, if (look == 2) 800 else 600)
         line.gravity = Gravity.CENTER
         line.setLineSpacing(0f, 1.1f)
         when (look) {
@@ -256,12 +256,12 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
                 h < 18 -> "İyi günler"
                 else -> "İyi akşamlar"
             }
-            val g = ui.text(if (prefs.name.isEmpty()) hello else "$hello, ${prefs.name}", 15, C.TEXT, 600)
+            val g = ui.miniText(if (prefs.name.isEmpty()) hello else "$hello, ${prefs.name}", 15, C.TEXT, 600)
             g.maxLines = 1
             g.ellipsize = TextUtils.TruncateAt.END
             left.addView(g)
         }
-        val date = ui.text(SimpleDateFormat("d MMMM EEEE", tr).format(Calendar.getInstance().time).uppercase(tr), 8, C.TEXT3, 600)
+        val date = ui.miniText(SimpleDateFormat("d MMMM EEEE", tr).format(Calendar.getInstance().time).uppercase(tr), 8, C.TEXT3, 600)
         date.letterSpacing = 0.18f
         left.addView(date, ui.ll(ui.wrap, ui.wrap, top = 2))
         top.addView(left, ui.ll(0, ui.wrap, weight = 1f))
@@ -273,12 +273,12 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
 
         val bottom = ui.vbox()
         if (film != null && prefs.showPicks) {
-            val t = ui.text(film.title, 22, C.TEXT, 800)
+            val t = ui.miniText(film.title, 22, C.TEXT, 800)
             t.maxLines = 1
             t.ellipsize = TextUtils.TruncateAt.END
             t.maxWidth = ui.u(380)
             bottom.addView(t)
-            val m = ui.text(film.details(2), 9, C.TEXT2, 500)
+            val m = ui.miniText(film.details(2), 9, C.TEXT2, 500)
             m.maxLines = 1
             bottom.addView(m, ui.ll(ui.wrap, ui.wrap, top = 3, bottom = 12))
         }

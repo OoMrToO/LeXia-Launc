@@ -47,7 +47,7 @@ internal object Ticket {
         body.elevation = ui.uf(24)
         val poster = ImageView(a)
         poster.scaleType = ImageView.ScaleType.CENTER_CROP
-        poster.background = ui.round(C.CARD, 12)
+        poster.background = ui.round(C.CARD, D.CARD)
         poster.clipToOutline = true
         body.addView(poster, ui.ll(ui.u(146), ui.u(219), right = 30))
         Img.load(a, "w342", film.poster.ifEmpty { film.backdrop }, ui.u(146), poster)

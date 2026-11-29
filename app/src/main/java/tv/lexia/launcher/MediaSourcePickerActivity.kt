@@ -2002,9 +2002,9 @@ class MediaSourcePickerActivity : Activity() {
 
     /** A focused card grows a little with a soft spring; back to size when it is left. */
     private fun grow(v: View, focused: Boolean, scale: Float) {
-        val to = if (focused) scale else 1f
+        val to = if (focused) D.grow(scale) else 1f
         v.animate().scaleX(to).scaleY(to).setDuration(if (focused) D.SPRING else D.FAST)
-            .setInterpolator(if (focused) android.view.animation.OvershootInterpolator(1.4f) else android.view.animation.DecelerateInterpolator())
+            .setInterpolator(if (focused) D.settle() else android.view.animation.DecelerateInterpolator())
             .start()
     }
 

@@ -948,7 +948,7 @@ class TrailerActivity : Activity() {
         nextCard.background = ui.glass(Color.argb(140, 20, 20, 26), D.PLATE, 2, 0.8f)
         nextThumb = ImageView(this)
         nextThumb.scaleType = ImageView.ScaleType.CENTER_CROP
-        nextThumb.background = ui.round(Color.parseColor("#1C2A3A"), 10)
+        nextThumb.background = ui.round(Color.parseColor("#1C2A3A"), D.CARD)
         nextThumb.clipToOutline = true
         nextCard.addView(nextThumb, ui.ll(ui.u(150), ui.u(84)))
         val nextText = ui.vbox()

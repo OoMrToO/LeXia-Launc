@@ -679,9 +679,9 @@ class MediaAddonsActivity : Activity() {
                 val t = view as TextView
                 t.background = if (focused) focusedLook else idle
                 t.setTextColor(if (focused) C.INK else t.idleInk)
-                val to = if (focused) 1.06f else 1f
+                val to = if (focused) D.GROW_CARD else 1f
                 t.animate().scaleX(to).scaleY(to).setDuration(if (focused) D.SPRING else D.FAST)
-                    .setInterpolator(if (focused) android.view.animation.OvershootInterpolator(1.4f) else android.view.animation.DecelerateInterpolator())
+                    .setInterpolator(if (focused) D.settle() else android.view.animation.DecelerateInterpolator())
                     .start()
             }
         }
