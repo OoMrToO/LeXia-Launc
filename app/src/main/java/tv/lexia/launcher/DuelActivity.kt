@@ -28,7 +28,7 @@ class DuelActivity : Activity() {
         fun open(a: Activity, films: List<Pick>) {
             pending = films
             a.startActivity(Intent(a, DuelActivity::class.java))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -233,6 +233,6 @@ class DuelActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

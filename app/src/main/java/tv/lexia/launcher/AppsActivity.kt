@@ -234,6 +234,6 @@ class AppsActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

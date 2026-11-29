@@ -99,6 +99,24 @@ class Prefs(ctx: Context) {
     /** Seconds between films in the screensaver. */
     var saverSec: Int get() = int("saverSec", 20); set(v) = putInt("saverSec", v)
 
+    /**
+     * The remote's coloured keys on the home screen: "night" (Sinema Gecesi), "bell", "history",
+     * "explore", "search", "apps", "calendar" or "none".
+     */
+    fun colorKey(color: String): String = when (color) {
+        "red" -> str("keyRed").ifEmpty { "night" }
+        "green" -> str("keyGreen").ifEmpty { "bell" }
+        "yellow" -> str("keyYellow").ifEmpty { "history" }
+        else -> str("keyBlue").ifEmpty { "explore" }
+    }
+
+    fun setColorKey(color: String, action: String) = when (color) {
+        "red" -> putStr("keyRed", action)
+        "green" -> putStr("keyGreen", action)
+        "yellow" -> putStr("keyYellow", action)
+        else -> putStr("keyBlue", action)
+    }
+
     /** Screensaver look: "trailers" (silent trailer marathon, half an hour, then pictures) or "stills" (pictures). */
     var saverStyle: String get() = str("saverStyle").ifEmpty { "trailers" }; set(v) = putStr("saverStyle", v)
     /** Nightly sleep time as minutes after midnight; -1 = off. */
@@ -229,6 +247,8 @@ class Prefs(ctx: Context) {
     var trailerInApp: Boolean get() = bool("trailerInApp", true); set(v) = putBool("trailerInApp", v)
     /** Trailers play in LeXia's own player, without YouTube's page; the embedded player is the fallback. */
     var trailerNative: Boolean get() = bool("trailerNative", true); set(v) = putBool("trailerNative", v)
+    /** Ayarlar › Fragman kalitesi: the tallest trailer picture, 720, 1080 (default) or 2160 (4K, with HDR on an HDR screen). */
+    var trailerRes: Int get() = int("trailerRes", 1080); set(v) = putInt("trailerRes", v)
     /** Sound to start a film with: "" the TV's language, "orig" whatever the file puts first, or a language code. */
     var playAudioLang: String get() = str("playAudioLang"); set(v) = putStr("playAudioLang", v)
     /** Subtitles to start a film with: "" the TV's language, "off" none, or a language code. */
@@ -281,6 +301,8 @@ class Prefs(ctx: Context) {
     var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
+    /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
+    var textSize: Int get() = int("textSize", if (bigText) 2 else 1); set(v) = putInt("textSize", v)
     /** Glass behind panels and menus: 0 dark, 1 medium, 2 see-through. */
     var glass: Int get() = int("glass", 1); set(v) = putInt("glass", v)
     /** The genre step of the first-run guide was shown. */
@@ -296,6 +318,8 @@ class Prefs(ctx: Context) {
     var weekendSeen: String get() = str("weekendSeen"); set(v) = putStr("weekendSeen", v)
     /** Hafta sonu programı: this week's films for Friday evening, Saturday and Sunday (JSON). */
     var weekendPlan: String get() = str("weekendPlan"); set(v) = putStr("weekendPlan", v)
+    /** Arama: the last searches whose results were opened, newest first, one per line (at most 8). */
+    var searches: String get() = str("searches"); set(v) = putStr("searches", v)
     /** The morning card ("Günaydın") after the first start of the day. */
     var morningCard: Boolean get() = bool("morningCard", true); set(v) = putBool("morningCard", v)
     /** Day ("yyyy-MM-dd") the morning card was shown. */

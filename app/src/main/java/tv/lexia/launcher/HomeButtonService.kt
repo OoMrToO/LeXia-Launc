@@ -34,7 +34,7 @@ class HomeButtonService : AccessibilityService() {
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
         if (event.action == KeyEvent.ACTION_UP) {
             paused = false
-            goHome()
+            goHome(key = true)
         }
         return true
     }
@@ -84,20 +84,23 @@ class HomeButtonService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun goHome() {
+    /** [key]: the Home key itself (pressed twice, LeXia shows the last used apps), not a stock screen. */
+    private fun goHome(key: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastLaunch < 400) return
+        if (!key && now - lastLaunch < 400) return
         lastLaunch = now
         try {
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(HOME_KEY, key)
             )
         } catch (e: Exception) {
         }
     }
 
     companion object {
+        const val HOME_KEY = "lexia_home_key"
         @Volatile var instance: HomeButtonService? = null
 
         /** Apps the user opened from LeXia since it started; they are left alone. */

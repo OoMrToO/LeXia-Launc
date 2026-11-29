@@ -43,7 +43,7 @@ class SearchActivity : Activity() {
         fun open(ctx: Context, query: String = "", local: List<Pick> = emptyList()) {
             if (local.isNotEmpty()) pool = local
             ctx.startActivity(Intent(ctx, SearchActivity::class.java).putExtra(QUERY, query))
-            (ctx as? Activity)?.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            (ctx as? Activity)?.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** How long the typing must pause before TMDB is asked. */
@@ -58,6 +58,14 @@ class SearchActivity : Activity() {
 
     private lateinit var box: EditText
     private lateinit var status: android.widget.TextView
+    /** "Tekrar dene" beside the status line, only after a search that could not reach TMDB. */
+    private lateinit var retry: android.widget.TextView
+    private lateinit var recentLabel: android.widget.TextView
+    private lateinit var recentRow: LinearLayout
+    private lateinit var recentScroll: HorizontalScrollView
+    /** "TÜRLER": while nothing is typed, genre tiles that open Keşfet on that genre. */
+    private lateinit var genreLabel: android.widget.TextView
+    private lateinit var genreScroll: HorizontalScrollView
     private lateinit var titlesLabel: android.widget.TextView
     private lateinit var titlesRow: LinearLayout
     private lateinit var titlesScroll: HorizontalScrollView
@@ -107,7 +115,7 @@ class SearchActivity : Activity() {
         // The search box: a magnifier, the words, a white edge while the remote is on it.
         val field = ui.hbox()
         field.gravity = Gravity.CENTER_VERTICAL
-        val idle = ui.round(Color.argb(34, 255, 255, 255), 44, 1, Color.argb(46, 255, 255, 255))
+        val idle = ui.glass(Color.argb(34, 255, 255, 255), 44, 2, 0.9f)
         val on = ui.round(Color.argb(52, 255, 255, 255), 44, 2, Color.WHITE)
         field.background = idle
         field.setPadding(ui.u(34), 0, ui.u(34), 0)
@@ -131,14 +139,46 @@ class SearchActivity : Activity() {
         box.setOnFocusChangeListener { _, f -> field.background = if (f) on else idle }
         page.addView(field, ui.ll(ui.u(1160), ui.u(96)))
 
+        val statusLine = ui.hbox()
+        statusLine.clipChildren = false
+        statusLine.clipToPadding = false
         status = ui.text("", 21, C.TEXT3, 500)
-        page.addView(status, ui.ll(w, w, left = 2, top = 18))
+        statusLine.addView(status, ui.ll(w, w, left = 2, right = 24))
+        retry = ui.pill("Tekrar dene", 52, 20, primary = true)
+        retry.visibility = View.GONE
+        retry.setOnClickListener {
+            lastQuery = null
+            jumpWhenReady = true
+            search(box.text.toString())
+        }
+        statusLine.addView(retry)
+        page.addView(statusLine, ui.ll(w, w, top = 18))
+
+        // What was searched before: typing with the remote is slow, so one press brings it back.
+        recentLabel = ui.label("SON ARAMALARIN", C.TEXT3)
+        recentLabel.visibility = View.GONE
+        page.addView(recentLabel, ui.ll(w, w, top = 30))
+        recentRow = ui.hbox()
+        recentRow.clipChildren = false
+        recentRow.clipToPadding = false
+        recentRow.setPadding(ui.u(4), ui.u(16), ui.u(110), ui.u(8))
+        recentScroll = scroller(recentRow)
+        recentScroll.visibility = View.GONE
+        page.addView(recentScroll, ui.ll(m, w))
 
         titlesLabel = ui.label("BUGÜN POPÜLER", C.TEXT3)
         page.addView(titlesLabel, ui.ll(w, w, top = 34, bottom = 6))
         titlesRow = row()
         titlesScroll = scroller(titlesRow)
         page.addView(titlesScroll, ui.ll(m, ui.u(420)))
+
+        genreLabel = ui.label("TÜRLER", C.TEXT3)
+        page.addView(genreLabel, ui.ll(w, w, top = 4, bottom = 6))
+        val genreRow = row()
+        Prefs.GENRES.sortedBy { g -> prefs().likedGenres().indexOf(g).let { if (it < 0) 99 else it } }
+            .take(12).forEach { genreRow.addView(genreTile(it)) }
+        genreScroll = scroller(genreRow)
+        page.addView(genreScroll, ui.ll(m, w))
 
         peopleLabel = ui.label("KİŞİLER", C.TEXT3)
         peopleLabel.visibility = View.GONE
@@ -195,7 +235,7 @@ class SearchActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -221,10 +261,13 @@ class SearchActivity : Activity() {
         }
         lastQuery = q
         val mine = ++token
+        retry.visibility = View.GONE
         if (q.length < 2) {
             showPopular()
             return
         }
+        showRecent(false)
+        showGenres(false)
         status.text = "Aranıyor…"
         if (isDestroyed) return
         worker.execute {
@@ -239,7 +282,17 @@ class SearchActivity : Activity() {
             // Titles of today's list keep their richer data (trailer, IMDb score).
             if (found == null) {
                 runOnUiThread {
-                    if (mine == token && !isFinishing) status.text = "Arama yapılamadı. İnternet bağlantısını kontrol et."
+                    if (mine == token && !isFinishing) {
+                        status.text = "Arama yapılamadı. İnternet bağlantısını kontrol et."
+                        retry.visibility = View.VISIBLE
+                        // The query is kept, so "Tekrar dene" asks again instead of being skipped.
+                        lastQuery = null
+                        if (jumpWhenReady) {
+                            jumpWhenReady = false
+                            hideKeyboard()
+                            retry.post { retry.requestFocus() }
+                        }
+                    }
                 }
                 return@execute
             }
@@ -259,6 +312,10 @@ class SearchActivity : Activity() {
         val list = pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20)
         titlesLabel.text = "BUGÜN POPÜLER"
         status.text = if (list.isEmpty()) "Bir film, dizi ya da oyuncu adı yaz" else ""
+        showRecent(true)
+        showGenres(true)
+        titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, list.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
         peopleLabel.visibility = View.GONE
@@ -270,17 +327,96 @@ class SearchActivity : Activity() {
     private fun showResults(q: String, titles: List<Pick>, people: List<TmdbDiscover.Found>) {
         val total = titles.size + people.size
         status.text = if (total == 0) "“$q” için sonuç bulunamadı" else "“$q”  ·  $total sonuç"
-        titlesLabel.text = "FİLMLER VE DİZİLER"
-        titlesLabel.visibility = if (titles.isEmpty()) View.GONE else View.VISIBLE
+        // Nothing found: today's popular titles stay, so the page is not empty and the remote has a row.
+        val shown = if (total == 0) pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20) else titles
+        titlesLabel.text = if (total == 0) "BUNLARA GÖZ AT" else "FİLMLER VE DİZİLER"
+        titlesLabel.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
-        fill(titlesRow, titles.map { titleCard(it) })
+        fill(titlesRow, shown.map { titleCard(it, keep = total > 0) })
         titlesScroll.scrollTo(0, 0)
         peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
         peopleScroll.scrollTo(0, 0)
         titles.firstOrNull()?.let { backdrop(it) }
+        if (total == 0) jumpWhenReady = false
         if (jumpWhenReady) jumpToResults()
+    }
+
+    // ---------- Genres ----------
+
+    private var prefsCache: Prefs? = null
+    private fun prefs() = prefsCache ?: Prefs(this).also { prefsCache = it }
+
+    private fun showGenres(on: Boolean) {
+        val vis = if (on) View.VISIBLE else View.GONE
+        genreLabel.visibility = vis
+        genreScroll.visibility = vis
+    }
+
+    /** A genre in its own colours, its name over the bottom; OK opens Keşfet on it. */
+    private fun genreTile(name: String): View {
+        val (dark, bright) = ExploreActivity.genreColors(name)
+        val tile = FrameLayout(this)
+        tile.isFocusable = true
+        tile.isClickable = true
+        tile.background = ui.gradient(GradientDrawable.Orientation.BL_TR, dark, bright, radius = D.CARD)
+        tile.clipToOutline = true
+        val t = ui.text(name, 24, C.TEXT, 800)
+        t.maxLines = 1
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
+        lp.setMargins(ui.u(20), 0, ui.u(16), ui.u(16))
+        tile.addView(t, lp)
+        val fx = Fx.decorate(ui, tile, D.CARD)
+        tile.setOnFocusChangeListener { _, f ->
+            ui.lift(tile, f, 1.08f, 30)
+            fx(f)
+        }
+        tile.setOnClickListener { ExploreActivity.openGenre(this, name) }
+        tile.layoutParams = ui.ll(ui.u(250), ui.u(130), right = 24)
+        return tile
+    }
+
+    // ---------- Recent searches ----------
+
+    private fun recent(): List<String> = Prefs(this).searches.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Keeps the current query once a result of it is opened (newest first, at most 8). */
+    private fun remember() {
+        val q = lastQuery?.trim().orEmpty()
+        if (q.length < 2) return
+        val list = listOf(q) + recent().filter { !it.equals(q, ignoreCase = true) }
+        Prefs(this).searches = list.take(8).joinToString("\n")
+    }
+
+    /** The row of earlier searches, shown while the box is empty; the last one clears it. */
+    private fun showRecent(on: Boolean) {
+        val list = if (on) recent() else emptyList()
+        recentRow.removeAllViews()
+        val vis = if (list.isEmpty()) View.GONE else View.VISIBLE
+        recentLabel.visibility = vis
+        recentScroll.visibility = vis
+        if (list.isEmpty()) return
+        list.forEach { q ->
+            val b = ui.iconPill(q, R.drawable.ic_history, 58, 21)
+            b.setOnClickListener {
+                box.setText(q)
+                box.setSelection(q.length)
+                handler.removeCallbacks(searchSoon)
+                jumpWhenReady = true
+                hideKeyboard()
+                search(q)
+            }
+            recentRow.addView(b)
+        }
+        val clear = ui.pill("Temizle", 58, 21)
+        clear.setOnClickListener {
+            Prefs(this).searches = ""
+            showRecent(false)
+            box.requestFocus()
+        }
+        recentRow.addView(clear)
+        recentScroll.scrollTo(0, 0)
     }
 
     private fun jumpToResults() {
@@ -327,7 +463,7 @@ class SearchActivity : Activity() {
     }
 
     /** A film or series: its poster, the name and year under it; OK opens its page. */
-    private fun titleCard(p: Pick): View {
+    private fun titleCard(p: Pick, keep: Boolean = true): View {
         val cw = 200
         val col = ui.vbox()
         col.clipChildren = false
@@ -340,6 +476,7 @@ class SearchActivity : Activity() {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w500", p.poster, ui.u(cw), img)
+        ui.risingBadge(poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 19, C.TEXT2, 500)
         title.maxLines = 1
@@ -361,7 +498,10 @@ class SearchActivity : Activity() {
             if (f) backdrop(p)
         }
         poster.setTag(R.id.lexia_pick, p)
-        poster.setOnClickListener { DetailActivity.open(this, p, row = DetailActivity.rowAround(poster)) }
+        poster.setOnClickListener {
+            if (keep) remember()
+            DetailActivity.open(this, p, row = DetailActivity.rowAround(poster))
+        }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 14))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
@@ -415,7 +555,10 @@ class SearchActivity : Activity() {
             ring.animate().alpha(if (on) 1f else 0f).setDuration(D.FAST).start()
             name.setTextColor(if (on) C.TEXT else C.TEXT2)
         }
-        photo.setOnClickListener { PersonActivity.open(this, f.person, f.directing) }
+        photo.setOnClickListener {
+            remember()
+            PersonActivity.open(this, f.person, f.directing)
+        }
         col.addView(photo, ui.ll(ui.u(size), ui.u(size)))
         col.addView(name, ui.ll(ui.u(size + 40), ui.wrap, top = 14))
         col.addView(sub, ui.ll(ui.u(size + 40), ui.wrap, top = 2))

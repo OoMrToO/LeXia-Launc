@@ -1,0 +1,245 @@
+package tv.lexia.launcher
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Yerli diziler: the series on Turkey's channels (atv, Kanal D, Show TV, Star TV, NOW, TV8, TRT 1...)
+ * that air week by week. From TMDB: Turkish series with an episode in the last or next eight days,
+ * then each one's channel, last and next episode. TMDB gives no hour, so only the day is told.
+ * Kept on disk for six hours; the dates also go to [Episodes], so the bell and the badges know them.
+ */
+object YerliTv {
+    class Show(val pick: Pick, val channel: String, val last: Episodes.Next?, val next: Episodes.Next?, val firstAir: String) {
+        /** The weekday it airs on (Calendar.MONDAY...), from its next episode, else its last one. */
+        val weekday: Int? get() = dayOf((next ?: last)?.date)
+    }
+
+    /** TMDB network names (lower case, no spaces) to the channel's own name. Platforms are left out. */
+    private val CHANNELS = linkedMapOf(
+        "atv" to "atv", "kanald" to "Kanal D", "showtv" to "Show TV", "startv" to "Star TV",
+        "now" to "NOW", "nowtv" to "NOW", "fox" to "NOW", "foxtv" to "NOW", "tv8" to "TV8",
+        "trt1" to "TRT 1", "kanal7" to "Kanal 7", "teve2" to "teve2", "beyaztv" to "Beyaz TV", "tv8.5" to "TV8.5"
+    )
+
+    /** Words that find a channel's app on the TV by its name. */
+    private val APP_WORDS = mapOf(
+        "atv" to listOf("atv"), "Kanal D" to listOf("kanal d"), "Show TV" to listOf("show tv", "showtv"),
+        "Star TV" to listOf("star tv", "startv"), "NOW" to listOf("now tv", "nowtv"), "TV8" to listOf("tv8", "tv 8"),
+        "TRT 1" to listOf("tabii", "trt"), "Kanal 7" to listOf("kanal 7", "kanal7"), "teve2" to listOf("teve2"), "Beyaz TV" to listOf("beyaz tv")
+    )
+
+    /** Each channel's colour, for its badge. */
+    fun color(channel: String): Int = android.graphics.Color.parseColor(when (channel) {
+        "atv" -> "#E30613"
+        "Kanal D" -> "#1B4FB5"
+        "Show TV" -> "#F39200"
+        "Star TV" -> "#E4007C"
+        "NOW" -> "#00A651"
+        "TV8" -> "#6D2C91"
+        "TRT 1" -> "#0072BC"
+        else -> "#5A5F6B"
+    })
+
+    private const val FILE = "yerli_tv2.json"
+    private const val FRESH_MS = 6 * 3600_000L
+
+    @Volatile var shows: List<Show> = emptyList()
+        private set
+    @Volatile private var at = 0L
+
+    private val day = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val tr = Locale("tr", "TR")
+
+    fun fresh() = shows.isNotEmpty() && System.currentTimeMillis() - at < FRESH_MS
+
+    /** What is kept on disk (any age), or nothing. */
+    fun cached(ctx: Context): List<Show> {
+        if (shows.isNotEmpty()) return shows
+        val f = File(ctx.filesDir, FILE)
+        if (!f.exists()) return emptyList()
+        try {
+            val o = JSONObject(f.readText())
+            set(parse(o.optJSONArray("shows")), o.optLong("at"))
+        } catch (e: Exception) {
+        }
+        return shows
+    }
+
+    /** Asks TMDB again; null when it could not be reached (what was there stays). */
+    fun refresh(ctx: Context): List<Show>? {
+        if (BuildConfig.TMDB_API_KEY.isBlank()) return null
+        val from = date(-8)
+        val to = date(8)
+        val ids = LinkedHashMap<Int, Pick>()
+        var reached = false
+        for (page in 1..3) {
+            val o = TmdbDiscover.json("discover/tv", mapOf(
+                "with_origin_country" to "TR", "with_original_language" to "tr",
+                "air_date.gte" to from, "air_date.lte" to to,
+                "sort_by" to "popularity.desc", "page" to page.toString()
+            )) ?: break
+            reached = true
+            val a = o.optJSONArray("results") ?: break
+            for (i in 0 until a.length()) {
+                val p = a.optJSONObject(i)?.let { TmdbDiscover.pickOf(it, "tv") } ?: continue
+                ids.putIfAbsent(p.id, p)
+            }
+            if (page >= o.optInt("total_pages", 1)) break
+        }
+        if (!reached) return null
+        val pool = Executors.newFixedThreadPool(6)
+        val out = java.util.Collections.synchronizedList(ArrayList<Pair<Int, JSONObject>>())
+        ids.keys.forEachIndexed { order, id ->
+            pool.execute {
+                // The series' logo comes with it (Turkish first, else English or without words).
+                val d = try { TmdbDiscover.json("tv/$id", mapOf("append_to_response" to "images", "include_image_language" to "tr,en,null")) } catch (e: Exception) { null } ?: return@execute
+                val channel = channelOf(d.optJSONArray("networks")) ?: return@execute
+                val pick = ids[id] ?: return@execute
+                out.add(order to JSONObject()
+                    .put("pick", pick.toJson().put("seasons", d.optInt("number_of_seasons")).put("ended", !d.optBoolean("in_production", true))
+                        // The channel stands where a platform would: the page's badge and its "open the app" find it.
+                        .put("provider", channel)
+                        .put("logo", logoOf(d)))
+                    .put("channel", channel)
+                    .put("first", d.optString("first_air_date"))
+                    .put("last", ep(d.optJSONObject("last_episode_to_air")))
+                    .put("next", ep(d.optJSONObject("next_episode_to_air"))))
+            }
+        }
+        pool.shutdown()
+        pool.awaitTermination(40, TimeUnit.SECONDS)
+        val arr = JSONArray()
+        synchronized(out) { out.sortedBy { it.first }.forEach { arr.put(it.second) } }
+        val now = System.currentTimeMillis()
+        set(parse(arr), now)
+        try {
+            File(ctx.filesDir, FILE).writeText(JSONObject().put("at", now).put("shows", arr).toString())
+        } catch (e: Exception) {
+        }
+        return shows
+    }
+
+    /**
+     * From the home screen, a little after it opens: the kept dates go to [Episodes]; when they are
+     * old and a followed (Listem) series is among them, TMDB is asked again in the background.
+     */
+    fun warm(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread {
+            try {
+                val kept = cached(app)
+                if (fresh() || BuildConfig.TMDB_API_KEY.isBlank()) return@Thread
+                val listed = Prefs(app).watchlist.filter { it.isSeries }.map { it.id }.toSet()
+                if (kept.any { it.pick.id in listed }) refresh(app)
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
+    /** The channel's app on this TV, if one is installed. */
+    fun app(ctx: Context, channel: String): AppEntry? {
+        val words = APP_WORDS[channel] ?: return null
+        return Apps.all(ctx).filter { a -> val l = a.label.lowercase(tr); words.any { l == it || l.startsWith("$it ") || l.contains(it) && it.length > 3 } }
+            .sortedWith(compareBy({ if (it.tv) 0 else 1 }, { it.label.length })).firstOrNull()
+    }
+
+    /** "Salı akşamı", "Bu akşam", "Yarın akşam". */
+    fun dayText(date: String?): String {
+        val d = date?.let { Episodes.daysUntil(it) } ?: return ""
+        return when (d) {
+            0 -> "Bu akşam"
+            1 -> "Yarın akşam"
+            -1 -> "Dün akşam"
+            else -> try {
+                val name = SimpleDateFormat("EEEE", tr).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
+                "$name akşamı"
+            } catch (e: Exception) { "" }
+        }
+    }
+
+    fun weekdayName(day: Int): String = when (day) {
+        Calendar.MONDAY -> "Pazartesi"
+        Calendar.TUESDAY -> "Salı"
+        Calendar.WEDNESDAY -> "Çarşamba"
+        Calendar.THURSDAY -> "Perşembe"
+        Calendar.FRIDAY -> "Cuma"
+        Calendar.SATURDAY -> "Cumartesi"
+        else -> "Pazar"
+    }
+
+    // ---------- Inside ----------
+
+    private fun set(list: List<Show>, time: Long) {
+        shows = list
+        at = time
+        for (s in list) Episodes.extra(s.pick.id, s.last, s.next)
+    }
+
+    private fun parse(a: JSONArray?): List<Show> {
+        val out = ArrayList<Show>()
+        for (i in 0 until (a?.length() ?: 0)) {
+            val o = a!!.optJSONObject(i) ?: continue
+            val pick = try { Pick.from(o.getJSONObject("pick")) } catch (e: Exception) { continue }
+            if (!pick.isSeries || pick.id <= 0) continue
+            out.add(Show(pick, o.optString("channel"), next(o.optJSONObject("last")), next(o.optJSONObject("next")), o.optString("first")))
+        }
+        return out
+    }
+
+    private fun next(o: JSONObject?): Episodes.Next? {
+        val date = o?.optString("date").orEmpty()
+        if (!day.matches(date)) return null
+        return Episodes.Next(date, o!!.optInt("season"), o.optInt("episode"), o.optString("kind"))
+    }
+
+    private fun ep(o: JSONObject?): Any {
+        if (o == null) return JSONObject.NULL
+        val kind = when {
+            o.optString("episode_type") == "finale" -> "finale"
+            o.optInt("episode_number") == 1 -> "premiere"
+            else -> ""
+        }
+        return JSONObject().put("date", o.optString("air_date")).put("season", o.optInt("season_number"))
+            .put("episode", o.optInt("episode_number")).put("kind", kind)
+    }
+
+    /** The best logo of a series: Turkish, then English, then one without words; "" when none. */
+    private fun logoOf(d: JSONObject): String {
+        val a = d.optJSONObject("images")?.optJSONArray("logos") ?: return ""
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("file_path").let { f -> f.startsWith("/") && (f.endsWith(".png") || f.endsWith(".jpg")) } }
+        val pick = all.firstOrNull { it.optString("iso_639_1") == "tr" }
+            ?: all.firstOrNull { it.optString("iso_639_1") == "en" }
+            ?: all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
+        return pick?.optString("file_path").orEmpty()
+    }
+
+        private fun channelOf(networks: JSONArray?): String? {
+        for (i in 0 until (networks?.length() ?: 0)) {
+            val n = networks!!.optJSONObject(i) ?: continue
+            if (n.optString("origin_country").let { it.isNotEmpty() && it != "TR" }) continue
+            val key = n.optString("name").lowercase(Locale.ROOT).replace(" ", "")
+            CHANNELS[key]?.let { return it }
+        }
+        return null
+    }
+
+    private fun date(offset: Int): String {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_YEAR, offset)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
+    }
+
+    private fun dayOf(date: String?): Int? = try {
+        val c = Calendar.getInstance()
+        c.time = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date!!)!!
+        c.get(Calendar.DAY_OF_WEEK)
+    } catch (e: Exception) { null }
+}

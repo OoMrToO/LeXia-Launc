@@ -42,7 +42,7 @@ class CinemaNightActivity : Activity() {
             pending = films
             pendingListem = withListem
             a.startActivity(Intent(a, CinemaNightActivity::class.java))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** A film shown stays away two days; one passed over ("Başka film seç") two weeks. */
@@ -485,6 +485,7 @@ class CinemaNightActivity : Activity() {
         if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(760), logo, opaque = false) { ok ->
             if (ok && film?.key == p.key) {
                 logo.visibility = View.VISIBLE
+                logo.postDelayed({ Fx.shine(logo) }, 600)
                 title.visibility = View.GONE
             }
         }
@@ -551,6 +552,6 @@ class CinemaNightActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

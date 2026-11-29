@@ -233,7 +233,7 @@ class CalendarActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     // ---------- What is coming ----------
@@ -536,7 +536,7 @@ class CalendarActivity : Activity() {
         }
         card.setOnClickListener {
             DetailActivity.open(this, p)
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         col.addView(card, ui.ll(ui.u(320), ui.u(180)))
         col.addView(title, ui.ll(ui.u(320), ui.wrap, top = 14))

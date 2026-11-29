@@ -237,6 +237,7 @@ class DetailActivity : Activity() {
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     title.visibility = View.GONE
+                    logo.postDelayed({ Fx.shine(logo) }, 700)
                 }
             }
         }
@@ -246,19 +247,20 @@ class DetailActivity : Activity() {
             top.addView(t, ui.ll(w, w, top = 14))
         }
         val meta = ui.hbox()
-        if (film.imdb > 0) {
-            val imdb = ui.text("IMDb", 15, Color.BLACK, 800)
-            imdb.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-            imdb.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
-            meta.addView(imdb)
-            meta.addView(
-                ui.text(String.format(Locale("tr", "TR"), "%.1f", film.imdb), 22, C.TEXT, 600),
-                ui.ll(w, w, left = 12, right = 26)
-            )
-        }
+        // The IMDb score as a ring that fills to it.
+        if (film.imdb > 0) meta.addView(ScoreRing(this, ui, film.imdb), ui.ll(ui.u(78), ui.u(78), right = 26))
         if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, right = 24))
         meta.addView(ui.text(film.details(), 21, C.TEXT2, 500))
         top.addView(meta, ui.ll(w, w, top = 22))
+        // What the best copy found for it is ("4K · Dolby Vision · Atmos 5.1"), when sources are known.
+        val quality = ui.hbox()
+        quality.visibility = View.GONE
+        top.addView(quality, ui.ll(w, w, top = 16))
+        // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
+        val voices = ui.text("", 19, C.TEXT2, 600)
+        voices.visibility = View.GONE
+        top.addView(voices, ui.ll(w, w, top = 12))
+        showQuality(quality, voices)
         Episodes.of(film)?.let {
             val ep = ui.text(Episodes.line(it), 21, C.TEXT, 600)
             // The film's own colour once its picture is in.
@@ -311,7 +313,7 @@ class DetailActivity : Activity() {
             fun styleStory(focused: Boolean) {
                 // Dark glass; selected, the white plate with dark text, as everywhere.
                 story.background = if (focused) ui.round(Color.WHITE, 18)
-                else ui.round(Color.argb(30, 255, 255, 255), 18, 1, Color.argb(30, 255, 255, 255))
+                else ui.glass(Color.argb(30, 255, 255, 255), 18, 2, 0.7f)
                 story.setTextColor(if (focused) C.INK else C.TEXT)
                 story.scaleX = if (focused) 1.015f else 1f
                 story.scaleY = if (focused) 1.015f else 1f
@@ -374,6 +376,12 @@ class DetailActivity : Activity() {
             }
         }
         if (film.trailer.isEmpty()) trailer.visibility = View.GONE
+        // The remote on "Fragmanı izle": the trailer's video address is found now, so it starts at once.
+        val style = trailer.onFocusChangeListener
+        trailer.setOnFocusChangeListener { v, f ->
+            style?.onFocusChange(v, f)
+            if (f) TrailerActivity.warm(this, film)
+        }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
         if (film.trailer.isEmpty() && film.id > 0) completeFromTmdb()
@@ -406,7 +414,7 @@ class DetailActivity : Activity() {
         another.setOnClickListener {
             Surprise.next(this)
             finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         if (!surprise) another.visibility = View.GONE
         for (b in listOf(playBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, remindBtn, another)) {
@@ -993,7 +1001,7 @@ class DetailActivity : Activity() {
         stopPageTrailer()
         Sound.event(Sound.OPEN)
         open(this, next)
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         super.finish()
         return true
     }
@@ -1112,7 +1120,7 @@ class DetailActivity : Activity() {
         Sound.event(Sound.BACK)
         @Suppress("DEPRECATION")
         super.onBackPressed()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private lateinit var tonight: TextView
@@ -1163,6 +1171,56 @@ class DetailActivity : Activity() {
         }
         tonight.text = "◷  " + parts.joinToString("  ·  ")
         tonight.visibility = View.VISIBLE
+    }
+
+    /**
+     * Quality badges from the sources found lately for this film (or the one it last played from):
+     * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
+     */
+    private fun showQuality(row: LinearLayout, voices: TextView) {
+        if (film.isSeries) return
+        val key = film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
+        if (key.isEmpty()) return
+        val tv = TvAbility.of(this)
+        Thread {
+            val memory = SourceMemory(applicationContext)
+            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
+            val langs = listOfNotNull(
+                "Türkçe dublaj".takeIf { all.any { it.tags.turkish == "Dublaj" } },
+                "Türkçe altyazılı".takeIf { all.any { it.tags.turkish == "Altyazılı" } },
+                "Orijinal".takeIf { all.any { it.tags.turkish.isEmpty() } }
+            )
+            if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                voices.text = "Bulunan kopyalar:  " + langs.joinToString("  ·  ")
+                voices.visibility = View.VISIBLE
+            }
+            val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
+            val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
+                ?: return@Thread
+            val t = best.tags
+            val bits = listOfNotNull(
+                t.resolutionName.takeIf { it.isNotEmpty() },
+                t.hdr.takeIf { it.isNotEmpty() },
+                listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() }
+            )
+            if (bits.isEmpty()) return@Thread
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                row.removeAllViews()
+                for (b in bits) {
+                    val v = ui.text(b, 16, C.TEXT, 700)
+                    v.letterSpacing = 0.06f
+                    v.includeFontPadding = false
+                    v.setPadding(ui.u(12), ui.u(6), ui.u(12), ui.u(6))
+                    v.background = ui.round(Color.argb(40, 255, 255, 255), D.BADGE, 1, Color.argb(150, 255, 255, 255))
+                    row.addView(v, ui.ll(ui.wrap, ui.wrap, right = 12))
+                }
+                row.alpha = 0f
+                row.visibility = View.VISIBLE
+                row.animate().alpha(1f).setDuration(D.MED).start()
+            }
+        }.start()
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
@@ -1262,7 +1320,7 @@ class DetailActivity : Activity() {
         val cinema = cinemaState.isNotEmpty() && MediaPlaybackStore(this).last(film.key).isBlank()
         if (!cinema) {
             playBtn.background = if (focused) ui.round(Color.WHITE, 32)
-            else ui.round(Color.argb(64, 255, 255, 255), 32, 2, Color.argb(150, 255, 255, 255))
+            else ui.glass(Color.argb(64, 255, 255, 255), 32, 2, 1.25f)
             playBtn.setTextColor(if (focused) C.INK else C.TEXT)
             return
         }

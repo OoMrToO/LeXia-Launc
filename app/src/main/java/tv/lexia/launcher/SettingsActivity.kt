@@ -113,6 +113,7 @@ class SettingsActivity : Activity() {
             gradientRadius = ui.uf(200)
             setStroke(maxOf(1, ui.u(1.5f)), Color.argb(40, 255, 255, 255))
         }
+        disc.foreground = LiquidGlass(0, ui.uf(400), maxOf(1f, ui.uf(2)), strength = 0.9f)
         disc.elevation = ui.uf(18)
         disc.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         disc.addView(bigIcon, FrameLayout.LayoutParams(ui.u(190), ui.u(190), Gravity.CENTER))
@@ -195,7 +196,7 @@ class SettingsActivity : Activity() {
             slideOut(-1) { render(back, true) }
         } else {
             finish()
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -276,7 +277,8 @@ class SettingsActivity : Activity() {
         g.clipChildren = false
         g.clipToPadding = false
         g.setPadding(ui.u(8), ui.u(8), ui.u(8), ui.u(8))
-        g.background = ui.round(Color.argb(22, 255, 255, 255), 30, 1, Color.argb(24, 255, 255, 255))
+        // Liquid Glass: the light on the pane's rim glides as the remote moves through it.
+        g.background = ui.glass(Color.argb(22, 255, 255, 255), 30, 2, 0.7f)
         list.addView(g, ui.ll(ui.match, ui.wrap, bottom = 6))
         group = g
         return g
@@ -436,6 +438,7 @@ class SettingsActivity : Activity() {
             focused = f
             style()
             if (f) {
+                ((v.parent as? View)?.background as? LiquidGlass)?.sweep(Fx.lastDir)
                 glideTo(v)
                 when {
                     r.icon != null -> showIcon(0, r.icon, true)
@@ -667,6 +670,7 @@ class SettingsActivity : Activity() {
                 value = { prefs.platforms.size.let { if (it == 0) "Hepsi" else "$it seçili" } }),
             sub("Ana ekran satırları", "Top 10, sinema ve Listem satırlarının sırası; istemediğini gizle.", { rowsPage() }),
             sub("Uygulamalar", "Ana ekrana ekle ya da çıkar, yeri, sırası ve TV açılınca ne olacağı.", { appsPage() }),
+            sub("Renkli tuşlar", "Kumandadaki kırmızı, yeşil, sarı ve mavi tuş ana ekranda ne açsın.", { colorKeysPage() }),
             sub("Ekran koruyucu ve uyku", "Ne zaman başlasın, nasıl görünsün, uyku zamanlayıcısı ve gece uykusu.", { sleepPage() },
                 value = { if (Sleep.minutesLeft > 0) "Uyku ${Sleep.endsText(prefs.clock24)}" else if (Sleep.afterPlayback) "Film bitince uyku" else "" }),
 
@@ -889,9 +893,20 @@ class SettingsActivity : Activity() {
             toggle(
                 "Fragmanlar YouTube çerçevesi olmadan oynasın",
                 "Fragman doğrudan LeXia'nın oynatıcısında, YouTube'un yazıları ve önerileri olmadan oynar. " +
-                    "YouTube bir şey değiştirirse bu yol çalışmayabilir; o zaman fragman kendiliğinden YouTube'un gömülü oynatıcısında açılır. " +
+                    "Bir fragman açılmazsa sıradaki kendiliğinden başlar; YouTube hiçbirini açtırmazsa fragman bir süre YouTube'un gömülü oynatıcısında açılır. " +
                     "Fragmanlarda sorun görürsen kapat.",
                 { prefs.trailerNative }, { prefs.trailerNative = it }
+            ),
+            if (TrailerActivity.can4k(this)) choice(
+                "Fragman kalitesi",
+                "Fragmanların en yüksek görüntü kalitesi. 1080p önerilir; 4K daha net ama TV'yi yorar, takılabilir (HDR ekranda HDR de açılır). Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
+                listOf(720, 1080, 2160), listOf("720p", "1080p", "4K"),
+                { prefs.trailerRes }, { prefs.trailerRes = it }
+            ) else choice(
+                "Fragman kalitesi",
+                "Fragmanların en yüksek görüntü kalitesi. 720p daha hafiftir, internet yavaşsa ya da fragman takılırsa seç. Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
+                listOf(720, 1080), listOf("720p", "1080p"),
+                { prefs.trailerRes.coerceAtMost(1080) }, { prefs.trailerRes = it }
             ),
             Header("İZLEME TAKİBİ"),
             Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", value = { "${prefs.watched.size} içerik" }),
@@ -902,7 +917,7 @@ class SettingsActivity : Activity() {
     }
     private fun lookPage() = Page(
         "Görünüm", R.drawable.ic_brush,
-        keys = listOf("bg", "card", "appShape", "heroSource", "greet", "clock24", "weather", "ambience", "heroTrailer", "heroTrailerSound", "navSound", "soundSet", "morningCard", "lite", "bigText", "glass"),
+        keys = listOf("bg", "card", "appShape", "heroSource", "greet", "clock24", "weather", "ambience", "heroTrailer", "heroTrailerSound", "navSound", "soundSet", "morningCard", "lite", "bigText", "textSize", "glass"),
         preview = "home"
     ) {
         listOf(
@@ -930,10 +945,15 @@ class SettingsActivity : Activity() {
                 listOf(0, 1, 2), listOf("Koyu", "Orta", "Şeffaf"),
                 { prefs.glass }, { prefs.glass = it }
             ),
-            toggle(
-                "Büyük yazı",
-                "Bütün yazılar biraz büyür; uzaktan okumak kolaylaşır. Ana ekran yeniden çizilir.",
-                { prefs.bigText }, { prefs.bigText = it }
+            choice(
+                "Yazı boyutu",
+                "Bütün yazıların boyutu; uzaktan okumak için büyüt. Seçince altta yeni boyutta bir örnek çıkar, ana ekran yeniden çizilir.",
+                listOf(0, 1, 2, 3), listOf("Küçük", "Normal", "Büyük", "Çok büyük"),
+                { prefs.textSize }, {
+                    prefs.textSize = it
+                    // The message is drawn with the new size: what every page will look like.
+                    Glass.toast(this, "Yazılar böyle görünecek: Bu akşam ne izlesek?")
+                }
             ),
             Header("ÜST ÇUBUK"),
             toggle("Karşılama", "Sol üstte “Günaydın”, “İyi akşamlar” gibi selamlama.", { prefs.greet }, { prefs.greet = it }),
@@ -1240,6 +1260,21 @@ class SettingsActivity : Activity() {
         items
     }
 
+    private fun colorKeysPage() = Page(
+        "Renkli tuşlar", R.drawable.ic_tv,
+        keys = listOf("keyRed", "keyGreen", "keyYellow", "keyBlue")
+    ) {
+        val actions = listOf("night", "bell", "history", "explore", "search", "apps", "calendar", "none")
+        val names = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
+        listOf(
+            Note("Ana ekranda kumandanın renkli tuşlarına basınca seçtiğin yer hemen açılır."),
+            choice("Kırmızı tuş", "", actions, names, { prefs.colorKey("red") }, { prefs.setColorKey("red", it) }),
+            choice("Yeşil tuş", "", actions, names, { prefs.colorKey("green") }, { prefs.setColorKey("green", it) }),
+            choice("Sarı tuş", "", actions, names, { prefs.colorKey("yellow") }, { prefs.setColorKey("yellow", it) }),
+            choice("Mavi tuş", "", actions, names, { prefs.colorKey("blue") }, { prefs.setColorKey("blue", it) })
+        )
+    }
+
     private fun sleepPage() = Page(
         "Ekran koruyucu ve uyku", R.drawable.ic_moon,
         keys = listOf("saverMin", "saverStyle", "saverContent", "saverSec", "saverClock", "saverWeather", "saverHold", "nightSleep"),
@@ -1336,7 +1371,7 @@ class SettingsActivity : Activity() {
         val home = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         startActivity(home)
         finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private fun safetyPage() = Page("Güvenlik", R.drawable.ic_lock) {
@@ -1385,7 +1420,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Yedekten geri yükle",
-                "Başka bir TV'deki ya da önceki kurulumdaki kodu gir. Son 3 ay içinde kullanılmış yedekler geri yüklenebilir. Bu TV'deki listeler yedekteki ile değişir.",
+                "Başka bir TV'deki ya da önceki kurulumdaki kodu gir. Hepsini ya da yalnızca kaynakları (eklentiler, depolar) getirebilirsin; yalnızca kaynaklar başka birinin TV'si için.",
                 action = { backupRestore() }
             ),
             Row(
@@ -1472,12 +1507,18 @@ class SettingsActivity : Activity() {
                 Glass.toast(this, "Kod LX ile başlar ve 8 harf/rakamdan oluşur", long = true)
                 return@input
             }
-            Dialogs.confirm(this, "Listeler geri yüklensin mi?", "Bu TV'deki Listem, izlediklerin, kaldığın yerler ve beğendiklerin yedektekiyle değişir; kaynak depoların ve eklentilerin de gelir.") {
+            Dialogs.list(
+                this, "Neler gelsin?", listOf(
+                    "Yalnızca kaynaklar" to "Eklentiler, kaynak depoları ve favori kaynak. Listem, izlenenler ve ayarlar gelmez; başka birinin TV'si için.",
+                    "Hepsi" to "Listem, izlediklerin, kaldığın yerler, beğendiklerin ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
+                ), subtitle = code, icon = R.drawable.ic_cloud
+            ) { which ->
                 Glass.toast(this, "Yedek aranıyor…")
                 Thread {
-                    val ok = Backup.restoreNow(this, code)
+                    val ok = if (which == 0) Backup.restoreSources(this, code) else Backup.restoreNow(this, code)
                     runOnUiThread {
-                        Glass.toast(this, if (ok) "Listelerin geri geldi" else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
+                        val done = if (which == 0) "Kaynaklar geldi" else "Listelerin geri geldi"
+                        Glass.toast(this, if (ok) done else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
                         render(focusedRow(), false)
                     }
                 }.start()

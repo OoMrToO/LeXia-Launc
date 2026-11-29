@@ -46,7 +46,7 @@ class MediaSourcePickerActivity : Activity() {
         /** Source tiles in a row. */
         private const val GRID_COLUMNS = 4
         /** Once the first sources are in, how long the rest get before the best so far is played. */
-        private const val AUTO_WAIT_MS = 6_000L
+        private const val AUTO_WAIT_MS = 4_000L
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
@@ -60,7 +60,7 @@ class MediaSourcePickerActivity : Activity() {
                     .putExtra(EXTRA_FILM, film.toJson().toString())
                     .putExtra(EXTRA_RESUME, resumeEpisode)
             )
-            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -890,6 +890,16 @@ class MediaSourcePickerActivity : Activity() {
             playBestNow()
             return
         }
+        // A site that opens quickly here and has always played well, in Full HD or better, that this TV
+        // shows well: started now instead of waiting for the slower add-ons (the film starts sooner).
+        if (auto != Auto.NO && searching && favoriteName.isBlank() && fresh.any { st ->
+                val site = sourceName(st)
+                memory.fast(site) && memory.proven(site) && st.tags.tier(tv) > 0 && !st.tags.belowMin(1080) &&
+                    st.tags.troubleOn(tv).isEmpty() && !st.tags.cinemaCopy
+            }) {
+            playBestNow()
+            return
+        }
         if (first && auto != Auto.NO && searching) {
             handler.removeCallbacks(autoDeadline)
             handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
@@ -1077,6 +1087,12 @@ class MediaSourcePickerActivity : Activity() {
             override fun positionMs(key: String): Long = store.resumePositionMs(key)
             override fun durationMs(key: String): Long = store.durationMs(key)
             override fun save(key: String, positionMs: Long, durationMs: Long) {
+                // Another source chosen in the player starts at 0 while it loads, and the player may
+                // save that 0: it must not wipe the place just left (a switch resumes from it, TV
+                // 24 Kasım: "kaynak değiştirince bölüm baştan açılıyor"). A real restart from the
+                // beginning saves its true place a few seconds later anyway.
+                if (positionMs < 5_000L && store.resumePositionMs(key) > 60_000L &&
+                    System.currentTimeMillis() - store.updatedAt(key) < 3 * 60_000L) return
                 if (store.save(key, positionMs, durationMs)) finished(key) else store.saveLast(watchKey, key)
             }
             override fun finished(key: String) = finished(key)
@@ -1229,6 +1245,18 @@ class MediaSourcePickerActivity : Activity() {
                 }
                 // Watched to the end: the episode list opens on the one after it.
                 if (episodeIndex >= 0) episodes.getOrNull(episodeIndex + 1)?.let { remember("episodes", it.id) }
+                // The season's last episode: a small celebration card first.
+                val cur = episodes.getOrNull(episodeIndex)
+                if (cur != null && MediaPlaybackStore(this).isFinished(mediaKey) &&
+                    episodes.none { it.season == cur.season && it.episode > cur.episode }) {
+                    val nextFirst = episodes.filter { it.season == cur.season + 1 }.minByOrNull { it.episode }
+                        ?.takeIf { e -> e.released.isBlank() || (Episodes.daysUntil(e.released.take(10)) ?: 1) <= 0 }
+                    val nextIndex = nextFirst?.let { episodes.indexOf(it) } ?: -1
+                    SeasonDone.show(this, film, cur.season, episodes.filter { it.season == cur.season },
+                        if (nextIndex >= 0) ({ loadEpisodeStreams(nextIndex, Auto.NEXT_EPISODE) }) else null
+                    ) { loadEpisodes() }
+                    return
+                }
                 loadEpisodes()
             }
             else -> if (streams.isNotEmpty()) renderStreams()

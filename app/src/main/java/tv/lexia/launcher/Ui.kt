@@ -63,8 +63,8 @@ class Ui(private val ctx: Context) {
 
     private val scale = ctx.resources.displayMetrics.widthPixels / 1920f
     private val prefs = Prefs(ctx)
-    /** Ayarlar › Görünüm › Büyük yazı: every text 12% larger. */
-    private val textScale get() = if (prefs.bigText) 1.12f else 1f
+    /** Ayarlar › Görünüm › Yazı boyutu: every text a little smaller or larger. */
+    private val textScale get() = when (prefs.textSize) { 0 -> 0.92f; 2 -> 1.12f; 3 -> 1.25f; else -> 1f }
     /** Ayarlar › Görünüm › Cam: how much of the picture shows through panels and menus. */
     private val glass get() = prefs.glass
 
@@ -177,14 +177,13 @@ class Ui(private val ctx: Context) {
         t.setPadding(u(height * 0.6f), 0, u(height * 0.6f), 0)
         t.isFocusable = true
         t.isClickable = true
+        // Made once per button and swapped on focus (not built anew at every move of the remote).
+        val on = round(Color.WHITE, height / 2)
+        val off = if (primary) glass(Color.argb(64, 255, 255, 255), height / 2, 2, 1.25f) else glass(C.GLASS, height / 2, 2, 0.8f)
         fun style(f: Boolean) {
             // Only the selected button is white: a "main" one is a brighter glass with a white rim
             // (a near-white plate looked selected, and the remote's place was lost; TV, 24 Kasım).
-            t.background = when {
-                f -> round(Color.WHITE, height / 2)
-                primary -> round(Color.argb(64, 255, 255, 255), height / 2, 2, Color.argb(150, 255, 255, 255))
-                else -> round(C.GLASS, height / 2, 1)
-            }
+            t.background = if (f) on else off
             t.setTextColor(if (f) C.INK else C.TEXT)
         }
         style(false)
@@ -266,6 +265,19 @@ class Ui(private val ctx: Context) {
         t.background = round(bg, D.BADGE)
     }
 
+    /** "↑ Yükselişte" on a card whose title is climbing fast ([TmdbDiscover.rising]); nothing otherwise. */
+    fun risingBadge(card: FrameLayout, p: Pick, gravity: Int = Gravity.TOP or Gravity.START) {
+        if (p.id <= 0 || "${p.kind}:${p.id}" !in TmdbDiscover.rising) return
+        val t = text("↑ Yükselişte", 14, C.INK, 800)
+        t.includeFontPadding = false
+        t.setPadding(u(10), u(5), u(10), u(5))
+        t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
+        t.elevation = uf(4)
+        val lp = fl(wrap, wrap, gravity)
+        lp.setMargins(u(10), u(10), u(10), 0)
+        card.addView(t, lp)
+    }
+
     /** Age rating as a small outlined box ("13+"), next to the IMDb badge. */
     fun certBadge(text: String = ""): TextView {
         val t = text(text, 16, C.TEXT, 700)
@@ -279,9 +291,11 @@ class Ui(private val ctx: Context) {
 
     /**
      * What an empty list shows instead of a bare line: a soft glowing icon, a short title and one
-     * sentence. Used by Listem, the bell and the calendar.
+     * sentence. Used by Listem, the bell and the calendar. With [action] a button follows (as
+     * "Tekrar dene" after a failed load), so the remote always has somewhere to go; it is the
+     * box's tag, for callers that want to put the remote on it.
      */
-    fun emptyState(icon: Int, title: String, sub: String, size: Int = 1): LinearLayout {
+    fun emptyState(icon: Int, title: String, sub: String, size: Int = 1, action: String? = null, onAction: (() -> Unit)? = null): LinearLayout {
         val box = vbox()
         box.gravity = Gravity.CENTER_HORIZONTAL
         val d = if (size == 0) 76 else 104
@@ -311,10 +325,25 @@ class Ui(private val ctx: Context) {
         s.setLineSpacing(0f, 1.25f)
         s.maxWidth = u(if (size == 0) 480 else 760)
         box.addView(s, ll(wrap, wrap, top = 10))
+        if (action != null && onAction != null) {
+            val b = pill(action, 64, 23, primary = true)
+            b.setOnClickListener { onAction() }
+            b.layoutParams = ll(wrap, u(64), top = 30)
+            box.addView(b)
+            box.tag = b
+        }
         return box
     }
 
+    /** A page that could not load: what happened and "Tekrar dene". */
+    fun offlineState(onRetry: () -> Unit, sub: String = "İnternet bağlantısını kontrol edip yeniden dene.", size: Int = 1): LinearLayout =
+        emptyState(R.drawable.ic_wifi, "Şu an ulaşılamadı", sub, size, "Tekrar dene", onRetry)
+
     /** Round glass button with a vector icon. */
+    /** LeXia's Liquid Glass plate: translucent, a sheen at the top, a rim of light (see [LiquidGlass]). */
+    fun glass(fill: Int, radius: Number, rim: Number = 2, strength: Float = 1f): LiquidGlass =
+        LiquidGlass(fill, uf(radius), maxOf(1f, uf(rim)), strength = strength)
+
     fun iconButton(res: Int, size: Int = 64): FrameLayout {
         val box = FrameLayout(ctx)
         box.isFocusable = true
@@ -324,8 +353,10 @@ class Ui(private val ctx: Context) {
         val pad = u(size * 0.24f)
         img.setPadding(pad, pad, pad, pad)
         box.addView(img, fl(match, match))
+        val on = round(Color.WHITE, size / 2)
+        val off = glass(C.GLASS, size / 2, 2, 0.8f)
         fun style(f: Boolean) {
-            box.background = if (f) round(Color.WHITE, size / 2) else round(C.GLASS, size / 2, 2)
+            box.background = if (f) on else off
             img.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
         }
         style(false)

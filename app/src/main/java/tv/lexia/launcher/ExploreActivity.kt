@@ -33,6 +33,11 @@ class ExploreActivity : Activity() {
 
     /** The tab: "movie" or "tv". */
     private var kind = "movie"
+    /** "Yerli TV": the series on Turkey's channels, by day (kind stays "tv"). */
+    private var channels = false
+    /** On that tab, each card's line ("atv · Bu akşam · 48. bölüm") and channel, by [seenKey]. */
+    private val tvLine = HashMap<String, String>()
+    private val tvChannel = HashMap<String, String>()
     // "Süz": "" = all.
     private var genre = ""
     private var minScore = 0.0
@@ -102,12 +107,45 @@ class ExploreActivity : Activity() {
         fun warm(ctx: android.content.Context) {
             val app = ctx.applicationContext
             Thread { try { parsed(app) } catch (e: Exception) { } }.start()
+            Thread { try { TmdbDiscover.loadRising() } catch (e: Exception) { } }.start()
+        }
+
+        /** A genre's two colours (dark, bright), for its tile here and in the search page. */
+        fun genreColors(name: String): Pair<Int, Int> {
+            val n = name.lowercase(java.util.Locale("tr", "TR"))
+            fun c(x: String, y: String) = Color.parseColor(x) to Color.parseColor(y)
+            return when {
+                "korku" in n -> c("#3A0A0F", "#8E1B24")
+                "gerilim" in n -> c("#1B1530", "#4B2E83")
+                "komedi" in n -> c("#7A4A00", "#E0A21B")
+                "aksiyon" in n -> c("#5A1405", "#D9480F")
+                "macera" in n -> c("#0D3B2E", "#2F9E44")
+                "bilim" in n -> c("#06243F", "#1C7ED6")
+                "fantastik" in n || "fantazi" in n -> c("#2B0B46", "#9C36B5")
+                "dram" in n -> c("#1F2A44", "#5C7CFA")
+                "romantik" in n -> c("#4A0D2A", "#E64980")
+                "animasyon" in n || "aile" in n || "çocuk" in n -> c("#003C4F", "#15AABF")
+                "suç" in n -> c("#1A1A1A", "#5C5F66")
+                "gizem" in n -> c("#14213D", "#3B5BDB")
+                "belgesel" in n -> c("#2B2A1A", "#94812B")
+                "tarih" in n || "savaş" in n -> c("#3B2A14", "#A0782C")
+                "müzik" in n -> c("#3D0A3A", "#D6336C")
+                else -> listOf(c("#1F2A44", "#5C7CFA"), c("#0D3B2E", "#2F9E44"), c("#3B2A14", "#A0782C"), c("#2B0B46", "#9C36B5"))[Math.floorMod(n.hashCode(), 4)]
+            }
+        }
+
+        private const val EXTRA_GENRE = "genre"
+
+        /** Keşfet opened on a genre's own page ("Korku"): from the search page's genre tiles. */
+        fun openGenre(a: Activity, genre: String, series: Boolean = false) {
+            a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_GENRE, genre).putExtra(EXTRA_SERIES, series))
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** Keşfet narrowed to one platform ("Netflix"): from the home screen's platform tiles. */
         fun openPlatform(a: Activity, name: String, series: Boolean) {
             a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_WHERE, name).putExtra(EXTRA_SERIES, series))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         private const val MAX = 30
@@ -143,6 +181,10 @@ class ExploreActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
+        intent.getStringExtra(EXTRA_GENRE)?.takeIf { it.isNotBlank() }?.let {
+            genrePage = it
+            if (intent.getBooleanExtra(EXTRA_SERIES, false)) kind = "tv"
+        }
         intent.getStringExtra(EXTRA_WHERE)?.takeIf { it.isNotBlank() }?.let {
             where = it
             if (intent.getBooleanExtra(EXTRA_SERIES, false)) kind = "tv"
@@ -239,7 +281,7 @@ class ExploreActivity : Activity() {
                 // The same poster keeps the remote, not the page's top or a tab.
                 val spot = FocusKeep.save(this)
                 show()
-                if (!FocusKeep.restore(this, spot) && focus != null) filterBar.getChildAt(if (kind == "movie") 0 else 1)?.requestFocus()
+                if (!FocusKeep.restore(this, spot) && focus != null) filterBar.findViewWithTag<View>("tab:" + currentTab())?.requestFocus()
             }
         }
     }
@@ -356,10 +398,11 @@ class ExploreActivity : Activity() {
             filterBar.addView(back)
         }
         fun tab(label: String, value: String) {
-            val b = ui.pill(label, 58, 22, primary = kind == value)
+            val b = ui.pill(label, 58, 22, primary = currentTab() == value)
             b.setOnClickListener {
-                if (kind == value) return@setOnClickListener
-                kind = value
+                if (currentTab() == value) return@setOnClickListener
+                channels = value == "yerli"
+                kind = if (value == "movie") "movie" else "tv"
                 buildFilters()
                 show()
                 filterBar.findViewWithTag<View>("tab:$value")?.requestFocus()
@@ -370,6 +413,7 @@ class ExploreActivity : Activity() {
         }
         tab("Filmler", "movie")
         tab("Diziler", "tv")
+        if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
         val search = ui.iconPill("Ara", R.drawable.ic_search)
         search.setOnClickListener { SearchAll.ask(this, all) }
         keepsShowcase(search)
@@ -686,6 +730,14 @@ class ExploreActivity : Activity() {
         row = null
         more = null
         grid.removeAllViews()
+        if (!channels) {
+            tvLine.clear()
+            tvChannel.clear()
+        }
+        if (channels) {
+            showChannels()
+            return
+        }
         addChips()
         if (!filtering()) {
             showRows()
@@ -842,6 +894,153 @@ class ExploreActivity : Activity() {
 
     private enum class Style { POSTER, WIDE, RANK }
 
+    private fun currentTab() = if (channels) "yerli" else kind
+
+    // ---------- Yerli TV ----------
+
+    /**
+     * The "Yerli TV" tab: what is kept shows at once; TMDB is asked again when it is old. Without
+     * anything kept, the page waits for TMDB and, if it cannot be reached, offers "Tekrar dene".
+     */
+    private fun showChannels() {
+        val g = gen
+        val kept = YerliTv.cached(this)
+        if (kept.isNotEmpty()) drawChannels(kept)
+        else if (BuildConfig.TMDB_API_KEY.isBlank()) {
+            countText.text = ""
+            grid.addView(ui.emptyState(R.drawable.ic_tv, "Yerli diziler bu sürümde yok", "Bu sürümde TMDB anahtarı bulunmuyor."), ui.ll(ui.match, ui.wrap, top = 40))
+            return
+        } else {
+            countText.text = "Yayın akışı hazırlanıyor…"
+            grid.addView(ui.emptyState(R.drawable.ic_tv, "Yayın akışı hazırlanıyor", "Kanallardaki diziler ve bölüm günleri birkaç saniye içinde gelecek.", size = 0), ui.ll(ui.match, ui.wrap, top = 40))
+        }
+        if (YerliTv.fresh()) return
+        val app = applicationContext
+        Thread {
+            val fresh = try { YerliTv.refresh(app) } catch (e: Exception) { null }
+            runOnUiThread {
+                if (isFinishing || g != gen || !channels) return@runOnUiThread
+                // Something is already on the page: the new dates are used the next time (the remote keeps its place).
+                if (kept.isNotEmpty()) return@runOnUiThread
+                grid.removeAllViews()
+                if (fresh == null) {
+                    countText.text = ""
+                    val e = ui.offlineState({ show() })
+                    grid.addView(e, ui.ll(ui.match, ui.wrap, top = 40))
+                    (e.tag as? View)?.requestFocus()
+                } else drawChannels(fresh)
+            }
+        }.start()
+    }
+
+    private fun drawChannels(list: List<YerliTv.Show>) {
+        tvLine.clear()
+        tvChannel.clear()
+        val hidden = prefs.disliked.keys
+        val shows = list.filter { !Remote.isHidden(it.pick) && it.pick.key !in hidden }
+        if (shows.isEmpty()) {
+            countText.text = ""
+            grid.addView(ui.emptyState(R.drawable.ic_tv, "Bu hafta yerli dizi görünmüyor", "Kanallarda bu hafta yayınlanan bir dizi bulunamadı; biraz sonra yeniden bak."), ui.ll(ui.match, ui.wrap, top = 40))
+            return
+        }
+        countText.text = "${shows.size} yerli dizi"
+        fun ep(n: Episodes.Next?) = n?.takeIf { it.episode > 0 }?.let { if (it.season > 1) "${it.season}. sezon ${it.episode}. bölüm" else "${it.episode}. bölüm" }
+        fun line(s: YerliTv.Show, n: Episodes.Next?): String {
+            val bits = arrayListOf(s.channel)
+            YerliTv.dayText(n?.date).takeIf { it.isNotEmpty() }?.let { bits.add(it) }
+            ep(n)?.let { bits.add(it) }
+            when (n?.kind) {
+                "finale" -> bits.add("Final")
+                "premiere" -> bits.add(if ((n.season) > 1) "Yeni sezon" else "İlk bölüm")
+            }
+            return bits.joinToString("  ·  ")
+        }
+        fun mark(s: YerliTv.Show, n: Episodes.Next?): Pick {
+            tvLine[seenKey(s.pick)] = line(s, n)
+            tvChannel[seenKey(s.pick)] = s.channel
+            return s.pick
+        }
+        fun daysOf(n: Episodes.Next?) = n?.let { Episodes.daysUntil(it.date) }
+        val upcoming = { s: YerliTv.Show -> s.next?.takeIf { (daysOf(it) ?: -1) >= 0 } }
+        val aired = { s: YerliTv.Show -> s.last?.takeIf { (daysOf(it) ?: 1) <= 0 } }
+        val tonight = shows.filter { daysOf(upcoming(it)) == 0 || daysOf(aired(it)) == 0 }
+        stage.feature(tonight.ifEmpty { shows }.take(6).map { it.pick }, if (tonight.isNotEmpty()) "BU AKŞAM EKRANDA" else "YERLİ TV")
+
+        val listed = prefs.watchlist.filter { it.isSeries }.map { it.id }.toSet()
+        val mine = shows.filter { it.pick.id in listed }
+        // Followed ones: the coming episode, or the one that aired, nearest first.
+        addRow("Takip ettiklerin", mine.sortedBy { daysOf(upcoming(it)) ?: (7 - (daysOf(aired(it)) ?: -7)) }
+            .map { mark(it, upcoming(it) ?: aired(it)) }, style = Style.WIDE)
+        addRow("Bu akşam ekranda", tonight.map { mark(it, if (daysOf(upcoming(it)) == 0) upcoming(it) else aired(it)) }, style = Style.WIDE)
+        addRow("Bu hafta yayınlananlar", shows.filter { (daysOf(aired(it)) ?: 1) in -7..-1 }
+            .sortedByDescending { daysOf(aired(it)) ?: -99 }.map { mark(it, aired(it)) }, style = Style.WIDE)
+        addRow("Yeni başlayanlar", shows.filter { s -> Episodes.daysUntil(s.firstAir)?.let { it in -45..14 } == true }
+            .sortedBy { it.firstAir }.reversed().map { mark(it, upcoming(it) ?: aired(it)) })
+        addRow("Final yapacaklar", shows.filter { upcoming(it)?.kind == "finale" }.sortedBy { daysOf(upcoming(it)) }
+            .map { mark(it, upcoming(it)) })
+        // The week ahead, day by day: a weekly series airs on the weekday of its next (or last) episode.
+        val cal = java.util.Calendar.getInstance()
+        for (offset in 1..6) {
+            cal.timeInMillis = System.currentTimeMillis()
+            cal.add(java.util.Calendar.DAY_OF_YEAR, offset)
+            val wd = cal.get(java.util.Calendar.DAY_OF_WEEK)
+            val day = shows.filter { s -> s.weekday == wd && (upcoming(s) != null || (daysOf(aired(s)) ?: -99) >= -7) && !s.pick.ended }
+            val title = (if (offset == 1) "Yarın  ·  " else "") + YerliTv.weekdayName(wd)
+            addRow(title, day.map { s ->
+                val n = upcoming(s)?.takeIf { daysOf(it) == offset }
+                tvLine[seenKey(s.pick)] = listOfNotNull(s.channel, ep(n)).joinToString("  ·  ")
+                tvChannel[seenKey(s.pick)] = s.channel
+                s.pick
+            })
+        }
+        addChannelApps(shows.map { it.channel }.distinct())
+    }
+
+    /** The channels' own apps on this TV (atv, Kanal D, tabii...): they put each episode up after it airs. */
+    private fun addChannelApps(names: List<String>) {
+        val g = gen
+        val app = applicationContext
+        Thread {
+            val found = names.mapNotNull { n -> YerliTv.app(app, n)?.let { n to it } }.distinctBy { it.second.pkg }
+            runOnUiThread {
+                if (found.isEmpty() || isFinishing || g != gen || !channels) return@runOnUiThread
+                addRowTitle("Kanalların uygulamaları")
+                val line = ui.hbox()
+                line.clipChildren = false
+                line.clipToPadding = false
+                line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+                for ((name, entry) in found) {
+                    val b = ui.iconPill(entry.label.ifBlank { name }, R.drawable.ic_tv, 64, 22)
+                    b.setOnClickListener {
+                        try { startActivity(Apps.launchIntent(entry)) } catch (e: Exception) { Glass.toast(this, "Uygulama açılamadı") }
+                    }
+                    line.addView(b)
+                }
+                val hs = android.widget.HorizontalScrollView(this)
+                hs.isHorizontalScrollBarEnabled = false
+                hs.clipChildren = false
+                hs.clipToPadding = false
+                hs.addView(line)
+                grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
+                val hint = ui.text("Kanallar bölümleri yayından sonra kendi uygulamalarına koyar.", 18, C.TEXT3, 400)
+                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, left = 6, bottom = 40))
+            }
+        }.start()
+    }
+
+    /** The channel's name in its colour, on a card of the "Yerli TV" tab. */
+    private fun channelBadge(box: FrameLayout, p: Pick) {
+        val name = tvChannel[seenKey(p)] ?: return
+        val t = ui.text(name, 15, Color.WHITE, 800)
+        t.setPadding(ui.u(10), ui.u(3), ui.u(10), ui.u(3))
+        t.includeFontPadding = false
+        t.background = ui.round(YerliTv.color(name), D.BADGE)
+        t.elevation = ui.uf(4)
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
+        lp.setMargins(ui.u(10), ui.u(10), 0, 0)
+        box.addView(t, lp)
+    }
+
     /** "Türler": one tile per genre, the genre's best film behind its colour; a tile opens its page. */
     private fun addGenreTiles(mine: List<Pick>, today: List<Pick>) {
         val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
@@ -996,7 +1195,7 @@ class ExploreActivity : Activity() {
         val box = FrameLayout(this)
         box.isFocusable = true
         box.isClickable = true
-        box.background = ui.round(Color.argb(28, 255, 255, 255), D.CARD, 2, Color.argb(60, 255, 255, 255))
+        box.background = ui.glass(Color.argb(28, 255, 255, 255), D.CARD, 2, 0.8f)
         val inner = ui.vbox()
         inner.gravity = Gravity.CENTER
         val plus = ui.text("+", 64, C.TEXT, 300)
@@ -1008,7 +1207,7 @@ class ExploreActivity : Activity() {
         box.addView(inner, ui.fl(ui.match, ui.match, Gravity.CENTER))
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.08f, 30)
-            box.background = if (f) ui.round(Color.WHITE, D.CARD) else ui.round(Color.argb(28, 255, 255, 255), D.CARD, 2, Color.argb(60, 255, 255, 255))
+            box.background = if (f) ui.round(Color.WHITE, D.CARD) else ui.glass(Color.argb(28, 255, 255, 255), D.CARD, 2, 0.8f)
             plus.setTextColor(if (f) C.INK else C.TEXT)
             t.setTextColor(if (f) C.INK else C.TEXT)
         }
@@ -1080,8 +1279,11 @@ class ExploreActivity : Activity() {
                 p.year.isNotEmpty() -> bits.add(p.year)
             }
         }
-        val sub = ui.text(bits.joinToString("  ·  "), 16, C.TEXT3, 500)
+        val sub = ui.text(tvLine[seenKey(p)] ?: bits.joinToString("  ·  "), 16, C.TEXT3, 500)
         sub.maxLines = 1
+        sub.ellipsize = TextUtils.TruncateAt.END
+        channelBadge(poster, p)
+        ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
@@ -1152,6 +1354,8 @@ class ExploreActivity : Activity() {
             }
         }
         WatchMarks.add(ui, box, WatchMarks.of(playback, p))
+        channelBadge(box, p)
+        ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 1
@@ -1173,6 +1377,7 @@ class ExploreActivity : Activity() {
 
     /** The line under a card: the score and the year, or when it comes out. */
     private fun subline(p: Pick): String {
+        tvLine[seenKey(p)]?.let { return it }
         val bits = ArrayList<String>()
         val d = days(p)
         if (d != null && d > 0) return dateText(p)
@@ -1307,31 +1512,8 @@ class ExploreActivity : Activity() {
     }
 
     /** Each genre's own two colours (deep, then lighter); others get one of a few by their name. */
-    private fun genreColors(name: String): Pair<Int, Int> {
-        val n = name.lowercase(tr)
-        fun c(x: String, y: String) = Color.parseColor(x) to Color.parseColor(y)
-        return when {
-            "korku" in n -> c("#3A0A0F", "#8E1B24")
-            "gerilim" in n -> c("#1B1530", "#4B2E83")
-            "komedi" in n -> c("#7A4A00", "#E0A21B")
-            "aksiyon" in n -> c("#5A1405", "#D9480F")
-            "macera" in n -> c("#0D3B2E", "#2F9E44")
-            "bilim" in n -> c("#06243F", "#1C7ED6")
-            "fantastik" in n || "fantazi" in n -> c("#2B0B46", "#9C36B5")
-            "dram" in n -> c("#1F2A44", "#5C7CFA")
-            "romantik" in n -> c("#4A0D2A", "#E64980")
-            "animasyon" in n || "aile" in n || "çocuk" in n -> c("#003C4F", "#15AABF")
-            "suç" in n -> c("#1A1A1A", "#5C5F66")
-            "gizem" in n -> c("#14213D", "#3B5BDB")
-            "belgesel" in n -> c("#2B2A1A", "#94812B")
-            "tarih" in n || "savaş" in n -> c("#3B2A14", "#A0782C")
-            "müzik" in n -> c("#3D0A3A", "#D6336C")
-            else -> listOf(c("#1F2A44", "#5C7CFA"), c("#0D3B2E", "#2F9E44"), c("#3B2A14", "#A0782C"), c("#2B0B46", "#9C36B5"))[Math.floorMod(n.hashCode(), 4)]
-        }
-    }
-
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

@@ -26,7 +26,7 @@ class PlatformMonthActivity : Activity() {
     companion object {
         fun open(a: Activity) {
             a.startActivity(Intent(a, PlatformMonthActivity::class.java))
-            a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
         /** Platform name to today's new titles there ("Platformlarda yeni"), most first. */
@@ -198,6 +198,6 @@ class PlatformMonthActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }

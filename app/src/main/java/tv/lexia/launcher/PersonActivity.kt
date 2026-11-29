@@ -28,7 +28,7 @@ class PersonActivity : Activity() {
 
         fun open(activity: Activity, name: String, directing: Boolean = false) {
             activity.startActivity(Intent(activity, PersonActivity::class.java).putExtra(NAME, name).putExtra(DIRECTING, directing))
-            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
 
@@ -96,6 +96,12 @@ class PersonActivity : Activity() {
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()
 
+        load(name, directing, img, facts, bio)
+    }
+
+    /** Asks TMDB for the person; on failure the page says so and offers "Tekrar dene". */
+    private fun load(name: String, directing: Boolean, img: ImageView, facts: TextView, bio: TextView) {
+        bio.text = "Hazırlanıyor…"
         Thread {
             val person = try { TmdbDiscover.person(name, directing) } catch (e: Exception) { null }
             val works = person?.let { worksOf(it, directing) }.orEmpty()
@@ -106,6 +112,10 @@ class PersonActivity : Activity() {
                 if (isFinishing) return@runOnUiThread
                 if (person == null) {
                     bio.text = "Bu kişinin bilgisi şu an alınamadı."
+                    grid.removeAllViews()
+                    val e = ui.offlineState({ load(name, directing, img, facts, bio) }, size = 0)
+                    grid.addView(e, ui.ll(ui.match, ui.wrap, top = 10))
+                    (e.tag as? View)?.requestFocus()
                     return@runOnUiThread
                 }
                 person.optString("profile_path").takeIf { it.startsWith("/") }?.let { Img.load(this, "w500", it, ui.u(240), img) }
@@ -176,7 +186,7 @@ class PersonActivity : Activity() {
     private fun show(works: List<Pick>) {
         grid.removeAllViews()
         if (works.isEmpty()) {
-            grid.addView(ui.text("Film bulunamadı.", 22, C.TEXT2, 400))
+            grid.addView(ui.emptyState(R.drawable.ic_film, "Film bulunamadı", "Bu kişinin TMDB'de kayıtlı bir filmi ya da dizisi yok.", size = 0), ui.ll(ui.match, ui.wrap, top = 10))
             return
         }
         // How many of them the viewer has watched to the end (the posters carry "İzledin").
@@ -256,6 +266,6 @@ class PersonActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 }
