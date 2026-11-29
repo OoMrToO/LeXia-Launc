@@ -90,6 +90,7 @@ saverContent text
 saverHold int
 saverMin int
 saverSec int
+saverSound int
 saverStyle text
 saverWeather bool
 searches text

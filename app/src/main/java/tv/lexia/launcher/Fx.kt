@@ -500,6 +500,36 @@ object Fx {
         }
     }
 
+    /**
+     * The window behind a menu or dialog, blurred, without drawing the page again by hand: the
+     * screen's own picture is copied small by the graphics chip (Android 8+) and [done] gets it a
+     * frame later. Drawing every view of the page into a bitmap at the moment a menu opened froze
+     * the remote for a moment on the TV (29 Kasım). Older Android: the old way.
+     */
+    fun blurWindow(a: android.app.Activity, scale: Int, passes: Int, done: (Bitmap?) -> Unit) {
+        if (lite) {
+            done(null)
+            return
+        }
+        val v = a.window.decorView
+        if (android.os.Build.VERSION.SDK_INT >= 26 && v.width > 0 && v.height > 0) {
+            try {
+                val b = Bitmap.createBitmap((v.width / scale).coerceAtLeast(1), (v.height / scale).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                android.view.PixelCopy.request(a.window, b, { result ->
+                    if (result == android.view.PixelCopy.SUCCESS) {
+                        repeat(passes) { boxBlur(b, 3) }
+                        done(b)
+                    } else {
+                        done(try { snapshotBlur(v, scale, passes) } catch (_: Throwable) { null })
+                    }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        done(try { snapshotBlur(v, scale, passes) } catch (_: Throwable) { null })
+    }
+
     /** [src] as frosted glass: shrunk [scale] times and blurred [passes] times (cheap on any TV). */
     fun blurred(src: Bitmap, scale: Int = 16, passes: Int = 2): Bitmap? {
         if (lite) return null

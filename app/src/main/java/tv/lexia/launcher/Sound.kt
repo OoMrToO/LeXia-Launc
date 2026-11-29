@@ -152,6 +152,9 @@ object Press {
         val v = a.currentFocus ?: return false
         // Text fields and seek bars use ◀ ▶ themselves.
         if (v is android.widget.EditText || v is android.widget.SeekBar) return false
+        // A wide row (a setting whose value ◀ ▶ changes) is not in a row of cards: held, it keeps
+        // changing its value.
+        if (v.width > v.rootView.width * 0.45f) return false
         // Through the parents, so a list that scrolls in its next item (RecyclerView) still does.
         val next = try {
             v.focusSearch(dir)
