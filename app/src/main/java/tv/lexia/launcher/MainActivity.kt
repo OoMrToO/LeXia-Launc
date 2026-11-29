@@ -4160,7 +4160,17 @@ class MainActivity : Activity() {
         closeMenu(false)
         endMove()
         focusFirst()
+        // Home pressed on the home screen itself (no onResume): look for a new version too, at
+        // most every 2 minutes (TV, 29 Kasım: "Güncelleme geldi" did not show).
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastUpdateLook > 2 * 60_000L) {
+            lastUpdateLook = now
+            handler.removeCallbacks(updateCheck)
+            handler.post(updateCheck)
+        }
     }
+
+    private var lastUpdateLook = 0L
 
     // ---------- Screensaver ----------
 
