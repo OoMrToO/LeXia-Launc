@@ -86,6 +86,7 @@ object Img {
                 a.runOnUiThread { done(false) }
                 return@Runnable
             }
+            if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag == url }
             var bmp = Net.bitmap(url, width, opaque)
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
@@ -96,6 +97,20 @@ object Img {
             }
         }
         if (big) Thread(job).start() else run(a, job)
+    }
+
+    /**
+     * Bulanıktan nete: a TMDB picture ([path], wanted as [url]) not on disk yet first shows as its
+     * tiny copy (w92, a few kilobytes), softly blurred, while the card still shows its placeholder;
+     * the sharp one then fades in over it, as on Apple TV. Call it off the main thread, before the
+     * sharp picture is fetched. Nothing in light mode.
+     */
+    fun tinyFirst(a: Activity, path: String, url: String, into: ImageView, wanted: () -> Boolean) {
+        if (Fx.lite || path.isEmpty() || Net.onDisk(url)) return
+        val tiny = Net.bitmap("https://image.tmdb.org/t/p/w92$path", 92, true)?.let { Fx.soften(it) ?: it } ?: return
+        a.runOnUiThread {
+            if (!a.isFinishing && wanted() && into.drawable is Fx.Shimmer) into.setImageBitmap(tiny)
+        }
     }
 
     /** True for logos so dark they would vanish on the dark hero. */

@@ -495,7 +495,10 @@ class SearchActivity : Activity() {
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
-            if (f) backdrop(p)
+            if (f) {
+                backdrop(p)
+                Preload.soon(this, p)
+            }
         }
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener {

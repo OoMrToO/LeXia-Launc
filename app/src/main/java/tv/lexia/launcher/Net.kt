@@ -92,10 +92,18 @@ object Net {
         false
     }
 
+    private fun diskFile(dir: File, address: String) = File(dir, address.hashCode().toUInt().toString(16) + "_" + address.length)
+
+    /** Puts a picture in the disk folder now (nothing is decoded); true when it is there. */
+    fun keep(address: String): Boolean = onDisk(address) || cachedBytes(address) != null
+
+    /** The picture is already in the disk folder (it will show without the internet). */
+    fun onDisk(address: String): Boolean = diskCache?.let { diskFile(it, address).exists() } == true
+
     /** TMDB pictures never change for a path, so they are read from disk when we have them. */
     private fun cachedBytes(address: String): ByteArray? {
         val dir = diskCache ?: return bytes(address)
-        val f = File(dir, address.hashCode().toUInt().toString(16) + "_" + address.length)
+        val f = diskFile(dir, address)
         if (f.exists()) {
             f.setLastModified(System.currentTimeMillis())
             return try { f.readBytes() } catch (e: Exception) { null }
@@ -132,6 +140,16 @@ object Net {
             while (o.outWidth / (s * 2) >= maxWidth) s *= 2
             val d = BitmapFactory.Options()
             d.inSampleSize = s
+            // Then down to the width shown, not up to twice it (a w500 poster shown 200 wide stayed
+            // 500 wide): smaller pictures, so the memory cache keeps two to four times more of them.
+            // A little room is kept for a focused card growing (up to 1.12×), so it stays sharp.
+            val after = o.outWidth / s
+            val target = (maxWidth * 1.15f).toInt()
+            if (maxWidth > 0 && after > target) {
+                d.inScaled = true
+                d.inDensity = after
+                d.inTargetDensity = target
+            }
             // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
             // where memory is short.
             if (opaque && Fx.lite) d.inPreferredConfig = Bitmap.Config.RGB_565

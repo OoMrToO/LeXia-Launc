@@ -302,6 +302,10 @@ class Prefs(ctx: Context) {
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
     /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
+    /** Gece önceden hazırlık: the day's posters go to disk while the TV is idle. */
+    var warmPictures: Boolean get() = bool("warmPictures", true); set(v) = putBool("warmPictures", v)
+    /** The day ("yyyy-MM-dd") whose posters were readied. */
+    var picturesWarmed: String get() = str("picturesWarmed"); set(v) = putStr("picturesWarmed", v)
     var textSize: Int get() = int("textSize", if (bigText) 2 else 1); set(v) = putInt("textSize", v)
     /** Glass behind panels and menus: 0 dark, 1 medium, 2 see-through. */
     var glass: Int get() = int("glass", 1); set(v) = putInt("glass", v)
