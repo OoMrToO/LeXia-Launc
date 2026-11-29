@@ -54,6 +54,28 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** The sound comes up softly a few seconds after the picture (and goes softly when it stops). */
     var sound = false
+
+    /**
+     * The sound track is loaded but stays silent until [setHeard] (the screensaver's "Ses tuşuyla":
+     * the volume key brings the scene's sound in where it is).
+     */
+    var soundOnKey = false
+
+    /** On the volume key: the scene's sound comes in softly (true) or goes (false). */
+    fun setHeard(on: Boolean) {
+        val p = player ?: return
+        if (!withSound) return
+        stage.removeCallbacks(soundUp)
+        volumeRise?.cancel()
+        volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, if (on) SOUND_LEVEL else 0f).apply {
+            duration = if (on) 1_200 else 500
+            addUpdateListener { player?.volume = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    /** The trailer can be heard now. */
+    val heard: Boolean get() = withSound && (player?.volume ?: 0f) > 0.02f
     private var volumeRise: android.animation.ValueAnimator? = null
     private val soundUp = Runnable {
         val p = player ?: return@Runnable
@@ -122,7 +144,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 if (mine == token) {
                     texture.animate().alpha(1f).setDuration(1400).start()
                     onShowing?.invoke(true)
-                    if (sound && withSound) stage.postDelayed(soundUp, SOUND_AFTER_MS)
+                    if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
                 }
             }
 
@@ -159,7 +181,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         val sources = DefaultMediaSourceFactory(SubtitleFixDataSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent), hints))
         // Without sound only the picture is loaded; with it, YouTube's separate sound track too.
         val picture = sources.createMediaSource(item.build())
-        withSound = sound && (source.audio != null || source.hls)
+        withSound = (sound || soundOnKey) && (source.audio != null || source.hls)
         exo.setMediaSource(
             if (withSound && source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
             else picture

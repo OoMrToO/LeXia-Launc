@@ -4010,6 +4010,8 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The screensaver stays on for the volume keys; the TV's volume changes as always.
+        if (idle && saverVolumeKey(event)) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             Fx.lastDir = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
@@ -4218,6 +4220,40 @@ class MainActivity : Activity() {
 
     private fun saverTrailersOn() = idle && System.currentTimeMillis() < saverTrailersUntil
 
+    /** The volume key turned the screensaver's trailers up: the next ones come with sound too. */
+    private var saverHeard = false
+
+    /**
+     * Volume keys on the screensaver: they never wake it, the TV's own volume changes as always,
+     * and (Fragman sesi: Ses tuşuyla) up brings the scene's sound in, down to zero / mute takes it away.
+     */
+    private fun saverVolumeKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN && code != KeyEvent.KEYCODE_VOLUME_MUTE) return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && prefs.saverSound == 1 && ::heroTrailer.isInitialized) {
+            when (code) {
+                KeyEvent.KEYCODE_VOLUME_UP -> if (!heroTrailer.heard) {
+                    saverHeard = true
+                    heroTrailer.setHeard(true)
+                }
+                KeyEvent.KEYCODE_VOLUME_MUTE -> if (heroTrailer.heard) {
+                    saverHeard = false
+                    heroTrailer.setHeard(false)
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager
+                    val level = am?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 1
+                    if (level <= 1 && heroTrailer.heard) {
+                        saverHeard = false
+                        heroTrailer.setHeard(false)
+                    }
+                }
+            }
+        }
+        // Not consumed: Android changes the TV's volume as usual.
+        return true
+    }
+
     /** The film on the screensaver plays its trailer: silent, 720p (light for the TV), full screen. */
     private fun startSaverTrailer() {
         if (!saverTrailersOn() || !::heroTrailer.isInitialized) return
@@ -4226,7 +4262,10 @@ class MainActivity : Activity() {
         handler.removeCallbacks(rotate)
         progressAnim?.cancel()
         saverShown = false
-        heroTrailer.sound = false
+        // Fragman sesi (Ayarlar › Ekran koruyucu): silent, on the volume key, or with sound.
+        val mode = prefs.saverSound
+        heroTrailer.sound = mode == 2 || saverHeard
+        heroTrailer.soundOnKey = mode == 1 && !saverHeard
         heroTrailer.height = 720
         heroTrailer.start(p.homeTrailer)
     }
@@ -4265,6 +4304,7 @@ class MainActivity : Activity() {
 
     private fun exitIdle() {
         idle = false
+        saverHeard = false
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
         if (::heroTrailer.isInitialized) {
@@ -4879,6 +4919,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(rotate)
         progressAnim?.cancel()
         heroTrailer.sound = prefs.heroTrailerSound
+        heroTrailer.soundOnKey = false
         heroTrailer.start(p.homeTrailer)
     }
 

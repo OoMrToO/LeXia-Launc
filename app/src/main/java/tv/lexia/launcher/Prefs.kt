@@ -98,6 +98,8 @@ class Prefs(ctx: Context) {
     var saverWeather: Boolean get() = bool("saverWeather", true); set(v) = putBool("saverWeather", v)
     /** Seconds between films in the screensaver. */
     var saverSec: Int get() = int("saverSec", 20); set(v) = putInt("saverSec", v)
+    /** The screensaver's trailers: 0 silent, 1 the volume key brings the sound in, 2 with sound. */
+    var saverSound: Int get() = int("saverSound", 1); set(v) = putInt("saverSound", v)
 
     /**
      * The remote's coloured keys on the home screen: "night" (Sinema Gecesi), "bell", "history",

@@ -1282,7 +1282,7 @@ class SettingsActivity : Activity() {
 
     private fun sleepPage() = Page(
         "Ekran koruyucu ve uyku", R.drawable.ic_moon,
-        keys = listOf("saverMin", "saverStyle", "saverContent", "saverSec", "saverClock", "saverWeather", "saverHold", "nightSleep"),
+        keys = listOf("saverMin", "saverStyle", "saverContent", "saverSound", "saverSec", "saverClock", "saverWeather", "saverHold", "nightSleep"),
         preview = "saver"
     ) {
         listOf(
@@ -1300,11 +1300,19 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Görünüm",
-                "Sessiz fragman maratonu: filmlerin fragmanları sessiz, sırayla, tam ekran oynar; köşede filmin küçük logosu. " +
+                "Fragman maratonu: filmlerin fragmanları sırayla, tam ekran oynar (sesi: Fragman sesi); köşede filmin küçük logosu. " +
                     "Yarım saat sonra resimlere döner. Resimler: filmlerin resimleri yavaşça akar, saat ve bilgileriyle. " +
                     "Hafif modda her zaman resimler.",
-                listOf("trailers", "stills"), listOf("Sessiz fragman maratonu", "Resimler"),
+                listOf("trailers", "stills"), listOf("Fragman maratonu", "Resimler"),
                 { prefs.saverStyle }, { prefs.saverStyle = it }
+            ),
+            choice(
+                "Fragman sesi",
+                "Ses tuşuyla: fragmanlar sessiz başlar; kumandada sesi açınca ekran koruyucu kapanmadan o sahnenin sesi yavaşça gelir, " +
+                    "kısınca gider. Bir kez açtıysan sonraki fragmanlar da sesli; koruyucu bitince yine sessiz. " +
+                    "Açık: fragmanlar hep sesli, kısık başlar. Ses tuşları koruyucuyu kapatmaz, TV'nin sesi her zamanki gibi değişir.",
+                listOf(1, 0, 2), listOf("Ses tuşuyla", "Kapalı", "Açık"),
+                { prefs.saverSound }, { prefs.saverSound = it }
             ),
             choice(
                 "İçerik",
