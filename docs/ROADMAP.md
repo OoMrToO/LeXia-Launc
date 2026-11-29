@@ -13,7 +13,10 @@ Ana ekran (hero, uygulama rafı, satırlar taşı/gizle, sol panel), Keşfet (S�
 
 ## 1. Stability & Security
 
-**LX-001 — Depo güvenlik denetimi (açık depo + imza dosyası)** · Ö P0 · B S · D TODO
+**LX-001 — Depo güvenlik denetimi (açık depo + imza dosyası)** · Ö P0 · B S · D REVIEW (denetim 29 Kasım)
+- Sonuç: geçmişte (103 commit) açık anahtar/şifre yok; `.pem`ler herkese açık kök sertifikalar; APK kaynağında kullanıcı adı/e-posta yok (yalnızca izinli `Net.MIRROR`). Gizli depo önerilmez: Actions ~16 günde 516 çalıştırma (~4 dk) ≈ ayda 3.900 dk, gizli depo ücretsiz sınırı 2.000 dk. `signing.p12` geçmişte zaten açık; silmek koruma sağlamaz, tek koruma şifre gücü.
+- Bulunan tehlike → **LX-001a**: `build.yml` (55–61) `signing.p12` yoksa **yeni anahtar üretip depoya ekliyor** → TV güncelleme alamaz. Dosya yoksa derleme durmalı. · Ö P0 · B S · D TODO (onay bekliyor)
+- Kullanıcıya: `KEYSTORE_PASSWORD` uzun ve rastgele mi (≥20 karakter)? Zayıfsa anahtar değişimi yalnızca Android imza döndürme (APK v3 rotation) planıyla, ayrı iş.
 - Durum: depo **herkese açık**; `app/signing.p12` depoda. Şifre sırda (`KEYSTORE_PASSWORD`), yine de dosya + zayıf şifre = risk.
 - Yapılacak: (1) depoyu gizliye almanın etkisi: yayın `exxsss/Lxialnch` + Cloudflare'den, `Updater` bu depoya bakmıyor mu doğrula; Actions dakika sınırı (gizli depoda ücretsiz dakika azalır) hesapla. (2) git geçmişinde açık anahtar/şifre taraması. (3) APK'da kullanıcı adı/e-posta/depo adresi yok kontrolü.
 - **İmza anahtarı değiştirilmez/silinmez/döndürülmez** (güncellemeler kırılır). Yalnızca erişim daraltılır.
