@@ -754,8 +754,8 @@ class MainActivity : Activity() {
         cluster.addView(newDot, ui.ll(ui.u(12), ui.u(12), left = 14))
         bar.addView(cluster)
 
-        // "Ne izlesem?": a die among the buttons.
-        val ask = ui.iconButton(R.drawable.ic_dice, 60)
+        // "Ne izlesem?": a spark among the buttons (a die read as a game; TV, 29 Kasım).
+        val ask = ui.iconButton(R.drawable.ic_sparkle, 60)
         (ask.layoutParams as LinearLayout.LayoutParams).leftMargin = 0
         ask.setOnClickListener { askWhatToWatch() }
         ask.contentDescription = "Ne izlesem?"

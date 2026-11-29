@@ -180,8 +180,16 @@ class WatchHistoryActivity : Activity() {
 
     private fun buildTabs() {
         tabBar.removeAllViews()
-        fun add(label: String, value: String, count: Int) {
+        fun add(label: String, value: String, count: Int, icon: Int) {
             val b = ui.pill(if (count > 0) "$label  ·  $count" else label, 58, 22, primary = tab == value)
+            // Each part its own sign; the clock is the history's ("Yarım kalanlar"), as the top bar's
+            // button is the whole library's (TV, 29 Kasım).
+            ui.setPillIcon(b, icon)
+            val style = b.onFocusChangeListener
+            b.setOnFocusChangeListener { v, f ->
+                style?.onFocusChange(v, f)
+                b.compoundDrawables[0]?.setTint(if (f) C.INK else C.TEXT)
+            }
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (tab == value) return@setOnClickListener
@@ -192,11 +200,11 @@ class WatchHistoryActivity : Activity() {
             }
             tabBar.addView(b)
         }
-        add("Listem", "list", prefs.watchlist.size)
-        add("Yarım kalanlar", "left", leftOff().size)
-        add("Diziler", "series", series().size)
-        add("Bitirdiklerim", "done", finished().size)
-        add("Beklediklerim", "remind", reminded().size)
+        add("Listem", "list", prefs.watchlist.size, R.drawable.ic_list)
+        add("Yarım kalanlar", "left", leftOff().size, R.drawable.ic_history)
+        add("Diziler", "series", series().size, R.drawable.ic_tv)
+        add("Bitirdiklerim", "done", finished().size, R.drawable.ic_check)
+        add("Beklediklerim", "remind", reminded().size, R.drawable.ic_bell)
     }
 
     private fun show() {
