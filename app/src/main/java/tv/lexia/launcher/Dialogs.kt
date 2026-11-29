@@ -223,13 +223,16 @@ object Dialogs {
         val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         val root = FrameLayout(a)
         // Frosted glass behind the window, as on Apple TV: the page blurred, then dimmed.
-        val blur = if (Fx.lite) null else try { Fx.snapshotBlur(a.window.decorView, 16, 3) } catch (e: Exception) { null }
-        root.background = if (blur != null) android.graphics.drawable.LayerDrawable(
-            arrayOf(
-                android.graphics.drawable.BitmapDrawable(a.resources, blur),
-                ColorDrawable(Color.argb(125, 0, 0, 0))
+        // Dim at once; the blurred page comes a frame later (copied by the graphics chip, no freeze).
+        root.background = ColorDrawable(Color.argb(150, 0, 0, 0))
+        Fx.blurWindow(a, 16, 3) { blur ->
+            if (blur != null) root.background = android.graphics.drawable.LayerDrawable(
+                arrayOf(
+                    android.graphics.drawable.BitmapDrawable(a.resources, blur),
+                    ColorDrawable(Color.argb(125, 0, 0, 0))
+                )
             )
-        ) else ColorDrawable(Color.argb(150, 0, 0, 0))
+        }
         root.setOnClickListener { d.dismiss() }
         val card = ui.vbox()
         card.isClickable = true

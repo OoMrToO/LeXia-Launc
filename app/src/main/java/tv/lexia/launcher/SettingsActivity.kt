@@ -1105,8 +1105,9 @@ class SettingsActivity : Activity() {
     private fun platformsPage() = Page("Platformlar", R.drawable.ic_tv, keys = listOf("platforms")) {
         val items = ArrayList<Item>()
         val names = try {
-            val a = org.json.JSONObject(java.io.File(filesDir, "pick.json").readText()).optJSONArray("platforms")
-            (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it).optString("provider") }.filter { it.isNotEmpty() }.distinct()
+            // The film list as already read for Keşfet (kept in memory), not the whole file again.
+            val (films, from) = ExploreActivity.parsed(applicationContext) ?: (emptyList<Pick>() to emptyMap())
+            films.filter { "platforms" in (from[it.key] ?: emptySet()) }.map { it.provider }.filter { it.isNotEmpty() }.distinct()
                 // The main platforms in Turkey every day, not only those with something new today.
                 .let { (it + FIXED_PLATFORMS).distinct() }
         } catch (e: Exception) {

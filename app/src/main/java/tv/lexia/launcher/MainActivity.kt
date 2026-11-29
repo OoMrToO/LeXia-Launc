@@ -3924,14 +3924,17 @@ class MainActivity : Activity() {
 
     private fun showOverlay(layer: FrameLayout, first: View?, owner: View) {
         // Frosted glass: a blurred copy of the screen behind the panel or menu.
-        Fx.snapshotBlur(frame)?.let {
-            layer.background = android.graphics.drawable.LayerDrawable(
+        // Copied by the graphics chip before the menu is drawn, a frame later; the page is not
+        // drawn again by hand (that froze the remote for a moment when a menu opened).
+        Fx.blurWindow(this, 12, 2) { blur ->
+            if (blur != null) layer.background = android.graphics.drawable.LayerDrawable(
                 arrayOf(
-                    android.graphics.drawable.BitmapDrawable(resources, it),
+                    android.graphics.drawable.BitmapDrawable(resources, blur),
                     android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha(), 0, 0, 0))
                 )
             )
         }
+        if (layer.background == null) layer.background = android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 40, 0, 0, 0))
         frame.addView(layer, ui.fl(ui.match, ui.match))
         menu = layer
         menuOwner = owner
