@@ -1420,7 +1420,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Yedekten geri yükle",
-                "Başka bir TV'deki ya da önceki kurulumdaki kodu gir. Son 3 ay içinde kullanılmış yedekler geri yüklenebilir. Bu TV'deki listeler yedekteki ile değişir.",
+                "Başka bir TV'deki ya da önceki kurulumdaki kodu gir. Hepsini ya da yalnızca kaynakları (eklentiler, depolar) getirebilirsin; yalnızca kaynaklar başka birinin TV'si için.",
                 action = { backupRestore() }
             ),
             Row(
@@ -1507,12 +1507,18 @@ class SettingsActivity : Activity() {
                 Glass.toast(this, "Kod LX ile başlar ve 8 harf/rakamdan oluşur", long = true)
                 return@input
             }
-            Dialogs.confirm(this, "Listeler geri yüklensin mi?", "Bu TV'deki Listem, izlediklerin, kaldığın yerler ve beğendiklerin yedektekiyle değişir; kaynak depoların ve eklentilerin de gelir.") {
+            Dialogs.list(
+                this, "Neler gelsin?", listOf(
+                    "Yalnızca kaynaklar" to "Eklentiler, kaynak depoları ve favori kaynak. Listem, izlenenler ve ayarlar gelmez; başka birinin TV'si için.",
+                    "Hepsi" to "Listem, izlediklerin, kaldığın yerler, beğendiklerin ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
+                ), subtitle = code, icon = R.drawable.ic_cloud
+            ) { which ->
                 Glass.toast(this, "Yedek aranıyor…")
                 Thread {
-                    val ok = Backup.restoreNow(this, code)
+                    val ok = if (which == 0) Backup.restoreSources(this, code) else Backup.restoreNow(this, code)
                     runOnUiThread {
-                        Glass.toast(this, if (ok) "Listelerin geri geldi" else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
+                        val done = if (which == 0) "Kaynaklar geldi" else "Listelerin geri geldi"
+                        Glass.toast(this, if (ok) done else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
                         render(focusedRow(), false)
                     }
                 }.start()

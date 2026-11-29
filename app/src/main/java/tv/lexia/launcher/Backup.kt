@@ -173,6 +173,11 @@ object Backup {
     private fun applyMedia(ctx: Context, p: Prefs, o: JSONObject) {
         load(ctx, MediaPlaybackStore.FILE_NAME, o.optJSONObject("play"))
         load(ctx, WatchHistory.FILE, o.optJSONObject("hist"))
+        applySources(ctx, p, o)
+    }
+
+    /** Only the sources: the favourite source, the Stremio add-ons and the Nuvio repositories. */
+    private fun applySources(ctx: Context, p: Prefs, o: JSONObject) {
         o.optJSONObject("fav")?.let { f ->
             if (p.favSource.isBlank() && f.optString("id").isNotBlank()) {
                 p.favSource = f.optString("id")
@@ -250,6 +255,22 @@ object Backup {
         if (!apply(ctx, Prefs(ctx), text)) return false
         store(ctx).edit().putString("code", code).putString("sig", sig(text)).putLong("at", System.currentTimeMillis()).apply()
         return true
+    }
+
+    /**
+     * Another person's TV: only the sources of [code] come (add-ons, repositories, the favourite
+     * source); no list, nothing watched, and the code is not kept here, so this TV never writes
+     * its own lists over that backup. Off the main thread.
+     */
+    fun restoreSources(ctx: Context, code: String): Boolean {
+        val blob = Net.get("$ENDPOINT?id=${id(code)}") ?: return false
+        val text = unlock(code, blob) ?: return false
+        return try {
+            applySources(ctx, Prefs(ctx), JSONObject(text))
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Removes the copy on the site and turns backups off on this TV. Off the main thread. */
