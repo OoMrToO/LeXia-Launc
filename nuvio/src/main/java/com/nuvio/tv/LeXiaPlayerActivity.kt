@@ -182,11 +182,13 @@ class LeXiaPlayerActivity : ComponentActivity() {
             target, tween(if (started) 450 else 900, easing = FastOutSlowInEasing), label = "fill"
         )
         val shown = remember { Animatable(1f) }
+        // The film is playing: the curtain goes at once (TV, 29 Kasım: the sound came 1,5 s before
+        // the picture, and the controls a key brought up stayed hidden behind it).
         LaunchedEffect(started) {
-            if (started) {
-                kotlinx.coroutines.delay(500)
-                shown.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
-            }
+            if (started) shown.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+        }
+        LaunchedEffect(started, state.showControls, state.showPauseOverlay) {
+            if (started && (state.showControls || state.showPauseOverlay)) shown.snapTo(0f)
         }
         if (started && shown.value <= 0f) return
 

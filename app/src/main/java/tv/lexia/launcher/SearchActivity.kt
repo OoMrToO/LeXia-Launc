@@ -53,8 +53,8 @@ class SearchActivity : Activity() {
     private lateinit var ui: Ui
     private val tr = Locale("tr", "TR")
     private val handler = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
-    private val pictures = Executors.newSingleThreadExecutor()
+    private val worker = Workers.single()
+    private val pictures = Workers.single()
 
     private lateinit var box: EditText
     private lateinit var status: android.widget.TextView

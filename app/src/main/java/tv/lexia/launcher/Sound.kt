@@ -67,6 +67,8 @@ object Sound {
 
     /** Ticks on every focus move inside [a] while the setting is on; OK presses get a small push. */
     fun attach(a: Activity) {
+        // The remote's rules (OK push, ◀ ▶ held in a row) even when the click sound cannot load.
+        Press.attach(a)
         try {
             load(a)
         } catch (e: Exception) {
@@ -78,7 +80,6 @@ object Sound {
                 if (old != null && new != null && prefs.navSound) play()
             }
         )
-        Press.attach(a)
     }
 
     private fun on(): Boolean {
@@ -141,7 +142,7 @@ object Press {
      * above (TV, 29 Kasım: holding right flew from Keşfet's tabs down into the rows). A single press
      * still goes wherever the focus finder sends it.
      */
-    private fun heldOutOfRow(a: Activity, e: KeyEvent): Boolean {
+    fun heldOutOfRow(a: Activity, e: KeyEvent): Boolean {
         if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount == 0) return false
         val dir = when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT

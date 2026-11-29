@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 @UnstableApi
 internal class HeroTrailer(private val activity: Activity, private val stage: FrameLayout) {
 
-    private val finder = Executors.newSingleThreadExecutor()
+    private val finder = Workers.single()
     private var player: ExoPlayer? = null
     private var view: TextureView? = null
     private var token = 0

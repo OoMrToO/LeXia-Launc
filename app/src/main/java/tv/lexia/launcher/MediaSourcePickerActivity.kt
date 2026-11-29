@@ -73,7 +73,7 @@ class MediaSourcePickerActivity : Activity() {
     private val ui by lazy { Ui(this) }
     private val playback by lazy { MediaPlaybackStore(this) }
     private val sourcePrefs by lazy { getSharedPreferences("media_source_picker", MODE_PRIVATE) }
-    private val worker = Executors.newCachedThreadPool()
+    private val worker = Workers.cached()
     private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var film: Pick
@@ -185,6 +185,8 @@ class MediaSourcePickerActivity : Activity() {
             nextTry = null
             updateStatus()
         }
+        // ◀ ▶ held down stays in its row of sources (as on every LeXia page).
+        if (Press.heldOutOfRow(this, event)) return true
         return super.dispatchKeyEvent(event)
     }
 

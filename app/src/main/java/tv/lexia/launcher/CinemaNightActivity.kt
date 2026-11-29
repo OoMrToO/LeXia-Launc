@@ -121,7 +121,7 @@ class CinemaNightActivity : Activity() {
     private lateinit var playBtn: TextView
 
     private val tr = Locale("tr", "TR")
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Workers.single()
     private var pool: List<Pick> = emptyList()
     private var listem: Set<String> = emptySet()
     private var liked: List<String> = emptyList()

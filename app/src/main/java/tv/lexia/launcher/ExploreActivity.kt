@@ -65,7 +65,7 @@ class ExploreActivity : Activity() {
     private var chips: LinearLayout? = null
     private val playback by lazy { MediaPlaybackStore(this) }
     /** Posters come in four at a time, not all at once. */
-    private val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+    private val pool = Workers.fixed(4)
     @Volatile private var gen = 0
 
     companion object {
