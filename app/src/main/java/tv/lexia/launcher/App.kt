@@ -27,6 +27,20 @@ class App : Application() {
         com.nuvio.tv.LeXiaImages.install(this)
         Net.diskCache = File(cacheDir, "img")
         StreailerTrailers.init(this)
+        // The player asks LeXia's subtitle add-ons itself once the film runs (OpenSubtitles when
+        // none has Turkish): a film without subtitles gets them without searching.
+        val app = this
+        com.nuvio.tv.LeXiaNuvio.subtitleSource = { type, videoId ->
+            MediaAddonRepository(app).fetchSubtitles(type, videoId).mapIndexed { i, s ->
+                com.nuvio.tv.domain.model.Subtitle(
+                    id = "lexia-addon-$i",
+                    url = s.url,
+                    lang = s.language.ifBlank { "und" },
+                    addonName = s.label.ifBlank { "Altyazı" },
+                    addonLogo = null
+                )
+            }
+        }
         // Off the main thread: a crash from last time, and the setup build's "I was opened".
         Thread {
             Remote.sendCrash(this)

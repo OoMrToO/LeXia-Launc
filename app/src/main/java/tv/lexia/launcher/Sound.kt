@@ -131,8 +131,43 @@ object Press {
     private class Wrap(val a: Activity, val orig: Window.Callback) : Window.Callback by orig {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             key(a, event)
+            if (heldOutOfRow(a, event)) return true
             return orig.dispatchKeyEvent(event)
         }
+    }
+
+    /**
+     * ◀ ▶ held down runs along a row and stops at its end; it no longer jumps to the row below or
+     * above (TV, 29 Kasım: holding right flew from Keşfet's tabs down into the rows). A single press
+     * still goes wherever the focus finder sends it.
+     */
+    private fun heldOutOfRow(a: Activity, e: KeyEvent): Boolean {
+        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount == 0) return false
+        val dir = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+            else -> return false
+        }
+        val v = a.currentFocus ?: return false
+        // Text fields and seek bars use ◀ ▶ themselves.
+        if (v is android.widget.EditText || v is android.widget.SeekBar) return false
+        // Through the parents, so a list that scrolls in its next item (RecyclerView) still does.
+        val next = try {
+            v.focusSearch(dir)
+        } catch (_: Exception) {
+            return false
+        } ?: return true
+        val at = IntArray(2)
+        v.getLocationInWindow(at)
+        val top = at[1]
+        val bottom = top + v.height
+        next.getLocationInWindow(at)
+        val mid = at[1] + next.height / 2
+        val nextTop = at[1]
+        val nextBottom = nextTop + next.height
+        val curMid = (top + bottom) / 2
+        val sameRow = mid in top..bottom || curMid in nextTop..nextBottom
+        return !sameRow
     }
 
     private fun isOk(code: Int) = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||

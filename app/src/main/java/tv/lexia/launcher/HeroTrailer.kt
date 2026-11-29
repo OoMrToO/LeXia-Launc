@@ -77,6 +77,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     fun start(youtubeId: String) {
         stop()
         if (youtubeId.isBlank()) return
+        // After release (leaving the page) a late start does nothing instead of crashing.
+        if (finder.isShutdown) return
         current = youtubeId
         val mine = ++token
         active = true
