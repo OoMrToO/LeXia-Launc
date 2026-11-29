@@ -239,6 +239,9 @@ class ExploreActivity : Activity() {
         scroll.clipToPadding = false
         scroll.setPadding(0, ui.u(24), 0, 0)
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
+        // Going down, the chosen row sits whole under the page's top, its title with it (TV photo,
+        // 25 Kasım: rows stopped half cut). The list scrolls by rows, not by the poster's edge.
+        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) settleRow(now) }
         // Rows that scroll up are cut at the list's top edge, so they never draw over the showcase
         // and the top bar: the page lets its children draw outside (lifted posters), this box does not.
         val clip = FrameLayout(this)
@@ -452,9 +455,10 @@ class ExploreActivity : Activity() {
         chip("Tür", genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
         chip("Yıl", yearsName().takeIf { years.isNotEmpty() }, 3)
         chip("Puan", "IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
-        chip("Nerede", where.takeIf { it.isNotEmpty() }, 1)
         chip("Sırala", sortName().takeIf { sort.isNotEmpty() }, 6)
-        chip("Süre", lengthName().takeIf { length.isNotEmpty() }, 2)
+        // Platform and length are in "Tüm süzgeçler" (TV, 25 Kasım: too many buttons); shown only when set.
+        if (where.isNotEmpty()) chip("Nerede", where, 1)
+        if (length.isNotEmpty()) chip("Süre", lengthName(), 2)
         val all = ui.iconPill("Tüm süzgeçler", R.drawable.ic_search, 54, 20)
         all.tag = "chip:all"
         all.setOnClickListener { openFilters() }
@@ -831,8 +835,11 @@ class ExploreActivity : Activity() {
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
         stage.feature(showcaseOf(today, mine), if (sub) name.uppercase(tr) else "ÖNE ÇIKANLAR")
         addRow("Kaldığın yerden", leftOff().filter { inGenrePage(it) }, style = Style.WIDE)
-        addRow("Yeni çıkanlar", today.filter { val d = days(it); d != null && d in -90..0 }.sortedBy { -(days(it) ?: -999) }, style = Style.WIDE,
+        addRow("Son 3 ayda çıkanlar", today.filter { val d = days(it); d != null && d in -90..0 }.sortedBy { -(days(it) ?: -999) }, style = Style.WIDE,
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null)
+        // New this week on the platforms in Turkey (TMDB's Turkish streaming dates); watched in LeXia.
+        if (!sub) addRow(if (kind == "tv") "Bu hafta platformlarda yeni bölüm" else "Bu hafta dijitalde yeni", emptyList(),
+            style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
         val top = if (!sub) mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") }
         else today.sortedByDescending { it.imdb }
         addRow(
@@ -1123,6 +1130,24 @@ class ExploreActivity : Activity() {
         addMoreCard()
         // Nothing of its own in today's list: the row starts with TMDB's first page.
         if (start.isEmpty()) (moreCard?.tag as? View)?.performClick()
+    }
+
+    /** Scrolls so the row holding [focus] (with its title above it) starts at the list's top. */
+    private fun settleRow(focus: View) {
+        var child: View = focus
+        var parent = child.parent as? View ?: return
+        while (parent !== grid) {
+            child = parent
+            parent = child.parent as? View ?: return
+        }
+        val index = grid.indexOfChild(child)
+        if (index < 0) return
+        // A row's title is the text just above it.
+        val title = grid.getChildAt(index - 1)?.takeIf { it is TextView }
+        val top = (title ?: child).top - ui.u(8)
+        // The first rows stay at the top, so the showcase does not jump.
+        val target = if (index <= 2) 0 else top.coerceAtLeast(0)
+        scroll.post { scroll.smoothScrollTo(0, target) }
     }
 
     /** One title once in a row, whether it came from today's list or from TMDB. */

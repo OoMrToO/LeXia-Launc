@@ -115,6 +115,32 @@ internal object TmdbDiscover {
     }
 
     /**
+     * Page [page] of what came out on streaming in Turkey in the last week: films released
+     * digitally (release type 4) there, series that aired an episode on a subscription platform
+     * there. Most watched first; empty when TMDB cannot be reached.
+     */
+    fun digitalWeek(kind: String, page: Int): List<Pick> {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val now = java.util.Date()
+        val weekAgo = java.util.Date(now.time - 7L * 24 * 60 * 60 * 1000)
+        val params = hashMapOf(
+            "page" to page.toString(), "sort_by" to "popularity.desc", "include_adult" to "false",
+            "watch_region" to "TR", "with_watch_monetization_types" to "flatrate"
+        )
+        if (kind == "tv") {
+            params["air_date.gte"] = day.format(weekAgo)
+            params["air_date.lte"] = day.format(now)
+        } else {
+            params["region"] = "TR"
+            params["with_release_type"] = "4"
+            params["release_date.gte"] = day.format(weekAgo)
+            params["release_date.lte"] = day.format(now)
+        }
+        val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+    }
+
+    /**
      * Page [page] (1-based) of well-liked [kind] ("movie" or "tv") titles; in [genre] (its Turkish
      * name) when given, from [minScore] up, newest first when [newest]. Titles without a poster
      * are left out. Empty when TMDB cannot be reached.
@@ -250,8 +276,11 @@ internal object TmdbDiscover {
         val answer = get("search/multi", mapOf("query" to query, "include_adult" to "false"))
             ?: throw java.io.IOException("TMDB cevap vermedi")
         val results = answer.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i ->
-            val o = results.optJSONObject(i) ?: return@mapNotNull null
+        // TMDB's own order puts odd titles first for a half-typed word (TV photo, 25 Kasım: a 1992
+        // cartoon before the Batman films): the title that matches best and is most watched comes first.
+        val order = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
+            .sortedByDescending { searchRank(query, it) }
+        return order.mapNotNull { o ->
             when (o.optString("media_type")) {
                 "movie" -> pickOf(o, "movie")?.let { Found(it) }
                 "tv" -> pickOf(o, "tv")?.let { Found(it) }
@@ -268,6 +297,24 @@ internal object TmdbDiscover {
                 else -> null
             }
         }
+    }
+
+    /** How well a search answer fits [query]: matching title first, then how much it is watched. */
+    internal fun searchRank(query: String, o: JSONObject): Double {
+        val tr = java.util.Locale("tr", "TR")
+        val q = query.trim().lowercase(tr)
+        val names = listOf("title", "name", "original_title", "original_name").map { o.optString(it).lowercase(tr) }.filter { it.isNotBlank() }
+        val match = when {
+            names.any { it == q } -> 3.0
+            names.any { it.startsWith(q) } -> 2.0
+            names.any { n -> n.split(' ', ':', '-').any { w -> w.startsWith(q) } } -> 1.0
+            else -> 0.0
+        }
+        val votes = o.optInt("vote_count").coerceAtLeast(0)
+        val popularity = o.optDouble("popularity", 0.0).takeUnless { it.isNaN() } ?: 0.0
+        // Films and series: watched-ness from votes and popularity; persons by popularity alone.
+        val weight = kotlin.math.ln(1.0 + votes) + kotlin.math.ln(1.0 + popularity)
+        return match * 10.0 + weight
     }
 
     /**

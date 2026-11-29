@@ -1120,7 +1120,7 @@ class SettingsActivity : Activity() {
         } catch (e: Exception) {
             emptyList()
         }
-        items.add(Row("Bu ay hangi platform?", "Listem'deki filmlerin çoğu hangi platformdaysa bu ay ona abone ol, sonra öbürüne geç: hepsine birden ödeme.",
+        items.add(Row("Bu ay platformlarda yeni", "Her platformda son çıkanlar; hepsi LeXia kaynaklarında izlenebilir.",
             chevron = true, action = { PlatformMonthActivity.open(this) }))
         items.add(Note("Ana ekrandaki filmler, ekran koruyucu, zildeki bildirimler ve hafta sonu rehberi seçtiğin " +
             "platformların yeni yapımlarını gösterir. Hiçbirini seçmezsen hepsi gelir; TV'nde uygulaması kurulu olanlar önde."))
@@ -1605,12 +1605,17 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Kurulum sihirbazı",
-                "İlk açılıştaki adım adım kurulumu yeniden başlatır.",
-                chevron = true,
+                // Done once on this TV: not started again by mistake (TV, 25 Kasım: hard to leave).
+                if (prefs.setupDone) "Kurulum bu TV'de yapıldı; ayarlar bu sayfada değiştirilebilir."
+                else "İlk açılıştaki adım adım kurulumu başlatır.",
+                chevron = !prefs.setupDone,
                 action = {
-                    prefs.setupStarted = false
-                    prefs.setupDone = false
-                    startActivity(Intent(this, SetupActivity::class.java))
+                    if (prefs.setupDone) {
+                        Glass.toast(this, "Kurulum zaten yapıldı")
+                    } else {
+                        prefs.setupStarted = false
+                        startActivity(Intent(this, SetupActivity::class.java))
+                    }
                 }
             ),
             Row(
