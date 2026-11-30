@@ -4679,10 +4679,18 @@ class MainActivity : Activity() {
             val keys = fs.map { it.key }.toSet()
             next = fs + next.filter { it.key !in keys }
         }
-        // What was left half way comes first, with "Devam et".
+        // What was left half way comes first, with "Devam et", but only on the day's first opening;
+        // after that it waits second in the turn, so the screen opens on other films (TV, 30 Kasım:
+        // "her açılışta bunu görüyorum").
         val left = leftHalfWay()
         resumeKey = left?.key.orEmpty()
-        if (left != null) next = listOf(left) + next.filter { it.key != left.key }
+        val today = todayStr()
+        val leftFirst = left != null && (prefs.resumeFirstDay != today || picks.firstOrNull()?.key == left.key)
+        if (left != null) {
+            val rest = next.filter { it.key != left.key }
+            next = if (leftFirst) listOf(left) + rest else rest.take(1) + left + rest.drop(1)
+            if (leftFirst) prefs.resumeFirstDay = today
+        }
         if (savedPicks != null) {
             // The screensaver is showing cinema films; swap in after it ends.
             savedPicks = next
@@ -4692,7 +4700,7 @@ class MainActivity : Activity() {
         picks = next
         // Each start of the TV begins on another film; a featured film (admin page) or the one left
         // half way always comes first.
-        pickIndex = if (pinPick() != null || left != null || next.isEmpty()) 0 else heroStart % next.size
+        pickIndex = if (pinPick() != null || leftFirst || next.isEmpty()) 0 else heroStart % next.size
         showPick()
     }
 

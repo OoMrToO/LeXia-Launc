@@ -63,6 +63,7 @@ noticeHidden text
 noticeSeenAt text
 noticePlatOff set
 noticePlatSeen text
+resumeFirstDay text
 noticeShortcutsOff set
 noticeOnlyMine bool
 nowStreaming set
