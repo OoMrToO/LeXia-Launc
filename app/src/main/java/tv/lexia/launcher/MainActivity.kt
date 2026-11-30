@@ -4680,15 +4680,15 @@ class MainActivity : Activity() {
             next = fs + next.filter { it.key !in keys }
         }
         // What was left half way comes first, with "Devam et", but only on the day's first opening;
-        // after that it waits second in the turn, so the screen opens on other films (TV, 30 Kasım:
-        // "her açılışta bunu görüyorum").
+        // after that the turn goes on with other films without it (TV, 30 Kasım: "her açılışta bunu
+        // görüyorum"; it stays in the rows).
         val left = leftHalfWay()
         resumeKey = left?.key.orEmpty()
         val today = todayStr()
         val leftFirst = left != null && (prefs.resumeFirstDay != today || picks.firstOrNull()?.key == left.key)
         if (left != null) {
             val rest = next.filter { it.key != left.key }
-            next = if (leftFirst) listOf(left) + rest else rest.take(1) + left + rest.drop(1)
+            next = if (leftFirst) listOf(left) + rest else rest.ifEmpty { listOf(left) }
             if (leftFirst) prefs.resumeFirstDay = today
         }
         if (savedPicks != null) {
