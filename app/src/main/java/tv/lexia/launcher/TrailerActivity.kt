@@ -263,6 +263,8 @@ class TrailerActivity : Activity() {
     private lateinit var knob: View
     private lateinit var tip: TextView
     private lateinit var timeLeft: TextView
+    /** Under the bar on the left: how far the trailer is (it stayed at 0:00, TV 30 Kasım). */
+    private lateinit var timeNow: TextView
     private lateinit var hint: TextView
     /** Big play sign in a glass circle while paused. */
     private lateinit var center: TextView
@@ -1016,7 +1018,9 @@ class TrailerActivity : Activity() {
         foot.addView(barBox, ui.ll(ui.match, ui.u(30), top = 14))
         val times = ui.hbox()
         // Readable from the sofa, as under the film player's bar.
-        times.addView(ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500).also { it.fontFeatureSettings = "tnum" }, ui.ll(0, ui.wrap, weight = 1f))
+        timeNow = ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500)
+        timeNow.fontFeatureSettings = "tnum"
+        times.addView(timeNow, ui.ll(0, ui.wrap, weight = 1f))
         timeLeft = ui.text("", 32, Color.argb(210, 255, 255, 255), 500)
         timeLeft.fontFeatureSettings = "tnum"
         times.addView(timeLeft)
@@ -1331,6 +1335,7 @@ class TrailerActivity : Activity() {
         progress = (now / all).toFloat().coerceIn(0f, 1f)
         // While skipping, the tip keeps where it goes and by how much ("1:12  ·  +10 sn").
         if (tip.alpha == 0f) tip.text = clock(now)
+        timeNow.text = clock(now)
         timeLeft.text = "−" + clock(all - now)
         placeKnob()
     }
