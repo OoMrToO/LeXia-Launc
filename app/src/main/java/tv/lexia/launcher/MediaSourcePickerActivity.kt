@@ -512,6 +512,9 @@ class MediaSourcePickerActivity : Activity() {
     /** Seasons whose Turkish names, summaries and stills were already asked of TMDB. */
     private val enrichedSeasons = HashSet<Int>()
 
+    /** TMDB's Turkish episode summaries ("season:episode"); the add-ons' own are mostly English. */
+    private val turkishStories = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /**
      * Fills the shown season with TMDB's Turkish episode names, summaries and stills (the add-ons'
      * details are mostly English), then draws the list again where the remote was.
@@ -526,6 +529,7 @@ class MediaSourcePickerActivity : Activity() {
                 emptyMap()
             }
             if (turkish.isEmpty()) return@execute
+            turkish.forEach { (n, tr) -> if (tr.overview.isNotBlank()) turkishStories["$number:$n"] = tr.overview }
             runOnUiThread {
                 if (mine != generation || isFinishing || episodeIndex >= 0) return@runOnUiThread
                 episodes = episodes.map { e ->
@@ -1111,8 +1115,22 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaCinema.accent = filmAccent
         com.nuvio.tv.LeXiaCinema.light = Fx.lite
         val ep = if (film.isSeries) episodes.getOrNull(episodeIndex) else null
-        com.nuvio.tv.LeXiaCinema.description = if (film.isSeries) ep?.overview.orEmpty() else film.overview
-        com.nuvio.tv.LeXiaCinema.descriptionOf = ep?.let { "${it.season}:${it.episode}" }.orEmpty()
+        // The pause screen's story: Turkish only (an add-on's English one is not shown, TV 30 Kasım).
+        val storyOf = ep?.let { "${it.season}:${it.episode}" }.orEmpty()
+        com.nuvio.tv.LeXiaCinema.description = if (film.isSeries) turkishStories[storyOf].orEmpty() else film.overview
+        com.nuvio.tv.LeXiaCinema.descriptionOf = storyOf
+        if (ep != null && turkishStories[storyOf] == null && film.id > 0) {
+            // Its season was not asked of TMDB yet (an episode started straight away): asked now.
+            val id = film.id
+            val s = ep.season
+            worker.submit {
+                val tr = try { repository.tmdbSeason(id, s)[ep.episode]?.overview.orEmpty() } catch (_: Exception) { "" }
+                if (tr.isNotBlank()) {
+                    turkishStories[storyOf] = tr
+                    if (com.nuvio.tv.LeXiaCinema.descriptionOf == storyOf) com.nuvio.tv.LeXiaCinema.description = tr
+                }
+            }
+        }
         // İzlediklerim: the title, kept with its page data.
         val keep = film
         Thread { WatchHistory(applicationContext).played(keep) }.start()
