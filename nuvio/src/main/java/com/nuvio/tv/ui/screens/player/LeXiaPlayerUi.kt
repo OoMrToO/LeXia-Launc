@@ -1561,7 +1561,10 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            uiState.description?.takeIf { it.isNotBlank() }?.let {
+            // LeXia's own Turkish story of this film or episode; the player's own may be English
+            // (TV, 30 Kasım). With no Turkish story, none rather than an English one.
+            val ownFor = if (series) "${uiState.currentSeason}:${uiState.currentEpisode}" else ""
+            LeXiaCinema.description.takeIf { it.isNotBlank() && LeXiaCinema.descriptionOf == ownFor }?.let {
                 Text(
                     it,
                     style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 25.sp),
