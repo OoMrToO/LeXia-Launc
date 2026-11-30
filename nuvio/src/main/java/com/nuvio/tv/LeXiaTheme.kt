@@ -20,23 +20,31 @@ import com.nuvio.tv.ui.theme.createFocusRingStyle
 /**
  * Nuvio's theme with LeXia's palette in it, so every window the player opens (sound and subtitles,
  * sources, episodes, chapters, speed, "Girişi atla", "Sonraki bölüm") is drawn as LeXia's are:
- * the chosen line a white plate with dark words, a white rim on the one under the remote, and
+ * the chosen line a white plate with dark words, a rim in the film's colour on the one under the
+ * remote (a white rim vanished on the chosen white line), a clearer plate on focused list rows, and
  * LeXia's dark glass behind. Nuvio's own code stays as it is; only the colours it asks for change.
  */
 object LeXiaTheme {
     private val ink = Color(0xFF0B0B0D)
 
-    val palette = ThemeColorPalette(
+    /** The film's colour, softened toward white so it reads on the dark glass and on a white plate. */
+    private fun ring(): Color {
+        val a = LeXiaCinema.accent.takeIf { it != 0 }?.let { Color(it) } ?: Color(0xFF8AB4FF)
+        val t = 0.25f
+        return Color(a.red + (1f - a.red) * t, a.green + (1f - a.green) * t, a.blue + (1f - a.blue) * t, 1f)
+    }
+
+    private fun palette(ring: Color) = ThemeColorPalette(
         secondary = Color.White,
         secondaryVariant = Color(0xFFE6E6EA),
         onSecondary = ink,
         onSecondaryVariant = ink,
         accentGradient = listOf(Color.White, Color(0xFFDADAE0)),
-        focusRing = Color.White,
-        focusRingGradient = listOf(Color.White, Color(0xFFCFCFD6)),
-        focusBackground = Color.White.copy(alpha = 0.16f),
+        focusRing = ring,
+        focusRingGradient = listOf(ring, ring),
+        focusBackground = Color.White.copy(alpha = 0.30f),
         background = Color(0xFF0B0B0D),
-        backgroundElevated = Color(0xFF1B1B20),
+        backgroundElevated = Color(0xF2161619),
         backgroundCard = Color(0xFF1E1E24),
         surface = Color(0xFF1B1B20),
         surfaceVariant = Color(0xFF26262D),
@@ -52,6 +60,7 @@ object LeXiaTheme {
     @Composable
     fun Wrap(content: @Composable () -> Unit) {
         NuvioTheme {
+            val palette = androidx.compose.runtime.remember { palette(ring()) }
             val scheme = NuvioColorScheme(palette)
             val extended = NuvioExtendedColors(
                 backgroundElevated = scheme.BackgroundElevated,

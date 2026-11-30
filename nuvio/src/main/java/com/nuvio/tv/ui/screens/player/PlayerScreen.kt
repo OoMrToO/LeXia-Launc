@@ -1707,7 +1707,8 @@ fun PlayerScreen(
                 .padding(top = 80.dp)
                 .then(playerControlsDim)
         ) {
-            AspectRatioIndicator(text = uiState.aspectRatioIndicatorText)
+            // LeXia: LeXia's glass chip in place of AspectRatioIndicator.
+            LeXiaAspectChip(text = uiState.aspectRatioIndicatorText)
         }
 
         AnimatedVisibility(

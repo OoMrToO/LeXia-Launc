@@ -987,7 +987,8 @@ class TrailerActivity : Activity() {
         floor.addView(up, ui.fl(ui.u(34), ui.u(18), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         foot.addView(floor, ui.ll(ui.match, ui.u(64)))
 
-        // The bar: a thick track, white fill, a round knob with the time over it.
+        // The bar, as the film player's: a track 4 (dp) thick in the film's colour, a round knob,
+        // and over it where the trailer goes and by how much ("1:12  ·  +10 sn").
         val barBox = FrameLayout(this)
         barBox.clipChildren = false
         track = FrameLayout(this)
@@ -997,24 +998,27 @@ class TrailerActivity : Activity() {
         barFill.pivotX = 0f
         barFill.scaleX = 0f
         track.addView(barFill, ui.fl(ui.match, ui.match))
-        val tlp = ui.fl(ui.match, ui.u(4), Gravity.CENTER_VERTICAL)
+        val tlp = ui.fl(ui.match, ui.u(8), Gravity.CENTER_VERTICAL)
         barBox.addView(track, tlp)
         knob = View(this)
         knob.background = ui.round(Color.WHITE, 13, 6, Color.argb(50, 255, 255, 255))
         // The knob and the time over it show only while skipping.
         knob.alpha = 0f
-        barBox.addView(knob, ui.fl(ui.u(20), ui.u(20), Gravity.CENTER_VERTICAL))
-        tip = ui.text("0:00", 22, C.TEXT, 700)
-        tip.setPadding(ui.u(12), ui.u(5), ui.u(12), ui.u(5))
-        tip.background = ui.round(Color.argb(150, 0, 0, 0), 10)
+        barBox.addView(knob, ui.fl(ui.u(32), ui.u(32), Gravity.CENTER_VERTICAL))
+        tip = ui.text("0:00", 32, C.TEXT, 600)
+        tip.fontFeatureSettings = "tnum"
+        tip.setPadding(ui.u(24), ui.u(10), ui.u(24), ui.u(10))
+        tip.background = ui.round(Color.argb(140, 0, 0, 0), 20)
         tip.alpha = 0f
         val tipLp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP)
-        tipLp.topMargin = -ui.u(60)
+        tipLp.topMargin = -ui.u(72)
         barBox.addView(tip, tipLp)
         foot.addView(barBox, ui.ll(ui.match, ui.u(30), top = 14))
         val times = ui.hbox()
-        times.addView(ui.text("0:00", 20, C.TEXT2, 600), ui.ll(0, ui.wrap, weight = 1f))
-        timeLeft = ui.text("", 20, C.TEXT2, 600)
+        // Readable from the sofa, as under the film player's bar.
+        times.addView(ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500).also { it.fontFeatureSettings = "tnum" }, ui.ll(0, ui.wrap, weight = 1f))
+        timeLeft = ui.text("", 32, Color.argb(210, 255, 255, 255), 500)
+        timeLeft.fontFeatureSettings = "tnum"
         times.addView(timeLeft)
         foot.addView(times, ui.ll(ui.match, ui.wrap, top = 8))
         // The keys line is gone: "︿" says there is more above.
@@ -1325,7 +1329,8 @@ class TrailerActivity : Activity() {
     private fun showTime(now: Double, all: Double) {
         if (all <= 0) return
         progress = (now / all).toFloat().coerceIn(0f, 1f)
-        tip.text = clock(now)
+        // While skipping, the tip keeps where it goes and by how much ("1:12  ·  +10 sn").
+        if (tip.alpha == 0f) tip.text = clock(now)
         timeLeft.text = "−" + clock(all - now)
         placeKnob()
     }
@@ -1535,7 +1540,7 @@ class TrailerActivity : Activity() {
         bubble.alpha = 1f
         handler.removeCallbacks(skipEnd)
         handler.postDelayed(skipEnd, 900)
-        tip.text = clock(target.toDouble())
+        tip.text = clock(target.toDouble()) + "  ·  " + bubble.text
         tip.animate().cancel()
         tip.alpha = 1f
         knob.animate().cancel()
