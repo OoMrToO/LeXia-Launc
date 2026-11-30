@@ -996,8 +996,47 @@ class SettingsActivity : Activity() {
         items
     }
 
-    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, keys = listOf("genres")) {
+    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, keys = listOf("genres"), reset = { Taste.clearFixes(this) }) {
         val items = ArrayList<Item>()
+        // What LeXia learned, one place for every suggestion (Sinema Gecesi, ana ekran, arama, hava filmi);
+        // a wrong guess is corrected here and the genre is not guessed any more.
+        val taste = Taste.profile(this, prefs)
+        val fixes = Taste.fixes(this)
+        items.add(Header("LEXIA'NIN ÖĞRENDİKLERİ"))
+        items.add(Note("İzlediğin, bitirdiğin ve yarım bıraktığın filmlerden öğrenir; tek bir film yetmez. Yanlış anladığı türü sağ/sol ile düzelt."))
+        val fixNames = listOf("LeXia karar versin", "Seviyorum", "Fark etmez", "Sevmiyorum")
+        val fixValues = listOf<Int?>(null, Taste.FIX_LOVE, Taste.FIX_NEUTRAL, Taste.FIX_HATE)
+        fun learned(g: String) = when (taste.level(g)) {
+            Taste.Level.STRONG -> "Seviyorsun"
+            Taste.Level.WEAK -> "Biraz seviyorsun"
+            Taste.Level.TEMPORARY -> "Son günlerde ilgini çekiyor"
+            Taste.Level.DISLIKED -> "Pek sevmiyorsun"
+            Taste.Level.UNKNOWN -> "Henüz bilmiyor"
+        }
+        fun short(g: String) = when (taste.level(g)) {
+            Taste.Level.STRONG -> "Seviyorsun"
+            Taste.Level.WEAK -> "Biraz"
+            Taste.Level.TEMPORARY -> "Son günlerde"
+            Taste.Level.DISLIKED -> "Sevmiyorsun"
+            Taste.Level.UNKNOWN -> "Bilmiyor"
+        }
+        val order = listOf(Taste.Level.STRONG, Taste.Level.WEAK, Taste.Level.TEMPORARY, Taste.Level.DISLIKED, Taste.Level.UNKNOWN)
+        for (g in allGenres.sortedBy { g -> if (g in fixes) -1 else order.indexOf(taste.level(g)) }) {
+            items.add(
+                Row(
+                    g,
+                    if (g in fixes) "Senin sözün geçerli; LeXia bu türü artık tahmin etmiyor." else "LeXia'nın tahmini: ${learned(g)}.",
+                    value = {
+                        val f = Taste.fixes(this)
+                        if (g in f) fixNames[fixValues.indexOf(f[g]).coerceAtLeast(1)] else short(g)
+                    },
+                    choices = fixNames,
+                    selected = { fixValues.indexOf(Taste.fixes(this)[g]).coerceAtLeast(0) },
+                    pick = { Taste.fix(this, g, fixValues[it]) }
+                )
+            )
+        }
+        items.add(Header("GÜNÜN FİLMLERİ"))
         items.add(Note("Hiçbiri seçili değilse tüm türler gösterilir. Seçtiğin türlerde yeterli film yoksa yine tüm filmler gelir."))
         for (g in allGenres) {
             items.add(
@@ -1146,16 +1185,29 @@ class SettingsActivity : Activity() {
         items.add(Note("İlk satır uygulamaların hemen altında durur. Ana ekranda bir afişe basılı tutup “Satırı taşı” ile de yerini değiştirebilirsin. " +
             "Üç “Sana göre” satırının türleri Ayarlar › Ana ekran › Sevdiğin türler'den gelir; seçmezsen en çok beğendiğin türlerden ve her gün değişen türlerden seçilir."))
         val order = prefs.rowOrder
+        // What the owner really opens from each row (last 30 days); the order changes only here, on request.
+        val use = Taste.rowUse(this)
         order.forEachIndexed { i, id ->
             val name = rowName(id)
+            val n = use?.get(id) ?: 0
             items.add(
                 Row(
                     "${i + 1}.  $name",
-                    "OK ile yukarı ya da aşağı taşı, gizle veya göster.",
+                    (if (use != null) (if (n > 0) "Son 30 günde buradan $n kez açtın. " else "Son 30 günde buradan açmadın. ") else "") +
+                        "OK ile yukarı ya da aşağı taşı, gizle veya göster.",
                     value = { if (id in prefs.hiddenRows) "Gizli" else "Görünür" },
                     action = { editRow(id, i, order.size) }
                 )
             )
+        }
+        // Below the rows, so the row menu keeps its focus place.
+        if (use != null) {
+            items.add(Header("KULLANIMIN"))
+            val byUse = Taste.byUse(order, use, prefs.hiddenRows)
+            if (byUse != order) items.add(Row("Kullanımıma göre sırala", "En çok film açtığın satırlar üste gelir; gizli satırlar en altta kalır. Sonra yine elle değiştirebilirsin.",
+                chevron = true, action = { prefs.rowOrder = byUse; render(1, false) }))
+            val unused = order.filter { it !in prefs.hiddenRows && (use[it] ?: 0) == 0 && it != "list" && it != "cont" }
+            if (unused.isNotEmpty()) items.add(Note("Son 30 günde hiç açmadığın satırlar: " + unused.joinToString(", ") { rowName(it) } + ". İstersen gizleyebilirsin."))
         }
         items
     }

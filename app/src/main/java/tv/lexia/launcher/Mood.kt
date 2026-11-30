@@ -41,7 +41,10 @@ object Mood {
     }
 
     /** The film and its one-line reason, or null if nothing fits. */
-    fun pick(code: Int, temp: Int, films: List<Pick>, watched: Set<String>, liked: List<String>): Pair<Pick, String>? {
+    fun pick(
+        code: Int, temp: Int, films: List<Pick>, watched: Set<String>, liked: List<String>,
+        down: Set<String> = emptySet(), weigh: (Pick) -> Double = { 1.0 }
+    ): Pair<Pick, String>? {
         val c = Calendar.getInstance()
         val h = c.get(Calendar.HOUR_OF_DAY)
         val slot = when {
@@ -52,11 +55,12 @@ object Mood {
         }
         val kind = kindOf(code, temp, slot == "gece") ?: return null
         val pool = films.distinctBy { it.key }
-            .filter { it.key !in watched && it.backdrop.isNotEmpty() && it.genres.any { g -> g in kind.genres } }
+            .filter { it.key !in watched && it.backdrop.isNotEmpty() && it.genres.any { g -> g in kind.genres } && it.genres.none { g -> g in down } }
         if (pool.isEmpty()) return null
-        // Liked genres first, then the best rated; the date picks among the top few.
+        // Liked genres first, then what fits the owner best (score × learned fit, less when offered
+        // lately and not played); the date picks among the top few.
         val ranked = pool.sortedWith(
-            compareBy<Pick>({ p -> if (p.genres.any { it in liked }) 0 else 1 }, { -it.imdb })
+            compareBy<Pick>({ p -> if (p.genres.any { it in liked }) 0 else 1 }, { -((if (it.imdb > 0) it.imdb else 6.5) * weigh(it)) })
         ).take(4)
         val p = ranked[c.get(Calendar.DAY_OF_YEAR) % ranked.size]
         val genre = kind.genres.first { it in p.genres }

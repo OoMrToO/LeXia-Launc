@@ -1447,6 +1447,8 @@ class MainActivity : Activity() {
     /** Opens a film page, growing the card's picture into it. */
     private fun openDetail(p: Pick, from: View?, img: ImageView?) {
         idleOff()
+        // Which row it came from, for Ayarlar › Satırlar ("30 günde 5 kez"); the home never reorders itself.
+        if (level > 0) prefs.rowOrder.getOrNull(level - 1)?.let { Taste.rowUsed(this, it) }
         // The row it was opened from: ◀ ▶ on the film page go along it.
         val row = DetailActivity.rowAround(from)
         Fx.zoomOpen(frame, from, img?.drawable) {
@@ -1718,21 +1720,28 @@ class MainActivity : Activity() {
      */
     private fun maybeUndecided() {
         if (!Taste.undecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
+        // Left unanswered, LeXia waits longer before asking again (6 h, 12 h, a day… up to a week).
+        if (!Taste.mayNudge(this, "undecided", 6 * 60 * 60 * 1000L)) return
         if (idle || menu != null || updateWall != null || morning != null || !hasWindowFocus()) return
         val taste = Taste.cached(this)
+        val tired = Taste.fatigue(this)
         val pool = (prefs.watchlist + allPicks).distinctBy { it.key }
             .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isFinished(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
+            .filter { p -> p.genres.none { it in taste.disliked } }
         if (pool.size < 3) return
-        val best = pool.sortedByDescending { taste.fit(it) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
+        val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
         val other = Taste.outside(pool, taste).firstOrNull { o -> best.take(2).none { it.key == o.key } }
         val three = if (other != null) best.take(2) + other else best.take(3)
         undecidedShownAt = System.currentTimeMillis()
+        Taste.nudged(this, "undecided")
+        three.forEach { Taste.offered(this, it.key) }
         if (other != null) Taste.exploreShown(this, other.key)
         val rows = three.map { p ->
             val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
             p.title to (if (p === other) "Farklı bir şey · " else "") + bits.joinToString(" · ")
         }
         Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden biri olabilir", icon = R.drawable.ic_film) { i ->
+            Taste.nudgeUsed(this, "undecided")
             three.getOrNull(i)?.let { openDetail(it, null, null) }
         }
     }
@@ -2481,11 +2490,12 @@ class MainActivity : Activity() {
         val byName = pools.toMap()
         val order = ArrayList<String>()
         // Genres as learned (likes, finished and abandoned titles, pages looked at lately), then the likes.
-        val liked = (Taste.cached(this).genres.filter { Taste.cached(this).score(it) > 0 } + prefs.likedGenres()).distinct()
+        val taste = Taste.cached(this)
+        val liked = (taste.liked + prefs.likedGenres()).distinct().filter { it !in taste.disliked }
         for (g in prefs.genres.sortedBy { liked.indexOf(it).let { i -> if (i < 0) 99 else i } }) if (g in byName) order.add(g)
         for (g in liked) if (g in byName && g !in order) order.add(g)
-        // Genres turned down ("İlgimi çekmiyor") come last.
-        val down = prefs.dislikedGenres()
+        // Genres turned down ("İlgimi çekmiyor", or learned for sure) come last.
+        val down = prefs.dislikedGenres() + taste.disliked
         val rest = pools.map { it.first }.filter { it !in order && it !in down } + pools.map { it.first }.filter { it !in order && it in down }
         if (rest.isNotEmpty()) {
             val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
@@ -4610,10 +4620,13 @@ class MainActivity : Activity() {
         val base = heroPool()
         val unseen = base.filter { it.key !in skipNow }.ifEmpty { base }
         val match = if (g.isEmpty()) unseen else unseen.filter { p -> p.genres.any { it in g } }
-        val liked = prefs.likedGenres().take(3)
-        val down = prefs.dislikedGenres()
+        // One understanding of the owner (Taste): liked for long or lately first, disliked last; the
+        // order inside each group stays, so the hero does not reshuffle itself.
+        val taste = Taste.cached(this)
+        val liked = (taste.liked.take(4) + prefs.likedGenres().take(3)).toSet()
+        val down = prefs.dislikedGenres() + taste.disliked
         var next = (if (match.size >= 3) match else unseen)
-            .sortedBy { p -> if (p.genres.any { it in liked }) 0 else if (p.genres.any { it in down }) 2 else 1 }
+            .sortedBy { p -> if (p.genres.any { it in down }) 2 else if (p.genres.any { it in liked }) 0 else 1 }
         // The weather film belongs to today's films; cinema-only and streaming-only stay as chosen.
         if ("picks" in prefs.heroKinds) {
             moodPick()?.let { m -> next = (next.take(1) + m + next.drop(1)).distinctBy { it.key } }
@@ -4809,7 +4822,10 @@ class MainActivity : Activity() {
     private fun moodPick(): Pick? {
         if (weatherCode < 0 || !prefs.weather || Remote.isOff("mood")) return null
         val pool = allPicks + genrePools.flatMap { it.second }
-        val (p, line) = Mood.pick(weatherCode, weatherTempC, pool, skipNow, prefs.likedGenres()) ?: return null
+        val taste = Taste.cached(this)
+        val tired = Taste.fatigue(this)
+        val (p, line) = Mood.pick(weatherCode, weatherTempC, pool, skipNow, (taste.liked + prefs.likedGenres()).distinct(),
+            down = prefs.dislikedGenres() + taste.disliked, weigh = { taste.fit(it) * tired(it.key) }) ?: return null
         return Mood.withReason(p, line).also { moodFilmKey = it.key }
     }
 

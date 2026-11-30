@@ -168,3 +168,7 @@ subdelay text
 pageCrashes text
 slowPages text
 tasteExplore text
+tasteFix text
+tasteOffers text
+tasteNudge text
+tasteRows text

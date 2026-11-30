@@ -40,7 +40,8 @@ object Surprise {
 
     /** "Başka öner" from a list chosen elsewhere (Keşfet's dice). */
     fun start(a: Activity, films: List<Pick>, reason: String) {
-        pool = films.filter(::watchable).distinctBy { it.key }
+        val down = Taste.cached(a).disliked
+        pool = films.filter(::watchable).distinctBy { it.key }.filter { p -> p.genres.none { it in down } }.ifEmpty { films.filter(::watchable).distinctBy { it.key } }
         seen.clear()
         why = reason
         if (pool.isEmpty()) {
@@ -112,17 +113,23 @@ object Surprise {
             seen.clear()
             left = pool
         }
-        val p = weighted(left)
+        val taste = Taste.cached(a)
+        val tired = Taste.fatigue(a)
+        val p = weighted(left) { taste.fit(it) * tired(it.key) }
         seen.add(p.key)
+        Taste.offered(a, p.key)
         val parts = ArrayList<String>()
         if (why.isNotEmpty()) parts.add(why)
         if (p.imdb > 0) parts.add(String.format(Locale("tr", "TR"), "IMDb %.1f", p.imdb))
         DetailActivity.open(a, p, surprise = true, why = parts.joinToString("  ·  "))
     }
 
-    /** Random, but an 8.5 film comes up three times as often as a 6.5 one. */
-    private fun weighted(list: List<Pick>): Pick {
-        val w = list.map { (((if (it.imdb > 0) it.imdb else 6.5) - 5.5).coerceAtLeast(0.5)) }
+    /**
+     * Random, but an 8.5 film comes up three times as often as a 6.5 one; [fit] (what LeXia learned,
+     * less for a film offered lately and not played) multiplies that.
+     */
+    private fun weighted(list: List<Pick>, fit: (Pick) -> Double = { 1.0 }): Pick {
+        val w = list.map { (((if (it.imdb > 0) it.imdb else 6.5) - 5.5).coerceAtLeast(0.5)) * fit(it) }
         var r = Random.nextDouble() * w.sum()
         for (i in list.indices) {
             r -= w[i]

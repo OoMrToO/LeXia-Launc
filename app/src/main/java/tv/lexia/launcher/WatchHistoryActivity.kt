@@ -147,8 +147,26 @@ class WatchHistoryActivity : Activity() {
         val films = month.size - episodes
         val name = java.text.SimpleDateFormat("MMMM", tr).format(java.util.Date())
         val parts = listOfNotNull("$films film".takeIf { films > 0 }, "$episodes bölüm".takeIf { episodes > 0 })
-        return if (parts.isEmpty()) "${name.replaceFirstChar { it.titlecase(tr) }} ayında henüz bir şey bitirmedin."
+        val line = if (parts.isEmpty()) "${name.replaceFirstChar { it.titlecase(tr) }} ayında henüz bir şey bitirmedin."
         else "Bu ay ${parts.joinToString(", ")} izledin."
+        return journey().let { if (it.isEmpty()) line else "$line   $it" }
+    }
+
+    /**
+     * The viewing journey in a few words, only what is true and worth saying: a genre clearly on the
+     * rise, a genre new this month, the series under way, a round number of films. No badges, no streaks.
+     */
+    private fun journey(): String {
+        val bits = ArrayList<String>()
+        Taste.rising(this).firstOrNull()?.let { bits.add("Son ayda ${it.lowercase(tr)} türüne ilgin arttı") }
+        Taste.discovered(this).firstOrNull { bits.isEmpty() || !bits[0].contains(it.lowercase(tr)) }
+            ?.let { bits.add("Yeni keşfin: ${it.lowercase(tr)}") }
+        val now = System.currentTimeMillis()
+        val going = series().count { now - it.playedAt < 30L * 24 * 60 * 60 * 1000 }
+        if (going > 0) bits.add("$going dizi sürüyor")
+        val films = entries.count { !it.pick.isSeries && it.finishedAt > 0 }
+        if (films >= 25 && bits.size < 3) bits.add("Bugüne kadar $films film bitirdin")
+        return bits.take(3).joinToString("  ·  ")
     }
 
     private fun stateOf(e: WatchHistory.Entry) = WatchMarks.of(store, e.pick)
