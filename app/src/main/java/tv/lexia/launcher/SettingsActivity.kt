@@ -1092,7 +1092,8 @@ class SettingsActivity : Activity() {
             Triple("now", "Artık platformda", "Listem'deki bir film bir platforma gelince."),
             Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin kaynağı ilk kez bulununca."),
             Triple("night", "Akşam planı", "Bu akşam izlemeyi planladığın filme kalan süre."),
-            Triple("listold", "Listende bekleyenler", "Hafta sonu, Listem'de uzun süredir bekleyen bir film.")
+            Triple("listold", "Listende bekleyenler", "Hafta sonu, Listem'de uzun süredir bekleyen bir film."),
+            Triple("paused", "Ara verdiğin diziler", "Yarım bırakıp iki haftadır açmadığın bir dizi, ayda bir.")
         )
         for ((id, title, desc) in kinds) {
             items.add(toggle(title, desc, { id !in prefs.noticeOff }, { on ->

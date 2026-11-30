@@ -22,9 +22,37 @@ internal object Housekeeping {
     private val prefetching = AtomicBoolean(false)
     @Volatile private var stop = false
 
+    @Volatile private var tidiedAt = 0L
+
+    /**
+     * Quiet upkeep, at most every six hours: when the cache (pictures, kept source lists, a left-over
+     * update file) grows past 400 MB, the oldest files go until it is under 250 MB. An update being
+     * downloaded is never touched. Off the main thread.
+     */
+    fun tidy(ctx: Context) {
+        val now = System.currentTimeMillis()
+        if (now - tidiedAt < 6 * 60 * 60 * 1000L) return
+        tidiedAt = now
+        val dir = ctx.applicationContext.cacheDir
+        Thread {
+            try {
+                val files = dir.walkBottomUp().filter { it.isFile && it.name != "update.apk" }.toList()
+                var size = files.sumOf { it.length() }
+                if (size < 400L * 1024 * 1024) return@Thread
+                for (f in files.sortedBy { it.lastModified() }) {
+                    if (size < 250L * 1024 * 1024) break
+                    val n = f.length()
+                    if (f.delete()) size -= n
+                }
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     /** Refreshes every Nuvio repository when the last refresh is older than a day. Off the main thread. */
     fun refreshRepos(ctx: Context) {
         val app = ctx.applicationContext
+        tidy(app)
         val prefs = Prefs(app)
         if (LeXiaCinema.playing || System.currentTimeMillis() - prefs.reposRefreshedAt < REFRESH_MS) return
         if (!refreshing.compareAndSet(false, true)) return

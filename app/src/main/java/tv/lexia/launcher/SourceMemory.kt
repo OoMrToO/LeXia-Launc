@@ -85,6 +85,56 @@ internal class SourceMemory(context: Context) {
     /** The site's usual start time in milliseconds; 0 when it has never been timed. */
     fun startMs(site: String): Long = speeds().optLong(site.trim().lowercase(), 0L)
 
+    // ---------- Does the site tell the truth ----------
+
+    private fun obj(key: String): JSONObject = try {
+        JSONObject(preferences.getString(key, "{}") ?: "{}")
+    } catch (e: Exception) {
+        JSONObject()
+    }
+
+    /**
+     * A source of [site] that said [claimed] lines (1080p and up) really played at [height]: under
+     * 900 lines it overstated. Counted as [overstated, honest].
+     */
+    fun realHeight(site: String, claimed: Int, height: Int) = synchronized(LOCK) {
+        val name = site.trim().lowercase()
+        if (name.isEmpty() || claimed < 1000 || height <= 0) return
+        val all = obj(KEY_HONESTY)
+        val row = all.optJSONArray(name) ?: org.json.JSONArray().put(0).put(0)
+        val i = if (height < 900) 0 else 1
+        row.put(i, row.optInt(i) + 1)
+        all.put(name, row)
+        preferences.edit().putString(KEY_HONESTY, all.toString()).apply()
+    }
+
+    /** The site labels lower pictures as Full HD more often than not (twice at least). */
+    fun overstates(site: String): Boolean {
+        val row = obj(KEY_HONESTY).optJSONArray(site.trim().lowercase()) ?: return false
+        return row.optInt(0) >= 2 && row.optInt(0) > row.optInt(1)
+    }
+
+    // ---------- The site's usual subtitle timing ----------
+
+    /** The subtitle timing the owner ended with on a source of [site] (0 = left as it came). */
+    fun subtitleDelay(site: String, ms: Int) = synchronized(LOCK) {
+        val name = site.trim().lowercase()
+        if (name.isEmpty() || kotlin.math.abs(ms) > 20_000) return
+        val all = obj(KEY_SUBDELAY)
+        val row = all.optJSONArray(name)
+        val n = row?.optInt(1) ?: 0
+        val avg = row?.optInt(0) ?: 0
+        all.put(name, org.json.JSONArray().put(if (n == 0) ms else (avg * 2 + ms) / 3).put(n + 1))
+        preferences.edit().putString(KEY_SUBDELAY, all.toString()).apply()
+    }
+
+    /** The site's subtitles usually need this shift (ms): known from two films at least, and over 0,15 s; else 0. */
+    fun usualSubtitleDelay(site: String): Int {
+        val row = obj(KEY_SUBDELAY).optJSONArray(site.trim().lowercase()) ?: return 0
+        val avg = row.optInt(0)
+        return if (row.optInt(1) >= 2 && kotlin.math.abs(avg) >= 150) avg / 50 * 50 else 0
+    }
+
     /** Opens fast: its picture usually comes within [FAST_MS]. */
     fun fast(site: String): Boolean = startMs(site).let { it in 1..FAST_MS }
     fun failed(site: String) = count(site, false)
@@ -218,6 +268,8 @@ internal class SourceMemory(context: Context) {
         private const val FILE = "source_memory"
         private const val KEY_STATS = "stats"
         private const val KEY_SPEED = "speed"
+        private const val KEY_HONESTY = "honesty"
+        private const val KEY_SUBDELAY = "subdelay"
         /** "Hızlı açılıyor": the picture usually comes within this. */
         const val FAST_MS = 5_000L
         /** Sources found less than three hours ago still play (their addresses carry tokens that expire). */

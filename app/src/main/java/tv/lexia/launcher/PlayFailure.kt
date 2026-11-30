@@ -18,6 +18,8 @@ internal class PlayFailure(val text: String, val sourceFault: Boolean, val tryAn
             // "Devam et" gives the remembered link only 12 s: an old link that expired, or a slow
             // start, says little about the site, so it does not count against it.
             if (s == com.nuvio.tv.LeXiaPlayerActivity.REASON_TIMEOUT) return PlayFailure("Kaynak zamanında açılmadı", false)
+            // The player saw a file far shorter or longer than the film: another film or episode.
+            if (s == com.nuvio.tv.LeXiaPlayerActivity.REASON_WRONG) return PlayFailure("Kaynak başka bir film ya da bölüm açtı", true)
             val http = HTTP.find(s)?.groupValues?.get(1)?.toIntOrNull()
             return when {
                 http == 401 || http == 403 || http == 410 -> PlayFailure("Kaynağın bağlantı süresi dolmuş", true)
