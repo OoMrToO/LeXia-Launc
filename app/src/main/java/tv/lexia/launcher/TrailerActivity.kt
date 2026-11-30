@@ -188,7 +188,9 @@ class TrailerActivity : Activity() {
             val low = n.lowercase(java.util.Locale("tr", "TR"))
             val v = low.lastOrNull { it in "aıeiouöü" } ?: 'e'
             val ending = when (v) { 'a', 'ı' -> "ı"; 'e', 'i' -> "i"; 'o', 'u' -> "u"; else -> "ü" }
-            return if (low.last() in "aıeiouöü") "$n'y$ending" else "$n'$ending"
+            // An empty name had no last letter and crashed: it gets no ending.
+            val end = low.lastOrNull() ?: return n
+            return if (end in "aıeiouöü") "$n'y$ending" else "$n'$ending"
         }
 
         /** "Netflix'te", "Prime Video'da", "Disney+'ta", "Apple TV'de", "MUBI'de": the name with -de/-da. */
@@ -199,7 +201,8 @@ class TrailerActivity : Activity() {
             if (n.uppercase(tr).endsWith("TV")) return "$n'de"
             val low = n.lowercase(tr)
             val back = (low.lastOrNull { it in "aıeiouöü" } ?: 'e') in "aıou"
-            val hard = low.last() in "çfhkpsştx"
+            val end = low.lastOrNull() ?: return n
+            val hard = end in "çfhkpsştx"
             return "$n'" + (if (hard) "t" else "d") + (if (back) "a" else "e")
         }
 
@@ -263,6 +266,8 @@ class TrailerActivity : Activity() {
     private lateinit var knob: View
     private lateinit var tip: TextView
     private lateinit var timeLeft: TextView
+    /** Under the bar on the left: how far the trailer is (it stayed at 0:00, TV 30 Kasım). */
+    private lateinit var timeNow: TextView
     private lateinit var hint: TextView
     /** Big play sign in a glass circle while paused. */
     private lateinit var center: TextView
@@ -1016,7 +1021,9 @@ class TrailerActivity : Activity() {
         foot.addView(barBox, ui.ll(ui.match, ui.u(30), top = 14))
         val times = ui.hbox()
         // Readable from the sofa, as under the film player's bar.
-        times.addView(ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500).also { it.fontFeatureSettings = "tnum" }, ui.ll(0, ui.wrap, weight = 1f))
+        timeNow = ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500)
+        timeNow.fontFeatureSettings = "tnum"
+        times.addView(timeNow, ui.ll(0, ui.wrap, weight = 1f))
         timeLeft = ui.text("", 32, Color.argb(210, 255, 255, 255), 500)
         timeLeft.fontFeatureSettings = "tnum"
         times.addView(timeLeft)
@@ -1331,6 +1338,7 @@ class TrailerActivity : Activity() {
         progress = (now / all).toFloat().coerceIn(0f, 1f)
         // While skipping, the tip keeps where it goes and by how much ("1:12  ·  +10 sn").
         if (tip.alpha == 0f) tip.text = clock(now)
+        timeNow.text = clock(now)
         timeLeft.text = "−" + clock(all - now)
         placeKnob()
     }

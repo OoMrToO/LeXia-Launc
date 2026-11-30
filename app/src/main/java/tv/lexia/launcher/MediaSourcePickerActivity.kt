@@ -1430,6 +1430,8 @@ class MediaSourcePickerActivity : Activity() {
         // The one LeXia would start by itself: "Senin için en iyi kaynak" when its site has played here.
         bestUrl = best()?.takeIf { proven(it) }?.url
         // Picture class first (4K, Full HD, HD, the rest), so a fast site never pushes a sharper one down.
+        // Turkish dubbed copies before the others (TV, 30 Kasım: "dublaj öncelikli yukarı çıksın").
+        fun dub(s: MediaStream) = s.tags.turkish == "Dublaj"
         fun tier(s: MediaStream) = s.tags.resolution.let { r -> when { r >= 2160 -> 3; r >= 1080 -> 2; r >= 720 -> 1; else -> 0 } }
         val groups: Map<String, List<MediaStream>> = if (groupByProvider) {
             streams.groupBy { it.addonName.trim().ifBlank { "Diğer kaynaklar" } }
@@ -1447,25 +1449,30 @@ class MediaSourcePickerActivity : Activity() {
         // the page opened on "Bitince uyu").
         val hero = if (streams.size < 2) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
             ?: streams.filter { it.url !in failed && !unreliable(it) && it.tags.troubleOn(tv).isEmpty() }
-                .maxWithOrNull(compareBy<MediaStream> { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
+                .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
         if (hero != null) {
             val card = recommendedCard(hero)
             content.addView(card, fullWidthParams(top = 4, bottom = 26))
             firstCard = card
             if (hero.url == focusedUrl) focus = card
         }
-        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size}" +
+        // Sources that did not open this time leave the list (TV, 30 Kasım: they stood on top);
+        // only when nothing else is left do they stay, to be tried again.
+        val allFailed = streams.all { it.url in failed }
+        val gone = if (allFailed) 0 else streams.count { it.url in failed }
+        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" +
+            (if (gone > 0) "  ·  $gone açılmadı, çıkarıldı" else "") +
             if (lowHidden.isNotEmpty()) "  ·  ${lowHidden.size} düşük kaliteli gizlendi" else "")
         addSourceSummary()
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
         groups.forEach { (provider, all) ->
-            val list = all.filter { it.url != hero?.url }
+            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) }
             if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(
-                    compareByDescending<MediaStream> { it.tags.troubleOn(tv).isEmpty() }.thenByDescending { tier(it) }
+                    compareByDescending<MediaStream> { it.tags.troubleOn(tv).isEmpty() }.thenByDescending { dub(it) }.thenByDescending { tier(it) }
                         .thenByDescending { proven(it) }.thenByDescending { fast(it) }.thenByDescending { score(it) }
                 ) else list.sortedBy { it.name.lowercase(tr) }
             )

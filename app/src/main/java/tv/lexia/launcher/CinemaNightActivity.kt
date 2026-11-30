@@ -80,7 +80,8 @@ class CinemaNightActivity : Activity() {
             var left = pool.filter { it.key !in shownNow && it.key !in away }
             if (left.isEmpty()) left = pool.filter { it.key !in shownNow }
             if (left.isEmpty()) return null
-            fun fit(p: Pick): Double {
+            // Not named "fit": that would call itself instead of [fit] (it crashed, TV 30 Kasım).
+            fun weight(p: Pick): Double {
                 var w = ((if (p.imdb > 0) p.imdb else 6.5) - 5.5).coerceAtLeast(0.5)
                 if (p.key in listem) w *= 3.0
                 // What was learned about the owner (genres, decades, length, tonight's time) when known.
@@ -88,7 +89,7 @@ class CinemaNightActivity : Activity() {
                 if (ready(p)) w *= 1.3
                 return w
             }
-            val shortlist = left.map { it to fit(it) }.sortedByDescending { it.second }.take(SHORTLIST)
+            val shortlist = left.map { it to weight(it) }.sortedByDescending { it.second }.take(SHORTLIST)
             var r = random.nextDouble() * shortlist.sumOf { it.second }
             for ((p, w) in shortlist) {
                 r -= w

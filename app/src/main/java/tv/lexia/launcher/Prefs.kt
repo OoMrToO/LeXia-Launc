@@ -555,6 +555,12 @@ class Prefs(ctx: Context) {
     var noticeSeenAt: String get() = str("noticeSeenAt"); set(v) = putStr("noticeSeenAt", v)
 
     /** Platforms whose "yeni yapım" notices are turned off from the bell (e.g. "MUBI"). */
+    /** The day ("2026-11-30") the film left half way last opened the home screen; after that, not first again that day. */
+    var resumeFirstDay: String get() = str("resumeFirstDay"); set(v) = putStr("resumeFirstDay", v)
+
+    /** Platform films the bell has already met, by platform: {"Netflix": {"<key>": "2026-11-30"}}. */
+    var noticePlatSeen: String get() = str("noticePlatSeen"); set(v) = putStr("noticePlatSeen", v)
+
     var noticePlatOff: Set<String>
         get() = HashSet(p.getStringSet("noticePlatOff", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticePlatOff", HashSet(v)).apply()

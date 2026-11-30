@@ -1578,11 +1578,11 @@ class MainActivity : Activity() {
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
                 "Listende bekliyordu.", days = d, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
         }
-        // New on the platforms you chose (or whose app is on this TV): one notice per platform a day.
-        for ((name, films) in streamingFirst().groupBy { it.provider }) {
-            if (!myPlatform(name) || name in prefs.noticePlatOff) continue
-            out.add(Notice("plat:$name:${prefs.pickDate}", R.drawable.ic_tv, "$name: ${films.size} yeni yapım",
-                films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
+        // New on the platforms you chose (or whose app is on this TV): only films the bell has not
+        // met before, for two days. The same list came back as "new" every day (TV, 30 Kasım).
+        for ((name, films) in platformNews()) {
+            out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
+                "$name: ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
         }
         // A film you saved (Listem, reminders) that came to a platform since: "Artık Netflix'te".
         for ((p, name, day) in nowStreaming()) {
@@ -1620,6 +1620,46 @@ class MainActivity : Activity() {
             kind !in off && !(onlyMine && kind == "soon") && it.id !in hidden &&
                 (it.days != null || kind in setOf("msg", "home", "upd", "night") || (seen[it.id] ?: Long.MAX_VALUE) > stale)
         }
+    }
+
+    /**
+     * Per platform, its films that came into the list in the last two days. A platform met for the
+     * first time is learnt quietly (no notice for its whole list); films out of the list for 90 days
+     * are forgotten.
+     */
+    private fun platformNews(): List<Pair<String, List<Pick>>> {
+        val today = todayStr()
+        val seen = runCatching { JSONObject(prefs.noticePlatSeen.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        val out = ArrayList<Pair<String, List<Pick>>>()
+        var changed = false
+        for ((name, films) in streamingFirst().groupBy { it.provider }) {
+            val known = seen.optJSONObject(name)
+            val first = known == null
+            val days = known ?: JSONObject().also { seen.put(name, it) }
+            for (p in films) if (!days.has(p.key)) {
+                days.put(p.key, if (first) "" else today)
+                changed = true
+            }
+            if (!myPlatform(name) || name in prefs.noticePlatOff) continue
+            val fresh = films.filter { p ->
+                val d = days.optString(p.key)
+                d.isNotEmpty() && (daysUntil(d) ?: -99) >= -1
+            }
+            if (fresh.isNotEmpty()) out.add(name to fresh)
+        }
+        // Forget what has been gone from every list for long.
+        val now = streamingFirst().map { it.key }.toSet()
+        val keys = seen.keys().asSequence().toList()
+        for (name in keys) {
+            val days = seen.optJSONObject(name) ?: continue
+            for (k in days.keys().asSequence().toList()) {
+                if (k in now) continue
+                val d = days.optString(k)
+                if (d.isEmpty() || (daysUntil(d) ?: 0) < -90) { days.remove(k); changed = true }
+            }
+        }
+        if (changed) prefs.noticePlatSeen = seen.toString()
+        return out
     }
 
     private fun todayStr() = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
@@ -4639,10 +4679,19 @@ class MainActivity : Activity() {
             val keys = fs.map { it.key }.toSet()
             next = fs + next.filter { it.key !in keys }
         }
-        // What was left half way comes first, with "Devam et".
+        // What was left half way comes first, with "Devam et", but only on the day's first opening;
+        // after that the turn goes on with other films without it (TV, 30 Kasım: "her açılışta bunu
+        // görüyorum"; it stays in the rows).
         val left = leftHalfWay()
         resumeKey = left?.key.orEmpty()
-        if (left != null) next = listOf(left) + next.filter { it.key != left.key }
+        val today = todayStr()
+        // The day is marked once the home screen is left after showing it (onPause), not here: the
+        // list is worked out several times as it loads, and it must not vanish under the remote.
+        val leftFirst = left != null && prefs.resumeFirstDay != today
+        if (left != null) {
+            val rest = next.filter { it.key != left.key }
+            next = if (leftFirst) listOf(left) + rest else rest.ifEmpty { listOf(left) }
+        }
         if (savedPicks != null) {
             // The screensaver is showing cinema films; swap in after it ends.
             savedPicks = next
@@ -4652,7 +4701,7 @@ class MainActivity : Activity() {
         picks = next
         // Each start of the TV begins on another film; a featured film (admin page) or the one left
         // half way always comes first.
-        pickIndex = if (pinPick() != null || left != null || next.isEmpty()) 0 else heroStart % next.size
+        pickIndex = if (pinPick() != null || leftFirst || next.isEmpty()) 0 else heroStart % next.size
         showPick()
     }
 
@@ -5537,6 +5586,11 @@ class MainActivity : Activity() {
             return
         }
         HomeButtonService.resume()
+        // Back on the home screen after the day's first look at "Kaldığın yerden": new films from now on.
+        if (resumeKey.isNotEmpty() && prefs.resumeFirstDay == todayStr() && savedPicks == null && picks.any { it.key == resumeKey } && picks.size > 1) {
+            genreSig = ""
+            applyGenres()
+        }
         handler.removeCallbacks(healthy)
         handler.postDelayed(healthy, 20_000L)
         handler.removeCallbacks(liteCheck)
@@ -5692,6 +5746,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // "Kaldığın yerden" was on the screen first: today it has had its turn.
+        if (resumeKey.isNotEmpty() && (savedPicks ?: picks).firstOrNull()?.key == resumeKey) prefs.resumeFirstDay = todayStr()
         handler.removeCallbacks(rowsAgain)
         // The living weather icons rest while another page or app is on screen: no work for nothing.
         liveIcons(false)
