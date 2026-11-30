@@ -202,7 +202,28 @@ class CinemaNightActivity : Activity() {
         prefs.cinemaSeen = JSONObject().apply { kept.forEach { put(it.key, it.value) } }.toString()
     }
 
-    private fun choose(): Pick? = choose(pool, shownNow, away().keys, listem, liked,
+    /** Films offered this time as "farklı bir şey" (out of the bubble), for the line under them. */
+    private val outsideNow = HashSet<String>()
+
+    /**
+     * Now and then (Taste.exploreShare) a well-liked film outside the owner's genres, so the
+     * suggestions do not keep going round the same few; otherwise the usual choice.
+     */
+    private fun choose(): Pick? {
+        if (!taste.empty && Random.nextDouble() < Taste.exploreShare(this)) {
+            val away = away().keys
+            val out = Taste.outside(pool.filter { it.key !in shownNow && it.key !in away && it.key !in listem }, taste).take(6)
+            if (out.isNotEmpty()) {
+                val p = out.random()
+                outsideNow.add(p.key)
+                Taste.exploreShown(this, p.key)
+                return p
+            }
+        }
+        return chooseUsual()
+    }
+
+    private fun chooseUsual(): Pick? = choose(pool, shownNow, away().keys, listem, liked,
         { it.where.isNotEmpty() || it.provider.isNotEmpty() || store.isAvailable(it.key) }, fit = { tonight(it) })
 
     /** The learned fit of [p], less when it would run well past the usual bedtime. */
@@ -234,6 +255,10 @@ class CinemaNightActivity : Activity() {
     /** One plain sentence on why this film, from what is true about it. */
     private fun why(p: Pick): String {
         val parts = ArrayList<String>()
+        if (p.key in outsideNow) {
+            val g = p.genres.firstOrNull()?.lowercase(tr).orEmpty()
+            return "Farklı bir şey: çok beğenilmiş bir $g filmi, belki seversin."
+        }
         if (p.key in listem) parts.add("Listende bekliyordu")
         p.genres.firstOrNull { it in liked }?.let { parts.add("sevdiğin ${it.lowercase(tr)} türünden") }
         if (parts.size < 2 && p.key in top) parts.add("bu haftanın öne çıkanlarından")

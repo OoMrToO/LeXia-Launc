@@ -51,14 +51,16 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: android.app.Activity) {
                 Guard.page = a.javaClass.simpleName
-                Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page)
+                // Also light where this TV draws the page slowly (Smooth measures it while it is used).
+                Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)
+                Smooth.watch(a, Guard.page)
             }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {
                 Guard.page = a.javaClass.simpleName
-                if (Guard.fragile(a, Guard.page)) Fx.lite = true
+                if (Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)) Fx.lite = true
             }
             override fun onActivityStarted(a: android.app.Activity) {}
-            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) { Smooth.stop() }
             override fun onActivityStopped(a: android.app.Activity) {}
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
             override fun onActivityDestroyed(a: android.app.Activity) {}

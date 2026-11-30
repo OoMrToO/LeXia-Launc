@@ -129,6 +129,7 @@ class DetailActivity : Activity() {
         // "Fragmanı İzle" opens at once with the trailer add-on's Turkish trailer, asked now in the background.
         StreailerTrailers.prefetch(film)
         Taste.opened(this, film)
+        Taste.looked()
         val m = ui.match
         val w = ui.wrap
         val screenW = resources.displayMetrics.widthPixels
@@ -752,6 +753,8 @@ class DetailActivity : Activity() {
             val minutes = left.sumOf { if (it.runtime > 0) it.runtime else usual }
             parts.add(if (left.size == aired.size) "${aired.size} bölüm" else "Kalan ${left.size} bölüm")
             parts.add(if (minutes < 60) "$minutes dk" else "yaklaşık ${(minutes + 30) / 60} saat")
+            // How this owner watches it: "Bu tempoyla Cuma biter (akşamda 2 bölüm)".
+            if (left.size < aired.size) Taste.finishLine(this, film.key, left.size)?.let { parts.add(it) }
         }
         real.filter { isUnaired(it) }.minByOrNull { it.released.take(10) }?.let { parts.add("Yeni bölüm " + dayName(it.released.take(10))) }
         episodeSummary.text = parts.joinToString("  ·  ")

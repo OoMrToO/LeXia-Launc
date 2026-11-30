@@ -573,7 +573,7 @@ class MainActivity : Activity() {
         builtBig = prefs.textSize
         heroStart = prefs.heroTurn
         prefs.heroTurn = heroStart + 1
-        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity")
+        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
         Sound.attach(this)
         watchNetwork()
         openStartApp()
@@ -1705,6 +1705,36 @@ class MainActivity : Activity() {
         val (s, b) = Regex("S(\\d+) · B(\\d+)").find(ep)?.destructured ?: return null
         return Notice("paused:${p.key}:$month", R.drawable.ic_tv, "$weeks haftadır ara verdin: ${p.title}",
             "$s. sezon $b. bölümden devam edebilirsin.", pick = p) { openDetail(p, null, null) }
+    }
+
+    // ---------- Kararsız ----------
+
+    private val undecidedCheck = Runnable { maybeUndecided() }
+    private var undecidedShownAt = 0L
+
+    /**
+     * Five minutes of looking at pages and trailers and nothing played: three films to choose from,
+     * two that fit the owner best and one out of the bubble. Once an evening (six hours).
+     */
+    private fun maybeUndecided() {
+        if (!Taste.undecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
+        if (idle || menu != null || updateWall != null || morning != null || !hasWindowFocus()) return
+        val taste = Taste.cached(this)
+        val pool = (prefs.watchlist + allPicks).distinctBy { it.key }
+            .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isFinished(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
+        if (pool.size < 3) return
+        val best = pool.sortedByDescending { taste.fit(it) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
+        val other = Taste.outside(pool, taste).firstOrNull { o -> best.take(2).none { it.key == o.key } }
+        val three = if (other != null) best.take(2) + other else best.take(3)
+        undecidedShownAt = System.currentTimeMillis()
+        if (other != null) Taste.exploreShown(this, other.key)
+        val rows = three.map { p ->
+            val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
+            p.title to (if (p === other) "Farklı bir şey · " else "") + bits.joinToString(" · ")
+        }
+        Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden biri olabilir", icon = R.drawable.ic_film) { i ->
+            three.getOrNull(i)?.let { openDetail(it, null, null) }
+        }
     }
 
     // ---------- Günaydın ----------
@@ -5478,6 +5508,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Taste.active(this)
+        handler.removeCallbacks(undecidedCheck)
+        if (Taste.undecided()) handler.postDelayed(undecidedCheck, 1500L)
         liveIcons(true)
         if (level == 0 && !idle) queueHeroTrailer()
         // Ayarlar › Görünüm › Yazı boyutu changed: build the screen again with the new text size.

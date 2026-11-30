@@ -24,14 +24,19 @@ internal object WatchMarks {
         val at: Long
     )
 
+    /** From here on a film or episode closed counts as watched (the credits). */
+    const val NEARLY_DONE = 0.92f
+
     private val EPISODE = Regex(":(\\d+):(\\d+)$")
 
     /** Where [p] was left, or null if it was never played in LeXia. */
     fun of(store: MediaPlaybackStore, p: Pick): State? {
         val last = store.last(p.key)
         if (last.isBlank()) return null
-        val finished = store.isFinished(last)
-        val fraction = store.progress(last)?.takeIf { it > 0.01f && it < 0.995f }
+        val kept = store.progress(last)
+        // "Neredeyse bitirdin": closed in the credits (92 % and on) counts as watched.
+        val finished = store.isFinished(last) || (kept != null && kept >= NEARLY_DONE)
+        val fraction = kept?.takeIf { it > 0.01f && it < NEARLY_DONE }
         if (fraction == null && !finished) return null
         val m = EPISODE.find(last)
         val episode = if (p.isSeries && m != null) {

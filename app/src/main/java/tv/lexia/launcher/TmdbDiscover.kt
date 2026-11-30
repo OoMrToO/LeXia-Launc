@@ -272,7 +272,7 @@ internal object TmdbDiscover {
     class Found(val pick: Pick?, val person: String = "", val directing: Boolean = false, val known: String = "", val photo: String = "")
 
     /** Throws when TMDB could not be reached, so "no results" and "no connection" read differently. */
-    fun search(query: String): List<Found> {
+    fun search(query: String, fit: ((Pick) -> Double)? = null): List<Found> {
         val answer = get("search/multi", mapOf("query" to query, "include_adult" to "false"))
             ?: throw java.io.IOException("TMDB cevap vermedi")
         val results = answer.optJSONArray("results") ?: return emptyList()
@@ -280,7 +280,16 @@ internal object TmdbDiscover {
         // cartoon before the Batman films): the title that matches best and is most watched comes first.
         val order = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
             .sortedByDescending { searchRank(query, it) }
-        return order.mapNotNull { o ->
+        val found = order.map { o -> o to found(o) }
+        if (fit == null) return found.mapNotNull { it.second }
+        // The owner's taste moves titles only within the same kind of match (a whole title stays
+        // above a half word): about one point either way next to ten for each match step.
+        return found.filter { it.second != null }
+            .sortedByDescending { (o, f) -> searchRank(query, o) + (f!!.pick?.let { kotlin.math.ln(fit(it)) * 2.0 } ?: 0.0) }
+            .map { it.second!! }
+    }
+
+    private fun found(o: JSONObject): Found? = run {
             when (o.optString("media_type")) {
                 "movie" -> pickOf(o, "movie")?.let { Found(it) }
                 "tv" -> pickOf(o, "tv")?.let { Found(it) }
@@ -297,7 +306,6 @@ internal object TmdbDiscover {
                 else -> null
             }
         }
-    }
 
     /** How well a search answer fits [query]: matching title first, then how much it is watched. */
     internal fun searchRank(query: String, o: JSONObject): Double {
