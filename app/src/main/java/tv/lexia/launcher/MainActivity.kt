@@ -4124,6 +4124,7 @@ class MainActivity : Activity() {
         // The screensaver stays on for the volume keys; the TV's volume changes as always.
         if (idle && saverVolumeKey(event)) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = android.os.SystemClock.uptimeMillis()
             Fx.lastDir = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> 1
@@ -4965,6 +4966,9 @@ class MainActivity : Activity() {
 
     private var rotationHeld = false
 
+    /** When a key was last pressed: the hero waits on Fragman/Listem only while someone is choosing. */
+    private var lastKeyAt = 0L
+
     private val rowsAgain = Runnable {
         if (isFinishing) return@Runnable
         val spot = FocusKeep.save(this)
@@ -4976,10 +4980,13 @@ class MainActivity : Activity() {
     }
 
     private fun autoNext() {
+        // The remote merely resting on Fragman (where it lands) does not hold the film for ever
+        // (TV, 30 Kasım: "sıradaki filme geçiyordu, takıldı"); only a key pressed lately does.
+        val choosing = android.os.SystemClock.uptimeMillis() - lastKeyAt < rotateMs
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
         // Not in the screensaver: where the remote was left must not hold it on one film (TV, 30 Kasım).
-        val busy = !hasWindowFocus() || (!idle && (menu != null || moving != null || trailerBtn.hasFocus() || listBtn.hasFocus() || level > 0))
+        val busy = !hasWindowFocus() || (!idle && (menu != null || moving != null || ((trailerBtn.hasFocus() || listBtn.hasFocus()) && choosing) || level > 0))
         val on = prefs.showPicks && (prefs.autoRotate || idle)
         when {
             // Just let go: a full turn first, the film does not change under the remote at once.
