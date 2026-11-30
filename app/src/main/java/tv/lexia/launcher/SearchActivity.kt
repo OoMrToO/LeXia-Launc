@@ -533,6 +533,7 @@ class SearchActivity : Activity() {
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
+            Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) {
                 backdrop(p)
@@ -596,6 +597,7 @@ class SearchActivity : Activity() {
             ui.lift(photo, on, 1.1f, 30)
             ring.animate().alpha(if (on) 1f else 0f).setDuration(D.FAST).start()
             name.setTextColor(if (on) C.TEXT else C.TEXT2)
+            Fx.marquee(name, on)
         }
         photo.setOnClickListener {
             remember()
