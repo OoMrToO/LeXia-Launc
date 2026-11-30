@@ -128,6 +128,7 @@ class CinemaNightActivity : Activity() {
     private var listem: Set<String> = emptySet()
     private var liked: List<String> = emptyList()
     private var taste: Taste.Profile = Taste.profile(Taste.Signals(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+    private var tired: (String) -> Double = { 1.0 }
     private var bedtime: Int? = null
     private var top: Set<String> = emptySet()
     private val shownNow = HashSet<String>()
@@ -148,9 +149,13 @@ class CinemaNightActivity : Activity() {
         val saved = if (pendingListem) allSaved else emptyList()
         liked = prefs.likedGenres()
         taste = Taste.cached(this)
+        tired = Taste.fatigue(this)
         bedtime = Taste.bedtime(this)
         top = given.take(10).map { it.key }.toSet()
+        // Genres known to be disliked stay out (Listem's own films still come: the owner saved them).
+        val down = taste.disliked
         pool = candidates(saved, given, prefs.watched, prefs.disliked.keys, { store.isFinished(it) }, { Remote.isHidden(it) })
+            .filter { p -> p.key in listem || p.genres.none { it in down } }
 
         frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
@@ -229,6 +234,8 @@ class CinemaNightActivity : Activity() {
     /** The learned fit of [p], less when it would run well past the usual bedtime. */
     private fun tonight(p: Pick): Double {
         var w = if (taste.empty) (if (p.genres.any { it in liked }) 1.5 else 1.0) else taste.fit(p)
+        // Offered lately and not played: it comes up less (not never).
+        w *= tired(p.key)
         val bed = bedtime ?: return w
         val c = java.util.Calendar.getInstance()
         val h = c.get(java.util.Calendar.HOUR_OF_DAY)
@@ -260,7 +267,13 @@ class CinemaNightActivity : Activity() {
             return "Farklı bir şey: çok beğenilmiş bir $g filmi, belki seversin."
         }
         if (p.key in listem) parts.add("Listende bekliyordu")
-        p.genres.firstOrNull { it in liked }?.let { parts.add("sevdiğin ${it.lowercase(tr)} türünden") }
+        // Said only as sure as LeXia is: a long liking, or what the last days show.
+        val strong = p.genres.firstOrNull { it in liked || taste.level(it) == Taste.Level.STRONG || taste.level(it) == Taste.Level.WEAK }
+        val lately = p.genres.firstOrNull { taste.level(it) == Taste.Level.TEMPORARY }
+        when {
+            strong != null -> parts.add("sevdiğin ${strong.lowercase(tr)} türünden")
+            lately != null -> parts.add("son günlerde ${lately.lowercase(tr)} türüne ilgin var")
+        }
         if (parts.size < 2 && p.key in top) parts.add("bu haftanın öne çıkanlarından")
         val where = p.provider.ifEmpty { p.where.firstOrNull().orEmpty() }
         if (parts.size < 2 && where.isNotEmpty()) parts.add("${TrailerActivity.locative(where)} izlenebilir")
@@ -500,6 +513,7 @@ class CinemaNightActivity : Activity() {
         }
         shownNow.add(p.key)
         keepAway(p.key, SHOWN_MS)
+        Taste.offered(this, p.key)
         film = p
         stopTrailer()
         queueTrailer()

@@ -996,8 +996,40 @@ class SettingsActivity : Activity() {
         items
     }
 
-    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, keys = listOf("genres")) {
+    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, keys = listOf("genres"), reset = { Taste.clearFixes(this) }) {
         val items = ArrayList<Item>()
+        // What LeXia learned, one place for every suggestion (Sinema Gecesi, ana ekran, arama, hava filmi);
+        // a wrong guess is corrected here and the genre is not guessed any more.
+        val taste = Taste.profile(this, prefs)
+        val fixes = Taste.fixes(this)
+        items.add(Header("LEXIA'NIN ÖĞRENDİKLERİ"))
+        items.add(Note("İzlediğin, bitirdiğin ve yarım bıraktığın filmlerden öğrenir; tek bir film yetmez. Yanlış anladığı türü sağ/sol ile düzelt."))
+        val fixNames = listOf("LeXia karar versin", "Seviyorum", "Fark etmez", "Sevmiyorum")
+        val fixValues = listOf<Int?>(null, Taste.FIX_LOVE, Taste.FIX_NEUTRAL, Taste.FIX_HATE)
+        fun learned(g: String) = when (taste.level(g)) {
+            Taste.Level.STRONG -> "Seviyorsun"
+            Taste.Level.WEAK -> "Biraz seviyorsun"
+            Taste.Level.TEMPORARY -> "Son günlerde ilgini çekiyor"
+            Taste.Level.DISLIKED -> "Pek sevmiyorsun"
+            Taste.Level.UNKNOWN -> "Henüz bilmiyor"
+        }
+        val order = listOf(Taste.Level.STRONG, Taste.Level.WEAK, Taste.Level.TEMPORARY, Taste.Level.DISLIKED, Taste.Level.UNKNOWN)
+        for (g in allGenres.sortedBy { g -> if (g in fixes) -1 else order.indexOf(taste.level(g)) }) {
+            items.add(
+                Row(
+                    g,
+                    if (g in fixes) "Senin sözün geçerli; LeXia bu türü artık tahmin etmiyor." else "LeXia'nın tahmini: ${learned(g)}.",
+                    value = {
+                        val f = Taste.fixes(this)
+                        if (g in f) fixNames[fixValues.indexOf(f[g]).coerceAtLeast(1)] else learned(g)
+                    },
+                    choices = fixNames,
+                    selected = { fixValues.indexOf(Taste.fixes(this)[g]).coerceAtLeast(0) },
+                    pick = { Taste.fix(this, g, fixValues[it]) }
+                )
+            )
+        }
+        items.add(Header("GÜNÜN FİLMLERİ"))
         items.add(Note("Hiçbiri seçili değilse tüm türler gösterilir. Seçtiğin türlerde yeterli film yoksa yine tüm filmler gelir."))
         for (g in allGenres) {
             items.add(

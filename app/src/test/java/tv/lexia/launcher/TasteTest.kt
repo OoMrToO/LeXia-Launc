@@ -15,8 +15,9 @@ class TasteTest {
 
     private fun signals(
         liked: List<List<String>> = emptyList(), disliked: List<List<String>> = emptyList(),
-        finished: List<Pick> = emptyList(), abandoned: List<Pick> = emptyList(), recent: List<String> = emptyList()
-    ) = Taste.Signals(liked, disliked, finished, abandoned, recent)
+        finished: List<Pick> = emptyList(), abandoned: List<Pick> = emptyList(), recent: List<String> = emptyList(),
+        recentPlays: List<String> = emptyList()
+    ) = Taste.Signals(liked, disliked, finished, abandoned, recent, recentPlays = recentPlays)
 
     @Test
     fun likedAndFinishedGenresFitBetterThanAbandonedOnes() {
@@ -94,5 +95,82 @@ class TasteTest {
         assertTrue(perWeek in 3.0..7.0)
         assertTrue(Taste.finishLine(4, 2, 7.0, now).startsWith("Bu tempoyla yarın biter"))
         assertTrue(Taste.finishLine(30, 1, 3.5, now).endsWith("(akşamda 1 bölüm)"))
+    }
+
+    @Test
+    fun oneFilmIsNotATaste() {
+        val p = Taste.profile(signals(finished = listOf(film("A", listOf("Western")))))
+        assertEquals(Taste.Level.UNKNOWN, p.level("Western"))
+        val three = Taste.profile(signals(finished = listOf("A", "B", "C").map { film(it, listOf("Western")) }))
+        assertEquals(Taste.Level.STRONG, three.level("Western"))
+        assertEquals(Taste.Level.WEAK, Taste.profile(signals(finished = listOf("A", "B").map { film(it, listOf("Western")) })).level("Western"))
+    }
+
+    @Test
+    fun leavingOneFilmEarlyIsNotADislike() {
+        val once = Taste.profile(signals(abandoned = listOf(film("A", listOf("Korku")))))
+        assertEquals(Taste.Level.UNKNOWN, once.level("Korku"))
+        assertTrue(once.disliked.isEmpty())
+        val twice = Taste.profile(signals(abandoned = listOf(film("A", listOf("Korku")), film("B", listOf("Korku")))))
+        assertEquals(Taste.Level.DISLIKED, twice.level("Korku"))
+    }
+
+    @Test
+    fun theLastDaysAreATemporaryInterest() {
+        val p = Taste.profile(signals(recent = listOf("Animasyon"), recentPlays = listOf("Animasyon", "Animasyon")))
+        assertEquals(Taste.Level.TEMPORARY, p.level("Animasyon"))
+        assertTrue(p.liked.contains("Animasyon"))
+        // A long habit weighs more than the last days.
+        val q = Taste.profile(signals(finished = listOf("A", "B", "C").map { film(it, listOf("Dram")) }, recent = listOf("Animasyon")))
+        assertTrue(q.score("Dram") > q.score("Animasyon"))
+    }
+
+    @Test
+    fun theOwnersWordWins() {
+        val learned = signals(finished = listOf("A", "B", "C").map { film(it, listOf("Korku")) })
+        val fixed = Taste.profile(Taste.Signals(learned.liked, learned.disliked, learned.finished, learned.abandoned, learned.recentGenres,
+            fixes = mapOf("Korku" to Taste.FIX_HATE, "Dram" to Taste.FIX_LOVE, "Western" to Taste.FIX_NEUTRAL)))
+        assertEquals(Taste.Level.DISLIKED, fixed.level("Korku"))
+        assertEquals(Taste.Level.STRONG, fixed.level("Dram"))
+        assertTrue(fixed.fit(film("X", listOf("Korku"))) < 1.0)
+        assertEquals(1.0, fixed.fit(film("Y", listOf("Western"))), 0.001)
+    }
+
+    @Test
+    fun oldFilmsCountLess() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 1000 * day
+        assertEquals(1.0, Taste.decay(now - 30 * day, now), 0.001)
+        assertEquals(0.5, Taste.decay(now - 240 * day, now), 0.01)
+        assertEquals(0.35, Taste.decay(now - 900 * day, now), 0.001)
+    }
+
+    @Test
+    fun offeredAgainAndAgainWeighsLess() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 100 * day
+        assertEquals(1.0, Taste.fatigue(0, 0L, now), 0.001)
+        assertTrue(Taste.fatigue(3, now - day, now) < Taste.fatigue(1, now - day, now))
+        assertEquals(0.35, Taste.fatigue(10, now - day, now), 0.001)
+        assertEquals(1.0, Taste.fatigue(5, now - 30 * day, now), 0.001)
+    }
+
+    @Test
+    fun unansweredNudgesWaitLonger() {
+        val h = 60 * 60 * 1000L
+        assertEquals(6 * h, Taste.nudgeGap(6 * h, 0))
+        assertEquals(6 * h, Taste.nudgeGap(6 * h, 1))
+        assertEquals(12 * h, Taste.nudgeGap(6 * h, 2))
+        assertEquals(7 * 24 * h, Taste.nudgeGap(6 * h, 9))
+    }
+
+    @Test
+    fun risingGenresNeedAClearChange() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 400 * day
+        val before = List(12) { Taste.Play("d$it", false, listOf("Dram"), 2, 21, now - (60 + it) * day) }
+        val lately = List(4) { Taste.Play("k$it", false, listOf("Komedi"), 2, 21, now - it * day) }
+        assertEquals(listOf("Komedi"), Taste.rising(before + lately, now))
+        assertTrue(Taste.rising(lately, now).isEmpty())
     }
 }

@@ -60,6 +60,8 @@ internal object Taste {
         active(ctx)
         decided()
         explorePlayed(ctx, p.key)
+        playedOffer(ctx, p.key)
+        changed()
     }
 
     /** The page of [p] was opened now. */
@@ -163,14 +165,48 @@ internal object Taste {
         val finished: List<Pick>,
         /** Left early and not touched for a while. */
         val abandoned: List<Pick>,
-        val recentGenres: List<String>
+        /** Genres of pages opened in the last hours. */
+        val recentGenres: List<String>,
+        /** When each of [finished] was finished (ms), same order; empty = all count fully. */
+        val finishedAt: List<Long> = emptyList(),
+        /** Genres of what was played in the last two weeks (one entry per play). */
+        val recentPlays: List<String> = emptyList(),
+        /** The owner's own corrections: genre to [FIX_LOVE], [FIX_NEUTRAL] or [FIX_HATE]. */
+        val fixes: Map<String, Int> = emptyMap(),
+        val now: Long = 0L
     )
 
-    class Profile(private val genreScore: Map<String, Double>, private val decades: Map<Int, Double>, private val runtime: Int) {
+    /**
+     * How sure LeXia is about a genre. A single film says little: [STRONG] needs three titles or a
+     * correction, [WEAK] two (or one "Beğendim"); [TEMPORARY] is what the last days show without a
+     * longer history; [DISLIKED] needs two titles turned down or left, or a correction.
+     */
+    enum class Level { STRONG, WEAK, TEMPORARY, DISLIKED, UNKNOWN }
+
+    const val FIX_LOVE = 1
+    const val FIX_NEUTRAL = 0
+    const val FIX_HATE = -1
+
+    class Profile(
+        private val genreScore: Map<String, Double>,
+        private val decades: Map<Int, Double>,
+        private val runtime: Int,
+        private val levels: Map<String, Level> = emptyMap(),
+        /** Genres the owner corrected (they are not learned any more). */
+        val fixed: Set<String> = emptySet()
+    ) {
         /** Genres from best liked to least, only those with any signal. */
         val genres: List<String> = genreScore.entries.sortedByDescending { it.value }.map { it.key }
 
         fun score(genre: String): Double = genreScore[genre] ?: 0.0
+
+        fun level(genre: String): Level = levels[genre] ?: Level.UNKNOWN
+
+        /** Genres the owner likes, for long or lately: best first. */
+        val liked: List<String> get() = genres.filter { level(it) == Level.STRONG || level(it) == Level.WEAK || level(it) == Level.TEMPORARY }
+
+        /** Genres known to be disliked (never just one film left early). */
+        val disliked: Set<String> get() = levels.filterValues { it == Level.DISLIKED }.keys
 
         /** How well [p] fits, as a multiplier around 1 (about 0.6 to 1.8). */
         fun fit(p: Pick): Double {
@@ -186,23 +222,187 @@ internal object Taste {
         val empty: Boolean get() = genreScore.isEmpty()
     }
 
+    /** A finished title counts fully for three months, then less (half at about eight months, never under a third). */
+    internal fun decay(at: Long, now: Long): Double {
+        if (at <= 0L || now <= 0L) return 1.0
+        val days = (now - at) / DAY.toDouble()
+        if (days <= 90) return 1.0
+        return Math.pow(0.5, (days - 90) / 150.0).coerceAtLeast(0.35)
+    }
+
     internal fun profile(s: Signals): Profile {
         val w = HashMap<String, Double>()
-        fun add(gs: List<String>, v: Double) { for (g in gs.distinct()) w[g] = (w[g] ?: 0.0) + v }
-        s.liked.forEach { add(it, 2.0) }
-        s.disliked.forEach { add(it, -2.0) }
-        s.finished.forEach { add(it.genres, 1.0) }
-        s.abandoned.forEach { add(it.genres, -1.0) }
-        add(s.recentGenres.distinct(), 1.5)
-        val genreScore = w.filterValues { it != 0.0 }.mapValues { tanh(it.value / 4.0) }
+        val pos = HashMap<String, Int>()
+        val neg = HashMap<String, Int>()
+        val likes = HashMap<String, Int>()
+        fun add(gs: List<String>, v: Double, count: HashMap<String, Int>?) {
+            for (g in gs.distinct()) {
+                w[g] = (w[g] ?: 0.0) + v
+                if (count != null) count[g] = (count[g] ?: 0) + 1
+            }
+        }
+        s.liked.forEach { add(it, 2.0, pos); it.distinct().forEach { g -> likes[g] = (likes[g] ?: 0) + 1 } }
+        s.disliked.forEach { add(it, -2.0, neg) }
+        s.finished.forEachIndexed { i, p -> add(p.genres, decay(s.finishedAt.getOrElse(i) { 0L }, s.now), pos) }
+        // Leaving one film early says little (it was late, the source was bad): a genre falls only
+        // when it was left twice or more.
+        val left = HashMap<String, Int>()
+        s.abandoned.forEach { p -> p.genres.distinct().forEach { left[it] = (left[it] ?: 0) + 1 } }
+        for ((g, n) in left) {
+            w[g] = (w[g] ?: 0.0) + (if (n >= 2) -1.0 * n else -0.4)
+            if (n >= 2) neg[g] = (neg[g] ?: 0) + n
+        }
+        val long = w.filterValues { it != 0.0 }.mapValues { tanh(it.value / 4.0) }
+        // The last days: pages looked at and what was played; it lifts, but less than a long habit.
+        val t = HashMap<String, Double>()
+        s.recentGenres.distinct().forEach { t[it] = (t[it] ?: 0.0) + 1.0 }
+        s.recentPlays.groupingBy { it }.eachCount().forEach { (g, n) -> t[g] = (t[g] ?: 0.0) + 0.5 * n.coerceAtMost(4) }
+        val temp = t.mapValues { tanh(it.value / 3.0) * 0.6 }
+
+        val score = HashMap<String, Double>()
+        val levels = HashMap<String, Level>()
+        for (g in (long.keys + temp.keys + s.fixes.keys)) {
+            val l = long[g] ?: 0.0
+            val tp = temp[g] ?: 0.0
+            when (s.fixes[g]) {
+                FIX_LOVE -> { score[g] = maxOf(l + tp, 0.8); levels[g] = Level.STRONG; continue }
+                FIX_HATE -> { score[g] = -0.8; levels[g] = Level.DISLIKED; continue }
+                FIX_NEUTRAL -> continue
+            }
+            val v = l + 0.5 * tp
+            if (v != 0.0) score[g] = v
+            val p = pos[g] ?: 0
+            levels[g] = when {
+                l <= -0.3 && (neg[g] ?: 0) >= 2 -> Level.DISLIKED
+                l >= 0.45 && p >= 3 -> Level.STRONG
+                l >= 0.12 && (p >= 2 || (likes[g] ?: 0) >= 1) -> Level.WEAK
+                tp >= 0.2 && l > -0.3 -> Level.TEMPORARY
+                else -> Level.UNKNOWN
+            }
+        }
         val years = s.finished
             .mapNotNull { it.year.take(4).toIntOrNull()?.let { y -> y / 10 * 10 } }
         val decades = if (years.size < 5) emptyMap() else years.groupingBy { it }.eachCount()
             .mapValues { (it.value.toDouble() / years.size) * 2 - 0.2 }
         val runtimes = s.finished.filter { !it.isSeries && it.runtime > 0 }.map { it.runtime }.sorted()
         val runtime = if (runtimes.size < 5) 0 else runtimes[runtimes.size / 2]
-        return Profile(genreScore, decades, runtime)
+        return Profile(score, decades, runtime, levels, s.fixes.keys)
     }
+
+    /**
+     * Genres played clearly more in the last month than before (at least three plays lately, twice
+     * their earlier share): "changing interests". Needs ten earlier plays to compare with.
+     */
+    internal fun rising(plays: List<Play>, now: Long): List<String> {
+        val since = now - 30 * DAY
+        val recent = plays.filter { it.at >= since }
+        val before = plays.filter { it.at in 1 until since }
+        if (recent.size < 3 || before.size < 10) return emptyList()
+        val r = recent.flatMap { it.genres.distinct() }.groupingBy { it }.eachCount()
+        val b = before.flatMap { it.genres.distinct() }.groupingBy { it }.eachCount()
+        return r.filter { (g, n) -> n >= 3 && n.toDouble() / recent.size >= 2.0 * ((b[g] ?: 0).toDouble() / before.size) + 0.05 }
+            .entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    fun rising(ctx: Context): List<String> = rising(plays(ctx), System.currentTimeMillis())
+
+    // ---------- Corrections ----------
+
+    /** The owner's corrections per genre ([FIX_LOVE], [FIX_NEUTRAL], [FIX_HATE]). */
+    fun fixes(ctx: Context): Map<String, Int> {
+        val o = try { JSONObject(prefs(ctx).getString("tasteFix", "{}")) } catch (e: Exception) { JSONObject() }
+        return o.keys().asSequence().associateWith { o.optInt(it) }
+    }
+
+    /** Sets (or with null, removes) the owner's word on [genre]; LeXia then stops guessing it. */
+    fun fix(ctx: Context, genre: String, v: Int?) = synchronized(LOCK) {
+        val o = try { JSONObject(prefs(ctx).getString("tasteFix", "{}")) } catch (e: Exception) { JSONObject() }
+        if (v == null) o.remove(genre) else o.put(genre, v)
+        prefs(ctx).edit().putString("tasteFix", o.toString()).apply()
+        changed()
+    }
+
+    fun clearFixes(ctx: Context) {
+        prefs(ctx).edit().remove("tasteFix").apply()
+        changed()
+    }
+
+    // ---------- Not the same suggestion again and again ----------
+
+    /** [key] was offered as a suggestion now (Sinema Gecesi, "Kararsız", hava filmi, "Başka öner"). */
+    fun offered(ctx: Context, key: String) = synchronized(LOCK) {
+        if (key.isBlank()) return
+        val o = try { JSONObject(prefs(ctx).getString("tasteOffers", "{}")) } catch (e: Exception) { JSONObject() }
+        val now = System.currentTimeMillis()
+        val old = o.optJSONArray(key)
+        val n = if (old != null && now - old.optLong(1) < OFFER_MS) old.optInt(0) + 1 else 1
+        o.put(key, JSONArray().put(n).put(now))
+        // Kept small: the 150 offered last.
+        val keys = o.keys().asSequence().toList()
+        if (keys.size > 150) keys.sortedBy { o.optJSONArray(it)?.optLong(1) ?: 0L }.take(keys.size - 150).forEach { o.remove(it) }
+        prefs(ctx).edit().putString("tasteOffers", o.toString()).apply()
+        offersCache = null
+    }
+
+    private const val OFFER_MS = 21 * DAY
+
+    /** Offered [count] times, last at [last], not played: each time it weighs less (never under 0.35). */
+    internal fun fatigue(count: Int, last: Long, now: Long): Double =
+        if (count <= 0 || now - last >= OFFER_MS) 1.0 else Math.pow(0.8, count.toDouble()).coerceAtLeast(0.35)
+
+    @Volatile private var offersCache: Map<String, Pair<Int, Long>>? = null
+
+    /** How much less a title weighs for having been offered lately without being played (1 = not at all). */
+    fun fatigue(ctx: Context): (String) -> Double {
+        val m = offersCache ?: run {
+            val o = try { JSONObject(prefs(ctx).getString("tasteOffers", "{}")) } catch (e: Exception) { JSONObject() }
+            o.keys().asSequence().associateWith { k -> o.optJSONArray(k).let { (it?.optInt(0) ?: 0) to (it?.optLong(1) ?: 0L) } }
+        }.also { offersCache = it }
+        val now = System.currentTimeMillis()
+        return { key -> m[key]?.let { fatigue(it.first, it.second, now) } ?: 1.0 }
+    }
+
+    private fun playedOffer(ctx: Context, key: String) = synchronized(LOCK) {
+        val o = try { JSONObject(prefs(ctx).getString("tasteOffers", "{}")) } catch (e: Exception) { return }
+        if (!o.has(key)) return
+        o.remove(key)
+        prefs(ctx).edit().putString("tasteOffers", o.toString()).apply()
+        offersCache = null
+    }
+
+    // ---------- When silence is better ----------
+
+    /**
+     * May LeXia speak up unasked ([kind], e.g. "undecided") now? At most once per [gapMs]; each time it
+     * was left unanswered the wait doubles (up to a week), one answer brings it back.
+     */
+    fun mayNudge(ctx: Context, kind: String, gapMs: Long): Boolean {
+        val o = nudges(ctx).optJSONObject(kind) ?: return true
+        return System.currentTimeMillis() - o.optLong("at") >= nudgeGap(gapMs, o.optInt("unanswered"))
+    }
+
+    internal fun nudgeGap(gapMs: Long, unanswered: Int): Long =
+        minOf(gapMs * (1L shl (unanswered - 1).coerceIn(0, 6)), 7 * DAY).coerceAtLeast(gapMs)
+
+    /** LeXia spoke up now; it counts as unanswered until [nudgeUsed]. */
+    fun nudged(ctx: Context, kind: String) = synchronized(LOCK) {
+        val all = nudges(ctx)
+        val o = all.optJSONObject(kind) ?: JSONObject()
+        o.put("at", System.currentTimeMillis()).put("unanswered", o.optInt("unanswered") + 1)
+        all.put(kind, o)
+        prefs(ctx).edit().putString("tasteNudge", all.toString()).apply()
+    }
+
+    /** The owner took up what LeXia offered. */
+    fun nudgeUsed(ctx: Context, kind: String) = synchronized(LOCK) {
+        val all = nudges(ctx)
+        val o = all.optJSONObject(kind) ?: return
+        o.put("unanswered", 0)
+        all.put(kind, o)
+        prefs(ctx).edit().putString("tasteNudge", all.toString()).apply()
+    }
+
+    private fun nudges(ctx: Context) = try { JSONObject(prefs(ctx).getString("tasteNudge", "{}")) } catch (e: Exception) { JSONObject() }
 
     @Volatile private var cache: Pair<Long, Profile>? = null
 
@@ -221,13 +421,17 @@ internal object Taste {
         val store = MediaPlaybackStore(ctx)
         val history = WatchHistory(ctx).entries()
         val now = System.currentTimeMillis()
-        val finished = history.filter { it.finishedAt > 0 }.map { it.pick }
+        val done = history.filter { it.finishedAt > 0 }
         val abandoned = history.filter { e ->
             if (e.finishedAt > 0 || now - e.playedAt < 10 * DAY) return@filter false
             val mark = WatchMarks.of(store, e.pick) ?: return@filter false
             if (e.pick.isSeries) isEarlyStop(mark.episode) else (mark.fraction ?: 1f) < 0.3f
         }.map { it.pick }
-        return profile(Signals(prefs.liked.values.toList(), prefs.disliked.values.toList(), finished, abandoned, recentOpens(ctx)))
+        val recentPlays = plays(ctx).filter { now - it.at < 14 * DAY }.flatMap { it.genres.distinct() }
+        return profile(Signals(
+            prefs.liked.values.toList(), prefs.disliked.values.toList(), done.map { it.pick }, abandoned, recentOpens(ctx),
+            finishedAt = done.map { it.finishedAt }, recentPlays = recentPlays, fixes = fixes(ctx), now = now
+        ))
     }
 
     /** A series stopped in its first season's first two episodes. */
