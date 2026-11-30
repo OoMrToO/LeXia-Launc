@@ -46,6 +46,23 @@ class App : Application() {
             Remote.sendCrash(this)
             if (BuildConfig.SETUP) Remote.ping(this)
         }.start()
+        // Hatadan öğrenme: the page on screen is known to the crash shield; one that crashed twice
+        // lately opens in light mode (the others keep the owner's choice).
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: android.app.Activity) {
+                Guard.page = a.javaClass.simpleName
+                Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page)
+            }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {
+                Guard.page = a.javaClass.simpleName
+                if (Guard.fragile(a, Guard.page)) Fx.lite = true
+            }
+            override fun onActivityStarted(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {

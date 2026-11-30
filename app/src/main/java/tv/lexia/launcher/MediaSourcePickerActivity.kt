@@ -1058,7 +1058,7 @@ class MediaSourcePickerActivity : Activity() {
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
                     .thenByDescending { likeness(it.value, wanted) }
                     // The picture class first: a site's record never lifts a poor picture over a good one.
-                    .thenByDescending { it.value.tags.tier(tv) }
+                    .thenByDescending { honestTier(it.value) }
                     // Within it, sites that played before come before ones that would not open,
                     .thenByDescending { memory.trust(sourceName(it.value)) }
                     // then the ones that played lately, then the ones that start within a few seconds.
@@ -1141,6 +1141,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
         if (resumeTry?.url == stream.url) intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, "12000")
+        watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
         startActivityForResult(intent, REQUEST_PLAY)
@@ -1218,9 +1219,24 @@ class MediaSourcePickerActivity : Activity() {
         )
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
         if (resumeTry?.url == stream.url) intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, "12000")
+        watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
         startActivityForResult(intent, REQUEST_PLAY)
+    }
+
+    /** The picture class, one lower for a Full HD label from a site that usually plays less. */
+    private fun honestTier(stream: MediaStream): Int {
+        val t = stream.tags.tier(tv)
+        return if (t == 3 && memory.overstates(sourceName(stream))) 2 else t
+    }
+
+    /** What the player checks for LeXia: the known length (another film or episode), the site's subtitle timing. */
+    private fun watchdog(intent: Intent, stream: MediaStream) {
+        val minutes = if (film.isSeries) episodes.getOrNull(episodeIndex)?.runtime ?: 0 else film.runtime
+        if (minutes >= 20) intent.putExtra(LeXiaPlayerActivity.EXTRA_EXPECT_MIN, minutes.toString())
+        val delay = memory.usualSubtitleDelay(sourceName(stream))
+        if (delay != 0) intent.putExtra(LeXiaPlayerActivity.EXTRA_SITE_SUB_DELAY, delay.toString())
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1259,6 +1275,12 @@ class MediaSourcePickerActivity : Activity() {
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
             val startMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_START_MS, -1L) ?: -1L
             if (startMs > 0 && resultCode != PlayerActivity.RESULT_FAILED) memory.started(site, startMs)
+            // What really played: a site that labels 720p as 1080p goes back a class; its usual subtitle timing.
+            val height = data?.getIntExtra(LeXiaPlayerActivity.RESULT_HEIGHT, 0) ?: 0
+            if (height > 0) memory.realHeight(site, stream.tags.resolution, height)
+            if (data?.hasExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY) == true && resultCode != PlayerActivity.RESULT_FAILED) {
+                memory.subtitleDelay(site, data.getIntExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY, 0))
+            }
         }
         // LeXia's own player marks a finished film or episode; İzlediklerim counts it.
         if (mediaKey.isNotBlank() && MediaPlaybackStore(this).isFinished(mediaKey)) {

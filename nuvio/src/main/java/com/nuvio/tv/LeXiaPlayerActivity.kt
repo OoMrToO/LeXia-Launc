@@ -109,6 +109,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 com.nuvio.tv.ui.screens.player.LeXiaQualityCard(viewModel)
                 StartClock(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
+                Watchdog(viewModel)
                 }
             }
         }
@@ -126,6 +127,55 @@ class LeXiaPlayerActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(ms)
             if (!started) answer(RESULT_FAILED, null, null, null, reason = REASON_TIMEOUT)
+        }
+    }
+
+    /** The picture's real height, read once it plays (0 until then); sent back with the result. */
+    private var realHeight = 0
+    /** The subtitle timing at the end (null when no subtitle was on). */
+    private var lastSubtitleDelay: Int? = null
+
+    /**
+     * LeXia's watchdog, once the picture moves:
+     * - the file's length against the film's (or episode's) known length ([EXTRA_EXPECT_MIN]): far
+     *   shorter or longer in the first three minutes means another film or episode came, so LeXia's
+     *   source list takes the next one ([REASON_WRONG]);
+     * - the picture's real height, so a site that labels 720p as 1080p is found out;
+     * - the site's usual subtitle timing ([EXTRA_SITE_SUB_DELAY]) when this video has none of its own.
+     */
+    @androidx.compose.runtime.Composable
+    private fun Watchdog(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        var started by remember { mutableStateOf(false) }
+        if (!started && state.isPlaying && !state.showLoadingOverlay) started = true
+        val subtitleOn = state.selectedSubtitleTrackIndex >= 0 || state.selectedAddonSubtitle != null
+        lastSubtitleDelay = if (subtitleOn) state.subtitleDelayMs else null
+        LaunchedEffect(started) {
+            if (!started) return@LaunchedEffect
+            val expect = intent.getStringExtra(EXTRA_EXPECT_MIN)?.toIntOrNull() ?: 0
+            repeat(10) {
+                kotlinx.coroutines.delay(1500)
+                if (realHeight <= 0) realHeight = viewModel.playerMediaInfo().videoHeight ?: 0
+                val t = viewModel.playbackTimeline.value
+                if (expect >= 20 && t.duration > 0 && t.currentPosition < 3 * 60_000L) {
+                    val minutes = t.duration / 60_000.0
+                    if (minutes < expect * 0.5 || minutes > expect * 2.2) {
+                        answer(RESULT_FAILED, null, null, null, reason = REASON_WRONG)
+                        return@LaunchedEffect
+                    }
+                }
+            }
+        }
+        val siteDelay = intent.getStringExtra(EXTRA_SITE_SUB_DELAY)?.toIntOrNull() ?: 0
+        var delayDone by remember { mutableStateOf(false) }
+        LaunchedEffect(subtitleOn, started) {
+            if (delayDone || siteDelay == 0 || !subtitleOn || !started) return@LaunchedEffect
+            // After the player's own setup (it restores this video's timing, if any).
+            kotlinx.coroutines.delay(2500)
+            delayDone = true
+            if (viewModel.uiState.value.subtitleDelayMs == 0) {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnAdjustSubtitleDelay(siteDelay, showOverlay = false))
+            }
         }
     }
 
@@ -439,6 +489,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             season?.let { putExtra(RESULT_SEASON, it) }
             episode?.let { putExtra(RESULT_EPISODE, it) }
             if (startMs > 0) putExtra(RESULT_START_MS, startMs)
+            if (realHeight > 0) putExtra(RESULT_HEIGHT, realHeight)
+            lastSubtitleDelay?.let { putExtra(RESULT_SUB_DELAY, it) }
         })
         finish()
     }
@@ -459,6 +511,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
         /** How many milliseconds the source took to start (absent when it never did). */
         const val RESULT_START_MS = "lexia.player.startMs"
         const val REASON_TIMEOUT = "lexia:timeout"
+        /** With [RESULT_FAILED]: the file's length is far from the film's: another film or episode. */
+        const val REASON_WRONG = "lexia:wrong"
+        /** The picture's real height in lines. */
+        const val RESULT_HEIGHT = "lexia.player.height"
+        /** The subtitle timing (ms) when the player closed, if a subtitle was on. */
+        const val RESULT_SUB_DELAY = "lexia.player.subDelay"
+        /** The film's or episode's known length in minutes (text), for the wrong-file check. */
+        const val EXTRA_EXPECT_MIN = "lexia.player.expectMin"
+        /** The site's usual subtitle timing in ms (text), used when this video has none saved. */
+        const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
         /** Milliseconds to wait for the picture before giving up on a remembered source. */
         const val EXTRA_QUICK_FAIL = "lexia.player.quickFail"
 

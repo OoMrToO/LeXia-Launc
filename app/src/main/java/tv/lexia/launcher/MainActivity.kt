@@ -573,7 +573,7 @@ class MainActivity : Activity() {
         builtBig = prefs.textSize
         heroStart = prefs.heroTurn
         prefs.heroTurn = heroStart + 1
-        Fx.lite = prefs.lite
+        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity")
         Sound.attach(this)
         watchNetwork()
         openStartApp()

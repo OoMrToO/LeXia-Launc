@@ -54,8 +54,42 @@ object Guard {
         }
     }
 
+    /** The page on screen now (its class name), set as each page comes up. */
+    @Volatile var page = ""
+
+    private const val PAGE_MS = 14L * 24 * 60 * 60 * 1000
+
+    /**
+     * The page crashed now: noted with the time (kept two weeks, cleared by a new build). A page that
+     * crashed twice opens in light mode from then on ([fragile]): fewer effects, less memory.
+     */
+    private fun pageCrashed(ctx: Context) {
+        val name = page.ifBlank { return }
+        try {
+            val st = store(ctx)
+            val o = org.json.JSONObject(st.getString("pageCrashes", "{}") ?: "{}")
+            val now = System.currentTimeMillis()
+            val a = org.json.JSONArray()
+            o.optJSONArray(name)?.let { old -> for (i in 0 until old.length()) old.optLong(i).takeIf { now - it < PAGE_MS }?.let { a.put(it) } }
+            a.put(now)
+            o.put(name, a)
+            st.edit().putString("pageCrashes", o.toString()).commit()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** [name] crashed twice in two weeks: it opens light. */
+    fun fragile(ctx: Context, name: String): Boolean = try {
+        val a = org.json.JSONObject(store(ctx).getString("pageCrashes", "{}") ?: "{}").optJSONArray(name)
+        val now = System.currentTimeMillis()
+        a != null && (0 until a.length()).count { now - a.optLong(it) < PAGE_MS } >= 2
+    } catch (e: Exception) {
+        false
+    }
+
     /** From the crash handler: written at once (commit), the process is about to end. */
     fun crashed(ctx: Context) {
+        pageCrashed(ctx)
         if (SystemClock.elapsedRealtime() - startedAt > EARLY_MS) return
         try {
             val st = store(ctx)
