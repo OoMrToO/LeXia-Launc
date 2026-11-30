@@ -4928,7 +4928,8 @@ class MainActivity : Activity() {
     private fun autoNext() {
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
-        val busy = menu != null || moving != null || trailerBtn.hasFocus() || listBtn.hasFocus() || !hasWindowFocus() || level > 0
+        // Not in the screensaver: where the remote was left must not hold it on one film (TV, 30 Kasım).
+        val busy = !hasWindowFocus() || (!idle && (menu != null || moving != null || trailerBtn.hasFocus() || listBtn.hasFocus() || level > 0))
         val on = prefs.showPicks && (prefs.autoRotate || idle)
         when {
             // Just let go: a full turn first, the film does not change under the remote at once.
