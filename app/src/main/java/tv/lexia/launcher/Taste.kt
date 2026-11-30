@@ -58,6 +58,8 @@ internal object Taste {
             .put("dow", c.get(Calendar.DAY_OF_WEEK)).put("h", c.get(Calendar.HOUR_OF_DAY))
             .put("at", c.timeInMillis), MAX_PLAYS)
         active(ctx)
+        decided()
+        explorePlayed(ctx, p.key)
     }
 
     /** The page of [p] was opened now. */
@@ -255,6 +257,126 @@ internal object Taste {
             { it.index }
         )).map { it.value }
     }
+
+    // ---------- Out of the bubble ----------
+
+    /**
+     * How often a suggestion is "not your genre, but you may like it": one in five at first, then
+     * more (up to one in three) when those get played and less (down to one in ten) when they do not.
+     */
+    fun exploreShare(ctx: Context): Double {
+        val o = try { JSONObject(prefs(ctx).getString("tasteExplore", "{}")) } catch (e: Exception) { JSONObject() }
+        return exploreShare(o.optInt("shown"), o.optInt("played"))
+    }
+
+    internal fun exploreShare(shown: Int, played: Int): Double {
+        if (shown < 5) return 0.2
+        val rate = played.toDouble() / shown
+        return (0.1 + rate * 0.8).coerceIn(0.1, 0.34)
+    }
+
+    /** An out-of-the-bubble film [key] was offered now. */
+    fun exploreShown(ctx: Context, key: String) = synchronized(LOCK) {
+        val o = try { JSONObject(prefs(ctx).getString("tasteExplore", "{}")) } catch (e: Exception) { JSONObject() }
+        o.put("shown", o.optInt("shown") + 1)
+        val keys = o.optJSONArray("keys") ?: JSONArray()
+        keys.put(key)
+        val kept = JSONArray()
+        for (i in maxOf(0, keys.length() - 30) until keys.length()) kept.put(keys.get(i))
+        o.put("keys", kept)
+        prefs(ctx).edit().putString("tasteExplore", o.toString()).apply()
+    }
+
+    /** [key] was played: if it was offered out of the bubble, that counts for [exploreShare]. */
+    private fun explorePlayed(ctx: Context, key: String) = synchronized(LOCK) {
+        val o = try { JSONObject(prefs(ctx).getString("tasteExplore", "{}")) } catch (e: Exception) { return }
+        val keys = o.optJSONArray("keys") ?: return
+        val left = JSONArray()
+        var hit = false
+        for (i in 0 until keys.length()) if (!hit && keys.optString(i) == key) hit = true else left.put(keys.get(i))
+        if (!hit) return
+        o.put("keys", left).put("played", o.optInt("played") + 1)
+        prefs(ctx).edit().putString("tasteExplore", o.toString()).apply()
+    }
+
+    /**
+     * Out of the bubble: a well-liked film (IMDb 7,5+) whose genres the owner has no taste signal for
+     * yet, or only a mild one; never a genre turned down. Best rated first.
+     */
+    internal fun outside(pool: List<Pick>, profile: Profile): List<Pick> = pool
+        .filter { p -> p.imdb >= 7.5 && p.genres.isNotEmpty() && p.genres.none { profile.score(it) < -0.2 } && p.genres.all { profile.score(it) < 0.3 } }
+        .sortedByDescending { it.imdb }
+
+    // ---------- Pace ----------
+
+    /**
+     * How the owner watches a series: episodes finished per evening (the middle value) and evenings a
+     * week, from the last six weeks; null below three evenings. [finishes] are finish times (ms).
+     */
+    internal fun pace(finishes: List<Long>, now: Long): Pair<Int, Double>? {
+        val since = now - 42 * DAY
+        val recent = finishes.filter { it in since..now }
+        if (recent.isEmpty()) return null
+        val c = Calendar.getInstance()
+        val byEvening = recent.groupBy { at ->
+            c.timeInMillis = at - 5 * 60 * 60 * 1000L
+            c.get(Calendar.YEAR) * 400 + c.get(Calendar.DAY_OF_YEAR)
+        }
+        if (byEvening.size < 3) return null
+        val perEvening = byEvening.values.map { it.size }.sorted()
+        val episodes = perEvening[perEvening.size / 2]
+        val weeks = ((now - recent.min()) / (7.0 * DAY)).coerceAtLeast(1.0)
+        val evenings = (byEvening.size / weeks).coerceIn(1.0, 7.0)
+        return episodes to evenings
+    }
+
+    /**
+     * When [left] episodes are done at this pace: the day, as "Cuma" within a week or "12 Aralık"
+     * after; with the episodes per evening. Null when the pace is not known.
+     */
+    fun finishLine(ctx: Context, seriesKey: String, left: Int): String? {
+        if (left <= 0) return null
+        val finishes = WatchHistory(ctx).finishes().filter { it.key == seriesKey }.map { it.at }
+        val now = System.currentTimeMillis()
+        val (episodes, evenings) = pace(finishes, now) ?: return null
+        return finishLine(left, episodes, evenings, now)
+    }
+
+    internal fun finishLine(left: Int, episodes: Int, evenings: Double, now: Long): String {
+        val tr = java.util.Locale("tr", "TR")
+        val nights = (left + episodes - 1) / episodes
+        val days = kotlin.math.ceil(nights * 7.0 / evenings).toInt().coerceAtLeast(nights)
+        val c = Calendar.getInstance()
+        c.timeInMillis = now
+        c.add(Calendar.DAY_OF_YEAR, days - 1)
+        val day = when {
+            days <= 1 -> "bu akşam"
+            days == 2 -> "yarın"
+            days <= 7 -> java.text.SimpleDateFormat("EEEE", tr).format(c.time)
+            else -> java.text.SimpleDateFormat("d MMMM", tr).format(c.time)
+        }
+        return "Bu tempoyla $day biter (akşamda $episodes bölüm)"
+    }
+
+    // ---------- Indecision ----------
+
+    @Volatile private var browsingSince = 0L
+    @Volatile private var looks = 0
+
+    /** A page or a trailer was looked at without playing: counts toward "kararsız". */
+    fun looked() {
+        val now = System.currentTimeMillis()
+        if (browsingSince == 0L || now - browsingSince > 40 * 60 * 1000L) { browsingSince = now; looks = 0 }
+        looks++
+    }
+
+    /** Five minutes of looking (three pages or trailers at least) and nothing played. */
+    fun undecided(): Boolean {
+        val since = browsingSince
+        return since > 0 && looks >= 3 && System.currentTimeMillis() - since >= 5 * 60 * 1000L
+    }
+
+    private fun decided() { browsingSince = 0L; looks = 0 }
 
     fun byHabit(ctx: Context, titles: List<Pick>): List<Pick> {
         val c = Calendar.getInstance()

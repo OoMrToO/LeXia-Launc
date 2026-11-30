@@ -277,7 +277,7 @@ class SearchActivity : Activity() {
                 val n = norm(q)
                 local.filter { norm(it.title).contains(n) }.map { TmdbDiscover.Found(it) }
             } else {
-                try { TmdbDiscover.search(q) } catch (e: Exception) { null }
+                try { TmdbDiscover.search(q) { Taste.cached(this).fit(it) } } catch (e: Exception) { null }
             }
             // Titles of today's list keep their richer data (trailer, IMDb score).
             if (found == null) {

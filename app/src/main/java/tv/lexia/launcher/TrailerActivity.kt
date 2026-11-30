@@ -416,6 +416,7 @@ class TrailerActivity : Activity() {
         super.onCreate(savedInstanceState)
         id = intent.getStringExtra(EXTRA_ID) ?: ""
         prefs = Prefs(this)
+        Taste.looked()
         films = pendingFilms
         pendingFilms = emptyList()
         // Which films are only in cinemas: their "Filmi izle" does not show.

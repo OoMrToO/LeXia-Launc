@@ -166,3 +166,5 @@ tasteSound text
 honesty text
 subdelay text
 pageCrashes text
+slowPages text
+tasteExplore text

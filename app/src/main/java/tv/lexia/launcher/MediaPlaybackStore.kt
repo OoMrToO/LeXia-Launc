@@ -191,8 +191,8 @@ internal class MediaPlaybackStore(context: Context) {
         const val FILE_NAME = "media_playback"
         const val MIN_RESUME_MS = 5_000L
         const val COMPLETION_MARGIN_MS = 15_000L
-        /** The last part of a film is its credits; leaving there is having watched it. */
-        const val CREDITS_PERCENT = 6L
+        /** The last part of a film is its credits; leaving there (92 % and on) is having watched it. */
+        const val CREDITS_PERCENT = 8L
         val MAX_AGE_MS = TimeUnit.DAYS.toMillis(30)
     }
 }
