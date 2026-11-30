@@ -110,6 +110,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 StartClock(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
+                KeepPlace(viewModel)
                 }
             }
         }
@@ -177,6 +178,56 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnAdjustSubtitleDelay(siteDelay, showOverlay = false))
             }
         }
+    }
+
+    /**
+     * Another source chosen in the player ("Kaynak") goes on from where the film was. The player
+     * does that itself only while the old source still plays; after it stalled or failed it
+     * started over (TV, 30 Kasım: "kaynak değiştirince yine bölüm baştan başladı"). So LeXia
+     * keeps the last place that really played, and once the new source plays near the start, it
+     * goes there. Only for the same film or episode, once per switch.
+     */
+    @androidx.compose.runtime.Composable
+    private fun KeepPlace(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val timeline by viewModel.playbackTimeline.collectAsState()
+        val what = "${state.currentSeason}:${state.currentEpisode}"
+        val url = state.currentStreamUrl.orEmpty()
+        val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
+        val keep = remember { PlaceKeeper() }
+        if (keep.of != what) {
+            keep.of = what
+            keep.place = 0L
+            keep.target = 0L
+        }
+        if (url.isNotBlank() && url != keep.url) {
+            // A switch (not the first source): where the old one really played last.
+            if (keep.url.isNotBlank()) {
+                keep.target = keep.place
+                keep.switches++
+            }
+            keep.url = url
+        }
+        if (playing && keep.target == 0L && timeline.currentPosition > keep.place) keep.place = timeline.currentPosition
+        LaunchedEffect(playing, keep.switches) {
+            val target = keep.target
+            if (!playing || target < 60_000L) return@LaunchedEffect
+            kotlinx.coroutines.delay(800)
+            val now = viewModel.playbackTimeline.value.currentPosition
+            if (now < 20_000L && target - now > 30_000L) {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(target))
+            }
+            keep.place = maxOf(target, now)
+            keep.target = 0L
+        }
+    }
+
+    private class PlaceKeeper {
+        var of = ""
+        var url = ""
+        var place = 0L
+        var target = 0L
+        var switches = 0
     }
 
     /** When the player opened, and how long until the picture first moved (-1 until then). */
