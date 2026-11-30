@@ -515,6 +515,91 @@ private fun TransportPlayButton(
     }
 }
 
+/** "Sonraki bölüm" at the bottom right: LeXia's glass pill, white under the remote. */
+@Composable
+private fun NextPill(
+    focusRequester: FocusRequester,
+    up: FocusRequester,
+    onClick: () -> Unit,
+    onDown: () -> Unit,
+    onFocused: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(if (focused) Color.White else Glass, tween(140), label = "nbg")
+    val fg = if (focused) Ink2 else Color.White.copy(alpha = 0.92f)
+    val grow by animateFloatAsState(if (focused) 1.06f else 1f, tween(160), label = "ngrow")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .scale(grow)
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(bg)
+            .border(1.dp, if (focused) Color.White else GlassBorder, RoundedCornerShape(22.dp))
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .onPreviewKeyEvent { e ->
+                val k = e.nativeKeyEvent
+                if (k.action != KeyEvent.ACTION_DOWN) {
+                    return@onPreviewKeyEvent k.action == KeyEvent.ACTION_UP && k.keyCode in OK_KEYS
+                }
+                when (k.keyCode) {
+                    in OK_KEYS -> { if (k.repeatCount == 0) onClick(); true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { runCatching { up.requestFocus() }; true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { onDown(); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(start = 16.dp, end = 20.dp)
+    ) {
+        Icon(Icons.Default.SkipNext, null, tint = fg, modifier = Modifier.size(20.dp))
+        Text(
+            "Sonraki bölüm",
+            style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = fg),
+            modifier = Modifier.padding(start = 8.dp)
+        )
+    }
+}
+
+/** A glass circle with what OK just did (▶ or ❚❚), in the middle for a moment. Not on the first show. */
+@Composable
+private fun PlayPauseFlash(isPlaying: Boolean, play: Painter, pause: Painter) {
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(isPlaying) {
+        if (first) { first = false; return@LaunchedEffect }
+        shown.snapTo(0f)
+        shown.animateTo(1f, tween(140))
+        delay(420)
+        shown.animateTo(0f, tween(380))
+    }
+    if (shown.value <= 0f) return
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = shown.value
+                    val s = 0.88f + 0.12f * shown.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.38f))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))))
+                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f))), CircleShape)
+        ) {
+            Icon(if (isPlaying) play else pause, null, tint = Color.White, modifier = Modifier.size(32.dp))
+        }
+    }
+}
+
 /** Small transport button (10s back/forward, next episode). */
 @Composable
 private fun TransportButton(
@@ -793,14 +878,28 @@ internal fun LeXiaPlayerControls(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(320.dp)
+                .height(340.dp)
                 .align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.32f to Color.Black.copy(alpha = 0.38f),
-                    0.68f to Color.Black.copy(alpha = 0.66f),
-                    1f to Color.Black.copy(alpha = 0.86f)
+                    0.35f to Color.Black.copy(alpha = 0.34f),
+                    0.7f to Color.Black.copy(alpha = 0.64f),
+                    1f to Color.Black.copy(alpha = 0.84f)
                 ))
+        )
+        // A breath of the film's own colour at the very bottom, under the words (Apple TV's glow).
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .align(Alignment.BottomCenter)
+                .drawBehind {
+                    drawRect(Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.18f, size.height),
+                        radius = size.width * 0.55f
+                    ))
+                }
         )
 
         // The upper floor: the options (sound, subtitles, source …) stay out of sight until ▲ from
@@ -813,14 +912,9 @@ internal fun LeXiaPlayerControls(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(start = 48.dp, end = 48.dp, top = 27.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Top left, with the controls: the film's logo (its name when it has none).
-            Box(Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) {
-                val series = uiState.currentSeason != null && uiState.currentEpisode != null
-                LogoOrTitle(uiState.logo, if (series) uiState.contentName ?: uiState.title else uiState.title, 52, Alignment.TopStart)
-            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -892,7 +986,15 @@ internal fun LeXiaPlayerControls(
             )
         }
 
-        // Bottom section
+        // Apple TV's way: no buttons in the middle. One block at the bottom left: the film's small
+        // logo, which episode, what plays; the bar the whole width and its times. OK plays and
+        // pauses, ◀ ▶ skip, ▲ the options, ▼ the next episode (when there is one) or away.
+        val series = uiState.currentSeason != null && uiState.currentEpisode != null
+        val showNext = uiState.nextEpisode?.hasAired == true &&
+            (uiState.postPlayMode as? PostPlayMode.AutoPlay)?.let { !it.searching && it.countdownSec == null } != false
+        val nextFocus = remember { FocusRequester() }
+        val rise = remember { androidx.compose.animation.core.Animatable(1f) }
+        LaunchedEffect(Unit) { rise.animateTo(0f, tween(360, easing = FastOutSlowInEasing)) }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
@@ -901,18 +1003,16 @@ internal fun LeXiaPlayerControls(
                     val root = c.findRootCoordinates().size.height
                     if (root > 0) clearance = (root - c.boundsInRoot().top).coerceAtLeast(0f)
                 }
-                .padding(start = 48.dp, end = 48.dp, bottom = 27.dp)
+                .graphicsLayer { translationY = rise.value * 18.dp.toPx() }
+                .padding(start = 56.dp, end = 56.dp, bottom = 34.dp)
         ) {
-            // Info row: film name + metadata left, quality badges right
             AnimatedVisibility(uiState.activeSkipInterval == null, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth().padding(bottom = 18.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(Modifier.weight(1f, fill = false)) {
-                        val series = uiState.currentSeason != null && uiState.currentEpisode != null
-                        // The name is the logo at the top left now; here only which episode, or year · source.
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LogoOrTitle(uiState.logo, if (series) uiState.contentName ?: uiState.title else uiState.title, 40, Alignment.BottomStart)
                         val meta = buildString {
                             if (series) {
                                 append("${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm")
@@ -922,47 +1022,52 @@ internal fun LeXiaPlayerControls(
                                 source?.let { if (isNotBlank()) append(" · "); append(it) }
                             }
                         }
-                        if (meta.isNotBlank()) {
-                            Text(
-                                meta,
-                                style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = if (series) FontWeight.Medium else FontWeight.Normal, color = Color.White.copy(alpha = if (series) 0.92f else 0.74f), letterSpacing = 0.2.sp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        val badgeLabels = quality.map { it.uppercase(Locale.ROOT) } + listOfNotNull(subtitle)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    meta,
+                                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.9f), letterSpacing = 0.1.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            if (badgeLabels.isNotEmpty()) {
+                                Row(
+                                    Modifier.padding(start = if (meta.isNotBlank()) 14.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    badgeLabels.forEachIndexed { i, label -> Badge(label, isAccent = i == 0) }
+                                }
+                            }
                         }
                     }
-                    val badgeLabels = quality.map { it.uppercase(Locale.ROOT) } + listOfNotNull(subtitle)
-                    if (badgeLabels.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            badgeLabels.forEachIndexed { i, label -> Badge(label, isAccent = i == 0) }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Where the options are: a quiet word, gone while they are open.
+                        val hint by animateFloatAsState(if (topOpen || seekDelta != 0L) 0f else 1f, tween(200), label = "hint")
+                        Text(
+                            "▲  Seçenekler",
+                            style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.55f), letterSpacing = 0.3.sp),
+                            modifier = Modifier.alpha(hint)
+                        )
+                        if (showNext && !live) {
+                            NextPill(
+                                focusRequester = nextFocus,
+                                up = if (live) topFocus else progressBarFocusRequester,
+                                onClick = onPlayNextEpisode,
+                                onDown = onHideControls,
+                                onFocused = onResetHideTimer
+                            )
                         }
                     }
                 }
             }
 
-            // "︿": the options are above.
-            val chevron by animateFloatAsState(if (topOpen || seekDelta != 0L) 0f else 0.7f, tween(200), label = "chev")
-            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).alpha(chevron), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(width = 20.dp, height = 10.dp).drawBehind {
-                        val p = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(2.dp.toPx(), size.height - 2.dp.toPx())
-                            lineTo(size.width / 2f, 2.dp.toPx())
-                            lineTo(size.width - 2.dp.toPx(), size.height - 2.dp.toPx())
-                        }
-                        drawPath(
-                            p, Color.White,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 1.6.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round
-                            )
-                        )
-                    }
-                )
-            }
-
-            // Progress bar
             if (!live) {
                 Box(
                     Modifier
@@ -970,8 +1075,10 @@ internal fun LeXiaPlayerControls(
                             val root = c.findRootCoordinates().size.height
                             if (root > 0) barClearance = (root - c.boundsInRoot().top).coerceAtLeast(0f)
                         }
+                        // The bar is where the remote lands when the controls come (no play button now).
                         .focusRequester(progressBarFocusRequester)
-                        .focusProperties { up = barUp; down = playPauseFocusRequester }
+                        .focusRequester(playPauseFocusRequester)
+                        .focusProperties { up = barUp }
                         .onFocusChanged {
                             barFocused = it.isFocused
                             if (it.isFocused) onResetHideTimer()
@@ -991,7 +1098,10 @@ internal fun LeXiaPlayerControls(
                             when (k.keyCode) {
                                 in OK_KEYS -> { if (k.repeatCount == 0) onPlayPause(); true }
                                 KeyEvent.KEYCODE_DPAD_UP -> { runCatching { barUp.requestFocus() }; true }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> { runCatching { playPauseFocusRequester.requestFocus() }; true }
+                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    if (showNext && uiState.activeSkipInterval == null) runCatching { nextFocus.requestFocus() } else onHideControls()
+                                    true
+                                }
                                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                                     val forward = k.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                                     val d = PlayerScrubRates.deltaMsForKeyRepeat(repeatCount = k.repeatCount, forward = forward)
@@ -1029,35 +1139,26 @@ internal fun LeXiaPlayerControls(
                     }
                 }
             } else {
-                Spacer(Modifier.height(18.dp))
-                Text("Canlı · ${lexiaSpan(timeline.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
-            }
-
-            // Centered transport controls
-            Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val tUp = if (live) (progressBarUpFocusRequester ?: topFocus) else progressBarFocusRequester
-                if (!live) TransportButton(icon = LeXiaIcons.back, inner = "10", label = "10 sn geri", onClick = onSeekBackward, up = tUp, onDown = onHideControls, onFocused = onResetHideTimer)
-                TransportPlayButton(
-                    isPlaying = uiState.isPlaying,
-                    onClick = onPlayPause,
-                    focusRequester = playPauseFocusRequester,
-                    up = tUp,
-                    onDown = onHideControls,
-                    onFocused = onResetHideTimer,
-                    accent = accent,
-                    play = play,
-                    pause = pause
-                )
-                if (!live) TransportButton(icon = LeXiaIcons.forward, inner = "10", label = "10 sn ileri", onClick = onSeekForward, up = tUp, onDown = onHideControls, onFocused = onResetHideTimer)
-                val showNext = uiState.nextEpisode?.hasAired == true &&
-                    (uiState.postPlayMode as? PostPlayMode.AutoPlay)?.let { !it.searching && it.countdownSec == null } != false
-                if (showNext) TransportButton(icon = Icons.Default.SkipNext, label = "Sonraki", showLabel = true, onClick = onPlayNextEpisode, up = tUp, onDown = onHideControls, onFocused = onResetHideTimer)
+                // Live: no bar to land on, so the one round play button stays.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    TransportPlayButton(
+                        isPlaying = uiState.isPlaying,
+                        onClick = onPlayPause,
+                        focusRequester = playPauseFocusRequester,
+                        up = progressBarUpFocusRequester ?: topFocus,
+                        onDown = onHideControls,
+                        onFocused = onResetHideTimer,
+                        accent = accent,
+                        play = play,
+                        pause = pause
+                    )
+                    Text("Canlı · ${lexiaSpan(timeline.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
+                }
             }
         }
+
+        // OK pressed: a glass circle with ▶ or ❚❚ in the middle, there and gone, so the press is felt.
+        PlayPauseFlash(uiState.isPlaying, play, pause)
     }
 
     if (showEngineConfirm) {
@@ -1460,7 +1561,10 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            uiState.description?.takeIf { it.isNotBlank() }?.let {
+            // LeXia's own Turkish story of this film or episode; the player's own may be English
+            // (TV, 30 Kasım). With no Turkish story, none rather than an English one.
+            val ownFor = if (series) "${uiState.currentSeason}:${uiState.currentEpisode}" else ""
+            LeXiaCinema.description.takeIf { it.isNotBlank() && LeXiaCinema.descriptionOf == ownFor }?.let {
                 Text(
                     it,
                     style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 25.sp),
