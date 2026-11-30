@@ -6,11 +6,20 @@ import android.graphics.Color
 import android.util.LruCache
 import android.widget.ImageView
 
-/** Bitmap cache with a size limit in megabytes, used like a map. */
-class BitmapCache(megabytes: Int) {
-    private val lru = object : LruCache<String, Bitmap>(maxOf(4, megabytes) * 1024 * 1024) {
+/**
+ * Bitmap cache with a size limit in megabytes, used like a map. Smaller on a tight TV, and given
+ * back in steps when Android runs short of memory (Perf.trim).
+ */
+class BitmapCache(megabytes: Int) : Perf.Trimmable {
+    private val lru = object : LruCache<String, Bitmap>(maxOf(4, Perf.pageCacheMb(megabytes)) * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    init {
+        Perf.register(this)
+    }
+
+    override fun trimTo(fraction: Float) = lru.trimToSize((lru.maxSize() * fraction).toInt())
 
     operator fun get(key: String): Bitmap? = lru.get(key)
     operator fun set(key: String, value: Bitmap) {
@@ -24,16 +33,20 @@ class BitmapCache(megabytes: Int) {
 
 /** Small shared picture cache and loader for TMDB images. */
 object Img {
-    private val cache = object : LruCache<String, Bitmap>((minOf(48L, Runtime.getRuntime().maxMemory() / 1024 / 1024 / 8) * 1024 * 1024).toInt()) {
+    private val cache = object : LruCache<String, Bitmap>(Perf.pictureCacheMb() * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    // Held here: Perf keeps its trimmables weakly.
+    private val trimmer = Perf.Trimmable { cache.trimToSize((cache.maxSize() * it).toInt()) }.also { Perf.register(it) }
 
     fun clear() = cache.evictAll()
 
     /**
      * Pictures come in six at a time, not one thread each (a home screen asks for a hundred at once,
      * which made weak TVs stutter). The screen opened last goes first: a page in front never waits
-     * behind the posters of the one under it. Within a screen, in the order asked.
+     * behind the posters of the one under it. Within a screen, in the order asked. Three at a time
+     * on a tight TV, and a little below the screen's priority: decoding never holds up the remote.
      */
     private class Job(val rank: Int, val seq: Long, val run: Runnable) : Runnable, Comparable<Job> {
         override fun run() = run.run()
@@ -41,7 +54,17 @@ object Img {
     }
 
     private val pool = java.util.concurrent.ThreadPoolExecutor(
-        6, 6, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.PriorityBlockingQueue<Runnable>()
+        Perf.imageThreads, Perf.imageThreads, 30L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.PriorityBlockingQueue<Runnable>(), Perf.quietThreads("img")
+    ).also { it.allowCoreThreadTimeOut(true) }
+
+    /**
+     * Big pictures (the hero, a film page) have their own two threads at normal priority, so they
+     * never wait behind a row of posters; before, each one started a thread of its own, and flicking
+     * through the hero's films started a dozen decodes of full-screen pictures at once.
+     */
+    private val bigPool = java.util.concurrent.ThreadPoolExecutor(
+        2, 2, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue<Runnable>()
     ).also { it.allowCoreThreadTimeOut(true) }
     private val ranks = java.util.WeakHashMap<Activity, Int>()
     private var nextRank = 0
@@ -96,7 +119,7 @@ object Img {
                 done(bmp != null)
             }
         }
-        if (big) Thread(job).start() else run(a, job)
+        if (big) bigPool.execute(job) else run(a, job)
     }
 
     /**

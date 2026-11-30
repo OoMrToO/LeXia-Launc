@@ -50,8 +50,16 @@ internal class HomePeek(
 
     var showing = false
         private set
-    private var key = ""
+    @Volatile private var key = ""
     private var pending: Runnable? = null
+
+    /**
+     * One picture and one logo worked on at a time, the newest asked first in line: moving along a
+     * row no longer starts a full-screen download and decode per poster passed (they ran side by
+     * side and were thrown away); a film already left is skipped before any work.
+     */
+    private val pictures = Workers.single()
+    private val logos = Workers.single()
 
     /** The silent trailer over the picture; it starts when the remote rests on one poster. */
     private val trailerStage = FrameLayout(activity)
@@ -220,7 +228,8 @@ internal class HomePeek(
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val want = p.key
-        Thread {
+        logos.execute {
+            if (key != want) return@execute
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false)?.takeIf { !Img.isDark(it) }
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || key != want) return@runOnUiThread
@@ -228,7 +237,7 @@ internal class HomePeek(
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
             }
-        }.start()
+        }
     }
 
     private fun picture(path: String, id: String) {
@@ -238,7 +247,8 @@ internal class HomePeek(
             show(null, null)
             return
         }
-        Thread {
+        pictures.execute {
+            if (pictureFor != id) return@execute
             // The full picture on screens wider than 1280, as the home screen's own: no soft upscaling.
             val size = if (activity.resources.displayMetrics.widthPixels > 1280) "original" else "w1280"
             val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true)
@@ -248,7 +258,7 @@ internal class HomePeek(
                 if (activity.isFinishing || pictureFor != id || !showing) return@runOnUiThread
                 show(b, glow)
             }
-        }.start()
+        }
     }
 
     /** The picture and its atmosphere come in together, the old ones go; none: the LeXia background. */
@@ -304,6 +314,8 @@ internal class HomePeek(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        pictures.shutdownNow()
+        logos.shutdownNow()
         trailer.release()
     }
 
@@ -313,6 +325,8 @@ internal class HomePeek(
 
         /** Atmospheres already made, by picture: about 60 KB each, so a whole row stays cheap. */
         private val glowCache = android.util.LruCache<String, Bitmap>(24)
+        // Given back with the other pictures when memory runs short (held here: Perf keeps it weakly).
+        private val glowTrim = Perf.Trimmable { glowCache.trimToSize((24 * it).toInt()) }.also { Perf.register(it) }
 
         /**
          * A film's atmosphere from its picture: shrunk and blurred into colour with no shapes left,

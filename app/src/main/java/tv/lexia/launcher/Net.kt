@@ -112,21 +112,41 @@ object Net {
         try {
             dir.mkdirs()
             f.writeBytes(data)
-            trim(dir)
+            trim(dir, data.size.toLong())
         } catch (e: Exception) {
         }
         return data
     }
 
+    /**
+     * The folder's size as last counted plus what was written since; -1 until first counted. Before,
+     * every new picture listed the whole folder and sorted it by date (thousands of file reads, the
+     * date read again at each comparison) on the picture threads; now the folder is listed only
+     * when it really is over its limit.
+     */
+    private var diskSize = -1L
+    private val trimLock = Any()
+
     /** Keeps the picture folder under its size limit, dropping the least recently used first. */
-    private fun trim(dir: File) {
-        val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
-        var total = files.sumOf { it.length() }
-        for (f in files) {
-            if (total <= DISK_LIMIT) break
-            total -= f.length()
-            f.delete()
+    private fun trim(dir: File, added: Long) = synchronized(trimLock) {
+        if (diskSize < 0) diskSize = dir.listFiles()?.sumOf { it.length() } ?: 0L else diskSize += added
+        if (diskSize > DISK_LIMIT) diskSize = trimDir(dir, DISK_LIMIT * 9 / 10)
+    }
+
+    /**
+     * Drops the oldest files of [dir] until it holds at most [target] bytes; returns its size after.
+     * A little under the limit, so the next pictures do not trim again at once.
+     */
+    internal fun trimDir(dir: File, target: Long): Long {
+        val files = dir.listFiles() ?: return 0L
+        // Each file's date and size read once, not at every comparison.
+        val byAge = files.map { Triple(it, it.lastModified(), it.length()) }.sortedBy { it.second }
+        var total = byAge.sumOf { it.third }
+        for ((f, _, len) in byAge) {
+            if (total <= target) break
+            if (f.delete()) total -= len
         }
+        return total
     }
 
     /** Decode an image, shrunk to roughly the given width. */
