@@ -58,14 +58,6 @@ object Img {
         java.util.concurrent.PriorityBlockingQueue<Runnable>(), Perf.quietThreads("img")
     ).also { it.allowCoreThreadTimeOut(true) }
 
-    /**
-     * Big pictures (the hero, a film page) have their own two threads at normal priority, so they
-     * never wait behind a row of posters; before, each one started a thread of its own, and flicking
-     * through the hero's films started a dozen decodes of full-screen pictures at once.
-     */
-    private val bigPool = java.util.concurrent.ThreadPoolExecutor(
-        2, 2, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue<Runnable>()
-    ).also { it.allowCoreThreadTimeOut(true) }
     private val ranks = java.util.WeakHashMap<Activity, Int>()
     private var nextRank = 0
     private val seq = java.util.concurrent.atomic.AtomicLong()
@@ -119,7 +111,9 @@ object Img {
                 done(bmp != null)
             }
         }
-        if (big) bigPool.execute(job) else run(a, job)
+        // A thread each, as before: a big picture never waits behind another one stuck on a slow
+        // connection (a shared queue could hold a film page's picture for its whole timeout).
+        if (big) Thread(job).start() else run(a, job)
     }
 
     /**

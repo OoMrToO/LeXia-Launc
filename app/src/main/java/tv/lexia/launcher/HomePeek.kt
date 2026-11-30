@@ -53,14 +53,6 @@ internal class HomePeek(
     @Volatile private var key = ""
     private var pending: Runnable? = null
 
-    /**
-     * One picture and one logo worked on at a time, the newest asked first in line: moving along a
-     * row no longer starts a full-screen download and decode per poster passed (they ran side by
-     * side and were thrown away); a film already left is skipped before any work.
-     */
-    private val pictures = Workers.single()
-    private val logos = Workers.single()
-
     /** The silent trailer over the picture; it starts when the remote rests on one poster. */
     private val trailerStage = FrameLayout(activity)
     private val trailer = HeroTrailer(activity, trailerStage)
@@ -228,8 +220,10 @@ internal class HomePeek(
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val want = p.key
-        logos.execute {
-            if (key != want) return@execute
+        // A thread each (a shared queue could wait behind a download stuck on a slow connection);
+        // a film already left is skipped before any work.
+        Thread {
+            if (key != want) return@Thread
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false)?.takeIf { !Img.isDark(it) }
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || key != want) return@runOnUiThread
@@ -237,7 +231,7 @@ internal class HomePeek(
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
             }
-        }
+        }.start()
     }
 
     private fun picture(path: String, id: String) {
@@ -247,8 +241,8 @@ internal class HomePeek(
             show(null, null)
             return
         }
-        pictures.execute {
-            if (pictureFor != id) return@execute
+        Thread {
+            if (pictureFor != id) return@Thread
             // The full picture on screens wider than 1280, as the home screen's own: no soft upscaling.
             val size = if (activity.resources.displayMetrics.widthPixels > 1280) "original" else "w1280"
             val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true)
@@ -258,7 +252,7 @@ internal class HomePeek(
                 if (activity.isFinishing || pictureFor != id || !showing) return@runOnUiThread
                 show(b, glow)
             }
-        }
+        }.start()
     }
 
     /** The picture and its atmosphere come in together, the old ones go; none: the LeXia background. */
@@ -314,8 +308,6 @@ internal class HomePeek(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
-        pictures.shutdownNow()
-        logos.shutdownNow()
         trailer.release()
     }
 
