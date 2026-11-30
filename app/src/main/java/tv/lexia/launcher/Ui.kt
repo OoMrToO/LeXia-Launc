@@ -142,6 +142,9 @@ class Ui(private val ctx: Context) {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(size) * textScale)
         t.setTextColor(color)
         t.typeface = font(weight)
+        // Big titles sit a little tighter, as Apple sets its display type (Inter's own tracking
+        // curve, from 28 up; body text keeps its natural spacing for reading across the room).
+        if (size >= 28f) t.letterSpacing = (-0.0223f + 0.185f * kotlin.math.exp(-0.1745f * size)).coerceAtLeast(-0.025f)
         return t
     }
 

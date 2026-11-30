@@ -235,6 +235,7 @@ class PersonActivity : Activity() {
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
+            Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
         }
         poster.setTag(R.id.lexia_pick, p)

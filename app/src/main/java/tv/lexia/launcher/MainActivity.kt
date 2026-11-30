@@ -1341,6 +1341,7 @@ class MainActivity : Activity() {
         poster.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
+            Fx.marquee(title, f)
             title.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             sub.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             if (f) {

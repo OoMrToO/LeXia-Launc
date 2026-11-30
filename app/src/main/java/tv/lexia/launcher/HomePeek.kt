@@ -239,6 +239,8 @@ internal class HomePeek(
         pictureFor = id
         if (path.isEmpty()) {
             show(null, null)
+            Fx.vibrant(kicker, C.TEXT2, 0)
+            Fx.vibrant(meta, C.TEXT2, 0)
             return
         }
         Thread {
@@ -248,9 +250,13 @@ internal class HomePeek(
             val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true)
             // Moved on while it loaded: no work for a film no longer under the remote.
             val glow = if (b != null && pictureFor == id) glowOf(path, b) else null
+            val tone = if (b != null && pictureFor == id && !Fx.lite) Fx.accent(b) else 0
             activity.runOnUiThread {
                 if (activity.isFinishing || pictureFor != id || !showing) return@runOnUiThread
                 show(b, glow)
+                // The small lines over the picture take its light (vibrancy).
+                Fx.vibrant(kicker, C.TEXT2, tone)
+                Fx.vibrant(meta, C.TEXT2, tone)
             }
         }.start()
     }
