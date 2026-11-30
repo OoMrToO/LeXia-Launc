@@ -609,6 +609,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Nothing waiting on the main thread keeps this closed screen (and its pictures) in memory.
+        handler.removeCallbacksAndMessages(null)
         if (::heroTrailer.isInitialized) heroTrailer.release()
         if (::peek.isInitialized) peek.release()
         if (::heroStage.isInitialized) heroStage.release()
@@ -5538,12 +5540,17 @@ class MainActivity : Activity() {
         handler.postDelayed(healthy, 20_000L)
         handler.removeCallbacks(liteCheck)
         if (!prefs.lite && !prefs.liteAsked) handler.postDelayed(liteCheck, 25_000L)
-        // Keşfet's list read ahead, quietly, so it opens at once.
-        handler.postDelayed({ ExploreActivity.warm(this) }, 4_000L)
+        // Read ahead quietly, after the screen has settled; a quick trip away and back does not queue
+        // them again (they were posted anew at every return, and ran even after LeXia was left).
+        // Keşfet's list, so it opens at once.
+        handler.removeCallbacks(exploreWarm)
+        handler.postDelayed(exploreWarm, 4_000L)
         // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
-        handler.postDelayed({ YerliTv.warm(this) }, 6_000L)
+        handler.removeCallbacks(yerliWarm)
+        handler.postDelayed(yerliWarm, 6_000L)
         // "Yükselişte" badges for Keşfet and the search page.
-        handler.postDelayed({ Thread { try { TmdbDiscover.loadRising() } catch (_: Exception) {} }.start() }, 8_000L)
+        handler.removeCallbacks(risingWarm)
+        handler.postDelayed(risingWarm, 8_000L)
         Fx.lite = prefs.lite
         NightSleep.schedule(this)
         Fx.zoomReset(frame)
@@ -5571,11 +5578,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(weekendCheck)
         handler.postDelayed(weekendCheck, 2500L)
         // The weekend plan: today's film, said once a day.
-        handler.postDelayed({
-            if (!isFinishing && hasWindowFocus()) WeekendActivity.todayOnce(this)?.let {
-                Glass.toast(this, "Bugünkü programın: $it", long = true)
-            }
-        }, 4_000L)
+        handler.removeCallbacks(weekendToday)
+        handler.postDelayed(weekendToday, 4_000L)
         updateGreeting()
         updateNet()
         if (Cache.clearRequested) {
@@ -5639,6 +5643,15 @@ class MainActivity : Activity() {
     /** Up for 20 seconds on screen: LeXia opens fine, the crash shield's count goes back to zero. */
     private val healthy = Runnable { Guard.ok(this) }
 
+    private val exploreWarm = Runnable { ExploreActivity.warm(this) }
+    private val yerliWarm = Runnable { YerliTv.warm(this) }
+    private val risingWarm = Runnable { Perf.later("rising") { TmdbDiscover.loadRising() } }
+    private val weekendToday = Runnable {
+        if (!isFinishing && hasWindowFocus()) WeekendActivity.todayOnce(this)?.let {
+            Glass.toast(this, "Bugünkü programın: $it", long = true)
+        }
+    }
+
     /**
      * TVs with 2 GB of memory or less: offer Hafif mod once (never turned on by itself). Waits until
      * nothing else is on screen (the Yenilikler card, a menu), the screen saver is not running.
@@ -5692,6 +5705,10 @@ class MainActivity : Activity() {
         handler.removeCallbacks(nightTick)
         handler.removeCallbacks(weekendCheck)
         handler.removeCallbacks(morningCheck)
+        handler.removeCallbacks(exploreWarm)
+        handler.removeCallbacks(yerliWarm)
+        handler.removeCallbacks(risingWarm)
+        handler.removeCallbacks(weekendToday)
         progressAnim?.cancel()
         weatherLayer.stop()
         endMove()

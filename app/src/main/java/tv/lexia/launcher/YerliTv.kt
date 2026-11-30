@@ -133,15 +133,12 @@ object YerliTv {
      */
     fun warm(ctx: Context) {
         val app = ctx.applicationContext
-        Thread {
-            try {
-                val kept = cached(app)
-                if (fresh() || BuildConfig.TMDB_API_KEY.isBlank()) return@Thread
-                val listed = Prefs(app).watchlist.filter { it.isSeries }.map { it.id }.toSet()
-                if (kept.any { it.pick.id in listed }) refresh(app)
-            } catch (e: Exception) {
-            }
-        }.start()
+        Perf.later("yerli") {
+            val kept = cached(app)
+            if (fresh() || BuildConfig.TMDB_API_KEY.isBlank()) return@later
+            val listed = Prefs(app).watchlist.filter { it.isSeries }.map { it.id }.toSet()
+            if (kept.any { it.pick.id in listed }) refresh(app)
+        }
     }
 
     /** The channel's app on this TV, if one is installed. */

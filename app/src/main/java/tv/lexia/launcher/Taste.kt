@@ -438,16 +438,73 @@ internal object Taste {
     private fun nudges(ctx: Context) = try { JSONObject(prefs(ctx).getString("tasteNudge", "{}")) } catch (e: Exception) { JSONObject() }
 
     @Volatile private var cache: Pair<Long, Profile>? = null
+    /** The last profile worked out, even once [cache] has run out of time. */
+    @Volatile private var last: Profile? = null
+    /** Counts [changed]: a profile worked out while the owner changed something is not kept as fresh. */
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var app: Context? = null
+    private const val KEEP_MS = 10 * 60 * 1000L
 
-    /** [profile], kept ten minutes (the home screen asks for it at each refresh). */
+    /**
+     * [profile], kept ten minutes (the home screen asks for it at each refresh). It reads the whole
+     * history, so on the main thread a profile only out of time is used as it is while a fresh one is
+     * worked out on the quiet lane (the next refresh has it); after a like or a fix, the fresh one is
+     * already being worked out ([changed]) and is waited for only if it is not ready yet.
+     */
     fun cached(ctx: Context): Profile {
+        if (app == null) app = ctx.applicationContext
         val now = System.currentTimeMillis()
-        cache?.let { if (now - it.first < 10 * 60 * 1000L) return it.second }
-        return profile(ctx).also { cache = now to it }
+        cache?.let { if (now - it.first < KEEP_MS) return it.second }
+        val old = last
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (onMain && old != null && !dirty) {
+            refresh(ctx.applicationContext)
+            return old
+        }
+        return compute(ctx)
     }
 
-    /** Forget [cached] (a like, a "Bana önerme", a page looked at): the next read learns it. */
-    fun changed() { cache = null }
+    /** True from [changed] until a profile that knows of the change is kept. */
+    @Volatile private var dirty = false
+
+    private val keepLock = Any()
+
+    private fun compute(ctx: Context): Profile {
+        val gen = generation.get()
+        val p = profile(ctx)
+        synchronized(keepLock) {
+            last = p
+            if (generation.get() == gen) {
+                cache = System.currentTimeMillis() to p
+                dirty = false
+            }
+        }
+        return p
+    }
+
+    /** Works the profile out again on the quiet lane, once at a time (again if changed meanwhile). */
+    private fun refresh(ctx: Context) {
+        Perf.later("taste") {
+            var tries = 0
+            do {
+                val gen = generation.get()
+                compute(ctx)
+            } while (generation.get() != gen && ++tries < 3)
+        }
+    }
+
+    /**
+     * Forget [cached] (a like, a "Bana önerme", the owner's word on a genre): the next read learns
+     * it, and it starts being worked out now, off the screen, so coming back home does not wait for it.
+     */
+    fun changed() {
+        synchronized(keepLock) {
+            generation.incrementAndGet()
+            dirty = true
+            cache = null
+        }
+        app?.let { refresh(it) }
+    }
 
     /** The owner's profile now (reads history and marks; call off the main thread when it can wait). */
     fun profile(ctx: Context, prefs: Prefs = Prefs(ctx)): Profile {

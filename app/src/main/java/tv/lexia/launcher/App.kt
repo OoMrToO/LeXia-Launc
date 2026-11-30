@@ -10,19 +10,24 @@ import java.util.Locale
 
 /** Keeps the last crash on the device so it can be read in Settings › Hakkında. */
 class App : Application() {
-    /** The TV runs short of memory: drop the picture cache before Android starts closing things. */
+    /**
+     * The TV runs short of memory: pictures are given back in steps (Perf.keepFor), the shared
+     * cache and the pages' own ones alike, before Android starts closing things.
+     */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level in TRIM_MEMORY_RUNNING_LOW..TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_MODERATE) Img.clear()
+        Perf.trim(level)
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        Img.clear()
+        Perf.trimTo(0f)
     }
 
     override fun onCreate() {
         super.onCreate()
+        // First: the picture caches and threads are sized from what this TV can afford.
+        Perf.init(this)
         Guard.started(this)
         com.nuvio.tv.LeXiaImages.install(this)
         Net.diskCache = File(cacheDir, "img")

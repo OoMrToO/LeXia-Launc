@@ -7,6 +7,9 @@ import org.json.JSONObject
 /** Launcher settings, stored on the device. */
 class Prefs(ctx: Context) {
     companion object {
+        /** The old "recent" films setting was looked for in this run (see [recent]). */
+        @Volatile private var recentMoved = false
+
         val HERO_KINDS = listOf("picks", "cinema", "platform")
         /** 0 morning (5–12), 1 afternoon (12–17), 2 evening (17–22), 3 night. */
         fun daySlot(hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Int = when (hour) {
@@ -41,6 +44,42 @@ class Prefs(ctx: Context) {
     }
 
     private val p = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
+    /**
+     * Lists kept as JSON text (Listem, reminders, likes…) are read in many places, some once per
+     * card: the text is parsed once and kept while it stays the very same text (SharedPreferences
+     * hands back the same String until the setting is written), so nothing can go stale.
+     */
+    private object Parsed {
+        private val memo = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Any>>()
+
+        @Suppress("UNCHECKED_CAST")
+        fun <T : Any> of(key: String, raw: String, parse: (String) -> T): T {
+            memo[key]?.let { (text, value) -> if (text === raw) return value as T }
+            return parse(raw).also { memo[key] = raw to it }
+        }
+    }
+
+    private fun picks(key: String, raw: String?): List<Pick> = Parsed.of(key, raw ?: "[]") { text ->
+        try {
+            val a = JSONArray(text)
+            (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun genreMap(key: String): Map<String, List<String>> = Parsed.of(key, p.getString(key, "{}") ?: "{}") { text ->
+        try {
+            val o = JSONObject(text)
+            o.keys().asSequence().associateWith { k ->
+                val a = o.getJSONArray(k)
+                (0 until a.length()).map { a.getString(it) }
+            }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
 
     private fun bool(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun putBool(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
@@ -402,12 +441,7 @@ class Prefs(ctx: Context) {
     var pickDate: String get() = str("pickDate"); set(v) = putStr("pickDate", v)
 
     var watchlist: List<Pick>
-        get() = try {
-            val a = JSONArray(p.getString("watch", "[]"))
-            (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        get() = picks("watch", p.getString("watch", "[]"))
         set(v) {
             putStr("watch", JSONArray(v.map { it.toJson() }).toString())
             // Remember when each film came in, for "Listende 3 haftadır bekliyor".
@@ -419,10 +453,13 @@ class Prefs(ctx: Context) {
     /** Film pages opened lately, newest first (at most 12), for "Son baktıkların". */
     var recent: List<Pick>
         get() = try {
-            // Moved from "recent" (see recentFirst) on first read.
-            (p.all["recent"] as? String)?.let { p.edit().putString("recentFilms", it).remove("recent").apply() }
-            val a = JSONArray((p.all["recentFilms"] as? String) ?: "[]")
-            (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
+            // Moved from "recent" (see recentFirst) on first read; looked for once per run (p.all
+            // copies every setting).
+            if (!recentMoved) {
+                (p.all["recent"] as? String)?.let { p.edit().putString("recentFilms", it).remove("recent").apply() }
+                recentMoved = true
+            }
+            picks("recentFilms", p.getString("recentFilms", "[]"))
         } catch (e: Exception) {
             emptyList()
         }
@@ -434,12 +471,7 @@ class Prefs(ctx: Context) {
 
     /** Films to remind about on their Turkish release day. */
     var reminders: List<Pick>
-        get() = try {
-            val a = JSONArray(p.getString("remind", "[]"))
-            (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        get() = picks("remind", p.getString("remind", "[]"))
         set(v) = putStr("remind", JSONArray(v.map { it.toJson() }).toString())
 
     /** First-run guide: started once (skips the welcome), done when finished. */
@@ -473,15 +505,7 @@ class Prefs(ctx: Context) {
 
     /** Films marked "Beğendim": key to genres, so similar films can come first. */
     var liked: Map<String, List<String>>
-        get() = try {
-            val o = JSONObject(p.getString("liked", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { k ->
-                val a = o.getJSONArray(k)
-                (0 until a.length()).map { a.getString(it) }
-            }
-        } catch (e: Exception) {
-            emptyMap()
-        }
+        get() = genreMap("liked")
         set(v) {
             val o = JSONObject()
             for ((k, g) in v) o.put(k, JSONArray(g))
@@ -491,15 +515,7 @@ class Prefs(ctx: Context) {
 
     /** Films marked "İlgimi çekmiyor": key to genres; never suggested again, their genres move back. */
     var disliked: Map<String, List<String>>
-        get() = try {
-            val o = JSONObject(p.getString("disliked", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { k ->
-                val a = o.getJSONArray(k)
-                (0 until a.length()).map { a.getString(it) }
-            }
-        } catch (e: Exception) {
-            emptyMap()
-        }
+        get() = genreMap("disliked")
         set(v) {
             val o = JSONObject()
             for ((k, g) in v) o.put(k, JSONArray(g))

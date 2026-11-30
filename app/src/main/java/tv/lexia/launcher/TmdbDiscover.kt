@@ -23,9 +23,21 @@ internal object TmdbDiscover {
     @Volatile var rising: Set<String> = emptySet()
         private set
     @Volatile private var risingAt = 0L
+    /** When TMDB last could not be reached for it: not asked again for a quarter hour (offline, six
+     *  requests each waiting for their timeout at every return to the home screen). */
+    @Volatile private var risingFailedAt = 0L
+    private val risingBusy = java.util.concurrent.atomic.AtomicBoolean()
 
     fun loadRising() {
-        if (BuildConfig.TMDB_API_KEY.isBlank() || System.currentTimeMillis() - risingAt < 6 * 3600_000L) return
+        val now = System.currentTimeMillis()
+        if (BuildConfig.TMDB_API_KEY.isBlank() || now - risingAt < 6 * 3600_000L) return
+        if (now - risingFailedAt in 0 until 15 * 60_000L) return
+        // The home screen and Keşfet both ask for it: one asks, the other does not ask again meanwhile.
+        if (!risingBusy.compareAndSet(false, true)) return
+        try { readRising() } finally { risingBusy.set(false) }
+    }
+
+    private fun readRising() {
         val out = HashSet<String>()
         var reached = false
         for (kind in listOf("movie", "tv")) {
@@ -41,7 +53,10 @@ internal object TmdbDiscover {
                 if (before < 0 || before - rank >= 8) out.add("$kind:$id")
             }
         }
-        if (!reached) return
+        if (!reached) {
+            risingFailedAt = System.currentTimeMillis()
+            return
+        }
         rising = out
         risingAt = System.currentTimeMillis()
     }
