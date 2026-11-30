@@ -1454,14 +1454,19 @@ class MediaSourcePickerActivity : Activity() {
             firstCard = card
             if (hero.url == focusedUrl) focus = card
         }
-        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size}" +
+        // Sources that did not open this time leave the list (TV, 30 Kasım: they stood on top);
+        // only when nothing else is left do they stay, to be tried again.
+        val allFailed = streams.all { it.url in failed }
+        val gone = if (allFailed) 0 else streams.count { it.url in failed }
+        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" +
+            (if (gone > 0) "  ·  $gone açılmadı, çıkarıldı" else "") +
             if (lowHidden.isNotEmpty()) "  ·  ${lowHidden.size} düşük kaliteli gizlendi" else "")
         addSourceSummary()
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
         groups.forEach { (provider, all) ->
-            val list = all.filter { it.url != hero?.url }
+            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) }
             if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(
