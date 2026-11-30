@@ -53,6 +53,37 @@ object D {
     const val MED = 300L
     /** Text and pictures settling after a change. */
     const val SLOW = 650L
+
+    /**
+     * Type scale (design units). Every text built with [Ui.text] snaps to the nearest step
+     * (ties go up), so near-equal sizes (19, 20, 21…) do not sit side by side. Nothing is
+     * smaller than the first step; very large display numbers (over 100) are left alone.
+     */
+    val TYPE = intArrayOf(16, 18, 20, 22, 24, 28, 32, 36, 44, 52, 60, 72, 84)
+
+    fun type(size: Float): Float {
+        if (size > 100f) return size
+        if (size <= TYPE[0]) return TYPE[0].toFloat()
+        var best = TYPE[0]
+        for (step in TYPE) if (kotlin.math.abs(step - size) <= kotlin.math.abs(best - size)) best = step
+        return best.toFloat()
+    }
+
+    /** Focus growth: wide rows and panels, posters and cards, small tiles and buttons. */
+    const val GROW_ROW = 1.03f
+    const val GROW_CARD = 1.08f
+    const val GROW_SMALL = 1.1f
+
+    fun grow(s: Float): Float = when {
+        s <= 1f -> s
+        s < 1.035f -> GROW_ROW
+        s < 1.09f -> GROW_CARD
+        else -> GROW_SMALL
+    }
+
+    /** Focus settle curve: quick out, gentle landing, no visible bounce back. */
+    fun settle(): android.view.animation.Interpolator =
+        android.view.animation.PathInterpolator(0.2f, 0.9f, 0.3f, 1f)
 }
 
 /** Builds views sized against a 1920px wide screen. */
@@ -83,7 +114,8 @@ class Ui(private val ctx: Context) {
     /** Inter, bundled in assets; falls back to the system font. */
     fun font(weight: Int): Typeface {
         val file = when {
-            weight >= 700 -> "Inter_800ExtraBold"
+            weight >= 800 -> "Inter_800ExtraBold"
+            weight >= 700 -> "Inter_700Bold"
             weight >= 600 -> "Inter_600SemiBold"
             weight >= 500 -> "Inter_500Medium"
             else -> "Inter_400Regular"
@@ -97,7 +129,14 @@ class Ui(private val ctx: Context) {
         }
     }
 
-    fun text(s: CharSequence, size: Number, color: Int = C.TEXT, weight: Int = 400): TextView {
+    fun text(s: CharSequence, size: Number, color: Int = C.TEXT, weight: Int = 400): TextView =
+        build(s, D.type(size.toFloat()), color, weight)
+
+    /** Text for scaled-down miniatures (settings previews): exact size, off the type scale. */
+    fun miniText(s: CharSequence, size: Number, color: Int = C.TEXT, weight: Int = 400): TextView =
+        build(s, size.toFloat(), color, weight)
+
+    private fun build(s: CharSequence, size: Float, color: Int, weight: Int): TextView {
         val t = TextView(ctx)
         t.text = s
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(size) * textScale)
@@ -159,7 +198,8 @@ class Ui(private val ctx: Context) {
      * Focus grows a card with a small spring, like Apple TV: it goes a touch past its size and
      * settles. Losing focus is a plain ease back. Light mode keeps the plain ease both ways.
      */
-    fun lift(v: View, on: Boolean, s: Float = 1.1f, z: Number = 30) {
+    fun lift(v: View, on: Boolean, scale: Float = 1.1f, z: Number = 30) {
+        val s = D.grow(scale)
         if (Fx.held) {
             // A direction key is held: no growing while the cards fly past (it comes on letting go).
             v.animate().cancel()
@@ -177,7 +217,7 @@ class Ui(private val ctx: Context) {
             .scaleY(if (on) s else 1f)
             .translationZ(if (on) uf(z) else 0f)
             .setDuration(if (spring) D.SPRING else if (on) D.FAST else 170L)
-            .setInterpolator(if (spring) android.view.animation.OvershootInterpolator(1.3f) else DecelerateInterpolator(1.8f))
+            .setInterpolator(if (spring) D.settle() else DecelerateInterpolator(1.8f))
             .start()
     }
 

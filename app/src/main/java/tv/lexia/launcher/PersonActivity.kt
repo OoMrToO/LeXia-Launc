@@ -64,7 +64,7 @@ class PersonActivity : Activity() {
         val head = ui.hbox()
         head.clipChildren = false
         val photo = FrameLayout(this)
-        photo.background = ui.round(C.CARD, 22)
+        photo.background = ui.round(C.CARD, D.CARD)
         photo.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -252,7 +252,7 @@ class PersonActivity : Activity() {
         val pill = LinearLayout(this)
         pill.orientation = LinearLayout.HORIZONTAL
         pill.gravity = Gravity.CENTER_VERTICAL
-        pill.background = ui.round(Color.argb(215, 10, 12, 18), 8)
+        pill.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)
         pill.setPadding(ui.u(7), ui.u(3), ui.u(9), ui.u(3))
         val tick = ImageView(this)
         tick.setImageResource(R.drawable.ic_check)

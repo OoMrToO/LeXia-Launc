@@ -150,7 +150,7 @@ class SettingsActivity : Activity() {
         listBox.clipChildren = false
         listBox.clipToPadding = false
         plate = View(this)
-        plate.background = ui.round(Color.WHITE, 22)
+        plate.background = ui.round(Color.WHITE, D.PLATE)
         plate.alpha = 0f
         plate.elevation = ui.uf(8)
         listBox.addView(plate, FrameLayout.LayoutParams(0, 0))

@@ -333,7 +333,7 @@ class CinemaNightActivity : Activity() {
         // The poster, large, on the right.
         poster = ImageView(this)
         poster.scaleType = ImageView.ScaleType.CENTER_CROP
-        poster.background = ui.round(C.CARD, 22)
+        poster.background = ui.round(C.CARD, D.CARD)
         poster.clipToOutline = true
         poster.elevation = ui.uf(30)
         row.addView(poster, ui.ll(ui.u(440), ui.u(660)))

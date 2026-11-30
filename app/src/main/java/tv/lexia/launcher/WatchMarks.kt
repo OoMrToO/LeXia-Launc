@@ -53,7 +53,7 @@ internal object WatchMarks {
             val label = ui.text(if (state.fraction == null) "Sırada  ${state.episode}" else state.episode, 13, C.TEXT, 700)
             label.maxLines = 1
             label.ellipsize = TextUtils.TruncateAt.END
-            label.background = ui.round(Color.argb(215, 10, 12, 18), 8)
+            label.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)
             label.setPadding(ui.u(8), ui.u(3), ui.u(8), ui.u(3))
             val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
             lp.setMargins(ui.u(10), 0, ui.u(10), lift + ui.u(if (state.fraction != null) 18 else 10))

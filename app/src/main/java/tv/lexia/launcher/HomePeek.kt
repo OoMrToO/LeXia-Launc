@@ -279,7 +279,7 @@ internal class HomePeek(
         val col = LinearLayout(activity)
         col.orientation = LinearLayout.VERTICAL
         val box = FrameLayout(activity)
-        box.background = ui.round(C.CARD, 12)
+        box.background = ui.round(C.CARD, D.CARD)
         box.clipToOutline = true
         val img = ImageView(activity)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
