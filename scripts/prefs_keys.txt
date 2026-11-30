@@ -62,6 +62,7 @@ noticeOff set
 noticeHidden text
 noticeSeenAt text
 noticePlatOff set
+noticePlatSeen text
 noticeShortcutsOff set
 noticeOnlyMine bool
 nowStreaming set
