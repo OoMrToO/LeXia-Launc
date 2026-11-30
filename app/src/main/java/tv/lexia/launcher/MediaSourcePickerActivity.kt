@@ -1320,6 +1320,11 @@ class MediaSourcePickerActivity : Activity() {
                     status.text = "${why.text}  ·  Sonraki kaynak açılıyor: ${sourceName(next)}" +
                         if (memory.proven(sourceName(next))) " (daha önce sorunsuz çalıştı)" else ""
                     handler.postDelayed(tryNext, RETRY_PAUSE_MS)
+                } else if (wasAuto && stream != null && (stream.url != resumed?.url)) {
+                    // LeXia stops trying by itself: said plainly, with what to do, not a silent list.
+                    val tried = autoRetries + 1
+                    status.text = if (!why.tryAnother) "${why.text}  ·  Bağlantı düzelince bir kaynak seç"
+                        else "${why.text}  ·  " + (if (tried > 1) "$tried kaynak denendi, " else "") + "listeden başka bir kaynak seç"
                 }
             }
             PlayerActivity.RESULT_NEXT -> {

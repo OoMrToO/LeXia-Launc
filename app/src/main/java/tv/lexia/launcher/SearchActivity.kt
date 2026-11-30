@@ -272,6 +272,18 @@ class SearchActivity : Activity() {
         if (isDestroyed) return
         worker.execute {
             val local = pool
+            // A sentence ("kısa bir şey", "güldürsün", "dün izlediğim gibi"): LeXia's own suggestions too.
+            val wish = Wish.parse(q)
+            val wished = if (wish == null) emptyList() else try {
+                val prefs = prefs()
+                val store = MediaPlaybackStore(this)
+                val taste = Taste.cached(this)
+                val tired = Taste.fatigue(this)
+                val skip = prefs.watched + prefs.disliked.keys
+                val last = WatchHistory(this).entries().firstOrNull()?.pick
+                Wish.rank(wish, local.filter { !store.isFinished(it.key) && !Remote.isHidden(it) && it.genres.none { g -> g in taste.disliked } },
+                    last, skip) { taste.fit(it) * tired(it.key) }.take(20)
+            } catch (e: Exception) { emptyList() }
             val found: List<TmdbDiscover.Found>? = if (BuildConfig.TMDB_API_KEY.isBlank()) {
                 // No TMDB key in this build: today's list only.
                 val n = norm(q)
@@ -280,6 +292,10 @@ class SearchActivity : Activity() {
                 try { TmdbDiscover.search(q) { Taste.cached(this).fit(it) } } catch (e: Exception) { null }
             }
             // Titles of today's list keep their richer data (trailer, IMDb score).
+            if (found == null && wished.isNotEmpty()) {
+                runOnUiThread { if (mine == token && !isFinishing) showWish(q, wish!!, wished, emptyList(), emptyList(), false) }
+                return@execute
+            }
             if (found == null) {
                 runOnUiThread {
                     if (mine == token && !isFinishing) {
@@ -300,9 +316,12 @@ class SearchActivity : Activity() {
             val titles = found.mapNotNull { f -> f.pick?.let { p -> byId["${p.kind}:${p.id}"] ?: p } }
                 .filter { it.poster.isNotBlank() }.take(30)
             val people = found.filter { it.pick == null && it.person.isNotBlank() }.take(16)
+            // A title that really is called so ("Aile Arasında") stays first; otherwise the wish leads.
+            val nq = Wish.norm(q)
+            val titled = titles.take(3).any { Wish.norm(it.title).startsWith(nq) }
             runOnUiThread {
                 if (mine != token || isFinishing) return@runOnUiThread
-                showResults(q, titles, people)
+                if (wish != null && wished.size >= 3) showWish(q, wish, wished, titles, people, titled) else showResults(q, titles, people)
             }
         }
     }
@@ -340,6 +359,26 @@ class SearchActivity : Activity() {
         peopleScroll.scrollTo(0, 0)
         titles.firstOrNull()?.let { backdrop(it) }
         if (total == 0) jumpWhenReady = false
+        if (jumpWhenReady) jumpToResults()
+    }
+
+    /**
+     * Results for a wish: LeXia's suggestions (with what it understood above them) and the titles
+     * TMDB found; a real title match first when there is one.
+     */
+    private fun showWish(q: String, wish: Wish, wished: List<Pick>, titles: List<Pick>, people: List<TmdbDiscover.Found>, titled: Boolean) {
+        val all = (if (titled) titles + wished else wished + titles).distinctBy { it.key }.take(30)
+        status.text = "LeXia şöyle anladı: ${wish.label}  ·  ${wished.size} öneri"
+        titlesLabel.text = if (titled) "FİLMLER VE DİZİLER" else if (wish.decide && wish.want.isEmpty()) "LEXIA SENİN İÇİN SEÇTİ" else "SANA GÖRE"
+        titlesLabel.visibility = View.VISIBLE
+        titlesScroll.visibility = View.VISIBLE
+        fill(titlesRow, all.map { titleCard(it) })
+        titlesScroll.scrollTo(0, 0)
+        peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
+        peopleScroll.visibility = peopleLabel.visibility
+        fill(peopleRow, people.map { personCard(it) })
+        peopleScroll.scrollTo(0, 0)
+        all.firstOrNull()?.let { backdrop(it) }
         if (jumpWhenReady) jumpToResults()
     }
 

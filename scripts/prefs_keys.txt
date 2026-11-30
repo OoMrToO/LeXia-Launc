@@ -171,3 +171,4 @@ tasteExplore text
 tasteFix text
 tasteOffers text
 tasteNudge text
+tasteRows text

@@ -173,4 +173,22 @@ class TasteTest {
         assertEquals(listOf("Komedi"), Taste.rising(before + lately, now))
         assertTrue(Taste.rising(lately, now).isEmpty())
     }
+
+    @Test
+    fun homeRowsOrderOnlyByClearUse() {
+        assertNull(Taste.rowUse(List(19) { "top" }))
+        val use = Taste.rowUse(List(12) { "cinema" } + List(8) { "top" })!!
+        assertEquals(listOf("cinema", "top", "list", "soon"), Taste.byUse(listOf("top", "list", "cinema", "soon"), use, emptySet()))
+        assertEquals(listOf("top", "list", "cinema"), Taste.byUse(listOf("top", "list", "cinema"), use, setOf("cinema")))
+    }
+
+    @Test
+    fun aGenreNewThisMonthIsADiscovery() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 400 * day
+        val before = List(10) { Taste.Play("d$it", false, listOf("Dram"), 2, 21, now - (60 + it) * day) }
+        val lately = listOf(Taste.Play("w", false, listOf("Vahşi Batı", "Dram"), 2, 21, now - day))
+        assertEquals(listOf("Vahşi Batı"), Taste.discovered(before + lately, now))
+        assertTrue(Taste.discovered(lately, now).isEmpty())
+    }
 }

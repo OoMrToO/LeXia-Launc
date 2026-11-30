@@ -306,6 +306,17 @@ internal object Taste {
 
     fun rising(ctx: Context): List<String> = rising(plays(ctx), System.currentTimeMillis())
 
+    /** Genres played in the last month for the first time (ten earlier plays at least to tell). */
+    internal fun discovered(plays: List<Play>, now: Long): List<String> {
+        val since = now - 30 * DAY
+        val before = plays.filter { it.at in 1 until since }
+        if (before.size < 10) return emptyList()
+        val old = before.flatMap { it.genres }.toSet()
+        return plays.filter { it.at >= since }.flatMap { it.genres }.distinct().filter { it !in old }
+    }
+
+    fun discovered(ctx: Context): List<String> = discovered(plays(ctx), System.currentTimeMillis())
+
     // ---------- Corrections ----------
 
     /** The owner's corrections per genre ([FIX_LOVE], [FIX_NEUTRAL], [FIX_HATE]). */
@@ -369,6 +380,28 @@ internal object Taste {
         prefs(ctx).edit().putString("tasteOffers", o.toString()).apply()
         offersCache = null
     }
+
+    // ---------- Home rows in use ----------
+
+    /** A title was opened from home row [id] now. */
+    fun rowUsed(ctx: Context, id: String) {
+        if (id.isBlank()) return
+        append(ctx, "tasteRows", JSONObject().put("id", id).put("at", System.currentTimeMillis()), 400)
+    }
+
+    /** How many titles were opened from each home row in the last [days] days; null below 20 opens in all (too little known). */
+    fun rowUse(ctx: Context, days: Int = 30): Map<String, Int>? {
+        val a = read(ctx, "tasteRows")
+        val since = System.currentTimeMillis() - days * DAY
+        val ids = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optLong("at") >= since }.map { it.optString("id") }
+        return rowUse(ids)
+    }
+
+    internal fun rowUse(ids: List<String>): Map<String, Int>? = if (ids.size < 20) null else ids.groupingBy { it }.eachCount()
+
+    /** [order] with the rows used most first; equal ones keep their place, [hidden] ones go last. */
+    internal fun byUse(order: List<String>, use: Map<String, Int>, hidden: Set<String>): List<String> =
+        order.withIndex().sortedWith(compareBy({ if (it.value in hidden) 1 else 0 }, { -(use[it.value] ?: 0) }, { it.index })).map { it.value }
 
     // ---------- When silence is better ----------
 

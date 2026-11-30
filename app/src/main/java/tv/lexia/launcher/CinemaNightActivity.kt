@@ -117,6 +117,15 @@ class CinemaNightActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var meta: TextView
     private lateinit var reason: TextView
+    /** Why this film, in one plain line (under the story line). */
+    private lateinit var whyLine: TextView
+    private lateinit var moodBtn: TextView
+    /** Every film that may be offered; [pool] is it narrowed to the chosen mood. */
+    private var allPool: List<Pick> = emptyList()
+    /** The mood chosen with "Ruh hali" (the same words the search understands), or null. */
+    private var mood: Pair<String, Wish>? = null
+    /** "Şaşırt beni": the next film comes from outside the usual genres. */
+    private var surprise = false
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var statusRow: LinearLayout
@@ -156,6 +165,7 @@ class CinemaNightActivity : Activity() {
         val down = taste.disliked
         pool = candidates(saved, given, prefs.watched, prefs.disliked.keys, { store.isFinished(it) }, { Remote.isHidden(it) })
             .filter { p -> p.key in listem || p.genres.none { it in down } }
+        allPool = pool
 
         frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
@@ -215,7 +225,9 @@ class CinemaNightActivity : Activity() {
      * suggestions do not keep going round the same few; otherwise the usual choice.
      */
     private fun choose(): Pick? {
-        if (!taste.empty && Random.nextDouble() < Taste.exploreShare(this)) {
+        val forced = surprise
+        surprise = false
+        if (forced || (mood == null && !taste.empty && Random.nextDouble() < Taste.exploreShare(this))) {
             val away = away().keys
             val out = Taste.outside(pool.filter { it.key !in shownNow && it.key !in away && it.key !in listem }, taste).take(6)
             if (out.isNotEmpty()) {
@@ -245,6 +257,52 @@ class CinemaNightActivity : Activity() {
         return w
     }
 
+    private fun moodSaid(name: String) = when (name) {
+        "Rahatlat" -> "Rahatlatıcı bir şey istedin"
+        "Heyecan" -> "Heyecanlı bir şey istedin"
+        "Duygulandır" -> "Duygusal bir şey istedin"
+        "Kafa yaksın" -> "Kafa yakan bir şey istedin"
+        "Güldür" -> "Güldürecek bir şey istedin"
+        "Sürükleyici" -> "Ekrana bağlayan bir şey istedin"
+        else -> "$name istedin"
+    }
+
+    /** The moods, quick: one list, one press; the film changes at once. */
+    private fun askMood() {
+        // Four buttons fit beside the poster; the duel lives here too (it was a fifth button).
+        val names = listOf("Fark etmez") + Wish.MOODS.map { it.first } + "Şaşırt beni" + (if (pool.size >= 2) listOf("Film düellosu") else emptyList())
+        val rows = names.map { n ->
+            n to when (n) {
+                "Fark etmez" -> "Sana en uygun film"
+                "Şaşırt beni" -> "Alışık olmadığın, çok beğenilmiş bir film"
+                "Film düellosu" -> "İki film yan yana, sen seç"
+                else -> Wish.parse(Wish.MOODS.first { it.first == n }.second)?.let { w -> narrowed(w).size.let { c -> if (c == 0) "Uyan film yok" else "$c film" } }.orEmpty()
+            }
+        }
+        val current = mood?.first?.let { names.indexOf(it) } ?: 0
+        Dialogs.list(this, "Bu akşam nasıl bir şey?", rows, "LeXia filmi buna göre seçer.", R.drawable.ic_sparkle, current = current) { i ->
+            when (val n = names[i]) {
+                "Fark etmez" -> { mood = null; pool = allPool }
+                "Şaşırt beni" -> { mood = null; pool = allPool; surprise = true }
+                "Film düellosu" -> { DuelActivity.open(this, pool); return@list }
+                else -> {
+                    val w = Wish.parse(Wish.MOODS.first { it.first == n }.second) ?: return@list
+                    val narrow = narrowed(w)
+                    if (narrow.isEmpty()) {
+                        Glass.toast(this, "Bu ruh haline uyan film kalmadı")
+                        return@list
+                    }
+                    mood = n to w
+                    pool = narrow
+                }
+            }
+            showNext(first = false)
+        }
+    }
+
+    /** [allPool] for a mood: its genres, none it avoids, the asked length. */
+    private fun narrowed(w: Wish): List<Pick> = Wish.rank(w, allPool, null, emptySet()) { 1.0 }
+
     /**
      * One short line that makes you want it: the film's slogan, else the first sentence of its
      * story (a second one joins a very short first); with neither, why it was chosen.
@@ -262,6 +320,7 @@ class CinemaNightActivity : Activity() {
     /** One plain sentence on why this film, from what is true about it. */
     private fun why(p: Pick): String {
         val parts = ArrayList<String>()
+        mood?.let { (name, _) -> parts.add(moodSaid(name)) }
         if (p.key in outsideNow) {
             val g = p.genres.firstOrNull()?.lowercase(tr).orEmpty()
             return "Farklı bir şey: çok beğenilmiş bir $g filmi, belki seversin."
@@ -354,6 +413,10 @@ class CinemaNightActivity : Activity() {
         reason.ellipsize = TextUtils.TruncateAt.END
         reason.setLineSpacing(0f, 1.15f)
         col.addView(reason, ui.ll(m, w, top = 26))
+        whyLine = ui.text("", 22, C.TEXT2, 600)
+        whyLine.maxLines = 1
+        whyLine.ellipsize = TextUtils.TruncateAt.END
+        col.addView(whyLine, ui.ll(m, w, top = 16))
 
         statusRow = ui.hbox()
         statusRow.gravity = Gravity.CENTER_VERTICAL
@@ -375,14 +438,15 @@ class CinemaNightActivity : Activity() {
             film?.let { keepAway(it.key, PASSED_MS) }
             showNext(first = false)
         }
+        // "Ruh hali": a mood narrows the choice (the search understands the same words).
+        moodBtn = ui.pill("Ruh hali", 72, 25)
+        moodBtn.setOnClickListener { askMood() }
         val details = ui.pill("Detaylar", 72, 25)
         details.setOnClickListener { film?.let { DetailActivity.open(this, it) } }
-        val duel = ui.pill("Düello", 72, 25)
-        duel.setOnClickListener { DuelActivity.open(this, pool) }
         buttons.addView(playBtn)
         buttons.addView(other)
+        buttons.addView(moodBtn)
         buttons.addView(details)
-        if (pool.size >= 2) buttons.addView(duel)
         col.addView(buttons, ui.ll(w, w, top = 34, left = -4))
         row.addView(col, ui.ll(0, w, weight = 1f, right = 80))
 
@@ -534,6 +598,10 @@ class CinemaNightActivity : Activity() {
         logo.setImageDrawable(null)
         meta.text = facts(p)
         reason.text = hook(p)
+        // Why this one, said once: not again when the story line is already the reason.
+        val w = why(p)
+        whyLine.text = "✦  " + w
+        whyLine.visibility = if (reason.text == w) View.GONE else View.VISIBLE
         val width = resources.displayMetrics.widthPixels
         picture.setImageDrawable(null)
         Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop.ifEmpty { p.poster }, width, picture)

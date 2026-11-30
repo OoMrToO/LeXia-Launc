@@ -1447,6 +1447,8 @@ class MainActivity : Activity() {
     /** Opens a film page, growing the card's picture into it. */
     private fun openDetail(p: Pick, from: View?, img: ImageView?) {
         idleOff()
+        // Which row it came from, for Ayarlar › Satırlar ("30 günde 5 kez"); the home never reorders itself.
+        if (level > 0) prefs.rowOrder.getOrNull(level - 1)?.let { Taste.rowUsed(this, it) }
         // The row it was opened from: ◀ ▶ on the film page go along it.
         val row = DetailActivity.rowAround(from)
         Fx.zoomOpen(frame, from, img?.drawable) {
