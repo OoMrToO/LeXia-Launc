@@ -4685,11 +4685,12 @@ class MainActivity : Activity() {
         val left = leftHalfWay()
         resumeKey = left?.key.orEmpty()
         val today = todayStr()
-        val leftFirst = left != null && (prefs.resumeFirstDay != today || picks.firstOrNull()?.key == left.key)
+        // The day is marked once the home screen is left after showing it (onPause), not here: the
+        // list is worked out several times as it loads, and it must not vanish under the remote.
+        val leftFirst = left != null && prefs.resumeFirstDay != today
         if (left != null) {
             val rest = next.filter { it.key != left.key }
             next = if (leftFirst) listOf(left) + rest else rest.ifEmpty { listOf(left) }
-            if (leftFirst) prefs.resumeFirstDay = today
         }
         if (savedPicks != null) {
             // The screensaver is showing cinema films; swap in after it ends.
@@ -5585,6 +5586,11 @@ class MainActivity : Activity() {
             return
         }
         HomeButtonService.resume()
+        // Back on the home screen after the day's first look at "Kaldığın yerden": new films from now on.
+        if (resumeKey.isNotEmpty() && prefs.resumeFirstDay == todayStr() && savedPicks == null && picks.any { it.key == resumeKey } && picks.size > 1) {
+            genreSig = ""
+            applyGenres()
+        }
         handler.removeCallbacks(healthy)
         handler.postDelayed(healthy, 20_000L)
         handler.removeCallbacks(liteCheck)
@@ -5740,6 +5746,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // "Kaldığın yerden" was on the screen first: today it has had its turn.
+        if (resumeKey.isNotEmpty() && (savedPicks ?: picks).firstOrNull()?.key == resumeKey) prefs.resumeFirstDay = todayStr()
         handler.removeCallbacks(rowsAgain)
         // The living weather icons rest while another page or app is on screen: no work for nothing.
         liveIcons(false)

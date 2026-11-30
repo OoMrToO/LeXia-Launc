@@ -188,7 +188,9 @@ class TrailerActivity : Activity() {
             val low = n.lowercase(java.util.Locale("tr", "TR"))
             val v = low.lastOrNull { it in "aıeiouöü" } ?: 'e'
             val ending = when (v) { 'a', 'ı' -> "ı"; 'e', 'i' -> "i"; 'o', 'u' -> "u"; else -> "ü" }
-            return if (low.last() in "aıeiouöü") "$n'y$ending" else "$n'$ending"
+            // An empty name had no last letter and crashed: it gets no ending.
+            val end = low.lastOrNull() ?: return n
+            return if (end in "aıeiouöü") "$n'y$ending" else "$n'$ending"
         }
 
         /** "Netflix'te", "Prime Video'da", "Disney+'ta", "Apple TV'de", "MUBI'de": the name with -de/-da. */
@@ -199,7 +201,8 @@ class TrailerActivity : Activity() {
             if (n.uppercase(tr).endsWith("TV")) return "$n'de"
             val low = n.lowercase(tr)
             val back = (low.lastOrNull { it in "aıeiouöü" } ?: 'e') in "aıou"
-            val hard = low.last() in "çfhkpsştx"
+            val end = low.lastOrNull() ?: return n
+            val hard = end in "çfhkpsştx"
             return "$n'" + (if (hard) "t" else "d") + (if (back) "a" else "e")
         }
 
