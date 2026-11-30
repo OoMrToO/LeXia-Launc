@@ -486,6 +486,7 @@ class Prefs(ctx: Context) {
             val o = JSONObject()
             for ((k, g) in v) o.put(k, JSONArray(g))
             putStr("liked", o.toString())
+            Taste.changed()
         }
 
     /** Films marked "İlgimi çekmiyor": key to genres; never suggested again, their genres move back. */
@@ -503,6 +504,7 @@ class Prefs(ctx: Context) {
             val o = JSONObject()
             for ((k, g) in v) o.put(k, JSONArray(g))
             putStr("disliked", o.toString())
+            Taste.changed()
         }
 
     /** Genres turned down more often than liked; they come last in suggestions. */

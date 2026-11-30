@@ -1475,7 +1475,8 @@ class MainActivity : Activity() {
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
         "soon" to "Yakında vizyonda", "plat" to "Platformlara gelenler", "now" to "Artık platformda",
-        "ready" to "Artık izlenebilir", "night" to "Akşam planı", "listold" to "Listende bekleyenler"
+        "ready" to "Artık izlenebilir", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
+        "paused" to "Ara verdiğin diziler"
     )
 
     /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
@@ -1593,6 +1594,7 @@ class MainActivity : Activity() {
                 "Kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
         }
         listNudge()?.let { out.add(it) }
+        pausedSeries()?.let { out.add(it) }
         val reminded = prefs.reminders.map { it.key }.toSet()
         for (p in soon.filter { it.key !in reminded }.take(12)) {
             val d = daysUntil(p.release) ?: continue
@@ -1682,6 +1684,27 @@ class MainActivity : Activity() {
         val week = "${c.get(Calendar.YEAR)}-${c.get(Calendar.WEEK_OF_YEAR)}"
         return Notice("listold:$week", R.drawable.ic_list, "Listende $weeks haftadır bekliyor: ${p.title}",
             "Hafta sonu için iyi bir seçim olabilir.", pick = p) { openDetail(p, null, null) }
+    }
+
+    /**
+     * A series left half way and not touched for two weeks to three months: the one played last,
+     * once a month (it is a reminder, the series stays in "Yarım kalanlar").
+     */
+    private fun pausedSeries(): Notice? {
+        val now = System.currentTimeMillis()
+        val e = WatchHistory(this).entries().firstOrNull { e ->
+            val age = now - e.playedAt
+            e.pick.isSeries && !Remote.isHidden(e.pick) && age in 14 * 86400_000L..90 * 86400_000L &&
+                WatchMarks.of(playback, e.pick)?.episode != null
+        } ?: return null
+        val p = e.pick
+        val ep = WatchMarks.of(playback, p)?.episode ?: return null
+        val weeks = (now - e.playedAt) / (7 * 86400_000L)
+        val c = Calendar.getInstance()
+        val month = "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH)}"
+        val (s, b) = Regex("S(\\d+) · B(\\d+)").find(ep)?.destructured ?: return null
+        return Notice("paused:${p.key}:$month", R.drawable.ic_tv, "$weeks haftadır ara verdin: ${p.title}",
+            "$s. sezon $b. bölümden devam edebilirsin.", pick = p) { openDetail(p, null, null) }
     }
 
     // ---------- Günaydın ----------
@@ -2427,7 +2450,8 @@ class MainActivity : Activity() {
             .filter { it.second.size >= 4 }
         val byName = pools.toMap()
         val order = ArrayList<String>()
-        val liked = prefs.likedGenres()
+        // Genres as learned (likes, finished and abandoned titles, pages looked at lately), then the likes.
+        val liked = (Taste.cached(this).genres.filter { Taste.cached(this).score(it) > 0 } + prefs.likedGenres()).distinct()
         for (g in prefs.genres.sortedBy { liked.indexOf(it).let { i -> if (i < 0) 99 else i } }) if (g in byName) order.add(g)
         for (g in liked) if (g in byName && g !in order) order.add(g)
         // Genres turned down ("İlgimi çekmiyor") come last.
@@ -2456,11 +2480,12 @@ class MainActivity : Activity() {
 
     /** "Yarım kalanlar": films and series left half way (İzlediklerim's first tab), last played first. */
     private fun refreshContinue() {
-        val list = WatchHistory(this).entries()
+        val left = WatchHistory(this).entries()
             .filter { e -> WatchMarks.of(playback, e.pick)?.let { it.fraction != null || it.episode != null } == true }
             .map { it.pick }
             .filter { !Remote.isHidden(it) && it.poster.isNotEmpty() }
-            .take(12)
+        // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).
+        val list = Taste.byHabit(this, left).take(12)
         val sig = list.joinToString("|") { it.key } + "#" + MediaPlaybackStore.changes
         if (sig == contSig) return
         contSig = sig
@@ -5452,6 +5477,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Taste.active(this)
         liveIcons(true)
         if (level == 0 && !idle) queueHeroTrailer()
         // Ayarlar › Görünüm › Yazı boyutu changed: build the screen again with the new text size.

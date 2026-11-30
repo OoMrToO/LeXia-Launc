@@ -152,7 +152,8 @@ class MediaSourcePickerActivity : Activity() {
     /** What this TV can really show (4K, HDR kinds, Dolby Vision, AV1). */
     private val tv by lazy { TvAbility.of(this) }
     /** Turkish sound wanted: a dubbed source is the better first choice. */
-    private val wantDubbed by lazy { prefs.playAudioLang.ifBlank { Lang.device() } == "tr" }
+    // What this owner chose before for films of these genres (dubbed animation, subtitled drama…), else the sound language.
+    private val wantDubbed by lazy { Taste.wantsDub(this, film.genres) ?: (prefs.playAudioLang.ifBlank { Lang.device() } == "tr") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1101,7 +1102,11 @@ class MediaSourcePickerActivity : Activity() {
         autoChosen = false
         // "Devam et" starts this one again next time.
         val playedKey = mediaKey
-        worker.submit { memory.playedFrom(playedKey, stream) }
+        val playedFilm = film
+        worker.submit {
+            memory.playedFrom(playedKey, stream)
+            Taste.sound(this, playedFilm, stream.tags.turkish)
+        }
         com.nuvio.tv.LeXiaCinema.enabled = prefs.cinemaMode
         com.nuvio.tv.LeXiaCinema.accent = filmAccent
         com.nuvio.tv.LeXiaCinema.light = Fx.lite

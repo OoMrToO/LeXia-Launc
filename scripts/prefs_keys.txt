@@ -159,3 +159,7 @@ keyYellow text
 keyBlue text
 warmPictures bool
 picturesWarmed text
+tasteActive text
+tasteOpens text
+tastePlays text
+tasteSound text

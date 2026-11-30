@@ -10,6 +10,7 @@ import org.json.JSONObject
  * still the player's record ([MediaPlaybackStore]); this keeps the titles and the dates.
  */
 internal class WatchHistory(context: Context) {
+    private val app = context.applicationContext
     private val preferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     class Entry(val pick: Pick, val playedAt: Long, val finishedAt: Long)
@@ -51,6 +52,7 @@ internal class WatchHistory(context: Context) {
 
     /** [p] was started (or went on) now. */
     fun played(p: Pick) = synchronized(LOCK) {
+        Taste.played(app, p)
         val all = entries()
         val old = all.firstOrNull { it.pick.key == p.key }
         write(all.filter { it.pick.key != p.key } + Entry(p, System.currentTimeMillis(), old?.finishedAt ?: 0L))

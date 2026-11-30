@@ -74,7 +74,8 @@ class CinemaNightActivity : Activity() {
          */
         internal fun choose(
             pool: List<Pick>, shownNow: Set<String>, away: Set<String>, listem: Set<String>,
-            liked: List<String>, ready: (Pick) -> Boolean, random: Random = Random
+            liked: List<String>, ready: (Pick) -> Boolean, random: Random = Random,
+            fit: ((Pick) -> Double)? = null
         ): Pick? {
             var left = pool.filter { it.key !in shownNow && it.key !in away }
             if (left.isEmpty()) left = pool.filter { it.key !in shownNow }
@@ -82,7 +83,8 @@ class CinemaNightActivity : Activity() {
             fun fit(p: Pick): Double {
                 var w = ((if (p.imdb > 0) p.imdb else 6.5) - 5.5).coerceAtLeast(0.5)
                 if (p.key in listem) w *= 3.0
-                if (p.genres.any { it in liked }) w *= 1.5
+                // What was learned about the owner (genres, decades, length, tonight's time) when known.
+                if (fit != null) w *= fit(p) else if (p.genres.any { it in liked }) w *= 1.5
                 if (ready(p)) w *= 1.3
                 return w
             }
@@ -125,6 +127,8 @@ class CinemaNightActivity : Activity() {
     private var pool: List<Pick> = emptyList()
     private var listem: Set<String> = emptySet()
     private var liked: List<String> = emptyList()
+    private var taste: Taste.Profile = Taste.profile(Taste.Signals(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+    private var bedtime: Int? = null
     private var top: Set<String> = emptySet()
     private val shownNow = HashSet<String>()
     private var film: Pick? = null
@@ -143,6 +147,8 @@ class CinemaNightActivity : Activity() {
         listem = allSaved.map { it.key }.toSet()
         val saved = if (pendingListem) allSaved else emptyList()
         liked = prefs.likedGenres()
+        taste = Taste.cached(this)
+        bedtime = Taste.bedtime(this)
         top = given.take(10).map { it.key }.toSet()
         pool = candidates(saved, given, prefs.watched, prefs.disliked.keys, { store.isFinished(it) }, { Remote.isHidden(it) })
 
@@ -197,7 +203,19 @@ class CinemaNightActivity : Activity() {
     }
 
     private fun choose(): Pick? = choose(pool, shownNow, away().keys, listem, liked,
-        { it.where.isNotEmpty() || it.provider.isNotEmpty() || store.isAvailable(it.key) })
+        { it.where.isNotEmpty() || it.provider.isNotEmpty() || store.isAvailable(it.key) }, fit = { tonight(it) })
+
+    /** The learned fit of [p], less when it would run well past the usual bedtime. */
+    private fun tonight(p: Pick): Double {
+        var w = if (taste.empty) (if (p.genres.any { it in liked }) 1.5 else 1.0) else taste.fit(p)
+        val bed = bedtime ?: return w
+        val c = java.util.Calendar.getInstance()
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        val now = (if (h < 5) h + 24 else h) * 60 + c.get(java.util.Calendar.MINUTE)
+        if (h in 5..16 || p.runtime <= 0) return w
+        if (now + p.runtime > bed + 30) w *= 0.4
+        return w
+    }
 
     /**
      * One short line that makes you want it: the film's slogan, else the first sentence of its
