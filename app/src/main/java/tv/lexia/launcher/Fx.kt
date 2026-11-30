@@ -49,6 +49,49 @@ object Fx {
     }
 
     /**
+     * A name too long for its card: while the card has the remote it slides slowly to show the
+     * rest, after a short wait, its ends fading (tvOS); otherwise it ends in "…". Call with the
+     * card's focus; a name that fits never moves.
+     */
+    fun marquee(t: TextView, on: Boolean) {
+        if (on && !lite) {
+            if (t.ellipsize == android.text.TextUtils.TruncateAt.MARQUEE && t.isSelected) return
+            t.setSingleLine(true)
+            t.setHorizontallyScrolling(true)
+            t.marqueeRepeatLimit = -1
+            t.isHorizontalFadingEdgeEnabled = true
+            t.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            t.isSelected = true
+        } else {
+            if (t.ellipsize == android.text.TextUtils.TruncateAt.END && !t.isSelected) return
+            t.isSelected = false
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+    }
+
+    /**
+     * Vibrancy (tvOS): a quiet line of text over a picture takes a little of the picture's colour
+     * instead of plain grey, keeping [base]'s see-through. [tone] 0 (no colour found) brings back
+     * [base]. The change glides; nothing on weak TVs.
+     */
+    fun vibrant(t: TextView, base: Int, tone: Int) {
+        val target = if (tone == 0 || lite) base
+            else (base and 0xFF000000.toInt()) or (blend(Color.WHITE, tone, 0.32f) and 0x00FFFFFF)
+        val from = t.currentTextColor
+        if (from == target) return
+        (t.getTag(R.id.lexia_tone) as? android.animation.ValueAnimator)?.cancel()
+        if (lite || !t.isAttachedToWindow) {
+            t.setTextColor(target)
+            return
+        }
+        val a = android.animation.ValueAnimator.ofArgb(from, target)
+        a.duration = 500
+        a.addUpdateListener { t.setTextColor(it.animatedValue as Int) }
+        t.setTag(R.id.lexia_tone, a)
+        a.start()
+    }
+
+    /**
      * A thin, slanted light crosses a film's logo once, only over its letters (as on a poster
      * catching the light). Nothing on weak TVs.
      */
@@ -195,6 +238,7 @@ object Fx {
                 card.animate().cancel()
                 card.rotationX = 0f
                 card.rotationY = 0f
+                depth(card, 0f, 0f, 1f, 0L)
                 return@fx
             }
             edge.animate().alpha(if (focused) 1f else 0f).setDuration(D.FAST).start()
@@ -216,6 +260,12 @@ object Fx {
                 card.rotationX = rx
                 card.animate().rotationY(0f).rotationX(0f).setDuration(D.SLOW)
                     .setInterpolator(OvershootInterpolator(2.2f)).start()
+                // Layers (tvOS parallax): the picture sits a little deeper than the card's frame and
+                // its badges, so while the card turns it lags behind them, then settles, slightly closer.
+                val dx = when (lastDir) { 1 -> -ui.uf(10); -1 -> ui.uf(10); else -> 0f }
+                val dy = when (lastDir) { 2 -> -ui.uf(8); -2 -> ui.uf(8); else -> 0f }
+                depth(card, dx, dy, 1.045f, 0L)
+                depth(card, 0f, 0f, 1.045f, D.SLOW)
                 val w = card.width.toFloat().coerceAtLeast(1f)
                 shine.translationX = if (lastDir == -1) w else -ui.uf(120)
                 shine.alpha = 1f
@@ -226,8 +276,37 @@ object Fx {
                 card.animate().rotationY(0f).rotationX(0f).setDuration(D.FAST).start()
                 shine.animate().cancel()
                 shine.alpha = 0f
+                depth(card, 0f, 0f, 1f, if (lite) 0L else D.FAST)
             }
         }
+    }
+
+    /**
+     * Moves a card's picture layer (its first picture) to [dx], [dy] at [scale], over [ms] (0: at
+     * once). Its own animator, so a picture still fading in keeps fading.
+     */
+    private fun depth(card: FrameLayout, dx: Float, dy: Float, scale: Float, ms: Long) {
+        val pic = (0 until card.childCount).asSequence().map { card.getChildAt(it) }
+            .firstOrNull { it is android.widget.ImageView } ?: return
+        (pic.getTag(R.id.lexia_depth) as? android.animation.Animator)?.cancel()
+        if (ms <= 0L) {
+            pic.translationX = dx
+            pic.translationY = dy
+            pic.scaleX = scale
+            pic.scaleY = scale
+            return
+        }
+        val a = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+            pic,
+            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx),
+            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, scale),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, scale)
+        )
+        a.duration = ms
+        a.interpolator = DecelerateInterpolator(1.6f)
+        pic.setTag(R.id.lexia_depth, a)
+        a.start()
     }
 
     /**

@@ -278,8 +278,12 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             // The full picture on screens wider than 1280: no soft upscaling.
             val size = if (activity.resources.displayMetrics.widthPixels > 1280) "original" else "w1280"
             val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size" + p.backdrop, activity.resources.displayMetrics.widthPixels, true)
+            val tone = if (b != null && pictureFor == key && !Fx.lite) Fx.accent(b) else 0
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || pictureFor != key) return@runOnUiThread
+                // The small lines over the picture take its light (vibrancy).
+                Fx.vibrant(kicker, C.TEXT2, tone)
+                Fx.vibrant(meta, C.TEXT2, tone)
                 val next = 1 - front
                 val inView = pictures[next]
                 val outView = pictures[front]
