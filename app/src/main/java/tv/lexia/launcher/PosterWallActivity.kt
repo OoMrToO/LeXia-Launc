@@ -133,14 +133,13 @@ class PosterWallActivity : Activity() {
         wall = ui.vbox()
         wall.clipChildren = false
         wall.clipToPadding = false
-        wall.setPadding(ui.u(20), 0, ui.u(20), ui.u(120))
+        // Room on top keeps the first row's grown poster whole (inside the wall: the scroll clips
+        // the wall to its own bounds).
+        wall.setPadding(ui.u(20), ui.u(26), ui.u(20), ui.u(120))
         scroll = WallScroll()
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.isSmoothScrollingEnabled = true
-        // Room on top keeps the first row's grown poster whole.
-        scroll.clipToPadding = false
-        scroll.setPadding(0, ui.u(26), 0, 0)
         scroll.addView(wall, FrameLayout.LayoutParams(m, w))
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> queueSync() }
         // Rows that scroll up are cut under the film's name, never drawn over it.
