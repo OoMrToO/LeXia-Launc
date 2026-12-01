@@ -25,11 +25,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Secrets are given only to the steps that use them, never to the whole job: other steps
+    # (setup-gradle, the release upload) do not see them.
     env:
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY || secrets.TMDB_KEY }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PROJECT: lexia-tv
       WRANGLER: wrangler@3.99.0
       # The certificate every LeXia APK is signed with (CN=LeXia, from build 3 on). Not a secret:
@@ -38,6 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Secrets
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY || secrets.TMDB_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$TMDB_API_KEY" ]; then echo "::warning::Neither TMDB_API_KEY nor TMDB_KEY secret is set; Nuvio JS providers that resolve titles through TMDB may return no streams."; fi
           for n in KEYSTORE_PASSWORD CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
@@ -56,6 +59,7 @@ jobs:
       - name: Signing key
         env:
           SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -e
           if [ -z "$SIGNING_P12_BASE64" ]; then
@@ -85,6 +89,9 @@ jobs:
       # The files site (film list, updates) is a Cloudflare Pages project; its address is compiled
       # into the app, so it is created and looked up before the build.
       - name: Site address
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -e
           address() {
@@ -105,7 +112,15 @@ jobs:
           gradle-version: 8.13
       # One APK at a time: shrinking both together (R8) ran the 7 GB machine out of memory (#57, #58).
       - run: gradle assembleFullRelease --no-daemon
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY || secrets.TMDB_KEY }}
       - run: gradle assembleSetupRelease --no-daemon
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY || secrets.TMDB_KEY }}
+      # The key file is not needed after signing; the steps below never see it.
+      - run: rm -f app/signing.p12
       - run: |
           cp app/build/outputs/apk/full/release/app-full-release.apk app.apk
           cp app/build/outputs/apk/full/release/app-full-release.apk app-${{ github.run_number }}.apk
