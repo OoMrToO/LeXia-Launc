@@ -34,6 +34,8 @@ class DetailActivity : Activity() {
         private const val SURPRISE = "surprise"
         private const val WHY = "why"
         private const val FULL = "full"
+        /** How much of the page under the first screen shows (its tabs), so the rows below are felt. */
+        private const val PEEK = 150
 
         /** Keys on pick.json's "Sinemada" and "Yakında" lists; call off the main thread (kept until the file changes). */
         fun cinemaLists(ctx: android.content.Context): Pair<Set<String>, Set<String>>? {
@@ -88,14 +90,18 @@ class DetailActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
     private lateinit var film: Pick
-    private lateinit var listBtn: TextView
-    private lateinit var trailerBtn: TextView
+    private lateinit var listBtn: LinearLayout
+    private lateinit var trailerBtn: View
     private lateinit var playBtn: TextView
-    private lateinit var remindBtn: TextView
-    private lateinit var nightBtn: TextView
-    private lateinit var watchedBtn: TextView
-    private lateinit var likeBtn: TextView
-    private lateinit var notBtn: TextView
+    /** İzle's play mark (away while it shows a cinema release). */
+    private var playIcon: android.graphics.drawable.Drawable? = null
+    private lateinit var remindBtn: LinearLayout
+    private lateinit var nightBtn: LinearLayout
+    private lateinit var watchedBtn: LinearLayout
+    private lateinit var likeBtn: LinearLayout
+    private lateinit var notBtn: LinearLayout
+    /** The page's own name (when there is no logo), in the film's light. */
+    private var pageTitle: TextView? = null
     private lateinit var scroll: ScrollView
     private lateinit var hero: View
     private lateinit var frame: FrameLayout
@@ -181,6 +187,9 @@ class DetailActivity : Activity() {
                     HomeLook.stylePlay(ui, introPlay, c)
                     if (introTitle.visibility == View.VISIBLE) HomeLook.tintTitle(introTitle, c)
                 }
+                // The page's İzle and name too.
+                if (::playBtn.isInitialized) stylePlay(playBtn.isFocused)
+                pageTitle?.let { if (it.visibility == View.VISIBLE) HomeLook.tintTitle(it, c) }
                 // Episode cards drawn before the picture came in take the film's colour now.
                 progressFills.forEach { it.setBackgroundColor(barColor()) }
                 accentTexts.forEach { it.setTextColor(barColor()) }
@@ -193,19 +202,27 @@ class DetailActivity : Activity() {
                 tint.animate().alpha(1f).setDuration(900).start()
             }
         }
+        // Shades that keep the words readable on any picture: deep on the left where they stand and
+        // gone by two thirds of the width; a light veil at the top; a long, soft fall to black under
+        // the first screen, where the rows begin.
         val left = View(this)
         left.background = ui.gradient(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(235, 0, 0, 0), Color.argb(140, 0, 0, 0), Color.argb(10, 0, 0, 0)
+            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
+            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0)
         )
         frame.addView(left, ui.fl(m, m))
+        val veil = View(this)
+        veil.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(110, 0, 0, 0), Color.argb(0, 0, 0, 0))
+        frame.addView(veil, ui.fl(m, (screenH * 0.22f).toInt(), Gravity.TOP))
         val bottom = View(this)
         bottom.background = ui.gradient(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(200, 0, 0, 0), Color.argb(250, 0, 0, 0)
+            Color.argb(0, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(175, 0, 0, 0),
+            Color.argb(235, 0, 0, 0), Color.argb(255, 0, 0, 0)
         )
-        frame.addView(bottom, ui.fl(m, (screenH * 0.55f).toInt(), Gravity.BOTTOM))
-        pageShades = listOf(left, bottom)
+        frame.addView(bottom, ui.fl(m, (screenH * 0.6f).toInt(), Gravity.BOTTOM))
+        pageShades = listOf(left, veil, bottom)
         frame.addView(tint, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
         frame.addView(frostShade, ui.fl(m, m))
@@ -221,11 +238,15 @@ class DetailActivity : Activity() {
         scroll.addView(col)
         frame.addView(scroll, ui.fl(m, m))
 
-        // First screen: everything about the film, sitting low like a poster.
+        // First screen (as on Apple TV): the name, one line of facts, the story and the buttons on
+        // the left, sitting low; the page's tabs peek under them, so the rows below are felt.
+        // Vertical rhythm: name → facts 20, facts → story 22, story → buttons 34.
         val top = ui.vbox()
         top.gravity = Gravity.BOTTOM
         top.clipChildren = false
-        top.setPadding(0, 0, 0, ui.u(60))
+        top.clipToPadding = false
+        top.setPadding(0, ui.u(90), 0, ui.u(20))
+        top.minimumHeight = screenH - ui.u(PEEK)
         hero = top
         val surprise = intent.getBooleanExtra(SURPRISE, false)
         val kindName = if (film.isSeries) "DİZİ" else "FİLM"
@@ -240,24 +261,29 @@ class DetailActivity : Activity() {
         val why = intent.getStringExtra(WHY) ?: ""
         if (surprise && why.isNotEmpty()) {
             val reason = ui.text("Neden bu film:  $why", 20, C.TEXT2, 500)
+            reason.maxWidth = ui.u(860)
             top.addView(reason, ui.ll(w, w, top = 10))
         }
         val logo = ImageView(this)
         logo.adjustViewBounds = true
-        logo.maxHeight = ui.u(200)
-        logo.maxWidth = ui.u(720)
+        logo.maxHeight = ui.u(180)
+        logo.maxWidth = ui.u(640)
         logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
-        val title = ui.text(film.title, 80, C.TEXT, 800)
+        val title = ui.text(film.title, 72, C.TEXT, 800)
         title.letterSpacing = -0.025f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
-        title.maxWidth = ui.u(1000)
+        title.maxWidth = ui.u(900)
+        title.setLineSpacing(0f, 0.92f)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
-        top.addView(logo, ui.ll(w, w, top = 20))
-        top.addView(title, ui.ll(w, w, top = 12))
+        // The name in the film's own light, as on the home screen and the opening (HomeLook).
+        HomeLook.tintTitle(title, filmAccent)
+        pageTitle = title
+        top.addView(logo, ui.ll(w, w, top = 18))
+        top.addView(title, ui.ll(w, w, top = 10))
         if (film.logo.isNotEmpty()) {
-            Img.load(this, "w500", film.logo, ui.u(720), logo, opaque = false, skipDark = true) { ok ->
+            Img.load(this, "w500", film.logo, ui.u(640), logo, opaque = false, skipDark = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     title.visibility = View.GONE
@@ -266,81 +292,60 @@ class DetailActivity : Activity() {
             }
         }
         if (film.tagline.isNotEmpty()) {
-            val t = ui.text(film.tagline, 25, C.TEXT2, 500)
-            t.maxWidth = ui.u(900)
+            val t = ui.text(film.tagline, 22, C.TEXT, 400)
+            t.alpha = 0.82f
+            t.maxWidth = ui.u(860)
+            t.maxLines = 2
+            t.ellipsize = TextUtils.TruncateAt.END
+            t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
             top.addView(t, ui.ll(w, w, top = 14))
         }
+        // One line of facts: IMDb · year · length · genres · age rating, then what the best copy
+        // found is ("4K · Dolby Vision · Atmos 5.1"), when sources are known.
         val meta = ui.hbox()
-        // The IMDb score as a ring that fills to it.
-        if (film.imdb > 0) meta.addView(ScoreRing(this, ui, film.imdb), ui.ll(ui.u(78), ui.u(78), right = 26))
-        if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, right = 24))
-        meta.addView(ui.text(film.details(), 21, C.TEXT2, 500))
-        top.addView(meta, ui.ll(w, w, top = 22))
-        // What the best copy found for it is ("4K · Dolby Vision · Atmos 5.1"), when sources are known.
+        meta.gravity = Gravity.CENTER_VERTICAL
+        if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(w, w, right = 22))
+        val facts = ui.text(film.details(), 22, C.TEXT2, 500)
+        facts.maxLines = 1
+        facts.ellipsize = TextUtils.TruncateAt.END
+        facts.maxWidth = ui.u(720)
+        facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        meta.addView(facts)
+        if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, left = 20))
         val quality = ui.hbox()
         quality.visibility = View.GONE
-        top.addView(quality, ui.ll(w, w, top = 16))
+        meta.addView(quality, ui.ll(w, w, left = 20))
+        top.addView(meta, ui.ll(w, w, top = 20))
         // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
-        val voices = ui.text("", 19, C.TEXT2, 600)
+        val voices = ui.text("", 18, C.TEXT2, 600)
         voices.visibility = View.GONE
-        top.addView(voices, ui.ll(w, w, top = 12))
         showQuality(quality, voices)
         Episodes.of(film)?.let {
-            val ep = ui.text(Episodes.line(it), 21, C.TEXT, 600)
+            val ep = ui.text(Episodes.line(it), 20, C.TEXT, 600)
             // The film's own colour once its picture is in.
             accentTexts.add(ep)
             if (filmAccent != 0) ep.setTextColor(barColor())
-            top.addView(ep, ui.ll(w, w, top = 16))
-        }
-        // Tonight's plan: when it ends if started now (from where it was left), and by when to start.
-        tonight = ui.text("", 20, C.TEXT, 500)
-        tonight.alpha = 0.9f
-        top.addView(tonight, ui.ll(w, w, top = 14))
-        updateTonight()
-        // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
-        val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
-        if (platforms.isNotEmpty()) {
-            val line = ui.text("İzlenebileceği yer:  " + platforms.joinToString("  ·  "), 21, C.TEXT2, 600)
-            top.addView(line, ui.ll(w, w, top = 14))
-        }
-        // Free / ad-supported services are shown separately so subscription availability isn't confused with free viewing.
-        val freePlatforms = film.free.distinct()
-        if (freePlatforms.isNotEmpty()) {
-            val freeCard = ui.vbox()
-            freeCard.setPadding(ui.u(18), ui.u(12), ui.u(18), ui.u(12))
-            freeCard.background = GradientDrawable().apply {
-                setColor(Color.argb(150, 22, 34, 29))
-                cornerRadius = ui.uf(16)
-                setStroke(ui.u(1), Color.argb(100, 100, 220, 160))
-            }
-            val freeTitle = ui.text("ÜCRETSİZ İZLEME", 14, Color.parseColor("#9BE6B9"), 800)
-            freeTitle.letterSpacing = 0.08f
-            freeCard.addView(freeTitle)
-            val freeLine = ui.text(freePlatforms.joinToString("  ·  "), 20, C.TEXT, 600)
-            freeLine.maxLines = 2
-            freeCard.addView(freeLine, ui.ll(w, w, top = 6))
-            top.addView(freeCard, ui.ll(w, w, top = 12))
+            top.addView(ep, ui.ll(w, w, top = 14))
         }
         if (film.overview.isNotBlank()) {
-            val storyLabel = ui.text("HİKÂYE", 13, C.TEXT3, 800)
-            storyLabel.letterSpacing = 0.14f
-            top.addView(storyLabel, ui.ll(w, w, top = 24))
-            val story = ui.text(film.overview, 21, C.TEXT, 400)
-            story.maxWidth = ui.u(940)
-            story.maxLines = 6
+            // The story at a comfortable reading width (about 70 letters a line), three lines; OK opens it.
+            // Resting, it is plain text over the shade; chosen, the white plate with dark text, as everywhere.
+            val story = ui.text(film.overview, 22, C.TEXT, 400)
+            story.maxWidth = ui.u(900)
+            story.maxLines = 3
             story.ellipsize = TextUtils.TruncateAt.END
-            story.setLineSpacing(0f, 1.35f)
-            story.setPadding(ui.u(20), ui.u(16), ui.u(20), ui.u(16))
+            story.setLineSpacing(0f, 1.38f)
+            val pad = ui.u(20)
+            story.setPadding(pad, ui.u(12), pad, ui.u(12))
             story.isFocusable = true
             story.isClickable = true
             story.contentDescription = "Hikâye. Açmak veya kapatmak için OK tuşuna bas"
+            val plate = ui.round(Color.WHITE, 18)
             fun styleStory(focused: Boolean) {
-                // Dark glass; selected, the white plate with dark text, as everywhere.
-                story.background = if (focused) ui.round(Color.WHITE, 18)
-                else ui.glass(Color.argb(30, 255, 255, 255), 18, 2, 0.7f)
-                story.setTextColor(if (focused) C.INK else C.TEXT)
-                story.scaleX = if (focused) 1.015f else 1f
-                story.scaleY = if (focused) 1.015f else 1f
+                story.background = if (focused) plate else null
+                story.setTextColor(if (focused) C.INK else Color.argb(225, 255, 255, 255))
+                if (focused) story.setShadowLayer(0f, 0f, 0f, 0)
+                else story.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(160, 0, 0, 0))
             }
             styleStory(false)
             story.setOnFocusChangeListener { v, focused ->
@@ -349,26 +354,28 @@ class DetailActivity : Activity() {
             }
             story.setOnClickListener {
                 val expanded = story.maxLines == Integer.MAX_VALUE
-                story.maxLines = if (expanded) 6 else Integer.MAX_VALUE
+                story.maxLines = if (expanded) 3 else Integer.MAX_VALUE
                 story.ellipsize = if (expanded) TextUtils.TruncateAt.END else null
                 story.contentDescription = if (expanded) "Hikâye kısaltıldı. Açmak için OK tuşuna bas" else "Hikâye tamamı gösteriliyor. Kapatmak için OK tuşuna bas"
                 story.text = film.overview
             }
-            top.addView(story, ui.ll(w, w, top = 10))
-        }
-        if (film.director.isNotEmpty()) {
-            val role = if (film.isSeries) "Yaratıcı" else "Yönetmen"
-            val d = ui.text("$role: ${film.director}", 20, C.TEXT2, 500)
-            top.addView(d, ui.ll(w, w, top = 16))
+            // The plate's padding sits outside the words: they line up with the name above.
+            top.addView(story, ui.ll(w, w, left = -20, top = 22 - 12))
         }
         val buttons = ui.hbox()
         heroButtons = buttons
         buttons.clipChildren = false
-        playBtn = ui.pill("▶   Oynat", 64, 23, primary = true)
+        buttons.clipToPadding = false
+        buttons.gravity = Gravity.TOP
+        // As the home screen's film and the opening (HomeLook): İzle in the film's colour, the rest
+        // round glass buttons named below; the film's own marks after a thin line.
+        playBtn = HomeLook.play(ui, this, "İzle") { filmAccent }
+        playIcon = playBtn.compoundDrawables[0]
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
-            ui.lift(playBtn, f, 1.08f, 18)
-            // The remote stays on "Oynat": the film's sources are looked up now, so a press starts it at once.
+            ui.lift(playBtn, f, D.GROW_CARD, 26)
+            if (f && !Fx.held) playBtn.post { Fx.shine(playBtn) }
+            // The remote stays on "İzle": the film's sources are looked up now, so a press starts it at once.
             playBtn.removeCallbacks(readySources)
             if (f) playBtn.postDelayed(readySources, 2_000)
         }
@@ -377,7 +384,7 @@ class DetailActivity : Activity() {
             if (cinemaState.isNotEmpty() && MediaPlaybackStore(this).last(film.key).isBlank()) {
                 Glass.toast(
                     this,
-                    if (cinemaState == "now") "Film şu an sinemalarda. Dijitale çıkınca burada Oynat görünecek"
+                    if (cinemaState == "now") "Film şu an sinemalarda. Dijitale çıkınca burada İzle görünecek"
                     else "Henüz vizyona girmedi. Hatırlat'a basarsan o gün haber veririm",
                     long = true
                 )
@@ -390,8 +397,12 @@ class DetailActivity : Activity() {
         }
         updatePlayBtn()
         if (!film.isSeries && cinemaState.isEmpty()) loadCinemaState()
-        val trailer = ui.pill("▶   Fragmanı izle", 64, 23, primary = false)
-        trailer.setOnClickListener {
+        fun act(label: String, icon: Int, go: () -> Unit): LinearLayout {
+            val b = HomeLook.round(ui, this, label, icon) { filmAccent }
+            b.setOnClickListener { go() }
+            return b
+        }
+        val trailer = act("Fragman", R.drawable.ic_film) {
             if (film.trailer.isEmpty()) {
                 Glass.toast(this, "Fragman bulunamadı")
             } else {
@@ -403,7 +414,7 @@ class DetailActivity : Activity() {
             }
         }
         if (film.trailer.isEmpty()) trailer.visibility = View.GONE
-        // The remote on "Fragmanı izle": the trailer's video address is found now, so it starts at once.
+        // The remote on "Fragman": the trailer's video address is found now, so it starts at once.
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
@@ -412,15 +423,11 @@ class DetailActivity : Activity() {
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
         if (film.trailer.isEmpty() && film.id > 0) completeFromTmdb()
-        listBtn = ui.pill("", 64, 23)
-        listBtn.setOnClickListener { toggleList() }
+        listBtn = act("", R.drawable.ic_plus) { toggleList() }
         updateListBtn()
-        watchedBtn = ui.iconPill("İzledim", R.drawable.ic_eye)
-        watchedBtn.setOnClickListener { toggleWatched() }
-        likeBtn = ui.iconPill("Beğendim", R.drawable.ic_heart_outline)
-        likeBtn.setOnClickListener { toggleLike() }
-        notBtn = ui.iconPill("Bana önerme", R.drawable.ic_not)
-        notBtn.setOnClickListener { toggleNot() }
+        watchedBtn = act("İzledim", R.drawable.ic_eye) { toggleWatched() }
+        likeBtn = act("Beğendim", R.drawable.ic_heart_outline) { toggleLike() }
+        notBtn = act("Bana önerme", R.drawable.ic_not) { toggleNot() }
         updateMarks()
         if (upcoming) {
             // Not out yet in Turkey: nothing to have watched.
@@ -428,17 +435,14 @@ class DetailActivity : Activity() {
             likeBtn.visibility = View.GONE
             notBtn.visibility = View.GONE
         }
-        remindBtn = ui.pill("", 64, 23)
-        remindBtn.setOnClickListener { toggleReminder() }
+        remindBtn = act("", R.drawable.ic_bell) { toggleReminder() }
         updateRemindBtn()
         if (!upcoming) remindBtn.visibility = View.GONE
         // Film gecesi: plan this one for a time tonight.
-        nightBtn = ui.iconPill("", R.drawable.ic_moon)
-        nightBtn.setOnClickListener { planNight() }
+        nightBtn = act("", R.drawable.ic_moon) { planNight() }
         updateNightBtn()
         if (upcoming || Remote.isOff("night")) nightBtn.visibility = View.GONE
-        val another = ui.pill("Başka öner", 64, 23)
-        another.setOnClickListener {
+        val another = act("Başka öner", R.drawable.ic_dice) {
             Surprise.next(this)
             finish()
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
@@ -448,56 +452,85 @@ class DetailActivity : Activity() {
             val own = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 own?.onFocusChange(v, f)
-                if (f && scroll.scrollY > 0) {
-                    scroll.smoothScrollTo(0, 0)
-                    hero.animate().alpha(1f).setDuration(D.MED).start()
-                }
+                if (f) heroInView()
             }
         }
-        buttons.addView(playBtn)
-        // A film LeXia picked for tonight: "Başka öner" right beside "Oynat", no scrolling to it.
-        if (surprise) buttons.addView(another)
-        buttons.addView(trailer)
-        buttons.addView(listBtn)
-        buttons.addView(nightBtn)
-        buttons.addView(watchedBtn)
-        buttons.addView(likeBtn)
-        buttons.addView(notBtn)
-        buttons.addView(remindBtn)
+        buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
+        // A film LeXia picked for tonight: "Başka öner" right beside "İzle", no scrolling to it.
+        for (b in listOf(another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
+        val marks = listOf(nightBtn, watchedBtn, likeBtn, notBtn, remindBtn)
+        if (marks.any { it.visibility == View.VISIBLE }) {
+            val line = View(this)
+            line.setBackgroundColor(Color.argb(46, 255, 255, 255))
+            buttons.addView(line, ui.ll(maxOf(1, ui.u(2)), ui.u(44), left = 18, right = 18, top = 16))
+        }
+        for (b in marks) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
         top.addView(buttons, ui.ll(w, w, top = 34))
+        // Quiet notes under the buttons: tonight's timing, where it streams, the found copies' voices.
+        tonight = ui.text("", 18, C.TEXT2, 500)
+        top.addView(tonight, ui.ll(w, w, top = 18))
+        updateTonight()
+        // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
+        val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
+        if (platforms.isNotEmpty()) {
+            val line = ui.text("İzlenebileceği yer:  " + platforms.joinToString("  ·  "), 18, C.TEXT2, 500)
+            line.maxLines = 1
+            line.ellipsize = TextUtils.TruncateAt.END
+            line.maxWidth = ui.u(1100)
+            top.addView(line, ui.ll(w, w, top = 8))
+        }
+        top.addView(voices, ui.ll(w, w, top = 8))
+        // Free / ad-supported services are shown separately so subscription availability isn't confused with free viewing.
+        val freePlatforms = film.free.distinct()
+        if (freePlatforms.isNotEmpty()) {
+            val freeLine = ui.hbox()
+            freeLine.gravity = Gravity.CENTER_VERTICAL
+            val freeTitle = ui.text("ÜCRETSİZ", 16, Color.parseColor("#9BE6B9"), 800)
+            freeTitle.letterSpacing = 0.08f
+            freeTitle.includeFontPadding = false
+            freeTitle.setPadding(ui.u(10), ui.u(4), ui.u(10), ui.u(4))
+            freeTitle.background = ui.round(Color.argb(150, 22, 34, 29), D.BADGE, 1, Color.argb(100, 100, 220, 160))
+            freeLine.addView(freeTitle)
+            val names = ui.text(freePlatforms.joinToString("  ·  "), 18, C.TEXT, 500)
+            names.maxLines = 1
+            names.ellipsize = TextUtils.TruncateAt.END
+            names.maxWidth = ui.u(900)
+            freeLine.addView(names, ui.ll(w, w, left = 12))
+            top.addView(freeLine, ui.ll(w, w, top = 10))
+        }
         // Opened from a row: a quiet line says the row's other films are a press away.
         val at = siblings.indexOfFirst { it.key == film.key }
         if (at >= 0 && siblings.size > 1) {
             val before = siblings.getOrNull(at - 1)?.title
             val after = siblings.getOrNull(at + 1)?.title
             val hint = listOfNotNull(before?.let { "◀  $it" }, after?.let { "$it  ▶" }).joinToString("        ")
-            val line = ui.text(hint, 17, C.TEXT3, 500)
+            val line = ui.text(hint, 16, C.TEXT3, 500)
             line.maxLines = 1
             line.ellipsize = TextUtils.TruncateAt.END
-            top.addView(line, ui.ll(w, w, top = 18))
+            top.addView(line, ui.ll(w, w, top = 12))
         }
-        col.addView(top, ui.ll(m, screenH))
+        col.addView(top, ui.ll(m, w))
 
         // A series: its seasons and episodes on this page; an episode opens its sources.
         val hasEpisodes = film.isSeries && film.id > 0
-        // Apple TV: under the first screen, the page's parts as tabs; each scrolls to its part.
+        // Apple TV: the page's parts as tabs, peeking at the bottom of the first screen; each scrolls to its part.
         val tabs = ui.hbox()
         tabs.clipChildren = false
         tabs.clipToPadding = false
         tabs.setPadding(ui.u(6), ui.u(10), ui.u(6), ui.u(10))
-        col.addView(tabs, ui.ll(m, w, top = 0, bottom = 24, left = -6))
+        col.addView(tabs, ui.ll(m, w, top = 0, bottom = 20, left = -6))
         val parts = ArrayList<Pair<String, View>>()
         if (hasEpisodes) {
             val episodesLabel = label("BÖLÜMLER")
             parts.add("Bölümler" to episodesLabel)
             col.addView(episodesLabel, ui.ll(w, w, top = 10))
-            episodeSummary = ui.text("", 19, C.TEXT2, 500)
+            episodeSummary = ui.text("", 18, C.TEXT2, 500)
             episodeSummary.visibility = View.GONE
             col.addView(episodeSummary, ui.ll(w, w, top = 6))
             seasonRow = ui.hbox()
             col.addView(rowOf(seasonRow), rowParams())
             episodeRow = ui.hbox()
-            episodeNote = ui.text("Bölümler yükleniyor…", 19, C.TEXT2, 500)
+            episodeNote = ui.text("Bölümler yükleniyor…", 18, C.TEXT2, 500)
             episodeRow.addView(episodeNote)
             col.addView(rowOf(episodeRow), rowParams())
             loadEpisodes()
@@ -526,12 +559,18 @@ class DetailActivity : Activity() {
         parts.add("Hakkında" to about)
         col.addView(about, ui.ll(m, w, top = 46))
         for ((name, target) in parts) {
-            val chip = ui.pill(name, 54, 20)
+            val chip = ui.pill(name, 50, 18)
             chip.setOnClickListener {
                 val y = (target.top - ui.u(170)).coerceAtLeast(0)
                 scroll.smoothScrollTo(0, y)
             }
-            tabs.addView(chip, ui.ll(w, ui.u(54), right = 14))
+            // The tabs stand on the first screen: choosing one brings the name back into full view.
+            val own = chip.onFocusChangeListener
+            chip.setOnFocusChangeListener { v, f ->
+                own?.onFocusChange(v, f)
+                if (f) heroInView()
+            }
+            tabs.addView(chip, ui.ll(w, ui.u(50), right = 14))
         }
 
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
@@ -881,7 +920,12 @@ class DetailActivity : Activity() {
         })
     }
 
-    /** The film's name and line in a slim bar at the top, once the page has scrolled to the rows. */
+    /** Back on the first screen's buttons or tabs: the page at its top, the name fully lit. */
+    private fun heroInView() {
+        if (scroll.scrollY > 0) scroll.smoothScrollTo(0, 0)
+        if (hero.alpha < 1f) hero.animate().alpha(1f).setDuration(D.MED).start()
+    }
+
     /**
      * Scrolled down: a thin strip of dark glass at the top with the film's logo (or name) and its
      * facts, so the page never loses whose it is (as on Apple TV).
@@ -1007,26 +1051,31 @@ class DetailActivity : Activity() {
             t.gravity = Gravity.CENTER
             photo.addView(t, ui.fl(ui.match, ui.match))
         }
+        lateinit var nameView: TextView
         photo.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.1f, 24)
+            // Chosen: a thin ring in the film's colour (white before it is in) and the name lit.
+            HomeLook.ring(ui, v, filmAccent.takeIf { it != 0 } ?: Color.WHITE, f)
+            nameView.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) onRowFocus(v)
         }
         // Their page: photo, a few lines, everything they made.
         photo.isClickable = true
         photo.setOnClickListener { PersonActivity.open(this, c.name, directing = c.role == "Yönetmen" || c.role == "Yaratıcı") }
         col.addView(photo, ui.ll(ui.u(140), ui.u(140)))
-        val name = ui.text(c.name, 19, C.TEXT, 600)
+        val name = ui.text(c.name, 18, C.TEXT2, 600)
+        nameView = name
         name.gravity = Gravity.CENTER
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
         col.addView(name, ui.ll(ui.u(170), ui.wrap, top = 16))
-        if (c.role.isNotEmpty()) {
-            val role = ui.text(c.role, 16, C.TEXT3, 400)
-            role.gravity = Gravity.CENTER
-            role.maxLines = 1
-            role.ellipsize = TextUtils.TruncateAt.END
-            col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
-        }
+        // The role line is always there (empty when unknown), so every card in the row stands level.
+        val role = ui.text(c.role, 16, C.TEXT3, 400)
+        role.gravity = Gravity.CENTER
+        role.maxLines = 1
+        role.ellipsize = TextUtils.TruncateAt.END
+        if (c.role.isEmpty()) role.visibility = View.INVISIBLE
+        col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
         return col
     }
@@ -1056,7 +1105,7 @@ class DetailActivity : Activity() {
                     updatePlayBtn()
                 }
                 if (found.isEmpty()) {
-                    episodeNote.text = "Bölüm listesi bulunamadı. Oynat ile kaynak sayfasından seçebilirsin."
+                    episodeNote.text = "Bölüm listesi bulunamadı. İzle ile kaynak sayfasından seçebilirsin."
                     return@runOnUiThread
                 }
                 // The season of the episode last watched, else the first real season.
@@ -1213,7 +1262,7 @@ class DetailActivity : Activity() {
         val fx = Fx.decorate(ui, card, D.CARD)
         // "TBA" (a name not given yet): just its number.
         val noName = e.title.isBlank() || e.title.trim().equals("TBA", true) || e.title.trim().equals("TBD", true)
-        val title = ui.text(if (noName) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + e.title, 19, C.TEXT, 600)
+        val title = ui.text(if (noName) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + e.title, 18, C.TEXT, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.75f
@@ -1249,16 +1298,17 @@ class DetailActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(300), img)
+        Img.load(this, "w780", p.backdrop, ui.u(360), img)
         val fx = Fx.decorate(ui, card, D.CARD)
-        val title = ui.text(p.title, 19, C.TEXT, 500)
+        // As the episode cards: the name, then a quiet line (year · IMDb).
+        val title = ui.text(p.title, 18, C.TEXT, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        title.alpha = 0.7f
+        title.alpha = 0.75f
         card.setOnFocusChangeListener { v, f ->
-            ui.lift(v, f, 1.1f, 30)
+            ui.lift(v, f, 1.08f, 30)
             fx(f)
-            title.animate().alpha(if (f) 1f else 0.7f).setDuration(D.FAST).start()
+            title.animate().alpha(if (f) 1f else 0.75f).setDuration(D.FAST).start()
             if (f) onRowFocus(v)
         }
         card.setOnClickListener {
@@ -1271,8 +1321,13 @@ class DetailActivity : Activity() {
                 }
             }
         }
-        col.addView(card, ui.ll(ui.u(300), ui.u(169)))
-        col.addView(title, ui.ll(ui.u(300), ui.wrap, top = 14))
+        col.addView(card, ui.ll(ui.u(360), ui.u(203)))
+        col.addView(title, ui.ll(ui.u(360), ui.wrap, top = 14))
+        val sub = listOfNotNull(
+            p.year.takeIf { it.isNotEmpty() },
+            if (p.imdb > 0) "IMDb " + String.format(Locale("tr", "TR"), "%.1f", p.imdb) else null
+        ).joinToString("  ·  ")
+        if (sub.isNotEmpty()) col.addView(ui.text(sub, 16, C.TEXT3, 500), ui.ll(ui.u(360), ui.wrap, top = 4))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
         return col
     }
@@ -1309,7 +1364,7 @@ class DetailActivity : Activity() {
 
     private fun updateNightBtn() {
         val plan = nightPlan()
-        nightBtn.text = if (plan != null) MovieNight.day(plan.at) else "Bu akşam izle"
+        HomeLook.relabel(nightBtn, if (plan != null) MovieNight.day(plan.at) else "Bu akşam", R.drawable.ic_moon)
     }
 
     /** Plans the film for tonight; if it is already planned, change the time or cancel. */
@@ -1330,7 +1385,8 @@ class DetailActivity : Activity() {
     }
 
     private fun updateRemindBtn() {
-        remindBtn.text = if (reminded()) "✓   Hatırlatılacak" else "Hatırlat"
+        if (reminded()) HomeLook.relabel(remindBtn, "Hatırlatılacak", R.drawable.ic_check)
+        else HomeLook.relabel(remindBtn, "Hatırlat", R.drawable.ic_bell)
     }
 
     private var heroButtons: LinearLayout? = null
@@ -1388,11 +1444,9 @@ class DetailActivity : Activity() {
     private fun notForMe() = prefs.disliked.containsKey(film.key)
 
     private fun updateMarks() {
-        watchedBtn.text = if (watched()) "İzlendi" else "İzledim"
-        ui.setPillIcon(watchedBtn, if (watched()) R.drawable.ic_check else R.drawable.ic_eye)
-        likeBtn.text = if (liked()) "Beğendin" else "Beğendim"
-        ui.setPillIcon(likeBtn, if (liked()) R.drawable.ic_heart else R.drawable.ic_heart_outline)
-        notBtn.text = if (notForMe()) "Önerilmiyor" else "Bana önerme"
+        HomeLook.relabel(watchedBtn, if (watched()) "İzlendi" else "İzledim", if (watched()) R.drawable.ic_check else R.drawable.ic_eye)
+        HomeLook.relabel(likeBtn, if (liked()) "Beğendin" else "Beğendim", if (liked()) R.drawable.ic_heart else R.drawable.ic_heart_outline)
+        HomeLook.relabel(notBtn, if (notForMe()) "Önerilmiyor" else "Bana önerme", R.drawable.ic_not)
     }
 
     /** Never suggested again; its genres move back. Liking it undoes this, and the other way round. */
@@ -1449,12 +1503,13 @@ class DetailActivity : Activity() {
     }
 
     private fun updateListBtn() {
-        listBtn.text = if (film.isSeries) {
-            // A series: the list follows it for new-episode notices.
-            if (inList()) "✓   Takipte" else "+   Takibe Al"
+        // A series: the list follows it for new-episode notices.
+        val label = if (film.isSeries) {
+            if (inList()) "Takipte" else "Takibe al"
         } else {
-            if (inList()) "✓   Listemde" else "+   Listeme ekle"
+            if (inList()) "Listemde" else "Listeme ekle"
         }
+        HomeLook.relabel(listBtn, label, if (inList()) R.drawable.ic_check else R.drawable.ic_plus)
     }
 
     @Deprecated("Deprecated in Java")
@@ -1692,15 +1747,16 @@ class DetailActivity : Activity() {
     private fun stylePlay(focused: Boolean) {
         val cinema = cinemaState.isNotEmpty() && MediaPlaybackStore(this).last(film.key).isBlank()
         if (!cinema) {
-            playBtn.background = if (focused) ui.round(Color.WHITE, 32)
-            else ui.glass(Color.argb(64, 255, 255, 255), 32, 2, 1.25f)
-            playBtn.setTextColor(if (focused) C.INK else C.TEXT)
+            // As the home screen's İzle (HomeLook): filled with the film's colour.
+            if (playBtn.compoundDrawables[0] == null) playBtn.setCompoundDrawables(playIcon, null, null, null)
+            HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
             return
         }
+        playBtn.setCompoundDrawables(null, null, null, null)
         val colors = if (cinemaState == "now") intArrayOf(Color.parseColor("#FF9A3C"), Color.parseColor("#E8364F"))
         else intArrayOf(Color.parseColor("#8F7BFF"), Color.parseColor("#3D8BFF"))
-        val plate = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, *colors, radius = 32)
-        if (focused) plate.setStroke(ui.u(3), Color.WHITE)
+        val plate = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, *colors, radius = 38)
+        plate.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.WHITE else Color.argb(70, 255, 255, 255))
         playBtn.background = plate
         playBtn.setTextColor(Color.WHITE)
     }
@@ -1725,27 +1781,27 @@ class DetailActivity : Activity() {
         val episode = Regex(":(\\d+):(\\d+)$").find(last)
         continueEpisode = ""
         playBtn.text = when {
-            last.isBlank() -> "▶   Oynat"
+            last.isBlank() -> "İzle"
             film.isSeries && episode != null -> {
                 val season = episode.groupValues[1].toInt()
                 val number = episode.groupValues[2].toInt()
                 if (position > 0L || !store.isFinished(last)) {
                     continueEpisode = last
-                    "▶   Devam et  ·  $season. Sezon $number. Bölüm"
+                    "Devam et  ·  $season. Sezon $number. Bölüm"
                 } else {
                     // After a season's last episode the next season's first; every episode out watched: the list.
                     val next = WatchMarks.next(store, film.key, last)
                     val n = next?.let { Regex(":(\\d+):(\\d+)$").find(it) }
-                    if (next == null || n == null) "▶   Bölümler"
+                    if (next == null || n == null) "Bölümler"
                     else {
                         continueEpisode = next
-                        "▶   Sonraki  ·  ${n.groupValues[1]}. Sezon ${n.groupValues[2]}. Bölüm"
+                        "Sonraki  ·  ${n.groupValues[1]}. Sezon ${n.groupValues[2]}. Bölüm"
                     }
                 }
             }
-            position > 0L -> "▶   Devam et  ·  ${clock(position)}"
-            store.isFinished(last) -> "▶   Yeniden izle"
-            else -> "▶   Oynat"
+            position > 0L -> "Devam et  ·  ${clock(position)}"
+            store.isFinished(last) -> "Yeniden izle"
+            else -> "İzle"
         }
         syncIntro()
     }

@@ -37,6 +37,10 @@ class PersonActivity : Activity() {
     private lateinit var grid: LinearLayout
     private lateinit var label: TextView
     private val playback by lazy { MediaPlaybackStore(this) }
+    /** The picture of their best-known work, behind the page. */
+    private lateinit var back: ImageView
+    private lateinit var photo: FrameLayout
+    private var name_: TextView? = null
     /** Titles watched to the end (İzlediklerim and the "İzledim" mark on a film's page). */
     private var watched: Set<String> = emptySet()
 
@@ -49,6 +53,27 @@ class PersonActivity : Activity() {
         val w = ui.wrap
         val frame = FrameLayout(this)
         frame.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
+        val screenH = resources.displayMetrics.heightPixels
+        // Behind, as on the film page: the picture of their best-known work, dark on the left where the
+        // words are and falling softly to black under the first screen. It dims as the page goes down.
+        back = ImageView(this)
+        back.scaleType = ImageView.ScaleType.CENTER_CROP
+        back.alpha = 0f
+        frame.addView(back, ui.fl(m, m))
+        val left = View(this)
+        left.background = ui.gradient(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
+            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0)
+        )
+        frame.addView(left, ui.fl(m, m))
+        val low = View(this)
+        low.background = ui.gradient(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            Color.argb(0, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(175, 0, 0, 0),
+            Color.argb(235, 0, 0, 0), Color.argb(255, 0, 0, 0)
+        )
+        frame.addView(low, ui.fl(m, (screenH * 0.6f).toInt(), Gravity.BOTTOM))
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
@@ -57,36 +82,77 @@ class PersonActivity : Activity() {
         val page = ui.vbox()
         page.clipChildren = false
         page.clipToPadding = false
-        page.setPadding(ui.u(110), ui.u(70), ui.u(110), ui.u(80))
+        page.setPadding(ui.u(110), 0, ui.u(110), ui.u(80))
         scroll.addView(page)
         frame.addView(scroll, ui.fl(m, m))
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            if (back.drawable != null) back.alpha = 1f - 0.65f * (y / (screenH * 0.5f)).coerceIn(0f, 1f)
+        }
 
+        // First screen: the name, their facts and a few lines about them on the left, the photo on the
+        // right (as Sinema Gecesi's poster); the first row of their films stands whole below.
         val head = ui.hbox()
         head.clipChildren = false
+        head.clipToPadding = false
+        head.gravity = Gravity.BOTTOM
+        head.setPadding(0, ui.u(70), 0, 0)
+        head.minimumHeight = screenH - ui.u(480)
+        val info = ui.vbox()
+        info.clipChildren = false
+        info.clipToPadding = false
+        info.addView(ui.label(if (directing) "YÖNETMEN" else "OYUNCU"))
+        val title = ui.text(name, 72, C.TEXT, 800)
+        title.letterSpacing = -0.025f
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.setLineSpacing(0f, 0.92f)
+        title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
+        name_ = title
+        info.addView(title, ui.ll(w, w, top = 12))
+        val facts = ui.text(if (directing) "Yönetmen" else "Oyuncu", 22, C.TEXT2, 500)
+        facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        info.addView(facts, ui.ll(w, w, top = 20))
+        val bio = ui.text("Hazırlanıyor…", 22, C.TEXT, 400)
+        bio.maxLines = 4
+        bio.ellipsize = TextUtils.TruncateAt.END
+        bio.maxWidth = ui.u(900)
+        bio.setLineSpacing(0f, 1.38f)
+        // Plain words over the shade; chosen, the white plate with dark text (OK opens it all).
+        val pad = ui.u(20)
+        bio.setPadding(pad, ui.u(12), pad, ui.u(12))
+        bio.isFocusable = true
+        bio.isClickable = true
+        val plate = ui.round(Color.WHITE, 18)
+        fun styleBio(f: Boolean) {
+            bio.background = if (f) plate else null
+            bio.setTextColor(if (f) C.INK else Color.argb(225, 255, 255, 255))
+            if (f) bio.setShadowLayer(0f, 0f, 0f, 0) else bio.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(160, 0, 0, 0))
+        }
+        styleBio(false)
+        bio.setOnFocusChangeListener { v, f ->
+            styleBio(f)
+            ui.lift(v, f, 1.015f, 14)
+        }
+        bio.setOnClickListener {
+            val open = bio.maxLines == Integer.MAX_VALUE
+            bio.maxLines = if (open) 4 else Integer.MAX_VALUE
+            bio.ellipsize = if (open) TextUtils.TruncateAt.END else null
+        }
+        info.addView(bio, ui.ll(w, w, left = -20, top = 22 - 12))
+        head.addView(info, ui.ll(0, w, weight = 1f, right = 60))
         val photo = FrameLayout(this)
         photo.background = ui.round(C.CARD, D.CARD)
         photo.clipToOutline = true
+        photo.elevation = ui.uf(30)
+        this.photo = photo
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         photo.addView(img, ui.fl(m, m))
         head.addView(photo, ui.ll(ui.u(240), ui.u(360)))
-        val info = ui.vbox()
-        val title = ui.text(name, 54, C.TEXT, 700)
-        title.maxLines = 2
-        info.addView(title)
-        val facts = ui.text(if (directing) "Yönetmen" else "Oyuncu", 21, C.TEXT2, 600)
-        info.addView(facts, ui.ll(w, w, top = 10))
-        val bio = ui.text("Hazırlanıyor…", 21, C.TEXT2, 400)
-        bio.maxLines = 9
-        bio.ellipsize = TextUtils.TruncateAt.END
-        bio.setLineSpacing(0f, 1.25f)
-        info.addView(bio, ui.ll(m, w, top = 22))
-        head.addView(info, ui.ll(0, w, weight = 1f, left = 48))
         page.addView(head, ui.ll(m, w))
 
-        label = ui.text("FİLMLERİ VE DİZİLERİ", 16, C.TEXT3, 800)
-        label.letterSpacing = 0.12f
-        page.addView(label, ui.ll(w, w, top = 46, bottom = 18))
+        label = ui.label("FİLMLERİ VE DİZİLERİ")
+        page.addView(label, ui.ll(w, w, top = 40, bottom = 18))
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
@@ -122,9 +188,30 @@ class PersonActivity : Activity() {
                 facts.text = factsOf(person, directing)
                 bio.text = person.optString("biography").ifBlank { "Hakkında bir yazı yok." }
                 watched = seen
+                showBehind(works)
                 show(works)
             }
         }.start()
+    }
+
+    /** Their best-known work's picture behind the page; its colour lights the name and the photo. */
+    private fun showBehind(works: List<Pick>) {
+        val p = works.firstOrNull { it.backdrop.isNotEmpty() } ?: return
+        val width = resources.displayMetrics.widthPixels
+        Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop, width, back) { ok ->
+            if (!ok) return@load
+            back.animate().alpha(1f).setDuration(700).start()
+            val bmp = when (val d = back.drawable) {
+                is android.graphics.drawable.BitmapDrawable -> d.bitmap
+                is android.graphics.drawable.TransitionDrawable ->
+                    (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                else -> null
+            }
+            val c = bmp?.let { Fx.accent(it) } ?: 0
+            if (c == 0) return@load
+            name_?.let { HomeLook.tintTitle(it, c) }
+            HomeLook.glow(photo, c)
+        }
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =

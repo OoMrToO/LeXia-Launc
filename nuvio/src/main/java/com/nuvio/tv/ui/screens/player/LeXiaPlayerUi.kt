@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -830,6 +831,17 @@ internal fun LeXiaPlayerControls(
         runCatching { streamInfoFocusRequester.requestFocus() }
         Unit
     }
+    // The list's first row: ▼ on "Diğer" goes into the list while it is open (not down to the bar).
+    val moreFirst = remember { FocusRequester() }
+    // The options stay while the remote is on them. The player hides its controls three seconds
+    // after the last move; resting on the top buttons or in the "Diğer" list lost them (TV, 1 Aralık:
+    // the top row closed before "Kaynak" was pressed, the bar took the remote and the list stayed open).
+    LaunchedEffect(topHasFocus, moreOpen) {
+        while (topHasFocus || moreOpen) {
+            onResetHideTimer()
+            delay(1000)
+        }
+    }
     var quality by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(uiState.currentStreamUrl, uiState.isBuffering, uiState.internalPlayerEngine, uiState.audioTracks.firstOrNull { it.isSelected }?.index) {
         repeat(3) {
@@ -940,7 +952,7 @@ internal fun LeXiaPlayerControls(
                     label = "Diğer",
                     onClick = { moreOpen = true },
                     focusRequester = streamInfoFocusRequester,
-                    down = barTarget,
+                    down = if (moreOpen) moreFirst else barTarget,
                     onFocused = onResetHideTimer,
                     accent = accent,
                     active = moreOpen
@@ -960,6 +972,16 @@ internal fun LeXiaPlayerControls(
                 .padding(top = 86.dp, end = 48.dp)
         ) {
             LeXiaMoreMenu(
+                first = moreFirst,
+                aspectMode = uiState.aspectMode,
+                tunneling = uiState.tunnelingEnabled,
+                tunneledFill = uiState.tunneledSurfaceFill,
+                onAspectMode = { target ->
+                    // The player only steps to the next fit: it is stepped until the chosen one.
+                    val n = AspectMode.entries.size
+                    repeat((target.ordinal - uiState.aspectMode.ordinal + n) % n) { onToggleAspectRatio() }
+                },
+                onLeave = { moreOpen = false },
                 speed = uiState.playbackSpeed,
                 hasScenes = uiState.chapters.isNotEmpty() && !live,
                 accent = accent,
@@ -1200,6 +1222,12 @@ private fun Modifier.lexiaPanel(radius: Int = 22): Modifier = this
  */
 @Composable
 private fun LeXiaMoreMenu(
+    first: FocusRequester,
+    aspectMode: AspectMode,
+    tunneling: Boolean,
+    tunneledFill: Boolean,
+    onAspectMode: (AspectMode) -> Unit,
+    onLeave: () -> Unit,
     speed: Float,
     hasScenes: Boolean,
     accent: Color,
@@ -1212,27 +1240,87 @@ private fun LeXiaMoreMenu(
     onClose: () -> Unit,
     onFocused: () -> Unit
 ) {
-    var speeds by remember { mutableStateOf(false) }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(speeds) {
-        delay(40)
-        runCatching { first.requestFocus() }
+    // 0: the list, 1: speeds, 2: picture fits.
+    var page by remember { mutableIntStateOf(0) }
+    LaunchedEffect(page) {
+        // Into the list as soon as it is laid out (a few tries: the first frame may not have it yet).
+        repeat(5) {
+            delay(40)
+            if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
     }
+    // The remote left the list (to the bar, the top buttons…): the list closes, nothing stays open.
+    var inside by remember { mutableStateOf(false) }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(inside) {
+        if (!inside && entered) {
+            delay(250)
+            if (!inside) onLeave()
+        }
+    }
+    val fitName = if (tunneling) stringResource(if (tunneledFill) R.string.player_aspect_stretch else R.string.player_aspect_fit)
+        else stringResource(aspectMode.labelResId)
     Column(
         Modifier
+            .onFocusChanged {
+                inside = it.hasFocus
+                if (it.hasFocus) entered = true
+            }
             .width(320.dp)
             .lexiaPanel()
             .padding(8.dp)
             .animateContentSize(tween(200)),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        if (!speeds) {
+        if (page == 0) {
             MenuRow(icon = LeXiaIcons.speed, label = "Hız", value = speedName(speed), accent = accent, focusRequester = first,
-                onUp = onClose, onClick = { speeds = true }, onFocused = onFocused)
-            MenuRow(painter = aspect, label = "Görüntü", accent = accent, onClick = onAspect, onFocused = onFocused)
+                onUp = onClose, onClick = { page = 1 }, onFocused = onFocused)
+            MenuRow(painter = aspect, label = "Görüntü", value = fitName, accent = accent, onClick = { page = 2 }, onFocused = onFocused)
             if (hasScenes) MenuRow(icon = LeXiaIcons.scenes, label = "Sahneler", accent = accent, onClick = onScenes, onFocused = onFocused)
             MenuRow(icon = LeXiaIcons.info, label = "Bilgi", accent = accent, onClick = onInfo, onFocused = onFocused)
             MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, onClick = onEngine, onFocused = onFocused)
+        } else if (page == 2) {
+            // The picture's fits, each by name, the current one ticked; ◀ back to the list.
+            Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(LeXiaIcons.chevronBack, null, tint = Dim, modifier = Modifier.size(14.dp))
+                Text(
+                    "GÖRÜNTÜ",
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+            if (tunneling) {
+                // This TV plays the picture straight to the screen: only fit or fill.
+                listOf(false, true).forEachIndexed { i, fill ->
+                    MenuRow(
+                        label = stringResource(if (fill) R.string.player_aspect_stretch else R.string.player_aspect_fit),
+                        selected = fill == tunneledFill,
+                        accent = accent,
+                        focusRequester = if (fill == tunneledFill) first else null,
+                        compact = true,
+                        first = i == 0,
+                        last = i == 1,
+                        onLeft = { page = 0 },
+                        onClick = { if (fill != tunneledFill) onAspect() },
+                        onFocused = onFocused
+                    )
+                }
+            } else {
+                AspectMode.entries.forEachIndexed { i, mode ->
+                    MenuRow(
+                        label = stringResource(mode.labelResId),
+                        selected = mode == aspectMode,
+                        accent = accent,
+                        focusRequester = if (mode == aspectMode) first else null,
+                        compact = true,
+                        first = i == 0,
+                        last = i == AspectMode.entries.lastIndex,
+                        onLeft = { page = 0 },
+                        onClick = { onAspectMode(mode) },
+                        onFocused = onFocused
+                    )
+                }
+            }
         } else {
             Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(LeXiaIcons.chevronBack, null, tint = Dim, modifier = Modifier.size(14.dp))
@@ -1252,7 +1340,7 @@ private fun LeXiaMoreMenu(
                     compact = true,
                     first = i == 0,
                     last = i == PLAYBACK_SPEEDS.lastIndex,
-                    onLeft = { speeds = false },
+                    onLeft = { page = 0 },
                     onClick = { onSpeed(rate) },
                     onFocused = onFocused
                 )
