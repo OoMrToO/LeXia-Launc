@@ -243,24 +243,28 @@ class MediaSourcePickerActivity : Activity() {
         heading.addView(TextView(this).apply {
             text = if (film.isSeries) "DİZİYİ İZLE" else "FİLMİ İZLE"
             textSize = 12f
-            letterSpacing = 0.22f
-            setTextColor(Color.argb(150, 255, 255, 255))
-            typeface = ui.font(700)
+            letterSpacing = 0.24f
+            setTextColor(Color.argb(160, 255, 255, 255))
+            typeface = ui.font(600)
         })
+        // The name as on the film page: large, bold, in the film's own light once its picture is in.
         val titleText = TextView(this).apply {
             text = film.title
-            textSize = 31f
+            textSize = 38f
             setTextColor(Color.WHITE)
-            typeface = ui.font(500)
+            typeface = ui.font(800)
+            letterSpacing = -0.02f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(dp(12).toFloat(), 0f, dp(2).toFloat(), Color.argb(130, 0, 0, 0))
         }
+        headTitle = titleText
         // The film's logo instead of its name, when it has one that shows on a dark page.
         if (film.logo.isNotBlank()) {
             val logo = ImageView(this).apply {
                 adjustViewBounds = true
-                maxHeight = dp(76)
-                maxWidth = dp(420)
+                maxHeight = dp(84)
+                maxWidth = dp(440)
                 scaleType = ImageView.ScaleType.FIT_START
                 visibility = View.GONE
             }
@@ -273,6 +277,40 @@ class MediaSourcePickerActivity : Activity() {
             }
         }
         heading.addView(titleText)
+        // One line of facts, as on the film page: the IMDb box, then year · length · genres.
+        val facts = film.details(2)
+        if (film.imdb > 0 || facts.isNotBlank()) {
+            val meta = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            // The yellow IMDb box (HomeLook's), sized to this page's larger words.
+            if (film.imdb > 0) {
+                meta.addView(TextView(this).apply {
+                    text = "IMDb"
+                    textSize = 11f
+                    setTextColor(Color.BLACK)
+                    typeface = ui.font(800)
+                    setPadding(dp(6), dp(1), dp(6), dp(1))
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#F5C518")); cornerRadius = dp(4).toFloat() }
+                })
+                meta.addView(TextView(this).apply {
+                    text = String.format(Locale("tr", "TR"), "%.1f", film.imdb)
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    typeface = ui.font(600)
+                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(7); rightMargin = dp(16) })
+            }
+            if (facts.isNotBlank()) meta.addView(TextView(this).apply {
+                text = facts
+                textSize = 15f
+                setTextColor(Color.argb(190, 255, 255, 255))
+                typeface = ui.font(500)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            heading.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        }
         top.addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val manage = action("Kaynakları yönet").apply {
             setOnClickListener {
@@ -1701,7 +1739,11 @@ class MediaSourcePickerActivity : Activity() {
             val bmp = if (ok) (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap else null
             bmp?.let { Fx.blurred(it, scale = 6, passes = 2) }?.let { picture.setImageBitmap(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) { paint(c); filmAccent = c }
+            if (c != 0) {
+                paint(c)
+                filmAccent = c
+                headTitle?.let { if (it.visibility == View.VISIBLE) HomeLook.tintTitle(it, c) }
+            }
         }
         return frame
     }
@@ -1713,6 +1755,8 @@ class MediaSourcePickerActivity : Activity() {
      */
     /** The film's own colour, read from its picture; the player takes it too. */
     private var filmAccent = 0
+    /** The name at the top (when there is no logo), in the film's light. */
+    private var headTitle: TextView? = null
 
     /** For the credits: a scene in them (TMDB) and films to offer ("Bunu sevdiysen"). */
     @Volatile private var creditsScene = 0

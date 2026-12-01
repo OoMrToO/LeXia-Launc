@@ -78,4 +78,21 @@ class DetailScreensTest {
             scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/film-sayfasi-satirlar.png") }
         }
     }
+
+    /** Sinema Gecesi with one film from Listem: the same look as the film page. */
+    @Test fun cinemaNight() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        File("build/shots").mkdirs()
+        val film = Pick(
+            title = "Uzak Yıldız", meta = "", backdrop = "/9SSEUrSqhljBMzRe4aBTh17rUaC.jpg", reason = "", trailer = "", logo = "",
+            overview = "Bir okul öğretmeni, uzak bir yıldız sisteminde, Dünya'yı kurtarmak için tek başına uyanır.",
+            imdb = 8.4, year = "2025", genres = listOf("Bilim Kurgu", "Macera"), runtime = 156, id = 999002,
+            poster = "/9SSEUrSqhljBMzRe4aBTh17rUaC.jpg", where = listOf("Netflix"), release = "2025-03-01"
+        )
+        Prefs(app).watchlist = listOf(film)
+        ActivityScenario.launch(CinemaNightActivity::class.java).use { scenario ->
+            settle(4000)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/sinema-gecesi.png") }
+        }
+    }
 }
