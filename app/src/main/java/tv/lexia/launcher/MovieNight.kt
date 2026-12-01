@@ -113,7 +113,7 @@ object MovieNight {
         col.clipChildren = false
         col.clipToPadding = false
         val label = ui.label("AKŞAM PLANI  ·  ${time(plan.at)}", Color.parseColor("#FFD9A8"))
-        col.addView(label)
+        col.addView(label, ui.ll(ui.wrap, ui.wrap))
         val title = ui.text(film.title, 84, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.maxLines = 2

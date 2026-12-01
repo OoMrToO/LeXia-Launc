@@ -87,6 +87,9 @@ class WatchHistoryActivity : Activity() {
         val low = View(this)
         low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(245, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
         frame.addView(low, ui.fl(m, ui.u(640), Gravity.BOTTOM))
+        val top = View(this)
+        top.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(190, 0, 0, 0), Color.TRANSPARENT)
+        frame.addView(top, ui.fl(m, ui.u(300), Gravity.TOP))
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
@@ -112,7 +115,7 @@ class WatchHistoryActivity : Activity() {
         hero.clipChildren = false
         hero.clipToPadding = false
         heroLabel = ui.label("")
-        hero.addView(heroLabel)
+        hero.addView(heroLabel, ui.ll(w, w))
         heroTitle = ui.text("", 72, C.TEXT, 800)
         heroTitle.letterSpacing = -0.02f
         heroTitle.gravity = Gravity.CENTER
@@ -434,7 +437,7 @@ class WatchHistoryActivity : Activity() {
         val bar = if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, stateOf(e)) else null
         Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(cw), img) { ok ->
             if (!ok || bar == null) return@load
-            val c = (img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { Fx.accent(it) } ?: 0
+            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
             if (c != 0) bar.background = ui.round(Fx.blend(c, Color.WHITE, 0.2f), 3)
         }
         // A series with a new episode out this week, not watched yet.

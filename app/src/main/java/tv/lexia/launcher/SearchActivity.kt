@@ -188,7 +188,7 @@ class SearchActivity : Activity() {
         peekMeta.gravity = Gravity.CENTER_VERTICAL
         peek.addView(peekMeta, ui.ll(w, w, top = 10))
         peek.visibility = View.GONE
-        page.addView(peek, ui.ll(m, w, top = 2, bottom = 18))
+        page.addView(peek, ui.ll(m, w, top = 2, bottom = 30))
 
         genreLabel = ui.label("TÜRLER", C.TEXT3)
         page.addView(genreLabel, ui.ll(w, w, top = 4, bottom = 6))

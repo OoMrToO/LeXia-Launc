@@ -6,6 +6,15 @@ import android.os.Looper
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import android.content.Intent
+import com.nuvio.tv.LeXiaNuvio
+import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonStreams
+import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.repository.StreamRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
@@ -59,6 +68,19 @@ class LookScreensTest {
         }
     }
 
+    /** Every view in [root], depth first. */
+    private fun views(root: android.view.View): List<android.view.View> =
+        listOf(root) + if (root is android.view.ViewGroup) (0 until root.childCount).flatMap { views(root.getChildAt(it)) } else emptyList()
+
+    /** As on the TV (no touch): what takes the remote can take focus here too. */
+    private fun remote(a: Activity) = views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+
+    /** The remote on the first focusable view that [ok] picks. */
+    private fun focus(a: Activity, ok: (android.view.View) -> Boolean) {
+        remote(a)
+        views(a.window.decorView).firstOrNull { it.isFocusable && it.isShown && ok(it) }?.requestFocus()
+    }
+
     @Test fun screens() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         File("build/shots").mkdirs()
@@ -79,14 +101,67 @@ class LookScreensTest {
             .put("digital", arr(listOf(digital)))
             .toString())
 
-        shot(WeekendActivity::class.java, "hafta-sonu")
+        // The weekend's second page (after "Başla"), the remote on its first film.
+        shot(WeekendActivity::class.java, "hafta-sonu") { a ->
+            remote(a)
+            views(a.window.decorView).firstOrNull { it.contentDescription == "Başla" }?.performClick()
+            settle(1500)
+            focus(a) { it is android.widget.FrameLayout && it.width in 1 until it.height }
+        }
         SearchActivity.pool = all
-        shot(SearchActivity::class.java, "arama")
-        shot(PlatformMonthActivity::class.java, "platformlar")
-        shot(CalendarActivity::class.java, "takvim")
-        shot(PosterWallActivity::class.java, "afis-duvari")
+        shot(SearchActivity::class.java, "arama") { a -> focus(a) { it.getTag(R.id.lexia_pick) != null } }
+        shot(PlatformMonthActivity::class.java, "platformlar") { a -> focus(a) { it is android.widget.FrameLayout && it.width in 1 until it.height } }
+        shot(CalendarActivity::class.java, "takvim") { a -> focus(a) { it is android.widget.FrameLayout && it.width > it.height } }
+        shot(PosterWallActivity::class.java, "afis-duvari") { a -> focus(a) { it.getTag(R.id.lexia_pick) != null } }
         DuelActivity.pending = all
-        shot(DuelActivity::class.java, "duello")
+        shot(DuelActivity::class.java, "duello") { a -> focus(a) { it is android.widget.FrameLayout && it.width > it.height } }
         shot(SettingsActivity::class.java, "ayarlar", 2500)
+        sources(app, dune)
+    }
+
+    private fun stream(provider: String, name: String, title: String) = Stream(
+        name = name, title = title, description = null, url = "https://example.com/$provider-${(name + title).hashCode()}.m3u8",
+        ytId = null, infoHash = null, fileIdx = null, externalUrl = null, behaviorHints = null,
+        addonName = provider, addonLogo = null
+    )
+
+    /** The source page: the best one on top, then Hepsi · Dublaj · Altyazılı · 4K beside "TÜM KAYNAKLAR", then the tiles. */
+    private fun sources(app: Application, film: Pick) {
+        app.getSharedPreferences(MediaAddonRepository.PREFS_NAME, android.content.Context.MODE_PRIVATE).edit()
+            .putString(MediaAddonRepository.KEY_INSTALLED, JSONArray().put(JSONObject()
+                .put("url", "https://example.com/addon").put("id", "example").put("name", "Örnek")
+                .put("types", JSONArray().put("movie")).put("resources", JSONArray().put("stream"))).toString())
+            .commit()
+        val groups = listOf(
+            AddonStreams("Imu", null, listOf(
+                stream("Imu", "Vidmody - 1080p", "Türkçe dublaj"),
+                stream("Imu", "HDFilmDelisi - 1080p", "dublaj")
+            )),
+            AddonStreams("JoyBoy", null, listOf(stream("JoyBoy", "JoyBoy - 1080p", "altyazılı"))),
+            AddonStreams("Liderfilm", null, listOf(stream("Liderfilm", "DiziMom - 720p", "altyazılı"))),
+            AddonStreams("Sinemaizle", null, listOf(stream("Sinemaizle", "Sinemaizle - 4K", "2160p HDR altyazılı"))),
+            AddonStreams("Filmekseni", null, listOf(stream("Filmekseni", "Filmekseni - 720p", "dublaj")))
+        )
+        LeXiaNuvio.streams = object : StreamRepository {
+            override fun setLocalPluginSearchPaused(paused: Boolean) = Unit
+            override fun getStreamsFromAllAddons(
+                type: String, videoId: String, season: Int?, episode: Int?, forceRefresh: Boolean,
+                priorityBingeGroup: String?, preferredPluginOnly: Boolean, continuePluginOnly: Boolean
+            ): Flow<NetworkResult<List<AddonStreams>>> = flowOf(NetworkResult.Success(groups))
+            override suspend fun getCachedStreamsFromAllAddons(type: String, videoId: String, season: Int?, episode: Int?): List<AddonStreams>? = null
+            override suspend fun getStreamsFromAddon(addon: Addon, type: String, videoId: String): NetworkResult<List<Stream>> =
+                NetworkResult.Success(emptyList())
+        }
+        Prefs(app).playAutoSource = false
+        val withImdb = Pick.from(film.toJson().put("imdbId", "tt15239678"))
+        val intent = Intent(app, MediaSourcePickerActivity::class.java).putExtra("media.pick", withImdb.toJson().toString())
+        ActivityScenario.launch<MediaSourcePickerActivity>(intent).use { scenario ->
+            settle(7000)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/kaynak-listesi.png") }
+            // The remote on "Dublaj": only the dubbed copies stay.
+            scenario.onActivity { a -> a.window.decorView.findViewWithTag<android.view.View>("filter:dub")?.performClick() }
+            settle(1500)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/kaynak-dublaj.png") }
+        }
     }
 }

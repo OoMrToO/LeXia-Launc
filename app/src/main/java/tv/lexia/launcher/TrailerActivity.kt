@@ -1672,7 +1672,7 @@ class TrailerActivity : Activity() {
         card.clipChildren = false
         card.clipToPadding = false
         val head = ui.label(if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ", barColor)
-        card.addView(head)
+        card.addView(head, ui.ll(ui.wrap, ui.wrap))
         val t = ui.text(p?.title ?: currentTitle, 84, C.TEXT, 800)
         t.letterSpacing = -0.02f
         t.maxLines = 2

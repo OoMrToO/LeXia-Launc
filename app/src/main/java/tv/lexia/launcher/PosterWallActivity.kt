@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -380,7 +379,7 @@ class PosterWallActivity : Activity() {
     /** The page's light takes the chosen poster's colour (none until its picture is here). */
     private fun tint(p: Pick?) {
         val bmp = p?.let { pick -> rows.asSequence().flatten().firstOrNull { it.pick === pick } }
-            ?.let { (it.img.drawable as? BitmapDrawable)?.bitmap }
+            ?.let { Img.bitmapOf(it.img) }
         val accent = bmp?.let { Fx.accent(it) } ?: 0
         // The name in the film's own light, as on the home screen.
         HomeLook.tintTitle(titleText, accent)

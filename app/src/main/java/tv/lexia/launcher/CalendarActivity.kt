@@ -125,7 +125,7 @@ class CalendarActivity : Activity() {
         head.clipChildren = false
         head.clipToPadding = false
         headTag = ui.label("")
-        head.addView(headTag)
+        head.addView(headTag, ui.ll(w, w))
         headLogo = ImageView(this)
         headLogo.adjustViewBounds = true
         headLogo.maxHeight = ui.u(110)
@@ -212,6 +212,7 @@ class CalendarActivity : Activity() {
         setContentView(frame)
         Sound.attach(this)
         first?.requestFocus()
+        if (current == null) firstItem?.let { showHead(it) }
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()
     }
@@ -335,9 +336,15 @@ class CalendarActivity : Activity() {
             val box = ui.vbox()
             box.gravity = Gravity.CENTER_HORIZONTAL
             val name = if (i == 0) "Bugün" else dayName.format(c.time).replace(".", "").replaceFirstChar { it.titlecase(tr) }
-            val chip = ui.text(name + "\n" + c.get(Calendar.DAY_OF_MONTH), 18, if (has) C.TEXT else C.TEXT3, 700)
+            // The day's name small and spaced, its number large (as the approved drawing).
+            val words = android.text.SpannableStringBuilder()
+            words.append(name.uppercase(tr), android.text.style.RelativeSizeSpan(0.78f), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            words.append("\n")
+            words.append(c.get(Calendar.DAY_OF_MONTH).toString(), android.text.style.RelativeSizeSpan(1.75f), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val chip = ui.text(words, 18, if (has) C.TEXT else C.TEXT3, 700)
             chip.gravity = Gravity.CENTER
-            chip.setLineSpacing(0f, 1.05f)
+            chip.letterSpacing = 0.04f
+            chip.setLineSpacing(0f, 0.95f)
             chip.setPadding(0, ui.u(12), 0, ui.u(12))
             chip.isFocusable = has
             chip.isClickable = has
@@ -429,6 +436,7 @@ class CalendarActivity : Activity() {
 
     /** Kaçırdıkların first, then one row per day; returns the first card. */
     private fun buildList(): View? {
+        firstItem = null
         col.removeAllViews()
         dayRows.clear()
         val w = ui.wrap
@@ -518,7 +526,11 @@ class CalendarActivity : Activity() {
     private class ViewGroupLike(ctx: android.content.Context, val focusable: View) : LinearLayout(ctx)
 
     /** A card: the picture, its date ("27 KAS") and what it is (Sinema, Dijital, Yeni bölüm) as badges. */
+    /** The first card the list drew: its words stand above before the remote has moved. */
+    private var firstItem: Item? = null
+
     private fun card(item: Item): View {
+        if (firstItem == null) firstItem = item
         val p = item.pick
         val card = FrameLayout(this)
         card.isFocusable = true
@@ -721,7 +733,7 @@ class CalendarActivity : Activity() {
         val old = front
         Img.load(this, if (resources.displayMetrics.widthPixels > 1280) "original" else "w1280", p.backdrop, resources.displayMetrics.widthPixels, target) { ok ->
             if (!ok) return@load
-            if (current === item) applyTone((target.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { Fx.accent(it) } ?: 0)
+            if (current === item) applyTone(Img.bitmapOf(target)?.let { Fx.accent(it) } ?: 0)
             // Both pictures sit under the shades; one fades in as the other fades out.
             target.animate().alpha(0.55f).setDuration(D.SLOW).start()
             old?.animate()?.alpha(0f)?.setDuration(D.SLOW)?.start()

@@ -10,3 +10,4 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 - **Sürüm 75–85 ve TV geri bildirimleri:** Bitti.
 - **Ertelenen kod sağlamlığı turu:** Bitti (#130).
 - **Diğer ekranlar yeni görünüm (1 Aralık):** fragman, hafta sonu, arama, kütüphane, kaynak listesi, afiş duvarı, düello, platformlar, takvim, ayarlar HomeLook diline geçti. **TV'de henüz denenmedi.**
+- **Diğer ekranlar ikinci tur ve cila (1 Aralık):** kaynak süzgeci ve kartları taslağa birebir, Kütüphanem yatay kartlar, film gecesi, film sayfası sekmeleri; hizalama ve renk hataları düzeldi. **TV'de henüz denenmedi.**

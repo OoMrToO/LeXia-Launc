@@ -185,7 +185,7 @@ class PlatformMonthActivity : Activity() {
         hero.clipChildren = false
         hero.clipToPadding = false
         val where = ui.label("${TrailerActivity.locative(name)} yeni".uppercase(tr))
-        hero.addView(where)
+        hero.addView(where, ui.ll(ui.wrap, ui.wrap))
         val title = ui.text("", 76, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.gravity = android.view.Gravity.CENTER
@@ -317,7 +317,7 @@ class PlatformMonthActivity : Activity() {
         pictureSoon.postDelayed({
             if (isFinishing) return@postDelayed
             Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false) { ok ->
-                val b = (backdrop.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                val b = Img.bitmapOf(backdrop)
                 tone = if (ok && b != null) Fx.accent(b) else 0
                 heroTitle?.let { HomeLook.tintTitle(it, tone) }
                 heroPlay?.let { HomeLook.stylePlay(ui, it, tone) }

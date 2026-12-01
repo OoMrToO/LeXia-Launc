@@ -106,7 +106,7 @@ class DuelActivity : Activity() {
         val head = ui.vbox()
         head.gravity = Gravity.CENTER_HORIZONTAL
         roundText = ui.label("")
-        head.addView(roundText)
+        head.addView(roundText, ui.ll(ui.wrap, ui.wrap))
         head.addView(ui.text("Hangisini izlemek istersin?", 60, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 12))
         val hl = ui.fl(ui.match, ui.wrap, Gravity.TOP)
         hl.topMargin = ui.u(80)
@@ -119,7 +119,7 @@ class DuelActivity : Activity() {
         val foot = ui.vbox()
         foot.gravity = Gravity.CENTER_HORIZONTAL
         dots = ui.hbox()
-        foot.addView(dots)
+        foot.addView(dots, ui.ll(ui.wrap, ui.wrap))
         foot.addView(ui.text("◀ ▶  seç   ·   OK  kazansın   ·   Kazanan bir sonraki filmle karşılaşır", 21, C.TEXT3, 500), ui.ll(ui.wrap, ui.wrap, top = 28))
         val fl = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
         fl.bottomMargin = ui.u(80)
@@ -189,7 +189,7 @@ class DuelActivity : Activity() {
             if (!ok) return@load
             if (box.isFocused) glowOf(img)
             // The name in the film's own light, as on the home screen.
-            ((img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)?.let { HomeLook.tintTitle(t, Fx.accent(it)) }
+            Img.bitmapOf(img)?.let { HomeLook.tintTitle(t, Fx.accent(it)) }
         }
         // The light sweep and coloured glow every chosen LeXia card has.
         val shine = Fx.decorate(ui, box, 22)
@@ -251,7 +251,7 @@ class DuelActivity : Activity() {
         col.clipChildren = false
         col.clipToPadding = false
         val label = ui.label("BU AKŞAMIN FİLMİ  ·  DÜELLONUN KAZANANI", Color.parseColor("#FFD9A8"))
-        col.addView(label)
+        col.addView(label, ui.ll(ui.wrap, ui.wrap))
         val t = ui.text(p.title, 88, C.TEXT, 800)
         t.letterSpacing = -0.02f
         t.maxLines = 2
