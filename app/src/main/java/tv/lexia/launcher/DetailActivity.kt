@@ -518,7 +518,7 @@ class DetailActivity : Activity() {
         tabs.clipChildren = false
         tabs.clipToPadding = false
         tabs.setPadding(ui.u(6), ui.u(10), ui.u(6), ui.u(10))
-        col.addView(tabs, ui.ll(m, w, top = 0, bottom = 20, left = -6))
+        col.addView(tabs, ui.ll(w, w, top = 0, bottom = 20))
         val parts = ArrayList<Pair<String, View>>()
         if (hasEpisodes) {
             val episodesLabel = label("BÖLÜMLER")
@@ -559,7 +559,7 @@ class DetailActivity : Activity() {
         parts.add("Hakkında" to about)
         col.addView(about, ui.ll(m, w, top = 46))
         for ((name, target) in parts) {
-            val chip = ui.pill(name, 50, 18)
+            val chip = HomeLook.segment(ui, name, false, 18)
             chip.setOnClickListener {
                 val y = (target.top - ui.u(170)).coerceAtLeast(0)
                 scroll.smoothScrollTo(0, y)
@@ -570,8 +570,9 @@ class DetailActivity : Activity() {
                 own?.onFocusChange(v, f)
                 if (f) heroInView()
             }
-            tabs.addView(chip, ui.ll(w, ui.u(50), right = 14))
+            tabs.addView(chip, ui.ll(w, ui.u(48), right = 4))
         }
+        HomeLook.capsule(ui, tabs)
 
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
         stuck = stickyTitle()
@@ -1166,11 +1167,13 @@ class DetailActivity : Activity() {
 
     private fun renderSeasons() {
         seasonRow.removeAllViews()
+        seasonRow.background = null
+        seasonRow.setPadding(0, 0, 0, 0)
         val seasons = seasonsOf(episodeList)
         if (seasons.size < 2) return
         seasons.forEach { number ->
             val chosen = number == shownSeason
-            val pill = ui.pill(if (number > 0) "$number. Sezon" else "Özel bölümler", 54, 19, primary = chosen)
+            val pill = HomeLook.segment(ui, if (number > 0) "$number. Sezon" else "Özel bölümler", chosen, 19)
             val style = pill.onFocusChangeListener
             pill.setOnFocusChangeListener { v, f ->
                 style?.onFocusChange(v, f)
@@ -1184,8 +1187,9 @@ class DetailActivity : Activity() {
                 seasonRow.findViewWithTag<View>("season:$number")?.requestFocus()
             }
             pill.tag = "season:$number"
-            seasonRow.addView(pill, ui.ll(ui.wrap, ui.wrap, right = 16))
+            seasonRow.addView(pill, ui.ll(ui.wrap, ui.u(50), right = 4))
         }
+        HomeLook.capsule(ui, seasonRow)
     }
 
     private fun renderEpisodes() {

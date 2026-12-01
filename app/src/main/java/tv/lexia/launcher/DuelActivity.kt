@@ -23,7 +23,7 @@ class DuelActivity : Activity() {
 
     companion object {
         private const val ROUNDS = 5
-        private var pending: List<Pick> = emptyList()
+        internal var pending: List<Pick> = emptyList()
 
         fun open(a: Activity, films: List<Pick>) {
             pending = films

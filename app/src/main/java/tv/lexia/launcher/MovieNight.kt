@@ -99,42 +99,46 @@ object MovieNight {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         img.alpha = 0f
         root.addView(img, ui.fl(ui.match, ui.match))
+        // As the home screen's film (HomeLook): dark from the right, the words centred there.
         val shade = View(a)
-        shade.background = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(235, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(40, 0, 0, 0)
-        )
+        shade.background = HomeLook.rightShade(ui)
         root.addView(shade, ui.fl(ui.match, ui.match))
         val low = View(a)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
-        root.addView(low, ui.fl(ui.match, ui.u(520), Gravity.BOTTOM))
+        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
+        root.addView(low, ui.fl(ui.match, ui.u(420), Gravity.BOTTOM))
 
+        var tone = 0
         val col = ui.vbox()
+        col.gravity = Gravity.CENTER_HORIZONTAL
         col.clipChildren = false
         col.clipToPadding = false
-        col.addView(ui.label("AKŞAM PLANI  ·  ${time(plan.at)}", Color.parseColor("#FFD9A8")))
+        val label = ui.label("AKŞAM PLANI  ·  ${time(plan.at)}", Color.parseColor("#FFD9A8"))
+        col.addView(label)
         val title = ui.text(film.title, 84, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.maxLines = 2
-        col.addView(title, ui.ll(ui.u(860), ui.wrap, top = 14))
-        val bits = ArrayList<String>()
-        if (film.imdb > 0) bits.add(String.format(Locale("tr", "TR"), "IMDb %.1f", film.imdb))
-        if (film.meta.isNotEmpty()) bits.add(film.meta)
-        col.addView(ui.text(bits.joinToString("  ·  "), 24, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 14))
-        col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400), ui.ll(ui.wrap, ui.wrap, top = 26))
+        title.gravity = Gravity.CENTER
+        col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 14))
+        col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400).also { it.gravity = Gravity.CENTER; it.alpha = 0.9f }, ui.ll(ui.wrap, ui.wrap, top = 16))
+        val meta = ui.hbox()
+        meta.gravity = Gravity.CENTER_VERTICAL
+        if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
+        if (film.meta.isNotEmpty()) meta.addView(ui.text(film.meta, 22, C.TEXT2, 500))
+        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 20))
 
-        // The ticket waits at the bottom right; "Filmi başlat" tears its stub off and starts the film.
+        // The ticket waits at the bottom left; "İzle" tears its stub off and starts the film.
         val ticket = Ticket.build(a, ui, film, plan.at)
-        val tlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END)
-        tlp.rightMargin = ui.u(30)
+        val tlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
+        tlp.leftMargin = ui.u(30)
         tlp.bottomMargin = ui.u(70)
         ticket.view.scaleX = 0.78f
         ticket.view.scaleY = 0.78f
 
         val buttons = ui.hbox()
+        buttons.gravity = Gravity.TOP
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        val start = ui.pill("▶   Filmi başlat", 64, 23, primary = true)
+        val start = HomeLook.play(ui, a, "İzle") { tone }
         start.setOnClickListener {
             Ticket.tear(ticket.stub) {
                 clear(prefs)
@@ -142,29 +146,25 @@ object MovieNight {
                 MediaSourcePickerActivity.open(a, film)
             }
         }
-        buttons.addView(start)
-        if (film.trailer.isNotEmpty()) {
-            val tr = ui.pill("▶   Fragman", 64, 23)
-            tr.setOnClickListener { TrailerActivity.open(a, film) }
-            buttons.addView(tr)
+        buttons.addView(start, ui.ll(ui.wrap, ui.u(76), right = 14))
+        fun round(name: String, icon: Int, go: () -> Unit) {
+            val b = HomeLook.round(ui, a, name, icon) { tone }
+            b.setOnClickListener { go() }
+            buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
         }
-        val info = ui.pill("Detaylar", 64, 23)
-        info.setOnClickListener {
+        if (film.trailer.isNotEmpty()) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(a, film) }
+        round("Detaylar", R.drawable.ic_info) {
             d.dismiss()
             openDetail(film)
         }
-        buttons.addView(info)
-        val close = ui.pill("Kapat", 64, 23)
-        close.setOnClickListener {
+        round("Kapat", R.drawable.ic_close) {
             clear(prefs)
             d.dismiss()
         }
-        buttons.addView(close)
-        col.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 44))
+        col.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 40))
 
-        val clp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        clp.leftMargin = ui.u(130)
-        clp.bottomMargin = ui.u(110)
+        val clp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
+        clp.rightMargin = ui.u(120)
         root.addView(col, clp)
         root.addView(ticket.view, tlp)
         d.setContentView(root)
@@ -179,6 +179,14 @@ object MovieNight {
                 val b = Net.bitmap("https://image.tmdb.org/t/p/" + (if (w > 1280) "original" else "w1280") + film.backdrop, w, true)
                 a.runOnUiThread {
                     if (b != null && d.isShowing) {
+                        // The film's own colour: its name, İzle and the label.
+                        val c = Fx.accent(b)
+                        if (c != 0) {
+                            tone = c
+                            HomeLook.tintTitle(title, c)
+                            HomeLook.stylePlay(ui, start, c)
+                            label.setTextColor(Fx.blend(c, Color.WHITE, 0.35f))
+                        }
                         img.setImageBitmap(b)
                         img.scaleX = 1.06f
                         img.scaleY = 1.06f

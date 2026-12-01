@@ -1721,6 +1721,8 @@ class MediaSourcePickerActivity : Activity() {
         }
         updateStatus()
         val inList = content.findFocus() != null
+        // On the filter while the list fills: the remote stays on it.
+        val onFilter = (currentFocus?.tag as? String)?.takeIf { it.startsWith("filter:") }
         clearContent(showSourceControls = true)
         var focus: View? = null
         var firstCard: View? = null
@@ -1769,7 +1771,9 @@ class MediaSourcePickerActivity : Activity() {
         if (film.isSeries) addBackToEpisodes()
         // A list that is still filling keeps the remote where it was (on its source, or on a button
         // above the list); a new list starts on its first source.
-        if (inList || !listShown) focusLater(focus ?: firstCard)
+        val filterChip = onFilter?.let { content.findViewWithTag<View>(it) }
+        if (filterChip != null) focusLater(filterChip)
+        else if (inList || !listShown) focusLater(focus ?: firstCard)
         listShown = true
     }
 
