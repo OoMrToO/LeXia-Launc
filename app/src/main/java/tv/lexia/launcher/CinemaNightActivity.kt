@@ -117,6 +117,10 @@ class CinemaNightActivity : Activity() {
     private lateinit var logo: ImageView
     private lateinit var title: TextView
     private lateinit var meta: TextView
+    /** The IMDb box before the facts (HomeLook), changed with each film. */
+    private lateinit var metaRow: LinearLayout
+    /** The film's own colour, read from its picture (0 until it is in): İzle and the name take it. */
+    private var accent = 0
     private lateinit var reason: TextView
     /** Why this film, in one plain line (under the story line). */
     private lateinit var whyLine: TextView
@@ -353,7 +357,6 @@ class CinemaNightActivity : Activity() {
             val end = Calendar.getInstance().apply { add(Calendar.MINUTE, p.runtime) }
             bits.add(String.format(tr, "şimdi başlarsan %02d:%02d gibi biter", end.get(Calendar.HOUR_OF_DAY), end.get(Calendar.MINUTE)))
         }
-        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         return bits.joinToString("  ·  ")
     }
 
@@ -368,16 +371,18 @@ class CinemaNightActivity : Activity() {
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
         stage.addView(picture, ui.fl(m, m))
         frame.addView(stage, ui.fl(m, m))
-        // Shade for the words: dark on the left and at the bottom, the picture free on the right.
+        // Shade for the words, as on the film page: deep on the left and gone by two thirds of the
+        // width, a long soft fall at the bottom; the picture free on the right.
         val left = View(this)
         left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(240, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.argb(40, 0, 0, 0))
+            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
+            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0))
         frame.addView(left, ui.fl(m, m))
         shadeLeft = left
         val low = View(this)
         low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP,
-            Color.BLACK, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
-        frame.addView(low, ui.fl(m, ui.u(520), Gravity.BOTTOM))
+            Color.BLACK, Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT)
+        frame.addView(low, ui.fl(m, ui.u(560), Gravity.BOTTOM))
         shadeLow = low
 
         val row = ui.hbox()
@@ -399,22 +404,30 @@ class CinemaNightActivity : Activity() {
         logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(w, w, top = 22))
-        title = ui.text("", 76, C.TEXT, 800)
+        title = ui.text("", 72, C.TEXT, 800)
         title.letterSpacing = -0.025f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
+        title.setLineSpacing(0f, 0.92f)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
-        col.addView(title, ui.ll(m, w, top = 16))
-        meta = ui.text("", 22, C.TEXT2, 600)
+        col.addView(title, ui.ll(m, w, top = 10))
+        // One line of facts as on the film page: the IMDb box, then year · genres · length · end.
+        metaRow = ui.hbox()
+        metaRow.gravity = Gravity.CENTER_VERTICAL
+        meta = ui.text("", 22, C.TEXT2, 500)
         meta.maxLines = 1
         meta.ellipsize = TextUtils.TruncateAt.END
-        col.addView(meta, ui.ll(m, w, top = 18))
-        reason = ui.text("", 26, C.TEXT, 500)
+        meta.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        metaRow.addView(meta, ui.ll(0, w, weight = 1f))
+        col.addView(metaRow, ui.ll(m, w, top = 20))
+        reason = ui.text("", 26, C.TEXT, 400)
         reason.maxLines = 2
         reason.ellipsize = TextUtils.TruncateAt.END
-        reason.setLineSpacing(0f, 1.15f)
-        col.addView(reason, ui.ll(m, w, top = 26))
-        whyLine = ui.text("", 22, C.TEXT2, 600)
+        reason.maxWidth = ui.u(900)
+        reason.setLineSpacing(0f, 1.25f)
+        reason.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(160, 0, 0, 0))
+        col.addView(reason, ui.ll(m, w, top = 24))
+        whyLine = ui.text("", 20, C.TEXT2, 500)
         whyLine.maxLines = 1
         whyLine.ellipsize = TextUtils.TruncateAt.END
         col.addView(whyLine, ui.ll(m, w, top = 16))
@@ -428,27 +441,31 @@ class CinemaNightActivity : Activity() {
         statusRow.visibility = View.INVISIBLE
         col.addView(statusRow, ui.ll(w, w, top = 30))
 
+        // As the film page and the home screen (HomeLook): İzle filled with the film's colour, the rest
+        // round glass buttons named below.
         val buttons = ui.hbox()
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        buttons.setPadding(ui.u(4), ui.u(10), 0, ui.u(10))
-        playBtn = ui.pill("▶   Bu filmi izle", 72, 25, primary = true)
+        buttons.gravity = Gravity.TOP
+        buttons.setPadding(0, ui.u(10), 0, ui.u(10))
+        playBtn = HomeLook.play(ui, this, "Bu filmi izle") { accent }
         playBtn.setOnClickListener { play() }
-        val other = ui.pill("Başka film seç", 72, 25)
-        other.setOnClickListener {
+        fun act(label: String, icon: Int, go: () -> Unit): LinearLayout {
+            val b = HomeLook.round(ui, this, label, icon) { accent }
+            b.setOnClickListener { go() }
+            return b
+        }
+        val other = act("Başka film", R.drawable.ic_dice) {
             film?.let { keepAway(it.key, PASSED_MS) }
             showNext(first = false)
         }
         // "Ruh hali": a mood narrows the choice (the search understands the same words).
-        moodBtn = ui.pill("Ruh hali", 72, 25)
-        moodBtn.setOnClickListener { askMood() }
-        val details = ui.pill("Detaylar", 72, 25)
-        details.setOnClickListener { film?.let { DetailActivity.open(this, it, full = true) } }
-        buttons.addView(playBtn)
-        buttons.addView(other)
-        buttons.addView(moodBtn)
-        buttons.addView(details)
-        col.addView(buttons, ui.ll(w, w, top = 34, left = -4))
+        val moodCell = act("Ruh hali", R.drawable.ic_sparkle) { askMood() }
+        moodBtn = moodCell.getChildAt(1) as TextView
+        val details = act("Detaylar", R.drawable.ic_info) { film?.let { DetailActivity.open(this, it, full = true) } }
+        buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
+        for (b in listOf(other, moodCell, details)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
+        col.addView(buttons, ui.ll(w, w, top = 30))
         row.addView(col, ui.ll(0, w, weight = 1f, right = 80))
 
         // The poster, large, on the right.
@@ -457,6 +474,7 @@ class CinemaNightActivity : Activity() {
         poster.background = ui.round(C.CARD, D.CARD)
         poster.clipToOutline = true
         poster.elevation = ui.uf(30)
+        poster.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         row.addView(poster, ui.ll(ui.u(440), ui.u(660)))
         frame.addView(row, ui.fl(m, m))
 
@@ -598,6 +616,9 @@ class CinemaNightActivity : Activity() {
         logo.visibility = View.GONE
         logo.setImageDrawable(null)
         meta.text = facts(p)
+        // The IMDb box (HomeLook) before the facts, as on the film page.
+        if (metaRow.childCount > 1) metaRow.removeViewAt(0)
+        if (p.imdb > 0) metaRow.addView(HomeLook.imdb(ui, p.imdb), 0, ui.ll(ui.wrap, ui.wrap, right = 22))
         reason.text = hook(p)
         // Why this one, said once: not again when the story line is already the reason.
         val w = why(p)
@@ -605,7 +626,25 @@ class CinemaNightActivity : Activity() {
         whyLine.visibility = if (reason.text == w) View.GONE else View.VISIBLE
         val width = resources.displayMetrics.widthPixels
         picture.setImageDrawable(null)
-        Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop.ifEmpty { p.poster }, width, picture)
+        accent = 0
+        HomeLook.stylePlay(ui, playBtn, 0)
+        HomeLook.tintTitle(title, 0)
+        Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop.ifEmpty { p.poster }, width, picture) { ok ->
+            if (!ok || film?.key != p.key) return@load
+            // The film's colour from its picture (a picture still fading in is the last layer).
+            val bmp = when (val d = picture.drawable) {
+                is android.graphics.drawable.BitmapDrawable -> d.bitmap
+                is android.graphics.drawable.TransitionDrawable ->
+                    (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                else -> null
+            }
+            val c = bmp?.let { Fx.accent(it) } ?: 0
+            if (c == 0) return@load
+            accent = c
+            HomeLook.stylePlay(ui, playBtn, c)
+            if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, c)
+            HomeLook.glow(poster, c)
+        }
         poster.setImageDrawable(null)
         Img.load(this, "w780", p.poster, ui.u(440), poster)
         if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(760), logo, opaque = false) { ok ->
