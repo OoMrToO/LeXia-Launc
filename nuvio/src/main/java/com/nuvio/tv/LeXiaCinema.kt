@@ -38,7 +38,7 @@ object LeXiaCinema {
     @Volatile
     var suggestions: List<Suggestion> = emptyList()
 
-    class Suggestion(val title: String, val poster: String, val line: String)
+    class Suggestion(val title: String, val poster: String, val line: String, val backdrop: String = "")
 
     /** Quiet: sinema modu is on and something plays. */
     val quiet: Boolean get() = enabled && playing

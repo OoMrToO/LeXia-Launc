@@ -1523,7 +1523,9 @@ fun PlayerScreen(
                 .then(playerControlsDim)
                 .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
         )
-        PostPlayOverlay(
+        // LeXia: LeXia's next-episode card in place of PostPlayOverlay (same arguments, and "Jeneriği izle").
+        LeXiaPostPlayOverlay(
+            onDismissAutoPlay = { viewModel.onEvent(PlayerEvent.OnDismissNextEpisodeCard) },
             mode = postPlayOverlayMode,
             controlsVisible = uiState.showControls,
             blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
