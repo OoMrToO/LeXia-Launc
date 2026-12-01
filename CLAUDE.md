@@ -28,7 +28,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - **R8:** Nuvio'dan yeni kütüphane gelince kuralı `app/proguard-rules.pro`'ya ekle; yoksa sürüm derlemesi sessizce bozulur.
 - **Ayar anahtarı:** yeni anahtar türüyle `scripts/prefs_keys.txt`'ye; `MediaPlaybackStore`'da `val key = prefix(…)` sonra `"${key}_…"`.
 - **Nuvio ayarları** `LeXiaNuvio` ile DataStore'a; tek seferlik varsayılan için `PLAYER_DEFAULTS` +1. DataStore nesneleri tekil.
-- **Arayüz:** kök kutu odaklanabilir yapılmaz (D-pad kilitlenir). Seçili düğme beyaz zemin + koyu yazı. Film rengi `LeXiaCinema.accent`/`Fx.accent`.
+- **Arayüz:** kök kutu odaklanabilir yapılmaz (D-pad kilitlenir). Seçili düğme beyaz zemin + koyu yazı; istisna: ana ekran/film girişindeki "İzle" filmin renginde dolu (`HomeLook`). Film rengi `LeXiaCinema.accent`/`Fx.accent`. Ana ekran, satır bilgisi ve film girişi aynı dil: `HomeLook` (sağda ortalı yazı, renkli ad, slogan, IMDb kutusu, yuvarlak cam düğmeler).
 - **Yayın:** APK yalnızca `exxsss/Lxialnch` deposu, `qe46fjffumnk` dalına (`Net.MIRROR`); **ad asla değişmez**. Cloudflare `lexia-tv`; eski `lexialauncher` silinmez. `versionCode` = 2000 + çalıştırma.
 - Sırlar: `SIGNING_P12_BASE64` (imza anahtarı; depoda tutulmaz, `build.yml` parmak iziyle doğrular), `KEYSTORE_PASSWORD`, `TMDB_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `DIST_TOKEN`.
 

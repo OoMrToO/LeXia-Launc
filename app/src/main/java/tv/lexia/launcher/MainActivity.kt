@@ -132,6 +132,10 @@ class MainActivity : Activity() {
     /** The title left half way, shown first in the big area ("KALDIĞIN YERDEN"); empty when none. */
     private var resumeKey = ""
     private lateinit var listBtn: TextView
+    /** The film of the day's buttons on screen: İzle, Fragman (round), Detaylar (round). */
+    private lateinit var heroPlay: TextView
+    private lateinit var heroTrailerRound: View
+    private lateinit var taglineView: TextView
     private lateinit var progress: LinearLayout
     private var progressAnim: Animator? = null
     private var progressFill: View? = null
@@ -432,12 +436,10 @@ class MainActivity : Activity() {
         vg.setGradientCenter(0.62f, 0.32f)
         vignette.background = vg
         frame.addView(vignette, ui.fl(m, m))
+        // The words stand on the right (HomeLook): dark only there, the picture bright on the left.
         val left = View(this)
-        left.background = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(215, 0, 0, 0), Color.argb(110, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
-        frame.addView(left, ui.fl((screenW * 0.72f).toInt(), m))
+        left.background = HomeLook.rightShade(ui)
+        frame.addView(left, ui.fl((screenW * 0.72f).toInt(), m, Gravity.END))
         val bottom = View(this)
         bottom.background = ui.gradient(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -454,7 +456,7 @@ class MainActivity : Activity() {
         // Bright pictures (snow, sky, a white room) get a deeper shade behind the text.
         boost = View(this)
         boost.background = ui.gradient(
-            GradientDrawable.Orientation.BL_TR,
+            GradientDrawable.Orientation.BR_TL,
             Color.argb(170, 0, 0, 0), Color.argb(90, 0, 0, 0), Color.argb(0, 0, 0, 0)
         )
         boost.alpha = 0f
@@ -500,7 +502,11 @@ class MainActivity : Activity() {
         bar.minimumHeight = ui.u(76)
         root.addView(bar, ui.ll(m, w))
         root.addView(View(this), ui.ll(m, 0, weight = 1f))
-        root.addView(heroBlock(), ui.ll(m, w))
+        // The film of the day on the right, centred (as the film page's opening).
+        val heroLp = ui.ll(ui.u(1000), w)
+        heroLp.gravity = Gravity.END
+        heroLp.rightMargin = -ui.u(60)
+        root.addView(heroBlock(), heroLp)
 
         row = ui.hbox()
         scroller = rowScroller(row)
@@ -800,6 +806,15 @@ class MainActivity : Activity() {
         g.setOnClickListener { openPanel() }
         tools.addView(g)
         gear = g
+        // Chosen, a top-bar button takes the film's colour as a thin ring and glow (as the film's buttons).
+        for (i in 0 until tools.childCount) {
+            val b = tools.getChildAt(i)
+            val own = b.onFocusChangeListener
+            b.setOnFocusChangeListener { v, f ->
+                own?.onFocusChange(v, f)
+                HomeLook.ring(ui, v, filmColor(), f)
+            }
+        }
         // The buttons sit in a capsule of Liquid Glass that appears with them (tvOS 26's top bar);
         // its rim light glides as the remote moves along.
         val capsule = ui.glass(Color.argb(46, 255, 255, 255), 44, 2)
@@ -916,7 +931,10 @@ class MainActivity : Activity() {
     private fun heroBlock(): View {
         hero = ui.vbox()
         hero.clipChildren = false
+        hero.gravity = Gravity.CENTER_HORIZONTAL
         heroText = ui.vbox()
+        heroText.gravity = Gravity.CENTER_HORIZONTAL
+        heroText.clipChildren = false
         heroText.alpha = 0f
 
         tagView = ui.label("")
@@ -924,32 +942,42 @@ class MainActivity : Activity() {
         logoView.adjustViewBounds = true
         logoView.maxHeight = ui.u(190)
         logoView.maxWidth = ui.u(700)
-        logoView.scaleType = ImageView.ScaleType.FIT_START
+        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         titleView = ui.text("", 84, C.TEXT, 800)
+        titleView.gravity = Gravity.CENTER
         titleView.letterSpacing = -0.025f
         titleView.maxLines = 2
         titleView.ellipsize = TextUtils.TruncateAt.END
-        titleView.maxWidth = ui.u(1000)
+        titleView.maxWidth = ui.u(940)
         titleView.setLineSpacing(0f, 0.95f)
         titleView.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
 
         val metaRow = ui.hbox()
+        metaRow.gravity = Gravity.CENTER_VERTICAL
         badge = ui.hbox()
+        badge.gravity = Gravity.CENTER_VERTICAL
         val imdb = ui.text("IMDb", 15, Color.BLACK, 800)
         imdb.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
         imdb.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
         badge.addView(imdb)
         imdbScore = ui.text("", 22, C.TEXT, 600)
-        badge.addView(imdbScore, ui.ll(ui.wrap, ui.wrap, left = 12, right = 26))
+        badge.addView(imdbScore, ui.ll(ui.wrap, ui.wrap, left = 12, right = 24))
+        // Kept up to date, no longer shown: the line is IMDb and the facts only (simpler).
         whereView = ui.whereBadge()
         whereView.visibility = View.GONE
-        metaRow.addView(whereView, ui.ll(ui.wrap, ui.wrap, right = 22))
         metaRow.addView(badge)
         certView = ui.certBadge()
-        metaRow.addView(certView, ui.ll(ui.wrap, ui.wrap, right = 24))
-        metaView = ui.text("", 21, C.TEXT2, 500)
+        metaView = ui.text("", 23, C.TEXT2, 500)
         metaRow.addView(metaView)
+        // The film's slogan under its name (no story on the home screen).
+        taglineView = ui.text("", 30, C.TEXT, 400)
+        taglineView.gravity = Gravity.CENTER
+        taglineView.maxWidth = ui.u(900)
+        taglineView.maxLines = 2
+        taglineView.ellipsize = TextUtils.TruncateAt.END
+        taglineView.alpha = 0.92f
+        taglineView.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
 
         whyView = ui.text("", 25, C.TEXT, 500)
         whyView.maxWidth = ui.u(900)
@@ -959,12 +987,12 @@ class MainActivity : Activity() {
         descView.ellipsize = TextUtils.TruncateAt.END
         descView.setLineSpacing(0f, 1.25f)
 
+        tagView.gravity = Gravity.CENTER
         heroText.addView(tagView)
         heroText.addView(logoView, ui.ll(ui.wrap, ui.wrap, top = 20))
         heroText.addView(titleView, ui.ll(ui.wrap, ui.wrap, top = 12))
-        heroText.addView(metaRow, ui.ll(ui.wrap, ui.wrap, top = 20))
-        heroText.addView(whyView, ui.ll(ui.wrap, ui.wrap, top = 20))
-        heroText.addView(descView, ui.ll(ui.wrap, ui.wrap, top = 8))
+        heroText.addView(taglineView, ui.ll(ui.wrap, ui.wrap, top = 22))
+        heroText.addView(metaRow, ui.ll(ui.wrap, ui.wrap, top = 18))
         // First start, before any film list: soft placeholders where the film will be, not an empty screen.
         if (!java.io.File(filesDir, "pick.json").exists()) {
             val sk = skeleton()
@@ -988,7 +1016,15 @@ class MainActivity : Activity() {
         infoBtn.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null, full = true) } }
         val nextBtn = ui.pill("Sonraki", 64, 23)
         nextBtn.setOnClickListener { next() }
-        for (b in listOf(resumeBtn, trailerBtn, infoBtn, listBtn, nextBtn)) {
+        // On screen: İzle in the film's colour, then Fragman and Detaylar as round glass (HomeLook).
+        // The pills above stay made (their labels are still kept up to date), not shown.
+        heroPlay = HomeLook.play(ui, this, "İzle") { filmColor() }
+        heroPlay.setOnClickListener { picks.getOrNull(pickIndex)?.let { playHero(it) } }
+        heroTrailerRound = HomeLook.round(ui, this, "Fragman", R.drawable.ic_film) { filmColor() }
+        heroTrailerRound.setOnClickListener { picks.getOrNull(pickIndex)?.let { trailer(it) } }
+        val infoRound = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { filmColor() }
+        infoRound.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null, full = true) } }
+        for (b in listOf<View>(heroPlay, heroTrailerRound, infoRound)) {
             val old = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 old?.onFocusChange(v, f)
@@ -999,12 +1035,12 @@ class MainActivity : Activity() {
             }
         }
         progress = ui.hbox()
-        buttons.addView(resumeBtn)
-        buttons.addView(trailerBtn)
-        buttons.addView(infoBtn)
-        buttons.addView(listBtn)
-        buttons.addView(nextBtn)
-        buttons.addView(progress, ui.ll(ui.wrap, ui.wrap, left = 22))
+        buttons.gravity = Gravity.TOP
+        buttons.clipToPadding = false
+        buttons.setPadding(ui.u(20), ui.u(16), ui.u(20), ui.u(4))
+        buttons.addView(heroPlay, ui.ll(ui.wrap, ui.u(76), right = 30))
+        buttons.addView(heroTrailerRound, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+        buttons.addView(infoRound, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
         hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 30))
         return hero
     }
@@ -3797,7 +3833,7 @@ class MainActivity : Activity() {
         pickIndex = i
         showPick()
         shiftTo(0)
-        trailerBtn.requestFocus()
+        heroPlay.requestFocus()
     }
 
     /** Slide the screen up to reveal a row below the apps, like tvOS. 0 = top, n = n-th row under the apps. */
@@ -4988,7 +5024,7 @@ class MainActivity : Activity() {
         // Down in the rows the top half belongs to the poster under the remote (HomePeek): the
         // film of the day does not turn behind it while browsing.
         // Not in the screensaver: where the remote was left must not hold it on one film (TV, 30 Kasım).
-        val busy = !hasWindowFocus() || (!idle && (menu != null || moving != null || ((trailerBtn.hasFocus() || listBtn.hasFocus()) && choosing) || level > 0))
+        val busy = !hasWindowFocus() || (!idle && (menu != null || moving != null || (buttons.hasFocus() && choosing) || level > 0))
         val on = prefs.showPicks && (prefs.autoRotate || idle)
         when {
             // Just let go: a full turn first, the film does not change under the remote at once.
@@ -5158,6 +5194,13 @@ class MainActivity : Activity() {
             if (resuming) resumeBtn.text = resumeLabel(p)
             trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             updateListBtn()
+            // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
+            taglineView.text = p.tagline
+            taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
+            metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
+            heroPlay.text = if (resuming) "Devam et" else "İzle"
+            heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
+            HomeLook.tintTitle(titleView, filmColor())
         }
         heroText.animate().cancel()
         heroText.animate().alpha(0f).translationY(ui.uf(10)).setDuration(240).withEndAction {
@@ -5307,6 +5350,24 @@ class MainActivity : Activity() {
         filmFill = if (c == 0) Color.WHITE else Fx.blend(c, Color.WHITE, 0.35f)
         progressFill?.background = ui.round(filmFill, 3)
         if (currentFocus?.let { it.parent === buttons } == true) tintTo(filmTint)
+        // The name, İzle and a chosen top-bar button take the new film's light.
+        if (::heroPlay.isInitialized) {
+            HomeLook.stylePlay(ui, heroPlay, c)
+            if (titleView.visibility == View.VISIBLE) HomeLook.tintTitle(titleView, c)
+        }
+        currentFocus?.takeIf { isInBar(it) }?.let { HomeLook.ring(ui, it, c, true) }
+    }
+
+    /** The film on screen's own colour (opaque), 0 when its picture has none. */
+    private fun filmColor(): Int = if (filmTint == 0) 0 else Color.rgb(Color.red(filmTint), Color.green(filmTint), Color.blue(filmTint))
+
+    /** İzle on the film of the day: on from where it was left, else its sources; a film only in cinemas, its page. */
+    private fun playHero(p: Pick) {
+        when {
+            p.key == resumeKey -> resume(p)
+            cinema.any { it.key == p.key } && p.provider.isEmpty() && p.where.isEmpty() -> openDetail(p, null, null, full = true)
+            else -> MediaSourcePickerActivity.open(this, p)
+        }
     }
 
     private fun reveal(bmp: Bitmap, instant: Boolean = false, keepMotion: Boolean = false) {
