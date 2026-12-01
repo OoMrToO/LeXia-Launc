@@ -1016,8 +1016,11 @@ class MediaSourcePickerActivity : Activity() {
         }
         // A site that opens quickly here and has always played well, in Full HD or better, that this TV
         // shows well: started now instead of waiting for the slower add-ons (the film starts sooner).
+        // Only a Turkish dubbed copy starts this early (TV, 1 Aralık: an original started before the
+        // dubbed ones had answered); otherwise the search goes on and the dubbed one is chosen.
         if (auto != Auto.NO && searching && favoriteName.isBlank() && fresh.any { st ->
                 val site = sourceName(st)
+                st.tags.turkish == "Dublaj" &&
                 memory.fast(site) && memory.proven(site) && st.tags.tier(tv) > 0 && !st.tags.belowMin(1080) &&
                     st.tags.troubleOn(tv).isEmpty() && !st.tags.cinemaCopy
             }) {
@@ -1108,6 +1111,8 @@ class MediaSourcePickerActivity : Activity() {
                     // "1080p" label must not spend a try on a site that has stopped opening.
                     .thenBy { memory.unreliable(sourceName(it.value)) }
                     .thenByDescending { likeness(it.value, wanted) }
+                    // Turkish dubbed copies before the others, as in the list (TV, 30 Kasım / 1 Aralık).
+                    .thenByDescending { it.value.tags.turkish == "Dublaj" }
                     // The picture class first: a site's record never lifts a poor picture over a good one.
                     .thenByDescending { honestTier(it.value) }
                     // Within it, sites that played before come before ones that would not open,
