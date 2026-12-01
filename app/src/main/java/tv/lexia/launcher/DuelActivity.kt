@@ -140,7 +140,7 @@ class DuelActivity : Activity() {
             d.background = ui.round(
                 when {
                     i < round -> Color.WHITE
-                    i == round -> Color.parseColor("#FF4D8D")
+                    i == round -> Color.argb(150, 255, 255, 255)
                     else -> Color.argb(50, 255, 255, 255)
                 }, 3
             )
@@ -149,7 +149,12 @@ class DuelActivity : Activity() {
         stage.removeAllViews()
         val left = card(a)
         stage.addView(left)
-        stage.addView(ui.text("VS", 40, Color.argb(130, 255, 255, 255), 800), ui.ll(ui.wrap, ui.wrap, left = 40, right = 40))
+        // "VS" on a round glass between the two (HomeLook's round buttons).
+        val vs = ui.text("VS", 34, C.TEXT, 800)
+        vs.gravity = Gravity.CENTER
+        vs.letterSpacing = 0.05f
+        vs.background = ui.glass(Color.argb(60, 255, 255, 255), 55, 2, 1f)
+        stage.addView(vs, ui.ll(ui.u(110), ui.u(110), left = 30, right = 30, bottom = 110))
         val right = card(b)
         stage.addView(right)
         (left.tag as View).setOnClickListener { pick(a) }
@@ -179,7 +184,13 @@ class DuelActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(620), img) { ok -> if (ok && box.isFocused) glowOf(img) }
+        val t = ui.text(p.title, 36, C.TEXT, 800)
+        Img.load(this, "w780", p.backdrop, ui.u(620), img) { ok ->
+            if (!ok) return@load
+            if (box.isFocused) glowOf(img)
+            // The name in the film's own light, as on the home screen.
+            ((img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)?.let { HomeLook.tintTitle(t, Fx.accent(it)) }
+        }
         // The light sweep and coloured glow every chosen LeXia card has.
         val shine = Fx.decorate(ui, box, 22)
         val ring = View(this)
@@ -187,15 +198,17 @@ class DuelActivity : Activity() {
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
         col.addView(box, ui.ll(ui.u(620), ui.u(350)))
-        val t = ui.text(p.title, 36, C.TEXT, 800)
         t.maxLines = 1
         t.ellipsize = TextUtils.TruncateAt.END
         col.addView(t, ui.ll(ui.u(620), ui.wrap, top = 24))
         val bits = ArrayList<String>()
-        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         if (p.runtime > 0) bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
         if (p.genres.isNotEmpty()) bits.add(p.genres.first())
-        col.addView(ui.text(bits.joinToString("  ·  "), 20, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 8))
+        val meta = ui.hbox()
+        meta.gravity = Gravity.CENTER_VERTICAL
+        if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
+        meta.addView(ui.text(bits.joinToString("  ·  "), 21, C.TEXT2, 500))
+        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 10))
         col.alpha = 0.6f
         box.setOnFocusChangeListener { _, f ->
             // The chosen one comes forward, the other steps back a little.
@@ -228,37 +241,64 @@ class DuelActivity : Activity() {
                 .withEndAction { if (!Fx.lite) img.animate().scaleX(1.06f).scaleY(1.06f).setDuration(20_000).setInterpolator(android.view.animation.LinearInterpolator()).start() }
                 .start()
         }
+        // As the home screen's film (HomeLook): the words centred on the right, the name in its light.
         val shade = View(this)
-        shade.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, Color.argb(235, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(20, 0, 0, 0))
+        shade.background = HomeLook.rightShade(ui)
         frame.addView(shade, ui.fl(ui.match, ui.match))
+        var tone = 0
         val col = ui.vbox()
+        col.gravity = Gravity.CENTER_HORIZONTAL
         col.clipChildren = false
         col.clipToPadding = false
-        col.addView(ui.label("BU AKŞAMIN FİLMİ  ·  DÜELLONUN KAZANANI", Color.parseColor("#FFD9A8")))
+        val label = ui.label("BU AKŞAMIN FİLMİ  ·  DÜELLONUN KAZANANI", Color.parseColor("#FFD9A8"))
+        col.addView(label)
         val t = ui.text(p.title, 88, C.TEXT, 800)
         t.letterSpacing = -0.02f
         t.maxLines = 2
-        col.addView(t, ui.ll(ui.u(1200), ui.wrap, top = 14))
-        col.addView(ui.text(p.details(), 23, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 14))
+        t.gravity = Gravity.CENTER
+        col.addView(t, ui.ll(ui.wrap, ui.wrap, top = 14))
+        if (p.tagline.isNotBlank()) {
+            val tag = ui.text(p.tagline, 28, C.TEXT, 400)
+            tag.gravity = Gravity.CENTER
+            tag.maxLines = 2
+            tag.alpha = 0.9f
+            col.addView(tag, ui.ll(ui.wrap, ui.wrap, top = 14))
+        }
+        val meta = ui.hbox()
+        meta.gravity = Gravity.CENTER_VERTICAL
+        if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
+        meta.addView(ui.text(p.details(), 22, C.TEXT2, 500))
+        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 18))
         val row = ui.hbox()
+        row.gravity = Gravity.TOP
         row.clipChildren = false
         row.clipToPadding = false
-        if (p.trailer.isNotEmpty()) {
-            val tb = ui.pill("▶   Fragmanı izle", 64, 23, primary = true)
-            tb.setOnClickListener { TrailerActivity.open(this, p) }
-            row.addView(tb)
+        val play = HomeLook.play(ui, this, "İzle") { tone }
+        play.setOnClickListener { MediaSourcePickerActivity.open(this, p) }
+        if (p.id > 0) row.addView(play, ui.ll(ui.wrap, ui.u(76), right = 14))
+        fun round(name: String, icon: Int, go: () -> Unit) {
+            val b = HomeLook.round(ui, this, name, icon) { tone }
+            b.setOnClickListener { go() }
+            row.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
         }
-        val info = ui.pill("Detaylar", 64, 23, primary = p.trailer.isEmpty())
-        info.setOnClickListener { DetailActivity.open(this, p, full = true) }
-        row.addView(info)
-        val again = ui.pill("Yeniden oyna", 64, 23)
-        again.setOnClickListener { start() }
-        row.addView(again)
+        if (p.trailer.isNotEmpty()) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(this, p) }
+        round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, p, full = true) }
+        round("Yeniden oyna", R.drawable.ic_replay) { start() }
         col.addView(row, ui.ll(ui.wrap, ui.wrap, top = 40))
-        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        lp.leftMargin = ui.u(130)
-        lp.bottomMargin = ui.u(120)
+        val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
+        lp.rightMargin = ui.u(120)
         frame.addView(col, lp)
+        // The film's colour, once its picture is here.
+        if (p.backdrop.isNotEmpty()) Thread {
+            val c = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, 300, true)?.let { Fx.accent(it) } ?: 0
+            runOnUiThread {
+                if (isFinishing || c == 0) return@runOnUiThread
+                tone = c
+                HomeLook.tintTitle(t, c)
+                HomeLook.stylePlay(ui, play, c)
+                label.setTextColor(Fx.blend(c, Color.WHITE, 0.35f))
+            }
+        }.start()
         col.alpha = 0f
         col.translationY = ui.uf(30)
         col.animate().alpha(1f).translationY(0f).setDuration(D.SLOW).start()

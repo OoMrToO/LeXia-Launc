@@ -160,4 +160,17 @@ internal object HomeLook {
         v.foreground = r
         glow(v, c)
     }
+
+    /** The platform's logo on TMDB, and whether it keeps its own colours; null: its name is written. */
+    fun platformLogo(name: String): Pair<String, Boolean>? {
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            "netflix" in n -> "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" to true
+            "disney" in n -> "/gJ8VX6JSu3ciXHuC2dDGAo2lvwM.png" to false
+            "prime" in n || "amazon" in n -> "/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png" to false
+            "apple" in n || n == "tv+" -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
+            n == "max" || "hbo" in n -> "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png" to false
+            else -> null
+        }
+    }
 }

@@ -46,6 +46,19 @@ class WatchHistoryActivity : Activity() {
     private var tab = ""
     private var entries: List<WatchHistory.Entry> = emptyList()
     private var seenChanges = -1
+    /** Above the grid (HomeLook): the chosen title's picture behind, its name in its light, İzle and round buttons. */
+    private lateinit var back: ImageView
+    private lateinit var heroLabel: TextView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroMeta: LinearLayout
+    private lateinit var heroPlay: TextView
+    private lateinit var heroInfo: LinearLayout
+    private lateinit var heroMore: LinearLayout
+    private var heroFor: WatchHistory.Entry? = null
+    private var heroPoster: View? = null
+    private var tint = 0
+    private var backFor = ""
+    private lateinit var heroBox: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,18 +76,71 @@ class WatchHistoryActivity : Activity() {
         } else {
             ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
         }
+        // The chosen title's picture, dark from the right where its words stand and from below.
+        back = ImageView(this)
+        back.scaleType = ImageView.ScaleType.CENTER_CROP
+        back.alpha = 0f
+        frame.addView(back, ui.fl(m, m))
+        val side = View(this)
+        side.background = HomeLook.rightShade(ui)
+        frame.addView(side, ui.fl(m, m))
+        val low = View(this)
+        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(245, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
+        frame.addView(low, ui.fl(m, ui.u(640), Gravity.BOTTOM))
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(64), ui.u(110), 0)
+        page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
         page.clipToPadding = false
-        page.addView(ui.text("Kütüphanem", 54, C.TEXT, 700))
-        summary = ui.text("", 22, C.TEXT2, 500)
-        page.addView(summary, ui.ll(w, w, top = 6))
+        // The name and the parts in one glass capsule, as Keşfet's top bar.
+        val head = ui.hbox()
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.clipChildren = false
+        head.clipToPadding = false
+        head.addView(ui.text("Kütüphanem", 44, C.TEXT, 800))
         tabBar = ui.hbox()
         tabBar.clipChildren = false
         tabBar.clipToPadding = false
-        tabBar.setPadding(ui.u(6), ui.u(10), ui.u(6), ui.u(10))
-        page.addView(tabBar, ui.ll(m, w, top = 18, bottom = 10, left = -6))
+        tabBar.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
+        tabBar.background = ui.glass(Color.argb(30, 255, 255, 255), 36, 2, 0.9f)
+        head.addView(tabBar, ui.ll(w, w, left = 32))
+        page.addView(head, ui.ll(m, w))
+        summary = ui.text("", 22, C.TEXT2, 500)
+        page.addView(summary, ui.ll(w, w, top = 10))
+
+        val hero = ui.vbox()
+        hero.gravity = Gravity.CENTER_HORIZONTAL
+        hero.clipChildren = false
+        hero.clipToPadding = false
+        heroLabel = ui.label("")
+        hero.addView(heroLabel)
+        heroTitle = ui.text("", 72, C.TEXT, 800)
+        heroTitle.letterSpacing = -0.02f
+        heroTitle.gravity = Gravity.CENTER
+        heroTitle.maxLines = 2
+        heroTitle.ellipsize = TextUtils.TruncateAt.END
+        hero.addView(heroTitle, ui.ll(w, w, top = 10))
+        heroMeta = ui.hbox()
+        heroMeta.gravity = Gravity.CENTER_VERTICAL
+        hero.addView(heroMeta, ui.ll(w, w, top = 16))
+        val buttons = ui.hbox()
+        buttons.gravity = Gravity.TOP
+        buttons.clipChildren = false
+        buttons.clipToPadding = false
+        heroPlay = HomeLook.play(ui, this, "İzle") { tint }
+        heroPlay.setOnClickListener { heroFor?.let { heroWatch(it) } }
+        heroInfo = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tint }
+        heroInfo.setOnClickListener { heroFor?.let { DetailActivity.open(this, it.pick, full = true) } }
+        heroMore = HomeLook.round(ui, this, "Seçenekler", R.drawable.ic_list) { tint }
+        heroMore.setOnClickListener { heroPoster?.performLongClick() }
+        buttons.addView(heroPlay, ui.ll(w, ui.u(76), right = 14))
+        buttons.addView(heroInfo, ui.ll(w, w, left = 8, right = 8))
+        buttons.addView(heroMore, ui.ll(w, w, left = 8, right = 8))
+        hero.addView(buttons, ui.ll(w, w, top = 30))
+        hero.visibility = View.INVISIBLE
+        val hlp = ui.ll(ui.u(900), ui.u(400), top = 6)
+        hlp.gravity = Gravity.END
+        page.addView(hero, hlp)
+        heroBox = hero
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
@@ -198,16 +264,23 @@ class WatchHistoryActivity : Activity() {
 
     private fun buildTabs() {
         tabBar.removeAllViews()
-        fun add(label: String, value: String, count: Int, icon: Int) {
-            val b = ui.pill(if (count > 0) "$label  ·  $count" else label, 58, 22, primary = tab == value)
-            // Each part its own sign; the clock is the history's ("Yarım kalanlar"), as the top bar's
-            // button is the whole library's (TV, 29 Kasım).
-            ui.setPillIcon(b, icon)
-            val style = b.onFocusChangeListener
-            b.setOnFocusChangeListener { v, f ->
-                style?.onFocusChange(v, f)
-                b.compoundDrawables[0]?.setTint(if (f) C.INK else C.TEXT)
+        fun add(label: String, value: String, count: Int) {
+            val b = ui.text(if (count > 0) "$label  ·  $count" else label, 21, C.TEXT2, 600)
+            b.gravity = Gravity.CENTER
+            b.isFocusable = true
+            b.isClickable = true
+            b.setPadding(ui.u(26), 0, ui.u(26), 0)
+            val current = tab == value
+            fun style(f: Boolean) {
+                b.background = when {
+                    f -> ui.round(Color.WHITE, 30)
+                    current -> ui.round(Color.argb(46, 255, 255, 255), 30)
+                    else -> null
+                }
+                b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
             }
+            style(false)
+            b.setOnFocusChangeListener { _, f -> style(f) }
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (tab == value) return@setOnClickListener
@@ -216,13 +289,13 @@ class WatchHistoryActivity : Activity() {
                 show()
                 tabBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
-            tabBar.addView(b)
+            tabBar.addView(b, ui.ll(ui.wrap, ui.u(56), right = 4))
         }
-        add("Listem", "list", prefs.watchlist.size, R.drawable.ic_list)
-        add("Yarım kalanlar", "left", leftOff().size, R.drawable.ic_history)
-        add("Diziler", "series", series().size, R.drawable.ic_tv)
-        add("Bitirdiklerim", "done", finished().size, R.drawable.ic_check)
-        add("Beklediklerim", "remind", reminded().size, R.drawable.ic_bell)
+        add("Listem", "list", prefs.watchlist.size)
+        add("Yarım kalanlar", "left", leftOff().size)
+        add("Diziler", "series", series().size)
+        add("Bitirdiklerim", "done", finished().size)
+        add("Beklediklerim", "remind", reminded().size)
     }
 
     private fun show() {
@@ -242,7 +315,9 @@ class WatchHistoryActivity : Activity() {
                 "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
             }
-            grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 60))
+            grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 10))
+            heroBox.visibility = View.INVISIBLE
+            heroFor = null
             return
         }
         val cols = 7
@@ -255,6 +330,10 @@ class WatchHistoryActivity : Activity() {
             }
             row!!.addView(card(e))
         }
+        // The first title above the grid until the remote chooses another.
+        val firstPoster = ((grid.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(0)
+        heroFor = null
+        showHero(list.first(), firstPoster)
     }
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
@@ -372,6 +451,7 @@ class WatchHistoryActivity : Activity() {
             fx(f)
             Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
+            if (f) showHero(e, poster)
         }
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener { play(e) }
@@ -434,6 +514,69 @@ class WatchHistoryActivity : Activity() {
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
+    }
+
+    /** The chosen title above the grid: its picture behind, its name in its light, what a press does. */
+    private fun showHero(e: WatchHistory.Entry, poster: View?) {
+        heroPoster = poster
+        if (heroFor?.pick?.key == e.pick.key && heroBox.visibility == View.VISIBLE) return
+        heroFor = e
+        val p = e.pick
+        heroBox.visibility = View.VISIBLE
+        heroLabel.text = lineOf(e).uppercase(tr)
+        heroTitle.text = p.title
+        heroMeta.removeAllViews()
+        if (p.imdb > 0) heroMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+        val facts = listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  ")
+        heroMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
+        val played = store.last(p.key).isNotBlank()
+        heroPlay.visibility = if (tab == "remind") View.GONE else View.VISIBLE
+        heroPlay.text = when {
+            tab == "done" -> "Tekrar izle"
+            tab == "left" || tab == "series" || played -> "Devam et"
+            else -> "İzle"
+        }
+        // Only a title of the grid has the long-press list ("Seçenekler").
+        heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
+        loadBack(p)
+    }
+
+    /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
+    private fun heroWatch(e: WatchHistory.Entry) {
+        val p = e.pick
+        if (tab == "done" || tab == "list" && store.last(p.key).isBlank()) MediaSourcePickerActivity.open(this, p) else play(e)
+    }
+
+    private fun applyTint(c: Int) {
+        tint = c
+        HomeLook.tintTitle(heroTitle, c)
+        HomeLook.stylePlay(ui, heroPlay, c)
+        heroLabel.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
+    }
+
+    private fun loadBack(p: Pick) {
+        val path = p.backdrop
+        if (path == backFor) return
+        backFor = path
+        applyTint(0)
+        if (path.isBlank()) {
+            back.animate().alpha(0f).setDuration(D.MED).start()
+            return
+        }
+        val width = resources.displayMetrics.widthPixels
+        Thread {
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width / 2, true)
+            val c = b?.let { Fx.accent(it) } ?: 0
+            runOnUiThread {
+                if (isFinishing || backFor != path) return@runOnUiThread
+                applyTint(c)
+                if (b == null) return@runOnUiThread
+                back.animate().cancel()
+                back.alpha = 0f
+                back.setImageBitmap(b)
+                back.animate().alpha(1f).setDuration(D.SLOW).start()
+            }
+        }.start()
     }
 
     override fun finish() {

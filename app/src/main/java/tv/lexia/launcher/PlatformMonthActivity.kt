@@ -85,6 +85,11 @@ class PlatformMonthActivity : Activity() {
     /** The chosen film's picture behind the page, softly changing as the remote moves. */
     private lateinit var backdrop: ImageView
     private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
+    /** The chosen film's colour (0 until its picture is here): its name, İzle, the label. */
+    private var tone = 0
+    private var heroTitle: TextView? = null
+    private var heroPlay: TextView? = null
+    private var heroWhere: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,20 +98,20 @@ class PlatformMonthActivity : Activity() {
         frame.setBackgroundColor(Color.parseColor("#0A0B10"))
         backdrop = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.55f
         }
         frame.addView(backdrop, ui.fl(ui.match, ui.match))
-        // Dark from the left (where the words are) and from the bottom: the film shows on the right.
-        frame.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.argb(240, 8, 9, 13), Color.argb(170, 8, 9, 13), Color.argb(60, 8, 9, 13)))
-        }, ui.fl(ui.match, ui.match))
+        // As the home screen (HomeLook): dark from the right, where the words stand, and from below.
+        frame.addView(View(this).apply { background = HomeLook.rightShade(ui) }, ui.fl(ui.match, ui.match))
         frame.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(235, 8, 9, 13), Color.TRANSPARENT))
-        }, ui.fl(ui.match, ui.u(360), android.view.Gravity.BOTTOM))
+                intArrayOf(Color.argb(240, 8, 9, 13), Color.argb(150, 8, 9, 13), Color.TRANSPARENT))
+        }, ui.fl(ui.match, ui.u(520), android.view.Gravity.BOTTOM))
+        frame.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(170, 8, 9, 13), Color.TRANSPARENT))
+        }, ui.fl(ui.match, ui.u(260), android.view.Gravity.TOP))
         body = ui.vbox()
-        body.setPadding(ui.u(130), ui.u(80), ui.u(130), ui.u(60))
+        body.setPadding(ui.u(110), ui.u(56), ui.u(110), ui.u(50))
         body.clipChildren = false
         body.clipToPadding = false
         frame.addView(body, ui.fl(ui.match, ui.match))
@@ -136,7 +141,7 @@ class PlatformMonthActivity : Activity() {
 
     private fun show() {
         body.removeAllViews()
-        (body.parent as View).background = null
+        (body.parent as View).setBackgroundColor(Color.parseColor("#0A0B10"))
         body.addView(ui.label("BU AY PLATFORMLARDA"))
         if (fresh.isEmpty()) {
             body.addView(ui.text("Platformlarda yeni yapım bulunamadı.", 68, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 14))
@@ -150,59 +155,103 @@ class PlatformMonthActivity : Activity() {
         }
         at = at.coerceIn(0, fresh.size - 1)
         val (name, films) = fresh[at]
-        val accent = colorOf(name)
-        (body.parent as View).background = ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Fx.blend(accent, Color.parseColor("#0A0B10"), 0.72f), Color.parseColor("#0A0B10"), Color.parseColor("#0A0B10")
-        )
-        body.addView(ui.text("${TrailerActivity.locative(name)} yeni", 68, C.TEXT, 800).also { it.letterSpacing = -0.02f }, ui.ll(ui.wrap, ui.wrap, top = 14))
-        // The platform is only where it came out: everything here plays in LeXia (TV, 25 Kasım).
-        val mine = listed[name]?.size ?: 0
-        val sub = "${films.size} yeni yapım  ·  hepsi LeXia kaynaklarında izlenebilir" +
-            (if (mine > 0) "  ·  listendeki $mine film de burada" else "")
-        body.addView(ui.text(sub, 28, C.TEXT2, 400), ui.ll(ui.wrap, ui.wrap, top = 14))
-
-        // The platforms, one button each: the chosen one lit.
+        // Top: the platforms as dark glass chips with their logo (as Keşfet's), the chosen one lit.
+        body.getChildAt(0)?.let { (it as TextView).text = "BU AY PLATFORMLARDA YENİ" }
         val tabs = ui.hbox()
         tabs.clipChildren = false
         tabs.clipToPadding = false
+        tabs.setPadding(ui.u(4), ui.u(14), ui.u(40), ui.u(14))
         var chosen: View? = null
         fresh.forEachIndexed { i, (n, list) ->
-            val b = ui.pill("$n  ${list.size}", 58, 21, primary = i == at)
+            val b = platformChip(n, list.size, i == at)
             b.setOnClickListener {
                 if (i == at) return@setOnClickListener
                 at = i
                 show()
             }
-            tabs.addView(b, ui.ll(ui.wrap, ui.u(58), right = 14))
+            tabs.addView(b, ui.ll(ui.wrap, ui.u(70), right = 16))
             if (i == at) chosen = b
         }
         val tabScroll = android.widget.HorizontalScrollView(this)
         tabScroll.isHorizontalScrollBarEnabled = false
         tabScroll.clipChildren = false
+        tabScroll.clipToPadding = false
         tabScroll.addView(tabs)
-        body.addView(tabScroll, ui.ll(ui.match, ui.wrap, top = 44))
+        body.addView(tabScroll, ui.ll(ui.match, ui.wrap, top = 8, left = -4))
 
-        // Its new titles: OK opens the film's page, where it plays.
+        // The chosen film, centred on the right: where it came, its name in its light, İzle and round buttons.
+        val hero = ui.vbox()
+        hero.gravity = android.view.Gravity.CENTER
+        hero.clipChildren = false
+        hero.clipToPadding = false
+        val where = ui.label("${TrailerActivity.locative(name)} yeni".uppercase(tr))
+        hero.addView(where)
+        val title = ui.text("", 76, C.TEXT, 800)
+        title.letterSpacing = -0.02f
+        title.gravity = android.view.Gravity.CENTER
+        title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        hero.addView(title, ui.ll(ui.wrap, ui.wrap, top = 12))
+        val meta = ui.hbox()
+        meta.gravity = android.view.Gravity.CENTER_VERTICAL
+        hero.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 16))
+        val buttons = ui.hbox()
+        buttons.gravity = android.view.Gravity.TOP
+        buttons.clipChildren = false
+        buttons.clipToPadding = false
+        var shown: Pick = films.first()
+        val play = HomeLook.play(ui, this, "İzle") { tone }
+        play.setOnClickListener { MediaSourcePickerActivity.open(this, shown) }
+        buttons.addView(play, ui.ll(ui.wrap, ui.u(76), right = 14))
+        fun round(label: String, icon: Int, go: () -> Unit): LinearLayout {
+            val b = HomeLook.round(ui, this, label, icon) { tone }
+            b.setOnClickListener { go() }
+            buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+            return b
+        }
+        val trailer = round("Fragman", R.drawable.ic_film) { if (shown.trailer.isNotEmpty()) TrailerActivity.open(this, shown) }
+        val prefs = Prefs(this)
+        fun inList() = prefs.watchlist.any { it.key == shown.key }
+        lateinit var list: LinearLayout
+        fun listLook() = HomeLook.relabel(list, if (inList()) "Listemde" else "Listeme ekle", if (inList()) R.drawable.ic_check else R.drawable.ic_plus)
+        list = round("Listeme ekle", R.drawable.ic_plus) {
+            val l = prefs.watchlist
+            prefs.watchlist = if (inList()) l.filter { it.key != shown.key } else listOf(shown) + l
+            listLook()
+        }
+        round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, shown, full = true) }
+        hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 32))
+        val hlp = ui.ll(ui.u(900), 0, weight = 1f)
+        hlp.gravity = android.view.Gravity.END
+        body.addView(hero, hlp)
+        heroTitle = title
+        heroPlay = play
+        heroWhere = where
+
+        // Its new titles: the chosen one goes up into the words above; OK opens its page.
         val posters = ui.hbox()
         posters.clipChildren = false
         posters.clipToPadding = false
-        posters.setPadding(ui.u(6), ui.u(24), ui.u(60), ui.u(24))
+        posters.setPadding(ui.u(6), ui.u(24), ui.u(60), ui.u(10))
         for (p in films.take(30)) posters.addView(poster(p))
         val row = android.widget.HorizontalScrollView(this)
         row.isHorizontalScrollBarEnabled = false
         row.clipChildren = false
         row.clipToPadding = false
         row.addView(posters)
-        body.addView(row, ui.ll(ui.match, ui.wrap, top = 20))
-        val title = ui.text(films.first().title, 34, C.TEXT, 700)
-        body.addView(title, ui.ll(ui.wrap, ui.wrap, top = 6))
-        val story = ui.text("", 22, C.TEXT2, 400)
-        story.maxLines = 2
-        story.ellipsize = android.text.TextUtils.TruncateAt.END
-        story.maxWidth = ui.u(1100)
-        story.setLineSpacing(0f, 1.15f)
-        body.addView(story, ui.ll(ui.wrap, ui.wrap, top = 8))
+        body.addView(row, ui.ll(ui.match, ui.wrap, top = 10))
+        fun choose(p: Pick) {
+            shown = p
+            title.text = p.title
+            meta.removeAllViews()
+            if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+            meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
+            trailer.visibility = if (p.trailer.isNotEmpty()) View.VISIBLE else View.GONE
+            play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
+            listLook()
+            showPicture(p)
+        }
+        choose(films.first())
         for (k in 0 until posters.childCount) {
             val v = posters.getChildAt(k)
             val p = films[k]
@@ -210,15 +259,55 @@ class PlatformMonthActivity : Activity() {
             v.setOnFocusChangeListener { _, f ->
                 ui.lift(v, f, 1.08f)
                 glow?.invoke(f)
-                if (f) {
-                    title.text = listOfNotNull(p.title, p.year.takeIf { it.isNotBlank() }, p.genres.firstOrNull()).joinToString("  ·  ")
-                    story.text = p.overview
-                    showPicture(p)
-                }
+                if (f && shown !== p) choose(p)
             }
             v.setOnClickListener { DetailActivity.open(this, p) }
         }
         (chosen ?: posters.getChildAt(0))?.requestFocus()
+    }
+
+    /** A platform as a dark glass chip: its logo (white; Netflix red) or its name in its colour, and the count. */
+    private fun platformChip(name: String, count: Int, on: Boolean): View {
+        val chip = ui.hbox()
+        chip.gravity = android.view.Gravity.CENTER_VERTICAL
+        chip.isFocusable = true
+        chip.isClickable = true
+        chip.setPadding(ui.u(28), 0, ui.u(28), 0)
+        val brand = HomePeek.colors(name).second
+        val word = ui.text(name, 24, Fx.blend(brand, Color.WHITE, 0.25f), 800)
+        word.maxLines = 1
+        chip.addView(word)
+        val logo = ImageView(this)
+        logo.adjustViewBounds = true
+        logo.maxHeight = ui.u(34)
+        logo.maxWidth = ui.u(150)
+        logo.visibility = View.GONE
+        chip.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        var own = true
+        HomeLook.platformLogo(name)?.let { (path, keeps) ->
+            own = keeps
+            Img.load(this, "w300", path, ui.u(150), logo, opaque = false) { ok ->
+                if (ok) {
+                    logo.visibility = View.VISIBLE
+                    word.visibility = View.GONE
+                }
+            }
+        }
+        val n = ui.text("$count", 18, C.TEXT2, 600)
+        chip.addView(n, ui.ll(ui.wrap, ui.wrap, left = 14))
+        val idle = ui.glass(if (on) Color.argb(60, 255, 255, 255) else Color.argb(26, 255, 255, 255), 20, 2, 0.9f)
+        fun style(f: Boolean) {
+            chip.background = if (f) ui.round(Color.WHITE, 20) else idle
+            n.setTextColor(if (f) C.INK2 else C.TEXT2)
+            if (!own || logo.visibility != View.VISIBLE) logo.setColorFilter(if (f) C.INK else Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+            word.setTextColor(if (f) C.INK else Fx.blend(brand, Color.WHITE, 0.25f))
+        }
+        style(false)
+        chip.setOnFocusChangeListener { _, f ->
+            style(f)
+            ui.lift(chip, f, 1.05f, 20)
+        }
+        return chip
     }
 
     /** The film's picture behind the page, a moment after the remote stops on it. */
@@ -227,7 +316,13 @@ class PlatformMonthActivity : Activity() {
         if (p.backdrop.isBlank()) return
         pictureSoon.postDelayed({
             if (isFinishing) return@postDelayed
-            Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false)
+            Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false) { ok ->
+                val b = (backdrop.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                tone = if (ok && b != null) Fx.accent(b) else 0
+                heroTitle?.let { HomeLook.tintTitle(it, tone) }
+                heroPlay?.let { HomeLook.stylePlay(ui, it, tone) }
+                heroWhere?.setTextColor(if (tone == 0) C.TEXT2 else Fx.blend(tone, Color.WHITE, 0.35f))
+            }
         }, 260)
     }
 

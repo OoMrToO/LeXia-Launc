@@ -108,10 +108,14 @@ class WeekendActivity : Activity() {
     private lateinit var meta: TextView
     private lateinit var line: TextView
     private lateinit var about: TextView
-    private lateinit var listBtn: TextView
-    private lateinit var trailerBtn: TextView
-    private lateinit var nextBtn: TextView
-    private lateinit var prevBtn: TextView
+    private lateinit var listBtn: LinearLayout
+    private lateinit var trailerBtn: LinearLayout
+    private lateinit var nextBtn: LinearLayout
+    private lateinit var prevBtn: LinearLayout
+    /** "İzle", in the film's colour: only for what is out to watch (not in cinemas, not the cover). */
+    private lateinit var playBtn: TextView
+    /** The shown film's own colour (0 until its picture is read). */
+    private var tint = 0
     private lateinit var posters: LinearLayout
     private lateinit var text: LinearLayout
     private var imageToken = 0
@@ -128,8 +132,8 @@ class WeekendActivity : Activity() {
     private lateinit var imdbScore: TextView
     private lateinit var certBadge: TextView
     private lateinit var cast: LinearLayout
-    private lateinit var infoBtn: TextView
-    private lateinit var planBtn: TextView
+    private lateinit var infoBtn: LinearLayout
+    private lateinit var planBtn: LinearLayout
     private lateinit var familyBtn: TextView
     /** "Aileyle": only what suits everyone (general audience, 7+, family and animation). */
     private var family = false
@@ -160,10 +164,8 @@ class WeekendActivity : Activity() {
         trailer = HeroTrailer(this, trailerStage)
         trailer.onShowing = { on -> if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start() }
         val side = View(this)
-        side.background = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(240, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.argb(20, 0, 0, 0)
-        )
+        // As the home screen (HomeLook): dark from the right, where the words stand.
+        side.background = HomeLook.rightShade(ui)
         frame.addView(side, ui.fl(m, m))
         val low = View(this)
         low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(235, 0, 0, 0), Color.TRANSPARENT)
@@ -177,18 +179,18 @@ class WeekendActivity : Activity() {
         // Top: one segment per page, and the weekend's dates.
         val top = ui.hbox()
         top.gravity = Gravity.CENTER_VERTICAL
-        segments = ui.hbox()
-        top.addView(segments, ui.ll(ui.u(520), ui.u(6)))
         heading = ui.label("HAFTA SONU REHBERİ  ·  " + weekendDates(), C.TEXT2)
-        top.addView(heading, ui.ll(0, w, left = 30, weight = 1f))
-        familyBtn = ui.pill("", 52, 19)
+        top.addView(heading, ui.ll(w, w))
+        segments = ui.hbox()
+        top.addView(segments, ui.ll(0, ui.u(5), left = 40, right = 40, weight = 1f))
+        familyBtn = ui.iconPill("", R.drawable.ic_family, 52, 19)
         familyBtn.setOnClickListener {
             family = !family
             styleFamily()
             reload()
         }
         top.addView(familyBtn)
-        val marathon = ui.pill("▶   Fragman maratonu", 52, 19)
+        val marathon = ui.iconPill("Fragman maratonu", R.drawable.ic_film, 52, 19)
         marathon.setOnClickListener {
             val films = sections.flatMap { it.items }.map { it.film }.filter { it.trailer.isNotEmpty() }.distinctBy { it.key }
             if (films.isEmpty()) Glass.toast(this, "Bu hafta fragman bulunamadı") else TrailerActivity.marathon(this, films)
@@ -198,34 +200,31 @@ class WeekendActivity : Activity() {
         page.addView(top, ui.ll(m, w))
 
         text = ui.vbox()
-        text.gravity = Gravity.BOTTOM
+        text.gravity = Gravity.CENTER
+        text.clipChildren = false
+        text.clipToPadding = false
         label = ui.label("", Color.parseColor("#FFD9A8"))
         text.addView(label, ui.ll(w, w))
         logoView = ImageView(this)
         logoView.adjustViewBounds = true
         logoView.maxHeight = ui.u(150)
         logoView.maxWidth = ui.u(620)
-        logoView.scaleType = ImageView.ScaleType.FIT_START
+        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         text.addView(logoView, ui.ll(w, w, top = 14))
         title = ui.text("", 68, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
-        text.addView(title, ui.ll(ui.u(1100), w, top = 12))
+        title.gravity = Gravity.CENTER
+        text.addView(title, ui.ll(w, w, top = 12))
         // Where it is (platform or cinema), IMDb and the age band, as small badges.
         badges = ui.hbox()
         badges.gravity = Gravity.CENTER_VERTICAL
         whereBadge = ui.whereBadge()
         badges.addView(whereBadge, ui.ll(w, w, right = 18))
-        imdbBadge = ui.hbox()
-        imdbBadge.gravity = Gravity.CENTER_VERTICAL
-        val imdb = ui.text("IMDb", 15, Color.BLACK, 800)
-        imdb.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-        imdb.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
-        imdbBadge.addView(imdb)
-        imdbScore = ui.text("", 21, C.TEXT, 600)
-        imdbBadge.addView(imdbScore, ui.ll(w, w, left = 10))
+        imdbBadge = HomeLook.imdb(ui, 0.0)
+        imdbScore = imdbBadge.getChildAt(1) as TextView
         badges.addView(imdbBadge, ui.ll(w, w, right = 18))
         certBadge = ui.certBadge()
         badges.addView(certBadge, ui.ll(w, w, right = 18))
@@ -233,35 +232,49 @@ class WeekendActivity : Activity() {
         badges.addView(meta)
         text.addView(badges, ui.ll(w, w, top = 16))
         line = ui.text("", 24, C.TEXT, 600)
-        text.addView(line, ui.ll(w, w, top = 10))
+        line.gravity = Gravity.CENTER
+        text.addView(line, ui.ll(w, w, top = 14))
         about = ui.text("", 22, C.TEXT2, 400)
+        about.gravity = Gravity.CENTER
         about.maxLines = 2
         about.ellipsize = TextUtils.TruncateAt.END
         about.setLineSpacing(0f, 1.2f)
-        text.addView(about, ui.ll(ui.u(980), w, top = 16))
+        text.addView(about, ui.ll(ui.u(820), w, top = 12))
         // The leading actors' faces, under the story.
         cast = ui.hbox()
         text.addView(cast, ui.ll(w, w, top = 22))
-        page.addView(text, ui.ll(m, 0, weight = 1f, top = 40))
-
+        // The film's buttons under its words (HomeLook): İzle in its colour, the rest round glass named below.
         val buttons = ui.hbox()
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        trailerBtn = ui.pill("▶   Fragman", 64, 23)
-        trailerBtn.setOnClickListener { shown?.film?.let { if (it.trailer.isNotEmpty()) TrailerActivity.open(this, it) } }
-        listBtn = ui.pill("", 64, 23)
-        listBtn.setOnClickListener { toggleList() }
-        val info = ui.pill("Detaylar", 64, 23)
-        info.setOnClickListener { shown?.film?.let { DetailActivity.open(this, it, full = true) } }
-        infoBtn = info
-        planBtn = ui.pill("", 64, 23)
-        planBtn.setOnClickListener { choosePlanDay() }
-        prevBtn = ui.pill("‹   Önceki", 64, 23)
-        prevBtn.setOnClickListener { go(this.page - 1) }
-        nextBtn = ui.pill("", 64, 23, primary = true)
-        nextBtn.setOnClickListener { if (this.page < sections.size - 1) go(this.page + 1) else finish() }
-        for (b in listOf(nextBtn, trailerBtn, planBtn, listBtn, info, prevBtn)) buttons.addView(b)
-        page.addView(buttons, ui.ll(m, w, top = 26))
+        buttons.gravity = Gravity.TOP
+        fun round(label: String, icon: Int, go: () -> Unit): LinearLayout {
+            val b = HomeLook.round(ui, this, label, icon) { tint }
+            b.setOnClickListener { go() }
+            return b
+        }
+        playBtn = HomeLook.play(ui, this, "İzle") { tint }
+        playBtn.setOnClickListener { shown?.film?.let { MediaSourcePickerActivity.open(this, it) } }
+        trailerBtn = round("Fragman", R.drawable.ic_film) { shown?.film?.let { if (it.trailer.isNotEmpty()) TrailerActivity.open(this, it) } }
+        listBtn = round("Listeme ekle", R.drawable.ic_plus) { toggleList() }
+        planBtn = round("Programa ekle", R.drawable.ic_calendar) { choosePlanDay() }
+        infoBtn = round("Detaylar", R.drawable.ic_info) { shown?.film?.let { DetailActivity.open(this, it, full = true) } }
+        buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 14))
+        for (b in listOf(trailerBtn, listBtn, planBtn, infoBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
+        text.addView(buttons, ui.ll(w, w, top = 34))
+        val tlp = ui.ll(ui.u(900), 0, weight = 1f, top = 20)
+        tlp.gravity = Gravity.END
+        page.addView(text, tlp)
+
+        // Below, on the left: the pages (round glass, like the film's), then this page's posters.
+        val foot = ui.hbox()
+        foot.clipChildren = false
+        foot.clipToPadding = false
+        foot.gravity = Gravity.CENTER_VERTICAL
+        prevBtn = round("Önceki", R.drawable.ic_left) { go(this.page - 1) }
+        nextBtn = round("Sonraki", R.drawable.ic_right) { if (this.page < sections.size - 1) go(this.page + 1) else finish() }
+        foot.addView(prevBtn, ui.ll(w, w, right = 8))
+        foot.addView(nextBtn, ui.ll(w, w, left = 8, right = 30))
 
         posters = ui.hbox()
         posters.clipChildren = false
@@ -273,7 +286,8 @@ class WeekendActivity : Activity() {
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(posters)
-        page.addView(scroll, ui.ll(m, w, top = 6, left = -10))
+        foot.addView(scroll, ui.ll(0, w, weight = 1f))
+        page.addView(foot, ui.ll(m, w, top = 10, left = -10))
 
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
@@ -451,7 +465,8 @@ class WeekendActivity : Activity() {
     }
 
     private fun styleFamily() {
-        familyBtn.text = if (family) "✓   Aileyle" else "Aileyle"
+        familyBtn.text = if (family) "Aileyle" else "Aile modu"
+        ui.setPillIcon(familyBtn, if (family) R.drawable.ic_check else R.drawable.ic_family)
         (familyBtn.layoutParams as? LinearLayout.LayoutParams)?.rightMargin = ui.u(14)
     }
 
@@ -495,7 +510,8 @@ class WeekendActivity : Activity() {
         if (!::planBtn.isInitialized) return
         val film = shown?.film
         val day = film?.let { f -> plan(this).entries.firstOrNull { it.value.key == f.key }?.key }
-        planBtn.text = day?.let { d -> "✓   " + planDays.first { it.first == d }.second } ?: "+   Programa ekle"
+        day?.let { d -> HomeLook.relabel(planBtn, planDays.first { it.first == d }.second, R.drawable.ic_check) }
+            ?: HomeLook.relabel(planBtn, "Programa ekle", R.drawable.ic_calendar)
     }
 
     /** The chosen film's silent trailer, after a few seconds on it. */
@@ -528,21 +544,21 @@ class WeekendActivity : Activity() {
         segments.removeAllViews()
         for (k in sections.indices) {
             val seg = View(this)
-            seg.background = ui.round(if (k <= i) Color.WHITE else Color.argb(70, 255, 255, 255), 3)
+            seg.background = ui.round(if (k < i) Color.WHITE else if (k == i) Fx.blend(tint.takeIf { it != 0 } ?: Color.WHITE, Color.WHITE, 0.3f) else Color.argb(60, 255, 255, 255), 3)
             segments.addView(seg, ui.ll(0, ui.match, weight = 1f, right = if (k < sections.size - 1) 8 else 0))
         }
         label.text = s.label
         prevBtn.visibility = if (i > 0) View.VISIBLE else View.GONE
-        nextBtn.text = when {
-            s.cover -> "Başla   ›"
-            i < sections.size - 1 -> "Sıradaki: " + sections[i + 1].title + "   ›"
+        HomeLook.relabel(nextBtn, when {
+            s.cover -> "Başla"
+            i < sections.size - 1 -> "Sonraki · ${i + 2}/${sections.size}"
             else -> "Bitir"
-        }
+        }, if (i < sections.size - 1) R.drawable.ic_right else R.drawable.ic_check)
         posters.removeAllViews()
         for (item in s.items) posters.addView(poster(item))
         show(s.items.first(), force = true)
         text.alpha = 0f
-        text.translationX = ui.uf(-30)
+        text.translationX = ui.uf(30)
         text.animate().alpha(1f).translationX(0f).setDuration(D.SLOW).start()
         if (focusNext) nextBtn.requestFocus()
     }
@@ -611,14 +627,18 @@ class WeekendActivity : Activity() {
         }
         for (b in listOf(trailerBtn, planBtn, listBtn, infoBtn)) b.visibility = if (cover) View.GONE else View.VISIBLE
         if (!cover && p.trailer.isEmpty()) trailerBtn.visibility = View.GONE
+        // Out to watch: İzle first; in cinemas (or the cover) it stays away.
+        playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0) View.GONE else View.VISIBLE
         updateListBtn()
         updatePlanBtn()
         val token = ++imageToken
         val width = resources.displayMetrics.widthPixels
         Thread {
             val b = Net.bitmap("https://image.tmdb.org/t/p/" + (if (width > 1280) "original" else "w1280") + p.backdrop, width, true)
+            val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (b == null || token != imageToken || isFinishing) return@runOnUiThread
+                applyTint(c)
                 val front = if (backA.alpha >= backB.alpha) backA else backB
                 val back = if (front === backA) backB else backA
                 back.setImageBitmap(b)
@@ -676,11 +696,20 @@ class WeekendActivity : Activity() {
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
     }
 
+    /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */
+    private fun applyTint(c: Int) {
+        tint = c
+        HomeLook.tintTitle(title, c)
+        HomeLook.stylePlay(ui, playBtn, c)
+        label.setTextColor(if (c == 0) Color.parseColor("#FFD9A8") else Fx.blend(c, Color.WHITE, 0.35f))
+        segments.getChildAt(page)?.background = ui.round(Fx.blend(if (c == 0) Color.WHITE else c, Color.WHITE, 0.3f), 3)
+    }
+
     private fun inList(): Boolean = shown?.let { s -> prefs.watchlist.any { it.key == s.film.key } } == true
 
     private fun updateListBtn() {
         if (!::listBtn.isInitialized) return
-        listBtn.text = if (inList()) "✓   Listemde" else "+   Listeme ekle"
+        HomeLook.relabel(listBtn, if (inList()) "Listemde" else "Listeme ekle", if (inList()) R.drawable.ic_check else R.drawable.ic_plus)
     }
 
     private fun toggleList() {

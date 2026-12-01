@@ -1972,7 +1972,8 @@ class MediaSourcePickerActivity : Activity() {
             )
         ).apply {
             cornerRadius = radius
-            setStroke(dp(1), Color.argb(60, 255, 255, 255))
+            // A rim in the film's colour, as the chosen poster's edge elsewhere.
+            setStroke(dp(if (filmAccent != 0) 2 else 1), if (filmAccent != 0) Color.argb(150, Color.red(filmAccent), Color.green(filmAccent), Color.blue(filmAccent)) else Color.argb(60, 255, 255, 255))
         }
         val focusedLook = GradientDrawable().apply { cornerRadius = radius; setColor(Color.WHITE) }
         val card = LinearLayout(this).apply {
@@ -1985,22 +1986,24 @@ class MediaSourcePickerActivity : Activity() {
             tag = stream.url
         }
         val disc = android.widget.FrameLayout(this)
-        val discIdle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+        // The play disc filled with the film's colour (as "İzle" everywhere); white without one.
+        val discFill = if (filmAccent != 0) Fx.blend(filmAccent, Color.BLACK, 0.2f) else Color.WHITE
+        val discIdle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(discFill) }
         val discOn = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.INK) }
         disc.background = discIdle
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.ic_play)
-            setColorFilter(C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+            setColorFilter(if (filmAccent != 0) Color.WHITE else C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
             setPadding(dp(17), dp(17), dp(15), dp(17))
         }
         disc.addView(icon, android.widget.FrameLayout.LayoutParams(-1, -1))
         card.addView(disc, LinearLayout.LayoutParams(dp(64), dp(64)))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply {
-            text = "ÖNERİLEN"
+            text = "SENİN İÇİN EN İYİ KAYNAK"
             textSize = 12f
             letterSpacing = 0.22f
-            setTextColor(Color.argb(165, 255, 255, 255))
+            setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255))
             typeface = ui.font(700)
         })
         col.addView(TextView(this).apply {
@@ -2035,7 +2038,7 @@ class MediaSourcePickerActivity : Activity() {
         card.setOnFocusChangeListener { view, focused ->
             view.background = if (focused) focusedLook else idle()
             disc.background = if (focused) discOn else discIdle
-            icon.setColorFilter(if (focused) Color.WHITE else C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+            icon.setColorFilter(if (focused || filmAccent != 0) Color.WHITE else C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
             ink(view, focused)
             badges.forEach { it(focused) }
             grow(view, focused, 1.03f)
