@@ -102,7 +102,7 @@ object Img {
                 return@Runnable
             }
             if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag == url }
-            var bmp = Net.bitmap(url, width, opaque)
+            var bmp = Net.bitmap(url, width, opaque) { !a.isFinishing && into.tag == url }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
                 if (bmp != null) cache.put(url, bmp)

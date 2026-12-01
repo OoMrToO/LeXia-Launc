@@ -252,7 +252,7 @@ internal class HomePeek(
         // a film already left is skipped before any work.
         Thread {
             if (key != want) return@Thread
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false)?.takeIf { !Img.isDark(it) }
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false) { key == want }?.takeIf { !Img.isDark(it) }
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || key != want) return@runOnUiThread
                 logo.setImageBitmap(b)
@@ -275,7 +275,7 @@ internal class HomePeek(
             if (pictureFor != id) return@Thread
             // The full picture on screens wider than 1280, as the home screen's own: no soft upscaling.
             val size = if (activity.resources.displayMetrics.widthPixels > 1280) "original" else "w1280"
-            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true)
+            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true) { pictureFor == id && !activity.isFinishing }
             // Moved on while it loaded: no work for a film no longer under the remote.
             val glow = if (b != null && pictureFor == id) glowOf(path, b) else null
             val tone = if (b != null && pictureFor == id && !Fx.lite) Fx.accent(b) else 0
@@ -333,10 +333,11 @@ internal class HomePeek(
         val nlp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
         nlp.setMargins(ui.u(12), 0, ui.u(12), ui.u(10))
         box.addView(name, nlp)
-        Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, ui.u(260), true)
+        // In the picture queue (bounded), not a thread each: four per platform tile passed over.
+        Img.run(activity, Runnable {
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, ui.u(260), true) { !activity.isFinishing }
             activity.runOnUiThread { if (b != null && !activity.isFinishing) Fx.fadeIn(img, b) }
-        }.start()
+        })
         col.addView(box, ui.ll(ui.u(260), ui.u(146)))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 16)
         return col
