@@ -985,7 +985,7 @@ class MainActivity : Activity() {
         listBtn = ui.pill("+   Listeme ekle", 64, 23)
         listBtn.setOnClickListener { toggleList() }
         val infoBtn = ui.pill("Detaylar", 64, 23)
-        infoBtn.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null) } }
+        infoBtn.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null, full = true) } }
         val nextBtn = ui.pill("Sonraki", 64, 23)
         nextBtn.setOnClickListener { next() }
         for (b in listOf(resumeBtn, trailerBtn, infoBtn, listBtn, nextBtn)) {
@@ -1448,7 +1448,7 @@ class MainActivity : Activity() {
     }
 
     /** Opens a film page, growing the card's picture into it. */
-    private fun openDetail(p: Pick, from: View?, img: ImageView?) {
+    private fun openDetail(p: Pick, from: View?, img: ImageView?, full: Boolean = false) {
         idleOff()
         // Which row it came from, for Ayarlar › Satırlar ("30 günde 5 kez"); the home never reorders itself.
         if (level > 0) prefs.rowOrder.getOrNull(level - 1)?.let { Taste.rowUsed(this, it) }
@@ -1456,7 +1456,7 @@ class MainActivity : Activity() {
         val row = DetailActivity.rowAround(from)
         Fx.zoomOpen(frame, from, img?.drawable) {
             try {
-                DetailActivity.open(this, p, row = row)
+                DetailActivity.open(this, p, row = row, full = full)
                 overridePendingTransition(0, 0)
             } catch (e: Exception) {
                 Fx.zoomReset(frame)
@@ -2700,7 +2700,7 @@ class MainActivity : Activity() {
         if (plan != null && !ahead && prefs.movieNightShown != plan.at && now < plan.at + 2 * 3600_000L) {
             if (idle) exitIdle()
             closeMenu(false)
-            MovieNight.card(this, ui, plan) { openDetail(it, null, null) }
+            MovieNight.card(this, ui, plan) { openDetail(it, null, null, full = true) }
             refreshReminder()
         } else if (!ahead && remindPill.tag == "night") {
             refreshReminder()
@@ -3741,7 +3741,7 @@ class MainActivity : Activity() {
             showMenu(
                 p.title,
                 listOf(
-                    "Detaylar" to { closeMenu(false); openDetail(p, card, img) },
+                    "Detaylar" to { closeMenu(false); openDetail(p, card, img, full = true) },
                     "Öne çıkar" to { closeMenu(false); feature(p) },
                     "Fragmanı izle" to { closeMenu(); trailer(p) },
                     "Listeden çıkar" to {

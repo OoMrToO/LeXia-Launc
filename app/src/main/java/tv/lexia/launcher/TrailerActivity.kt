@@ -1681,7 +1681,7 @@ class TrailerActivity : Activity() {
     /** The film's page; the trailer stops while it is open. */
     private fun details(p: Pick) {
         pausePlayer()
-        DetailActivity.open(this, p)
+        DetailActivity.open(this, p, full = true)
     }
 
     // ---------- End ----------

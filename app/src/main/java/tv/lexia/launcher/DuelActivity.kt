@@ -249,7 +249,7 @@ class DuelActivity : Activity() {
             row.addView(tb)
         }
         val info = ui.pill("Detaylar", 64, 23, primary = p.trailer.isEmpty())
-        info.setOnClickListener { DetailActivity.open(this, p) }
+        info.setOnClickListener { DetailActivity.open(this, p, full = true) }
         row.addView(info)
         val again = ui.pill("Yeniden oyna", 64, 23)
         again.setOnClickListener { start() }
