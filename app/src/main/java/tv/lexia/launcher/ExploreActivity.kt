@@ -445,6 +445,11 @@ class ExploreActivity : Activity() {
         random.setOnClickListener { randomPick() }
         keepsShowcase(random)
         filterBar.addView(random)
+        // Afiş duvarı: the same list as large posters, on its own page.
+        val wall = ui.iconPill("Duvar", R.drawable.ic_apps)
+        wall.setOnClickListener { PosterWallActivity.open(this, kind == "tv") }
+        keepsShowcase(wall)
+        filterBar.addView(wall)
         // Trailers of what is shown, one after another, in LeXia's own player.
         if (prefs.trailerInApp) {
             val run = ui.iconPill("Maraton", R.drawable.ic_film)
