@@ -236,6 +236,7 @@ class ExploreActivity : Activity() {
         filterBar = ui.hbox()
         filterBar.clipChildren = false
         filterBar.clipToPadding = false
+        filterBar.gravity = Gravity.CENTER_VERTICAL
         tabBar.addView(filterBar)
         head.addView(tabBar, ui.ll(0, w, weight = 1f))
         countText = ui.text("", 20, C.TEXT3, 500)
@@ -420,8 +421,33 @@ class ExploreActivity : Activity() {
             keepsShowcase(back)
             filterBar.addView(back)
         }
+        // Filmler · Diziler · Yerli TV in one glass capsule; the open one a brighter glass, the
+        // chosen one white with dark words.
+        val tabs = ui.hbox()
+        tabs.clipChildren = false
+        tabs.clipToPadding = false
+        tabs.gravity = Gravity.CENTER_VERTICAL
+        tabs.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
+        tabs.background = ui.glass(Color.argb(34, 255, 255, 255), 32, 2, 0.8f)
+        filterBar.addView(tabs, ui.ll(ui.wrap, ui.wrap, right = 22))
         fun tab(label: String, value: String) {
-            val b = ui.pill(label, 58, 22, primary = currentTab() == value)
+            val open = currentTab() == value
+            val b = ui.text(label, 21, C.TEXT, 600)
+            b.gravity = Gravity.CENTER
+            b.isFocusable = true
+            b.isClickable = true
+            b.setPadding(ui.u(28), 0, ui.u(28), 0)
+            val on = ui.round(Color.WHITE, 26)
+            val lit = ui.round(Color.argb(60, 255, 255, 255), 26)
+            fun style(f: Boolean) {
+                b.background = if (f) on else if (open) lit else null
+                b.setTextColor(if (f) C.INK else if (open) C.TEXT else C.TEXT2)
+            }
+            style(false)
+            b.setOnFocusChangeListener { _, f ->
+                style(f)
+                ui.lift(b, f, 1.05f, 12)
+            }
             b.setOnClickListener {
                 if (currentTab() == value) return@setOnClickListener
                 channels = value == "yerli"
@@ -432,31 +458,52 @@ class ExploreActivity : Activity() {
             }
             b.tag = "tab:$value"
             keepsShowcase(b)
-            filterBar.addView(b)
+            tabs.addView(b, ui.ll(ui.wrap, ui.u(52)))
+        }
+        // Ara · Rastgele · Duvar · Maraton: round glass buttons; the name shows under the chosen one.
+        fun action(label: String, icon: Int, go: () -> Unit): View {
+            val cell = FrameLayout(this)
+            cell.clipChildren = false
+            cell.clipToPadding = false
+            cell.isFocusable = true
+            cell.isClickable = true
+            cell.contentDescription = label
+            val circle = FrameLayout(this)
+            val img = ImageView(this)
+            img.setImageResource(icon)
+            circle.addView(img, ui.fl(ui.u(26), ui.u(26), Gravity.CENTER))
+            cell.addView(circle, ui.fl(ui.u(60), ui.u(60)))
+            val name = ui.text(label, 16, C.TEXT, 600)
+            name.gravity = Gravity.CENTER
+            name.alpha = 0f
+            name.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
+            cell.addView(name, ui.fl(ui.u(140), ui.wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ui.u(68) })
+            val on = ui.round(Color.WHITE, 30)
+            val off = ui.glass(Color.argb(40, 255, 255, 255), 30, 2, 0.8f)
+            fun style(f: Boolean) {
+                circle.background = if (f) on else off
+                img.setColorFilter(if (f) C.INK else Color.WHITE)
+            }
+            style(false)
+            cell.setOnFocusChangeListener { _, f ->
+                style(f)
+                ui.lift(circle, f, 1.1f, 16)
+                name.animate().alpha(if (f) 1f else 0f).setDuration(if (f) 180 else 120).start()
+            }
+            cell.setOnClickListener { go() }
+            keepsShowcase(cell)
+            filterBar.addView(cell, ui.ll(ui.u(60), ui.u(60), left = 8, right = 8))
+            return cell
         }
         tab("Filmler", "movie")
         tab("Diziler", "tv")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
-        val search = ui.iconPill("Ara", R.drawable.ic_search)
-        search.setOnClickListener { SearchAll.ask(this, all) }
-        keepsShowcase(search)
-        filterBar.addView(search, ui.ll(ui.wrap, ui.u(64), left = 22, right = 18))
-        val random = ui.iconPill("Rastgele", R.drawable.ic_dice)
-        random.setOnClickListener { randomPick() }
-        keepsShowcase(random)
-        filterBar.addView(random)
+        action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
+        action("Rastgele", R.drawable.ic_dice) { randomPick() }
         // Afiş duvarı: the same list as large posters, on its own page.
-        val wall = ui.iconPill("Duvar", R.drawable.ic_apps)
-        wall.setOnClickListener { PosterWallActivity.open(this, kind == "tv") }
-        keepsShowcase(wall)
-        filterBar.addView(wall)
+        action("Duvar", R.drawable.ic_apps) { PosterWallActivity.open(this, kind == "tv") }
         // Trailers of what is shown, one after another, in LeXia's own player.
-        if (prefs.trailerInApp) {
-            val run = ui.iconPill("Maraton", R.drawable.ic_film)
-            run.setOnClickListener { chooseMarathon() }
-            keepsShowcase(run)
-            filterBar.addView(run)
-        }
+        if (prefs.trailerInApp) action("Maraton", R.drawable.ic_film) { chooseMarathon() }
     }
 
     /**
@@ -1180,7 +1227,7 @@ class ExploreActivity : Activity() {
 
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
     private fun addRowTitle(title: String) {
-        val label = ui.label(title.uppercase(tr))
+        val label = ui.label(title.uppercase(tr).replace("IMDB", "IMDb"))
         grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
     }
 
@@ -1722,9 +1769,12 @@ class ExploreActivity : Activity() {
         if (best != null) {
             val img = ImageView(this)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
-            img.alpha = 0.3f
             box.addView(img, ui.fl(ui.match, ui.match))
             loadInto(img, "w500", best.backdrop, 320)
+            // Very faint: a dark glass over it (the picture's own fade-in sets its opacity).
+            val veil = View(this)
+            veil.setBackgroundColor(Color.argb(205, 14, 16, 22))
+            box.addView(veil, ui.fl(ui.match, ui.match))
         }
         // Glass: a sheen from the top left, a thin bright rim, the brand's light low in the middle.
         val sheen = View(this)
