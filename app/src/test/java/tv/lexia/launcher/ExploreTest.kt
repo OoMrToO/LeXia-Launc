@@ -28,19 +28,19 @@ class ExploreTest {
         }
     }
 
-    private fun film(title: String, poster: String, imdb: Double, genres: List<String>, year: String, kind: String = "movie", id: Int = 0) = Pick(
+    private fun film(title: String, poster: String, imdb: Double, genres: List<String>, year: String, kind: String = "movie", id: Int = 0, where: List<String> = emptyList()) = Pick(
         title = title, meta = "", overview = "", backdrop = poster, reason = "", trailer = "", logo = "",
-        imdb = imdb, year = year, genres = genres, runtime = 120, poster = poster, kind = kind, id = id
+        imdb = imdb, year = year, genres = genres, runtime = 120, poster = poster, kind = kind, id = id, where = where
     )
 
     @Test fun rows() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         File("build/shots").mkdirs()
         val films = listOf(
-            film("Dune: Çöl Gezegeni Bölüm İki", "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg", 8.5, listOf("Bilim-Kurgu", "Macera"), "2024", id = 693134),
-            film("Oppenheimer", "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg", 8.3, listOf("Dram", "Tarih"), "2023", id = 872585),
-            film("John Wick: Bölüm 4", "/vZloFAK7NmvMGKE7VkF5UHaz0I.jpg", 7.7, listOf("Aksiyon", "Gerilim"), "2023", id = 603692),
-            film("Örümcek-Adam: Örümcek Evrenine Geçiş", "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg", 8.6, listOf("Animasyon", "Aksiyon"), "2023", id = 569094),
+            film("Dune: Çöl Gezegeni Bölüm İki", "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg", 8.5, listOf("Bilim-Kurgu", "Macera"), "2024", id = 693134, where = listOf("Netflix", "Disney Plus")),
+            film("Oppenheimer", "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg", 8.3, listOf("Dram", "Tarih"), "2023", id = 872585, where = listOf("Netflix", "Amazon Prime Video")),
+            film("John Wick: Bölüm 4", "/vZloFAK7NmvMGKE7VkF5UHaz0I.jpg", 7.7, listOf("Aksiyon", "Gerilim"), "2023", id = 603692, where = listOf("Netflix", "Disney Plus", "Amazon Prime Video")),
+            film("Örümcek-Adam: Örümcek Evrenine Geçiş", "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg", 8.6, listOf("Animasyon", "Aksiyon"), "2023", id = 569094, where = listOf("Disney Plus", "Amazon Prime Video")),
             film("Kurtuluş Projesi", "/9SSEUrSqhljBMzRe4aBTh17rUaC.jpg", 7.9, listOf("Bilim-Kurgu", "Dram"), "2026", id = 687163),
             film("Barbie", "/iuFNMS8U5cb6xfzi51Dbkovj7vM.jpg", 6.8, listOf("Komedi", "Macera"), "2023", id = 346698),
             film("Breaking Bad", "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg", 9.5, listOf("Dram", "Suç"), "2008", kind = "tv", id = 1396)
@@ -58,6 +58,22 @@ class ExploreTest {
         ActivityScenario.launch(ExploreActivity::class.java).use { scenario ->
             settle(5000)
             scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/kesfet.png") }
+            // Down in the rows: the genre and platform tiles, the top ten.
+            scenario.onActivity { a ->
+                fun scrolls(v: android.view.View): List<android.widget.ScrollView> =
+                    (if (v is android.widget.ScrollView) listOf(v) else emptyList()) +
+                        ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { scrolls(g.getChildAt(it)) } } ?: emptyList())
+                scrolls(a.window.decorView).forEach { it.scrollTo(0, it.getChildAt(0).height) }
+            }
+            settle(3000)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/kesfet-alt.png") }
+            scenario.onActivity { a ->
+                fun scrolls(v: android.view.View): List<android.widget.ScrollView> =
+                    (if (v is android.widget.ScrollView) listOf(v) else emptyList()) +
+                        ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { scrolls(g.getChildAt(it)) } } ?: emptyList())
+                scrolls(a.window.decorView).forEach { it.scrollTo(0, 0) }
+            }
+            settle(500)
             // The series tab: Breaking Bad left on season 2, episode 5.
             scenario.onActivity { a ->
                 val tabs = a.window.decorView.findViewById<android.view.View>(android.R.id.content)

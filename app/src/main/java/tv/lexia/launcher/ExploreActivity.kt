@@ -1084,12 +1084,51 @@ class ExploreActivity : Activity() {
                 line.clipChildren = false
                 line.clipToPadding = false
                 line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+                // As the platforms: dark glass, the channel app's own TV banner (or icon) in the middle.
                 for ((name, entry) in found) {
-                    val b = ui.iconPill(entry.label.ifBlank { name }, R.drawable.ic_tv, 64, 22)
-                    b.setOnClickListener {
+                    val col = ui.vbox()
+                    col.clipChildren = false
+                    val box = FrameLayout(this)
+                    box.isFocusable = true
+                    box.isClickable = true
+                    box.contentDescription = entry.label.ifBlank { name }
+                    box.background = ui.round(Color.rgb(14, 16, 22), D.CARD, 1, Color.argb(40, 255, 255, 255))
+                    box.clipToOutline = true
+                    val c = YerliTv.color(name)
+                    val light = View(this)
+                    light.background = GradientDrawable().apply {
+                        gradientType = GradientDrawable.RADIAL_GRADIENT
+                        setGradientCenter(0.5f, 1.15f)
+                        gradientRadius = ui.uf(170)
+                        colors = intArrayOf(Color.argb(110, Color.red(c), Color.green(c), Color.blue(c)), Color.TRANSPARENT)
+                    }
+                    box.addView(light, ui.fl(ui.match, ui.match))
+                    val art = ImageView(this)
+                    art.scaleType = ImageView.ScaleType.FIT_CENTER
+                    val banner = try { entry.info.loadBanner(packageManager) ?: entry.info.applicationInfo.loadBanner(packageManager) } catch (_: Exception) { null }
+                    art.setImageDrawable(banner ?: try { entry.info.loadIcon(packageManager) } catch (_: Exception) { null })
+                    val artLp = if (banner != null) ui.fl(ui.u(220), ui.u(110), Gravity.CENTER) else ui.fl(ui.u(84), ui.u(84), Gravity.CENTER)
+                    box.addView(art, artLp)
+                    val ring = View(this)
+                    ring.background = ui.round(Color.TRANSPARENT, D.CARD, 4, Color.WHITE)
+                    ring.alpha = 0f
+                    box.addView(ring, ui.fl(ui.match, ui.match))
+                    HomeLook.glow(box, c)
+                    val label = ui.text(entry.label.ifBlank { name }, 18, C.TEXT2, 600)
+                    label.maxLines = 1
+                    label.ellipsize = TextUtils.TruncateAt.END
+                    box.setOnFocusChangeListener { _, f ->
+                        ui.lift(box, f, 1.07f, 30)
+                        ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
+                        label.setTextColor(if (f) C.TEXT else C.TEXT2)
+                    }
+                    box.setOnClickListener {
                         try { startActivity(Apps.launchIntent(entry)) } catch (e: Exception) { Glass.toast(this, "Uygulama açılamadı") }
                     }
-                    line.addView(b)
+                    col.addView(box, ui.ll(ui.u(260), ui.u(146)))
+                    col.addView(label, ui.ll(ui.u(260), ui.wrap, top = 12))
+                    col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
+                    line.addView(col)
                 }
                 val hs = android.widget.HorizontalScrollView(this)
                 hs.isHorizontalScrollBarEnabled = false
@@ -1139,9 +1178,10 @@ class ExploreActivity : Activity() {
         grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
     }
 
+    /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
     private fun addRowTitle(title: String) {
-        val label = ui.text(title, 26, C.TEXT, 700)
-        grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 8, bottom = 14, left = 4))
+        val label = ui.label(title.uppercase(tr))
+        grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
     }
 
     /**
@@ -1473,30 +1513,97 @@ class ExploreActivity : Activity() {
         return bits.joinToString("  ·  ")
     }
 
-    /** "En çok izlenenler": its place as a big outlined number, the poster leaning on it. */
+    /**
+     * "En çok izlenenler": its place as a big number, the poster leaning on it. At rest a thin
+     * outline over a faint fill; chosen, it fills from the bottom up in the film's own colour, glows
+     * and a band of light passes over it once. The numbers rise into place one by one as the row
+     * comes; a held direction key skips the show (nothing slows the remote).
+     */
     private fun rankCard(p: Pick, n: Int): View {
         val col = ui.vbox()
         col.clipChildren = false
         val stageBox = FrameLayout(this)
         stageBox.clipChildren = false
-        val number = ui.text(n.toString(), 250, Color.argb(210, 255, 255, 255), 800)
-        number.paint.style = android.graphics.Paint.Style.STROKE
-        number.paint.strokeWidth = ui.uf(4)
-        number.includeFontPadding = false
-        number.letterSpacing = -0.06f
+        fun digits(): TextView = ui.text(n.toString(), 250, Color.WHITE, 800).also {
+            it.includeFontPadding = false
+            it.letterSpacing = -0.06f
+        }
+        val outline = digits()
+        outline.paint.style = android.graphics.Paint.Style.STROKE
+        outline.paint.strokeWidth = ui.uf(3)
+        outline.setTextColor(Color.argb(150, 255, 255, 255))
+        // A faint fill at rest (white, fading down), the film's colour once chosen.
+        val fill = digits()
+        fun restFill() {
+            val h = (fill.height.takeIf { it > 0 } ?: fill.lineHeight).toFloat()
+            fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+                Color.argb(46, 255, 255, 255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
+            fill.setShadowLayer(0f, 0f, 0f, 0)
+            fill.invalidate()
+        }
         // Its foot level with the poster's (the title and score lines are below the poster).
         val numberLp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
         numberLp.bottomMargin = ui.u(48)
-        stageBox.addView(number, numberLp)
+        stageBox.addView(fill, numberLp)
+        stageBox.addView(outline, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(48) })
+        fill.post { restFill() }
         val view = card(p)
-        val poster = view.tag as View
+        val poster = view.tag as FrameLayout
         stageBox.addView(view, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END))
+        var filling: android.animation.ValueAnimator? = null
+        /** The film's colour from its poster (once it is in), kept. */
+        fun accent(): Int {
+            (poster.getTag(R.id.lexia_accent) as? Int)?.let { return it }
+            val img = poster.getChildAt(0) as? ImageView
+            val bmp = (img?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                ?: ((img?.drawable as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) } as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            val c = bmp?.let { Fx.accent(it) } ?: 0
+            if (c != 0) poster.setTag(R.id.lexia_accent, c)
+            return c
+        }
+        fun paintFill(t: Float, c: Int) {
+            val h = fill.height.toFloat().takeIf { it > 0f } ?: return
+            val top = 1f - t
+            fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, Fx.blend(c, Color.WHITE, 0.55f), c, Fx.blend(c, Color.BLACK, 0.5f)),
+                floatArrayOf(0f, top, top + 0.001f, top + 0.35f * t, top + 0.7f * t, 1f),
+                android.graphics.Shader.TileMode.CLAMP)
+            fill.invalidate()
+        }
         val numberStyle = poster.onFocusChangeListener
         poster.setOnFocusChangeListener { v, f ->
             numberStyle?.onFocusChange(v, f)
-            number.setTextColor(if (f) Color.WHITE else Color.argb(210, 255, 255, 255))
-            number.paint.style = if (f) android.graphics.Paint.Style.FILL_AND_STROKE else android.graphics.Paint.Style.STROKE
-            number.invalidate()
+            filling?.cancel()
+            if (!f) {
+                outline.setTextColor(Color.argb(150, 255, 255, 255))
+                restFill()
+                return@setOnFocusChangeListener
+            }
+            val c = accent().takeIf { it != 0 } ?: Color.rgb(140, 160, 200)
+            outline.setTextColor(Color.argb(90, 255, 255, 255))
+            fill.setShadowLayer(ui.uf(28), 0f, 0f, Color.argb(160, Color.red(c), Color.green(c), Color.blue(c)))
+            if (Fx.lite || Fx.held) {
+                paintFill(1f, c)
+                return@setOnFocusChangeListener
+            }
+            filling = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 420
+                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+                addUpdateListener { paintFill(it.animatedValue as Float, c) }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (poster.isFocused) Fx.shine(fill)
+                    }
+                })
+                start()
+            }
+        }
+        // The row comes: the numbers rise into place one after another.
+        if (!Fx.lite) for (v in listOf(fill, outline)) {
+            v.alpha = 0f
+            v.translationY = ui.uf(40)
+            v.animate().alpha(1f).translationY(0f).setStartDelay(120L + minOf(n - 1, 9) * 70L)
+                .setDuration(520).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
         }
         // The number sits half under the poster: one digit 130 wide, two digits a little more.
         val width = 200 + if (n >= 10) 190 else 120
@@ -1531,7 +1638,7 @@ class ExploreActivity : Activity() {
         addRowTitle("Platformlar")
         tileLine(counts.take(10).map { (name, n) ->
             val best = today.filter { name in platformsOf(it) && it.backdrop.isNotEmpty() }.maxByOrNull { it.imdb }
-            tile(name, n, best, HomePeek.colors(name)) { openGenre(PLAT + name) }
+            platformTile(name, n, best) { openGenre(PLAT + name) }
         })
     }
 
@@ -1550,7 +1657,11 @@ class ExploreActivity : Activity() {
         grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
     }
 
-    /** A big tile: its best film's picture behind its two colours, the name and how many; OK opens [open]. */
+    /**
+     * A big tile as a scene card (Türler, Ruh hâline göre): its best film's picture, darkened toward
+     * the words; the genre's colour only as a thin line at the top left and a soft light at the
+     * bottom left; the name and how many. Chosen: it grows, a white rim and a light in its colour.
+     */
     private fun tile(name: String, count: Int, best: Pick?, colors: Pair<Int, Int>, open: () -> Unit): View {
         val col = ui.vbox()
         col.clipChildren = false
@@ -1558,7 +1669,7 @@ class ExploreActivity : Activity() {
         box.isFocusable = true
         box.isClickable = true
         val (a, b) = colors
-        box.background = ui.round(a, D.CARD)
+        box.background = ui.round(Fx.blend(a, Color.BLACK, 0.55f), D.CARD)
         box.clipToOutline = true
         if (best != null) {
             val img = ImageView(this)
@@ -1566,21 +1677,119 @@ class ExploreActivity : Activity() {
             box.addView(img, ui.fl(ui.match, ui.match))
             loadInto(img, "w500", best.backdrop, 320)
         }
-        val wash = View(this)
-        wash.background = ui.gradient(GradientDrawable.Orientation.BL_TR,
-            Color.argb(245, Color.red(a), Color.green(a), Color.blue(a)),
-            Color.argb(170, Color.red(b), Color.green(b), Color.blue(b)))
-        box.addView(wash, ui.fl(ui.match, ui.match))
+        val shade = View(this)
+        shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP,
+            Color.argb(220, 0, 0, 0), Color.argb(110, 0, 0, 0), Color.argb(35, 0, 0, 0))
+        box.addView(shade, ui.fl(ui.match, ui.match))
+        // The genre's colour: a soft light rising from the bottom left corner.
+        val light = View(this)
+        light.background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0f, 1f)
+            gradientRadius = ui.uf(300)
+            setColors(intArrayOf(Color.argb(150, Color.red(b), Color.green(b), Color.blue(b)), Color.TRANSPARENT))
+        }
+        box.addView(light, ui.fl(ui.match, ui.match))
+        val line = View(this)
+        line.background = ui.round(Fx.blend(b, Color.WHITE, 0.15f), 2)
+        box.addView(line, ui.fl(ui.u(34), ui.u(4), Gravity.TOP or Gravity.START).apply { setMargins(ui.u(22), ui.u(20), 0, 0) })
         val label = ui.vbox()
-        label.addView(ui.text(name, 30, Color.WHITE, 800).also { it.maxLines = 1; it.ellipsize = TextUtils.TruncateAt.END })
-        label.addView(ui.text("$count ${if (kind == "tv") "dizi" else "film"}", 17, Color.argb(200, 255, 255, 255), 600), ui.ll(ui.wrap, ui.wrap, top = 2))
+        label.addView(ui.text(name, 30, Color.WHITE, 800).also {
+            it.maxLines = 1
+            it.ellipsize = TextUtils.TruncateAt.END
+            it.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        })
+        label.addView(ui.text("$count ${if (kind == "tv") "dizi" else "film"}", 17, Color.argb(195, 255, 255, 255), 600), ui.ll(ui.wrap, ui.wrap, top = 2))
         val lp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START)
         lp.setMargins(ui.u(22), 0, ui.u(16), ui.u(18))
         box.addView(label, lp)
+        return finishTile(col, box, best, b, open)
+    }
+
+    /**
+     * "Platformlar": dark frosted glass, the platform's own logo in the middle (white; Netflix in its
+     * red), how many under it, one of its films very faint behind. Chosen: a light in its colour.
+     */
+    private fun platformTile(name: String, count: Int, best: Pick?, open: () -> Unit): View {
+        val col = ui.vbox()
+        col.clipChildren = false
+        val box = FrameLayout(this)
+        box.isFocusable = true
+        box.isClickable = true
+        val brand = HomePeek.colors(name).second
+        box.background = ui.round(Color.rgb(14, 16, 22), D.CARD)
+        box.clipToOutline = true
+        if (best != null) {
+            val img = ImageView(this)
+            img.scaleType = ImageView.ScaleType.CENTER_CROP
+            img.alpha = 0.3f
+            box.addView(img, ui.fl(ui.match, ui.match))
+            loadInto(img, "w500", best.backdrop, 320)
+        }
+        // Glass: a sheen from the top left, a thin bright rim, the brand's light low in the middle.
+        val sheen = View(this)
+        sheen.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.argb(28, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT)
+        box.addView(sheen, ui.fl(ui.match, ui.match))
+        val light = View(this)
+        light.background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0.5f, 1.15f)
+            gradientRadius = ui.uf(190)
+            colors = intArrayOf(Color.argb(110, Color.red(brand), Color.green(brand), Color.blue(brand)), Color.TRANSPARENT)
+        }
+        box.addView(light, ui.fl(ui.match, ui.match))
+        val rim = View(this)
+        rim.background = ui.round(Color.TRANSPARENT, D.CARD, 1, Color.argb(40, 255, 255, 255))
+        box.addView(rim, ui.fl(ui.match, ui.match))
+        // The name in the brand's colour until (or unless) the logo comes.
+        val word = ui.text(name, 32, Fx.blend(brand, Color.WHITE, 0.25f), 800)
+        word.gravity = Gravity.CENTER
+        word.maxLines = 1
+        word.ellipsize = TextUtils.TruncateAt.END
+        box.addView(word, ui.fl(ui.match, ui.wrap, Gravity.CENTER).apply { bottomMargin = ui.u(24) })
+        platformLogo(name)?.let { (path, own) ->
+            val logo = ImageView(this)
+            logo.adjustViewBounds = true
+            logo.maxWidth = ui.u(190)
+            logo.maxHeight = ui.u(62)
+            logo.scaleType = ImageView.ScaleType.FIT_CENTER
+            logo.visibility = View.GONE
+            // One look for all: white marks; Netflix keeps its red (white, it is not Netflix).
+            if (!own) logo.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+            box.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER).apply { bottomMargin = ui.u(24) })
+            Img.load(this, "w300", path, ui.u(190), logo, opaque = false) { ok ->
+                if (ok) {
+                    logo.visibility = View.VISIBLE
+                    word.visibility = View.GONE
+                }
+            }
+        }
+        val n = ui.text("$count ${if (kind == "tv") "dizi" else "film"}", 16, Color.argb(150, 255, 255, 255), 600)
+        n.gravity = Gravity.CENTER
+        box.addView(n, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { bottomMargin = ui.u(16) })
+        return finishTile(col, box, best, brand, open)
+    }
+
+    /** The platform's logo on TMDB, and whether it keeps its own colours; null: its name is written. */
+    private fun platformLogo(name: String): Pair<String, Boolean>? {
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            "netflix" in n -> "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" to true
+            "disney" in n -> "/gJ8VX6JSu3ciXHuC2dDGAo2lvwM.png" to false
+            "prime" in n || "amazon" in n -> "/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png" to false
+            "apple" in n || n == "tv+" -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
+            n == "max" || "hbo" in n -> "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png" to false
+            else -> null
+        }
+    }
+
+    /** A tile's white rim, growth and coloured light when chosen; the page's picture follows it. */
+    private fun finishTile(col: LinearLayout, box: FrameLayout, best: Pick?, glow: Int, open: () -> Unit): View {
         val ring = View(this)
         ring.background = ui.round(Color.TRANSPARENT, D.CARD, 4, Color.WHITE)
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
+        HomeLook.glow(box, glow)
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.07f, 30)
             ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
