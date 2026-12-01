@@ -5378,6 +5378,9 @@ class MainActivity : Activity() {
         target.setImageBitmap(bmp)
         target.alpha = 0f
         stage.bringChildToFront(target)
+        // The rows' poster picture stays above the film of the day's (TV, 1 Aralık: the last film's
+        // picture covered it, so the rows showed the wrong film behind).
+        if (::peek.isInitialized) peek.raise()
         // Sharp over soft: the same picture, so it carries on from the soft one's size.
         val carry = if (keepMotion && old != null) old.scaleX else 0f
         kenBurns?.cancel()
