@@ -40,11 +40,58 @@ internal object WatchMarks {
         if (fraction == null && !finished) return null
         val m = EPISODE.find(last)
         val episode = if (p.isSeries && m != null) {
-            val s = m.groupValues[1].toInt()
-            val e = m.groupValues[2].toInt()
-            if (finished && fraction == null) "S$s · B${e + 1}" else "S$s · B$e"
+            if (finished && fraction == null) next(store, p.key, last)?.let { label(it) }
+            else "S${m.groupValues[1]} · B${m.groupValues[2]}"
         } else null
         return State(fraction, episode, finished && fraction == null, store.updatedAt(last))
+    }
+
+    /** An episode's name that is no name yet ("TBA", "Bölüm 3"). */
+    fun placeholderName(title: String): Boolean {
+        val t = title.trim()
+        return t.isEmpty() || t.equals("TBA", true) || t.equals("TBD", true) ||
+            Regex("""(?i)^(episode|bölüm)\s*\d+$""").matches(t) || Regex("""(?i)^\d+\.\s*bölüm$""").matches(t)
+    }
+
+    /**
+     * The episode is out: its date is today or before; with no date, it has a name or a still (an
+     * announced "TBA" with neither is not). The source page and [keepSeasons] use the same rule.
+     */
+    fun aired(e: MediaEpisode): Boolean {
+        val day = e.released.take(10)
+        if (day.length < 10) return !placeholderName(e.title) || e.thumbnail.isNotBlank()
+        return day <= java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
+    }
+
+    /**
+     * Keeps how many episodes each season of [watchKey] has out, from its episode list just loaded:
+     * a new season counts once its first episode is out, never while it is only announced.
+     */
+    fun keepSeasons(store: MediaPlaybackStore, watchKey: String, episodes: List<MediaEpisode>) {
+        val out = episodes.filter { it.season > 0 && it.episode > 0 && aired(it) }
+        store.saveSeasons(watchKey, out.groupBy { it.season }.mapValues { (_, list) -> list.maxOf { it.episode } })
+    }
+
+    /** "S2 · B1" for an episode key "…:2:1". */
+    private fun label(key: String): String? =
+        EPISODE.find(key)?.let { "S${it.groupValues[1]} · B${it.groupValues[2]}" }
+
+    /**
+     * The episode to go on with after [last] (a finished "…:season:episode" of the series
+     * [watchKey]): the next one of its season, or the next season's first once the season is over
+     * (as its episode list last showed it), not a "1. Sezon 11. Bölüm" that does not exist. Null
+     * when every episode out is watched; the next number when the list was never seen.
+     */
+    fun next(store: MediaPlaybackStore, watchKey: String, last: String): String? {
+        val m = EPISODE.find(last) ?: return null
+        val season = m.groupValues[1].toInt()
+        val number = m.groupValues[2].toInt()
+        val base = last.substring(0, m.range.first)
+        val sizes = store.seasons(watchKey)
+        val size = sizes[season] ?: return "$base:$season:${number + 1}"
+        if (number < size) return "$base:$season:${number + 1}"
+        val following = sizes.keys.filter { it > season }.minOrNull() ?: return null
+        return "$base:$following:1"
     }
 
     /**

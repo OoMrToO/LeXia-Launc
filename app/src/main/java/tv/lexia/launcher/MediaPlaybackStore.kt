@@ -115,6 +115,31 @@ internal class MediaPlaybackStore(context: Context) {
         return preferences.getString("${key}_last", null).orEmpty()
     }
 
+    /**
+     * How many episodes each season of a series ([watchKey]) has out, as the episode list last
+     * showed it: "1:10,2:8". The episode after a season's last one is the next season's first.
+     */
+    fun saveSeasons(watchKey: String, sizes: Map<Int, Int>) {
+        if (watchKey.isBlank() || sizes.isEmpty()) return
+        val key = prefix(watchKey)
+        val text = sizes.entries.filter { it.key > 0 && it.value > 0 }.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+        if (text.isEmpty() || preferences.getString("${key}_seasons", null) == text) return
+        preferences.edit().putString("${key}_seasons", text).apply()
+        changes++
+    }
+
+    /** [saveSeasons]' record; empty when the episode list was never seen. */
+    fun seasons(watchKey: String): Map<Int, Int> {
+        if (watchKey.isBlank()) return emptyMap()
+        val key = prefix(watchKey)
+        return preferences.getString("${key}_seasons", null).orEmpty().split(",").mapNotNull { part ->
+            val (s, n) = part.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
+            val season = s.toIntOrNull() ?: return@mapNotNull null
+            val size = n.toIntOrNull() ?: return@mapNotNull null
+            season to size
+        }.toMap()
+    }
+
     /** Sources were found for this title ([watchKey], the title's own key): its poster says so. */
     fun markAvailable(watchKey: String) {
         if (watchKey.isBlank()) return

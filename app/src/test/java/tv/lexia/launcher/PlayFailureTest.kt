@@ -18,6 +18,9 @@ class PlayFailureTest {
         // No connection: trying another source would fail the same way.
         assertFalse(PlayFailure.of("Unable to resolve host").tryAnother)
         assertTrue(PlayFailure.of("HTTP 410").tryAnother)
+        // The TV is on the internet: an address that cannot be found is the source's server gone.
+        assertTrue(PlayFailure.of("java.net.UnknownHostException: Unable to resolve host", online = true).sourceFault)
+        assertTrue(PlayFailure.of("Unable to resolve host", online = true).tryAnother)
         // Another film or episode came (the file's length is far from the film's): the site's fault, try the next.
         assertTrue(PlayFailure.of(com.nuvio.tv.LeXiaPlayerActivity.REASON_WRONG).sourceFault)
         assertTrue(PlayFailure.of(com.nuvio.tv.LeXiaPlayerActivity.REASON_WRONG).tryAnother)

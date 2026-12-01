@@ -720,6 +720,10 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = found
+                if (found.isNotEmpty()) {
+                    WatchMarks.keepSeasons(playback, film.key, found)
+                    updatePlayBtn()
+                }
                 if (found.isEmpty()) {
                     episodeNote.text = "Bölüm listesi bulunamadı. Oynat ile kaynak sayfasından seçebilirsin."
                     return@runOnUiThread
@@ -1383,8 +1387,14 @@ class DetailActivity : Activity() {
                     continueEpisode = last
                     "▶   Devam et  ·  $season. Sezon $number. Bölüm"
                 } else {
-                    continueEpisode = last.substring(0, episode.range.first) + ":$season:${number + 1}"
-                    "▶   Sonraki  ·  $season. Sezon ${number + 1}. Bölüm"
+                    // After a season's last episode the next season's first; every episode out watched: the list.
+                    val next = WatchMarks.next(store, film.key, last)
+                    val n = next?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                    if (next == null || n == null) "▶   Bölümler"
+                    else {
+                        continueEpisode = next
+                        "▶   Sonraki  ·  ${n.groupValues[1]}. Sezon ${n.groupValues[2]}. Bölüm"
+                    }
                 }
             }
             position > 0L -> "▶   Devam et  ·  ${clock(position)}"
