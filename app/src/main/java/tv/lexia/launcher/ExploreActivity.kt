@@ -217,7 +217,7 @@ class ExploreActivity : Activity() {
         stage.onTrailer = { p ->
             if (p.trailer.isNotBlank()) TrailerActivity.open(this, p, stage.trailerAt()) else Glass.toast(this, "Bu yapımın fragmanı yok")
         }
-        stage.onDetails = { p -> DetailActivity.open(this, p) }
+        stage.onDetails = { p -> DetailActivity.open(this, p, full = true) }
 
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(46), ui.u(110), 0)

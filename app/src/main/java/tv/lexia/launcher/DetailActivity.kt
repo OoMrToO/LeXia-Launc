@@ -33,6 +33,7 @@ class DetailActivity : Activity() {
         private const val EXTRA = "film"
         private const val SURPRISE = "surprise"
         private const val WHY = "why"
+        private const val FULL = "full"
 
         /** Keys on pick.json's "Sinemada" and "Yakında" lists; call off the main thread (kept until the file changes). */
         fun cinemaLists(ctx: android.content.Context): Pair<Set<String>, Set<String>>? {
@@ -70,7 +71,8 @@ class DetailActivity : Activity() {
             return emptyList()
         }
 
-        fun open(ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null) {
+        /** [full]: straight to the full page, no opening card (opened from a "Detaylar" button). */
+        fun open(ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false) {
             if (row != null) siblings = row
             ctx.startActivity(
                 Intent(ctx, DetailActivity::class.java)
@@ -78,6 +80,7 @@ class DetailActivity : Activity() {
                     .putExtra(EXTRA, Preload.better(p).toJson().toString())
                     .putExtra(SURPRISE, surprise)
                     .putExtra(WHY, why)
+                    .putExtra(FULL, full)
             )
         }
     }
@@ -530,8 +533,12 @@ class DetailActivity : Activity() {
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
         stuck = stickyTitle()
         frame.addView(stuck, ui.fl(m, w, Gravity.TOP))
-        intro = buildIntro(screenH)
-        frame.addView(intro, ui.fl(m, m))
+        // A "Detaylar" button asked for the page itself: no opening card, Back closes it as before.
+        val full = intent.getBooleanExtra(FULL, false)
+        if (!full) {
+            intro = buildIntro(screenH)
+            frame.addView(intro, ui.fl(m, m))
+        }
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             // Going down while the picture still settles: the page's own drift takes it over.
             if (y > 0 && settle != null) {
@@ -567,6 +574,10 @@ class DetailActivity : Activity() {
         prefs.addRecent(film)
         playBtn.requestFocus()
 
+        if (full) {
+            enter(col, top)
+            return
+        }
         // The page opens on its opening card; "Detaylar" (or ▼) brings the page above.
         introOn = true
         for (s in pageShades) s.alpha = 0f
@@ -699,13 +710,21 @@ class DetailActivity : Activity() {
             trailerStyle?.onFocusChange(v, f)
             if (f) TrailerActivity.warm(this, film)
         }
+        // LeXia's pick for tonight: another one is a press away here too.
+        if (intent.getBooleanExtra(SURPRISE, false)) {
+            button("Başka öner", R.drawable.ic_dice) {
+                Surprise.next(this)
+                finish()
+                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+            }
+        }
         introMore = button("Detaylar", R.drawable.ic_info) { showDetails() }
         col.addView(introRow, ui.ll(w, w, top = 40))
         introParts.add(introRow)
         syncIntro()
 
-        val lp = FrameLayout.LayoutParams(ui.u(900), w, Gravity.END or Gravity.CENTER_VERTICAL)
-        lp.rightMargin = ui.u(90)
+        val lp = FrameLayout.LayoutParams(ui.u(1000), w, Gravity.END or Gravity.CENTER_VERTICAL)
+        lp.rightMargin = ui.u(50)
         lp.topMargin = ui.u(70)
         box.addView(col, lp)
         return box

@@ -252,7 +252,7 @@ class WeekendActivity : Activity() {
         listBtn = ui.pill("", 64, 23)
         listBtn.setOnClickListener { toggleList() }
         val info = ui.pill("Detaylar", 64, 23)
-        info.setOnClickListener { shown?.film?.let { DetailActivity.open(this, it) } }
+        info.setOnClickListener { shown?.film?.let { DetailActivity.open(this, it, full = true) } }
         infoBtn = info
         planBtn = ui.pill("", 64, 23)
         planBtn.setOnClickListener { choosePlanDay() }

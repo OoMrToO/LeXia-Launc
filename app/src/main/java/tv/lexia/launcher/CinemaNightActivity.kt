@@ -443,7 +443,7 @@ class CinemaNightActivity : Activity() {
         moodBtn = ui.pill("Ruh hali", 72, 25)
         moodBtn.setOnClickListener { askMood() }
         val details = ui.pill("Detaylar", 72, 25)
-        details.setOnClickListener { film?.let { DetailActivity.open(this, it) } }
+        details.setOnClickListener { film?.let { DetailActivity.open(this, it, full = true) } }
         buttons.addView(playBtn)
         buttons.addView(other)
         buttons.addView(moodBtn)
