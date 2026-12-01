@@ -4525,7 +4525,11 @@ class MainActivity : Activity() {
             Remote.refresh(this)
             runOnUiThread { applyRemote() }
             val t = "?t=" + System.currentTimeMillis()
-            val fresh = Net.fromHosts("/pick.json" + t)
+            // Only a whole film list replaces the saved one: an error page or a cut-off answer from
+            // the server keeps the last good list (and the screen) as it is.
+            val fresh = Net.fromHosts("/pick.json" + t)?.takeIf { body ->
+                try { (JSONObject(body).optJSONArray("picks")?.length() ?: 0) > 0 } catch (e: Exception) { false }
+            }
             if (fresh != null && fresh != old) {
                 try {
                     saved.writeText(fresh)
@@ -4739,9 +4743,7 @@ class MainActivity : Activity() {
         val last = playback.last(p.key)
         val m = Regex(":(\\d+):(\\d+)$").find(last)
         val episode = if (p.isSeries && m != null) {
-            val season = m.groupValues[1].toInt()
-            val number = m.groupValues[2].toInt()
-            if (playback.isFinished(last) && playback.resumePositionMs(last) <= 0) last.substring(0, m.range.first) + ":$season:${number + 1}"
+            if (playback.isFinished(last) && playback.resumePositionMs(last) <= 0) WatchMarks.next(playback, p.key, last).orEmpty()
             else last
         } else ""
         MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)

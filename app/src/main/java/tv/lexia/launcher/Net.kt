@@ -111,7 +111,11 @@ object Net {
         val data = bytes(address) ?: return null
         try {
             dir.mkdirs()
-            f.writeBytes(data)
+            // Written whole, then named: a TV switched off mid-write leaves no half picture that
+            // would count as kept and stay broken.
+            val part = File(dir, f.name + ".part")
+            part.writeBytes(data)
+            if (!part.renameTo(f)) part.delete()
             trim(dir, data.size.toLong())
         } catch (e: Exception) {
         }
@@ -149,6 +153,11 @@ object Net {
         return total
     }
 
+    /** A kept file that is not a picture (cut off, or an error page): fetched again next time. */
+    private fun forget(address: String) {
+        try { diskCache?.let { diskFile(it, address).delete() } } catch (e: Exception) { }
+    }
+
     /** Decode an image, shrunk to roughly the given width. */
     fun bitmap(address: String, maxWidth: Int, opaque: Boolean): Bitmap? {
         val data = cachedBytes(address) ?: return null
@@ -173,7 +182,7 @@ object Net {
             // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
             // where memory is short.
             if (opaque && Fx.lite) d.inPreferredConfig = Bitmap.Config.RGB_565
-            BitmapFactory.decodeByteArray(data, 0, data.size, d)
+            BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(address) }
         } catch (e: Throwable) {
             null
         }

@@ -52,6 +52,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val MAX_AUTO_RETRIES = 2
         /** Time to read why it failed before the next one starts. */
         private const val RETRY_PAUSE_MS = 1_800L
+        /** ":season:episode" at the end of an episode's id. */
+        private val EPISODE_END = Regex(":(\\d+):(\\d+)$")
 
         /** [resumeEpisode] ("tt…:2:5"): a series opens straight on that episode's sources. */
         fun open(activity: Activity, film: Pick, resumeEpisode: String = "") {
@@ -66,6 +68,39 @@ class MediaSourcePickerActivity : Activity() {
 
     /** Why a source would start without the viewer picking it. */
     private enum class Auto { NO, BEST, NEXT_EPISODE }
+
+    /**
+     * One opening of the player for [key] from [stream], at [from] ms into it: whether its picture
+     * came ([seen]), a minute of it was watched ([watched]) and it was watched to the end
+     * ([finished]). Only what really played is learned: a source that never opened, or one
+     * looked at for a moment, leaves no "İzlediklerim" entry, no taste and no "Devam et" source.
+     */
+    private class Session(val key: String, val film: Pick, val stream: MediaStream, val from: Long) {
+        val opened = System.currentTimeMillis()
+        @Volatile var seen = false
+        @Volatile var watched = false
+        @Volatile var finished = false
+    }
+
+    /** The picture came: "Devam et" starts this source again next time. */
+    private fun seen(s: Session) {
+        if (s.seen) return
+        s.seen = true
+        val app = applicationContext
+        Thread { SourceMemory(app).playedFrom(s.key, s.stream) }.start()
+    }
+
+    /** A minute of it was watched (or all of it): İzlediklerim and the taste learn it, once per opening. */
+    private fun watched(s: Session) {
+        seen(s)
+        if (s.watched) return
+        s.watched = true
+        val app = applicationContext
+        Thread {
+            WatchHistory(app).played(s.film)
+            Taste.sound(app, s.film, s.stream.tags.turkish)
+        }.start()
+    }
 
     private val repository by lazy { MediaAddonRepository(this) }
     private val nuvioRepository by lazy { NuvioJsRepository(this) }
@@ -132,6 +167,8 @@ class MediaSourcePickerActivity : Activity() {
     /** Sources tried one after another by themselves for this title; a few, then the list is left to the viewer. */
     private var autoRetries = 0
     private var playing: MediaStream? = null
+    /** What the player opened last really did (see [Session]). */
+    private var session: Session? = null
     private var focusedUrl = ""
     private var listShown = false
     private var auto = Auto.NO
@@ -434,6 +471,7 @@ class MediaSourcePickerActivity : Activity() {
             runOnUiThread {
                 if (mine != generation || isFinishing) return@runOnUiThread
                 episodes = found
+                if (found.isNotEmpty()) WatchMarks.keepSeasons(playback, film.key, found)
                 if (found.isNotEmpty() && openResumeEpisode()) return@runOnUiThread
                 if (found.isEmpty()) showManualEpisodeSearch() else showEpisodes()
             }
@@ -448,13 +486,26 @@ class MediaSourcePickerActivity : Activity() {
         val target = intent.getStringExtra(EXTRA_RESUME).orEmpty()
         if (target.isBlank()) return false
         intent.removeExtra(EXTRA_RESUME)
-        val numbers = Regex(":(\\d+):(\\d+)$").find(target)?.groupValues
+        val numbers = EPISODE_END.find(target)?.groupValues
         val index = episodes.indexOfFirst { it.id == target }.takeIf { it >= 0 }
-            ?: numbers?.let { n -> episodes.indexOfFirst { it.season == n[1].toInt() && it.episode == n[2].toInt() } }
+            ?: numbers?.let { n -> episodes.indexOfFirst { it.season == n[1].toInt() && it.episode == n[2].toInt() } }?.takeIf { it >= 0 }
+            ?: numbers?.let { n -> afterSeasonEnd(n[1].toInt(), n[2].toInt()) }
             ?: -1
         if (index < 0) return false
         loadEpisodeStreams(index, if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO)
         return true
+    }
+
+    /**
+     * "The episode after the last one" of a season that has no more ([season], [number] = its last
+     * plus one): the next season's first, when it is out. Null otherwise.
+     */
+    private fun afterSeasonEnd(season: Int, number: Int): Int? {
+        if (episodes.none { it.season == season && it.episode == number - 1 }) return null
+        if (episodes.any { it.season == season && it.episode >= number }) return null
+        val first = episodes.filter { it.season > season }.minWithOrNull(compareBy({ it.season }, { it.episode })) ?: return null
+        if (isUnreleased(first)) return null
+        return episodes.indexOf(first)
     }
 
     private fun seasonName(number: Int) = if (number > 0) "$number. Sezon" else "Özel bölümler"
@@ -1060,6 +1111,9 @@ class MediaSourcePickerActivity : Activity() {
                     // A site that just would not open here goes behind the others (another link of it
                     // usually fails the same way); it is still tried when nothing else is left.
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
+                    // So does one that keeps failing here (marked at the end of the list too): a
+                    // "1080p" label must not spend a try on a site that has stopped opening.
+                    .thenBy { memory.unreliable(sourceName(it.value)) }
                     .thenByDescending { likeness(it.value, wanted) }
                     // The picture class first: a site's record never lifts a poor picture over a good one.
                     .thenByDescending { honestTier(it.value) }
@@ -1104,13 +1158,8 @@ class MediaSourcePickerActivity : Activity() {
         handler.removeCallbacks(tryNext)
         auto = Auto.NO
         autoChosen = false
-        // "Devam et" starts this one again next time.
-        val playedKey = mediaKey
-        val playedFilm = film
-        worker.submit {
-            memory.playedFrom(playedKey, stream)
-            Taste.sound(this, playedFilm, stream.tags.turkish)
-        }
+        // Learned only once it really plays ([seen], [watched]).
+        session = Session(mediaKey, film, stream, playback.resumePositionMs(mediaKey))
         com.nuvio.tv.LeXiaCinema.enabled = prefs.cinemaMode
         com.nuvio.tv.LeXiaCinema.accent = filmAccent
         com.nuvio.tv.LeXiaCinema.light = Fx.lite
@@ -1131,9 +1180,6 @@ class MediaSourcePickerActivity : Activity() {
                 }
             }
         }
-        // İzlediklerim: the title, kept with its page data.
-        val keep = film
-        Thread { WatchHistory(applicationContext).played(keep) }.start()
         if (prefs.nuvioPlayer) {
             playInNuvio(stream)
             return
@@ -1173,7 +1219,19 @@ class MediaSourcePickerActivity : Activity() {
         val store = MediaPlaybackStore(this)
         val watchKey = film.key
         val markWatched = !film.isSeries
+        val opened = session
+        // The player names an episode "<series id>:<season>:<episode>"; LeXia's record keeps it
+        // under the episode list's own id when an add-on names it otherwise ("tmdb:…:1:2"), so the
+        // list, the poster and "Devam et" find it.
+        fun local(key: String): String {
+            if (!film.isSeries) return key
+            val m = EPISODE_END.find(key) ?: return key
+            val s = m.groupValues[1].toInt()
+            val e = m.groupValues[2].toInt()
+            return episodes.firstOrNull { it.season == s && it.episode == e && EPISODE_END.find(it.id)?.value == m.value }?.id ?: key
+        }
         fun finished(key: String) {
+            opened?.let { it.finished = true; watched(it) }
             store.clear(key)
             store.markFinished(key)
             store.saveLast(watchKey, key)
@@ -1183,18 +1241,25 @@ class MediaSourcePickerActivity : Activity() {
             if (markWatched) justFinished = true
         }
         LeXiaPlayerActivity.progress = object : LeXiaProgress {
-            override fun positionMs(key: String): Long = store.resumePositionMs(key)
-            override fun durationMs(key: String): Long = store.durationMs(key)
+            override fun positionMs(key: String): Long = store.resumePositionMs(local(key))
+            override fun durationMs(key: String): Long = store.durationMs(local(key))
             override fun save(key: String, positionMs: Long, durationMs: Long) {
+                val own = local(key)
+                // It plays: the picture came; a minute in, it was watched (the next episode played on in place too).
+                if (opened != null) {
+                    val from = if (own == opened.key) opened.from else 0L
+                    if (positionMs > from + 5_000L) seen(opened)
+                    if (positionMs >= from + 60_000L) watched(opened)
+                }
                 // Another source chosen in the player starts at 0 while it loads, and the player may
                 // save that 0: it must not wipe the place just left (a switch resumes from it, TV
-                // 24 Kasım: "kaynak değiştirince bölüm baştan açılıyor"). A real restart from the
-                // beginning saves its true place a few seconds later anyway.
-                if (positionMs < 5_000L && store.resumePositionMs(key) > 60_000L &&
-                    System.currentTimeMillis() - store.updatedAt(key) < 3 * 60_000L) return
-                if (store.save(key, positionMs, durationMs)) finished(key) else store.saveLast(watchKey, key)
+                // 24 Kasım: "kaynak değiştirince bölüm baştan açılıyor"). However old the place is: a
+                // "Devam et" a day later whose source stalls must not lose yesterday's minute. A real
+                // restart from the beginning saves its true place a few seconds later anyway.
+                if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return
+                if (store.save(own, positionMs, durationMs)) finished(own) else store.saveLast(watchKey, own)
             }
-            override fun finished(key: String) = finished(key)
+            override fun finished(key: String) = finished(local(key))
         }
         publishCredits()
         // The audio and subtitle languages chosen in LeXia's settings, for Nuvio's player too.
@@ -1260,6 +1325,27 @@ class MediaSourcePickerActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PLAY) return
+        val failedNow = resultCode == PlayerActivity.RESULT_FAILED
+        val startMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_START_MS, -1L) ?: -1L
+        // What this opening really did; the old player keeps no start time, so the place it saved tells.
+        val opened = session
+        session = null
+        if (opened != null && !failedNow) {
+            val store = MediaPlaybackStore(this)
+            val place = store.resumePositionMs(opened.key)
+            val savedNow = store.updatedAt(opened.key) >= opened.opened
+            if (startMs > 0 || (savedNow && place > opened.from + 5_000L)) seen(opened)
+            if (savedNow && place >= opened.from + 60_000L) watched(opened)
+            // Watched to the end now (the player said it ended): İzlediklerim counts it. Not an old
+            // "İzlendi" of a film opened again for a minute, nor a source that would not open.
+            if (!opened.finished && (resultCode == RESULT_OK || resultCode == PlayerActivity.RESULT_NEXT) &&
+                store.isFinished(opened.key)) {
+                opened.finished = true
+                watched(opened)
+                WatchHistory(applicationContext).finished(opened.film, opened.key)
+                Sleep.playbackFinished(applicationContext)
+            }
+        }
         // A film offered while the credits rolled: its page opens in place of this one.
         if (resultCode == LeXiaPlayerActivity.RESULT_SUGGEST) {
             val chosen = suggested.getOrNull(data?.getIntExtra(LeXiaPlayerActivity.RESULT_SUGGESTION, -1) ?: -1)
@@ -1274,36 +1360,36 @@ class MediaSourcePickerActivity : Activity() {
         playing = null
         val wasAuto = autoChosen
         autoChosen = false
-        val why = PlayFailure.of(data?.getStringExtra(LeXiaPlayerActivity.RESULT_REASON))
+        val why = PlayFailure.of(data?.getStringExtra(LeXiaPlayerActivity.RESULT_REASON), failedNow && PlayFailure.online(this))
         // What LeXia learns about the site: it would not open, or it played. A dropped connection or
         // a picture this TV cannot show is not the site's fault.
         if (stream != null) {
             val site = sourceName(stream)
-            val store = MediaPlaybackStore(this)
-            if (resultCode == PlayerActivity.RESULT_FAILED) {
+            if (failedNow) {
                 if (why.sourceFault) {
                     memory.failed(site)
                     failedSites.add(site.trim().lowercase())
                 }
-                val key = mediaKey
-                worker.submit { memory.drop(key, stream.url) }
-            } else if (store.progress(mediaKey) != null || store.isFinished(mediaKey)) {
+                // A dropped connection says nothing about the source: it stays in the list and in "Devam et".
+                if (why.tryAnother) {
+                    val key = mediaKey
+                    worker.submit {
+                        memory.drop(key, stream.url)
+                        if (memory.lastPlayed(key)?.url == stream.url) memory.forgetPlayed(key)
+                    }
+                }
+            } else if (opened?.seen == true || opened?.finished == true) {
+                // Its picture came this time (not a place or an "İzlendi" kept from before).
                 memory.played(site)
             }
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
-            val startMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_START_MS, -1L) ?: -1L
-            if (startMs > 0 && resultCode != PlayerActivity.RESULT_FAILED) memory.started(site, startMs)
+            if (startMs > 0 && !failedNow) memory.started(site, startMs)
             // What really played: a site that labels 720p as 1080p goes back a class; its usual subtitle timing.
             val height = data?.getIntExtra(LeXiaPlayerActivity.RESULT_HEIGHT, 0) ?: 0
             if (height > 0) memory.realHeight(site, stream.tags.resolution, height)
             if (data?.hasExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY) == true && resultCode != PlayerActivity.RESULT_FAILED) {
                 memory.subtitleDelay(site, data.getIntExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY, 0))
             }
-        }
-        // LeXia's own player marks a finished film or episode; İzlediklerim counts it.
-        if (mediaKey.isNotBlank() && MediaPlaybackStore(this).isFinished(mediaKey)) {
-            WatchHistory(applicationContext).finished(film, mediaKey)
-            Sleep.playbackFinished(applicationContext)
         }
         // A film just watched to the end: one question, so "Sana göre" learns from it.
         if (justFinished && !film.isSeries && resultCode != PlayerActivity.RESULT_FAILED) {
@@ -1322,9 +1408,8 @@ class MediaSourcePickerActivity : Activity() {
                 }
                 if (stream != null && resumed != null && stream.url == resumed.url) {
                     // The last source no longer opens (its address expired, or it was too slow): the
-                    // list opens, and whichever source is chosen goes on from the same minute.
-                    val key = mediaKey
-                    worker.submit { memory.forgetPlayed(key) }
+                    // list opens, and whichever source is chosen goes on from the same minute (it is
+                    // forgotten above, unless only the connection dropped).
                     auto = Auto.NO
                     status.text = "Son kaynak açılmadı  ·  ${why.text}" + if (searching) "  ·  Bir kaynak seç (aranıyor…)" else "  ·  Bir kaynak seç"
                 }

@@ -277,8 +277,11 @@ class WatchHistoryActivity : Activity() {
                 val m = EPISODE.find(last) ?: return "Henüz bölüm izlenmedi"
                 val s = m.groupValues[1].toInt()
                 val n = m.groupValues[2].toInt()
-                if (store.isFinished(last) && store.resumePositionMs(last) <= 0) "Sırada: $s. Sezon ${n + 1}. Bölüm"
-                else listOfNotNull("$s. Sezon $n. Bölüm", left(last)).joinToString("  ·  ")
+                if (store.isFinished(last) && store.resumePositionMs(last) <= 0) {
+                    val next = WatchMarks.next(store, e.pick.key, last)?.let { EPISODE.find(it) }
+                    if (next == null) "Bütün bölümleri izledin"
+                    else "Sırada: ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
+                } else listOfNotNull("$s. Sezon $n. Bölüm", left(last)).joinToString("  ·  ")
             }
             else -> left(last) ?: ""
         }
@@ -325,9 +328,7 @@ class WatchHistoryActivity : Activity() {
         val last = store.last(p.key)
         val m = EPISODE.find(last)
         val resume = if (p.isSeries && m != null) {
-            val s = m.groupValues[1].toInt()
-            val n = m.groupValues[2].toInt()
-            if (store.isFinished(last) && store.resumePositionMs(last) <= 0) last.substring(0, m.range.first) + ":$s:${n + 1}" else last
+            if (store.isFinished(last) && store.resumePositionMs(last) <= 0) WatchMarks.next(store, p.key, last).orEmpty() else last
         } else ""
         MediaSourcePickerActivity.open(this, p, resumeEpisode = resume)
     }
