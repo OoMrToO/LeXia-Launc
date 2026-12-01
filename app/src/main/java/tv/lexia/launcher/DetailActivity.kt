@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -154,13 +155,25 @@ class DetailActivity : Activity() {
         frostShade = View(this)
         frostShade.setBackgroundColor(Color.argb(120, 8, 10, 14))
         frostShade.alpha = 0f
-        Img.load(this, if (screenW > 1280) "original" else "w1280", film.backdrop, screenW, back) {
-            back.animate().alpha(1f).setDuration(700).start()
-            val bmp = (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        Img.load(this, if (screenW > 1280) "original" else "w1280", film.backdrop, screenW, back) { ok ->
+            // No scene picture: the poster, melted, gives the page its colours instead of black.
+            if (!ok) {
+                posterBehind()
+                return@load
+            }
+            settleBack()
+            // A picture not in the cache yet comes in fading over the placeholder: its last layer is it.
+            val bmp = when (val d = back.drawable) {
+                is android.graphics.drawable.BitmapDrawable -> d.bitmap
+                is android.graphics.drawable.TransitionDrawable ->
+                    (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                else -> null
+            }
             bmp?.let { Fx.blurred(it) }?.let { frost.setImageBitmap(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 filmAccent = c
+                if (::introRow.isInitialized) (introRow.findFocus() as? TextView)?.let { ring(it) }
                 // Episode cards drawn before the picture came in take the film's colour now.
                 progressFills.forEach { it.setBackgroundColor(barColor()) }
                 accentTexts.forEach { it.setTextColor(barColor()) }
@@ -185,6 +198,7 @@ class DetailActivity : Activity() {
             Color.argb(0, 0, 0, 0), Color.argb(200, 0, 0, 0), Color.argb(250, 0, 0, 0)
         )
         frame.addView(bottom, ui.fl(m, (screenH * 0.55f).toInt(), Gravity.BOTTOM))
+        pageShades = listOf(left, bottom)
         frame.addView(tint, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
         frame.addView(frostShade, ui.fl(m, m))
@@ -516,7 +530,15 @@ class DetailActivity : Activity() {
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
         stuck = stickyTitle()
         frame.addView(stuck, ui.fl(m, w, Gravity.TOP))
+        intro = buildIntro(screenH)
+        frame.addView(intro, ui.fl(m, m))
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            // Going down while the picture still settles: the page's own drift takes it over.
+            if (y > 0 && settle != null) {
+                settle?.cancel()
+                settle = null
+                back.translationX = 0f
+            }
             // Down to the cast and similar films: the trailer gives the screen back.
             if (y > 0) stopPageTrailer() else queuePageTrailer()
             if (!Fx.lite) {
@@ -545,9 +567,304 @@ class DetailActivity : Activity() {
         prefs.addRecent(film)
         playBtn.requestFocus()
 
-        col.alpha = 0f
-        col.translationY = ui.uf(20)
-        col.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+        // The page opens on its opening card; "Detaylar" (or ▼) brings the page above.
+        introOn = true
+        for (s in pageShades) s.alpha = 0f
+        scroll.visibility = View.INVISIBLE
+        scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        introPlay.requestFocus()
+        if (Fx.lite) {
+            intro.alpha = 0f
+            intro.animate().alpha(1f).setDuration(600).start()
+        } else rise(introParts)
+    }
+
+    // The opening card (as on Apple TV): the scene picture whole, the film's name on the right, and
+    // only İzle · Fragman · Detaylar. The full page (facts, buttons, episodes, cast) is one press away.
+    private lateinit var intro: FrameLayout
+    private lateinit var introRow: LinearLayout
+    private lateinit var introPlay: TextView
+    private lateinit var introTrailer: TextView
+    private lateinit var introMore: TextView
+    private val introParts = ArrayList<View>()
+    private var introOn = false
+    /** The page's own left and bottom shades: away on the opening card, which has its own. */
+    private var pageShades: List<View> = emptyList()
+
+    private fun buildIntro(screenH: Int): FrameLayout {
+        val m = ui.match
+        val w = ui.wrap
+        val box = FrameLayout(this)
+        box.clipChildren = false
+        // Dark from the right, where the words are; the picture stays whole on the left.
+        val shade = View(this)
+        shade.background = ui.gradient(
+            GradientDrawable.Orientation.RIGHT_LEFT,
+            Color.argb(245, 0, 0, 0), Color.argb(228, 0, 0, 0), Color.argb(175, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(0, 0, 0, 0)
+        )
+        box.addView(shade, ui.fl(m, m))
+        val low = View(this)
+        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0))
+        box.addView(low, ui.fl(m, (screenH * 0.3f).toInt(), Gravity.BOTTOM))
+
+        val col = ui.vbox()
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.clipChildren = false
+        col.clipToPadding = false
+        val surprise = intent.getBooleanExtra(SURPRISE, false)
+        val tag = when {
+            surprise -> "BU AKŞAM İÇİN SEÇTİM"
+            isUpcoming() -> "YAKINDA  ·  " + releaseText().uppercase(Locale("tr", "TR"))
+            else -> ""
+        }
+        if (tag.isNotEmpty()) {
+            val t = ui.label(tag)
+            t.gravity = Gravity.CENTER
+            col.addView(t, ui.ll(w, w, bottom = 18))
+            introParts.add(t)
+        }
+        // The film's logo; its name in large letters until (or unless) the logo comes.
+        val name = FrameLayout(this)
+        val logo = ImageView(this)
+        logo.adjustViewBounds = true
+        logo.maxHeight = ui.u(230)
+        logo.maxWidth = ui.u(760)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.visibility = View.GONE
+        val title = ui.text(film.title, 84, C.TEXT, 800)
+        title.gravity = Gravity.CENTER
+        title.letterSpacing = -0.02f
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.maxWidth = ui.u(840)
+        title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(140, 0, 0, 0))
+        name.addView(title, ui.fl(w, w, Gravity.CENTER))
+        name.addView(logo, ui.fl(w, w, Gravity.CENTER))
+        col.addView(name, ui.ll(w, w))
+        introParts.add(name)
+        if (film.logo.isNotEmpty()) {
+            // The same picture as the page's own logo (one copy in the cache).
+            Img.load(this, "w500", film.logo, ui.u(720), logo, opaque = false, skipDark = true) { ok ->
+                if (ok) {
+                    logo.visibility = View.VISIBLE
+                    title.visibility = View.GONE
+                }
+            }
+        }
+        if (film.tagline.isNotEmpty()) {
+            val t = ui.text(film.tagline, 30, C.TEXT, 400)
+            t.gravity = Gravity.CENTER
+            t.maxLines = 2
+            t.ellipsize = TextUtils.TruncateAt.END
+            t.maxWidth = ui.u(840)
+            t.alpha = 0.9f
+            t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+            col.addView(t, ui.ll(w, w, top = 26))
+            introParts.add(t)
+        }
+        val facts = ui.text(film.details(1), 23, C.TEXT2, 500)
+        facts.gravity = Gravity.CENTER
+        facts.maxLines = 1
+        facts.ellipsize = TextUtils.TruncateAt.END
+        col.addView(facts, ui.ll(w, w, top = 16))
+        introParts.add(facts)
+
+        introRow = ui.hbox()
+        introRow.clipChildren = false
+        introRow.clipToPadding = false
+        introRow.setPadding(ui.u(10), ui.u(12), ui.u(10), ui.u(12))
+        fun button(label: String, icon: Int, go: () -> Unit): TextView {
+            val b = ui.iconPill(label, icon, 70, 25)
+            val style = b.onFocusChangeListener
+            b.setOnFocusChangeListener { v, f ->
+                style?.onFocusChange(v, f)
+                if (f) ring(b)
+            }
+            b.setOnClickListener { go() }
+            introRow.addView(b, ui.ll(w, ui.u(70), left = 11, right = 11))
+            return b
+        }
+        // İzle and Fragman are the page's own buttons (resume, next episode, in cinemas, trailer).
+        introPlay = button("İzle", R.drawable.ic_play) { playBtn.performClick() }
+        val playStyle = introPlay.onFocusChangeListener
+        introPlay.setOnFocusChangeListener { v, f ->
+            playStyle?.onFocusChange(v, f)
+            // As on "Oynat": resting on it looks the sources up, so a press starts at once.
+            playBtn.removeCallbacks(readySources)
+            if (f) playBtn.postDelayed(readySources, 2_000)
+        }
+        introTrailer = button("Fragman", R.drawable.ic_film) { trailerBtn.performClick() }
+        val trailerStyle = introTrailer.onFocusChangeListener
+        introTrailer.setOnFocusChangeListener { v, f ->
+            trailerStyle?.onFocusChange(v, f)
+            if (f) TrailerActivity.warm(this, film)
+        }
+        introMore = button("Detaylar", R.drawable.ic_info) { showDetails() }
+        col.addView(introRow, ui.ll(w, w, top = 40))
+        introParts.add(introRow)
+        syncIntro()
+
+        val lp = FrameLayout.LayoutParams(ui.u(900), w, Gravity.END or Gravity.CENTER_VERTICAL)
+        lp.rightMargin = ui.u(90)
+        lp.topMargin = ui.u(70)
+        box.addView(col, lp)
+        return box
+    }
+
+    /** The chosen opening button: white as everywhere, with a thin ring and glow of the film's colour. */
+    private fun ring(b: TextView) {
+        val c = filmAccent
+        if (c == 0 || !b.isFocused) return
+        b.background = ui.round(Color.WHITE, 35, 3, Fx.blend(c, Color.WHITE, 0.15f))
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            b.outlineSpotShadowColor = c
+            b.outlineAmbientShadowColor = c
+        }
+    }
+
+    /** The opening's buttons say what the page's say: "Devam et", "Sonraki", "Vizyonda"; no trailer, no Fragman. */
+    private fun syncIntro() {
+        if (!::introPlay.isInitialized) return
+        val t = playBtn.text.toString().removePrefix("▶").trim().substringBefore("  ·").trim()
+        introPlay.text = if (t.isEmpty() || t == "Oynat") "İzle" else t
+        introTrailer.visibility = trailerBtn.visibility
+    }
+
+    /** "Detaylar" or ▼: the opening card steps aside and the full page comes up, its lines rising. */
+    private fun showDetails() {
+        if (!introOn) return
+        introOn = false
+        endEntrance()
+        intro.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        intro.animate().cancel()
+        intro.animate().alpha(0f).translationX(ui.uf(40)).setDuration(240)
+            .withEndAction { if (!introOn) intro.visibility = View.INVISIBLE }.start()
+        for (s in pageShades) {
+            s.animate().cancel()
+            s.animate().alpha(1f).setDuration(360).start()
+        }
+        scroll.animate().cancel()
+        scroll.alpha = 1f
+        scroll.visibility = View.VISIBLE
+        scroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        hero.alpha = 1f
+        playBtn.requestFocus()
+        enter(hero.parent as View, hero as LinearLayout)
+    }
+
+    /** Back from the full page: the opening card again, on "Detaylar". */
+    private fun backToIntro() {
+        introOn = true
+        endEntrance()
+        scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        intro.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        intro.visibility = View.VISIBLE
+        intro.animate().cancel()
+        intro.animate().alpha(1f).translationX(0f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
+        for (s in pageShades) {
+            s.animate().cancel()
+            s.animate().alpha(0f).setDuration(320).start()
+        }
+        scroll.animate().cancel()
+        scroll.animate().alpha(0f).setDuration(220).withEndAction {
+            if (!introOn) return@withEndAction
+            scroll.visibility = View.INVISIBLE
+            scroll.scrollTo(0, 0)
+            scroll.alpha = 1f
+        }.start()
+        introMore.requestFocus()
+    }
+
+    /** The opening's moving parts; the first key ends them (nothing waits for an animation). */
+    private val entering = ArrayList<View>()
+    /** The picture settling into place as the page opens. */
+    private var settle: android.animation.ValueAnimator? = null
+
+    /**
+     * The page opens like a film's title card: the first screen's lines rise into place one after
+     * another (the label, the name, the facts, then the buttons), about a second in all. "Oynat" has
+     * the remote from the start. Light mode keeps the plain fade.
+     */
+    private fun enter(col: View, first: LinearLayout) {
+        if (Fx.lite) {
+            col.alpha = 0f
+            col.translationY = ui.uf(20)
+            col.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+            return
+        }
+        rise((0 until first.childCount).map { first.getChildAt(it) })
+    }
+
+    /** [views] rise into place one after another, about a second in all. */
+    private fun rise(views: List<View>) {
+        val rise = ui.uf(24)
+        for ((i, v) in views.withIndex()) {
+            v.animate().cancel()
+            v.alpha = 0f
+            v.translationY = rise
+            v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(90L + minOf(i, 8) * 50L)
+                .setDuration(480)
+                .setInterpolator(DecelerateInterpolator(2.2f))
+                .start()
+            entering.add(v)
+        }
+        val ends = ArrayList(views)
+        frame.postDelayed({ if (entering.containsAll(ends)) entering.removeAll(ends.toSet()) }, 1400)
+    }
+
+    /** A key during the opening: everything in place at once. */
+    private fun endEntrance() {
+        for (v in entering) {
+            v.animate().cancel()
+            v.alpha = 1f
+            v.translationY = 0f
+        }
+        entering.clear()
+    }
+
+    /**
+     * The scene picture fades in a touch closer and slightly aside, then settles into place over a
+     * second and a half (a slow camera move). At once in light mode.
+     */
+    private fun settleBack() {
+        back.animate().alpha(1f).setDuration(if (Fx.lite) 700 else 520).start()
+        if (Fx.lite) return
+        settle?.cancel()
+        val drift = ui.uf(30)
+        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 1600
+        a.interpolator = DecelerateInterpolator(1.8f)
+        a.addUpdateListener {
+            val t = it.animatedValue as Float
+            val z = 1.06f - 0.06f * t
+            back.scaleX = z
+            back.scaleY = z
+            back.translationX = drift * (1 - t)
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (settle === a) settle = null
+            }
+        })
+        settle = a
+        a.start()
+    }
+
+    /** The film has no scene picture (or it did not come): its poster, blurred and dark, behind the page. */
+    private fun posterBehind() {
+        if (film.poster.isEmpty()) return
+        val path = film.poster
+        Img.run(this, Runnable {
+            val soft = Net.bitmap("https://image.tmdb.org/t/p/w342$path", 342, true)?.let { Fx.blurred(it, scale = 6, passes = 2) }
+            runOnUiThread {
+                if (isFinishing || soft == null) return@runOnUiThread
+                android.graphics.Canvas(soft).drawColor(Color.argb(90, 0, 0, 0))
+                back.setImageBitmap(soft)
+                frost.setImageBitmap(soft)
+                settleBack()
+            }
+        })
     }
 
     /** The film's name and line in a slim bar at the top, once the page has scrolled to the rows. */
@@ -1020,6 +1337,11 @@ class DetailActivity : Activity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (entering.isNotEmpty()) endEntrance()
+            if (introOn && event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                showDetails()
+                return true
+            }
             // ◀ on the first button, ▶ on the last (or the channel keys): the row's other films.
             val k = event.keyCode
             if (k == android.view.KeyEvent.KEYCODE_CHANNEL_UP || k == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN) {
@@ -1028,7 +1350,8 @@ class DetailActivity : Activity() {
             if ((k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) && event.repeatCount == 0) {
                 val row = heroButtons
                 val focus = currentFocus
-                if (row != null && focus != null && focus.parent === row && (!::scroll.isInitialized || scroll.scrollY == 0)) {
+                val onRow = focus != null && ((row != null && focus.parent === row) || (introOn && focus.parent === introRow))
+                if (onRow && focus != null && (!::scroll.isInitialized || scroll.scrollY == 0)) {
                     val dir = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
                     val target = focus.focusSearch(dir)
                     if ((target == null || target.parent !== row) && moveInRow(if (dir == View.FOCUS_LEFT) -1 else 1)) return true
@@ -1122,6 +1445,12 @@ class DetailActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        // From the full page, back to the opening card; from there, out.
+        if (::intro.isInitialized && !introOn) {
+            Sound.event(Sound.BACK)
+            backToIntro()
+            return
+        }
         // Back from the rows first returns to the top of the page.
         if (scroll.scrollY > 0) {
             scroll.smoothScrollTo(0, 0)
@@ -1261,6 +1590,7 @@ class DetailActivity : Activity() {
                 film = full
                 if (full.trailer.isNotEmpty()) {
                     trailerBtn.visibility = View.VISIBLE
+                    syncIntro()
                     queuePageTrailer()
                 }
                 updateTonight()
@@ -1293,6 +1623,7 @@ class DetailActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        settle?.cancel()
         pageTrailer?.release()
     }
 
@@ -1373,6 +1704,7 @@ class DetailActivity : Activity() {
             } else {
                 releaseText().let { if (it.isEmpty()) "Yakında vizyonda" else "Yakında vizyonda  ·  $it" }
             }
+            syncIntro()
             return
         }
         val position = if (last.isNotBlank()) store.resumePositionMs(last) else 0L
@@ -1401,6 +1733,7 @@ class DetailActivity : Activity() {
             store.isFinished(last) -> "▶   Yeniden izle"
             else -> "▶   Oynat"
         }
+        syncIntro()
     }
 
     /** 42:10 or 1:12:30. */
