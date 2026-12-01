@@ -36,7 +36,7 @@ class DetailScreensTest {
             imdb = 8.4, year = "2026", genres = listOf("Bilim Kurgu"), runtime = 156
         )
         val film = Pick(
-            title = "Kurtuluş Projesi", meta = "", backdrop = "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg", reason = "", trailer = "x", logo = "",
+            title = "Kurtuluş Projesi", meta = "", backdrop = "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg", reason = "", trailer = "aBcDeFgHiJk", logo = "",
             overview = "Hafızasını yitirmiş bir bilim insanı, uzayın derinliklerinde tek başına uyanır. Güneş'i söndürmekte olan gizemli bir tehdide karşı insanlığın son umudu olduğunu yavaş yavaş hatırlar ve beklenmedik bir dostla birlikte imkânsız bir görevin peşine düşer.",
             tagline = "İnsanlığın son umudu, yıldızların arasında.",
             imdb = 7.9, year = "2026", genres = listOf("Bilim Kurgu", "Macera", "Dram"), runtime = 156, id = 687163, imdbId = "tt12042730",
@@ -50,17 +50,30 @@ class DetailScreensTest {
             scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/film-sayfasi.png") }
             // Down from İzle: the tabs, then the cast; no step loses the remote.
             val path = ArrayList<String>()
+            // Robolectric starts in touch mode: let the page's focusable views take focus as on the TV.
+            scenario.onActivity { a ->
+                fun walk(v: android.view.View) {
+                    if (v.isFocusable) v.isFocusableInTouchMode = true
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                }
+                walk(a.window.decorView)
+                fun first(v: android.view.View): android.view.View? =
+                    if (v is android.widget.TextView && v.text.toString() == "İzle") v
+                    else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { first(g.getChildAt(it)) } }
+                first(a.window.decorView)?.requestFocus()
+            }
+            settle(400)
             repeat(3) {
                 scenario.onActivity { a ->
-                    val f = a.currentFocus
-                    path.add(f?.javaClass?.simpleName + ":" + ((f as? android.widget.TextView)?.text ?: f?.contentDescription ?: ""))
+                    val f = a.window.decorView.findFocus()
+                    path.add(f?.javaClass?.simpleName + ":" + ((f as? android.widget.TextView)?.text ?: f?.contentDescription ?: f?.tag ?: ""))
                     val next = f?.focusSearch(android.view.View.FOCUS_DOWN)
                     next?.requestFocus()
                 }
                 settle(600)
             }
             println("FOCUS DOWN " + path)
-            scenario.onActivity { a -> check(a.currentFocus != null) { "Focus lost" } }
+            scenario.onActivity { a -> check(a.window.decorView.findFocus() != null) { "Focus lost" } }
             settle(1200)
             scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/film-sayfasi-satirlar.png") }
         }

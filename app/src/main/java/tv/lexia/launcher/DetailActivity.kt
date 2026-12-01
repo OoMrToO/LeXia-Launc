@@ -1069,13 +1069,13 @@ class DetailActivity : Activity() {
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
         col.addView(name, ui.ll(ui.u(170), ui.wrap, top = 16))
-        if (c.role.isNotEmpty()) {
-            val role = ui.text(c.role, 16, C.TEXT3, 400)
-            role.gravity = Gravity.CENTER
-            role.maxLines = 1
-            role.ellipsize = TextUtils.TruncateAt.END
-            col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
-        }
+        // The role line is always there (empty when unknown), so every card in the row stands level.
+        val role = ui.text(c.role, 16, C.TEXT3, 400)
+        role.gravity = Gravity.CENTER
+        role.maxLines = 1
+        role.ellipsize = TextUtils.TruncateAt.END
+        if (c.role.isEmpty()) role.visibility = View.INVISIBLE
+        col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
         return col
     }
