@@ -12,6 +12,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
@@ -399,7 +400,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 noteShown,
                 enter = androidx.compose.animation.fadeIn(tween(400)) + androidx.compose.animation.slideInVertically { -it / 2 },
                 exit = androidx.compose.animation.fadeOut(tween(400)),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp)
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 56.dp, top = 36.dp)
             ) {
                 val text = when (scene) {
                     1 -> "Jenerik sırasında bir sahne var"
@@ -409,11 +410,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 androidx.compose.foundation.layout.Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(Color(0xD91C1C1E), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                        .border(1.dp, accent.copy(alpha = 0.45f), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                        .background(Color(0xDB141418), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
                         .padding(horizontal = 22.dp, vertical = 12.dp)
                 ) {
-                    Box(Modifier.width(8.dp).height(8.dp).background(accent, androidx.compose.foundation.shape.CircleShape))
+                    Box(Modifier.width(10.dp).height(10.dp).shadow(8.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = accent, spotColor = accent).background(accent, androidx.compose.foundation.shape.CircleShape))
                     androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
                     Text(text, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, letterSpacing = 0.2.sp))
                 }
@@ -431,6 +432,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * "Bunu sevdiysen": three films as wide scene cards, one under the other, on a dark veil at the
+     * right while the credits roll on the left. The chosen card grows with a white rim and a light in
+     * the film's colour; ▲ ▼ move between them, nothing leaves the panel.
+     */
     @Composable
     private fun SuggestionPanel(
         films: List<LeXiaCinema.Suggestion>,
@@ -439,33 +445,29 @@ class LeXiaPlayerActivity : ComponentActivity() {
         onClose: () -> Unit,
         onPick: (Int) -> Unit
     ) {
-        val first = remember { androidx.compose.ui.focus.FocusRequester() }
+        val focus = remember(films.size) { List(films.size) { androidx.compose.ui.focus.FocusRequester() } }
         androidx.activity.compose.BackHandler { onClose() }
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(150)
-            runCatching { first.requestFocus() }
+            runCatching { focus.firstOrNull()?.requestFocus() }
         }
         androidx.compose.foundation.layout.Column(
             Modifier
                 .fillMaxHeight()
-                .width(560.dp)
-                .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xF2000000))))
-                .padding(start = 96.dp, end = 56.dp),
+                .width(640.dp)
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xC7000000), Color(0xEB000000))))
+                .padding(start = 150.dp, end = 48.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
-            Text("BUNU SEVDİYSEN", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = accent))
-            androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
-            androidx.compose.foundation.layout.Row(
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp),
-            ) {
-                films.forEachIndexed { i, f ->
-                    SuggestionCard(f, accent, if (i == 0) first else null) { onPick(i) }
-                }
+            Text("BUNU SEVDİYSEN", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
+            films.forEachIndexed { i, f ->
+                androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+                SuggestionCard(f, accent, focus[i], focus.getOrNull(i - 1), focus.getOrNull(i + 1)) { onPick(i) }
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(22.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
             Text(
-                if (afterScene) "Geri: jeneriğe dön · sahne birazdan" else "Geri: jeneriğe dön",
-                style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f))
+                if (afterScene) "OK: filmin sayfası · Geri: jeneriğe dön, sahne birazdan" else "OK: filmin sayfası · Geri: jeneriğe dön",
+                style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
             )
         }
     }
@@ -474,16 +476,26 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private fun SuggestionCard(
         film: LeXiaCinema.Suggestion,
         accent: Color,
-        focus: androidx.compose.ui.focus.FocusRequester?,
+        focus: androidx.compose.ui.focus.FocusRequester,
+        above: androidx.compose.ui.focus.FocusRequester?,
+        below: androidx.compose.ui.focus.FocusRequester?,
         onClick: () -> Unit
     ) {
         var focused by remember { mutableStateOf(false) }
-        val grow by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, tween(180), label = "card")
-        androidx.compose.foundation.layout.Column(
+        val grow by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.04f else 1f, tween(180), label = "card")
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+        Box(
             Modifier
-                .width(118.dp)
+                .width(440.dp)
+                .height(150.dp)
                 .scale(grow)
-                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .then(
+                    if (focused) Modifier.shadow(28.dp, shape, ambientColor = accent, spotColor = accent)
+                    else Modifier
+                )
+                .clip(shape)
+                .background(Color(0xFF1C1C1E))
+                .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { e ->
                     val k = e.nativeKeyEvent
@@ -492,42 +504,41 @@ class LeXiaPlayerActivity : ComponentActivity() {
                             if (k.action == android.view.KeyEvent.ACTION_UP) onClick()
                             true
                         }
-                        // Up and down stay in the panel: the player's own controls are not under it.
-                        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
+                        // ▲ ▼ between the cards; nothing leaves the panel (the player's controls are not under it).
+                        android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (k.action == android.view.KeyEvent.ACTION_DOWN) above?.let { runCatching { it.requestFocus() } }
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (k.action == android.view.KeyEvent.ACTION_DOWN) below?.let { runCatching { it.requestFocus() } }
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> true
                         else -> false
                     }
                 }
                 .focusable()
         ) {
-            Box(
-                Modifier
-                    .width(118.dp)
-                    .height(177.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                    .background(Color(0xFF1C1C1E))
-                    .then(
-                        if (focused) Modifier.border(3.dp, Color.White, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                        else Modifier
-                    )
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(film.poster).crossfade(true).build(),
-                    contentDescription = film.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(film.backdrop.ifBlank { film.poster }).crossfade(true).build(),
+                contentDescription = film.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xD9000000), Color(0x4D000000), Color.Transparent))))
+            androidx.compose.foundation.layout.Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 16.dp, end = 18.dp)) {
+                Text(
+                    film.title,
+                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (film.line.isNotBlank()) Text(
+                    film.line,
+                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            Text(
-                film.title,
-                style = TextStyle(fontSize = 13.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal, color = if (focused) Color.White else Color.White.copy(alpha = 0.75f)),
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            if (film.line.isNotBlank()) Text(
-                film.line,
-                style = TextStyle(fontSize = 11.sp, color = if (focused) accent else Color.White.copy(alpha = 0.45f)),
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            if (focused) Box(Modifier.fillMaxSize().border(3.dp, Color.White, shape))
         }
     }
 

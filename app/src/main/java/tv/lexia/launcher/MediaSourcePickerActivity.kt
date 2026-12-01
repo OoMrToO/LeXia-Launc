@@ -13,6 +13,7 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
@@ -215,6 +216,11 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // "Nasıldı?" is up: Geri leaves without an answer.
+        if (likedScreen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) finish()
+            return true
+        }
         // The viewer is choosing: nothing starts by itself any more.
         if (event.action == KeyEvent.ACTION_DOWN && auto != Auto.NO && searching) cancelAuto()
         if (event.action == KeyEvent.ACTION_DOWN && nextTry != null) {
@@ -1519,21 +1525,90 @@ class MediaSourcePickerActivity : Activity() {
             finish()
             return
         }
-        Dialogs.list(
-            this, "Beğendin mi?", listOf("Beğendim" to "", "Beğenmedim" to ""),
-            subtitle = film.title, icon = R.drawable.ic_heart_outline, cancel = { finish() }
-        ) { i ->
-            if (i == 0) {
-                prefs.liked = prefs.liked + (key to film.genres)
-                prefs.disliked = prefs.disliked - key
-                Glass.toast(this, "Buna benzeyen filmler artık önde")
-            } else {
-                prefs.disliked = prefs.disliked + (key to film.genres)
-                prefs.liked = prefs.liked - key
-                Glass.toast(this, "Benzerleri artık geride")
-            }
+        showLikedScreen(key)
+    }
+
+    /** The full-screen "Nasıldı?" over the film's picture, while it is shown (Back closes the page). */
+    private var likedScreen: View? = null
+
+    /**
+     * A film watched to the end: its picture fills the screen, its name in its own light, "Nasıldı?"
+     * and three round buttons (Beğendim · Beğenmedim · Geç), as the film page's. Nothing is kept for Geç.
+     */
+    private fun showLikedScreen(key: String) {
+        val m = ui.match
+        val w = ui.wrap
+        val box = android.widget.FrameLayout(this)
+        box.setBackgroundColor(Color.BLACK)
+        val picture = ImageView(this)
+        picture.scaleType = ImageView.ScaleType.CENTER_CROP
+        picture.alpha = 0f
+        box.addView(picture, ui.fl(m, m))
+        val left = View(this)
+        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
+            Color.argb(242, 0, 0, 0), Color.argb(210, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(40, 0, 0, 0))
+        box.addView(left, ui.fl(m, m))
+        val low = View(this)
+        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.TRANSPARENT, Color.argb(200, 0, 0, 0))
+        box.addView(low, ui.fl(m, (resources.displayMetrics.heightPixels * 0.5f).toInt(), Gravity.BOTTOM))
+        val col = ui.vbox()
+        col.clipChildren = false
+        col.clipToPadding = false
+        col.addView(ui.label("FİLM BİTTİ"))
+        val title = ui.text(film.title, 80, C.TEXT, 800)
+        title.letterSpacing = -0.025f
+        title.maxLines = 2
+        title.maxWidth = ui.u(1000)
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
+        HomeLook.tintTitle(title, filmAccent)
+        col.addView(title, ui.ll(w, w, top = 12))
+        col.addView(ui.text("Nasıldı?", 44, C.TEXT, 700), ui.ll(w, w, top = 34))
+        col.addView(ui.text("Cevabına göre benzer filmleri önde ya da geride tutarım.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
+        val row = ui.hbox()
+        row.clipChildren = false
+        row.clipToPadding = false
+        row.gravity = Gravity.TOP
+        fun answer(label: String, icon: Int, go: () -> Unit): View {
+            val b = HomeLook.round(ui, this, label, icon) { filmAccent }
+            b.setOnClickListener { go() }
+            row.addView(b, ui.ll(w, w, left = 8, right = 8))
+            return b
+        }
+        val yes = answer("Beğendim", R.drawable.ic_heart_outline) {
+            prefs.liked = prefs.liked + (key to film.genres)
+            prefs.disliked = prefs.disliked - key
+            Glass.toast(this, "Buna benzeyen filmler artık önde")
             finish()
         }
+        answer("Beğenmedim", R.drawable.ic_not) {
+            prefs.disliked = prefs.disliked + (key to film.genres)
+            prefs.liked = prefs.liked - key
+            Glass.toast(this, "Benzerleri artık geride")
+            finish()
+        }
+        answer("Geç", R.drawable.ic_next) { finish() }
+        col.addView(row, ui.ll(w, w, left = -8, top = 44))
+        val lp = ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START)
+        lp.leftMargin = ui.u(110)
+        box.addView(col, lp)
+        Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture) { ok ->
+            if (!ok) return@load
+            picture.animate().alpha(1f).setDuration(600).start()
+            val bmp = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            val c = bmp?.let { Fx.accent(it) } ?: 0
+            if (c != 0) {
+                filmAccent = c
+                HomeLook.tintTitle(title, c)
+            }
+        }
+        // The page under it takes no keys while this is up.
+        root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        (window.decorView.findViewById<ViewGroup>(android.R.id.content)).addView(box, ui.fl(m, m))
+        likedScreen = box
+        box.alpha = 0f
+        box.animate().alpha(1f).setDuration(if (Fx.lite) 0L else 360L).start()
+        yes.post { yes.requestFocus() }
     }
 
     // ---------- The source list ----------
@@ -1783,7 +1858,13 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaCinema.suggestions = if (film.isSeries) emptyList() else suggested.mapNotNull { p ->
             p.poster.takeIf { it.isNotBlank() }
                 ?.let { if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w342$it" }
-                ?.let { com.nuvio.tv.LeXiaCinema.Suggestion(p.title, it, listOf(p.year, p.genres.firstOrNull().orEmpty()).filter { x -> x.isNotBlank() }.joinToString(" · ")) }
+                ?.let {
+                    // A wide scene card: the film's picture, and its year · genre · IMDb under the name.
+                    val line = listOf(p.year, p.genres.firstOrNull().orEmpty(),
+                        if (p.imdb > 0) String.format(Locale("tr", "TR"), "IMDb %.1f", p.imdb) else "").filter { x -> x.isNotBlank() }.joinToString(" · ")
+                    val scene = p.backdrop.takeIf { b -> b.isNotBlank() }?.let { b -> if (b.startsWith("http")) b else "https://image.tmdb.org/t/p/w780$b" }.orEmpty()
+                    com.nuvio.tv.LeXiaCinema.Suggestion(p.title, it, line, scene)
+                }
         }
     }
 
