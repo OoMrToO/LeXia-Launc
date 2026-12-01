@@ -320,7 +320,9 @@ class WatchHistoryActivity : Activity() {
             heroFor = null
             return
         }
-        val cols = 7
+        // Wide cards with the film's picture, four to a row (as the approved drawing): the watched
+        // part under each in the film's own colour.
+        val cols = 4
         var row: LinearLayout? = null
         list.forEachIndexed { i, e ->
             if (i % cols == 0) row = ui.hbox().also {
@@ -414,7 +416,7 @@ class WatchHistoryActivity : Activity() {
 
     private fun card(e: WatchHistory.Entry): View {
         val p = e.pick
-        val cw = 200
+        val cw = 396
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -425,8 +427,16 @@ class WatchHistoryActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster.ifEmpty { p.backdrop }, ui.u(cw), img)
-        if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, stateOf(e))
+        // A soft dark foot so the marks stay readable over a bright picture.
+        val foot = View(this)
+        foot.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
+        poster.addView(foot, ui.fl(ui.match, ui.u(90), Gravity.BOTTOM))
+        val bar = if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, stateOf(e)) else null
+        Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(cw), img) { ok ->
+            if (!ok || bar == null) return@load
+            val c = (img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { Fx.accent(it) } ?: 0
+            if (c != 0) bar.background = ui.round(Fx.blend(c, Color.WHITE, 0.2f), 3)
+        }
         // A series with a new episode out this week, not watched yet.
         if (tab == "series") Episodes.recent(p)?.let { r ->
             val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
@@ -440,7 +450,7 @@ class WatchHistoryActivity : Activity() {
             }
         }
         val fx = Fx.decorate(ui, poster, D.CARD)
-        val title = ui.text(p.title, 19, C.TEXT2, 500)
+        val title = ui.text(p.title, 21, C.TEXT2, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         val sub = ui.text(lineOf(e), 16, C.TEXT3, 500)
@@ -509,7 +519,7 @@ class WatchHistoryActivity : Activity() {
             }
             true
         }
-        col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
+        col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 9 / 16)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)

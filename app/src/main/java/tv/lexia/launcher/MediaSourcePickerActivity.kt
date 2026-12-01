@@ -1560,6 +1560,68 @@ class MediaSourcePickerActivity : Activity() {
         }, fullWidthParams(bottom = 14))
     }
 
+    /** The list narrowed to one kind ("dub", "sub", "4k"); "" for all. Kept per opening of the page. */
+    private var sourceFilter = ""
+
+    private fun passesFilter(s: MediaStream, f: String = sourceFilter): Boolean = when (f) {
+        "dub" -> s.tags.turkish == "Dublaj"
+        "sub" -> s.tags.turkish == "Altyazılı"
+        "4k" -> s.tags.resolution >= 2160
+        else -> true
+    }
+
+    /**
+     * Hepsi · Dublaj · Altyazılı · 4K as one glass capsule (as the other screens' tabs), each with
+     * its count; only the kinds there are. Nothing when it would not narrow anything.
+     */
+    private fun addSourceFilter(usable: List<MediaStream>): Boolean {
+        val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K")
+            .map { (k, name) -> Triple(k, name, usable.count { passesFilter(it, k) }) }
+            .filter { it.first == "" || it.third > 0 }
+        if (kinds.size < 2 || kinds.drop(1).all { it.third == usable.size }) {
+            sourceFilter = ""
+            return false
+        }
+        if (kinds.none { it.first == sourceFilter }) sourceFilter = ""
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = ui.glass(Color.argb(30, 255, 255, 255), 30, 2, 0.9f)
+        }
+        for ((k, name, count) in kinds) {
+            val current = k == sourceFilter
+            val b = TextView(this).apply {
+                text = "$name  ·  $count"
+                textSize = 17f
+                typeface = ui.font(600)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isClickable = true
+                tag = "filter:$k"
+                setPadding(dp(22), 0, dp(22), 0)
+            }
+            fun style(f: Boolean) {
+                b.background = when {
+                    f -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.WHITE) }
+                    current -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.argb(46, 255, 255, 255)) }
+                    else -> null
+                }
+                b.setTextColor(if (f) C.INK else if (current) Color.WHITE else Color.argb(185, 255, 255, 255))
+            }
+            style(false)
+            b.setOnFocusChangeListener { _, f -> style(f) }
+            b.setOnClickListener {
+                if (sourceFilter == k) return@setOnClickListener
+                sourceFilter = k
+                renderStreams()
+                content.post { content.findViewWithTag<View>("filter:$k")?.requestFocus() }
+            }
+            bar.addView(b, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(4) })
+        }
+        content.addView(bar, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(18) })
+        return true
+    }
+
     private fun renderStreams() {
         if (streams.isEmpty()) return
         // Sites that keep not opening go last (SourceMemory learns it from every try).
@@ -1589,7 +1651,7 @@ class MediaSourcePickerActivity : Activity() {
         var firstCard: View? = null
         // On top, large: the source LeXia would start itself; the remote starts on it (TV, 29 Kasım:
         // the page opened on "Bitince uyu").
-        val hero = if (streams.size < 2) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
+        val hero = if (streams.size < 2 || sourceFilter.isNotEmpty()) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
             ?: streams.filter { it.url !in failed && !unreliable(it) && it.tags.troubleOn(tv).isEmpty() }
                 .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
         if (hero != null) {
@@ -1605,12 +1667,12 @@ class MediaSourcePickerActivity : Activity() {
         addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" +
             (if (gone > 0) "  ·  $gone açılmadı, çıkarıldı" else "") +
             if (lowHidden.isNotEmpty()) "  ·  ${lowHidden.size} düşük kaliteli gizlendi" else "")
-        addSourceSummary()
+        if (!addSourceFilter(streams.filter { allFailed || it.url !in failed })) addSourceSummary()
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
         groups.forEach { (provider, all) ->
-            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) }
+            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) && passesFilter(it) }
             if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(

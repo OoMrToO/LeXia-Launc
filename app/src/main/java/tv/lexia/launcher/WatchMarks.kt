@@ -98,8 +98,9 @@ internal object WatchMarks {
      * The bar (and the episode) at the bottom of [card], a poster [widthDp] wide. [aboveStrip]
      * lifts them over a strip already there ("Yeni bölüm çıktı"). Nothing for a finished film.
      */
-    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false) {
-        state ?: return
+    /** Returns the watched part's bar (to take the film's colour later), or null without one. */
+    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false): View? {
+        state ?: return null
         val lift = if (aboveStrip) ui.u(30) else 0
         if (state.episode != null) {
             val label = ui.text(if (state.fraction == null) "Sırada  ${state.episode}" else state.episode, 13, C.TEXT, 700)
@@ -111,7 +112,7 @@ internal object WatchMarks {
             lp.setMargins(ui.u(10), 0, ui.u(10), lift + ui.u(if (state.fraction != null) 18 else 10))
             card.addView(label, lp)
         }
-        val fraction = state.fraction ?: return
+        val fraction = state.fraction ?: return null
         // A dark track the width of the poster, the watched part filled in LeXia's blue.
         val track = FrameLayout(card.context)
         track.background = ui.round(Color.argb(150, 0, 0, 0), 3)
@@ -127,5 +128,6 @@ internal object WatchMarks {
         val lp = ui.fl(ui.match, ui.u(5), Gravity.BOTTOM)
         lp.setMargins(ui.u(10), 0, ui.u(10), lift + ui.u(8))
         card.addView(track, lp)
+        return fill
     }
 }
