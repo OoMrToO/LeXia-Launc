@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.FutureTask
 
 object Net {
     /** Where the film list, the settings and updates come from; the build fills it in. */
@@ -108,6 +110,20 @@ object Net {
             f.setLastModified(System.currentTimeMillis())
             return try { f.readBytes() } catch (e: Exception) { null }
         }
+        // The same picture asked twice at once (the home screen's peek, then Preload, then the film
+        // page opened meanwhile: a multi-megabyte "original" each) is downloaded once; the others
+        // wait for it. Before, each downloaded its own copy and both wrote the same ".part" file.
+        val mine = FutureTask<ByteArray?> { fetchAndKeep(dir, f, address) }
+        val task = inFlight.putIfAbsent(address, mine) ?: mine
+        if (task === mine) try { mine.run() } finally { inFlight.remove(address, mine) }
+        return try { task.get() } catch (e: Exception) { null }
+    }
+
+    /** Downloads in progress, by address (cachedBytes). */
+    private val inFlight = ConcurrentHashMap<String, FutureTask<ByteArray?>>()
+
+    /** Downloads [address] and keeps it on disk as [f]. */
+    private fun fetchAndKeep(dir: File, f: File, address: String): ByteArray? {
         val data = bytes(address) ?: return null
         try {
             dir.mkdirs()
@@ -159,8 +175,11 @@ object Net {
     }
 
     /** Decode an image, shrunk to roughly the given width. */
-    fun bitmap(address: String, maxWidth: Int, opaque: Boolean): Bitmap? {
+    fun bitmap(address: String, maxWidth: Int, opaque: Boolean, wanted: () -> Boolean = { true }): Bitmap? {
         val data = cachedBytes(address) ?: return null
+        // No longer wanted (the remote moved on while it downloaded): kept on disk, not decoded. A
+        // full-screen picture decodes to about 8 MB, which a weak TV feels when several pile up.
+        if (!wanted()) return null
         return try {
             val o = BitmapFactory.Options()
             o.inJustDecodeBounds = true
