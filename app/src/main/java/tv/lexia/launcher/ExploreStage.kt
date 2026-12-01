@@ -122,13 +122,20 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         buildButtons()
     }
 
+    /** The film's own colour, read from the picture behind (0 until it is in): İzle takes it. */
+    private var tone = 0
+    private var playBtn: android.widget.TextView? = null
+
+    /** As the home screen and the film page (HomeLook): İzle in the film's colour, Fragman and Detaylar round glass. */
     private fun buildButtons() {
         buttons.removeAllViews()
-        val play = ui.pill("▶   Oynat", 64, 23, primary = true)
+        buttons.gravity = android.view.Gravity.TOP
+        val play = HomeLook.play(ui, activity, "İzle") { tone }
         play.setOnClickListener { current?.let { onPlay?.invoke(it) } }
-        val clip = ui.iconPill("Fragman", R.drawable.ic_film)
+        playBtn = play
+        val clip = HomeLook.round(ui, activity, "Fragman", R.drawable.ic_film) { tone }
         clip.setOnClickListener { current?.let { onTrailer?.invoke(it) } }
-        val more = ui.iconPill("Detaylar", R.drawable.ic_info)
+        val more = HomeLook.round(ui, activity, "Detaylar", R.drawable.ic_info) { tone }
         more.setOnClickListener { current?.let { onDetails?.invoke(it) } }
         for (b in listOf(play, clip, more)) {
             val style = b.onFocusChangeListener
@@ -136,8 +143,10 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
                 style?.onFocusChange(v, f)
                 if (f) enterShowcase()
             }
-            buttons.addView(b)
         }
+        buttons.addView(play, ui.ll(ui.wrap, ui.u(76), right = 22))
+        buttons.addView(clip, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+        buttons.addView(more, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
     }
 
     /** Films chosen for the showcase (a picture and a story each); the first is shown at once. */
@@ -284,6 +293,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
                 // The small lines over the picture take its light (vibrancy).
                 Fx.vibrant(kicker, C.TEXT2, tone)
                 Fx.vibrant(meta, C.TEXT2, tone)
+                this.tone = tone
+                playBtn?.let { HomeLook.stylePlay(ui, it, tone) }
                 val next = 1 - front
                 val inView = pictures[next]
                 val outView = pictures[front]
