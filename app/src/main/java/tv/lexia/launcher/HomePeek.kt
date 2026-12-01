@@ -42,9 +42,12 @@ internal class HomePeek(
     private val panel = LinearLayout(activity)
     private val kicker = ui.label("", C.TEXT2)
     private val logo = ImageView(activity)
-    private val title = ui.text("", 60, C.TEXT, 800)
-    private val meta = ui.text("", 22, C.TEXT2, 500)
-    private val story = ui.text("", 22, Color.argb(215, 255, 255, 255), 400)
+    private val title = ui.text("", 72, C.TEXT, 800)
+    private val meta = ui.text("", 23, C.TEXT2, 500)
+    /** The film's slogan (no story: as the film of the day at the top, HomeLook). */
+    private val story = ui.text("", 28, Color.argb(235, 255, 255, 255), 400)
+    /** IMDb's yellow box, before the facts. */
+    private val score = FrameLayout(activity)
     /** A platform's newest, as small scene cards. */
     private val strip = LinearLayout(activity)
 
@@ -81,30 +84,44 @@ internal class HomePeek(
             glows[front].animate().cancel()
             if (glows[front].drawable != null) glows[front].animate().alpha(if (on) 0.5f else 1f).setDuration(900).start()
         }
+        // On the right, centred: as the film of the day at the top (HomeLook).
         panel.orientation = LinearLayout.VERTICAL
+        panel.gravity = Gravity.CENTER_HORIZONTAL
         panel.alpha = 0f
         panel.visibility = View.GONE
+        kicker.gravity = Gravity.CENTER
         panel.addView(kicker)
-        logo.scaleType = ImageView.ScaleType.FIT_START
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
         logo.adjustViewBounds = true
+        logo.maxWidth = ui.u(640)
         logo.visibility = View.GONE
-        panel.addView(logo, ui.ll(ui.u(600), ui.u(150), top = 12))
+        panel.addView(logo, ui.ll(ui.wrap, ui.u(150), top = 12))
+        title.gravity = Gravity.CENTER
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.letterSpacing = -0.02f
-        panel.addView(title, ui.ll(ui.u(1150), ui.wrap, top = 8))
+        title.maxWidth = ui.u(940)
+        title.setShadowLayer(ui.uf(36), 0f, ui.uf(6), Color.argb(150, 0, 0, 0))
+        panel.addView(title, ui.ll(ui.wrap, ui.wrap, top = 8))
+        story.gravity = Gravity.CENTER
+        story.maxLines = 2
+        story.maxWidth = ui.u(900)
+        story.ellipsize = TextUtils.TruncateAt.END
+        story.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        panel.addView(story, ui.ll(ui.wrap, ui.wrap, top = 18))
+        val facts = LinearLayout(activity)
+        facts.orientation = LinearLayout.HORIZONTAL
+        facts.gravity = Gravity.CENTER_VERTICAL
+        facts.addView(score, ui.ll(ui.wrap, ui.wrap, right = 24))
         meta.maxLines = 1
         meta.ellipsize = TextUtils.TruncateAt.END
-        panel.addView(meta, ui.ll(ui.u(1150), ui.wrap, top = 14))
-        story.maxLines = 3
-        story.ellipsize = TextUtils.TruncateAt.END
-        story.setLineSpacing(0f, 1.2f)
-        panel.addView(story, ui.ll(ui.u(1000), ui.wrap, top = 12))
+        facts.addView(meta)
+        panel.addView(facts, ui.ll(ui.wrap, ui.wrap, top = 16))
         strip.orientation = LinearLayout.HORIZONTAL
         strip.visibility = View.GONE
         panel.addView(strip, ui.ll(ui.wrap, ui.wrap, top = 22))
-        val lp = ui.fl(ui.match, ui.wrap, Gravity.TOP or Gravity.START)
-        lp.setMargins(ui.u(110), ui.u(84), ui.u(110), 0)
+        val lp = ui.fl(ui.u(1000), ui.wrap, Gravity.TOP or Gravity.END)
+        lp.setMargins(0, ui.u(100), ui.u(50), 0)
         content.addView(panel, lp)
     }
 
@@ -116,11 +133,15 @@ internal class HomePeek(
         kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
         title.text = p.title
         title.visibility = View.VISIBLE
+        HomeLook.tintTitle(title, 0)
         logo.visibility = View.GONE
         meta.text = facts(p)
         meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
-        story.text = p.overview
-        story.visibility = if (p.overview.isBlank()) View.GONE else View.VISIBLE
+        score.removeAllViews()
+        if (p.imdb > 0) score.addView(HomeLook.imdb(ui, p.imdb))
+        score.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
+        story.text = p.tagline
+        story.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
         strip.visibility = View.GONE
         loadLogo(p)
         picture(p.backdrop, p.key)
@@ -133,7 +154,10 @@ internal class HomePeek(
         kicker.visibility = View.VISIBLE
         title.text = name
         title.visibility = View.VISIBLE
+        HomeLook.tintTitle(title, 0)
         logo.visibility = View.GONE
+        score.removeAllViews()
+        score.visibility = View.GONE
         val films2 = films.count { it.isSeries }
         val movies = films.size - films2
         meta.text = listOfNotNull(
@@ -209,13 +233,8 @@ internal class HomePeek(
         glows.forEach { it.animate().cancel(); it.animate().alpha(0f).setDuration(600).start() }
     }
 
-    private fun facts(p: Pick): String {
-        val parts = ArrayList<String>()
-        p.details(2).takeIf { it.isNotBlank() }?.let { parts.add(it) }
-        if (p.imdb > 0) parts.add(String.format(tr, "IMDb %.1f", p.imdb))
-        if (p.cert.isNotEmpty()) parts.add(p.cert)
-        return parts.joinToString("   ·   ")
-    }
+    /** Year, length (or seasons), the main genre: IMDb is in its own box beside it. */
+    private fun facts(p: Pick): String = p.details(1)
 
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
@@ -257,6 +276,8 @@ internal class HomePeek(
                 // The small lines over the picture take its light (vibrancy).
                 Fx.vibrant(kicker, C.TEXT2, tone)
                 Fx.vibrant(meta, C.TEXT2, tone)
+                // The name in the picture's own light.
+                if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, tone)
             }
         }.start()
     }

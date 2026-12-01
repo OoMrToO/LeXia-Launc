@@ -176,7 +176,11 @@ class DetailActivity : Activity() {
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 filmAccent = c
-                if (::introRow.isInitialized) (introRow.findFocus() as? TextView)?.let { ring(it) }
+                // The opening's İzle and the film's name take its light (HomeLook).
+                if (::introPlay.isInitialized) {
+                    HomeLook.stylePlay(ui, introPlay, c)
+                    if (introTitle.visibility == View.VISIBLE) HomeLook.tintTitle(introTitle, c)
+                }
                 // Episode cards drawn before the picture came in take the film's colour now.
                 progressFills.forEach { it.setBackgroundColor(barColor()) }
                 accentTexts.forEach { it.setTextColor(barColor()) }
@@ -595,8 +599,9 @@ class DetailActivity : Activity() {
     private lateinit var intro: FrameLayout
     private lateinit var introRow: LinearLayout
     private lateinit var introPlay: TextView
-    private lateinit var introTrailer: TextView
-    private lateinit var introMore: TextView
+    private lateinit var introTrailer: View
+    private lateinit var introMore: View
+    private lateinit var introTitle: TextView
     private val introParts = ArrayList<View>()
     private var introOn = false
     /** The page's own left and bottom shades: away on the opening card, which has its own. */
@@ -609,10 +614,7 @@ class DetailActivity : Activity() {
         box.clipChildren = false
         // Dark from the right, where the words are; the picture stays whole on the left.
         val shade = View(this)
-        shade.background = ui.gradient(
-            GradientDrawable.Orientation.RIGHT_LEFT,
-            Color.argb(245, 0, 0, 0), Color.argb(228, 0, 0, 0), Color.argb(175, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
+        shade.background = HomeLook.rightShade(ui)
         box.addView(shade, ui.fl(m, m))
         val low = View(this)
         low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0))
@@ -649,6 +651,8 @@ class DetailActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.maxWidth = ui.u(840)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(140, 0, 0, 0))
+        HomeLook.tintTitle(title, filmAccent)
+        introTitle = title
         name.addView(title, ui.fl(w, w, Gravity.CENTER))
         name.addView(logo, ui.fl(w, w, Gravity.CENTER))
         col.addView(name, ui.ll(w, w))
@@ -673,30 +677,32 @@ class DetailActivity : Activity() {
             col.addView(t, ui.ll(w, w, top = 26))
             introParts.add(t)
         }
-        val facts = ui.text(film.details(1), 23, C.TEXT2, 500)
-        facts.gravity = Gravity.CENTER
-        facts.maxLines = 1
-        facts.ellipsize = TextUtils.TruncateAt.END
+        val facts = ui.hbox()
+        facts.gravity = Gravity.CENTER_VERTICAL
+        if (film.imdb > 0) facts.addView(HomeLook.imdb(ui, film.imdb), ui.ll(w, w, right = 24))
+        val line = ui.text(film.details(1), 23, C.TEXT2, 500)
+        line.maxLines = 1
+        line.ellipsize = TextUtils.TruncateAt.END
+        facts.addView(line)
         col.addView(facts, ui.ll(w, w, top = 16))
         introParts.add(facts)
 
         introRow = ui.hbox()
         introRow.clipChildren = false
         introRow.clipToPadding = false
-        introRow.setPadding(ui.u(10), ui.u(12), ui.u(10), ui.u(12))
-        fun button(label: String, icon: Int, go: () -> Unit): TextView {
-            val b = ui.iconPill(label, icon, 70, 25)
-            val style = b.onFocusChangeListener
-            b.setOnFocusChangeListener { v, f ->
-                style?.onFocusChange(v, f)
-                if (f) ring(b)
-            }
+        introRow.setPadding(ui.u(20), ui.u(16), ui.u(20), ui.u(4))
+        introRow.gravity = Gravity.TOP
+        // As the home screen's film (HomeLook): İzle in the film's colour, the rest round glass.
+        fun button(label: String, icon: Int, go: () -> Unit): View {
+            val b = HomeLook.round(ui, this, label, icon) { filmAccent }
             b.setOnClickListener { go() }
-            introRow.addView(b, ui.ll(w, ui.u(70), left = 11, right = 11))
+            introRow.addView(b, ui.ll(w, w, left = 8, right = 8))
             return b
         }
         // İzle and Fragman are the page's own buttons (resume, next episode, in cinemas, trailer).
-        introPlay = button("İzle", R.drawable.ic_play) { playBtn.performClick() }
+        introPlay = HomeLook.play(ui, this, "İzle") { filmAccent }
+        introPlay.setOnClickListener { playBtn.performClick() }
+        introRow.addView(introPlay, ui.ll(w, ui.u(76), right = 30))
         val playStyle = introPlay.onFocusChangeListener
         introPlay.setOnFocusChangeListener { v, f ->
             playStyle?.onFocusChange(v, f)
@@ -728,17 +734,6 @@ class DetailActivity : Activity() {
         lp.topMargin = ui.u(70)
         box.addView(col, lp)
         return box
-    }
-
-    /** The chosen opening button: white as everywhere, with a thin ring and glow of the film's colour. */
-    private fun ring(b: TextView) {
-        val c = filmAccent
-        if (c == 0 || !b.isFocused) return
-        b.background = ui.round(Color.WHITE, 35, 3, Fx.blend(c, Color.WHITE, 0.15f))
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            b.outlineSpotShadowColor = c
-            b.outlineAmbientShadowColor = c
-        }
     }
 
     /** The opening's buttons say what the page's say: "Devam et", "Sonraki", "Vizyonda"; no trailer, no Fragman. */

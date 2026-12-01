@@ -242,12 +242,21 @@ object Fx {
                 return@fx
             }
             edge.animate().alpha(if (focused) 1f else 0f).setDuration(D.FAST).start()
-            // The card's own colour glows around it while focused (its shadow takes the film's light).
-            if (focused && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
+            if (focused) {
+                // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
                 val bmp = (0 until card.childCount).asSequence().mapNotNull { (card.getChildAt(it) as? android.widget.ImageView)?.drawable }
-                    .mapNotNull { (it as? android.graphics.drawable.BitmapDrawable)?.bitmap }.firstOrNull()
+                    .mapNotNull {
+                        when (it) {
+                            is android.graphics.drawable.BitmapDrawable -> it.bitmap
+                            // Still fading in over its placeholder: the last layer is the picture.
+                            is android.graphics.drawable.TransitionDrawable ->
+                                (it.getDrawable(it.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                            else -> null
+                        }
+                    }.firstOrNull()
                 val c = bmp?.let { accent(it) } ?: 0
-                if (c != 0) {
+                e.setStroke(maxOf(1, ui.u(if (c != 0) 3 else 2)), if (c != 0) blend(c, Color.WHITE, 0.15f) else Color.argb(170, 255, 255, 255))
+                if (c != 0 && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
                     card.outlineSpotShadowColor = c
                     card.outlineAmbientShadowColor = c
                 }

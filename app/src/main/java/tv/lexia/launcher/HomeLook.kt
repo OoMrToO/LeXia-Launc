@@ -1,0 +1,156 @@
+package tv.lexia.launcher
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+
+/**
+ * The cinematic look the home screen's film, the film in the rows and the film page's opening share:
+ * the words on the right, over a shade only there (the picture stays bright); the name in the film's
+ * own light; "İzle" filled with the film's colour; Fragman and Detaylar as round glass, named below.
+ */
+internal object HomeLook {
+
+    /** Dark from the right edge, where the words stand; nothing over the left of the picture. */
+    fun rightShade(ui: Ui): GradientDrawable = ui.gradient(
+        GradientDrawable.Orientation.RIGHT_LEFT,
+        Color.argb(205, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(55, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0)
+    )
+
+    /** The film's name in its own light: white above, its colour below. [c] 0: plain white. */
+    fun tintTitle(t: TextView, c: Int) {
+        fun apply() {
+            if (c == 0) {
+                t.paint.shader = null
+            } else {
+                val h = (if (t.height > 0) t.height - t.paddingBottom else t.lineHeight).toFloat()
+                t.paint.shader = LinearGradient(
+                    0f, t.paddingTop.toFloat(), 0f, h,
+                    intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.6f), c), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
+                )
+            }
+            t.invalidate()
+        }
+        apply()
+        // Once laid out, the light spans the name's own height (one line or two).
+        t.post { apply() }
+    }
+
+    /** The yellow IMDb box and the score beside it. */
+    fun imdb(ui: Ui, score: Double): LinearLayout {
+        val box = ui.hbox()
+        box.gravity = Gravity.CENTER_VERTICAL
+        val tag = ui.text("IMDb", 15, Color.BLACK, 800)
+        tag.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
+        tag.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
+        box.addView(tag)
+        box.addView(ui.text(String.format(Locale("tr", "TR"), "%.1f", score), 22, C.TEXT, 600), ui.ll(ui.wrap, ui.wrap, left = 12))
+        return box
+    }
+
+    /** No colour in the picture: a calm slate, still clearly a button. */
+    private const val SLATE = 0xFF6E7C96.toInt()
+
+    /**
+     * "İzle": filled with the film's colour, white words. Chosen, it grows a little, a white rim
+     * comes, it glows in the film's colour and a band of light passes over it once.
+     */
+    fun play(ui: Ui, ctx: Context, label: String, color: () -> Int): TextView {
+        val b = ui.text(label, 26, Color.WHITE, 700)
+        b.gravity = Gravity.CENTER
+        b.isFocusable = true
+        b.isClickable = true
+        b.setPadding(ui.u(44), 0, ui.u(50), 0)
+        val icon = ctx.getDrawable(R.drawable.ic_play)?.mutate()
+        icon?.setTint(Color.WHITE)
+        icon?.setBounds(0, 0, ui.u(28), ui.u(28))
+        b.setCompoundDrawables(icon, null, null, null)
+        b.compoundDrawablePadding = ui.u(14)
+        b.setShadowLayer(ui.uf(6), 0f, ui.uf(1), Color.argb(90, 0, 0, 0))
+        stylePlay(ui, b, color(), false)
+        b.setOnFocusChangeListener { _, f ->
+            stylePlay(ui, b, color(), f)
+            ui.lift(b, f, D.GROW_CARD, 26)
+            if (f && !Fx.held) b.post { Fx.shine(b) }
+        }
+        return b
+    }
+
+    /** Paints [b] (made by [play]) in [c]: again when the film's colour arrives or changes. */
+    fun stylePlay(ui: Ui, b: TextView, c: Int, focused: Boolean = b.isFocused) {
+        val base = if (c == 0) SLATE else c
+        val fill = ui.gradient(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            Fx.blend(base, Color.BLACK, 0.08f), Fx.blend(base, Color.BLACK, 0.42f), radius = 38
+        )
+        fill.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.argb(235, 255, 255, 255) else Color.argb(70, 255, 255, 255))
+        b.background = fill
+        glow(b, base)
+    }
+
+    /**
+     * A round glass button with its name under it (Fragman, Detaylar). The whole cell takes the
+     * remote; chosen, the circle turns white with a dark mark, grows and glows in the film's colour.
+     */
+    fun round(ui: Ui, ctx: Context, label: String, icon: Int, color: () -> Int): LinearLayout {
+        val cell = ui.vbox()
+        cell.gravity = Gravity.CENTER_HORIZONTAL
+        cell.clipChildren = false
+        cell.clipToPadding = false
+        cell.isFocusable = true
+        cell.isClickable = true
+        cell.contentDescription = label
+        val circle = FrameLayout(ctx)
+        val img = ImageView(ctx)
+        img.setImageResource(icon)
+        circle.addView(img, ui.fl(ui.u(30), ui.u(30), Gravity.CENTER))
+        cell.addView(circle, ui.ll(ui.u(76), ui.u(76)))
+        val name = ui.text(label, 18, C.TEXT2, 600)
+        name.gravity = Gravity.CENTER
+        cell.addView(name, ui.ll(ui.wrap, ui.wrap, top = 10))
+        val on = ui.round(Color.WHITE, 38)
+        val off = ui.glass(Color.argb(70, 255, 255, 255), 38, 2, 1f)
+        fun style(f: Boolean) {
+            circle.background = if (f) on else off
+            img.setColorFilter(if (f) C.INK else Color.WHITE)
+            name.setTextColor(if (f) C.TEXT else C.TEXT2)
+            if (f) glow(circle, color().takeIf { it != 0 } ?: Color.WHITE)
+        }
+        style(false)
+        cell.setOnFocusChangeListener { _, f ->
+            style(f)
+            ui.lift(circle, f, D.GROW_SMALL, 20)
+        }
+        return cell
+    }
+
+    /** The shadow under a lifted view takes [c] (Android 9 and later). */
+    fun glow(v: View, c: Int) {
+        if (Fx.lite || android.os.Build.VERSION.SDK_INT < 28) return
+        v.outlineSpotShadowColor = c
+        v.outlineAmbientShadowColor = c
+    }
+
+    /** A thin ring in the film's colour, over a chosen round button of the top bar. */
+    fun ring(ui: Ui, v: View, c: Int, on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 23) return
+        if (!on || c == 0) {
+            v.foreground = null
+            return
+        }
+        val r = GradientDrawable()
+        r.shape = GradientDrawable.OVAL
+        r.setStroke(ui.u(3), Fx.blend(c, Color.WHITE, 0.15f))
+        v.foreground = r
+        glow(v, c)
+    }
+}
