@@ -5642,7 +5642,69 @@ class MainActivity : Activity() {
         updatePulse = null
         updatePill.alpha = 1f
         updatePill.visibility = View.VISIBLE
-        Updater.install(this) { updatePill.text = it }
+        Updater.install(this) { showUpdateProgress(it) }
+    }
+
+    /** The bar under the words while the update downloads (its level follows the percent). */
+    private var updateFill: android.graphics.drawable.ClipDrawable? = null
+    private var updateDot: ObjectAnimator? = null
+
+    /**
+     * While the update comes: a quiet dark glass capsule beside the weather and the clock, not a
+     * button (TV, 1 Aralık: a white "İndiriliyor %100" looked chosen and stood still while it was
+     * being installed). "Güncelleme indiriliyor · %42" with a thin bar filling under it, then
+     * "Kuruluyor…" breathing softly; only "Tekrar dene" is a button again.
+     */
+    private fun showUpdateProgress(status: String) {
+        val pct = Regex("%(\\d+)").find(status)?.groupValues?.get(1)?.toIntOrNull()
+        val retry = status.startsWith("Tekrar")
+        updateDot?.cancel()
+        updateDot = null
+        updatePill.alpha = 1f
+        if (retry) {
+            // A button again: the usual pill look, it takes the remote.
+            updateFill = null
+            updatePill.isFocusable = true
+            updatePill.text = "Güncelleme · Tekrar dene"
+            updatePill.onFocusChangeListener?.onFocusChange(updatePill, updatePill.isFocused)
+            return
+        }
+        if (updatePill.isFocusable) {
+            val had = updatePill.isFocused
+            updatePill.isFocusable = false
+            if (had) focusFirst()
+        }
+        if (updateFill == null) {
+            val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.argb(70, 255, 255, 255), 28), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            updateFill = fill
+            updatePill.background = android.graphics.drawable.LayerDrawable(arrayOf(
+                ui.round(Color.argb(175, 18, 20, 26), 28, 1, Color.argb(56, 255, 255, 255)), fill
+            ))
+            updatePill.setTextColor(C.TEXT)
+            updatePill.scaleX = 1f
+            updatePill.scaleY = 1f
+            updatePill.translationZ = 0f
+        }
+        when {
+            pct != null && pct < 100 -> {
+                updatePill.text = "Güncelleme indiriliyor  ·  %$pct"
+                updateFill?.level = pct * 100
+            }
+            pct != null || status.startsWith("Kuruluyor") -> {
+                updatePill.text = "Kuruluyor…"
+                updateFill?.level = 10_000
+                if (!Fx.lite) updateDot = ObjectAnimator.ofFloat(updatePill, View.ALPHA, 1f, 0.6f).apply {
+                    duration = 1100
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    start()
+                }
+            }
+            else -> {
+                updatePill.text = "Güncelleme hazırlanıyor…"
+                updateFill?.level = 0
+            }
+        }
     }
 
     // ---------- Lifecycle ----------
