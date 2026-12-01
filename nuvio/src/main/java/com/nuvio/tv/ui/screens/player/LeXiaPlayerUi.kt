@@ -72,6 +72,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.onPlaced
+import com.nuvio.tv.ui.util.localizeEpisodeTitle
+import coil3.request.transformations
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
@@ -1744,5 +1747,217 @@ private fun CastFace(member: MetaCastMember, accent: Color) {
             modifier = Modifier.padding(top = 6.dp),
             textAlign = TextAlign.Center
         )
+    }
+}
+
+/**
+ * LeXia's look in place of Nuvio's PostPlayOverlay (same arguments, plus [onDismissAutoPlay]): a
+ * glass card at the bottom right with the next episode's still (a ring counting down over it), its
+ * season, number and name, and what is happening; "İzle" in the film's colour and "Jeneriği izle"
+ * (the card goes, the end plays on). "Hâlâ izliyor musun?" in the same card: "Devam et" · "Çık".
+ * The chosen button is white with dark words, as everywhere in the player.
+ */
+@Composable
+internal fun LeXiaPostPlayOverlay(
+    mode: PostPlayMode?,
+    controlsVisible: Boolean,
+    blurUnwatchedEpisodes: Boolean,
+    nextEpisodeFocusRequester: FocusRequester,
+    progressBarFocusRequester: FocusRequester?,
+    leftFocusRequester: FocusRequester?,
+    onPlayNext: () -> Unit,
+    onContinueStillWatching: () -> Unit,
+    onDismissStillWatching: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDismissAutoPlay: () -> Unit = {},
+) {
+    val accent = remember { lexiaAccent() }
+    // The last card stays drawn while it slides away.
+    var shown by remember { mutableStateOf(mode) }
+    if (mode != null) shown = mode
+    AnimatedVisibility(
+        mode != null,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 3 },
+        exit = fadeOut(tween(160)),
+        modifier = modifier
+    ) {
+        val current = shown ?: return@AnimatedVisibility
+        val next = current.nextEpisode
+        val still = current is PostPlayMode.StillWatching
+        val auto = current as? PostPlayMode.AutoPlay
+        val playable = auto?.nextEpisode?.hasAired == true
+        val secondFocus = remember { FocusRequester() }
+        var placed by remember(still, controlsVisible) { mutableStateOf(false) }
+        // How far the countdown has gone: its first value is the whole ring.
+        val count = auto?.countdownSec ?: (current as? PostPlayMode.StillWatching)?.countdownSec
+        var total by remember(next.videoId) { mutableStateOf(0) }
+        if (count != null && count > total) total = count
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val name = if (next.isOtherType) next.title
+            else "${next.season}. Sezon ${next.episode}. Bölüm" + next.title.localizeEpisodeTitle(context).takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val status = when {
+            still -> count?.let { "$it sn içinde duracak" }
+            !next.hasAired && !next.unairedMessage.isNullOrBlank() -> next.unairedMessage
+            auto?.searching == true -> "Kaynak aranıyor…"
+            !auto?.sourceName.isNullOrBlank() && count != null -> "${auto?.sourceName} ile $count sn içinde başlıyor"
+            else -> null
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .width(720.dp)
+                .lexiaPanel(26)
+                .padding(16.dp)
+        ) {
+            if (next.thumbnail != null) {
+                Box(Modifier.size(width = 224.dp, height = 126.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C22))) {
+                    val request = remember(next.thumbnail, blurUnwatchedEpisodes) {
+                        coil3.request.ImageRequest.Builder(context).data(next.thumbnail).apply {
+                            if (blurUnwatchedEpisodes) transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                        }.build()
+                    }
+                    coil3.compose.AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (count != null && total > 0) {
+                        val left = count.toFloat() / total
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .size(40.dp)
+                                .drawBehind {
+                                    drawCircle(Color.Black.copy(alpha = 0.72f))
+                                    drawCircle(Color.White.copy(alpha = 0.22f), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                                    drawArc(
+                                        lerp(accent, Color.White, 0.25f), -90f, 360f * left, false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                    )
+                                }
+                        ) {
+                            Text(count.toString(), style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (still) "HÂLÂ İZLİYOR MUSUN?" else "SONRAKİ BÖLÜM",
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
+                )
+                Text(
+                    name,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                if (status != null) Text(
+                    status,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.66f)),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val firstLabel = when {
+                        still -> "Devam et"
+                        playable -> "İzle"
+                        else -> "Kapat"
+                    }
+                    val firstAction = when {
+                        still -> onContinueStillWatching
+                        playable -> onPlayNext
+                        else -> onDismissAutoPlay
+                    }
+                    PostPlayButton(
+                        label = firstLabel,
+                        filled = still || playable,
+                        play = still || playable,
+                        accent = accent,
+                        focusRequester = nextEpisodeFocusRequester,
+                        right = secondFocus,
+                        down = progressBarFocusRequester,
+                        left = leftFocusRequester,
+                        onClick = firstAction,
+                        modifier = Modifier.onPlaced {
+                            if (!placed && (still || !controlsVisible)) {
+                                placed = true
+                                runCatching { nextEpisodeFocusRequester.requestFocus() }
+                            }
+                        }
+                    )
+                    if (still || playable) PostPlayButton(
+                        label = if (still) "Çık" else "Jeneriği izle",
+                        filled = false,
+                        play = false,
+                        accent = accent,
+                        focusRequester = secondFocus,
+                        left = nextEpisodeFocusRequester,
+                        down = progressBarFocusRequester,
+                        onClick = if (still) onDismissStillWatching else onDismissAutoPlay
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostPlayButton(
+    label: String,
+    filled: Boolean,
+    play: Boolean,
+    accent: Color,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    right: FocusRequester? = null,
+    left: FocusRequester? = null,
+    down: FocusRequester? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val fg = if (focused) Ink2 else Color.White
+    val grow by animateFloatAsState(if (focused) 1.06f else 1f, tween(160), label = "ppgrow")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .scale(grow)
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .then(
+                when {
+                    focused -> Modifier.background(Color.White)
+                    filled -> Modifier.background(Brush.horizontalGradient(listOf(lerp(accent, Color.Black, 0.08f), lerp(accent, Color.Black, 0.42f))))
+                    else -> Modifier.background(Glass)
+                }
+            )
+            .border(if (focused) 0.dp else 1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
+            .focusRequester(focusRequester)
+            .focusProperties {
+                right?.let { this.right = it }
+                left?.let { this.left = it }
+                down?.let { this.down = it }
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                val k = e.nativeKeyEvent
+                if (k.keyCode !in OK_KEYS) return@onPreviewKeyEvent false
+                if (k.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0) onClick()
+                true
+            }
+            .focusable()
+            .padding(start = if (play) 20.dp else 24.dp, end = 24.dp)
+    ) {
+        if (play) {
+            Icon(Icons.Default.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = fg))
     }
 }
