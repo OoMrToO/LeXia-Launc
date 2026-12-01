@@ -125,6 +125,15 @@ internal class HomePeek(
         content.addView(panel, lp)
     }
 
+    /**
+     * Back above the film of the day's pictures, which come to the front of the stage as it changes:
+     * otherwise the poster's picture would sit under the old film's. Unseen at the top (alpha 0).
+     */
+    fun raise() {
+        backs.forEach { it.bringToFront() }
+        trailerStage.bringToFront()
+    }
+
     /** The poster under the remote, from the row called [row]. */
     fun film(p: Pick, row: String) = run { Preload.soon(activity, p); filmNow(p, row) }
 
