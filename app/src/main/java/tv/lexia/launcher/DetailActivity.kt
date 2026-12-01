@@ -154,8 +154,13 @@ class DetailActivity : Activity() {
         frostShade = View(this)
         frostShade.setBackgroundColor(Color.argb(120, 8, 10, 14))
         frostShade.alpha = 0f
-        Img.load(this, if (screenW > 1280) "original" else "w1280", film.backdrop, screenW, back) {
-            back.animate().alpha(1f).setDuration(700).start()
+        Img.load(this, if (screenW > 1280) "original" else "w1280", film.backdrop, screenW, back) { ok ->
+            // No scene picture: the poster, melted, gives the page its colours instead of black.
+            if (!ok) {
+                posterBehind()
+                return@load
+            }
+            settleBack()
             val bmp = (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
             bmp?.let { Fx.blurred(it) }?.let { frost.setImageBitmap(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
@@ -517,6 +522,12 @@ class DetailActivity : Activity() {
         stuck = stickyTitle()
         frame.addView(stuck, ui.fl(m, w, Gravity.TOP))
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            // Going down while the picture still settles: the page's own drift takes it over.
+            if (y > 0 && settle != null) {
+                settle?.cancel()
+                settle = null
+                back.translationX = 0f
+            }
             // Down to the cast and similar films: the trailer gives the screen back.
             if (y > 0) stopPageTrailer() else queuePageTrailer()
             if (!Fx.lite) {
@@ -545,9 +556,93 @@ class DetailActivity : Activity() {
         prefs.addRecent(film)
         playBtn.requestFocus()
 
-        col.alpha = 0f
-        col.translationY = ui.uf(20)
-        col.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+        enter(col, top)
+    }
+
+    /** The opening's moving parts; the first key ends them (nothing waits for an animation). */
+    private val entering = ArrayList<View>()
+    /** The picture settling into place as the page opens. */
+    private var settle: android.animation.ValueAnimator? = null
+
+    /**
+     * The page opens like a film's title card: the first screen's lines rise into place one after
+     * another (the label, the name, the facts, then the buttons), about a second in all. "Oynat" has
+     * the remote from the start. Light mode keeps the plain fade.
+     */
+    private fun enter(col: View, first: LinearLayout) {
+        if (Fx.lite) {
+            col.alpha = 0f
+            col.translationY = ui.uf(20)
+            col.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+            return
+        }
+        val rise = ui.uf(24)
+        for (i in 0 until first.childCount) {
+            val v = first.getChildAt(i)
+            v.alpha = 0f
+            v.translationY = rise
+            v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(90L + minOf(i, 8) * 50L)
+                .setDuration(480)
+                .setInterpolator(DecelerateInterpolator(2.2f))
+                .start()
+            entering.add(v)
+        }
+        first.postDelayed({ entering.clear() }, 1400)
+    }
+
+    /** A key during the opening: everything in place at once. */
+    private fun endEntrance() {
+        for (v in entering) {
+            v.animate().cancel()
+            v.alpha = 1f
+            v.translationY = 0f
+        }
+        entering.clear()
+    }
+
+    /**
+     * The scene picture fades in a touch closer and slightly aside, then settles into place over a
+     * second and a half (a slow camera move). At once in light mode.
+     */
+    private fun settleBack() {
+        back.animate().alpha(1f).setDuration(if (Fx.lite) 700 else 520).start()
+        if (Fx.lite) return
+        settle?.cancel()
+        val drift = ui.uf(30)
+        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 1600
+        a.interpolator = DecelerateInterpolator(1.8f)
+        a.addUpdateListener {
+            val t = it.animatedValue as Float
+            val z = 1.06f - 0.06f * t
+            back.scaleX = z
+            back.scaleY = z
+            back.translationX = drift * (1 - t)
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (settle === a) settle = null
+            }
+        })
+        settle = a
+        a.start()
+    }
+
+    /** The film has no scene picture (or it did not come): its poster, blurred and dark, behind the page. */
+    private fun posterBehind() {
+        if (film.poster.isEmpty()) return
+        val path = film.poster
+        Img.run(this, Runnable {
+            val soft = Net.bitmap("https://image.tmdb.org/t/p/w342$path", 342, true)?.let { Fx.blurred(it, scale = 6, passes = 2) }
+            runOnUiThread {
+                if (isFinishing || soft == null) return@runOnUiThread
+                android.graphics.Canvas(soft).drawColor(Color.argb(90, 0, 0, 0))
+                back.setImageBitmap(soft)
+                frost.setImageBitmap(soft)
+                settleBack()
+            }
+        })
     }
 
     /** The film's name and line in a slim bar at the top, once the page has scrolled to the rows. */
@@ -1020,6 +1115,7 @@ class DetailActivity : Activity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (entering.isNotEmpty()) endEntrance()
             // ◀ on the first button, ▶ on the last (or the channel keys): the row's other films.
             val k = event.keyCode
             if (k == android.view.KeyEvent.KEYCODE_CHANNEL_UP || k == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN) {
@@ -1293,6 +1389,7 @@ class DetailActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        settle?.cancel()
         pageTrailer?.release()
     }
 
