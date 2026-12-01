@@ -839,8 +839,9 @@ internal fun LeXiaPlayerControls(
     // The options stay while the remote is on them. The player hides its controls three seconds
     // after the last move; resting on the top buttons or in the "Diğer" list lost them (TV, 1 Aralık:
     // the top row closed before "Kaynak" was pressed, the bar took the remote and the list stayed open).
-    LaunchedEffect(topHasFocus, moreOpen) {
-        while (topHasFocus || moreOpen) {
+    LaunchedEffect(topHasFocus, moreOpen, showEngineConfirm) {
+        // The "Diğer oynatıcıyla" question too: it went with the controls before it could be read.
+        while (topHasFocus || moreOpen || showEngineConfirm) {
             onResetHideTimer()
             delay(1000)
         }
@@ -1245,6 +1246,8 @@ private fun LeXiaMoreMenu(
 ) {
     // 0: the list, 1: speeds, 2: picture fits.
     var page by remember { mutableIntStateOf(0) }
+    // One requester per row of the page shown; the chosen row's is [first] (it takes the remote).
+    val pool = remember { List(12) { FocusRequester() } }
     LaunchedEffect(page) {
         // Into the list as soon as it is laid out (a few tries: the first frame may not have it yet).
         repeat(5) {
@@ -1276,12 +1279,22 @@ private fun LeXiaMoreMenu(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (page == 0) {
-            MenuRow(icon = LeXiaIcons.speed, label = "Hız", value = speedName(speed), accent = accent, focusRequester = first,
-                onUp = onClose, onClick = { page = 1 }, onFocused = onFocused)
-            MenuRow(painter = aspect, label = "Görüntü", value = fitName, accent = accent, onClick = { page = 2 }, onFocused = onFocused)
-            if (hasScenes) MenuRow(icon = LeXiaIcons.scenes, label = "Sahneler", accent = accent, onClick = onScenes, onFocused = onFocused)
-            MenuRow(icon = LeXiaIcons.info, label = "Bilgi", accent = accent, onClick = onInfo, onFocused = onFocused)
-            MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, onClick = onEngine, onFocused = onFocused)
+            val n = if (hasScenes) 5 else 4
+            val rq = List(n) { if (it == 0) first else pool[it] }
+            fun up(i: Int) = rq.getOrNull(i - 1)
+            fun down(i: Int) = rq.getOrNull(i + 1)
+            MenuRow(icon = LeXiaIcons.speed, label = "Hız", value = speedName(speed), accent = accent, focusRequester = rq[0],
+                onUp = onClose, down = down(0), onClick = { page = 1 }, onFocused = onFocused)
+            MenuRow(painter = aspect, label = "Görüntü", value = fitName, accent = accent, focusRequester = rq[1], up = up(1), down = down(1), onClick = { page = 2 }, onFocused = onFocused)
+            var at = 2
+            if (hasScenes) {
+                val i = at++
+                MenuRow(icon = LeXiaIcons.scenes, label = "Sahneler", accent = accent, focusRequester = rq[i], up = up(i), down = down(i), onClick = onScenes, onFocused = onFocused)
+            }
+            val info = at++
+            MenuRow(icon = LeXiaIcons.info, label = "Bilgi", accent = accent, focusRequester = rq[info], up = up(info), down = down(info), onClick = onInfo, onFocused = onFocused)
+            val eng = at
+            MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, focusRequester = rq[eng], up = up(eng), onClick = onEngine, onFocused = onFocused)
         } else if (page == 2) {
             // The picture's fits, each by name, the current one ticked; ◀ back to the list.
             Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1294,12 +1307,16 @@ private fun LeXiaMoreMenu(
             }
             if (tunneling) {
                 // This TV plays the picture straight to the screen: only fit or fill.
+                val chosen = if (tunneledFill) 1 else 0
+                val rq = List(2) { if (it == chosen) first else pool[it] }
                 listOf(false, true).forEachIndexed { i, fill ->
                     MenuRow(
                         label = stringResource(if (fill) R.string.player_aspect_stretch else R.string.player_aspect_fit),
                         selected = fill == tunneledFill,
                         accent = accent,
-                        focusRequester = if (fill == tunneledFill) first else null,
+                        focusRequester = rq[i],
+                        up = rq.getOrNull(i - 1),
+                        down = rq.getOrNull(i + 1),
                         compact = true,
                         first = i == 0,
                         last = i == 1,
@@ -1309,12 +1326,16 @@ private fun LeXiaMoreMenu(
                     )
                 }
             } else {
-                AspectMode.entries.forEachIndexed { i, mode ->
+                val modes = AspectMode.entries
+                val rq = List(modes.size) { if (modes[it] == aspectMode) first else pool[it] }
+                modes.forEachIndexed { i, mode ->
                     MenuRow(
                         label = stringResource(mode.labelResId),
                         selected = mode == aspectMode,
                         accent = accent,
-                        focusRequester = if (mode == aspectMode) first else null,
+                        focusRequester = rq[i],
+                        up = rq.getOrNull(i - 1),
+                        down = rq.getOrNull(i + 1),
                         compact = true,
                         first = i == 0,
                         last = i == AspectMode.entries.lastIndex,
@@ -1334,12 +1355,15 @@ private fun LeXiaMoreMenu(
                 )
             }
             val chosen = PLAYBACK_SPEEDS.indices.minByOrNull { abs(PLAYBACK_SPEEDS[it] - speed) } ?: 3
+            val rq = List(PLAYBACK_SPEEDS.size) { if (it == chosen) first else pool[it] }
             PLAYBACK_SPEEDS.forEachIndexed { i, rate ->
                 MenuRow(
                     label = speedName(rate),
                     selected = i == chosen,
                     accent = accent,
-                    focusRequester = if (i == chosen) first else null,
+                    focusRequester = rq[i],
+                    up = rq.getOrNull(i - 1),
+                    down = rq.getOrNull(i + 1),
                     compact = true,
                     first = i == 0,
                     last = i == PLAYBACK_SPEEDS.lastIndex,
@@ -1366,6 +1390,9 @@ private fun MenuRow(
     last: Boolean = false,
     onUp: (() -> Unit)? = null,
     onLeft: (() -> Unit)? = null,
+    /** The rows above and below: ▲ ▼ go there and never leave the list (TV, 1 Aralık: ▲ closed it). */
+    up: FocusRequester? = null,
+    down: FocusRequester? = null,
     onClick: () -> Unit,
     onFocused: () -> Unit
 ) {
@@ -1393,10 +1420,14 @@ private fun MenuRow(
                     in OK_KEYS -> { if (k.repeatCount == 0) onClick(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> when {
                         onUp != null -> { onUp(); true }
+                        up != null -> { runCatching { up.requestFocus() }; true }
                         first -> true
                         else -> false
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> last
+                    KeyEvent.KEYCODE_DPAD_DOWN -> when {
+                        down != null -> { runCatching { down.requestFocus() }; true }
+                        else -> last
+                    }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { onLeft?.invoke(); true }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> true
                     else -> false

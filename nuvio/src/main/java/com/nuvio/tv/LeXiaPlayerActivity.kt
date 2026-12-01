@@ -482,6 +482,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         onClick: () -> Unit
     ) {
         var focused by remember { mutableStateOf(false) }
+        // OK opens a film only when it was pressed here (a release left over from another press does not).
+        var pressed by remember { mutableStateOf(false) }
         val grow by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.04f else 1f, tween(180), label = "card")
         val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
         Box(
@@ -501,7 +503,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     val k = e.nativeKeyEvent
                     when (k.keyCode) {
                         android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (k.action == android.view.KeyEvent.ACTION_UP) onClick()
+                            if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0) pressed = true
+                            if (k.action == android.view.KeyEvent.ACTION_UP && pressed) {
+                                pressed = false
+                                onClick()
+                            }
                             true
                         }
                         // ▲ ▼ between the cards; nothing leaves the panel (the player's controls are not under it).
