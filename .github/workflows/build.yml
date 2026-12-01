@@ -32,6 +32,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PROJECT: lexia-tv
       WRANGLER: wrangler@3.99.0
+      # The certificate every LeXia APK is signed with (CN=LeXia, from build 3 on). Not a secret:
+      # it is in every APK. A TV accepts an update only with this one.
+      LEXIA_CERT_SHA256: 0ea616ba328d94c37477710d5d3fc600db9de3708a6f10b5ce57bdb28074b7ce
     steps:
       - uses: actions/checkout@v4
       - name: Secrets
@@ -47,26 +50,35 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # The signing key never changes, or the TV refuses the update. It comes from the
-      # SIGNING_P12_BASE64 secret when that is set (the safe place), otherwise from the copy still in
-      # the repository. A new key is never made here any more: a missing key stops the build.
+      # The signing key never changes, or the TV refuses the update. It comes only from the
+      # SIGNING_P12_BASE64 secret (it is no longer kept in the repository). A missing, broken or
+      # different key stops the build: a new key is never made here, and nothing is published.
       - name: Signing key
         env:
           SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
         run: |
           set -e
-          if [ -n "$SIGNING_P12_BASE64" ]; then
-            echo "$SIGNING_P12_BASE64" | base64 -d > app/signing.p12.secret
-            if [ -f app/signing.p12 ] && ! cmp -s app/signing.p12 app/signing.p12.secret; then
-              echo "::error::SIGNING_P12_BASE64 depodaki imza dosyasıyla aynı değil; güncellemeler bozulmasın diye durduruldu."
-              exit 1
-            fi
-            mv app/signing.p12.secret app/signing.p12
-          fi
-          if [ ! -f app/signing.p12 ]; then
-            echo "::error::İmza anahtarı yok (SIGNING_P12_BASE64 sırrı ya da app/signing.p12). Yeni anahtar üretilmez: TV güncellemeyi reddeder."
+          if [ -z "$SIGNING_P12_BASE64" ]; then
+            echo "::error::Depo sırrı eksik: SIGNING_P12_BASE64 (imza anahtarı). Yeni anahtar üretilmez: TV güncellemeyi reddeder."
             exit 1
           fi
+          # A pasted secret often carries spaces or line breaks.
+          if ! printf '%s' "$SIGNING_P12_BASE64" | tr -d '[:space:]' | base64 -d > app/signing.p12 2>/dev/null || [ ! -s app/signing.p12 ]; then
+            echo "::error::SIGNING_P12_BASE64 bozuk (base64 olarak açılmadı)."
+            exit 1
+          fi
+          # The key opens with KEYSTORE_PASSWORD and is the one every LeXia so far was signed with.
+          if ! keytool -list -v -keystore app/signing.p12 -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias lexia > key.txt 2>&1; then
+            echo "::error::İmza anahtarı KEYSTORE_PASSWORD ile açılmadı ya da 'lexia' anahtarı yok."
+            rm -f key.txt; exit 1
+          fi
+          FOUND=$(grep -m1 "SHA256:" key.txt | sed 's/.*SHA256: *//; s/://g' | tr 'A-F' 'a-f')
+          rm -f key.txt
+          if [ "$FOUND" != "$LEXIA_CERT_SHA256" ]; then
+            echo "::error::İmza anahtarı LeXia'nınki değil ($FOUND). Güncellemeler bozulmasın diye durduruldu."
+            exit 1
+          fi
+          echo "İmza anahtarı doğrulandı."
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -99,6 +111,27 @@ jobs:
           cp app/build/outputs/apk/full/release/app-full-release.apk app-${{ github.run_number }}.apk
           cp app/build/outputs/apk/setup/release/app-setup-release.apk kur.apk
           echo "${{ github.run_number }}" > version.txt
+      # Both APKs signed (v2) with LeXia's certificate, and with this run's number, before anything
+      # is published: an unsigned or differently signed APK never reaches the TV.
+      - name: Check APK signatures
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in app.apk kur.apk; do
+            "$BT/apksigner" verify --print-certs "$f" > sig.txt
+            FOUND=$(grep -m1 "certificate SHA-256 digest:" sig.txt | sed 's/.*digest: *//')
+            SIGNERS=$(grep -c "certificate SHA-256 digest:" sig.txt)
+            if [ "$FOUND" != "$LEXIA_CERT_SHA256" ] || [ "$SIGNERS" != "1" ]; then
+              echo "::error::$f LeXia'nın anahtarıyla imzalanmamış ($FOUND)."; exit 1
+            fi
+          done
+          rm -f sig.txt
+          CODE=$("$BT/aapt2" dump badging app.apk | grep -o "versionCode='[0-9]*'" | grep -o "[0-9]*")
+          SETUP=$("$BT/aapt2" dump badging kur.apk | grep -o "versionCode='[0-9]*'" | grep -o "[0-9]*")
+          if [ "$CODE" != "$((2000 + ${{ github.run_number }}))" ] || [ "$SETUP" != "$((1999 + ${{ github.run_number }}))" ]; then
+            echo "::error::Sürüm kodu beklenmedik: app $CODE, kur $SETUP."; exit 1
+          fi
+          echo "İmza ve sürüm kodu doğru: $CODE / $SETUP"
       # Turns the scrambled names in a crash report back into real ones.
       # Mapping is optional diagnostic data. GitHub artifact storage quota must never
       # block a signed APK release or the TV publication pipeline.

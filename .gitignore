@@ -6,3 +6,8 @@ __pycache__/
 /nuvio/build/
 local.properties
 .kotlin/
+
+# The signing key comes only from the SIGNING_P12_BASE64 secret; never committed.
+app/signing.p12*
+*.jks
+*.keystore
