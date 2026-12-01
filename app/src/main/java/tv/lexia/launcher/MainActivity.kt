@@ -689,14 +689,14 @@ class MainActivity : Activity() {
         tools.gravity = Gravity.CENTER_VERTICAL
         barTools = tools
 
-        remindPill = ui.pill("", 56, 20, primary = true)
-        (remindPill.layoutParams as LinearLayout.LayoutParams).rightMargin = ui.u(18)
+        // The bar's notes as dark glass capsules with a coloured dot (pink: a plan or a new episode,
+        // blue: the Home button, green: an update); chosen, white with dark words.
+        remindPill = barCapsule("", Color.parseColor("#FF4D8D"))
         remindPill.visibility = View.GONE
         cluster.addView(remindPill)
 
         // Until the Home button opens LeXia: a quiet reminder for the first five days.
-        homePill = ui.iconPill("Ana Sayfa tuşunu ayarla", R.drawable.ic_tv, 56, 20)
-        (homePill.layoutParams as LinearLayout.LayoutParams).rightMargin = ui.u(18)
+        homePill = barCapsule("Ana Sayfa tuşunu ayarla", Color.parseColor("#4FA0FF"))
         homePill.visibility = View.GONE
         homePill.isLongClickable = true
         homePill.setOnClickListener { HomeGuide.open(this) }
@@ -709,20 +709,14 @@ class MainActivity : Activity() {
         }
         cluster.addView(homePill)
 
-        updatePill = ui.pill("Güncelleme geldi", 56, 20, primary = true)
-        (updatePill.layoutParams as LinearLayout.LayoutParams).apply { rightMargin = ui.u(18); leftMargin = 0 }
+        updatePill = barCapsule("Güncelleme geldi", Color.parseColor("#34C759"))
         updatePill.visibility = View.GONE
         updatePill.setOnClickListener { startUpdate() }
         val pillStyle = updatePill.onFocusChangeListener
         updatePill.setOnFocusChangeListener { v, f ->
             pillStyle?.onFocusChange(v, f)
-            // Hold still while selected; pulse again when focus leaves.
-            if (f) {
-                updatePulse?.pause()
-                updatePill.alpha = 1f
-            } else {
-                updatePulse?.resume()
-            }
+            // The dot holds still while selected; it breathes again when focus leaves.
+            if (f) updatePulse?.pause() else updatePulse?.resume()
         }
 
         // An update waiting: in sight even at rest.
@@ -789,7 +783,7 @@ class MainActivity : Activity() {
         // Search lives in Keşfet (its search button opens the search page); the bar keeps fewer buttons.
 
         // Keşfet: every film of the day, with filters.
-        val explore = ui.iconButton(R.drawable.ic_film, 60)
+        val explore = ui.iconButton(R.drawable.ic_compass, 60)
         (explore.layoutParams as LinearLayout.LayoutParams).leftMargin = ui.u(14)
         explore.setOnClickListener { openExplore() }
         tools.addView(explore)
@@ -806,13 +800,31 @@ class MainActivity : Activity() {
         g.setOnClickListener { openPanel() }
         tools.addView(g)
         gear = g
-        // Chosen, a top-bar button takes the film's colour as a thin ring and glow (as the film's buttons).
+        // Chosen, a top-bar button takes the film's colour as a thin ring and glow (as the film's buttons),
+        // and its name shows under it (a mark alone did not say what it does; TV, 1 Aralık).
+        val names = mapOf<View, String>(ask to "Ne izlesem?", bell to "Bildirimler", explore to "Keşfet", watched to "Kütüphanem", g to "Ayarlar")
+        bar.clipChildren = false
+        bar.clipToPadding = false
         for (i in 0 until tools.childCount) {
             val b = tools.getChildAt(i)
+            val label = names[b]?.let { n ->
+                (b as? FrameLayout)?.let { box ->
+                    box.clipChildren = false
+                    box.clipToPadding = false
+                    if (b.contentDescription.isNullOrEmpty()) b.contentDescription = n
+                    val t = ui.text(n, 16, C.TEXT, 600)
+                    t.gravity = Gravity.CENTER
+                    t.alpha = 0f
+                    t.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
+                    box.addView(t, ui.fl(ui.u(170), ui.wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ui.u(74) })
+                    t
+                }
+            }
             val own = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 own?.onFocusChange(v, f)
                 HomeLook.ring(ui, v, filmColor(), f)
+                label?.animate()?.alpha(if (f) 1f else 0f)?.setDuration(if (f) 180 else 120)?.start()
             }
         }
         // The buttons sit in a capsule of Liquid Glass that appears with them (tvOS 26's top bar);
@@ -5619,14 +5631,17 @@ class MainActivity : Activity() {
         if (Updater.available && !Updater.busy) {
             updatePill.text = "Güncelleme geldi"
             updatePill.visibility = View.VISIBLE
-            if (updatePulse == null) {
-                // A gentle pulse so the new version gets noticed.
-                val a = ObjectAnimator.ofFloat(updatePill, View.ALPHA, 1f, 0.55f)
-                a.duration = 900
-                a.repeatCount = ValueAnimator.INFINITE
-                a.repeatMode = ValueAnimator.REVERSE
-                a.start()
-                updatePulse = a
+            restoreBarCapsule(updatePill)
+            if (updatePulse == null && !Fx.lite) {
+                // The green dot breathes softly so the new version gets noticed (the words stay still).
+                updatePill.compoundDrawables[0]?.let { dot ->
+                    val a = ObjectAnimator.ofInt(dot, "alpha", 255, 70)
+                    a.duration = 1100
+                    a.repeatCount = ValueAnimator.INFINITE
+                    a.repeatMode = ValueAnimator.REVERSE
+                    a.start()
+                    updatePulse = a
+                }
             }
         } else if (!Updater.busy) {
             updatePulse?.cancel()
@@ -5642,7 +5657,128 @@ class MainActivity : Activity() {
         updatePulse = null
         updatePill.alpha = 1f
         updatePill.visibility = View.VISIBLE
-        Updater.install(this) { updatePill.text = it }
+        Updater.install(this) { showUpdateProgress(it) }
+    }
+
+    /** Each capsule's own dot, padding and plates, to come back to after the download look. */
+    private class CapsuleLook(val dot: android.graphics.drawable.Drawable, val off: android.graphics.drawable.Drawable, val on: android.graphics.drawable.Drawable)
+
+    /**
+     * A note in the top bar as dark glass with a coloured dot before the words; chosen, the white
+     * plate with dark words (as every chosen button), growing a little.
+     */
+    private fun barCapsule(label: String, dotColor: Int): TextView {
+        val t = ui.text(label, 20, C.TEXT, 600)
+        t.gravity = Gravity.CENTER_VERTICAL
+        t.isFocusable = true
+        t.isClickable = true
+        t.maxLines = 1
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.maxWidth = ui.u(560)
+        val dot = GradientDrawable()
+        dot.shape = GradientDrawable.OVAL
+        dot.setColor(dotColor)
+        dot.setBounds(0, 0, ui.u(10), ui.u(10))
+        val look = CapsuleLook(dot, ui.round(Color.argb(172, 18, 20, 26), 28, 1, Color.argb(52, 255, 255, 255)), ui.round(Color.WHITE, 28))
+        t.setTag(R.id.lexia_capsule, look)
+        t.setCompoundDrawables(dot, null, null, null)
+        t.compoundDrawablePadding = ui.u(12)
+        t.setPadding(ui.u(20), 0, ui.u(24), 0)
+        fun style(f: Boolean) {
+            if (t.compoundDrawables[0] == null) return
+            t.background = if (f) look.on else look.off
+            t.setTextColor(if (f) C.INK else C.TEXT)
+        }
+        style(false)
+        t.setOnFocusChangeListener { _, f ->
+            style(f)
+            ui.lift(t, f, 1.06f, 12)
+        }
+        t.layoutParams = ui.ll(ui.wrap, ui.u(56), right = 18)
+        return t
+    }
+
+    /** Back to the capsule look (its dot and glass) after the download's line. */
+    private fun restoreBarCapsule(t: TextView) {
+        val look = t.getTag(R.id.lexia_capsule) as? CapsuleLook ?: return
+        if (t.compoundDrawables[0] == null) {
+            t.setCompoundDrawables(look.dot, null, null, null)
+            t.setPadding(ui.u(20), 0, ui.u(24), 0)
+        }
+        t.background = if (t.isFocused) look.on else look.off
+        t.setTextColor(if (t.isFocused) C.INK else C.TEXT)
+    }
+
+    /** The bar under the words while the update downloads (its level follows the percent). */
+    private var updateFill: android.graphics.drawable.ClipDrawable? = null
+    private var updateDot: ObjectAnimator? = null
+
+    /**
+     * While the update comes: a quiet dark glass capsule beside the weather and the clock, not a
+     * button (TV, 1 Aralık: a white "İndiriliyor %100" looked chosen and stood still while it was
+     * being installed). "Güncelleme indiriliyor · %42" with a thin bar filling under it, then
+     * "Kuruluyor…" breathing softly; only "Tekrar dene" is a button again.
+     */
+    private fun showUpdateProgress(status: String) {
+        val pct = Regex("%(\\d+)").find(status)?.groupValues?.get(1)?.toIntOrNull()
+        val retry = status.startsWith("Tekrar")
+        updateDot?.cancel()
+        updateDot = null
+        updatePill.alpha = 1f
+        if (retry) {
+            // A button again: the capsule look with its dot, it takes the remote.
+            updateFill = null
+            updatePill.isFocusable = true
+            updatePill.text = "Güncelleme · Tekrar dene"
+            restoreBarCapsule(updatePill)
+            return
+        }
+        if (updatePill.isFocusable) {
+            val had = updatePill.isFocused
+            updatePill.isFocusable = false
+            if (had) focusFirst()
+        }
+        if (updateFill == null) {
+            // A thin green line under the words, filling with the percent.
+            val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.parseColor("#34C759"), 2), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            updateFill = fill
+            val layers = android.graphics.drawable.LayerDrawable(arrayOf(
+                ui.round(Color.argb(172, 18, 20, 26), 28, 1, Color.argb(52, 255, 255, 255)),
+                ui.round(Color.argb(46, 255, 255, 255), 2), fill
+            ))
+            for (i in 1..2) {
+                layers.setLayerGravity(i, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                layers.setLayerHeight(i, maxOf(2, ui.u(3)))
+                layers.setLayerInset(i, ui.u(20), 0, ui.u(20), ui.u(7))
+            }
+            updatePill.background = layers
+            updatePill.setCompoundDrawables(null, null, null, null)
+            updatePill.setPadding(ui.u(26), 0, ui.u(26), 0)
+            updatePill.setTextColor(C.TEXT)
+            updatePill.scaleX = 1f
+            updatePill.scaleY = 1f
+            updatePill.translationZ = 0f
+        }
+        when {
+            pct != null && pct < 100 -> {
+                updatePill.text = "Güncelleme indiriliyor  ·  %$pct"
+                updateFill?.level = pct * 100
+            }
+            pct != null || status.startsWith("Kuruluyor") -> {
+                updatePill.text = "Kuruluyor…"
+                updateFill?.level = 10_000
+                if (!Fx.lite) updateDot = ObjectAnimator.ofFloat(updatePill, View.ALPHA, 1f, 0.65f).apply {
+                    duration = 1100
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    start()
+                }
+            }
+            else -> {
+                updatePill.text = "Güncelleme hazırlanıyor…"
+                updateFill?.level = 0
+            }
+        }
     }
 
     // ---------- Lifecycle ----------
