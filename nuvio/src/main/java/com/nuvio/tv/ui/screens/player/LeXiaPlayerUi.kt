@@ -839,8 +839,9 @@ internal fun LeXiaPlayerControls(
     // The options stay while the remote is on them. The player hides its controls three seconds
     // after the last move; resting on the top buttons or in the "Diğer" list lost them (TV, 1 Aralık:
     // the top row closed before "Kaynak" was pressed, the bar took the remote and the list stayed open).
-    LaunchedEffect(topHasFocus, moreOpen) {
-        while (topHasFocus || moreOpen) {
+    LaunchedEffect(topHasFocus, moreOpen, showEngineConfirm) {
+        // The "Diğer oynatıcıyla" question too: it went with the controls before it could be read.
+        while (topHasFocus || moreOpen || showEngineConfirm) {
             onResetHideTimer()
             delay(1000)
         }
