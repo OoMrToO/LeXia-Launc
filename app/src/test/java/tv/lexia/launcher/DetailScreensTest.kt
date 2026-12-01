@@ -1,0 +1,68 @@
+package tv.lexia.launcher
+
+import android.app.Application
+import android.content.Intent
+import android.os.Looper
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Draws the film page's first screen and its rows off-device (build/shots), and checks the remote's way down. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class DetailScreensTest {
+
+    private fun settle(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(50)
+        }
+    }
+
+    @Test fun filmPage() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        File("build/shots").mkdirs()
+        fun other(name: String) = Pick(
+            title = name, meta = "", overview = "", backdrop = "/9SSEUrSqhljBMzRe4aBTh17rUaC.jpg", reason = "", trailer = "", logo = "",
+            imdb = 8.4, year = "2026", genres = listOf("Bilim Kurgu"), runtime = 156
+        )
+        val film = Pick(
+            title = "Kurtuluş Projesi", meta = "", backdrop = "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg", reason = "", trailer = "x", logo = "",
+            overview = "Hafızasını yitirmiş bir bilim insanı, uzayın derinliklerinde tek başına uyanır. Güneş'i söndürmekte olan gizemli bir tehdide karşı insanlığın son umudu olduğunu yavaş yavaş hatırlar ve beklenmedik bir dostla birlikte imkânsız bir görevin peşine düşer.",
+            tagline = "İnsanlığın son umudu, yıldızların arasında.",
+            imdb = 7.9, year = "2026", genres = listOf("Bilim Kurgu", "Macera", "Dram"), runtime = 156, id = 687163, imdbId = "tt12042730",
+            cert = "13+", director = "Phil Lord, Christopher Miller",
+            cast = listOf(CastMember("Ryan Gosling", "Ryland Grace", ""), CastMember("Sandra Hüller", "Eva Stratt", ""), CastMember("Lionel Boyce", "", "")),
+            similar = listOf(other("Uzak Yıldız"), other("Yıldızlararası"), other("Marslı"))
+        )
+        val intent = Intent(app, DetailActivity::class.java).putExtra("film", film.toJson().toString()).putExtra("full", true)
+        ActivityScenario.launch<DetailActivity>(intent).use { scenario ->
+            settle(4000)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/film-sayfasi.png") }
+            // Down from İzle: the tabs, then the cast; no step loses the remote.
+            val path = ArrayList<String>()
+            repeat(3) {
+                scenario.onActivity { a ->
+                    val f = a.currentFocus
+                    path.add(f?.javaClass?.simpleName + ":" + ((f as? android.widget.TextView)?.text ?: f?.contentDescription ?: ""))
+                    val next = f?.focusSearch(android.view.View.FOCUS_DOWN)
+                    next?.requestFocus()
+                }
+                settle(600)
+            }
+            println("FOCUS DOWN " + path)
+            scenario.onActivity { a -> check(a.currentFocus != null) { "Focus lost" } }
+            settle(1200)
+            scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/film-sayfasi-satirlar.png") }
+        }
+    }
+}

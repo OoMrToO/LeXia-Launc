@@ -133,6 +133,13 @@ internal object HomeLook {
         return cell
     }
 
+    /** A [round] button's new name and mark ("Listeme ekle" → "Listemde"); the chosen colours stay. */
+    fun relabel(cell: LinearLayout, label: String, icon: Int) {
+        (cell.getChildAt(1) as? TextView)?.text = label
+        ((cell.getChildAt(0) as? FrameLayout)?.getChildAt(0) as? ImageView)?.setImageResource(icon)
+        cell.contentDescription = label
+    }
+
     /** The shadow under a lifted view takes [c] (Android 9 and later). */
     fun glow(v: View, c: Int) {
         if (Fx.lite || android.os.Build.VERSION.SDK_INT < 28) return
