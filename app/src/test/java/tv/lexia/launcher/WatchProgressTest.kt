@@ -51,6 +51,68 @@ class WatchProgressTest {
         assertNull(WatchMarks.next(store, series.key, "tt9:2:8"))
     }
 
+    private fun day(offset: Int): String {
+        val c = java.util.Calendar.getInstance()
+        c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(c.time)
+    }
+
+    private fun season(n: Int, count: Int, released: String, title: (Int) -> String = { "Ad $it" }) =
+        (1..count).map { MediaEpisode("tt7:$n:$it", title(it), n, it, released) }
+
+    @Test
+    fun aNewSeasonUpdatesTheRecordOnceItIsOut() {
+        val store = MediaPlaybackStore(app)
+        val series = pick("Yeni Sezonlu", kind = "tv")
+        WatchMarks.keepSeasons(store, series.key, season(1, 10, day(-300)))
+        assertNull(WatchMarks.next(store, series.key, "tt7:1:10"))
+        // Season 2 comes out (first episode today): the record follows, the next is 2×1.
+        WatchMarks.keepSeasons(store, series.key, season(1, 10, day(-300)) + season(2, 1, day(0)) + season(2, 8, day(7)).drop(1))
+        assertEquals(mapOf(1 to 10, 2 to 1), store.seasons(series.key))
+        assertEquals("tt7:2:1", WatchMarks.next(store, series.key, "tt7:1:10"))
+        // Another episode of it comes out a week later.
+        WatchMarks.keepSeasons(store, series.key, season(1, 10, day(-300)) + season(2, 2, day(-7)))
+        assertEquals("tt7:2:2", WatchMarks.next(store, series.key, "tt7:2:1"))
+    }
+
+    @Test
+    fun anAnnouncedSeasonIsNotOfferedBeforeItIsOut() {
+        val store = MediaPlaybackStore(app)
+        val series = pick("Duyurulan", kind = "tv")
+        // Season 2 dated next month, and season 3 announced with no date and no names ("TBA", "Episode 1").
+        WatchMarks.keepSeasons(store, series.key, season(1, 10, day(-30)) + season(2, 8, day(30)) +
+            season(3, 6, "") { if (it == 1) "TBA" else "Episode $it" })
+        assertEquals(mapOf(1 to 10), store.seasons(series.key))
+        assertNull(WatchMarks.next(store, series.key, "tt7:1:10"))
+        // An episode 11 announced in the same season does not count either.
+        WatchMarks.keepSeasons(store, series.key, season(1, 10, day(-30)) + MediaEpisode("tt7:1:11", "Final", 1, 11, day(5)))
+        assertNull(WatchMarks.next(store, series.key, "tt7:1:10"))
+        // A dated name-less episode out already, and an undated one with a real name: out.
+        assertTrue(WatchMarks.aired(MediaEpisode("x", "Episode 4", 1, 4, day(-1))))
+        assertTrue(WatchMarks.aired(MediaEpisode("x", "Pilot", 1, 1, "")))
+        assertFalse(WatchMarks.aired(MediaEpisode("x", "TBA", 1, 1, "")))
+    }
+
+    @Test
+    fun oldRecordsStillWork() {
+        val store = MediaPlaybackStore(app)
+        val series = pick("Eski Kayıt", kind = "tv")
+        // A TV updated from before: no season record, the next number (as before); the source page
+        // then turns "1. Sezon 11. Bölüm" into the next season's first.
+        store.markFinished("tt6:1:10")
+        store.saveLast(series.key, "tt6:1:10")
+        assertEquals("tt6:1:11", WatchMarks.next(store, series.key, "tt6:1:10"))
+        assertEquals("S1 · B11", WatchMarks.of(store, series)!!.episode)
+        // A record that does not know the season watched now (it came later): the next number.
+        store.saveSeasons(series.key, mapOf(1 to 10))
+        assertEquals("tt6:2:4", WatchMarks.next(store, series.key, "tt6:2:3"))
+        // An episode list with nothing out (all announced) keeps the record it had.
+        WatchMarks.keepSeasons(store, series.key, season(5, 3, day(40)))
+        assertEquals(mapOf(1 to 10), store.seasons(series.key))
+        // Films and a key with no season and episode: nothing.
+        assertNull(WatchMarks.next(store, series.key, "tt6"))
+    }
+
     @Test
     fun theMarkShowsTheRightNextEpisode() {
         val store = MediaPlaybackStore(app)

@@ -46,11 +46,29 @@ internal object WatchMarks {
         return State(fraction, episode, finished && fraction == null, store.updatedAt(last))
     }
 
-    /** Keeps how many episodes each season of [watchKey] has out, from its episode list just loaded. */
+    /** An episode's name that is no name yet ("TBA", "Bölüm 3"). */
+    fun placeholderName(title: String): Boolean {
+        val t = title.trim()
+        return t.isEmpty() || t.equals("TBA", true) || t.equals("TBD", true) ||
+            Regex("""(?i)^(episode|bölüm)\s*\d+$""").matches(t) || Regex("""(?i)^\d+\.\s*bölüm$""").matches(t)
+    }
+
+    /**
+     * The episode is out: its date is today or before; with no date, it has a name or a still (an
+     * announced "TBA" with neither is not). The source page and [keepSeasons] use the same rule.
+     */
+    fun aired(e: MediaEpisode): Boolean {
+        val day = e.released.take(10)
+        if (day.length < 10) return !placeholderName(e.title) || e.thumbnail.isNotBlank()
+        return day <= java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
+    }
+
+    /**
+     * Keeps how many episodes each season of [watchKey] has out, from its episode list just loaded:
+     * a new season counts once its first episode is out, never while it is only announced.
+     */
     fun keepSeasons(store: MediaPlaybackStore, watchKey: String, episodes: List<MediaEpisode>) {
-        val out = episodes.filter {
-            it.season > 0 && it.episode > 0 && (it.released.isBlank() || (Episodes.daysUntil(it.released.take(10)) ?: 0) <= 0)
-        }
+        val out = episodes.filter { it.season > 0 && it.episode > 0 && aired(it) }
         store.saveSeasons(watchKey, out.groupBy { it.season }.mapValues { (_, list) -> list.maxOf { it.episode } })
     }
 

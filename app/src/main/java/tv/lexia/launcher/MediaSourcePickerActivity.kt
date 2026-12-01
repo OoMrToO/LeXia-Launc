@@ -25,7 +25,6 @@ import com.nuvio.tv.LeXiaNuvio
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -492,6 +491,9 @@ class MediaSourcePickerActivity : Activity() {
             ?: numbers?.let { n -> afterSeasonEnd(n[1].toInt(), n[2].toInt()) }
             ?: -1
         if (index < 0) return false
+        // The next episode is only announced (not out yet): the list, no search for a film not there.
+        val chosen = episodes[index]
+        if (isUnreleased(chosen) && playback.resumePositionMs(chosen.id) <= 0 && !playback.isFinished(chosen.id)) return false
         loadEpisodeStreams(index, if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO)
         return true
     }
@@ -757,18 +759,9 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     /** "TBA", "TBD", "Episode 3": a name not given yet. */
-    private fun placeholderName(title: String): Boolean {
-        val t = title.trim()
-        return t.isEmpty() || t.equals("TBA", true) || t.equals("TBD", true) ||
-            Regex("""(?i)^(episode|bölüm)\s*\d+$""").matches(t) || Regex("""(?i)^\d+\.\s*bölüm$""").matches(t)
-    }
+    private fun placeholderName(title: String): Boolean = WatchMarks.placeholderName(title)
 
-    private fun isUnreleased(e: MediaEpisode): Boolean {
-        val day = e.released.take(10)
-        // No date and no name yet ("TBA"): announced, not out.
-        if (day.length < 10) return placeholderName(e.title) && e.thumbnail.isBlank()
-        return day > SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-    }
+    private fun isUnreleased(e: MediaEpisode): Boolean = !WatchMarks.aired(e)
 
     private fun showManualEpisodeSearch() {
         status.text = "Eklentiler bölüm listesi vermedi."
@@ -1241,8 +1234,11 @@ class MediaSourcePickerActivity : Activity() {
             if (markWatched) justFinished = true
         }
         LeXiaPlayerActivity.progress = object : LeXiaProgress {
-            override fun positionMs(key: String): Long = store.resumePositionMs(local(key))
-            override fun durationMs(key: String): Long = store.durationMs(local(key))
+            // A place kept before episodes were named by the list's id stays under the player's name.
+            override fun positionMs(key: String): Long =
+                store.resumePositionMs(local(key)).takeIf { it > 0L } ?: store.resumePositionMs(key)
+            override fun durationMs(key: String): Long =
+                store.durationMs(local(key)).takeIf { it > 0L } ?: store.durationMs(key)
             override fun save(key: String, positionMs: Long, durationMs: Long) {
                 val own = local(key)
                 // It plays: the picture came; a minute in, it was watched (the next episode played on in place too).
