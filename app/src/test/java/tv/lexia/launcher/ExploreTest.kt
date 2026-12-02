@@ -142,4 +142,32 @@ class ExploreTest {
             }
         }
     }
+
+    /**
+     * "Son 3 yıl" keeps the last three years only, the newest first (TV, 2 Aralık: "2020'ler" was
+     * the narrowest choice and began with 2020's films).
+     */
+    @Test fun recentYearsNewestFirst() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val films = listOf(
+            film("Eski", "/e.jpg", 9.0, listOf("Dram"), "${y - 6}", id = 701),
+            film("İki yıl önce", "/i.jpg", 8.5, listOf("Dram"), "${y - 2}", id = 702),
+            film("Bu yıl", "/b.jpg", 6.5, listOf("Dram"), "$y", id = 703),
+            film("Geçen yıl", "/g.jpg", 7.0, listOf("Dram"), "${y - 1}", id = 704)
+        )
+        File(app.filesDir, "pick.json").writeText(JSONObject()
+            .put("picks", JSONArray().apply { films.forEach { put(it.toJson()) } }).toString())
+        ActivityScenario.launch(ExploreActivity::class.java).use { scenario ->
+            settle(3000)
+            scenario.onActivity { a ->
+                fun field(n: String) = ExploreActivity::class.java.getDeclaredField(n).apply { isAccessible = true }
+                field("years").set(a, "3y")
+                ExploreActivity::class.java.getDeclaredMethod("show").apply { isAccessible = true }.invoke(a)
+                @Suppress("UNCHECKED_CAST")
+                val found = (field("found").get(a) as List<Pick>).filter { it.id in 701..704 }
+                org.junit.Assert.assertEquals(listOf("Bu yıl", "Geçen yıl", "İki yıl önce"), found.map { it.title })
+            }
+        }
+    }
 }

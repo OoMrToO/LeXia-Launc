@@ -254,6 +254,58 @@ internal object TmdbDiscover {
 
     private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
+    /** TMDB's names for the platforms in Turkey, as LeXia shows them (the same as the daily list's). */
+    private val platformAlias = mapOf(
+        "Disney Plus" to "Disney+", "Amazon Prime Video" to "Prime Video", "Apple TV Store" to "Apple TV",
+        "Apple TV Plus" to "Apple TV+", "TOD TV" to "TOD", "HBO Max" to "Max", "Netflix basic with Ads" to "Netflix",
+        "MUBI Amazon Channel" to "MUBI", "Amazon Prime Video with Ads" to "Prime Video", "BluTV" to "Max"
+    )
+    private val platformIds = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<Int>>>()
+
+    /** Platform name (as LeXia shows it) to TMDB's ids for it in Turkey; empty when TMDB cannot be reached. */
+    fun platformIds(kind: String): Map<String, List<Int>> {
+        platformIds[kind]?.let { return it }
+        val a = get("watch/providers/$kind", mapOf("watch_region" to "TR"))?.optJSONArray("results") ?: return emptyMap()
+        val out = HashMap<String, MutableList<Int>>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val raw = o.optString("provider_name").trim()
+            val id = o.optInt("provider_id")
+            if (raw.isEmpty() || id <= 0) continue
+            out.getOrPut((platformAlias[raw] ?: raw).lowercase(java.util.Locale.ROOT)) { ArrayList() }.add(id)
+        }
+        return out.also { platformIds[kind] = it }
+    }
+
+    /**
+     * Keşfet's filters asked of TMDB too (not only its own list): page [page] of [kind] from year
+     * [from] to [to] (0: any), in all of [genre] (Turkish names, "a,b"), on [platform] in Turkey,
+     * TMDB score [minScore] up, [minMinutes]..[maxMinutes] long (0: any), newest first when [newest].
+     * Empty when a genre or platform is not known to TMDB, or TMDB cannot be reached.
+     */
+    fun filtered(
+        kind: String, page: Int, from: Int, to: Int, genre: String = "", platform: String = "",
+        minScore: Double = 0.0, minMinutes: Int = 0, maxMinutes: Int = 0, newest: Boolean = true
+    ): List<Pick> {
+        val date = if (kind == "tv") "first_air_date" else "primary_release_date"
+        val params = HashMap<String, String>()
+        params["sort_by"] = if (newest) "$date.desc" else "popularity.desc"
+        // Not out yet ones stay out; a few votes keep the unknown ones out.
+        params["$date.lte"] = today()
+        params["vote_count.gte"] = if (minScore > 0) "50" else "10"
+        if (from > 0) params["$date.gte"] = "$from-01-01"
+        if (to > 0) params["$date.lte"] = minOf(today(), "$to-12-31")
+        if (minScore > 0) params["vote_average.gte"] = minScore.toString()
+        if (minMinutes > 0) params["with_runtime.gte"] = minMinutes.toString()
+        if (maxMinutes > 0) params["with_runtime.lte"] = maxMinutes.toString()
+        if (platform.isNotEmpty()) {
+            val ids = platformIds(kind)[platform.lowercase(java.util.Locale.ROOT)] ?: return emptyList()
+            params["watch_region"] = "TR"
+            params["with_watch_providers"] = ids.joinToString("|")
+        }
+        return discover(kind, page, params, genre)
+    }
+
     /** Coming out from today on, the most awaited first. */
     fun upcoming(kind: String, page: Int): List<Pick> = discover(kind, page, mapOf(
         (if (kind == "tv") "first_air_date.gte" else "primary_release_date.gte") to today(),
