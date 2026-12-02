@@ -83,10 +83,12 @@ class PlatformMonthActivity : Activity() {
     private val tr = Locale("tr", "TR")
 
     /** The chosen film's picture behind the page, softly changing as the remote moves. */
-    private lateinit var backdrop: ImageView
+    internal lateinit var backdrop: ImageView
+        private set
     private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
     /** The chosen film's colour (0 until its picture is here): its name, İzle, the label. */
-    private var tone = 0
+    internal var tone = 0
+        private set
     private var heroTitle: TextView? = null
     private var heroPlay: TextView? = null
     private var heroWhere: TextView? = null
@@ -325,17 +327,37 @@ class PlatformMonthActivity : Activity() {
     /** The film's picture behind the page, a moment after the remote stops on it. */
     private fun showPicture(p: Pick) {
         pictureSoon.removeCallbacksAndMessages(null)
-        if (p.backdrop.isBlank()) return
+        // The new film never wears the last one's colour, not even until its picture comes.
+        paintTone(0)
+        if (p.backdrop.isBlank()) {
+            // Nor its picture: the last film's goes (and one still on its way is not shown).
+            backdrop.tag = ""
+            backdrop.animate().cancel()
+            backdrop.animate().alpha(0f).setDuration(D.MED).start()
+            return
+        }
         pictureSoon.postDelayed({
             if (isFinishing) return@postDelayed
+            // Cleared for a film without a picture: this one comes up from the dark, not over it.
+            if (backdrop.alpha < 1f) {
+                backdrop.animate().cancel()
+                backdrop.alpha = 0f
+                backdrop.setImageDrawable(null)
+            }
             Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false) { ok ->
                 val b = Img.bitmapOf(backdrop)
-                tone = if (ok && b != null) Fx.accent(b) else 0
-                heroTitle?.let { HomeLook.tintTitle(it, tone) }
-                heroPlay?.let { HomeLook.stylePlay(ui, it, tone) }
-                heroWhere?.setTextColor(if (tone == 0) C.TEXT2 else Fx.blend(tone, Color.WHITE, 0.35f))
+                if (ok && backdrop.alpha < 1f) backdrop.animate().alpha(1f).setDuration(D.SLOW).start()
+                paintTone(if (ok && b != null) Fx.accent(b) else 0)
             }
         }, 260)
+    }
+
+    /** The film's colour on its name, İzle and the line above ([c] 0: neutral). */
+    private fun paintTone(c: Int) {
+        tone = c
+        heroTitle?.let { HomeLook.tintTitle(it, c) }
+        heroPlay?.let { HomeLook.stylePlay(ui, it, c) }
+        heroWhere?.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
     }
 
     private fun poster(p: Pick): View {

@@ -151,6 +151,7 @@ object Fx {
         override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
+    /** Read and written from the main thread and from picture threads at once: always under its lock. */
     private val accents = java.util.WeakHashMap<Bitmap, Int>()
 
     /** [a] moved toward [b] by [t] (0..1), channel by channel. */
@@ -164,7 +165,7 @@ object Fx {
      * (Dune: sand orange, Avatar: blue). 0 for pictures with no colour to speak of.
      */
     fun accent(b: Bitmap): Int {
-        accents[b]?.let { return it }
+        synchronized(accents) { accents[b] }?.let { return it }
         val c = try {
             val s = Bitmap.createScaledBitmap(b, 32, 18, false)
             val hsv = FloatArray(3)
@@ -185,7 +186,7 @@ object Fx {
         } catch (e: Exception) {
             0
         }
-        accents[b] = c
+        synchronized(accents) { accents[b] = c }
         return c
     }
 
