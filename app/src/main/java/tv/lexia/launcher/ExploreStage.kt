@@ -210,13 +210,22 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     private var sizeAnim: android.animation.ValueAnimator? = null
 
     private fun setSize() {
+        // The buttons and lines follow at once, whatever the size does: before, a quick change
+        // back (a tab for a moment, then a card: back from a film page) returned early below and
+        // left İzle and Fragman showing, the showcase growing, while the remote was on the rows.
+        buttons.visibility = if (big) View.VISIBLE else View.GONE
+        dots.visibility = if (big && featured.size > 1) View.VISIBLE else View.GONE
+        story.maxLines = if (big) 2 else 1
+        kicker.text = if (big) kickerText else ""
+        kicker.visibility = if (big && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         val h = ui.u(if (big) BIG else SMALL)
         val lp = panel.layoutParams ?: return
+        // One resize at a time: up and down quickly used to run two of them against each other
+        // (the page jumped and stuttered). One still going the other way stops here too.
+        sizeAnim?.cancel()
+        sizeAnim = null
         if (lp.height == h) return
         val from = panel.height.takeIf { it > 0 } ?: lp.height
-        // One resize at a time: up and down quickly used to run two of them against each other
-        // (the page jumped and stuttered).
-        sizeAnim?.cancel()
         sizeAnim = android.animation.ValueAnimator.ofInt(from, h).apply {
             duration = if (Fx.lite) 0 else 300
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
@@ -225,11 +234,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             }
             start()
         }
-        buttons.visibility = if (big) View.VISIBLE else View.GONE
-        dots.visibility = if (big && featured.size > 1) View.VISIBLE else View.GONE
-        story.maxLines = if (big) 2 else 1
-        kicker.text = if (big) kickerText else ""
-        kicker.visibility = if (big && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun show(p: Pick, compact: Boolean) {

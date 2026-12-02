@@ -86,4 +86,60 @@ class ExploreTest {
             scenario.onActivity { it.window.decorView.captureRoboImage("build/shots/kesfet-diziler.png") }
         }
     }
+
+    /**
+     * Back from a film page Keşfet draws itself again: for a moment a tab has the remote (the
+     * showcase starts to grow), then the film's card gets it back at once. The showcase must end
+     * small with no buttons (TV, 2 Aralık: it stayed big, İzle and Fragman showing, the remote below).
+     */
+    @Test fun showcaseFollowsAQuickReturnToTheRows() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val films = List(8) { film("Film $it", "/p$it.jpg", 7.5, listOf("Dram"), "2026", id = 500 + it) }
+        File(app.filesDir, "pick.json").writeText(JSONObject()
+            .put("picks", JSONArray().apply { films.forEach { put(it.toJson()) } })
+            .put("top10", JSONArray().apply { films.take(4).forEach { put(it.toJson()) } })
+            .toString())
+        fun views(v: android.view.View): List<android.view.View> =
+            listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+        ActivityScenario.launch(ExploreActivity::class.java).use { scenario ->
+            settle(4000)
+            fun stage(a: ExploreActivity) = ExploreActivity::class.java.getDeclaredField("stage").apply { isAccessible = true }.get(a) as ExploreStage
+            lateinit var card: android.view.View
+            lateinit var tab: android.view.View
+            var small = 0
+            scenario.onActivity { a ->
+                views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                card = views(a.window.decorView).first { it.getTag(R.id.lexia_pick) != null && it.isShown }
+                tab = views(a.window.decorView).first { it is android.widget.TextView && it.isFocusable && it.text.toString() == "Filmler" }
+                card.requestFocus()
+            }
+            settle(1000)
+            scenario.onActivity { a ->
+                val st = stage(a)
+                check(!st.big && st.buttons.visibility == android.view.View.GONE) { "a card: the showcase is not small" }
+                small = st.panel.layoutParams.height
+            }
+            // The tab for a moment, then the card again, in the same breath.
+            scenario.onActivity {
+                tab.requestFocus()
+                card.requestFocus()
+            }
+            settle(1200)
+            scenario.onActivity { a ->
+                val st = stage(a)
+                check(a.window.decorView.findFocus() === card) { "the card lost the remote" }
+                check(!st.big) { "the showcase thinks it has the remote" }
+                check(st.buttons.visibility == android.view.View.GONE) { "İzle and Fragman show while the remote is on the rows" }
+                check(st.panel.layoutParams.height == small) { "the showcase grew: ${st.panel.layoutParams.height} (small is $small)" }
+            }
+            // Up to the tab for real: the showcase grows with its buttons.
+            scenario.onActivity { tab.requestFocus() }
+            settle(1200)
+            scenario.onActivity { a ->
+                val st = stage(a)
+                check(st.big && st.buttons.visibility == android.view.View.VISIBLE) { "a tab: the showcase did not grow" }
+                check(st.panel.layoutParams.height > small) { "a tab: the showcase stayed small" }
+            }
+        }
+    }
 }
