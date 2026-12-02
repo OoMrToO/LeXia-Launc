@@ -99,7 +99,22 @@ object Img {
         pool.execute(Job(rank, seq.incrementAndGet(), job))
     }
 
-    /** Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. */
+    /**
+     * One ask of [load]: put on the view the moment it is asked (also for a picture already in memory
+     * and for none at all), so only the latest ask may decode, draw or answer. An address alone was not
+     * enough: an older ask for the same picture at another width, or one for a picture already shown
+     * from memory, still came in over the newer one.
+     */
+    private class Ask
+
+    /** Where a picture comes from and where its work runs; tests swap them for ones they control. */
+    internal var fetch: (String, Int, Boolean, () -> Boolean) -> Bitmap? = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted) }
+    internal var start: ((String, Runnable) -> Unit)? = null
+
+    /**
+     * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [done] is
+     * not called for an ask that a newer one on the same view has replaced.
+     */
     fun load(
         a: Activity,
         size: String,
@@ -110,6 +125,8 @@ object Img {
         skipDark: Boolean = false,
         done: (Boolean) -> Unit = {}
     ) {
+        val ask = Ask()
+        into.tag = ask
         if (path.isEmpty()) {
             done(false)
             return
@@ -121,27 +138,30 @@ object Img {
             done(true)
             return
         }
-        into.tag = url
         // A soft light passes over the card while the picture is on its way.
         if (opaque) into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         // Big pictures (the hero, a film page) don't wait behind a row of posters.
         val big = size == "original" || size == "w1280"
         val job = Runnable {
-            // Gone from the screen, or given another picture, before its turn came.
-            if (a.isFinishing || into.tag != url) {
-                a.runOnUiThread { done(false) }
+            // Given another picture (or none) since: this ask is over, its answer too.
+            if (into.tag !== ask) return@Runnable
+            // Gone from the screen before its turn came.
+            if (a.isFinishing) {
+                a.runOnUiThread { if (into.tag === ask) done(false) }
                 return@Runnable
             }
-            if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag == url }
-            var bmp = Net.bitmap(url, width, opaque) { !a.isFinishing && into.tag == url }
+            if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
+            var bmp = fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)
-                // The view may have been reused for another picture meanwhile.
-                if (into.tag == url && bmp != null) Fx.fadeIn(into, bmp)
+                // The view may have been given another picture meanwhile: then nothing here is shown or said.
+                if (into.tag !== ask) return@runOnUiThread
+                if (bmp != null) Fx.fadeIn(into, bmp)
                 done(bmp != null)
             }
         }
+        start?.let { it(url, job); return }
         // A thread each, as before: a big picture never waits behind another one stuck on a slow
         // connection (a shared queue could hold a film page's picture for its whole timeout).
         if (big) Thread(job).start() else run(a, job)
