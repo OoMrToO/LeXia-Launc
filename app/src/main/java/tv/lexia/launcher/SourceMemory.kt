@@ -238,15 +238,18 @@ internal class SourceMemory(context: Context) {
         }
     }
 
-    /** The source [key] last played from, if within a month; null when none (or it stopped playing). */
-    fun lastPlayed(key: String): MediaStream? {
+    /**
+     * The source [key] last played from, if within [within] (a month: what site it was; [FRESH_MS]:
+     * its address still plays); null when none (or it stopped playing).
+     */
+    fun lastPlayed(key: String, within: Long = LAST_MS): MediaStream? {
         if (key.isBlank()) return null
         val o = try {
             JSONObject(lastFile(key).readText())
         } catch (e: Exception) {
             return null
         }
-        if (System.currentTimeMillis() - o.optLong("at") > LAST_MS) return null
+        if (System.currentTimeMillis() - o.optLong("at") > within) return null
         return o.optJSONObject("stream")?.let { fromJson(it) }
     }
 
@@ -274,6 +277,8 @@ internal class SourceMemory(context: Context) {
         const val FAST_MS = 5_000L
         /** Sources found less than three hours ago still play (their addresses carry tokens that expire). */
         private const val KEEP_MS = 3 * 60 * 60 * 1000L
+        /** A source's address is good this long (the same as [KEEP_MS]). */
+        const val FRESH_MS = KEEP_MS
         private const val MAX_KEPT = 80
         private const val RECENT = 30
         private const val LAST_MS = 30L * 24 * 60 * 60 * 1000
