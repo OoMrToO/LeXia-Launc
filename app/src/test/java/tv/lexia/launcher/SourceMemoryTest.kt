@@ -34,6 +34,10 @@ class SourceMemoryTest {
         assertEquals(stream.url, back.url)
         assertEquals("https://example.com/", back.headers["Referer"])
         assertEquals("tr", back.subtitles.single().language)
+        // Its address counts as still good only for a few hours ("Devam et" searches afresh after that).
+        assertEquals(stream.url, memory.lastPlayed("tt1234567", SourceMemory.FRESH_MS)!!.url)
+        assertNull(memory.lastPlayed("tt1234567", -1))
+        assertEquals(stream.url, memory.lastPlayed("tt1234567")!!.url)
         // Another episode keeps its own.
         assertNull(memory.lastPlayed("tt1234567:1:2"))
         memory.forgetPlayed("tt1234567")

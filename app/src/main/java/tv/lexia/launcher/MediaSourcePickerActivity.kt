@@ -185,6 +185,13 @@ class MediaSourcePickerActivity : Activity() {
     }
     /** "Devam et": the source the film or episode last played from, started again without a list. */
     private var resumeTry: MediaStream? = null
+    /**
+     * "Devam et" from a source played more than a few hours ago: its old address has expired (it
+     * only showed a black screen for 12 s), so the fresh search is waited for and this site's source
+     * (its name as shown, lower case) starts from the same minute as soon as it comes. "" when not waiting.
+     */
+    private var resumeSite = ""
+    private var resumeName = ""
 
     /** What this TV can really show (4K, HDR kinds, Dolby Vision, AV1). */
     private val tv by lazy { TvAbility.of(this) }
@@ -934,6 +941,7 @@ class MediaSourcePickerActivity : Activity() {
         running.clear()
         searching = false
         auto = Auto.NO
+        resumeSite = ""
     }
 
     private fun cancelAuto() {
@@ -974,14 +982,19 @@ class MediaSourcePickerActivity : Activity() {
         // Left half way: it goes on where it stopped, from the source it played on, with no list and
         // no waiting. Should that source no longer open, the search below finds another by itself.
         resumeTry = null
-        val resumeFrom = if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null
+        val last = if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null
+        // Only an address from the last few hours still plays; an older one is looked for afresh.
+        val resumeFrom = last?.takeIf { memory.lastPlayed(key, SourceMemory.FRESH_MS) != null }
+        resumeSite = if (last != null && resumeFrom == null) sourceName(last).trim().lowercase() else ""
+        resumeName = last?.name.orEmpty()
+        if (resumeSite.isNotEmpty()) status.text = "Kaldığın yerden açılacak  ·  ${sourceName(last!!)} aranıyor…"
         // Sources found for this a little while ago: on the page (and the best one started) at
         // once; the fresh search below adds what is new.
         val kept = memory.kept(key)
         if (kept.isEmpty()) addSkeleton()
         if (kept.isNotEmpty()) {
             addStreams(kept)
-            if (this.auto != Auto.NO && resumeFrom == null) playBestNow()
+            if (resumeSite.isEmpty() && this.auto != Auto.NO && resumeFrom == null) playBestNow()
         }
 
         var open = 2
@@ -1053,6 +1066,11 @@ class MediaSourcePickerActivity : Activity() {
         if (first) playback.markAvailable(film.key)
         streams = streams + fresh
         renderStreams()
+        // "Devam et" waiting for its site: it starts now, from the same minute; nothing else does meanwhile.
+        if (resumeSite.isNotEmpty()) {
+            if (searching) playResumeSite()
+            return
+        }
         // The favourite provider answered: its best source starts now, nothing else is waited for.
         if (auto != Auto.NO && searching && fresh.any { isFavorite(it) }) {
             playBestNow()
@@ -1080,6 +1098,8 @@ class MediaSourcePickerActivity : Activity() {
     private fun searchDone() {
         searching = false
         running.clear()
+        // The site "Devam et" waited for did not answer: the list (or the best source) instead.
+        resumeSite = ""
         if (streams.isEmpty()) {
             auto = Auto.NO
             if (lowHidden.isNotEmpty()) showMessage(
@@ -1104,6 +1124,7 @@ class MediaSourcePickerActivity : Activity() {
         if (streams.isEmpty()) return
         val count = "${streams.size} kaynak"
         status.text = when {
+            resumeSite.isNotEmpty() && searching -> "$count bulundu  ·  Kaldığın yerden açılacak, son kaynağın sitesi aranıyor…"
             auto != Auto.NO -> "$count bulundu  ·  En uygun kaynak açılıyor…"
             searching -> "$count bulundu  ·  Diğer eklentiler aranıyor…"
             failed.isNotEmpty() -> "${lastFailure.ifBlank { "Kaynak açılmadı" }}  ·  Başka bir kaynak seç."
@@ -1172,6 +1193,7 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun playBestNow() {
         handler.removeCallbacks(autoDeadline)
+        if (resumeSite.isNotEmpty()) return
         if (auto == Auto.NO) return
         auto = Auto.NO
         val choice = best()
@@ -1195,8 +1217,19 @@ class MediaSourcePickerActivity : Activity() {
             .map { SubtitleTrack(it.url, language = it.language, label = it.label) }
     }
 
+    /** The site "Devam et" waits for has answered: its source (the same one by name, if there) starts. */
+    private fun playResumeSite() {
+        val mine = streams.filter { it.url !in failed && sourceName(it).trim().lowercase() == resumeSite }
+        val choice = mine.firstOrNull { it.name == resumeName } ?: mine.firstOrNull() ?: return
+        if (isFinishing) return
+        status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(choice)}"
+        resumeTry = choice
+        play(choice)
+    }
+
     private fun play(stream: MediaStream) {
         handler.removeCallbacks(autoDeadline)
+        resumeSite = ""
         handler.removeCallbacks(tryNext)
         auto = Auto.NO
         autoChosen = false
