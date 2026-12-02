@@ -339,6 +339,17 @@ class WatchHistoryActivity : Activity() {
         val firstPoster = ((grid.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(0)
         heroFor = null
         showHero(list.first(), firstPoster)
+        // ▲ from the first row goes to the chosen title's buttons above (straight up, the left cards
+        // would reach the tabs and pass them by); ▼ from those buttons comes back to the first card.
+        val heroIds = listOf(heroPlay, heroInfo, heroMore).onEach { if (it.id == View.NO_ID) it.id = View.generateViewId() }
+        val top = heroIds.firstOrNull { it.visibility == View.VISIBLE && it.isFocusable }
+        (grid.getChildAt(0) as? LinearLayout)?.let { row0 ->
+            for (i in 0 until row0.childCount) ((row0.getChildAt(i) as? LinearLayout)?.getChildAt(0))?.let { poster ->
+                if (poster.id == View.NO_ID) poster.id = View.generateViewId()
+                if (top != null) poster.nextFocusUpId = top.id
+                if (i == 0) heroIds.forEach { it.nextFocusDownId = poster.id }
+            }
+        }
     }
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
@@ -567,18 +578,23 @@ class WatchHistoryActivity : Activity() {
         heroLabel.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
     }
 
+    /** One picture at a time, a moment after the remote stops (passing cards download nothing). */
+    private val pictures = Workers.single()
+    private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
+
     private fun loadBack(p: Pick) {
         val path = p.backdrop
         if (path == backFor) return
         backFor = path
-        applyTint(0)
+        pictureSoon.removeCallbacksAndMessages(null)
         if (path.isBlank()) {
+            applyTint(0)
             back.animate().alpha(0f).setDuration(D.MED).start()
             return
         }
         val width = resources.displayMetrics.widthPixels
-        Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width / 2, true)
+        pictureSoon.postDelayed({ if (!isFinishing && !isDestroyed && backFor == path) pictures.execute {
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width / 2, true) { backFor == path }
             val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (isFinishing || backFor != path) return@runOnUiThread
@@ -589,7 +605,13 @@ class WatchHistoryActivity : Activity() {
                 back.setImageBitmap(b)
                 back.animate().alpha(1f).setDuration(D.SLOW).start()
             }
-        }.start()
+        } }, 220)
+    }
+
+    override fun onDestroy() {
+        pictureSoon.removeCallbacksAndMessages(null)
+        pictures.shutdownNow()
+        super.onDestroy()
     }
 
     override fun finish() {

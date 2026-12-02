@@ -110,7 +110,13 @@ class LookScreensTest {
         }
         SearchActivity.pool = all
         shot(SearchActivity::class.java, "arama") { a -> focus(a) { it.getTag(R.id.lexia_pick) != null } }
-        shot(PlatformMonthActivity::class.java, "platformlar") { a -> focus(a) { it is android.widget.FrameLayout && it.width in 1 until it.height } }
+        shot(PlatformMonthActivity::class.java, "platformlar") { a ->
+            focus(a) { it is android.widget.FrameLayout && it.width in 1 until it.height }
+            // ▲ from a poster reaches the film's own buttons (İzle), not the platform chips above it.
+            val poster = views(a.window.decorView).first { it.isFocusable && it is android.widget.FrameLayout && it.width in 1 until it.height }
+            val up = poster.focusSearch(android.view.View.FOCUS_UP)
+            check(up is android.widget.TextView && up.text.toString() == "İzle") { "▲ from a poster went to $up" }
+        }
         shot(CalendarActivity::class.java, "takvim") { a -> focus(a) { it is android.widget.FrameLayout && it.width > it.height } }
         shot(PosterWallActivity::class.java, "afis-duvari") { a -> focus(a) { it.getTag(R.id.lexia_pick) != null } }
         DuelActivity.pending = all

@@ -634,7 +634,8 @@ class WeekendActivity : Activity() {
         val token = ++imageToken
         val width = resources.displayMetrics.widthPixels
         Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/" + (if (width > 1280) "original" else "w1280") + p.backdrop, width, true)
+            // Not decoded when the remote has already moved to another film (about 8 MB each).
+            val b = Net.bitmap("https://image.tmdb.org/t/p/" + (if (width > 1280) "original" else "w1280") + p.backdrop, width, true) { token == imageToken }
             val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (b == null || token != imageToken || isFinishing) return@runOnUiThread

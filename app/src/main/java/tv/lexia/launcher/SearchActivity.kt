@@ -85,6 +85,7 @@ class SearchActivity : Activity() {
     private lateinit var peekTitle: TextView
     private lateinit var peekMeta: LinearLayout
     private var peekFor = ""
+    private var peekSoon = Runnable {}
     /** Pressing OK on the keyboard: the remote goes down to the first result once they are in. */
     private var jumpWhenReady = false
 
@@ -643,10 +644,16 @@ class SearchActivity : Activity() {
         val path = p.backdrop.ifBlank { p.poster }
         if (path.isBlank() || isDestroyed || isFinishing) return
         val want = p.key
-        pictures.execute {
-            val c = try { Net.bitmap("https://image.tmdb.org/t/p/w300$path", 300, true)?.let { Fx.accent(it) } ?: 0 } catch (e: Exception) { 0 }
-            runOnUiThread { if (!isFinishing && peekFor == want) HomeLook.tintTitle(peekTitle, c) }
+        // A moment after the remote stops: passing posters ask for nothing.
+        handler.removeCallbacks(peekSoon)
+        peekSoon = Runnable {
+            if (isDestroyed || isFinishing || peekFor != want) return@Runnable
+            pictures.execute {
+                val c = try { Net.bitmap("https://image.tmdb.org/t/p/w300$path", 300, true) { peekFor == want }?.let { Fx.accent(it) } ?: 0 } catch (e: Exception) { 0 }
+                runOnUiThread { if (!isFinishing && peekFor == want) HomeLook.tintTitle(peekTitle, c) }
+            }
         }
+        handler.postDelayed(peekSoon, 200)
     }
 
     // ---------- The picture behind ----------

@@ -240,6 +240,17 @@ class PlatformMonthActivity : Activity() {
         row.clipToPadding = false
         row.addView(posters)
         body.addView(row, ui.ll(ui.match, ui.wrap, top = 10))
+        // The film's buttons sit on the right, between the chips and the posters on the left: ▲ from a
+        // poster and ▼ from a chip go to them (straight up or down they would be passed by).
+        for (i in 0 until buttons.childCount) buttons.getChildAt(i).id = View.generateViewId()
+        fun linkButtons() {
+            val first = (0 until buttons.childCount).map { buttons.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE } ?: return
+            for (i in 0 until posters.childCount) posters.getChildAt(i).nextFocusUpId = first.id
+            for (i in 0 until tabs.childCount) tabs.getChildAt(i).nextFocusDownId = first.id
+            val firstPoster = posters.getChildAt(0) ?: return
+            if (firstPoster.id == View.NO_ID) firstPoster.id = View.generateViewId()
+            for (i in 0 until buttons.childCount) buttons.getChildAt(i).nextFocusDownId = firstPoster.id
+        }
         fun choose(p: Pick) {
             shown = p
             title.text = p.title
@@ -250,6 +261,7 @@ class PlatformMonthActivity : Activity() {
             play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
             listLook()
             showPicture(p)
+            linkButtons()
         }
         choose(films.first())
         for (k in 0 until posters.childCount) {
