@@ -2180,7 +2180,8 @@ class MediaSourcePickerActivity : Activity() {
         }
         card.addView(thumb, LinearLayout.LayoutParams(dp(176), dp(99)))
         val still = film.backdrop.ifBlank { film.poster }
-        if (still.isNotBlank()) Img.load(this, "w300", still, dp(176), thumb)
+        // The page's own picture (same address as the one behind it: downloaded once, no tiny copy).
+        if (still.isNotBlank()) Img.load(this, "w1280", still, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply {
             text = "SENİN İÇİN EN İYİ KAYNAK"

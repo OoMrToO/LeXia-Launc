@@ -235,12 +235,6 @@ class DuelActivity : Activity() {
         // Like a cinema screen opening: the picture grows from the middle, then drifts slowly closer.
         img.scaleX = 0.82f
         img.scaleY = 0.82f
-        Img.load(this, if (w > 1280) "original" else "w1280", p.backdrop, w, img) {
-            img.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(900)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
-                .withEndAction { if (!Fx.lite) img.animate().scaleX(1.06f).scaleY(1.06f).setDuration(20_000).setInterpolator(android.view.animation.LinearInterpolator()).start() }
-                .start()
-        }
         // As the home screen's film (HomeLook): the words centred on the right, the name in its light.
         val shade = View(this)
         shade.background = HomeLook.rightShade(ui)
@@ -288,17 +282,20 @@ class DuelActivity : Activity() {
         val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
         lp.rightMargin = ui.u(120)
         frame.addView(col, lp)
-        // The film's colour, once its picture is here.
-        if (p.backdrop.isNotEmpty()) Thread {
-            val c = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, 300, true)?.let { Fx.accent(it) } ?: 0
-            runOnUiThread {
-                if (isFinishing || c == 0) return@runOnUiThread
+        Img.load(this, if (w > 1280) "original" else "w1280", p.backdrop, w, img) {
+            // The film's colour from the picture itself (nothing else downloaded).
+            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
+            if (c != 0) {
                 tone = c
                 HomeLook.tintTitle(t, c)
                 HomeLook.stylePlay(ui, play, c)
                 label.setTextColor(Fx.blend(c, Color.WHITE, 0.35f))
             }
-        }.start()
+            img.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(900)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .withEndAction { if (!Fx.lite) img.animate().scaleX(1.06f).scaleY(1.06f).setDuration(20_000).setInterpolator(android.view.animation.LinearInterpolator()).start() }
+                .start()
+        }
         col.alpha = 0f
         col.translationY = ui.uf(30)
         col.animate().alpha(1f).translationY(0f).setDuration(D.SLOW).start()

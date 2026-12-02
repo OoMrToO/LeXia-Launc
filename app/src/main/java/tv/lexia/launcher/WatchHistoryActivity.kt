@@ -594,7 +594,8 @@ class WatchHistoryActivity : Activity() {
         }
         val width = resources.displayMetrics.widthPixels
         pictureSoon.postDelayed({ if (!isFinishing && !isDestroyed && backFor == path) pictures.execute {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width / 2, true) { backFor == path }
+            // The cards' own picture (w780): one download serves the card and the page behind it.
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w780$path", width / 2, true) { backFor == path }
             val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (isFinishing || backFor != path) return@runOnUiThread
