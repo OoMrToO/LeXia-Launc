@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -55,6 +54,9 @@ class PosterWallActivity : Activity() {
     private lateinit var info: LinearLayout
     private lateinit var titleText: TextView
     private lateinit var metaText: TextView
+    /** The yellow IMDb box before the facts (HomeLook); hidden without a score. */
+    private lateinit var imdbBox: LinearLayout
+    private lateinit var imdbScore: TextView
     private lateinit var aboutText: TextView
     private lateinit var tabs: LinearLayout
     private val tr = Locale("tr", "TR")
@@ -109,7 +111,8 @@ class PosterWallActivity : Activity() {
         tabs = ui.hbox()
         tabs.clipChildren = false
         tabs.clipToPadding = false
-        tabs.setPadding(ui.u(6), ui.u(8), ui.u(6), ui.u(8))
+        tabs.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
+        tabs.background = ui.glass(Color.argb(30, 255, 255, 255), 36, 2, 0.9f)
         head.addView(tabs, ui.ll(w, w))
         page.addView(head, ui.ll(m, w))
 
@@ -119,10 +122,17 @@ class PosterWallActivity : Activity() {
         titleText.setLines(1)
         titleText.ellipsize = TextUtils.TruncateAt.END
         info.addView(titleText, ui.ll(m, w))
+        val metaRow = ui.hbox()
+        metaRow.gravity = Gravity.CENTER_VERTICAL
+        imdbBox = HomeLook.imdb(ui, 0.0)
+        imdbScore = imdbBox.getChildAt(1) as TextView
+        imdbBox.visibility = View.GONE
+        metaRow.addView(imdbBox, ui.ll(w, w, right = 20))
         metaText = ui.text("", 22, C.TEXT2, 600)
         metaText.setLines(1)
         metaText.ellipsize = TextUtils.TruncateAt.END
-        info.addView(metaText, ui.ll(m, w, top = 10))
+        metaRow.addView(metaText, ui.ll(0, w, weight = 1f))
+        info.addView(metaRow, ui.ll(m, ui.u(36), top = 12))
         aboutText = ui.text("", 20, C.TEXT3, 400)
         aboutText.setLines(2)
         aboutText.ellipsize = TextUtils.TruncateAt.END
@@ -178,8 +188,24 @@ class PosterWallActivity : Activity() {
 
     private fun buildTabs() {
         tabs.removeAllViews()
+        // One glass capsule (as Keşfet's): the chosen tab faintly lit, white while the remote is on it.
         fun tab(label: String, value: String) {
-            val b = ui.pill(label, 54, 20, primary = kind == value)
+            val b = ui.text(label, 21, C.TEXT2, 600)
+            b.gravity = Gravity.CENTER
+            b.isFocusable = true
+            b.isClickable = true
+            b.setPadding(ui.u(28), 0, ui.u(28), 0)
+            val current = kind == value
+            fun style(f: Boolean) {
+                b.background = when {
+                    f -> ui.round(Color.WHITE, 30)
+                    current -> ui.round(Color.argb(46, 255, 255, 255), 30)
+                    else -> null
+                }
+                b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
+            }
+            style(false)
+            b.setOnFocusChangeListener { _, f -> style(f) }
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (kind == value) return@setOnClickListener
@@ -188,7 +214,7 @@ class PosterWallActivity : Activity() {
                 build(restore = true, focusWall = false)
                 tabs.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
-            tabs.addView(b, ui.ll(ui.wrap, ui.u(54), left = 14))
+            tabs.addView(b, ui.ll(ui.wrap, ui.u(54), right = 4))
         }
         tab("Filmler", "movie")
         tab("Diziler", "tv")
@@ -319,12 +345,15 @@ class PosterWallActivity : Activity() {
         if (p == null) {
             titleText.text = ""
             metaText.text = ""
+            imdbBox.visibility = View.GONE
             aboutText.text = ""
             tint(null)
             return
         }
         titleText.text = p.title
         metaText.text = meta(p)
+        imdbBox.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
+        imdbScore.text = String.format(tr, "%.1f", p.imdb)
         aboutText.text = p.overview
         info.animate().cancel()
         if (Fx.lite || Fx.held) info.alpha = 1f
@@ -342,16 +371,18 @@ class PosterWallActivity : Activity() {
         if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
         if (p.seasons > 0) bits.add("${p.seasons} sezon")
         val tmdb = TmdbDiscover.score["${p.kind}:${p.id}"]
-        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-        else if (tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
+        // IMDb has its own yellow box before the facts.
+        if (p.imdb <= 0 && tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
         return bits.joinToString("   ·   ")
     }
 
     /** The page's light takes the chosen poster's colour (none until its picture is here). */
     private fun tint(p: Pick?) {
         val bmp = p?.let { pick -> rows.asSequence().flatten().firstOrNull { it.pick === pick } }
-            ?.let { (it.img.drawable as? BitmapDrawable)?.bitmap }
+            ?.let { Img.bitmapOf(it.img) }
         val accent = bmp?.let { Fx.accent(it) } ?: 0
+        // The name in the film's own light, as on the home screen.
+        HomeLook.tintTitle(titleText, accent)
         val target = if (accent != 0) Color.argb(if (Fx.lite) 60 else 78, Color.red(accent), Color.green(accent), Color.blue(accent))
         else Color.argb(34, 255, 255, 255)
         if (target == glowColor) return

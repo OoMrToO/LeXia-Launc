@@ -1635,6 +1635,86 @@ class MediaSourcePickerActivity : Activity() {
         }, fullWidthParams(bottom = 14))
     }
 
+    /** The list narrowed to one kind ("dub", "sub", "4k"); "" for all. Kept per opening of the page. */
+    private var sourceFilter = ""
+
+    private fun passesFilter(s: MediaStream, f: String = sourceFilter): Boolean = when (f) {
+        "dub" -> s.tags.turkish == "Dublaj"
+        "sub" -> s.tags.turkish == "Altyazılı"
+        "4k" -> s.tags.resolution >= 2160
+        else -> true
+    }
+
+    /**
+     * Hepsi · Dublaj · Altyazılı · 4K as one glass capsule (as the other screens' tabs), each with
+     * its count; only the kinds there are. Nothing when it would not narrow anything.
+     */
+    private fun addSourceFilter(usable: List<MediaStream>, notes: String): Boolean {
+        val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K")
+            .map { (k, name) -> Triple(k, name, usable.count { passesFilter(it, k) }) }
+            .filter { it.first == "" || it.third > 0 }
+        if (kinds.size < 2 || kinds.drop(1).all { it.third == usable.size }) {
+            sourceFilter = ""
+            return false
+        }
+        if (kinds.none { it.first == sourceFilter }) sourceFilter = ""
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = ui.glass(Color.argb(30, 255, 255, 255), 30, 2, 0.9f)
+        }
+        for ((k, name, count) in kinds) {
+            val current = k == sourceFilter
+            val b = TextView(this).apply {
+                text = "$name  ·  $count"
+                textSize = 17f
+                typeface = ui.font(600)
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isClickable = true
+                tag = "filter:$k"
+                setPadding(dp(22), 0, dp(22), 0)
+            }
+            fun style(f: Boolean) {
+                b.background = when {
+                    f -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.WHITE) }
+                    current -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.argb(46, 255, 255, 255)) }
+                    else -> null
+                }
+                b.setTextColor(if (f) C.INK else if (current) Color.WHITE else Color.argb(185, 255, 255, 255))
+            }
+            style(false)
+            b.setOnFocusChangeListener { _, f -> style(f) }
+            b.setOnClickListener {
+                if (sourceFilter == k) return@setOnClickListener
+                sourceFilter = k
+                renderStreams()
+                content.post { content.findViewWithTag<View>("filter:$k")?.requestFocus() }
+            }
+            bar.addView(b, LinearLayout.LayoutParams(-2, dp(46)).apply { rightMargin = dp(4) })
+        }
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        line.addView(TextView(this).apply {
+            text = "TÜM KAYNAKLAR"
+            textSize = 12f
+            letterSpacing = 0.22f
+            setTextColor(Color.argb(150, 255, 255, 255))
+            typeface = ui.font(700)
+        }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(24) })
+        line.addView(bar, LinearLayout.LayoutParams(-2, -2))
+        if (notes.isNotEmpty()) line.addView(TextView(this).apply {
+            text = notes
+            textSize = 14f
+            setTextColor(Color.argb(150, 255, 255, 255))
+            typeface = ui.font(600)
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(24) })
+        content.addView(line, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(20) })
+        return true
+    }
+
     private fun renderStreams() {
         if (streams.isEmpty()) return
         // Sites that keep not opening go last (SourceMemory learns it from every try).
@@ -1659,12 +1739,14 @@ class MediaSourcePickerActivity : Activity() {
         }
         updateStatus()
         val inList = content.findFocus() != null
+        // On the filter while the list fills: the remote stays on it.
+        val onFilter = (currentFocus?.tag as? String)?.takeIf { it.startsWith("filter:") }
         clearContent(showSourceControls = true)
         var focus: View? = null
         var firstCard: View? = null
         // On top, large: the source LeXia would start itself; the remote starts on it (TV, 29 Kasım:
         // the page opened on "Bitince uyu").
-        val hero = if (streams.size < 2) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
+        val hero = if (streams.size < 2 || sourceFilter.isNotEmpty()) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
             ?: streams.filter { it.url !in failed && !unreliable(it) && it.tags.troubleOn(tv).isEmpty() }
                 .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
         if (hero != null) {
@@ -1677,15 +1759,20 @@ class MediaSourcePickerActivity : Activity() {
         // only when nothing else is left do they stay, to be tried again.
         val allFailed = streams.all { it.url in failed }
         val gone = if (allFailed) 0 else streams.count { it.url in failed }
-        addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" +
-            (if (gone > 0) "  ·  $gone açılmadı, çıkarıldı" else "") +
-            if (lowHidden.isNotEmpty()) "  ·  ${lowHidden.size} düşük kaliteli gizlendi" else "")
-        addSourceSummary()
+        // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K (as the approved drawing).
+        val notes = listOfNotNull(
+            "$gone açılmadı, çıkarıldı".takeIf { gone > 0 },
+            "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() }
+        ).joinToString("  ·  ")
+        if (!addSourceFilter(streams.filter { allFailed || it.url !in failed }, notes)) {
+            addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" + (if (notes.isNotEmpty()) "  ·  $notes" else ""))
+            addSourceSummary()
+        }
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
         groups.forEach { (provider, all) ->
-            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) }
+            val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) && passesFilter(it) }
             if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(
@@ -1707,7 +1794,9 @@ class MediaSourcePickerActivity : Activity() {
         if (film.isSeries) addBackToEpisodes()
         // A list that is still filling keeps the remote where it was (on its source, or on a button
         // above the list); a new list starts on its first source.
-        if (inList || !listShown) focusLater(focus ?: firstCard)
+        val filterChip = onFilter?.let { content.findViewWithTag<View>(it) }
+        if (filterChip != null) focusLater(filterChip)
+        else if (inList || !listShown) focusLater(focus ?: firstCard)
         listShown = true
     }
 
@@ -1878,14 +1967,17 @@ class MediaSourcePickerActivity : Activity() {
         return if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base
     }
 
+    /** "Türkçe Dublaj", "Orijinal + Altyazı", "Orijinal": what one hears. */
+    private fun soundOf(stream: MediaStream): String = when {
+        stream.tags.turkish == "Dublaj" -> "Türkçe Dublaj"
+        stream.tags.turkish == "Altyazılı" || stream.subtitles.isNotEmpty() -> "Orijinal + Altyazı"
+        else -> "Orijinal"
+    }
+
     /** "Türkçe Dublaj · 1080p", "Orijinal + Altyazı · 4K HDR": what one hears and sees. */
     private fun sourceLine(stream: MediaStream): String {
         val tags = stream.tags
-        val sound = when {
-            tags.turkish == "Dublaj" -> "Türkçe Dublaj"
-            tags.turkish == "Altyazılı" || stream.subtitles.isNotEmpty() -> "Orijinal + Altyazı"
-            else -> "Orijinal"
-        }
+        val sound = soundOf(stream)
         val picture = listOf(tags.resolutionName, tags.hdr).filter { it.isNotBlank() }.joinToString(" ")
         return listOf(sound, picture).filter { it.isNotBlank() }.joinToString("  ·  ")
     }
@@ -1900,7 +1992,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(96), 1f).apply {
+                val params = LinearLayout.LayoutParams(0, dp(112), 1f).apply {
                     if (i > 0) leftMargin = dp(14)
                 }
                 if (stream == null) {
@@ -1983,46 +2075,56 @@ class MediaSourcePickerActivity : Activity() {
             alpha = if (broken) 0.5f else 1f
             tag = stream.url
         }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        // As the approved drawing: what one hears and sees on top, the site and size under it,
+        // small badges at the bottom (what this TV learnt of the site, dubbing, HDR, 4K).
+        val site = sourceName(stream).ifBlank { "Kaynak $number" }
+        val trouble = stream.tags.troubleOn(tv)
         val title = TextView(this).apply {
-            text = sourceName(stream).ifBlank { "Kaynak $number" }
+            // What one hears on top; the picture's quality goes to the first badge, so a tile never cuts it.
+            text = if (broken) site else soundOf(stream)
             textSize = 18f
             setTextColor(Color.WHITE)
             typeface = ui.font(700)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val badges = ArrayList<(Boolean) -> Unit>()
-        val badgeText = when {
-            broken -> null
-            memory.unreliable(sourceName(stream)) -> "Sık açılmıyor"
-            else -> memoryBadge(stream)
-        }
-        badgeText?.let {
-            val (b, paint) = cardBadge(it)
-            head.addView(b, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-            badges += paint
-        }
-        val more = if (bundle.size > 1) "  ·  ${bundle.size} seçenek" else ""
+        val more = if (bundle.size > 1) "${bundle.size} seçenek" else ""
         val line = TextView(this).apply {
             text = when {
                 broken -> failed[stream.url] ?: "Oynatılamadı"
-                stream.tags.troubleOn(tv).isNotEmpty() -> "${stream.tags.troubleOn(tv)}  ·  ${sourceLine(stream)}"
-                else -> listOf(sourceLine(stream), sizeText(stream)).filter { it.isNotBlank() }.joinToString("  ·  ") + more
+                trouble.isNotEmpty() -> "$site  ·  $trouble"
+                else -> listOf(site, sizeText(stream), more).filter { it.isNotBlank() }.joinToString("  ·  ")
             }
             textSize = 14f
             setTextColor(Color.argb(175, 255, 255, 255))
             typeface = ui.font(500)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(3), 0, 0)
         }
-        tile.addView(head)
+        val badges = ArrayList<(Boolean) -> Unit>()
+        val marks = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val learnt = when {
+            broken -> null
+            memory.unreliable(site) -> "Sık açılmıyor"
+            else -> memoryBadge(stream)
+        }
+        val kinds = listOfNotNull(
+            stream.tags.resolutionName.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
+            stream.tags.hdr.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
+            learnt?.uppercase(Locale.forLanguageTag("tr-TR"))
+        ).distinct().take(3)
+        for (k in kinds) {
+            val (b, paint) = cardBadge(k)
+            marks.addView(b, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+            badges += paint
+        }
+        tile.addView(title)
         tile.addView(line)
+        if (kinds.isNotEmpty()) tile.addView(marks, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
         tile.setOnClickListener {
             if (bundle.size > 1) {
                 chooseCopy(bundle)
@@ -2041,85 +2143,88 @@ class MediaSourcePickerActivity : Activity() {
         return tile
     }
 
-    /** "Önerilen": the source LeXia would start itself, large, with a play button. */
+    /**
+     * "Senin için en iyi kaynak" (as the approved drawing): the film's picture small on the left,
+     * what one hears and sees large, what this TV learnt of the site under it, and "Oynat" filled
+     * with the film's colour on the right. Chosen, the rim turns white and Oynat glows, as İzle does.
+     */
     private fun recommendedCard(stream: MediaStream): View {
         val radius = dp(22).toFloat()
-        fun idle() = GradientDrawable(
+        val rim = if (filmAccent != 0) Color.argb(150, Color.red(filmAccent), Color.green(filmAccent), Color.blue(filmAccent)) else Color.argb(60, 255, 255, 255)
+        fun look(focused: Boolean) = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                if (filmAccent != 0) Fx.blend(filmAccent, Color.BLACK, 0.35f).let { Color.argb(150, Color.red(it), Color.green(it), Color.blue(it)) }
-                else Color.argb(70, 255, 255, 255),
-                Color.argb(36, 255, 255, 255)
+                if (filmAccent != 0) Fx.blend(filmAccent, Color.BLACK, 0.55f).let { Color.argb(150, Color.red(it), Color.green(it), Color.blue(it)) }
+                else Color.argb(60, 255, 255, 255),
+                Color.argb(70, 12, 14, 20)
             )
         ).apply {
             cornerRadius = radius
-            setStroke(dp(1), Color.argb(60, 255, 255, 255))
+            setStroke(dp(if (focused) 3 else 2), if (focused) Color.argb(235, 255, 255, 255) else rim)
         }
-        val focusedLook = GradientDrawable().apply { cornerRadius = radius; setColor(Color.WHITE) }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(26), dp(20), dp(28), dp(20))
-            background = idle()
+            setPadding(dp(18), dp(18), dp(24), dp(18))
+            background = look(false)
             isFocusable = true
             isClickable = true
+            clipChildren = false
+            clipToPadding = false
             tag = stream.url
         }
-        val disc = android.widget.FrameLayout(this)
-        val discIdle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
-        val discOn = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.INK) }
-        disc.background = discIdle
-        val icon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_play)
-            setColorFilter(C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
-            setPadding(dp(17), dp(17), dp(15), dp(17))
+        val thumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.argb(50, 255, 255, 255)) }
+            clipToOutline = true
         }
-        disc.addView(icon, android.widget.FrameLayout.LayoutParams(-1, -1))
-        card.addView(disc, LinearLayout.LayoutParams(dp(64), dp(64)))
+        card.addView(thumb, LinearLayout.LayoutParams(dp(176), dp(99)))
+        val still = film.backdrop.ifBlank { film.poster }
+        if (still.isNotBlank()) Img.load(this, "w300", still, dp(176), thumb)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply {
-            text = "ÖNERİLEN"
+            text = "SENİN İÇİN EN İYİ KAYNAK"
             textSize = 12f
             letterSpacing = 0.22f
-            setTextColor(Color.argb(165, 255, 255, 255))
+            setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255))
             typeface = ui.font(700)
         })
         col.addView(TextView(this).apply {
-            text = "Oynat  ·  ${sourceName(stream)}"
+            text = sourceLine(stream)
             textSize = 26f
             setTextColor(Color.WHITE)
-            typeface = ui.font(700)
+            typeface = ui.font(800)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = listOf(sourceLine(stream), sizeText(stream)).filter { it.isNotBlank() }.joinToString("  ·  ")
+            text = listOfNotNull(memoryBadge(stream), sourceName(stream), sizeText(stream).takeIf { it.isNotBlank() }).joinToString("  ·  ")
             textSize = 16f
-            setTextColor(Color.argb(185, 255, 255, 255))
+            setTextColor(Color.argb(195, 255, 255, 255))
             typeface = ui.font(500)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(4), 0, 0)
         })
-        card.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(22) })
-        val badges = ArrayList<(Boolean) -> Unit>()
-        memoryBadge(stream)?.let {
-            val (b, paint) = cardBadge(it)
-            card.addView(b, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16) })
-            badges += paint
+        card.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(26); rightMargin = dp(20) })
+        // "Oynat": the card takes the remote; the button only shows what a press does.
+        val play = HomeLook.play(ui, this, "Oynat") { filmAccent }.apply {
+            isFocusable = false
+            isClickable = false
+            onFocusChangeListener = null
         }
+        card.addView(play, LinearLayout.LayoutParams(-2, ui.u(76)))
         card.setOnClickListener {
             remember("choices", signature(stream))
             play(stream)
         }
         card.setOnFocusChangeListener { view, focused ->
-            view.background = if (focused) focusedLook else idle()
-            disc.background = if (focused) discOn else discIdle
-            icon.setColorFilter(if (focused) Color.WHITE else C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
-            ink(view, focused)
-            badges.forEach { it(focused) }
-            grow(view, focused, 1.03f)
+            view.background = look(focused)
+            HomeLook.stylePlay(ui, play, filmAccent, focused)
+            ui.lift(play, focused, D.GROW_CARD, 26)
+            if (focused && !Fx.held) play.post { Fx.shine(play) }
+            grow(view, focused, 1.02f)
             if (focused) focusedUrl = stream.url
         }
         return card

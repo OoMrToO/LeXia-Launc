@@ -1797,7 +1797,7 @@ class ExploreActivity : Activity() {
         word.maxLines = 1
         word.ellipsize = TextUtils.TruncateAt.END
         box.addView(word, ui.fl(ui.match, ui.wrap, Gravity.CENTER).apply { bottomMargin = ui.u(24) })
-        platformLogo(name)?.let { (path, own) ->
+        HomeLook.platformLogo(name)?.let { (path, own) ->
             val logo = ImageView(this)
             logo.adjustViewBounds = true
             logo.maxWidth = ui.u(190)
@@ -1818,19 +1818,6 @@ class ExploreActivity : Activity() {
         n.gravity = Gravity.CENTER
         box.addView(n, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { bottomMargin = ui.u(16) })
         return finishTile(col, box, best, brand, open)
-    }
-
-    /** The platform's logo on TMDB, and whether it keeps its own colours; null: its name is written. */
-    private fun platformLogo(name: String): Pair<String, Boolean>? {
-        val n = name.lowercase(Locale.ROOT)
-        return when {
-            "netflix" in n -> "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" to true
-            "disney" in n -> "/gJ8VX6JSu3ciXHuC2dDGAo2lvwM.png" to false
-            "prime" in n || "amazon" in n -> "/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png" to false
-            "apple" in n || n == "tv+" -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
-            n == "max" || "hbo" in n -> "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png" to false
-            else -> null
-        }
     }
 
     /** A tile's white rim, growth and coloured light when chosen; the page's picture follows it. */

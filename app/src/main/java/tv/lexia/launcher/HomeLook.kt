@@ -160,4 +160,43 @@ internal object HomeLook {
         v.foreground = r
         glow(v, c)
     }
+
+    /** The platform's logo on TMDB, and whether it keeps its own colours; null: its name is written. */
+    fun platformLogo(name: String): Pair<String, Boolean>? {
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            "netflix" in n -> "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" to true
+            "disney" in n -> "/gJ8VX6JSu3ciXHuC2dDGAo2lvwM.png" to false
+            "prime" in n || "amazon" in n -> "/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png" to false
+            "apple" in n || n == "tv+" -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
+            n == "max" || "hbo" in n -> "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png" to false
+            else -> null
+        }
+    }
+
+    /** The glass capsule a row of [segment]s sits in (Keşfet's top bar, the screens' tabs). */
+    fun capsule(ui: Ui, row: LinearLayout) {
+        row.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
+        row.background = ui.glass(Color.argb(30, 255, 255, 255), 32, 2, 0.9f)
+    }
+
+    /** One part of a [capsule]: the current one faintly lit, white with dark words while chosen. */
+    fun segment(ui: Ui, label: String, current: Boolean, size: Int = 20): TextView {
+        val b = ui.text(label, size, C.TEXT2, 600)
+        b.gravity = Gravity.CENTER
+        b.isFocusable = true
+        b.isClickable = true
+        b.setPadding(ui.u(24), 0, ui.u(24), 0)
+        fun style(f: Boolean) {
+            b.background = when {
+                f -> ui.round(Color.WHITE, 26)
+                current -> ui.round(Color.argb(46, 255, 255, 255), 26)
+                else -> null
+            }
+            b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
+        }
+        style(false)
+        b.setOnFocusChangeListener { _, f -> style(f) }
+        return b
+    }
 }

@@ -122,7 +122,7 @@ class SettingsActivity : Activity() {
         previewBox.visibility = View.GONE
         left.addView(previewBox, ui.ll(ui.u(Preview.W), ui.u(Preview.H)))
         preview = Preview(this, ui, prefs)
-        pageTitle = ui.text("", 46, C.TEXT, 600)
+        pageTitle = ui.text("", 52, C.TEXT, 800)
         pageTitle.gravity = Gravity.CENTER
         left.addView(pageTitle, ui.ll(ui.wrap, ui.wrap, top = 44))
         subTitle = ui.text("", 21, C.TEXT3, 500)
@@ -237,15 +237,13 @@ class SettingsActivity : Activity() {
         group = null
         for (item in items) {
             when (item) {
+                // One glass pane for the whole page (as the other screens' panels); the headings inside it.
                 is Header -> {
+                    val pane = section()
                     val t = ui.label(item.text, C.TEXT3)
-                    list.addView(t, ui.ll(ui.wrap, ui.wrap, left = 30, top = if (list.childCount == 0) 0 else 44, bottom = 14))
-                    group = null
+                    pane.addView(t, ui.ll(ui.wrap, ui.wrap, left = 30, top = if (pane.childCount == 0) 18 else 34, bottom = 10))
                 }
-                is Note -> {
-                    group = null
-                    list.addView(noteView(item), ui.ll(ui.match, ui.wrap, bottom = 10))
-                }
+                is Note -> section().addView(noteView(item), ui.ll(ui.match, ui.wrap, top = 6, bottom = 6))
                 is Row -> section().addView(rowView(item, page), ui.ll(ui.match, ui.wrap))
             }
         }

@@ -144,4 +144,12 @@ object Img {
         if (s !== b) s.recycle()
         return n > 0 && sum / n < 0.35
     }
+
+    /** The picture an [ImageView] shows, also while it still fades in over its placeholder (its last layer). */
+    fun bitmapOf(v: ImageView): android.graphics.Bitmap? = when (val d = v.drawable) {
+        is android.graphics.drawable.BitmapDrawable -> d.bitmap
+        is android.graphics.drawable.TransitionDrawable ->
+            (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        else -> null
+    }
 }

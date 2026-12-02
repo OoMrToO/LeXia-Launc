@@ -24,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -79,6 +80,12 @@ class SearchActivity : Activity() {
     private var token = 0
     private var lastQuery: String? = null
     private var backFor = ""
+    /** Under the titles: the chosen one's name in its own light, IMDb and a line of facts (HomeLook). */
+    private lateinit var peek: LinearLayout
+    private lateinit var peekTitle: TextView
+    private lateinit var peekMeta: LinearLayout
+    private var peekFor = ""
+    private var peekSoon = Runnable {}
     /** Pressing OK on the keyboard: the remote goes down to the first result once they are in. */
     private var jumpWhenReady = false
 
@@ -115,8 +122,9 @@ class SearchActivity : Activity() {
         // The search box: a magnifier, the words, a white edge while the remote is on it.
         val field = ui.hbox()
         field.gravity = Gravity.CENTER_VERTICAL
-        val idle = ui.glass(Color.argb(34, 255, 255, 255), 44, 2, 0.9f)
-        val on = ui.round(Color.argb(52, 255, 255, 255), 44, 2, Color.WHITE)
+        // A glass capsule, as Keşfet's tabs.
+        val idle = ui.glass(Color.argb(34, 255, 255, 255), 48, 2, 0.9f)
+        val on = ui.round(Color.argb(52, 255, 255, 255), 48, 2, Color.WHITE)
         field.background = idle
         field.setPadding(ui.u(34), 0, ui.u(34), 0)
         val glass = ImageView(this)
@@ -170,7 +178,18 @@ class SearchActivity : Activity() {
         page.addView(titlesLabel, ui.ll(w, w, top = 34, bottom = 6))
         titlesRow = row()
         titlesScroll = scroller(titlesRow)
-        page.addView(titlesScroll, ui.ll(m, ui.u(420)))
+        page.addView(titlesScroll, ui.ll(m, ui.u(370)))
+        peek = ui.vbox()
+        peekTitle = ui.text("", 50, C.TEXT, 800)
+        peekTitle.letterSpacing = -0.02f
+        peekTitle.maxLines = 1
+        peekTitle.ellipsize = TextUtils.TruncateAt.END
+        peek.addView(peekTitle, ui.ll(ui.u(1500), w))
+        peekMeta = ui.hbox()
+        peekMeta.gravity = Gravity.CENTER_VERTICAL
+        peek.addView(peekMeta, ui.ll(w, w, top = 10))
+        peek.visibility = View.GONE
+        page.addView(peek, ui.ll(m, w, top = 2, bottom = 30))
 
         genreLabel = ui.label("TÜRLER", C.TEXT3)
         page.addView(genreLabel, ui.ll(w, w, top = 4, bottom = 6))
@@ -337,6 +356,7 @@ class SearchActivity : Activity() {
         titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, list.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
+        showPeek(list.firstOrNull())
         peopleLabel.visibility = View.GONE
         peopleScroll.visibility = View.GONE
         peopleRow.removeAllViews()
@@ -353,6 +373,7 @@ class SearchActivity : Activity() {
         titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, shown.map { titleCard(it, keep = total > 0) })
         titlesScroll.scrollTo(0, 0)
+        showPeek(shown.firstOrNull())
         peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
@@ -374,6 +395,7 @@ class SearchActivity : Activity() {
         titlesScroll.visibility = View.VISIBLE
         fill(titlesRow, all.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
+        showPeek(all.firstOrNull())
         peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
@@ -517,25 +539,13 @@ class SearchActivity : Activity() {
         Img.load(this, "w500", p.poster, ui.u(cw), img)
         ui.risingBadge(poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
-        val title = ui.text(p.title, 19, C.TEXT2, 500)
-        title.maxLines = 1
-        title.ellipsize = TextUtils.TruncateAt.END
-        val score = TmdbDiscover.score["${p.kind}:${p.id}"]
-        val sub = ui.text(
-            listOfNotNull(
-                p.year.takeIf { it.isNotBlank() },
-                if (p.isSeries) "Dizi" else "Film",
-                score?.takeIf { it > 0 }?.let { String.format(tr, "TMDB %.1f", it) }
-            ).joinToString("  ·  "),
-            16, C.TEXT3, 500
-        )
-        sub.maxLines = 1
+        // The name and facts show under the row for the chosen one (showPeek), not under each poster.
+        poster.contentDescription = p.title
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
-            Fx.marquee(title, f)
-            title.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) {
+                showPeek(p)
                 backdrop(p)
                 Preload.soon(this, p)
             }
@@ -546,8 +556,6 @@ class SearchActivity : Activity() {
             DetailActivity.open(this, p, row = DetailActivity.rowAround(poster))
         }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
-        col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 14))
-        col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         col.tag = poster
         return col
@@ -609,6 +617,43 @@ class SearchActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
         col.tag = photo
         return col
+    }
+
+    /** The chosen title under the row: its name in its own light (once its picture is read), IMDb, facts. */
+    private fun showPeek(p: Pick?) {
+        if (p == null) {
+            peek.visibility = View.GONE
+            peekFor = ""
+            return
+        }
+        peek.visibility = View.VISIBLE
+        if (peekFor == p.key) return
+        peekFor = p.key
+        peekTitle.text = p.title
+        HomeLook.tintTitle(peekTitle, 0)
+        peekMeta.removeAllViews()
+        if (p.imdb > 0) peekMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+        val score = TmdbDiscover.score["${p.kind}:${p.id}"]
+        val facts = listOfNotNull(
+            p.year.takeIf { it.isNotBlank() },
+            if (p.isSeries) "Dizi" else "Film",
+            p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() },
+            score?.takeIf { it > 0 && p.imdb <= 0 }?.let { String.format(tr, "TMDB %.1f", it) }
+        ).joinToString("  ·  ")
+        peekMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
+        val path = p.backdrop.ifBlank { p.poster }
+        if (path.isBlank() || isDestroyed || isFinishing) return
+        val want = p.key
+        // A moment after the remote stops: passing posters ask for nothing.
+        handler.removeCallbacks(peekSoon)
+        peekSoon = Runnable {
+            if (isDestroyed || isFinishing || peekFor != want) return@Runnable
+            pictures.execute {
+                val c = try { Net.bitmap("https://image.tmdb.org/t/p/w300$path", 300, true) { peekFor == want }?.let { Fx.accent(it) } ?: 0 } catch (e: Exception) { 0 }
+                runOnUiThread { if (!isFinishing && peekFor == want) HomeLook.tintTitle(peekTitle, c) }
+            }
+        }
+        handler.postDelayed(peekSoon, 200)
     }
 
     // ---------- The picture behind ----------
