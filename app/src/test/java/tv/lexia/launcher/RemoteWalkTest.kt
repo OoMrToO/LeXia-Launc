@@ -1,0 +1,264 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * The remote on every page, as on the TV: from everything the remote can stand on, each arrow.
+ * Nothing may take the remote while it cannot be seen (see-through or hidden), the remote may never
+ * be lost, an arrow never leaves the page, and everything on screen that looks pressable can be
+ * reached with the arrows from where the page puts the remote.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class RemoteWalkTest {
+    private fun settle(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(50)
+        }
+    }
+
+    private fun day(offset: Int): String {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_YEAR, offset)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
+    }
+
+    private fun film(
+        title: String, id: Int, kind: String = "movie", provider: String = "", release: String = "", digital: String = "",
+        where: List<String> = emptyList()
+    ) = Pick(
+        title = title, meta = "", overview = "Uzak bir gezegende geçen, kum ve güç üzerine destansı bir hikâye.", backdrop = "/b$id.jpg",
+        reason = "", trailer = "abcdefghijk", logo = "", imdb = 7.8, year = "2026", genres = listOf("Dram", "Macera"), runtime = 130,
+        poster = "/p$id.jpg", kind = kind, id = id, provider = provider, release = release, digital = digital,
+        tagline = "Bir slogan.", where = where
+    )
+
+    private fun views(v: View): List<View> =
+        listOf(v) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+
+    private fun alphaOf(v: View): Float {
+        var a = 1f
+        var x: View? = v
+        while (x != null) {
+            a *= x.alpha
+            x = x.parent as? View
+        }
+        return a
+    }
+
+    /** What a person sees: shown, not see-through, with some of it on the screen. */
+    private fun seen(v: View): Boolean = v.isShown && alphaOf(v) > 0.05f && v.width > 0 && v.height > 0 && v.getGlobalVisibleRect(Rect())
+
+    private fun name(v: View?): String {
+        v ?: return "hiçbir şey"
+        val text = views(v).firstNotNullOfOrNull { (it as? android.widget.TextView)?.text?.toString()?.takeIf { t -> t.isNotBlank() } }
+        val pick = (v.getTag(R.id.lexia_pick) as? Pick)?.title
+        val r = Rect().also { v.getGlobalVisibleRect(it) }
+        return "${v.javaClass.simpleName}[" + (pick ?: text ?: v.contentDescription ?: v.tag ?: "") + "] @${r.left},${r.top}"
+    }
+
+    private val dirs = listOf(
+        KeyEvent.KEYCODE_DPAD_LEFT to View.FOCUS_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to View.FOCUS_RIGHT,
+        KeyEvent.KEYCODE_DPAD_UP to View.FOCUS_UP, KeyEvent.KEYCODE_DPAD_DOWN to View.FOCUS_DOWN
+    )
+    private fun arrow(key: Int) = when (key) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "◀"; KeyEvent.KEYCODE_DPAD_RIGHT -> "▶"; KeyEvent.KEYCODE_DPAD_UP -> "▲"; else -> "▼"
+    }
+
+    private val problems = ArrayList<String>()
+    private var presses = 0
+
+    /**
+     * Walks [scenario]'s page. [edgesLeave]: arrows that may leave the page on purpose (a film page
+     * turning to the row's next film); [prepare] runs first (a page's first press, a tab).
+     */
+    private fun <T : Activity> walk(
+        page: String, scenario: ActivityScenario<T>, prepare: (T) -> Unit = {}, from: Int = 0,
+        mayLeave: (View, Int) -> Boolean = { _, _ -> false }
+    ): Int {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        scenario.onActivity { prepare(it) }
+        settle(1500)
+        lateinit var starts: List<View>
+        var first: View? = null
+        scenario.onActivity { a ->
+            views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+            first = a.window.decorView.findFocus()
+            // Off the TV (touch mode) a scrolling box can keep the remote itself; on the TV it hands
+            // it to the first thing inside, as here once those can take it.
+            first?.let { f -> if (f is ViewGroup && views(f).drop(1).any { it.isFocusable }) { f.clearFocus(); f.requestFocus(); first = a.window.decorView.findFocus() } }
+            // A box holding pressable things (a scrolling row) passes the remote on; it never keeps it.
+            starts = views(a.window.decorView).filter { v ->
+                v.isFocusable && v.isEnabled && seen(v) && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable })
+            }
+            if (from == 0) println("REMOTE-START $page: ${name(first)}")
+            if (from > 0) Unit else if (first == null) problems.add("$page: sayfa açılınca kumanda hiçbir yerde değil")
+            else if (!seen(first!!)) problems.add("$page: sayfa açılınca kumanda görünmeyen bir yerde: ${name(first)}")
+        }
+        // Everything pressable on screen can be reached from where the page starts.
+        if (from == 0) scenario.onActivity { a ->
+            val from = first ?: starts.firstOrNull() ?: return@onActivity
+            for (v in unreachable(a, from)) problems.add("$page: ekranda ama kumandayla gidilemiyor: ${name(v)}")
+        }
+        // Each arrow from each place: the page's own handling first, then Android's search.
+        val steps = starts.flatMap { st -> dirs.map { st to it } }
+        for (i in from until steps.size) {
+            val (s, kd) = steps[i]
+            val (key, d) = kd
+            var stop = false
+            var left = false
+            scenario.onActivity { a ->
+                if (a.isFinishing || !s.isAttachedToWindow || !seen(s)) return@onActivity
+                if (!s.requestFocus()) return@onActivity
+                presses++
+                while (shadowOf(app).nextStartedActivity != null) { }
+                val used = a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                if (!used && !a.isFinishing) a.window.decorView.findFocus()?.focusSearch(d)?.requestFocus()
+                val started = shadowOf(app).nextStartedActivity
+                if (a.isFinishing || started != null) {
+                    if (a.isFinishing && mayLeave(s, key)) left = true
+                    else if (a.isFinishing) { problems.add("$page: ${name(s)} üzerinde ${arrow(key)} sayfayı kapattı"); stop = true }
+                    else problems.add("$page: ${name(s)} üzerinde ${arrow(key)} başka sayfa açtı: ${started!!.component?.shortClassName}")
+                }
+            }
+            if (stop) return -1
+            // As meant (the row's next film): the page is opened again, and the walk goes on after this.
+            if (left) return i + 1
+            // What the remote is on now, once what was moving has come in.
+            var now: View? = null
+            scenario.onActivity { a -> now = a.window.decorView.findFocus() }
+            if (now != null && (!now!!.isShown || alphaOf(now!!) <= 0.05f)) settle(700)
+            // Once the page has settled after the press (its own waits and slides, by the clock).
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(800))
+            scenario.onActivity { a ->
+                val now = a.window.decorView.findFocus()
+                when {
+                    a.isFinishing -> return@onActivity
+                    now == null -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} kumanda kayboldu")
+                    !now.isShown || alphaOf(now) <= 0.05f -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} görünmeyen yere gitti: ${name(now)}")
+                    // Nothing showing that the remote can no longer get to (İzle and Fragman over a row).
+                    else -> for (v in unreachable(a, now)) problems.add("$page: ${name(s)} üzerinde ${arrow(key)} sonra ekranda ama gidilemiyor: ${name(v)}")
+                }
+            }
+            if (stop) return -1
+        }
+        return -1
+    }
+
+    /** Pressable things on screen the arrows cannot reach from [from]. */
+    private fun unreachable(a: Activity, from: View): List<View> {
+        views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+        val shown = views(a.window.decorView).filter { v ->
+            v.isFocusable && v.isEnabled && seen(v) && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable })
+        }
+        val reached = HashSet<View>()
+        val todo = ArrayDeque(listOf(from))
+        while (todo.isNotEmpty()) {
+            val v = todo.removeFirst()
+            if (!reached.add(v)) continue
+            for ((_, d) in dirs) v.focusSearch(d)?.let { if (it !in reached) todo.add(it) }
+        }
+        return shown.filter { it !in reached }
+    }
+
+    private fun report() {
+        println("REMOTE WALK sorun=" + problems.size + " basış=" + presses)
+        problems.distinct().forEach { println("REMOTE " + it) }
+        check(problems.isEmpty()) { "Kumanda sorunları:\n" + problems.distinct().joinToString("\n") }
+        // The walk really pressed (a page that opened empty would pass by itself).
+        check(presses > 300) { "Too few presses: $presses" }
+    }
+
+    @Test fun everyPage() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val films = listOf(
+            film("Kum Gezegeni", 1, provider = "Netflix", where = listOf("Netflix")),
+            film("Atom", 2, provider = "Netflix", where = listOf("Netflix")),
+            film("Tetikçi", 3, provider = "Amazon Prime Video", where = listOf("Amazon Prime Video")),
+            film("Pembe", 4, provider = "Disney Plus"),
+            film("Örümcek", 5, digital = day(3)),
+            film("Kimya", 6, kind = "tv", provider = "Netflix")
+        )
+        val soon = film("Yolculuk", 7, release = day(2))
+        fun arr(list: List<Pick>) = JSONArray().apply { list.forEach { put(it.toJson()) } }
+        File(app.filesDir, "pick.json").writeText(JSONObject()
+            .put("picks", arr(films)).put("platforms", arr(films.take(4))).put("top10", arr(films.take(4)))
+            .put("soon", arr(listOf(soon))).put("cinema", arr(listOf(soon))).put("digital", arr(listOf(films[4])))
+            .toString())
+        Prefs(app).watchlist = films.take(3)
+        val store = MediaPlaybackStore(app)
+        store.save("tt1", 40 * 60_000L, 120 * 60_000L); store.saveLast(films[1].key, "tt1"); WatchHistory(app).played(films[1])
+        SearchActivity.pool = films
+        DuelActivity.pending = films
+
+        fun <T : Activity> page(
+            name: String, cls: Class<T>, intent: Intent? = null, mayLeave: (View, Int) -> Boolean = { _, _ -> false },
+            prepare: (T) -> Unit = {}
+        ) {
+            try {
+                var at = 0
+                while (at >= 0) {
+                    val sc = if (intent != null) ActivityScenario.launch<T>(intent) else ActivityScenario.launch(cls)
+                    at = sc.use { settle(3500); walk(name, it, prepare, at, mayLeave) }
+                }
+            } catch (e: Throwable) {
+                problems.add("$name: açılmadı ya da sınanamadı: $e")
+            }
+        }
+        page("Keşfet", ExploreActivity::class.java)
+        page("Arama", SearchActivity::class.java)
+        page("Platformlarda yeni", PlatformMonthActivity::class.java)
+        page("Takvim", CalendarActivity::class.java)
+        page("Afiş duvarı", PosterWallActivity::class.java)
+        page("Film düellosu", DuelActivity::class.java)
+        page("Ayarlar", SettingsActivity::class.java)
+        page("Kütüphanem", WatchHistoryActivity::class.java)
+        page("Hafta sonu", WeekendActivity::class.java) { a ->
+            views(a.window.decorView).firstOrNull { it.contentDescription == "Başla" }?.performClick()
+        }
+        page("Uygulamalar", AppsActivity::class.java)
+        page("Eklentiler", MediaAddonsActivity::class.java)
+        page("Ana ekran rehberi", HomeGuideActivity::class.java)
+        page("Film gecesi", CinemaNightActivity::class.java)
+        // A film page on its own (no row around it): its opening card, then the full page.
+        DetailActivity::class.java.getDeclaredField("siblings").apply { isAccessible = true }.set(null, emptyList<Pick>())
+        page("Film giriş", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", films[0].toJson().toString()))
+        page("Film sayfası", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", films[0].toJson().toString()).putExtra("full", true))
+        page("Dizi sayfası", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", films[5].toJson().toString()).putExtra("full", true))
+        // Opened from a row: ◀ and ▶ past the buttons turn to the row's films (that closes this page).
+        DetailActivity::class.java.getDeclaredField("siblings").apply { isAccessible = true }.set(null, films.take(3))
+        page("Film giriş (satırdan)", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", films[1].toJson().toString()),
+            mayLeave = { v, key ->
+                // Only past the ends of the buttons' row: ◀ on the first, ▶ on the last.
+                val row = v.parent as? ViewGroup
+                val kids = row?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.filter { it.isShown && it.isFocusable } }.orEmpty()
+                (key == KeyEvent.KEYCODE_DPAD_LEFT && kids.firstOrNull() === v) || (key == KeyEvent.KEYCODE_DPAD_RIGHT && kids.lastOrNull() === v)
+            })
+        DetailActivity::class.java.getDeclaredField("siblings").apply { isAccessible = true }.set(null, emptyList<Pick>())
+        page("Ana ekran", MainActivity::class.java)
+        report()
+    }
+}
