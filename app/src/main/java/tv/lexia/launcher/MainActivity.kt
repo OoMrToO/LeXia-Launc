@@ -48,6 +48,17 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 
     companion object {
+        /**
+         * Each film once, whichever list it came from: Listem's copy and the day's list's may carry
+         * different pictures (their key), so the TMDB id, and the name with the year, decide
+         * (TV photo, 2 Aralık: "Kararsız görünüyorsun" offered Odyssey twice).
+         */
+        internal fun oneEach(list: List<Pick>): List<Pick> {
+            val tr = Locale("tr", "TR")
+            return list.distinctBy { if (it.id > 0) "${it.kind}:${it.id}" else it.key }
+                .distinctBy { it.title.trim().lowercase(tr) + "|" + it.year.take(4) }
+        }
+
         /** How long the greeting stays when the home screen opens. */
         private const val GREETING_MS = 6_000L
         /** "Short" for a weeknight: ends within an hour and 45 minutes. */
@@ -1816,12 +1827,14 @@ class MainActivity : Activity() {
         if (idle || menu != null || updateWall != null || morning != null || !hasWindowFocus()) return
         val taste = Taste.cached(this)
         val tired = Taste.fatigue(this)
-        val pool = (prefs.watchlist + allPicks).distinctBy { it.key }
+        // One film once: Listem's copy and the day's list's may carry different pictures (their key),
+        // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
+        val pool = oneEach(prefs.watchlist + allPicks)
             .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isFinished(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
             .filter { p -> p.genres.none { it in taste.disliked } }
         if (pool.size < 3) return
         val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
-        val other = Taste.outside(pool, taste).firstOrNull { o -> best.take(2).none { it.key == o.key } }
+        val other = Taste.outside(pool, taste).firstOrNull { o -> oneEach(best.take(2) + o).size == 3 }
         val three = if (other != null) best.take(2) + other else best.take(3)
         undecidedShownAt = System.currentTimeMillis()
         Taste.nudged(this, "undecided")

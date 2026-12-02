@@ -347,11 +347,26 @@ class ExploreActivity : Activity() {
         list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { it.imdb })
 
     private fun matchesYears(p: Pick): Boolean {
-        val y = yearOf(p)
+        val (from, to) = yearRange() ?: return true
+        return yearOf(p) in from..to
+    }
+
+    /** This year (by the TV's clock). */
+    private fun thisYear() = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+    /**
+     * The years chosen, first to last; null for all. "now" this year, "last" last year, "3y" the
+     * last three, "2020" a decade, "old" before 2000 (TV, 2 Aralık: "2020'ler" was too wide to find the new ones).
+     */
+    private fun yearRange(): Pair<Int, Int>? {
+        val y = thisYear()
         return when (years) {
-            "" -> true
-            "old" -> y in 1..1999
-            else -> years.toIntOrNull()?.let { y in it..it + 9 } == true
+            "" -> null
+            "now" -> y to y
+            "last" -> y - 1 to y - 1
+            "3y" -> y - 2 to y
+            "old" -> 1 to 1999
+            else -> years.toIntOrNull()?.let { it to it + 9 }
         }
     }
 
@@ -572,6 +587,9 @@ class ExploreActivity : Activity() {
     }
 
     private fun yearsName() = when (years) {
+        "now" -> "${thisYear()}"
+        "last" -> "${thisYear() - 1}"
+        "3y" -> "Son 3 yıl"
         "2020" -> "2020'ler"
         "2010" -> "2010'lar"
         "2000" -> "2000'ler"
@@ -662,8 +680,9 @@ class ExploreActivity : Activity() {
                     }
                 }
                 3 -> {
-                    val v = listOf("", "2020", "2010", "2000", "old")
-                    Dialogs.chooseOne(this, "Yıl", listOf("Bütün yıllar", "2020'ler", "2010'lar", "2000'ler", "2000'den önce"), v.indexOf(years).coerceAtLeast(0)) {
+                    val v = listOf("", "now", "last", "3y", "2020", "2010", "2000", "old")
+                    val y = thisYear()
+                    Dialogs.chooseOne(this, "Yıl", listOf("Bütün yıllar", "Bu yıl ($y)", "Geçen yıl (${y - 1})", "Son 3 yıl", "2020'ler", "2010'lar", "2000'ler", "2000'den önce"), v.indexOf(years).coerceAtLeast(0)) {
                         years = v[it]; apply()
                     }
                 }
@@ -792,11 +811,17 @@ class ExploreActivity : Activity() {
     private var row: LinearLayout? = null
     private var more: View? = null
 
+    /** A title's score for the order: IMDb's from LeXia's list, else TMDB's (titles asked of TMDB). */
+    private fun scoreOf(p: Pick): Double = if (p.imdb > 0) p.imdb else TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
+
     private fun ordered(list: List<Pick>): List<Pick> = when (sort) {
+        // Years chosen and no order: the newest year first (the better scored first within it).
+        "" -> if (years.isNotEmpty()) list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { scoreOf(it) })
+            else list.sortedByDescending { it.imdb }
         "new" -> list.sortedWith(compareBy<Pick> { val d = days(it); if (d == null || d > 0) Int.MAX_VALUE else -d }
             .thenByDescending { yearOf(it) }.thenByDescending { it.imdb })
         "az" -> java.text.Collator.getInstance(tr).let { c -> list.sortedWith { x, y -> c.compare(x.title, y.title) } }
-        else -> list.sortedByDescending { it.imdb }
+        else -> list.sortedByDescending { scoreOf(it) }
     }
 
     private fun show() {
@@ -818,10 +843,20 @@ class ExploreActivity : Activity() {
             showRows()
             return
         }
-        found = smart?.second ?: ordered(all.filter { matches(it) && inGenrePage(it) })
+        cardsFrom = grid.childCount
+        local = smart?.second ?: all.filter { matches(it) && inGenrePage(it) }
+        found = if (smart != null) local else ordered(local)
+        tmdbPage = 0
+        tmdbBusy = false
+        tmdbDone = smart != null || !askTmdb()
+        if (!tmdbDone) fetchTmdb(gen)
         stage.feature(found.filter { it.imdb >= 6.5 }.take(6).ifEmpty { found.take(6) },
             if (where.isNotEmpty() && genre.isEmpty() && years.isEmpty() && minScore <= 0) "${TrailerActivity.locative(where)} yeni".uppercase(tr) else "SEÇİMİNE GÖRE")
         if (found.isEmpty()) {
+            if (!tmdbDone) {
+                countText.text = "Aranıyor…"
+                return
+            }
             countText.text = "Bu seçimde yapım yok"
             val hint = ui.text("Süz'deki seçimlerden birini gevşet.", 24, C.TEXT2, 400)
             grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))
@@ -1339,16 +1374,109 @@ class ExploreActivity : Activity() {
         }
         shown = to
         countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
-        if (found.size > shown) {
-            if (shown % cols == 0) {
-                row = ui.hbox().also { grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30)) }
-            }
-            val m = moreCard(minOf(MAX, found.size - shown))
-            row!!.addView(m)
-            more = m
-        }
+        addMoreCard()
         // Coming from the "daha göster" card: go on with the first new one.
         if (from > 0) first?.requestFocus()
+    }
+
+    /** "N daha göster" after the cards; "Daha fazla" when only TMDB has more. */
+    private fun addMoreCard() {
+        more?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        more = null
+        if (found.size <= shown && tmdbDone) return
+        if (shown % 7 == 0 || row == null) {
+            row = ui.hbox().also { grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30)) }
+        }
+        val m = moreCard(if (found.size > shown) minOf(MAX, found.size - shown) else 0)
+        (m.tag as? View)?.setOnClickListener {
+            if (found.size > shown) addMore() else if (!tmdbBusy) fetchTmdb(gen, andShow = true)
+        }
+        row!!.addView(m)
+        more = m
+    }
+
+    // ---------- The filters asked of TMDB too ----------
+
+    /** What LeXia's own list has for the filters, before TMDB's are added. */
+    private var local: List<Pick> = emptyList()
+    /** Where the cards start in the grid (after the chips). */
+    private var cardsFrom = 0
+    private var tmdbPage = 0
+    private var tmdbDone = true
+    private var tmdbBusy = false
+
+    /**
+     * True when TMDB can be asked for this choice: what LeXia's list holds is only what it gathered
+     * (TV, 2 Aralık: "Disney+ 2020'ler" found 10 titles). Not for a search, a mood, a country or
+     * yerli/yabancı, which TMDB does not know in the same way.
+     */
+    private fun askTmdb(): Boolean = BuildConfig.TMDB_API_KEY.isNotBlank() && searchTerm.isEmpty() &&
+        origin.isEmpty() && country.isEmpty() && !genrePage.startsWith(MOOD) &&
+        (genre.isNotEmpty() || years.isNotEmpty() || minScore > 0 || where.isNotEmpty() || genrePage.isNotEmpty() || length.isNotEmpty())
+
+    private fun idOf(p: Pick) = if (p.id > 0) "${p.kind}:${p.id}" else p.key
+
+    /** The next page of TMDB's titles for the filters; added to the grid (then shown, with [andShow]). */
+    private fun fetchTmdb(g: Int, andShow: Boolean = false) {
+        tmdbBusy = true
+        val page = ++tmdbPage
+        val range = yearRange()
+        val plat = where.ifEmpty { genrePage.takeIf { it.startsWith(PLAT) }?.removePrefix(PLAT).orEmpty() }
+        val genres = (genre.split(',') + listOfNotNull(genrePage.takeIf { it.isNotEmpty() && !it.contains(':') }))
+            .filter { it.isNotEmpty() }.distinct().joinToString(",")
+        val (lo, hi) = when (length) { "short" -> 0 to 90; "mid" -> 91 to 150; "long" -> 151 to 0; else -> 0 to 0 }
+        val k = kind
+        // Years chosen or "En yeni": newest first; otherwise the most watched.
+        val newest = range != null || sort == "new"
+        Thread {
+            val got = try {
+                (0 until 2).flatMap { i ->
+                    TmdbDiscover.filtered(k, (page - 1) * 2 + 1 + i, range?.first ?: 0, range?.second ?: 0, genres, plat, minScore, lo, hi, newest)
+                }
+            } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (isFinishing || g != gen) return@runOnUiThread
+                tmdbBusy = false
+                if (got.size < 40) tmdbDone = true
+                val have = found.mapTo(HashSet()) { idOf(it) }
+                val fresh = got.filter { ofKind(it) && matchesState(it) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys && have.add(idOf(it)) }
+                addTmdb(fresh, andShow)
+            }
+        }.start()
+    }
+
+    /** TMDB's titles join the grid: in order if the remote is not on the cards yet, else after them. */
+    private fun addTmdb(fresh: List<Pick>, andShow: Boolean) {
+        val onCards = grid.findFocus()?.let { f ->
+            var v: View? = f
+            while (v != null && v.parent !== grid) v = v.parent as? View
+            v != null && grid.indexOfChild(v) >= cardsFrom
+        } == true
+        if (!onCards && !andShow) {
+            // Laid out again, in order, with TMDB's among them (the first page comes in a moment).
+            val wasEmpty = found.isEmpty()
+            found = ordered(found + fresh)
+            while (grid.childCount > cardsFrom) grid.removeViewAt(grid.childCount - 1)
+            shown = 0
+            row = null
+            more = null
+            if (wasEmpty && found.isNotEmpty()) stage.feature(found.take(6), "SEÇİMİNE GÖRE")
+            if (found.isEmpty()) {
+                countText.text = "Bu seçimde yapım yok"
+                val hint = ui.text("Süz'deki seçimlerden birini gevşet.", 24, C.TEXT2, 400)
+                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))
+                return
+            }
+            addMore()
+            return
+        }
+        found = found + ordered(fresh)
+        if (andShow && found.size > shown) addMore() else {
+            countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
+            addMoreCard()
+            // Nothing new came: the remote stays on the cards (the card it was on may be gone).
+            if (andShow) ((more?.tag as? View) ?: (row?.let { r -> r.getChildAt(r.childCount - 1)?.tag as? View }))?.requestFocus()
+        }
     }
 
     private fun moreCard(n: Int, wide: Boolean = false): View {
