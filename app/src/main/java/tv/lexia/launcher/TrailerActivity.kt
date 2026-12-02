@@ -295,7 +295,7 @@ class TrailerActivity : Activity() {
     /** The green card before the first trailer. */
     private lateinit var card: TrailerAmbience.Card
     /** The film's colours behind the picture, glowing in a wide trailer's black bands. */
-    private lateinit var glow: ImageView
+    internal lateinit var glow: ImageView
     /** What the guide says about the film on screen (found off the main thread), and for which trailer. */
     private var guideFacts: List<Pair<String, String>>? = null
     private var guideFactsFor = ""
@@ -832,7 +832,9 @@ class TrailerActivity : Activity() {
                 }
             }
         }
-        frame.addView(w, 0, ui.fl(ui.match, ui.match))
+        // Above the film's glow (at the bottom), never under it: the glow lay over YouTube's picture
+        // and washed it out (TV photo, 2 Aralık). Its black covers the glow; the bands stay dark.
+        frame.addView(w, frame.indexOfChild(glow) + 1, ui.fl(ui.match, ui.match))
         return w
     }
 
