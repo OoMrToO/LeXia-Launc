@@ -150,6 +150,8 @@ android.testOptions.unitTests.all {
     // Central serves the same files.
     it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     System.getProperty("lexia.repo")?.let { repo -> it.systemProperty("lexia.repo", repo) }
+    // A failing test shows why in the CI log (its message), not only where.
+    it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
