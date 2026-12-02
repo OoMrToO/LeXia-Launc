@@ -79,6 +79,19 @@ class RemoteWalkTest {
         return "${v.javaClass.simpleName}[" + (pick ?: text ?: v.contentDescription ?: v.tag ?: "") + "] @${r.left},${r.top}"
     }
 
+    /** Why [v] cannot be seen: the first of it or its parents hidden or see-through. */
+    private fun why(v: View): String {
+        var x: View? = v
+        while (x != null) {
+            if (x.visibility != View.VISIBLE || x.alpha <= 0.05f) {
+                val vis = when (x.visibility) { View.GONE -> "GONE"; View.INVISIBLE -> "INVISIBLE"; else -> "alpha=${x.alpha}" }
+                return "${x.javaClass.simpleName}#${(x.id.takeIf { it != View.NO_ID }?.let { runCatching { x!!.resources.getResourceEntryName(it) }.getOrNull() }) ?: ""} $vis"
+            }
+            x = x.parent as? View
+        }
+        return "?"
+    }
+
     private val dirs = listOf(
         KeyEvent.KEYCODE_DPAD_LEFT to View.FOCUS_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to View.FOCUS_RIGHT,
         KeyEvent.KEYCODE_DPAD_UP to View.FOCUS_UP, KeyEvent.KEYCODE_DPAD_DOWN to View.FOCUS_DOWN
@@ -89,6 +102,8 @@ class RemoteWalkTest {
 
     private val problems = ArrayList<String>()
     private var presses = 0
+    private var pageStart = ""
+    private val pageStarts = ArrayList<String>()
 
     /**
      * Walks [scenario]'s page. [edgesLeave]: arrows that may leave the page on purpose (a film page
@@ -114,6 +129,7 @@ class RemoteWalkTest {
                 v.isFocusable && v.isEnabled && seen(v) && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable })
             }
             if (from == 0) println("REMOTE-START $page: ${name(first)}")
+            pageStart = "$page başlangıç: " + name(first) + " | " + starts.joinToString(", ") { name(it) }
             if (from > 0) Unit else if (first == null) problems.add("$page: sayfa açılınca kumanda hiçbir yerde değil")
             else if (!seen(first!!)) problems.add("$page: sayfa açılınca kumanda görünmeyen bir yerde: ${name(first)}")
         }
@@ -158,7 +174,7 @@ class RemoteWalkTest {
                 when {
                     a.isFinishing -> return@onActivity
                     now == null -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} kumanda kayboldu")
-                    !now.isShown || alphaOf(now) <= 0.05f -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} görünmeyen yere gitti: ${name(now)}")
+                    !now.isShown || alphaOf(now) <= 0.05f -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} görünmeyen yere gitti: ${name(now)} (${why(now)})").also { if (pageStart !in pageStarts) pageStarts.add(pageStart) }
                     // Nothing showing that the remote can no longer get to (İzle and Fragman over a row).
                     else -> for (v in unreachable(a, now)) problems.add("$page: ${name(s)} üzerinde ${arrow(key)} sonra ekranda ama gidilemiyor: ${name(v)}")
                 }
@@ -187,9 +203,9 @@ class RemoteWalkTest {
     private fun report() {
         println("REMOTE WALK sorun=" + problems.size + " basış=" + presses)
         problems.distinct().forEach { println("REMOTE " + it) }
-        check(problems.isEmpty()) { "Kumanda sorunları:\n" + problems.distinct().joinToString("\n") }
+        check(problems.isEmpty()) { "Kumanda sorunları:\n" + problems.distinct().joinToString("\n") + "\n" + pageStarts.joinToString("\n") }
         // The walk really pressed (a page that opened empty would pass by itself).
-        check(presses > 300) { "Too few presses: $presses" }
+        if (System.getenv("WALK_ONLY").isNullOrEmpty()) check(presses > 300) { "Too few presses: $presses" }
     }
 
     @Test fun everyPage() {
@@ -218,6 +234,8 @@ class RemoteWalkTest {
             name: String, cls: Class<T>, intent: Intent? = null, mayLeave: (View, Int) -> Boolean = { _, _ -> false },
             prepare: (T) -> Unit = {}
         ) {
+            // WALK_ONLY=<name>: one page only (looking into a finding by hand).
+            System.getenv("WALK_ONLY")?.let { if (it.isNotEmpty() && !name.startsWith(it)) return }
             try {
                 var at = 0
                 while (at >= 0) {
