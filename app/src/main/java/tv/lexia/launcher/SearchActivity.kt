@@ -85,7 +85,8 @@ class SearchActivity : Activity() {
     private lateinit var peekTitle: TextView
     private lateinit var peekMeta: LinearLayout
     private var peekFor = ""
-    private var peekSoon = Runnable {}
+    /** The colour of the picture behind the page (for [backFor]); 0 until it is read. */
+    private var backTone = 0
     /** Pressing OK on the keyboard: the remote goes down to the first result once they are in. */
     private var jumpWhenReady = false
 
@@ -641,19 +642,8 @@ class SearchActivity : Activity() {
             score?.takeIf { it > 0 && p.imdb <= 0 }?.let { String.format(tr, "TMDB %.1f", it) }
         ).joinToString("  ·  ")
         peekMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
-        val path = p.backdrop.ifBlank { p.poster }
-        if (path.isBlank() || isDestroyed || isFinishing) return
-        val want = p.key
-        // A moment after the remote stops: passing posters ask for nothing.
-        handler.removeCallbacks(peekSoon)
-        peekSoon = Runnable {
-            if (isDestroyed || isFinishing || peekFor != want) return@Runnable
-            pictures.execute {
-                val c = try { Net.bitmap("https://image.tmdb.org/t/p/w300$path", 300, true) { peekFor == want }?.let { Fx.accent(it) } ?: 0 } catch (e: Exception) { 0 }
-                runOnUiThread { if (!isFinishing && peekFor == want) HomeLook.tintTitle(peekTitle, c) }
-            }
-        }
-        handler.postDelayed(peekSoon, 200)
+        // Its colour comes with the picture behind the page (backdrop): nothing else is downloaded.
+        if (p.backdrop.isNotBlank() && p.backdrop == backFor && backTone != 0) HomeLook.tintTitle(peekTitle, backTone)
     }
 
     // ---------- The picture behind ----------
@@ -663,12 +653,19 @@ class SearchActivity : Activity() {
         val path = p.backdrop
         if (path.isBlank() || path == backFor || Fx.lite || isDestroyed || isFinishing) return
         backFor = path
+        backTone = 0
+        val key = p.key
         pictures.execute {
+            var tone = 0
             val b: Bitmap? = try {
-                Net.bitmap("https://image.tmdb.org/t/p/w780$path", ui.u(780), true)?.let { Fx.blurred(it, 8, 2) ?: it }
+                Net.bitmap("https://image.tmdb.org/t/p/w780$path", ui.u(780), true) { backFor == path }
+                    ?.let { raw -> tone = Fx.accent(raw); Fx.blurred(raw, 8, 2) ?: raw }
             } catch (e: Exception) { null }
             runOnUiThread {
-                if (b == null || isFinishing || backFor != path) return@runOnUiThread
+                if (isFinishing || backFor != path) return@runOnUiThread
+                backTone = tone
+                if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
+                if (b == null) return@runOnUiThread
                 val next = 1 - front
                 val nv = backs[next] ?: return@runOnUiThread
                 val fv = backs[front] ?: return@runOnUiThread
