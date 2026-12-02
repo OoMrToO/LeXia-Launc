@@ -324,9 +324,14 @@ class PlatformMonthActivity : Activity() {
         return chip
     }
 
+    /** Counts [showPicture]'s choices; only the latest one's picture may colour the page. */
+    private var pictureTurn = 0
+
     /** The film's picture behind the page, a moment after the remote stops on it. */
     private fun showPicture(p: Pick) {
         pictureSoon.removeCallbacksAndMessages(null)
+        // Which choice this is: an answer for an earlier one (its picture came late) changes nothing.
+        val turn = ++pictureTurn
         // The new film never wears the last one's colour, not even until its picture comes.
         paintTone(0)
         if (p.backdrop.isBlank()) {
@@ -345,6 +350,7 @@ class PlatformMonthActivity : Activity() {
                 backdrop.setImageDrawable(null)
             }
             Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false) { ok ->
+                if (turn != pictureTurn) return@load
                 val b = Img.bitmapOf(backdrop)
                 if (ok && backdrop.alpha < 1f) backdrop.animate().alpha(1f).setDuration(D.SLOW).start()
                 paintTone(if (ok && b != null) Fx.accent(b) else 0)
