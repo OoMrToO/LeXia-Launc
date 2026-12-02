@@ -1595,7 +1595,8 @@ class MediaSourcePickerActivity : Activity() {
         Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture) { ok ->
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(600).start()
-            val bmp = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            // Also while it still fades in over its placeholder (the colour was lost then).
+            val bmp = Img.bitmapOf(picture)
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 filmAccent = c
@@ -1899,8 +1900,16 @@ class MediaSourcePickerActivity : Activity() {
         frame.addView(vertical, android.widget.FrameLayout.LayoutParams(-1, -1))
         frame.addView(horizontal, android.widget.FrameLayout.LayoutParams(-1, -1))
         frame.addView(page, android.widget.FrameLayout.LayoutParams(-1, -1))
+        backdropLoading = film.backdrop
         Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture, opaque = false) { ok ->
-            val bmp = if (ok) (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap else null
+            val bmp = if (ok) Img.bitmapOf(picture) else null
+            // The recommended card waiting for this same picture takes it as it is (no second copy).
+            if (backdropLoading == film.backdrop) backdropLoading = ""
+            cardWaiting?.let { (path, thumb) ->
+                cardWaiting = null
+                if (path != film.backdrop) return@let
+                if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w1280", path, dp(176), thumb, opaque = false)
+            }
             bmp?.let { Fx.blurred(it, scale = 6, passes = 2) }?.let { picture.setImageBitmap(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
@@ -1919,6 +1928,10 @@ class MediaSourcePickerActivity : Activity() {
      */
     /** The film's own colour, read from its picture; the player takes it too. */
     private var filmAccent = 0
+
+    /** The page's backdrop while it is on its way (withBackdrop), and the recommended card waiting for it. */
+    private var backdropLoading = ""
+    private var cardWaiting: Pair<String, ImageView>? = null
     /** The name at the top (when there is no logo), in the film's light. */
     private var headTitle: TextView? = null
 
@@ -2179,9 +2192,18 @@ class MediaSourcePickerActivity : Activity() {
             clipToOutline = true
         }
         card.addView(thumb, LinearLayout.LayoutParams(dp(176), dp(99)))
-        val still = film.backdrop.ifBlank { film.poster }
-        // The page's own picture (same address as the one behind it: downloaded once, no tiny copy).
-        if (still.isNotBlank()) Img.load(this, "w1280", still, dp(176), thumb, opaque = false)
+        // The page's own picture behind it, the very one already decoded (nothing downloaded again);
+        // a film without one shows its poster, small (w300: a big poster for a small card is waste).
+        val back = film.backdrop
+        if (back.isNotBlank()) {
+            val url = if (back.startsWith("http")) back else "https://image.tmdb.org/t/p/w1280$back"
+            val have = Img.cached(url, dp(176))
+            when {
+                have != null -> thumb.setImageBitmap(have)
+                backdropLoading == back -> cardWaiting = back to thumb
+                else -> Img.load(this, "w1280", back, dp(176), thumb, opaque = false)
+            }
+        } else if (film.poster.isNotBlank()) Img.load(this, "w300", film.poster, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply {
             text = "SENİN İÇİN EN İYİ KAYNAK"

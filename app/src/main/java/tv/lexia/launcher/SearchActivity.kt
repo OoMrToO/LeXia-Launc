@@ -41,6 +41,12 @@ class SearchActivity : Activity() {
         /** Today's list, so its titles keep their richer data (trailer, IMDb) and fill the empty page. */
         @Volatile internal var pool: List<Pick> = emptyList()
 
+        /** How the picture behind the page is fetched (address, width, still wanted); tests count it. */
+        @Volatile internal var backPicture: (String, Int, () -> Boolean) -> Bitmap? = { u, w, wanted -> Net.bitmap(u, w, true, wanted) }
+
+        /** How long the remote must stay on a title before its picture behind the page is asked for. */
+        internal const val BACK_WAIT_MS = 200L
+
         fun open(ctx: Context, query: String = "", local: List<Pick> = emptyList()) {
             if (local.isNotEmpty()) pool = local
             ctx.startActivity(Intent(ctx, SearchActivity::class.java).putExtra(QUERY, query))
@@ -73,13 +79,16 @@ class SearchActivity : Activity() {
     private lateinit var peopleLabel: android.widget.TextView
     private lateinit var peopleRow: LinearLayout
     private lateinit var peopleScroll: HorizontalScrollView
-    private val backs = arrayOfNulls<ImageView>(2)
+    internal val backs = arrayOfNulls<ImageView>(2)
     private var front = 0
 
     /** Bumped on every search, so an answer that comes late is dropped. */
     private var token = 0
     private var lastQuery: String? = null
-    private var backFor = ""
+    @Volatile private var backFor = ""
+    private var backSoon = Runnable {}
+    /** Colours read from the posters already on screen (light mode, titles with no backdrop), by key. */
+    private val posterTones = HashMap<String, Int>()
     /** Under the titles: the chosen one's name in its own light, IMDb and a line of facts (HomeLook). */
     private lateinit var peek: LinearLayout
     private lateinit var peekTitle: TextView
@@ -361,7 +370,7 @@ class SearchActivity : Activity() {
         peopleLabel.visibility = View.GONE
         peopleScroll.visibility = View.GONE
         peopleRow.removeAllViews()
-        list.firstOrNull()?.let { backdrop(it) }
+        backdrop(list.firstOrNull())
     }
 
     private fun showResults(q: String, titles: List<Pick>, people: List<TmdbDiscover.Found>) {
@@ -379,7 +388,7 @@ class SearchActivity : Activity() {
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
         peopleScroll.scrollTo(0, 0)
-        titles.firstOrNull()?.let { backdrop(it) }
+        backdrop(shown.firstOrNull())
         if (total == 0) jumpWhenReady = false
         if (jumpWhenReady) jumpToResults()
     }
@@ -401,7 +410,7 @@ class SearchActivity : Activity() {
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
         peopleScroll.scrollTo(0, 0)
-        all.firstOrNull()?.let { backdrop(it) }
+        backdrop(all.firstOrNull())
         if (jumpWhenReady) jumpToResults()
     }
 
@@ -537,7 +546,14 @@ class SearchActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster, ui.u(cw), img)
+        Img.load(this, "w500", p.poster, ui.u(cw), img) { ok ->
+            // No picture behind the page to read the name's colour from (light mode, or a title with
+            // only a poster): the poster just shown gives it, nothing more downloaded.
+            if (!ok || !(Fx.lite || p.backdrop.isBlank())) return@load
+            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
+            posterTones[p.key] = c
+            if (peekFor == p.key && c != 0) HomeLook.tintTitle(peekTitle, c)
+        }
         ui.risingBadge(poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The name and facts show under the row for the chosen one (showPeek), not under each poster.
@@ -644,38 +660,63 @@ class SearchActivity : Activity() {
         peekMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
         // Its colour comes with the picture behind the page (backdrop): nothing else is downloaded.
         if (p.backdrop.isNotBlank() && p.backdrop == backFor && backTone != 0) HomeLook.tintTitle(peekTitle, backTone)
+        else if (Fx.lite || p.backdrop.isBlank()) posterTones[p.key]?.takeIf { it != 0 }?.let { HomeLook.tintTitle(peekTitle, it) }
     }
 
     // ---------- The picture behind ----------
 
-    /** The focused title's picture, blurred, cross-fading in behind the page. */
-    private fun backdrop(p: Pick) {
-        val path = p.backdrop
-        if (path.isBlank() || path == backFor || Fx.lite || isDestroyed || isFinishing) return
+    /**
+     * The focused title's picture, blurred, cross-fading in behind the page; a title with none (or
+     * no title) clears the last one's. Asked for only once the remote stays on it ([BACK_WAIT_MS]):
+     * titles passed meanwhile download nothing.
+     */
+    internal fun backdrop(p: Pick?) {
+        val path = if (p == null || Fx.lite) "" else p.backdrop
+        if (path == backFor) return
         backFor = path
         backTone = 0
+        handler.removeCallbacks(backSoon)
+        if (p == null || path.isBlank()) {
+            clearBack()
+            return
+        }
+        if (isDestroyed || isFinishing) return
         val key = p.key
-        pictures.execute {
-            var tone = 0
-            val b: Bitmap? = try {
-                Net.bitmap("https://image.tmdb.org/t/p/w780$path", ui.u(780), true) { backFor == path }
-                    ?.let { raw -> tone = Fx.accent(raw); Fx.blurred(raw, 8, 2) ?: raw }
-            } catch (e: Exception) { null }
-            runOnUiThread {
-                if (isFinishing || backFor != path) return@runOnUiThread
-                backTone = tone
-                if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
-                if (b == null) return@runOnUiThread
-                val next = 1 - front
-                val nv = backs[next] ?: return@runOnUiThread
-                val fv = backs[front] ?: return@runOnUiThread
-                nv.setImageBitmap(b)
-                nv.animate().cancel()
-                nv.alpha = 0f
-                nv.animate().alpha(0.75f).setDuration(700).start()
-                fv.animate().alpha(0f).setDuration(700).start()
-                front = next
+        backSoon = Runnable {
+            if (isDestroyed || isFinishing || backFor != path) return@Runnable
+            pictures.execute {
+                // Waited behind another picture and the remote moved on meanwhile: not downloaded.
+                if (backFor != path) return@execute
+                var tone = 0
+                val b: Bitmap? = try {
+                    backPicture("https://image.tmdb.org/t/p/w780$path", ui.u(780)) { backFor == path }
+                        ?.let { raw -> tone = Fx.accent(raw); Fx.blurred(raw, 8, 2) ?: raw }
+                } catch (e: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing || backFor != path) return@runOnUiThread
+                    backTone = tone
+                    if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
+                    if (b == null) return@runOnUiThread
+                    val next = 1 - front
+                    val nv = backs[next] ?: return@runOnUiThread
+                    val fv = backs[front] ?: return@runOnUiThread
+                    nv.setImageBitmap(b)
+                    nv.animate().cancel()
+                    nv.alpha = 0f
+                    nv.animate().alpha(0.75f).setDuration(700).start()
+                    fv.animate().alpha(0f).setDuration(700).start()
+                    front = next
+                }
             }
+        }
+        handler.postDelayed(backSoon, BACK_WAIT_MS)
+    }
+
+    /** The last title's picture goes, the same soft 700 ms as a change; the dark page stays. */
+    private fun clearBack() {
+        for (v in backs) v?.let {
+            it.animate().cancel()
+            it.animate().alpha(0f).setDuration(700).start()
         }
     }
 

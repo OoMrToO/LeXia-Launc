@@ -79,6 +79,62 @@ class DetailScreensTest {
         }
     }
 
+    /**
+     * The opening card (İzle · Fragman · Detaylar) of a film opened from a row: ▶ on İzle goes to
+     * Fragman (it went to the row's next film), ◀ on İzle and ▶ on Detaylar still turn the row.
+     */
+    @Test fun openingCardSideKeys() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        fun film(name: String, id: Int) = Pick(
+            title = name, meta = "", overview = "Bir hikâye.", backdrop = "/b$id.jpg", reason = "", trailer = "aBcDeFgHiJk", logo = "",
+            imdb = 8.3, year = "2026", genres = listOf("Macera"), runtime = 173, id = id, tagline = "Tanrılara meydan oku."
+        )
+        val row = listOf(film("Önceki", 1), film("Odyssey", 2), film("Sonraki", 3))
+        // The row it was opened from (as Keşfet does); the start itself is not needed here.
+        try { DetailActivity.open(app, row[1], row = row) } catch (e: Exception) { }
+        fun views(v: android.view.View): List<android.view.View> =
+            listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+        fun button(a: DetailActivity, label: String): android.view.View = views(a.window.decorView).first { v ->
+            v.isFocusable && v.isShown && (if (v is android.widget.TextView) v.text.toString() == label
+                else views(v).any { it is android.widget.TextView && it.text.toString() == label })
+        }
+        // As the TV's window does: the page sees the key first; unused, the focus moves that way.
+        fun press(a: DetailActivity, key: Int) {
+            val used = a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+            val dir = if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) android.view.View.FOCUS_LEFT else android.view.View.FOCUS_RIGHT
+            if (!used && !a.isFinishing) a.window.decorView.findFocus()?.focusSearch(dir)?.requestFocus()
+        }
+        fun launch(check: (DetailActivity) -> Unit) {
+            val intent = Intent(app, DetailActivity::class.java).putExtra("film", row[1].toJson().toString())
+            ActivityScenario.launch<DetailActivity>(intent).use { scenario ->
+                settle(3000)
+                scenario.onActivity { a ->
+                    views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                    check(a)
+                }
+            }
+        }
+        val right = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        val left = android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        launch { a ->
+            button(a, "İzle").requestFocus()
+            press(a, right)
+            check(!a.isFinishing) { "▶ on İzle left for the row's next film" }
+            check(a.window.decorView.findFocus() === button(a, "Fragman")) { "▶ on İzle went to ${a.window.decorView.findFocus()}" }
+            press(a, right)
+            check(!a.isFinishing && a.window.decorView.findFocus() === button(a, "Detaylar")) { "▶ on Fragman went to ${a.window.decorView.findFocus()}" }
+            // Past the last button: the row's next film, as before.
+            press(a, right)
+            check(a.isFinishing) { "▶ on Detaylar did not turn the row" }
+        }
+        launch { a ->
+            button(a, "İzle").requestFocus()
+            press(a, left)
+            check(a.isFinishing) { "◀ on İzle did not turn the row" }
+        }
+    }
+
     /** Sinema Gecesi with one film from Listem: the same look as the film page. */
     @Test fun cinemaNight() {
         val app = ApplicationProvider.getApplicationContext<Application>()

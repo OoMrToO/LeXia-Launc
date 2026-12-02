@@ -1423,12 +1423,15 @@ class DetailActivity : Activity() {
             }
             if ((k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) && event.repeatCount == 0) {
                 val row = heroButtons
-                val focus = currentFocus
+                // The window's own view in focus (what currentFocus gives on the TV; tests see it too).
+                val focus = window.decorView.findFocus()
                 val onRow = focus != null && ((row != null && focus.parent === row) || (introOn && focus.parent === introRow))
                 if (onRow && focus != null && (!::scroll.isInitialized || scroll.scrollY == 0)) {
                     val dir = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
                     val target = focus.focusSearch(dir)
-                    if ((target == null || target.parent !== row) && moveInRow(if (dir == View.FOCUS_LEFT) -1 else 1)) return true
+                    // Only past the row's end: on the opening card the buttons are introRow's, not
+                    // heroButtons' (▶ on İzle went to the next film instead of Fragman).
+                    if ((target == null || target.parent !== focus.parent) && moveInRow(if (dir == View.FOCUS_LEFT) -1 else 1)) return true
                 }
             }
             Fx.lastDir = when (event.keyCode) {

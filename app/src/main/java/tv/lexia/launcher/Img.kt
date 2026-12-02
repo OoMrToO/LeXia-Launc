@@ -33,8 +33,39 @@ class BitmapCache(megabytes: Int) : Perf.Trimmable {
 
 /** Small shared picture cache and loader for TMDB images. */
 object Img {
-    private val cache = object : LruCache<String, Bitmap>(Perf.pictureCacheMb() * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    /** A picture kept in memory and the width it was decoded for (0: its own full size). */
+    internal class Kept(val bmp: Bitmap, val asked: Int)
+
+    private val cache = object : LruCache<String, Kept>(Perf.pictureCacheMb() * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Kept) = value.bmp.byteCount
+    }
+
+    /** Decoded for [asked] (0: full size): enough for a view [want] wide. */
+    internal fun covers(asked: Int, bmpWidth: Int, want: Int): Boolean =
+        asked <= 0 || want in 1..asked || (want > 0 && bmpWidth >= want)
+
+    /**
+     * The picture kept for [url], if it is sharp enough for [width]. The same address is asked at
+     * different widths (the source page's backdrop full screen, its small card 176 wide): a copy
+     * decoded small never stands in for a big one.
+     */
+    internal fun cached(url: String, width: Int): Bitmap? =
+        cache.get(url)?.takeIf { covers(it.asked, it.bmp.width, width) }?.bmp
+
+    /** Any copy kept for [url], whatever its size (a stand-in while the sharp one comes). */
+    fun anyCached(url: String): Bitmap? = cache.get(url)?.bmp
+
+    /** Keeps [bmp] for [url]; a smaller copy never replaces a bigger one already kept. */
+    internal fun keep(url: String, bmp: Bitmap, asked: Int) {
+        val old = cache.get(url)
+        if (old != null && old.bmp !== bmp && !biggerThan(asked, bmp.width, old)) return
+        cache.put(url, Kept(bmp, asked))
+    }
+
+    private fun biggerThan(asked: Int, width: Int, old: Kept): Boolean {
+        if (old.asked <= 0) return false
+        if (asked <= 0) return true
+        return asked > old.asked || width > old.bmp.width
     }
 
     // Held here: Perf keeps its trimmables weakly.
@@ -85,7 +116,7 @@ object Img {
         }
         // A full address (an add-on's picture) is loaded as it is; anything else is a TMDB path.
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
-        cache.get(url)?.let {
+        cached(url, width)?.let {
             into.setImageBitmap(it)
             done(true)
             return
@@ -105,7 +136,7 @@ object Img {
             var bmp = Net.bitmap(url, width, opaque) { !a.isFinishing && into.tag == url }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
-                if (bmp != null) cache.put(url, bmp)
+                if (bmp != null) keep(url, bmp, width)
                 // The view may have been reused for another picture meanwhile.
                 if (into.tag == url && bmp != null) Fx.fadeIn(into, bmp)
                 done(bmp != null)

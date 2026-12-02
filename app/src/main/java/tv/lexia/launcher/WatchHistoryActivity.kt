@@ -3,6 +3,7 @@ package tv.lexia.launcher
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -57,7 +58,7 @@ class WatchHistoryActivity : Activity() {
     private var heroFor: WatchHistory.Entry? = null
     private var heroPoster: View? = null
     private var tint = 0
-    private var backFor = ""
+    @Volatile private var backFor = ""
     private lateinit var heroBox: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -587,26 +588,52 @@ class WatchHistoryActivity : Activity() {
         if (path == backFor) return
         backFor = path
         pictureSoon.removeCallbacksAndMessages(null)
+        standIn = ""
+        // A new title never wears the last one's colour, not even until its picture comes.
+        applyTint(0)
         if (path.isBlank()) {
-            applyTint(0)
             back.animate().alpha(0f).setDuration(D.MED).start()
             return
         }
         val width = resources.displayMetrics.widthPixels
+        val sharp = "https://image.tmdb.org/t/p/w1280$path"
+        // While the sharp picture is not on disk yet, the card's own (w780, already in memory) stands
+        // in behind the page at once; the sharp one then fades in over it (bulanıktan nete).
+        if (!Fx.lite && !Net.onDisk(sharp)) Img.anyCached("https://image.tmdb.org/t/p/w780$path")?.let { card ->
+            applyTint(Fx.accent(card))
+            showBack(card, fade = false)
+            standIn = path
+        }
+        // The page's picture in full (w1280, as on a big TV it shows large): downloaded only once the
+        // remote has stayed on the title 220 ms, and not at all for a title passed meanwhile.
         pictureSoon.postDelayed({ if (!isFinishing && !isDestroyed && backFor == path) pictures.execute {
-            // The cards' own picture (w780): one download serves the card and the page behind it.
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w780$path", width / 2, true) { backFor == path }
+            if (backFor != path) return@execute
+            val b = Net.bitmap(sharp, width / 2, true) { backFor == path }
             val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (isFinishing || backFor != path) return@runOnUiThread
-                applyTint(c)
+                // Not come (no internet): the stand-in and its colour stay.
                 if (b == null) return@runOnUiThread
-                back.animate().cancel()
-                back.alpha = 0f
-                back.setImageBitmap(b)
-                back.animate().alpha(1f).setDuration(D.SLOW).start()
+                applyTint(c)
+                showBack(b, fade = standIn == path)
             }
         } }, 220)
+    }
+
+    /** The title whose card picture stands in behind the page until its sharp one comes. */
+    private var standIn = ""
+
+    /** [b] behind the page: over the stand-in of the same title ([fade]), else coming up from dark. */
+    private fun showBack(b: Bitmap, fade: Boolean) {
+        back.animate().cancel()
+        if (fade && back.drawable != null) {
+            Fx.fadeIn(back, b, 500)
+            back.animate().alpha(1f).setDuration(D.SLOW).start()
+            return
+        }
+        back.alpha = 0f
+        back.setImageBitmap(b)
+        back.animate().alpha(1f).setDuration(D.SLOW).start()
     }
 
     override fun onDestroy() {
