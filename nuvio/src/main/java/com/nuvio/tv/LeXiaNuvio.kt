@@ -349,6 +349,13 @@ object LeXiaNuvio {
                 settings.setNextEpisodeThresholdMode(com.nuvio.tv.data.local.NextEpisodeThresholdMode.PERCENTAGE)
                 settings.setNextEpisodeThresholdPercent(97f)
             }
+            if (done < 6) {
+                // Films are fetched over two connections at once (Nuvio's own feature, off by default):
+                // a slow site fills the buffer sooner, so films start sooner and stop less while playing.
+                // Nuvio skips it for streams (HLS/DASH) and torrents by itself.
+                settings.setParallelNetworkEnabled(true)
+                settings.setUseParallelConnections(true)
+            }
             if (done >= 1) return@runBlocking
             settings.setPreloadNextEpisodeSources(true)
             settings.setStreamAutoPlayNextEpisodeEnabled(true)
@@ -361,7 +368,7 @@ object LeXiaNuvio {
         marks.edit().putInt("player_defaults", PLAYER_DEFAULTS).apply()
     }
 
-    private const val PLAYER_DEFAULTS = 5
+    private const val PLAYER_DEFAULTS = 6
 
     /**
      * LeXia's own language choices (Ayarlar › Oynatma ve Takip) for Nuvio's player: the audio and
