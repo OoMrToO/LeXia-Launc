@@ -11,6 +11,15 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <queries>
+        <!-- The TV's own live TV app (opens a TV channel). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:host="android.media.tv" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.cursor.item/channel" />
+        </intent>
         <package android:name="com.android.tv.settings" />
         <package android:name="com.google.android.tv.settings" />
         <intent>

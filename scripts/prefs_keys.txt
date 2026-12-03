@@ -13,7 +13,6 @@ backupChecked bool
 bg text
 bigText bool
 bootOpen bool
-bootTvApp text
 build text
 calendar bool
 card int

@@ -279,8 +279,6 @@ class Prefs(ctx: Context) {
     var appsSide: Boolean get() = bool("appsSide", false); set(v) = putBool("appsSide", v)
     /** Open LeXia when the TV starts, for boxes that start their own home screen. */
     var bootOpen: Boolean get() = bool("bootOpen", true); set(v) = putBool("bootOpen", v)
-    /** The app the TV opened on as it last started (its live TV), for going back to it. */
-    var bootTvApp: String get() = str("bootTvApp"); set(v) = putStr("bootTvApp", v)
     /**
      * Test TV: gets every new build at once, before the owner releases it to everyone (admin page ›
      * Yayın). Switched on by pressing OK seven times on Ayarlar › Hakkında › Yüklü sürüm.
