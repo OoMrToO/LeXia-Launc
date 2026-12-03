@@ -61,21 +61,12 @@ class HomeButtonService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (paused) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg !in otherHomes) {
-            // While the TV starts: the app it opened on (its live TV), to go back to.
-            if (justStarted() && pkg != packageName && pkg != "android" && pkg != "com.android.systemui" &&
-                !pkg.contains("setting", ignoreCase = true) && launchFor(pkg) != null) {
-                bootApp = pkg
-                Prefs(this).bootTvApp = pkg
-            }
-            return
-        }
+        if (pkg !in otherHomes) return
         // "TV açılınca LeXia açılsın" off: as the TV starts, Google's home screen covers its live TV;
         // the live TV comes back (once), not LeXia; LeXia only with the Home key then.
-        if (justStarted() && !sentBack && !Prefs(this).bootOpen) {
-            backToBootApp()
-            return
-        }
+        // No live TV app found: Google's home screen is never left on screen (its screensaver came
+        // after five minutes then, TV 3 Aralık); LeXia comes instead.
+        if (justStarted() && !sentBack && !Prefs(this).bootOpen && backToLiveTv()) return
         // A box's own home app may also be its live TV or satellite player: once opened from LeXia it
         // is the user's choice, never sent back. Google's home screens are always replaced.
         if (pkg !in stockHomes && pkg in opened) return
@@ -86,30 +77,51 @@ class HomeButtonService : AccessibilityService() {
         goHome()
     }
 
-    /** The app the TV showed while it started (its live TV); this start's, else the last start's. */
-    private var bootApp: String? = null
     private var sentBack = false
 
-    private fun launchFor(pkg: String): Intent? = try {
-        packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
-    } catch (e: Exception) {
-        null
+    /**
+     * The TV's own live TV app: the one that opens a TV channel. Google's home screens and
+     * screensaver are never it (TV, 3 Aralık: Google's screensaver came up instead).
+     */
+    private fun liveTvApp(): Intent? {
+        val channel = android.media.tv.TvContract.buildChannelUri(1)
+        val asks = listOf(
+            Intent(Intent.ACTION_VIEW, channel),
+            Intent(Intent.ACTION_VIEW).setDataAndType(channel, "vnd.android.cursor.item/channel")
+        )
+        for (ask in asks) {
+            val found = try {
+                packageManager.queryIntentActivities(ask, 0).map { it.activityInfo.packageName }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            for (pkg in found) {
+                if (pkg == packageName || pkg in otherHomes || pkg.contains("dream", ignoreCase = true)) continue
+                val open = try {
+                    packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
+                } catch (e: Exception) {
+                    null
+                }
+                if (open != null) return open
+            }
+        }
+        return null
     }
 
     /**
-     * "TV açılınca LeXia açılsın" off: Google TV puts its own home screen over the live TV as it
-     * starts (TV, 3 Aralık: LeXia came up then; left alone, Google's home stayed). The live TV comes
-     * back instead, once per start; LeXia only with the Home key.
+     * "TV açılınca LeXia açılsın" off: Google TV puts its own home screen over the broadcast as it
+     * starts. The TV's live TV app comes back instead, once per start; nothing else is opened.
+     * False when there is none (LeXia comes then).
      */
-    private fun backToBootApp() {
-        if (sentBack) return
-        val pkg = bootApp ?: Prefs(this).bootTvApp.ifEmpty { null } ?: return
-        val intent = launchFor(pkg) ?: return
+    private fun backToLiveTv(): Boolean {
         sentBack = true
-        opened(pkg)
-        try {
+        val intent = liveTvApp() ?: return false
+        intent.`package`?.let { opened(it) }
+        return try {
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
         } catch (e: Exception) {
+            false
         }
     }
 
