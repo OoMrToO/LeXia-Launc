@@ -64,10 +64,9 @@ class HomeButtonService : AccessibilityService() {
         if (pkg !in otherHomes) return
         // "TV açılınca LeXia açılsın" off: as the TV starts, Google's home screen covers its live TV;
         // the live TV comes back (once), not LeXia; LeXia only with the Home key then.
-        if (justStarted() && !sentBack && !Prefs(this).bootOpen) {
-            backToLiveTv()
-            return
-        }
+        // No live TV app found: Google's home screen is never left on screen (its screensaver came
+        // after five minutes then, TV 3 Aralık); LeXia comes instead.
+        if (justStarted() && !sentBack && !Prefs(this).bootOpen && backToLiveTv()) return
         // A box's own home app may also be its live TV or satellite player: once opened from LeXia it
         // is the user's choice, never sent back. Google's home screens are always replaced.
         if (pkg !in stockHomes && pkg in opened) return
@@ -112,15 +111,17 @@ class HomeButtonService : AccessibilityService() {
     /**
      * "TV açılınca LeXia açılsın" off: Google TV puts its own home screen over the broadcast as it
      * starts. The TV's live TV app comes back instead, once per start; nothing else is opened.
-     * LeXia only with the Home key.
+     * False when there is none (LeXia comes then).
      */
-    private fun backToLiveTv() {
+    private fun backToLiveTv(): Boolean {
         sentBack = true
-        val intent = liveTvApp() ?: return
+        val intent = liveTvApp() ?: return false
         intent.`package`?.let { opened(it) }
-        try {
+        return try {
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
         } catch (e: Exception) {
+            false
         }
     }
 
