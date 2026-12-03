@@ -115,6 +115,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
             }
         }
+        // "Görüntü" fits (crop, stretch, zoom) as a real size: this TV ignores a scaled video picture.
+        com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
     }
 
     /**
