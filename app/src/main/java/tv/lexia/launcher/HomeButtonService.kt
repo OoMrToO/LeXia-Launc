@@ -60,10 +60,6 @@ class HomeButtonService : AccessibilityService() {
         if (paused) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg !in otherHomes) return
-        // "TV açılınca LeXia açılsın" off: while the TV starts it stays where it went (live TV, which
-        // Google TV starts through its own home screen); LeXia only comes with the Home key then
-        // (TV, 2 Aralık: the setting was off and LeXia still came over the live TV).
-        if (justStarted() && !Prefs(this).bootOpen) return
         // A box's own home app may also be its live TV or satellite player: once opened from LeXia it
         // is the user's choice, never sent back. Google's home screens are always replaced.
         if (pkg !in stockHomes && pkg in opened) return
@@ -73,9 +69,6 @@ class HomeButtonService : AccessibilityService() {
         if (listOf("setting", "panel", "dashboard", "wifi", "network", "dialog").any { it in cls }) return
         goHome()
     }
-
-    /** The first minutes after the TV started (the boot's own screens come and go then). */
-    private fun justStarted() = android.os.SystemClock.elapsedRealtime() < BOOT_MS
 
     override fun onInterrupt() {}
 
@@ -108,8 +101,6 @@ class HomeButtonService : AccessibilityService() {
 
     companion object {
         const val HOME_KEY = "lexia_home_key"
-        /** How long after the TV starts its own screens are left alone when "TV açılınca LeXia açılsın" is off. */
-        private const val BOOT_MS = 3 * 60 * 1000L
         @Volatile var instance: HomeButtonService? = null
 
         /** Apps the user opened from LeXia since it started; they are left alone. */

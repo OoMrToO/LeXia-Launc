@@ -1271,8 +1271,7 @@ class SettingsActivity : Activity() {
             toggle(
                 "TV açılınca LeXia açılsın",
                 "Bazı kutular (özellikle uydu alıcılı olanlar) her açılışta kendi ana ekranını getirir. " +
-                    "Açıkken LeXia, TV açıldıktan birkaç saniye sonra kendini öne getirir. " +
-                    "Kapalıyken TV açılınca yayında kalır; LeXia Ana Sayfa tuşuyla açılır.",
+                    "Açıkken LeXia, TV açıldıktan birkaç saniye sonra kendini öne getirir.",
                 { prefs.bootOpen }, { prefs.bootOpen = it }
             )
         )
