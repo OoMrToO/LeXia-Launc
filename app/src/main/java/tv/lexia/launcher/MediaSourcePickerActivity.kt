@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -44,7 +45,7 @@ class MediaSourcePickerActivity : Activity() {
         private const val EXTRA_RESUME = "media.resume"
         private const val REQUEST_PLAY = 41
         /** Source tiles in a row. */
-        private const val GRID_COLUMNS = 4
+        private const val GRID_COLUMNS = 6
         /** Once the first sources are in, how long the rest get before the best so far is played. */
         private const val AUTO_WAIT_MS = 4_000L
         private const val MEMORY_SIZE = 60
@@ -1047,7 +1048,7 @@ class MediaSourcePickerActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in 0 until GRID_COLUMNS) {
                 val tile = View(this).apply { background = Fx.Shimmer(glow, dp(18).toFloat()); alpha = 1f - it * 0.35f }
-                row.addView(tile, LinearLayout.LayoutParams(0, dp(96), 1f).apply { if (i > 0) leftMargin = dp(14) })
+                row.addView(tile, LinearLayout.LayoutParams(0, dp(96), 1f).apply { if (i > 0) leftMargin = dp(12) })
             }
             content.addView(row, fullWidthParams(bottom = 16))
         }
@@ -2028,7 +2029,7 @@ class MediaSourcePickerActivity : Activity() {
         return listOf(sound, picture).filter { it.isNotBlank() }.joinToString("  ·  ")
     }
 
-    /** Sources four to a row, as tiles. */
+    /** Sources six to a row, as coloured tiles. */
     private fun addSourceGrid(list: List<List<MediaStream>>, firstNumber: Int, onCard: (List<MediaStream>, View) -> Unit) {
         list.chunked(GRID_COLUMNS).forEachIndexed { rowIndex, chunk ->
             val row = LinearLayout(this).apply {
@@ -2038,8 +2039,8 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(112), 1f).apply {
-                    if (i > 0) leftMargin = dp(14)
+                val params = LinearLayout.LayoutParams(0, dp(96), 1f).apply {
+                    if (i > 0) leftMargin = dp(12)
                 }
                 if (stream == null) {
                     row.addView(View(this), params)
@@ -2075,25 +2076,6 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
-    /** A small label on a card; dark on the white plate when the card is chosen. */
-    private fun cardBadge(label: String): Pair<TextView, (Boolean) -> Unit> {
-        val idle = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(40, 255, 255, 255)) }
-        val on = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(26, 0, 0, 0)) }
-        val t = TextView(this).apply {
-            text = label
-            textSize = 12f
-            typeface = ui.font(700)
-            maxLines = 1
-            setTextColor(Color.argb(225, 255, 255, 255))
-            setPadding(dp(9), dp(3), dp(9), dp(4))
-            background = idle
-        }
-        return t to { f: Boolean ->
-            t.background = if (f) on else idle
-            t.setTextColor(if (f) C.INK else Color.argb(225, 255, 255, 255))
-        }
-    }
-
     /** The same site's copies: OK lets one choose among them. */
     private fun chooseCopy(bundle: List<MediaStream>) {
         val rows = bundle.map { s ->
@@ -2107,70 +2089,137 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
+    /**
+     * A source as a coloured tile (the user's drawing, 4 Aralık): the picture's quality large on top,
+     * the site under it, what one hears below. 4K gold, 1080p violet, the rest dark glass. Chosen,
+     * the tile keeps its colour, takes a white rim and grows. What this TV learnt of the site
+     * (★ ✓ ⚡) and HDR are small marks in the top right corner.
+     */
     private fun sourceTile(bundle: List<MediaStream>, number: Int): View {
         val stream = bundle[0]
         val broken = bundle.all { it.url in failed }
-        fun tileBackground(focused: Boolean) = if (focused) focusedBackground() else panelBackground()
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(12), dp(16), dp(12))
-            background = tileBackground(false)
+        val res = stream.tags.resolution
+        val tier = when {
+            broken -> 0
+            res >= 2160 -> 2
+            res >= 1080 -> 1
+            else -> 0
+        }
+        val radius = dp(16).toFloat()
+        fun look(focused: Boolean) = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            when (tier) {
+                2 -> intArrayOf(Color.parseColor("#7A5E14"), Color.parseColor("#3D2F0B"))
+                1 -> intArrayOf(Color.parseColor("#5A3EC8"), Color.parseColor("#34247F"))
+                else -> intArrayOf(Color.argb(200, 46, 46, 54), Color.argb(200, 30, 30, 36))
+            }
+        ).apply {
+            cornerRadius = radius
+            if (focused) setStroke(dp(3), Color.WHITE)
+            else setStroke(dp(1), when (tier) {
+                2 -> Color.argb(90, 242, 201, 76)
+                1 -> Color.argb(70, 190, 170, 255)
+                else -> Color.argb(38, 255, 255, 255)
+            })
+        }
+        val tile = FrameLayout(this).apply {
+            background = look(false)
             isFocusable = true
             isClickable = true
             alpha = if (broken) 0.5f else 1f
             tag = stream.url
+            clipToOutline = false
         }
-        // As the approved drawing: what one hears and sees on top, the site and size under it,
-        // small badges at the bottom (what this TV learnt of the site, dubbing, HDR, 4K).
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(12), dp(10))
+        }
         val site = sourceName(stream).ifBlank { "Kaynak $number" }
         val trouble = stream.tags.troubleOn(tv)
-        val title = TextView(this).apply {
-            // What one hears on top; the picture's quality goes to the first badge, so a tile never cuts it.
-            text = if (broken) site else soundOf(stream)
-            textSize = 18f
+        val qualityText = stream.tags.resolutionName.ifBlank { "Kalite ?" }
+        val quality = TextView(this).apply {
+            text = qualityText
+            textSize = if (stream.tags.resolutionName.isBlank()) 17f else 22f
+            setTextColor(when (tier) {
+                2 -> Color.parseColor("#F5CF5A")
+                1 -> Color.parseColor("#D9CEFF")
+                else -> Color.argb(200, 255, 255, 255)
+            })
+            typeface = ui.font(800)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val name = TextView(this).apply {
+            text = site
+            textSize = 15f
             setTextColor(Color.WHITE)
             typeface = ui.font(700)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(6), 0, 0)
+        }
+        val sound = when {
+            stream.tags.turkish == "Dublaj" -> "Dublaj"
+            stream.tags.turkish == "Altyazılı" || stream.subtitles.isNotEmpty() -> "Altyazılı"
+            else -> "Orijinal"
         }
         val more = if (bundle.size > 1) "${bundle.size} seçenek" else ""
+        val warn = when {
+            broken -> failed[stream.url] ?: "Oynatılamadı"
+            trouble.isNotEmpty() -> trouble
+            memory.unreliable(site) -> "Sık açılmıyor"
+            else -> ""
+        }
         val line = TextView(this).apply {
-            text = when {
-                broken -> failed[stream.url] ?: "Oynatılamadı"
-                trouble.isNotEmpty() -> "$site  ·  $trouble"
-                else -> listOf(site, sizeText(stream), more).filter { it.isNotBlank() }.joinToString("  ·  ")
-            }
-            textSize = 14f
-            setTextColor(Color.argb(175, 255, 255, 255))
+            text = warn.ifEmpty { listOf(sound, sizeText(stream), more).filter { it.isNotBlank() }.joinToString("  ·  ") }
+            textSize = 12f
+            setTextColor(if (warn.isNotEmpty()) Color.parseColor("#FFB4A0") else Color.argb(170, 255, 255, 255))
             typeface = ui.font(500)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(1), 0, 0)
         }
-        val badges = ArrayList<(Boolean) -> Unit>()
-        val marks = LinearLayout(this).apply {
+        // The quality and, on its right, the small marks: they share the line, never cover each other.
+        val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val learnt = when {
-            broken -> null
-            memory.unreliable(site) -> "Sık açılmıyor"
-            else -> memoryBadge(stream)
+        top.addView(quality, LinearLayout.LayoutParams(0, -2, 1f))
+        column.addView(top, LinearLayout.LayoutParams(-1, -2))
+        column.addView(name)
+        column.addView(line)
+        tile.addView(column, FrameLayout.LayoutParams(-1, -1))
+
+        // Small marks beside the quality: what this TV learnt of the site, and HDR.
+        val learnt = if (broken || warn.isNotEmpty()) "" else when {
+            stream.url == bestUrl -> "★"
+            memory.proven(site) && memory.fast(site) -> "✓⚡"
+            memory.proven(site) -> "✓"
+            memory.fast(site) -> "⚡"
+            else -> ""
         }
-        val kinds = listOfNotNull(
-            stream.tags.resolutionName.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
-            stream.tags.hdr.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
-            learnt?.uppercase(Locale.forLanguageTag("tr-TR"))
-        ).distinct().take(3)
-        for (k in kinds) {
-            val (b, paint) = cardBadge(k)
-            marks.addView(b, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-            badges += paint
+        val hdr = when (stream.tags.hdr) {
+            "Dolby Vision" -> "DV"
+            "" -> ""
+            else -> "HDR"
         }
-        tile.addView(title)
-        tile.addView(line)
-        if (kinds.isNotEmpty()) tile.addView(marks, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
+        val marks = listOf(hdr, learnt).filter { it.isNotBlank() }
+        if (marks.isNotEmpty()) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (m in marks) {
+                row.addView(TextView(this).apply {
+                    text = m
+                    textSize = 10f
+                    typeface = ui.font(800)
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(6), dp(1), dp(6), dp(2))
+                    background = GradientDrawable().apply { cornerRadius = dp(7).toFloat(); setColor(Color.argb(70, 0, 0, 0)) }
+                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
+            }
+            top.addView(row, LinearLayout.LayoutParams(-2, -2))
+        }
+
         tile.setOnClickListener {
             if (bundle.size > 1) {
                 chooseCopy(bundle)
@@ -2180,10 +2229,8 @@ class MediaSourcePickerActivity : Activity() {
             play(stream)
         }
         tile.setOnFocusChangeListener { view, focused ->
-            view.background = tileBackground(focused)
-            ink(view, focused)
-            badges.forEach { it(focused) }
-            grow(view, focused, 1.05f)
+            view.background = look(focused)
+            grow(view, focused, 1.06f)
             if (focused) focusedUrl = stream.url
         }
         return tile
