@@ -5826,6 +5826,9 @@ class MainActivity : Activity() {
         // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
         handler.removeCallbacks(yerliWarm)
         handler.postDelayed(yerliWarm, 6_000L)
+        // The source search, so the first film opened shows its sources at once.
+        handler.removeCallbacks(sourcesWarm)
+        handler.postDelayed(sourcesWarm, 8_000L)
         // "Yükselişte" badges for Keşfet and the search page.
         handler.removeCallbacks(risingWarm)
         handler.postDelayed(risingWarm, 8_000L)
@@ -5923,6 +5926,7 @@ class MainActivity : Activity() {
 
     private val exploreWarm = Runnable { ExploreActivity.warm(this) }
     private val yerliWarm = Runnable { YerliTv.warm(this) }
+    private val sourcesWarm = Runnable { Housekeeping.warmSources(this) }
     private val risingWarm = Runnable { Perf.later("rising") { TmdbDiscover.loadRising() } }
     private val weekendToday = Runnable {
         if (!isFinishing && hasWindowFocus()) WeekendActivity.todayOnce(this)?.let {
@@ -5987,6 +5991,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(morningCheck)
         handler.removeCallbacks(exploreWarm)
         handler.removeCallbacks(yerliWarm)
+        handler.removeCallbacks(sourcesWarm)
         handler.removeCallbacks(risingWarm)
         handler.removeCallbacks(weekendToday)
         progressAnim?.cancel()
