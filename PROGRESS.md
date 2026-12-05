@@ -4,6 +4,8 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 
 ## Bekleyenler (1 Aralık 2026)
 
+- **Kabul edildi, başlanmadı (5 Aralık):** (a) Listem'de elle sıralama; en üstteki "Sıradaki" olur, ana ekranda filmin renginde ayrı kartla durur. (b) Afiş kurdeleleri: sağ üst köşede küçük cam kurdele ("Yeni sezon", "Son bölüm", "Bugün çıktı", "Yarın kalkıyor"). Kullanıcı "başla" deyince yapılacak.
+
 - **İmza anahtarı depodan çıkarıldı:** Bitti (#131 birleşti, sonraki derlemeler imzalı geçti). Anahtarı yenileme kararı kullanıcıda.
 - **Güvenilirlik turu (#130, sürüm 120):** yayınlandı; TV'de henüz denenmedi.
 - **Altı küçük iş (bildirim, kişi sayfası, dizide kalan süre, TV'ye uygun kaynak, altyazı görünümü, fragman ayarı):** yayınlandı; TV'de henüz denenmedi.
