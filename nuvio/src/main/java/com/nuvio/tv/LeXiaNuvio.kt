@@ -98,6 +98,7 @@ import com.nuvio.tv.data.trailer.InAppYouTubeExtractor
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.StreamRepository
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -228,6 +229,24 @@ object LeXiaNuvio {
         val kept = have.map(::key).toSet()
         urls.filter { key(it) !in kept }.forEach { store.addAddon(it) }
         if (urls.isNotEmpty()) store.setAddonOrder(urls)
+        // Nuvio's add-on list starts empty and fills only once its saved manifests are read (or
+        // fetched): on the first search after the TV starts, the search took that empty list and
+        // asked no add-on at all, so only the slow plugin repositories answered. It is waited for
+        // here, a few seconds at most.
+        withTimeoutOrNull(ADDONS_WAIT_MS) {
+            addonRepository(context).getInstalledAddons().first { it.size >= urls.size }
+        }
+    }
+
+    private const val ADDONS_WAIT_MS = 5_000L
+
+    /**
+     * Sets up the source search ahead of time, off the main thread: Nuvio's add-on list and saved
+     * manifests, the plugin providers and their settings. The first source page then starts at once.
+     */
+    suspend fun warmSources(context: Context, addonUrls: List<String>) {
+        setStremioAddons(context, addonUrls)
+        streamRepository(context).getCachedStreamsFromAllAddons("movie", "tt0000000", null, null)
     }
 
     /** Nuvio's details source (MetaRepositoryImpl): film and episode information from the add-ons. */

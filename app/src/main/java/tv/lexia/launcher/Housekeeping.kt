@@ -171,6 +171,22 @@ internal object Housekeeping {
         return found
     }
 
+    /**
+     * A few seconds after the home screen opens: the source search is set up in the background, so
+     * the first source page after the TV starts shows its sources at once. Once per run of LeXia.
+     */
+    fun warmSources(ctx: Context) {
+        if (sourcesWarm.get()) return
+        val app = ctx.applicationContext
+        Perf.later("sourcesWarm") {
+            if (!hasSources(app) || !sourcesWarm.compareAndSet(false, true)) return@later
+            val urls = MediaAddonRepository(app).installedAddons().filter { it.enabled }.map { it.baseUrl }
+            runBlocking { LeXiaNuvio.warmSources(app, urls) }
+        }
+    }
+
+    private val sourcesWarm = AtomicBoolean(false)
+
     /** Whether any source add-on or Nuvio repository is set up (without one, nothing can be found). */
     fun hasSources(ctx: Context): Boolean {
         val app = ctx.applicationContext
