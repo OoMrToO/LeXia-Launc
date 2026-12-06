@@ -11,3 +11,12 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 - **Ertelenen kod sağlamlığı turu:** Bitti (#130).
 - **Diğer ekranlar yeni görünüm (1 Aralık):** fragman, hafta sonu, arama, kütüphane, kaynak listesi, afiş duvarı, düello, platformlar, takvim, ayarlar HomeLook diline geçti. **TV'de henüz denenmedi.**
 - **Diğer ekranlar ikinci tur ve cila (1 Aralık):** kaynak süzgeci ve kartları taslağa birebir, Kütüphanem yatay kartlar, film gecesi, film sayfası sekmeleri; hizalama ve renk hataları düzeldi. **TV'de henüz denenmedi.**
+
+## 4 güncelleme (6 Aralık, kullanıcı kabul etti; bu sırayla)
+
+1. **Hız:** sonraki bölüm son 5 dk'da aranır; arama film sayfası açılınca; son 10 aramada sonuç vermeyen sağlayıcı beklenmez; kaynak sayfasında oynatıcı + siteye bağlantı önceden. **Yapılıyor.**
+2. **Oynatıcılar:** Ses ve Altyazı tek panel; Ses/Altyazı/Kaynak/Bölümler panelleri LeXia camında (PlayerScreen'de yeni "LeXia:" yeri izinli); ortadaki 10 sn/Oynat düğmeleri kalkar; fragman ve film oynatıcısı tek görünüm (yuvarlak cam düğmeler, tuşlar aynı); fragmanda da Ses ve Altyazı paneli.
+3. **Apple TV hissi:** afiş büyüyerek film sayfasına dönüşür; ana ekran ve Keşfet'te derinlik (arka resim hafif ters kayar); Yarım kalanlar yatay sahne kartları.
+4. **Özellik:** film sayfasında sahne resimleri yavaşça değişir; aramada yazım hatası affı; "Türkçe dublajı çıktı" bildirimi; yanlış dosya kalkanı; film sayfasında orijinal ad; sezona göre değişen dizi sayfası.
+
+Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).

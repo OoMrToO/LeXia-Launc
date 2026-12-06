@@ -163,11 +163,34 @@ internal object Housekeeping {
         memory.kept(key).takeIf { it.isNotEmpty() }?.let { return it }
         runBlocking { LeXiaNuvio.setStremioAddons(app, addons.installedAddons().filter { it.enabled }.map { it.baseUrl }) }
         if (imdb.isNotBlank()) LeXiaNuvio.tmdbService.preCacheMapping(imdb, film.id, "movie")
-        val found = NuvioSearch.streams(app, "movie", key, null, null, prefs.favSource) { }
+        val found = NuvioSearch.streams(app, "movie", key, null, null, prefs.favSource, quiet = true) { }
         if (found.isNotEmpty()) {
             memory.keep(key, found)
             MediaPlaybackStore(app).markAvailable(film.key)
         }
+        return found
+    }
+
+    /**
+     * One episode's sources ([videoId] "tt…:2:5", as the source page asks for it), looked up in the
+     * background and kept, so its source page starts at once. Nuvio keeps the search running for the
+     * source page to join, should it open before this ends. Slow: never on the main thread.
+     */
+    fun findEpisodeSources(ctx: Context, film: Pick, videoId: String): List<MediaStream> {
+        val app = ctx.applicationContext
+        val match = Regex(":(\\d+):(\\d+)$").find(videoId) ?: return emptyList()
+        val addons = MediaAddonRepository(app)
+        if (addons.installedAddons().isEmpty() && NuvioJsRepository(app).installedRepositories().isEmpty()) return emptyList()
+        val memory = SourceMemory(app)
+        memory.kept(videoId).takeIf { it.isNotEmpty() }?.let { return it }
+        runBlocking { LeXiaNuvio.setStremioAddons(app, addons.installedAddons().filter { it.enabled }.map { it.baseUrl }) }
+        if (film.imdbId.isNotBlank()) LeXiaNuvio.tmdbService.preCacheMapping(film.imdbId, film.id, "tv")
+        val s = match.groupValues[1].toInt()
+        val e = match.groupValues[2].toInt()
+        val found = NuvioSearch.streams(
+            app, "series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, Prefs(app).favSource, quiet = true
+        ) { }
+        if (found.isNotEmpty()) memory.keep(videoId, found)
         return found
     }
 

@@ -215,9 +215,13 @@ class MediaSourcePickerActivity : Activity() {
         updateSourceControls()
         loadCredits()
         loadContent()
+        if (film.isSeries) LeXiaNuvio.nextEpisodeSoon = nextSoon
+        // The player readied while the sources are looked for.
+        com.nuvio.tv.LeXiaWarmUp.player()
     }
 
     override fun onDestroy() {
+        if (LeXiaNuvio.nextEpisodeSoon === nextSoon) LeXiaNuvio.nextEpisodeSoon = null
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         super.onDestroy()
@@ -499,7 +503,7 @@ class MediaSourcePickerActivity : Activity() {
             key = stremioId,
             // With a favourite provider the film starts without a list, as the viewer asked.
             auto = if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO,
-            sources = { update -> nuvioSearch("movie", stremioId, null, null, update) },
+            sources = { update -> nuvioSearch("movie", stremioId, null, null, update = update) },
             subtitles = { repository.fetchSubtitles("movie", stremioId) }
         )
     }
@@ -882,7 +886,7 @@ class MediaSourcePickerActivity : Activity() {
             key = videoId,
             auto = if (auto == Auto.NO && favoriteId.isNotBlank()) Auto.BEST else auto,
             sources = { update ->
-                nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, update)
+                nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, update = update)
             },
             subtitles = { repository.fetchSubtitles("series", videoId) }
         )
@@ -897,6 +901,8 @@ class MediaSourcePickerActivity : Activity() {
         videoId: String,
         season: Int?,
         episode: Int?,
+        favourite: String = favoriteId,
+        quiet: Boolean = false,
         update: (List<MediaStream>) -> Unit
     ): List<MediaStream> {
         val app = applicationContext
@@ -909,7 +915,31 @@ class MediaSourcePickerActivity : Activity() {
         } catch (e: Exception) {
             Log.w("LeXiaSources", "Add-ons not handed to Nuvio: ${e.message}")
         }
-        return NuvioSearch.streams(app, type, videoId, season, episode, favoriteId, update)
+        return NuvioSearch.streams(app, type, videoId, season, episode, favourite, quiet, onUpdate = update)
+    }
+
+    /**
+     * The player is in an episode's last minutes: the next one's sources are looked for now (the
+     * same search the source page makes, so it joins it) and kept, so it starts at once.
+     */
+    private val nextSoon: (Int, Int) -> Unit = { s, e ->
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && s > 0 && e > 0) {
+                val videoId = episodes.firstOrNull { it.season == s && it.episode == e }?.id
+                    ?: "${imdb.ifBlank { "tmdb:${film.id}" }}:$s:$e"
+                val app = applicationContext
+                val fav = favoriteId
+                Thread {
+                    try {
+                        if (SourceMemory(app).kept(videoId).isNotEmpty()) return@Thread
+                        val found = nuvioSearch("series", videoId, s, e, fav, quiet = true) { }
+                        if (found.isNotEmpty()) SourceMemory(app).keep(videoId, found)
+                    } catch (ex: Exception) {
+                        Log.w("LeXiaSources", "Next episode not looked up: ${ex.message}")
+                    }
+                }.start()
+            }
+        }
     }
 
     /** The episode after the one on screen, as (what to show, how to load it); null at the end. */
@@ -1067,6 +1097,8 @@ class MediaSourcePickerActivity : Activity() {
         if (first) playback.markAvailable(film.key)
         streams = streams + fresh
         renderStreams()
+        // The site of the source most likely to play is reached now: the player takes that connection.
+        best()?.let { com.nuvio.tv.LeXiaWarmUp.site(it.url, it.headers) }
         // "Devam et" waiting for its site: it starts now, from the same minute; nothing else does meanwhile.
         if (resumeSite.isNotEmpty()) {
             if (searching) playResumeSite()

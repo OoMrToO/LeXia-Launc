@@ -26,6 +26,8 @@ import java.util.Locale
 class DetailActivity : Activity() {
 
     companion object {
+        /** The page is drawn first; then its sources are looked for. */
+        private const val READY_SOURCES_MS = 1_200L
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -397,6 +399,8 @@ class DetailActivity : Activity() {
         }
         updatePlayBtn()
         if (!film.isSeries && cinemaState.isEmpty()) loadCinemaState()
+        // The sources are looked for as the page opens (a moment later, once the page is drawn).
+        playBtn.postDelayed(readySources, READY_SOURCES_MS)
         fun act(label: String, icon: Int, go: () -> Unit): LinearLayout {
             val b = HomeLook.round(ui, this, label, icon) { filmAccent }
             b.setOnClickListener { go() }
@@ -1641,19 +1645,29 @@ class DetailActivity : Activity() {
     }
 
     /** Sources asked for once on this page (Oynat kept the remote two seconds). */
-    private var sourcesReadied = false
+    /** The film or episode whose sources were readied on this page ("" = none yet). */
+    private var sourcesReadiedFor = ""
 
     /**
-     * Oynat'ta kaynak hazırlığı: a film (not a series, not only in cinemas or still to come) gets
-     * its sources looked up in the background; they are kept for a few hours, so the source page
-     * starts at once. Once per page.
+     * Kaynak hazırlığı: as soon as the page opens, a film (not only in cinemas or still to come), or
+     * the episode "Devam et"/"Sonraki" opens, gets its sources looked up in the background. Nuvio
+     * keeps that search running, and the source page joins it, so "İzle" starts sooner. Once per
+     * film or episode on this page.
      */
     private val readySources = Runnable {
-        if (sourcesReadied || isFinishing || film.isSeries || film.id <= 0 || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
-        sourcesReadied = true
+        if (isFinishing || film.id <= 0) return@Runnable
         val p = film
         val app = applicationContext
-        Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+        if (p.isSeries) {
+            val episode = continueEpisode
+            if (episode.isEmpty() || episode == sourcesReadiedFor) return@Runnable
+            sourcesReadiedFor = episode
+            Thread { try { Housekeeping.findEpisodeSources(app, p, episode) } catch (_: Exception) {} }.start()
+        } else {
+            if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
+            sourcesReadiedFor = p.key
+            Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+        }
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
@@ -1712,6 +1726,11 @@ class DetailActivity : Activity() {
         updatePlayBtn()
         renderEpisodes()
         if (episodeList.isNotEmpty()) showEpisodeSummary()
+        // Back from an episode: the next one's sources are looked for now.
+        if (film.isSeries && ::playBtn.isInitialized) {
+            playBtn.removeCallbacks(readySources)
+            playBtn.postDelayed(readySources, READY_SOURCES_MS)
+        }
     }
     /** The episode "Devam et" opens ("tt…:2:5"); "" for a film or a series not started. */
     private var continueEpisode = ""

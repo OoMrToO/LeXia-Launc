@@ -267,12 +267,52 @@ internal class SourceMemory(context: Context) {
         if (rest.isEmpty()) fileOf(key).delete() else keep(key, rest)
     }
 
+    // ---------- Which providers answer at all ----------
+
+    /**
+     * One whole search is over: [gave] are the providers that found something playable for [key].
+     * The last [ANSWER_SEARCHES] searches are kept (the same title twice within minutes counts once).
+     */
+    fun answered(key: String, gave: Set<String>) = synchronized(LOCK) {
+        val list = try { JSONArray(preferences.getString(KEY_ANSWERED, "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
+        val now = System.currentTimeMillis()
+        for (i in 0 until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            if (o.optString("key") == key && now - o.optLong("at") < SAME_SEARCH_MS) return
+        }
+        val row = JSONObject().put("key", key).put("at", now).put("gave", JSONArray(gave.map { it.trim().lowercase() }))
+        val kept = JSONArray()
+        val start = maxOf(0, list.length() - (ANSWER_SEARCHES - 1))
+        for (i in start until list.length()) kept.put(list.opt(i))
+        kept.put(row)
+        preferences.edit().putString(KEY_ANSWERED, kept.toString()).apply()
+    }
+
+    /**
+     * The providers worth waiting for: those that found something in any of the last
+     * [ANSWER_SEARCHES] searches. Null until that many searches were seen (every provider is waited for).
+     */
+    fun worthWaiting(): Set<String>? {
+        val list = try { JSONArray(preferences.getString(KEY_ANSWERED, "[]") ?: "[]") } catch (e: Exception) { return null }
+        if (list.length() < ANSWER_SEARCHES) return null
+        val names = HashSet<String>()
+        for (i in 0 until list.length()) {
+            val gave = list.optJSONObject(i)?.optJSONArray("gave") ?: continue
+            for (j in 0 until gave.length()) names.add(gave.optString(j))
+        }
+        return names
+    }
+
     companion object {
         private const val FILE = "source_memory"
         private const val KEY_STATS = "stats"
         private const val KEY_SPEED = "speed"
         private const val KEY_HONESTY = "honesty"
         private const val KEY_SUBDELAY = "subdelay"
+        private const val KEY_ANSWERED = "answered"
+        /** "Son 10 aramada sonuç vermeyen sağlayıcı beklenmez." */
+        const val ANSWER_SEARCHES = 10
+        private const val SAME_SEARCH_MS = 15 * 60 * 1000L
         /** "Hızlı açılıyor": the picture usually comes within this. */
         const val FAST_MS = 5_000L
         /** Sources found less than three hours ago still play (their addresses carry tokens that expire). */
