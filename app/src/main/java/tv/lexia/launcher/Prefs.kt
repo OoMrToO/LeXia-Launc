@@ -113,6 +113,10 @@ class Prefs(ctx: Context) {
     var liveRecent: String get() = str("liveRecent"); set(v) = putStr("liveRecent", v)
     /** Canlı TV categories the owner switched off (JSON list of names); new ones come on. */
     var liveHidden: String get() = str("liveHidden"); set(v) = putStr("liveHidden", v)
+    /** Canlı TV reminders (JSON: channel, name, programme, start). */
+    var liveReminders: String get() = str("liveReminders"); set(v) = putStr("liveReminders", v)
+    /** Channels put out of sight (JSON list of channel keys). */
+    var liveHiddenChannels: String get() = str("liveHiddenChannels"); set(v) = putStr("liveHiddenChannels", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */

@@ -137,6 +137,15 @@ object LeXiaLive {
     @Volatile var keepAlive: (() -> Unit)? = null
     @Volatile var prefetch: ((String) -> Unit)? = null
     @Volatile var refresh: ((String) -> Item?)? = null
+    /**
+     * Set by the player while live TV plays: a reminder (channel key, programme, channel name) is
+     * shown as a card there; false when it could not be.
+     */
+    @Volatile var remind: ((key: String, title: String, channel: String) -> Boolean)? = null
+    /** LeXia's TV guide, opened from the player (Rehber key, or ▶ in the channel list). */
+    @Volatile var openGuide: (() -> Unit)? = null
+    /** A channel chosen in the TV guide while the player is open: the player switches to it. */
+    var zapRequest: String by mutableStateOf("")
 }
 
 /**
@@ -174,6 +183,20 @@ class LeXiaLiveController(
     /** A channel is on its way (no picture yet): the opening screen covers the player's own. */
     var opening by mutableStateOf(true)
         private set
+    /** A reminder on screen: the channel, the programme and the channel's name. */
+    var reminder by mutableStateOf<Triple<String, String, String>?>(null)
+        private set
+    private var reminderJob: Job? = null
+
+    fun showReminder(key: String, title: String, channel: String) {
+        reminder = Triple(key, title, channel)
+        reminderJob?.cancel()
+        reminderJob = scope.launch {
+            delay(25_000)
+            reminder = null
+        }
+    }
+
     /** The channel ▲ ▼ are moving to, opened once the remote rests (empty when none). */
     var pending by mutableStateOf("")
         private set
@@ -416,7 +439,11 @@ class LeXiaLiveController(
                 KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> if (down) move(-PAGE)
                 KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> if (down) move(PAGE)
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (down) inCategories = true
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) inCategories = false
+                // ▶ from the channels: the TV guide (from the categories: back to the channels).
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
+                    if (inCategories) inCategories = false
+                    else if (event.repeatCount == 0 && LeXiaLive.openGuide != null) { closeList(); LeXiaLive.openGuide?.invoke() }
+                }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                     if (up) { if (inCategories) inCategories = false else choose() }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (up) closeList()
@@ -436,7 +463,21 @@ class LeXiaLiveController(
                 return true
             }
             KeyEvent.KEYCODE_GUIDE -> {
-                if (up) openList()
+                if (up) { if (LeXiaLive.openGuide != null) LeXiaLive.openGuide?.invoke() else openList() }
+                return true
+            }
+        }
+        // A reminder on screen: OK goes to its channel, Back puts it away.
+        reminder?.let { r ->
+            if (k in OK_KEYS && !controlsShown) {
+                if (up) {
+                    reminder = null
+                    LeXiaLive.get(r.first)?.let { zap(r.first) }
+                }
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (up) reminder = null
                 return true
             }
         }
@@ -679,6 +720,7 @@ fun LeXiaLiveLayer(control: LeXiaLiveController) {
         LiveList(control)
         ChannelCard(control)
         TypedNumber(control)
+        ReminderCard(control)
         if (control.note.isNotBlank() && !control.coverShown) Text(
             control.note,
             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
@@ -1215,6 +1257,50 @@ fun lexiaKeepPlayerOnSwitch(exoRunning: Boolean): Boolean = LeXiaLive.on && exoR
 
 /** Live TV plays and its channel is known: the controls show [LeXiaLiveControlsInfo]. */
 fun lexiaLiveChannelShown(): Boolean = LeXiaLive.on && LeXiaLive.get(LeXiaLive.current) != null
+
+/** A reminder over live TV: top right, the programme starting and "OK ile geç". */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun ReminderCard(c: LeXiaLiveController) {
+    val r = c.reminder
+    val alpha by animateFloatAsState(if (r != null) 1f else 0f, tween(280), label = "reminder")
+    var last by androidx.compose.runtime.remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    if (r != null) last = r
+    val shown = last ?: return
+    if (alpha <= 0.001f) return
+    val shape = RoundedCornerShape(22.dp)
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 40.dp)
+                .offset(y = (-12 * (1f - alpha)).dp).alpha(alpha)
+                .shadow(24.dp, shape).clip(shape).background(Glass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .width(340.dp)
+        ) {
+            Text(
+                "HATIRLATICI",
+                style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.9.sp, color = Color(0xFFFF9F0A))
+            )
+            Text(
+                shown.second,
+                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Text(
+                "${shown.third} · başlıyor",
+                style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                KeyHint("OK", "Kanala geç")
+                KeyHint("Geri", "Kapat")
+            }
+        }
+    }
+}
 
 /** The number typed with the number keys, large at the top right, and the channel it names. */
 @androidx.media3.common.util.UnstableApi

@@ -2,6 +2,7 @@ package tv.lexia.launcher
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.view.View
 import com.nuvio.tv.LeXiaLive
 import com.nuvio.tv.LeXiaLiveSources
@@ -447,6 +448,15 @@ internal object LiveTv {
         LeXiaLive.onPlaying = { key -> addRecent(app, key) }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
         LeXiaLive.prefetch = { key -> prefetch(app, key) }
+        // GUIDE / ▶ in the list: the TV guide over the player; OK on a programme on now changes channel.
+        LeXiaLive.openGuide = {
+            app.startActivity(
+                Intent(app, LiveGuideActivity::class.java)
+                    .putExtra(LiveGuideActivity.EXTRA_FROM_PLAYER, true)
+                    .putExtra(LiveGuideActivity.EXTRA_GROUP, group)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
         opening()
         Thread {
             val first = try { candidate(app, ch.key, 0) } catch (e: Exception) { null }
@@ -495,6 +505,18 @@ internal object LiveTv {
         return on
     }
 
+    /** Moves a favourite one place up (-1) or down (+1); false at the edge. */
+    fun moveFavourite(ctx: Context, key: String, by: Int): Boolean {
+        val list = favourites(ctx).toMutableList()
+        val at = list.indexOf(key)
+        val to = at + by
+        if (at < 0 || to !in list.indices) return false
+        list.removeAt(at)
+        list.add(to, key)
+        Prefs(ctx).liveFav = JSONArray(list).toString()
+        return true
+    }
+
     fun addRecent(ctx: Context, key: String) {
         val list = (listOf(key) + recent(ctx).filter { it != key }).take(12)
         Prefs(ctx).liveRecent = JSONArray(list).toString()
@@ -510,10 +532,43 @@ internal object LiveTv {
         return groups.filter { it !in hidden }
     }
 
-    /** Every channel except those in switched-off categories (a channel with no category always shows). */
+    /**
+     * Every channel except those in switched-off categories (a channel with no category always
+     * shows) and those put out of sight one by one.
+     */
     fun shownChannels(ctx: Context): List<Channel> {
         val hidden = hiddenGroups(ctx)
-        return if (hidden.isEmpty()) channels else channels.filter { it.group.isBlank() || it.group !in hidden }
+        val gone = hiddenChannels(ctx)
+        return channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone }
+    }
+
+    fun hiddenChannels(ctx: Context): Set<String> = keys(Prefs(ctx).liveHiddenChannels).toSet()
+
+    /** Puts a channel out of sight, or back; true when it is now hidden. */
+    fun toggleHidden(ctx: Context, key: String): Boolean {
+        val list = keys(Prefs(ctx).liveHiddenChannels).toMutableList()
+        val hide = key !in list
+        if (hide) list.add(key) else list.remove(key)
+        Prefs(ctx).liveHiddenChannels = JSONArray(list).toString()
+        return hide
+    }
+
+    /** Every hidden channel back in sight. */
+    fun showAllChannels(ctx: Context) {
+        Prefs(ctx).liveHiddenChannels = "[]"
+    }
+
+    /** The channels of a tab by its name: recent, favourites, every channel, a source or a category. */
+    fun channelsOf(ctx: Context, name: String): List<Channel> {
+        val all = shownChannels(ctx)
+        val byKey = channels.associateBy { it.key }
+        return when (name) {
+            "Son izlenenler" -> recent(ctx).mapNotNull { byKey[it] }
+            "Favoriler" -> favourites(ctx).mapNotNull { byKey[it] }
+            "Tüm kanallar", "" -> all
+            in sourceGroups() -> ofSource(name, all)
+            else -> all.filter { it.group == name }.ifEmpty { all }
+        }
     }
 
     /**

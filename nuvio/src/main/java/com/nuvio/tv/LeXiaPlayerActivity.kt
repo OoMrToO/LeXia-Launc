@@ -339,7 +339,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
         androidx.compose.runtime.DisposableEffect(Unit) {
             LeXiaLive.on = true
-            onDispose { LeXiaLive.on = false }
+            LeXiaLive.remind = { key, title, channel -> control.showReminder(key, title, channel); true }
+            onDispose {
+                LeXiaLive.on = false
+                LeXiaLive.remind = null
+            }
         }
         LaunchedEffect(Unit) {
             while (true) {
@@ -351,6 +355,15 @@ class LeXiaPlayerActivity : ComponentActivity() {
             while (true) {
                 kotlinx.coroutines.delay(60_000L)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { LeXiaLive.keepAlive?.invoke() } }
+            }
+        }
+        // A channel chosen in the TV guide opened over the player.
+        val asked = LeXiaLive.zapRequest
+        LaunchedEffect(asked) {
+            if (asked.isNotBlank()) {
+                LeXiaLive.zapRequest = ""
+                control.closeList()
+                control.zap(asked)
             }
         }
         LeXiaLiveLayer(control)

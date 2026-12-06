@@ -177,6 +177,19 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".LiveGuideActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".LiveReminderActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@style/LeXiaOverlay" />
+
+        <activity
             android:name=".SaverActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -249,6 +262,11 @@
 
         <receiver
             android:name=".InstallReceiver"
+            android:exported="false" />
+
+        <!-- Canlı TV reminders set in the TV guide. -->
+        <receiver
+            android:name=".LiveReminderAlarm"
             android:exported="false" />
 
         <!-- Nightly sleep time chosen in the settings. -->

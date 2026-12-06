@@ -23,8 +23,9 @@ import java.util.concurrent.Executors
  * Canlı TV, as Apple TV shows it: the chosen channel's programme fills the screen (its film or
  * series picture when there is one), its name, what is on, how far it has gone and "İzle" on the
  * left; glass tabs on top (recent, favourites, every channel, the subscription's groups); the
- * channels as wide cards below. Long press on a card: favourite. Back from the player lands on
- * the channel last watched.
+ * channels as wide cards below. Long press (or MENU) on a card: favourite, order, hide. Number
+ * keys jump to a channel, GUIDE opens the TV guide, SEARCH searches. Back from the player lands
+ * on the channel last watched.
  */
 class LiveTvActivity : Activity() {
 
@@ -33,6 +34,8 @@ class LiveTvActivity : Activity() {
         private const val COLUMNS = 5
         /** Rows put on the page at a time; more come as the remote nears the end. */
         private const val ROWS_AT_ONCE = 24
+        /** A channel key to open at once (İzle on a programme reminder). */
+        const val EXTRA_PLAY = "play"
 
         fun open(a: Activity) {
             a.startActivity(Intent(a, LiveTvActivity::class.java))
@@ -75,6 +78,10 @@ class LiveTvActivity : Activity() {
     private var chosen: LiveTv.Channel? = null
     private var landOn = ""
     private var opening = false
+    private var query = ""
+    private var playAsked = ""
+    private var typed = ""
+    private val typedGo = Runnable { jumpTo(typed); typed = "" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -156,6 +163,12 @@ class LiveTvActivity : Activity() {
         fav = HomeLook.round(ui, this, "Favorilere ekle", R.drawable.ic_heart_outline) { accent }
         fav.setOnClickListener { chosen?.let { toggleFavourite(it) } }
         buttons.addView(fav, ui.ll(w, w, left = 28))
+        val guide = HomeLook.round(ui, this, "TV Rehberi", R.drawable.ic_calendar) { accent }
+        guide.setOnClickListener { openGuide() }
+        buttons.addView(guide, ui.ll(w, w, left = 28))
+        val find = HomeLook.round(ui, this, "Kanal ara", R.drawable.ic_search) { accent }
+        find.setOnClickListener { search() }
+        buttons.addView(find, ui.ll(w, w, left = 28))
         info.addView(buttons, ui.ll(w, w, top = 30))
         val ilp = ui.fl(w, w, Gravity.TOP or Gravity.START)
         ilp.setMargins(ui.u(96), ui.u(210), 0, 0)
@@ -212,17 +225,34 @@ class LiveTvActivity : Activity() {
 
         setContentView(frame)
         tickClock()
+        playAsked = intent.getStringExtra(EXTRA_PLAY).orEmpty()
 
         val kept = LiveTv.cached(this)
         if (kept.isNotEmpty()) draw(keepFocus = false)
         else showState(loading = true)
         if (!LiveTv.fresh()) refresh()
+        playIfAsked()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        playAsked = intent.getStringExtra(EXTRA_PLAY).orEmpty()
+        playIfAsked()
+    }
+
+    /** A reminder's "İzle": that channel opens as soon as the list knows it. */
+    private fun playIfAsked() {
+        if (playAsked.isEmpty()) return
+        val ch = LiveTv.channels.firstOrNull { it.key == playAsked } ?: return
+        playAsked = ""
+        landOn = ch.key
+        watch(ch)
     }
 
     private fun refresh() {
         work.execute {
             try { LiveTv.load(applicationContext) } catch (_: Exception) {}
-            runOnUiThread { if (!isFinishing) draw(keepFocus = true) }
+            runOnUiThread { if (!isFinishing) { draw(keepFocus = true); playIfAsked() } }
         }
     }
 
@@ -261,6 +291,7 @@ class LiveTvActivity : Activity() {
         val byKey = LiveTv.channels.associateBy { it.key }
         if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
+        if (query.isNotEmpty()) names.add(SEARCH)
         names.add(ALL)
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
         val all = LiveTv.shownChannels(this)
@@ -276,6 +307,7 @@ class LiveTvActivity : Activity() {
             RECENT -> LiveTv.recent(this).mapNotNull { byKey[it] }
             FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
             ALL -> all
+            SEARCH -> found(query)
             in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
             else -> all.filter { it.group == name }
         }
@@ -338,7 +370,11 @@ class LiveTvActivity : Activity() {
     private fun showTab(name: String, focusKey: String) {
         tab = name
         shown = channelsOf(name)
-        rowTitle.text = if (name == ALL) "Tüm kanallar  ·  ${shown.size}" else name
+        rowTitle.text = when (name) {
+            ALL -> "Tüm kanallar  ·  ${shown.size}"
+            SEARCH -> if (shown.isEmpty()) "“$query” için kanal yok" else "“$query”  ·  ${shown.size} kanal"
+            else -> name
+        }
         grid.removeAllViews()
         rendered = 0
         val at = shown.indexOfFirst { it.key == focusKey }
@@ -438,7 +474,7 @@ class LiveTvActivity : Activity() {
             }
         }
         box.setOnClickListener { watch(ch) }
-        box.setOnLongClickListener { toggleFavourite(ch); true }
+        box.setOnLongClickListener { menu(ch); true }
         // Up from the first row goes to the tabs; the buttons above stay reachable from there.
         box.setOnKeyListener { _, code, e ->
             if (code == android.view.KeyEvent.KEYCODE_DPAD_UP && e.action == android.view.KeyEvent.ACTION_DOWN && index < COLUMNS) {
@@ -568,6 +604,99 @@ class LiveTvActivity : Activity() {
         }
     }
 
+    /** Long press or MENU on a channel: favourite, its place among favourites, hide. */
+    private fun menu(ch: LiveTv.Channel) {
+        val isFav = LiveTv.isFavourite(this, ch.key)
+        val favs = LiveTv.favourites(this)
+        val at = favs.indexOf(ch.key)
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("İzle" to { watch(ch) })
+        items.add((if (isFav) "Favorilerden çıkar" else "Favorilere ekle") to { toggleFavourite(ch) })
+        if (isFav && at > 0) items.add("Favorilerde yukarı taşı" to { moveFavourite(ch, -1) })
+        if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
+        items.add("TV Rehberinde aç" to { openGuide() })
+        items.add("Kanalı gizle" to { hide(ch) })
+        Dialogs.choose(this, ch.name, items.map { it.first }) { i -> items.getOrNull(i)?.second?.invoke() }
+    }
+
+    private fun moveFavourite(ch: LiveTv.Channel, by: Int) {
+        if (!LiveTv.moveFavourite(this, ch.key, by)) return
+        landOn = ch.key
+        if (tab == FAVS) showTab(FAVS, ch.key)
+        Glass.toast(this, if (by < 0) "${ch.name} yukarı taşındı" else "${ch.name} aşağı taşındı")
+    }
+
+    private fun hide(ch: LiveTv.Channel) {
+        val i = shown.indexOfFirst { it.key == ch.key }
+        LiveTv.toggleHidden(this, ch.key)
+        Glass.toast(this, "${ch.name} gizlendi · Ayarlar › Canlı TV'den geri getirilir", long = true)
+        landOn = shown.getOrNull(i + 1)?.key ?: shown.getOrNull(i - 1)?.key.orEmpty()
+        draw(keepFocus = true)
+    }
+
+    private fun openGuide() {
+        if (LiveTv.channels.isEmpty()) return
+        LiveGuideActivity.open(this, if (tab == ALL || tab == SEARCH) "Tüm kanallar" else tab)
+    }
+
+    /** Channels whose name (letters as Turkish reads them) or number has what was typed. */
+    private fun found(q: String): List<LiveTv.Channel> {
+        val k = LiveTv.norm(q)
+        if (k.isEmpty()) return emptyList()
+        val n = q.trim().toIntOrNull()
+        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || LiveTv.norm(it.name).contains(k) }
+            .sortedBy { if (LiveTv.norm(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
+    }
+
+    private fun search() {
+        if (LiveTv.channels.isEmpty()) return
+        Dialogs.input(this, "Kanal ara", query, hint = "Kanal adı veya numarası") { q ->
+            query = q
+            if (q.isEmpty()) {
+                if (tab == SEARCH) tab = ALL
+                draw(keepFocus = false)
+                return@input
+            }
+            tab = SEARCH
+            draw(keepFocus = false)
+        }
+    }
+
+    /** Number keys on the page: the channel with that number, among every channel. */
+    private fun jumpTo(number: String) {
+        val n = number.toIntOrNull() ?: return
+        val ch = LiveTv.shownChannels(this).firstOrNull { it.number == n }
+        if (ch == null) {
+            Glass.toast(this, "$n numaralı kanal yok")
+            return
+        }
+        if (tab != ALL) {
+            tab = ALL
+            landOn = ch.key
+            draw(keepFocus = false)
+        } else {
+            showTab(ALL, ch.key)
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (LiveTv.channels.isNotEmpty() && body.visibility == View.VISIBLE) {
+            when (keyCode) {
+                in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
+                    if (typed.length < 4) typed += (keyCode - android.view.KeyEvent.KEYCODE_0).toString()
+                    Glass.toast(this, typed)
+                    main.removeCallbacks(typedGo)
+                    main.postDelayed(typedGo, 1_300L)
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
+                android.view.KeyEvent.KEYCODE_SEARCH -> { search(); return true }
+                android.view.KeyEvent.KEYCODE_MENU -> { chosen?.let(::menu); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     // ── Watching ────────────────────────────────────────────────────────────────
 
     private fun watch(ch: LiveTv.Channel) {
@@ -636,6 +765,7 @@ class LiveTvActivity : Activity() {
 private const val RECENT = "Son izlenenler"
 private const val FAVS = "Favoriler"
 private const val ALL = "Tüm kanallar"
+private const val SEARCH = "Arama"
 private const val TILE_W = 318
 private const val TILE_H = 179
 private const val TILE_GAP = 34

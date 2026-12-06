@@ -183,3 +183,5 @@ liveMac text
 livePortal text
 liveRecent text
 liveHidden text
+liveReminders text
+liveHiddenChannels text
