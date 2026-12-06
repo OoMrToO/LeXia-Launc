@@ -987,7 +987,8 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     )
 
     resetLoadingOverlayForNewStream()
-    releasePlayer(flushPlaybackState = false)
+    // LeXia: live TV changes channel inside the running player (no rebuild), like a TV box.
+    if (!com.nuvio.tv.lexiaKeepPlayerOnSwitch(_exoPlayer != null && currentInternalPlayerEngine == com.nuvio.tv.data.local.InternalPlayerEngine.EXOPLAYER)) releasePlayer(flushPlaybackState = false)
 
     applySelectedStreamState(
         stream = stream,

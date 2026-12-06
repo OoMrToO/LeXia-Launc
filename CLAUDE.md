@@ -24,7 +24,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - İş akışları: `build.yml` (main → imzalı APK → yayın, sürüm = çalıştırma no), `pr-build.yml` (prefs denetimi, test, debug derleme), `daily-pick.yml`.
 
 ## Değişmez kurallar
-- **Nuvio kodu değiştirilmez**; ekler `LeXia*.kt`'ye. İstisna: `PlayerScreen.kt`'deki 10 "LeXia:" çağrısı (kontroller, duraklatma, sarma, saat, içerik kartı, görüntü bildirimi, sonraki bölüm kartı, Ses ve Altyazı paneli, Kaynak ve Bölümler camı). Eksik bağımlılığa "LeXia stand-in" dolgu.
+- **Nuvio kodu değiştirilmez**; ekler `LeXia*.kt`'ye. İstisna: `PlayerScreen.kt`'deki 10 "LeXia:" çağrısı (kontroller, duraklatma, sarma, saat, içerik kartı, görüntü bildirimi, sonraki bölüm kartı, Ses ve Altyazı paneli, Kaynak ve Bölümler camı) ve `PlayerRuntimeControllerStreams.kt`'deki "LeXia:" satırı (canlı TV'de kanal oynatıcı yeniden kurulmadan değişir; kullanıcı izin verdi, 6 Aralık). Eksik bağımlılığa "LeXia stand-in" dolgu.
 - **Nuvio ekranı/uygulaması asla görünmez**; her şey LeXia görünümüyle. **"Nuvio" adı hiçbir yazıda geçmez** (ayarlar dahil; "sağlayıcı", "yeni oynatıcı" denir). Nuvio'nun kendi yazıları `app/src/main/res/values*/lexia_names.xml` ile örtülür; Nuvio güncellenince yeniden üretilir.
 - **R8:** Nuvio'dan yeni kütüphane gelince kuralı `app/proguard-rules.pro`'ya ekle; yoksa sürüm derlemesi sessizce bozulur.
 - **Ayar anahtarı:** yeni anahtar türüyle `scripts/prefs_keys.txt`'ye; `MediaPlaybackStore`'da `val key = prefix(…)` sonra `"${key}_…"`.

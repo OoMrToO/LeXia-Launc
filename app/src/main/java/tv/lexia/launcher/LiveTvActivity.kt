@@ -118,6 +118,8 @@ class LiveTvActivity : Activity() {
         badgeRow.addView(live)
         where = ui.text("", 22, C.TEXT, 600)
         where.alpha = 0.9f
+        where.maxLines = 1
+        where.ellipsize = TextUtils.TruncateAt.END
         badgeRow.addView(where, ui.ll(w, w, left = 16))
         info.addView(badgeRow)
         title = ui.text("", 64, C.TEXT, 700)
@@ -260,6 +262,9 @@ class LiveTvActivity : Activity() {
         if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
         names.add(ALL)
+        // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
+        val all = LiveTv.shownChannels(this)
+        names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
         names.addAll(LiveTv.shownGroups(this))
         return names
     }
@@ -271,6 +276,7 @@ class LiveTvActivity : Activity() {
             RECENT -> LiveTv.recent(this).mapNotNull { byKey[it] }
             FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
             ALL -> all
+            in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
             else -> all.filter { it.group == name }
         }
     }
@@ -496,7 +502,8 @@ class LiveTvActivity : Activity() {
 
     private fun showChosen(ch: LiveTv.Channel, fetch: Boolean) {
         val n = LiveTv.nowOf(ch)
-        where.text = if (ch.number > 0) "${ch.name}  ·  ${ch.number}" else ch.name
+        val from = LiveTv.sourceNames(ch).joinToString(" + ")
+        where.text = listOf(ch.name, if (ch.number > 0) "${ch.number}" else "", from).filter { it.isNotBlank() }.joinToString("  ·  ")
         title.text = n?.title ?: ch.name
         about.text = n?.about?.takeIf { it.isNotBlank() } ?: if (n == null) ch.group else ""
         about.visibility = if (about.text.isNullOrBlank()) View.GONE else View.VISIBLE

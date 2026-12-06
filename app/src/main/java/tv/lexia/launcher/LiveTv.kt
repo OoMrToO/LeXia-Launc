@@ -210,6 +210,27 @@ internal object LiveTv {
 
     fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
 
+    // ── Where channels come from ────────────────────────────────────────────────
+
+    const val SUBSCRIPTION = "Abonelik"
+
+    /** Where [ch] can be opened from: "Abonelik", then each add-on's or provider's name. */
+    fun sourceNames(ch: Channel): List<String> =
+        ch.sources.map { if (it.portal) SUBSCRIPTION else it.label.trim() }.filter { it.isNotBlank() }.distinct()
+
+    /**
+     * A category per source ("Abonelik", "BigBullApp"…), shown only when channels come from more
+     * than one place; a name the subscription already uses as a category is left out.
+     */
+    fun sourceGroups(): List<String> {
+        val names = channels.flatMap { sourceNames(it) }.distinct()
+        if (names.size < 2) return emptyList()
+        return (names.filter { it == SUBSCRIPTION } + names.filter { it != SUBSCRIPTION }).filter { it !in groups }
+    }
+
+    /** The channels of source category [name], among [from]. */
+    fun ofSource(name: String, from: List<Channel>): List<Channel> = from.filter { name in sourceNames(it) }
+
     // ── What is on ──────────────────────────────────────────────────────────────
 
     fun nowOf(ch: Channel): Now? = now[ch.key]?.takeIf { it.current }
@@ -336,7 +357,7 @@ internal object LiveTv {
 
     /**
      * The player list's categories, as the Canlı TV page has them: Son izlenenler, Favoriler,
-     * Tüm kanallar, then the subscription's categories the owner keeps.
+     * Tüm kanallar, one per source (Abonelik, each add-on), then the categories the owner keeps.
      */
     private fun playerGroups(ctx: Context): Pair<List<Channel>, List<LeXiaLive.Group>> {
         val all = shownChannels(ctx)
@@ -347,6 +368,7 @@ internal object LiveTv {
         val favs = favourites(ctx).filter { it in known }
         if (favs.isNotEmpty()) groups.add(LeXiaLive.Group("Favoriler", favs))
         groups.add(LeXiaLive.Group("Tüm kanallar", all.map { it.key }))
+        sourceGroups().forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val byGroup = all.groupBy { it.group }
         shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val used = (recent + favs).mapNotNull { known[it] }
@@ -401,7 +423,7 @@ internal object LiveTv {
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
-                    title = "Canlı TV",
+                    title = ch.name,
                     contentId = "lexia-live",
                     contentType = "tv",
                     videoId = "lexia-live",

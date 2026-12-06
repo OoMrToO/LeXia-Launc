@@ -290,13 +290,38 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
             } else restoreFrameRate()
         }
+        runCatching { if (live) liveBuffer() else restoreBuffer() }
     }
 
     private fun restoreFrameRate() {
         val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
-        if (!keep.getBoolean("afrWasOn", false)) return
-        runCatching { LeXiaNuvio.setFrameRateMatching(this, true) }
-        keep.edit().remove("afrWasOn").apply()
+        if (keep.getBoolean("afrWasOn", false)) {
+            runCatching { LeXiaNuvio.setFrameRateMatching(this, true) }
+            keep.edit().remove("afrWasOn").apply()
+        }
+        runCatching { restoreBuffer() }
+    }
+
+    /**
+     * Live TV starts after one second of picture held instead of three to five (a channel opens
+     * like a TV's), and waits a little longer after a stall so a weak stream does not stutter. The
+     * film settings are kept on the device and come back for the next film.
+     */
+    private fun liveBuffer() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        if (!keep.contains("bufWas")) {
+            val (engine, start, after) = LeXiaNuvio.startBuffer(this)
+            keep.edit().putString("bufWas", "$engine|$start|$after").commit()
+        }
+        LeXiaNuvio.setStartBuffer(this, true, LIVE_START_MS, LIVE_AFTER_STALL_MS)
+    }
+
+    private fun restoreBuffer() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        val was = keep.getString("bufWas", null) ?: return
+        val p = was.split('|')
+        if (p.size == 3) LeXiaNuvio.setStartBuffer(this, p[0].toBoolean(), p[1].toIntOrNull() ?: 5_000, p[2].toIntOrNull() ?: 3_000)
+        keep.edit().remove("bufWas").apply()
     }
 
     override fun onDestroy() {
@@ -312,6 +337,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private fun LiveLayer(viewModel: PlayerViewModel) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            LeXiaLive.on = true
+            onDispose { LeXiaLive.on = false }
+        }
         LaunchedEffect(Unit) {
             while (true) {
                 kotlinx.coroutines.delay(500)
@@ -328,9 +357,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Live TV keys, before the player sees them (LeXiaLiveController.onKey): OK opens the channel
-     * list on the left, CH+ / CH− and the number keys change the channel; ▲ ▼ keep the player's
-     * own controls (sound and subtitles).
+     * Live TV keys, before the player sees them (LeXiaLiveController.onKey), as on a TV: ▲ ▼,
+     * CH+ / CH− and the number keys change the channel, OK opens the channel list, ◀ the
+     * categories, ▶ / Info the channel card; OK held or Menu bring the player's own controls.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val control = liveControl
@@ -695,6 +724,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         /** The site's usual subtitle timing in ms (text), used when this video has none saved. */
         const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
         /** "1": a live channel (LeXiaLive): channels change in place, a stall is mended, not ended. */
+        /** Live TV: the picture starts with this much held, and after a stall with this much. */
+        private const val LIVE_START_MS = 1_000
+        private const val LIVE_AFTER_STALL_MS = 2_500
         const val EXTRA_LIVE = "lexia.player.live"
         /** With live TV: the channel playing when the player closed. */
         const val RESULT_LIVE_KEY = "lexia.player.liveKey"

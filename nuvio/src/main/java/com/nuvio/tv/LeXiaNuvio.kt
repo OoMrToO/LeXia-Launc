@@ -516,6 +516,21 @@ object LeXiaNuvio {
     private fun playerSettings(context: Context): com.nuvio.tv.data.local.PlayerSettings =
         kotlinx.coroutines.runBlocking { playerSettingsStore(context).playerSettings.first() }
 
+    /**
+     * The player's start buffer: whether its own buffer settings are used, how much it holds before
+     * the picture starts, and after a stall. Live TV starts on less, like a TV box.
+     */
+    fun startBuffer(context: Context): Triple<Boolean, Int, Int> = playerSettings(context).let {
+        Triple(it.bufferEngineEnabled, it.bufferSettings.bufferForPlaybackMs, it.bufferSettings.bufferForPlaybackAfterRebufferMs)
+    }
+
+    fun setStartBuffer(context: Context, engine: Boolean, startMs: Int, afterStallMs: Int) = kotlinx.coroutines.runBlocking {
+        val store = playerSettingsStore(context)
+        store.setBufferEngineEnabled(engine)
+        store.setBufferForPlaybackMs(startMs)
+        store.setBufferForPlaybackAfterRebufferMs(afterStallMs)
+    }
+
     /** Nuvio's frame rate matching: the TV takes the film's own rate while it plays. */
     fun frameRateMatching(context: Context): Boolean =
         playerSettings(context).frameRateMatchingMode != com.nuvio.tv.data.local.FrameRateMatchingMode.OFF

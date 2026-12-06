@@ -3,6 +3,7 @@ package com.nuvio.tv
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -90,7 +93,10 @@ object LeXiaLive {
     @Volatile private var index: Map<String, Item> = emptyMap()
     @Volatile var groups: List<Group> = emptyList()
         private set
-    @Volatile var current: String = ""
+    /** The channel playing; read by the player's own controls, which show it in place of a title. */
+    var current: String by mutableStateOf("")
+    /** True while the player plays live TV (its controls then show the channel, not a film). */
+    var on: Boolean by mutableStateOf(false)
     /** The category the channel was chosen in. */
     @Volatile var group: String = ""
         private set
@@ -165,6 +171,17 @@ class LeXiaLiveController(
     /** A short word at the top ("Yeniden bağlanıyor…"); empty when all is well. */
     var note by mutableStateOf("")
         private set
+    /** A channel is on its way (no picture yet): the opening screen covers the player's own. */
+    var opening by mutableStateOf(true)
+        private set
+    /** The channel ▲ ▼ are moving to, opened once the remote rests (empty when none). */
+    var pending by mutableStateOf("")
+        private set
+    /** The channel the card shows: the one ▲ ▼ landed on, else the one playing. */
+    val cardKey: String get() = pending.ifBlank { current }
+    /** The card was asked for (▶, Info): it stays longer and shows the remote's keys. */
+    var cardLong by mutableStateOf(false)
+        private set
     /** The channel card shows until this time (elapsed ms). */
     var cardUntil by mutableStateOf(now() + CARD_MS)
         private set
@@ -190,8 +207,23 @@ class LeXiaLiveController(
     private var digitJob: Job? = null
     private var prefetchJob: Job? = null
     private var noteJob: Job? = null
+    private var stepJob: Job? = null
+    private var neighbourJob: Job? = null
+    /** The channel has shown a picture since it was chosen: a later stall is mended patiently. */
+    private var everPlayed = false
+    /** OK went down while nothing was on screen, and was held: the options came instead of the list. */
+    private var okDown = false
+    private var okHeld = false
+    /** Back went down while the card showed: the card goes, the player stays. */
+    private var backEaten = false
 
     private fun now() = SystemClock.elapsedRealtime()
+
+    /** The player's state: its controls showing hide the card. */
+    val playerState get() = vm.uiState
+
+    /** The opening screen is up (set by it, so the card and the note keep out of its way). */
+    var coverShown by mutableStateOf(false)
 
     private fun startCategory(): Int {
         val g = LeXiaLive.groups
@@ -265,7 +297,10 @@ class LeXiaLiveController(
         rounds = 0
         retryAt = 0L
         note = ""
+        everPlayed = false
+        neighbourJob?.cancel()
         cardUntil = now() + CARD_MS
+        cardLong = false
         open(key, 0)
         // The card shows what is on now, read afresh.
         scope.launch {
@@ -274,12 +309,51 @@ class LeXiaLiveController(
         }
     }
 
-    /** CH+ / CH−: the next channel of the category it was chosen in. */
+    /**
+     * ▲ ▼ and CH+ / CH−: the next channel of the category it was chosen in. The card shows it at
+     * once; it opens when the remote rests, so a few quick presses walk past channels like a TV's.
+     */
     fun step(by: Int) {
         val keys = LeXiaLive.groups.getOrNull(playingCat)?.keys.orEmpty()
-        val at = keys.indexOf(current)
+        val at = keys.indexOf(cardKey).takeIf { it >= 0 } ?: keys.indexOf(current)
         if (keys.size < 2 || at < 0) return
-        zap(keys[((at + by) % keys.size + keys.size) % keys.size])
+        val target = keys[((at + by) % keys.size + keys.size) % keys.size]
+        pending = target
+        cardLong = false
+        cardUntil = now() + CARD_MS
+        // Its link is fetched while the remote is still moving, so it opens the moment it rests.
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch(Dispatchers.IO) { runCatching { LeXiaLive.prefetch?.invoke(target) } }
+        stepJob?.cancel()
+        stepJob = scope.launch {
+            delay(STEP_REST_MS)
+            pending = ""
+            if (target != current) zap(target)
+        }
+        scope.launch {
+            if (LeXiaLive.fresh.containsKey(target)) return@launch
+            val item = withContext(Dispatchers.IO) { runCatching { LeXiaLive.refresh?.invoke(target) }.getOrNull() }
+            if (item != null) LeXiaLive.fresh[target] = item
+        }
+    }
+
+    /** ▶ and Info: the channel card, longer, with the remote's keys under it. */
+    fun showCard() {
+        cardLong = true
+        cardUntil = now() + CARD_LONG_MS
+    }
+
+    fun hideCard() {
+        cardUntil = 0L
+        cardLong = false
+    }
+
+    val cardShown: Boolean get() = now() < cardUntil
+
+    /** The player's own controls (sound and subtitles, picture, the other player). */
+    private fun options() {
+        hideCard()
+        if (!vm.uiState.value.showControls) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnToggleControls)
     }
 
     private fun type(d: Int) {
@@ -353,26 +427,67 @@ class LeXiaLiveController(
         when (k) {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP,
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
-                if (down && event.repeatCount == 0) step(if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
+                // Held, it walks on through the channels, as a TV's does.
+                if (down) step(if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
                 return true
             }
             KeyEvent.KEYCODE_LAST_CHANNEL -> {
                 if (up && previous.isNotBlank()) zap(previous)
                 return true
             }
+            KeyEvent.KEYCODE_GUIDE -> {
+                if (up) openList()
+                return true
+            }
+        }
+        // OK held down: the options, and its letting go is not taken as a press.
+        if (k in OK_KEYS && (okDown || okHeld)) {
+            if (down && event.repeatCount > 0 && !okHeld) {
+                okHeld = true
+                options()
+            }
+            if (up) {
+                if (!okHeld) openList()
+                okDown = false
+                okHeld = false
+            }
+            return true
+        }
+        if ((k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) && backEaten) {
+            if (up) backEaten = false
+            return true
         }
         if (controlsShown) return false
         when (k) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (up) openList()
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                // ▲ the channel above in the list, ▼ the one below (TiviMate's way).
+                if (down) step(if (k == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                return true
+            }
+            in OK_KEYS -> {
+                if (down && event.repeatCount == 0) okDown = true
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (up) openList(categories = true)
                 return true
             }
-            // A live channel has nothing to wind forward to.
-            KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
+                if (up) { if (cardShown && cardLong) hideCard() else showCard() }
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (up) options()
+                return true
+            }
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                // The card on screen goes first; the next Back leaves live TV.
+                if (down && event.repeatCount == 0 && cardShown) {
+                    backEaten = true
+                    hideCard()
+                    return true
+                }
+            }
         }
         return false
     }
@@ -385,14 +500,26 @@ class LeXiaLiveController(
         lastLoad = now()
         lastBuffered = -1L
         started = false
+        opening = true
         scope.launch {
+            // A source that does not answer in time is passed over, not waited for.
+            var late = false
             val found = withContext(Dispatchers.IO) {
-                runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull()
+                kotlinx.coroutines.withTimeoutOrNull(RESOLVE_LIMIT_MS) {
+                    runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull()
+                }.also { if (it == null) late = true }
             }
             busy = false
             if (key != current) return@launch
+            if (found == null && late && att < MAX_ATTEMPTS) {
+                attempt = att + 1
+                return@launch open(key, attempt)
+            }
             if (found == null) {
                 if (att == 0 && rounds == 0) return@launch giveUp()
+                // A channel that never showed a picture is said to be closed at once (every way
+                // was tried); one that played is mended patiently.
+                if (!everPlayed) return@launch giveUp()
                 // Every way tried once: start again from the first, after a pause that grows.
                 attempt = 0
                 rounds++
@@ -418,7 +545,7 @@ class LeXiaLiveController(
     }
 
     private fun giveUp() {
-        note = "Bu kanal şu an açılmıyor"
+        note = GAVE_UP
         retryAt = 0L
         openList()
     }
@@ -426,9 +553,29 @@ class LeXiaLiveController(
     /** The next way to open the channel playing: a fresh link, or another source. */
     fun recover() {
         if (busy || current.isBlank()) return
-        note = RECONNECTING
+        note = if (everPlayed) RECONNECTING else TRYING
         attempt++
         open(current, attempt)
+    }
+
+    /**
+     * The channels either side of the one playing get their links ready, so ▲ ▼ open them at once;
+     * again every minute while it plays (a subscription's links are short-lived).
+     */
+    private fun neighbours() {
+        neighbourJob?.cancel()
+        neighbourJob = scope.launch {
+            delay(1_500)
+            while (true) {
+                val keys = LeXiaLive.groups.getOrNull(playingCat)?.keys.orEmpty()
+                val at = keys.indexOf(current)
+                if (keys.size > 1 && at >= 0) {
+                    val near = listOf(keys[(at + 1) % keys.size], keys[(at - 1 + keys.size) % keys.size]).distinct()
+                    withContext(Dispatchers.IO) { near.forEach { k -> runCatching { LeXiaLive.prefetch?.invoke(k) } } }
+                }
+                delay(60_000)
+            }
+        }
     }
 
     /** Called every half second while the player is open. */
@@ -457,8 +604,13 @@ class LeXiaLiveController(
             lastGood = t
             if (!started) {
                 started = true
+                everPlayed = true
+                neighbours()
+                // The picture is there: the opening screen goes and the card stays a moment.
+                if (opening) cardUntil = maxOf(cardUntil, now() + CARD_MS)
+                opening = false
                 rounds = 0
-                if (note == RECONNECTING || note == "Bu kanal şu an açılmıyor") note = ""
+                if (note == RECONNECTING || note == TRYING || note == GAVE_UP) note = ""
                 LeXiaLive.onPlaying?.invoke(current)
                 // Opened in place of another channel, the player may start where that one was: live is wanted.
                 if (exo != null && exo.isCurrentMediaItemLive && exo.currentLiveOffset > BEHIND_MS / 3) exo.seekToDefaultPosition()
@@ -486,13 +638,22 @@ class LeXiaLiveController(
         /** The "Önceki kanal" line of the list. */
         const val PREVIOUS = "\u0001previous"
         private const val RECONNECTING = "Yeniden bağlanıyor…"
+        private const val TRYING = "Başka kaynak deneniyor…"
+        const val GAVE_UP = "Bu kanal şu an açılmıyor"
+        /** A source's link that takes longer than this is passed over. */
+        private const val RESOLVE_LIMIT_MS = 8_000L
+        private const val MAX_ATTEMPTS = 12
         private const val CARD_MS = 4_000L
+        private const val CARD_LONG_MS = 8_000L
+        /** ▲ ▼ wait this long for the next press before the channel opens. */
+        private const val STEP_REST_MS = 420L
+        private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
         private const val LIST_IDLE_MS = 8_000L
         private const val PAGE = 8
         /** A channel gets this long to show a picture before the next way is tried. */
-        private const val START_WAIT_MS = 25_000L
+        private const val START_WAIT_MS = 10_000L
         /** However it is loading, a channel that shows nothing after this long is reopened. */
-        private const val START_LIMIT_MS = 45_000L
+        private const val START_LIMIT_MS = 20_000L
         /** Stalled this long while playing: reconnected. */
         private const val STALL_MS = 9_000L
         /** This far behind live: back to live. */
@@ -514,10 +675,11 @@ private val GuideLoads = Dispatchers.IO.limitedParallelism(4)
 @Composable
 fun LeXiaLiveLayer(control: LeXiaLiveController) {
     Box(Modifier.fillMaxSize()) {
+        Opening(control)
         LiveList(control)
         ChannelCard(control)
         TypedNumber(control)
-        if (control.note.isNotBlank()) Text(
+        if (control.note.isNotBlank() && !control.coverShown) Text(
             control.note,
             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
@@ -833,7 +995,92 @@ private fun Info(key: String) {
     }
 }
 
-/** The channel's logo, name and what is on, bottom left, for a few seconds after a change. */
+/**
+ * While a channel opens, in place of the player's own loading screen (a turning circle and
+ * "Canlı TV"): the channel's logo large in the middle, its number and name, what is on, and
+ * "açılıyor…" with a thin moving line, as a TV shows it. ▲ ▼ show the channel they land on.
+ */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun Opening(c: LeXiaLiveController) {
+    val ui by c.playerState.collectAsState()
+    // Also under the list and over the player's own error screen: live TV never shows those.
+    val want = c.opening || ui.showLoadingOverlay || ui.error != null
+    androidx.compose.runtime.SideEffect { c.coverShown = want }
+    val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 380), label = "opening")
+    if (alpha <= 0.001f) return
+    val item = LeXiaLive.get(c.cardKey) ?: return
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier.fillMaxSize().alpha(alpha)
+            .background(Brush.radialGradient(listOf(Color(0xFF1B1D24), Color(0xFF07080A)), radius = 1400f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(width = 236.dp, height = 132.dp).shadow(30.dp, shape).clip(shape)
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.logo.isNotBlank()) AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(item.logo).crossfade(true).build(),
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 22.dp)
+                ) else Text(initials(item.name), style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f)))
+            }
+            Row(Modifier.padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.number > 0) Text(
+                    "${item.number}",
+                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.55f), fontFeatureSettings = "tnum"),
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+                Text(
+                    item.name,
+                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.title.isNotBlank()) Text(
+                item.title,
+                style = TextStyle(fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp).width(560.dp)
+            )
+            val failed = c.note == LeXiaLiveController.GAVE_UP
+            if (failed) Spacer(Modifier.height(28.5.dp)) else OpeningLine(Modifier.padding(top = 26.dp).width(180.dp))
+            Text(
+                if (failed) "Bu kanal şu an açılmıyor  ·  OK ile başka kanal seç" else c.note.ifBlank { "açılıyor…" },
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.5f), letterSpacing = 0.3.sp),
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
+    }
+}
+
+/** A thin line with a light gliding along it: something is on its way. */
+@Composable
+private fun OpeningLine(modifier: Modifier) {
+    val glide = androidx.compose.animation.core.rememberInfiniteTransition(label = "line")
+    val x by glide.animateFloat(
+        -0.35f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+        label = "x"
+    )
+    Box(modifier.height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
+        Box(
+            Modifier.fillMaxWidth(0.35f).fillMaxHeight()
+                .graphicsLayer { translationX = x * size.width / 0.35f }
+                .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.85f))
+        )
+    }
+}
+
+/**
+ * The channel's logo, name and what is on, bottom left: for a few seconds after a change (▲ ▼ show
+ * the one they land on at once), longer with ▶ or Info, which also show the remote's keys.
+ */
 @androidx.media3.common.util.UnstableApi
 @Composable
 private fun ChannelCard(c: LeXiaLiveController) {
@@ -843,13 +1090,14 @@ private fun ChannelCard(c: LeXiaLiveController) {
             delay(250)
         }
     }
-    val item = LeXiaLive.get(c.current)
-    val shown = now.value < c.cardUntil && !c.open && item != null
+    val ui by c.playerState.collectAsState()
+    val item = LeXiaLive.get(c.cardKey)
+    val shown = now.value < c.cardUntil && !c.open && !ui.showControls && !c.coverShown && item != null
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(320), label = "card")
     if (alpha <= 0f || item == null) return
     val shape = RoundedCornerShape(22.dp)
     Box(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier.align(Alignment.BottomStart)
                 .padding(start = 48.dp, bottom = 40.dp)
                 .offset(y = (14 * (1f - alpha)).dp)
@@ -858,42 +1106,115 @@ private fun ChannelCard(c: LeXiaLiveController) {
                 .clip(shape)
                 .background(Glass)
                 .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(14.dp)
         ) {
-            Logo(item, false, Modifier.size(width = 92.dp, height = 52.dp))
-            Column(Modifier.padding(start = 16.dp, end = 10.dp).width(400.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "CANLI",
-                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, color = Color.White),
-                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(LiveRed).padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                    Text(
-                        if (item.number > 0) "${item.number}  ${item.name}" else item.name,
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f)),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 10.dp)
-                    )
-                }
-                Text(
-                    item.title.ifBlank { item.name },
-                    style = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                if (item.until.isNotBlank() || item.progress >= 0f) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (item.progress >= 0f) Progress(item.progress, false, Modifier.width(150.dp))
-                    if (item.until.isNotBlank()) Text(
-                        item.until,
-                        style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.6f)),
-                        modifier = Modifier.padding(start = if (item.progress >= 0f) 12.dp else 0.dp)
-                    )
-                }
+            LiveHeader(item, c.pending.isNotBlank())
+            if (c.cardLong) Row(
+                Modifier.padding(top = 14.dp, start = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KeyHint("▲ ▼", "Kanal")
+                KeyHint("OK", "Kanal listesi")
+                KeyHint("◀", "Kategoriler")
+                KeyHint("OK basılı", "Seçenekler")
             }
         }
     }
 }
+
+@Composable
+private fun KeyHint(key: String, what: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            key,
+            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f)),
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.12f))
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        )
+        Text(
+            what,
+            style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
+            modifier = Modifier.padding(start = 7.dp)
+        )
+    }
+}
+
+/**
+ * The channel as a TV shows it: its logo, "CANLI", its number and name, the programme on now in
+ * large letters, how far it has gone, until when, and what comes next. [moving]: ▲ ▼ are on their
+ * way through the channels and this one is not open yet.
+ */
+@Composable
+private fun LiveHeader(item: LeXiaLive.Item, moving: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Logo(item, false, Modifier.size(width = 104.dp, height = 58.dp))
+        Column(Modifier.padding(start = 16.dp, end = 10.dp).width(460.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "CANLI",
+                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, color = Color.White),
+                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(LiveRed).padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+                if (item.number > 0) Text(
+                    "${item.number}",
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFeatureSettings = "tnum"),
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+                Text(
+                    item.name,
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (item.number > 0) 8.dp else 10.dp).weight(1f, fill = false)
+                )
+                if (moving) Text(
+                    "açılıyor…",
+                    style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+            Text(
+                item.title.ifBlank { "Program bilgisi yok" },
+                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = if (item.title.isBlank()) 0.6f else 1f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            if (item.until.isNotBlank() || item.progress >= 0f) Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.progress >= 0f) Progress(item.progress, false, Modifier.width(170.dp))
+                if (item.until.isNotBlank()) Text(
+                    item.until,
+                    style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.6f)),
+                    modifier = Modifier.padding(start = if (item.progress >= 0f) 12.dp else 0.dp)
+                )
+            }
+            if (item.next.isNotBlank()) Text(
+                "Sonra: ${item.next}",
+                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.45f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+}
+
+/**
+ * In the player's own controls while live TV plays: the channel playing in place of a film's title
+ * (it was "Canlı TV" twice and "Canlı · 1 dk izlendi"). Nothing when it is not live TV.
+ */
+@Composable
+fun LeXiaLiveControlsInfo() {
+    LeXiaLive.get(LeXiaLive.current)?.let { LiveHeader(it) }
+}
+
+/**
+ * The player asks this when a source is switched: while live TV plays in a running ExoPlayer, the
+ * channel changes inside it instead of the player being taken down and built again (about a second
+ * saved on every change; the player's own in-place path).
+ */
+fun lexiaKeepPlayerOnSwitch(exoRunning: Boolean): Boolean = LeXiaLive.on && exoRunning
+
+/** Live TV plays and its channel is known: the controls show [LeXiaLiveControlsInfo]. */
+fun lexiaLiveChannelShown(): Boolean = LeXiaLive.on && LeXiaLive.get(LeXiaLive.current) != null
 
 /** The number typed with the number keys, large at the top right, and the channel it names. */
 @androidx.media3.common.util.UnstableApi
