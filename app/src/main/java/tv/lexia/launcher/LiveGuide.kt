@@ -1,0 +1,196 @@
+package tv.lexia.launcher
+
+import android.content.Context
+import android.util.Xml
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+
+/**
+ * The TV guide for every channel, whatever it comes from: a public Turkish guide (XMLTV, updated
+ * every day, a week ahead) read once every few hours, matched to the channels by name ("TR: TRT 1
+ * HD" = "TRT 1"). The subscription's own guide stays first where it has one.
+ */
+object LiveGuide {
+
+    /** A public guide for Turkish channels, made every day from several Turkish TV guides. */
+    private const val SOURCE = "https://raw.githubusercontent.com/erol-demirer/turkiye-epg/main/public/epg.xml.gz"
+    private const val KEEP_MS = 6 * 60 * 60_000L
+    /** What is kept: from a few hours ago to a day and a half ahead. */
+    private const val BEFORE_MS = 4 * 60 * 60_000L
+    private const val AHEAD_MS = 36 * 60 * 60_000L
+
+    class Prog(val title: String, val start: Long, val end: Long, val about: String)
+
+    /** Programmes by channel name (as [key] writes it), in time order. */
+    @Volatile private var byKey: Map<String, List<Prog>> = emptyMap()
+    @Volatile private var loadedAt = 0L
+    @Volatile private var loading = false
+    private val lock = Any()
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "live_guide.json")
+
+    /** One name for one channel, the guide's and the channel list's alike. */
+    fun key(name: String): String {
+        var s = name
+        // Small capitals some lists use ("ʜᴅ", "sᴅ") and marks such as ⚽️.
+        val small = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
+        s = s.map { small[it] ?: it }.joinToString("")
+        s = s.replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("(?i)\\b\\d+\\s*fps\\b"), " ")
+            .replace(Regex("(?i)\\b(2160|1080|720|576|480)p?\\b"), " ")
+            .replace(Regex("(?i)\\.(tr|com\\.tr)$"), "")
+        return LiveTv.norm(s)
+    }
+
+    /** The programmes of the channel named [name] (empty when the guide does not know it). */
+    fun of(name: String): List<Prog> = byKey[key(name)].orEmpty()
+
+    fun ready(): Boolean = byKey.isNotEmpty()
+
+    /**
+     * Makes sure the guide is here: from the disk when it is fresh, else read again (off the main
+     * thread). Returns at once while another call is reading it.
+     */
+    fun ensure(ctx: Context) {
+        val t = System.currentTimeMillis()
+        if (byKey.isNotEmpty() && t - loadedAt < KEEP_MS) return
+        synchronized(lock) {
+            if (loading) return
+            loading = true
+        }
+        try {
+            val app = ctx.applicationContext
+            if (byKey.isEmpty()) readDisk(app)
+            if (byKey.isEmpty() || t - loadedAt >= KEEP_MS) download(app)
+        } finally {
+            loading = false
+        }
+    }
+
+    private fun readDisk(ctx: Context) {
+        try {
+            val f = file(ctx)
+            if (!f.exists()) return
+            val o = JSONObject(f.readText())
+            val at = o.optLong("at")
+            val ch = o.optJSONObject("c") ?: return
+            val map = HashMap<String, List<Prog>>()
+            val cut = System.currentTimeMillis() - BEFORE_MS
+            ch.keys().forEach { k ->
+                val arr = ch.optJSONArray(k) ?: return@forEach
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONArray(i)?.let { p -> Prog(p.optString(0), p.optLong(1), p.optLong(2), p.optString(3)) }
+                }.filter { it.end > cut }
+                if (list.isNotEmpty()) map[k] = list
+            }
+            byKey = map
+            loadedAt = at
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun download(ctx: Context) {
+        val parsed = try {
+            val c = URL(SOURCE).openConnection() as HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            c.setRequestProperty("User-Agent", "LeXia")
+            if (c.responseCode != HttpURLConnection.HTTP_OK) return
+            c.inputStream.use { raw -> GZIPInputStream(raw.buffered(64 * 1024)).use { parse(it) } }
+        } catch (_: Exception) {
+            return
+        }
+        if (parsed.isEmpty()) return
+        byKey = parsed
+        loadedAt = System.currentTimeMillis()
+        try {
+            val ch = JSONObject()
+            parsed.forEach { (k, list) ->
+                ch.put(k, JSONArray().apply { list.forEach { p -> put(JSONArray().put(p.title).put(p.start).put(p.end).put(p.about)) } })
+            }
+            file(ctx).writeText(JSONObject().put("at", loadedAt).put("c", ch).toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    /** XMLTV, read as it streams in: each channel's names, then its programmes in the window kept. */
+    internal fun parse(input: java.io.InputStream): Map<String, List<Prog>> {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(input, "UTF-8")
+        val names = HashMap<String, MutableSet<String>>()
+        val progs = HashMap<String, MutableList<Prog>>()
+        val now = System.currentTimeMillis()
+        val from = now - BEFORE_MS
+        val to = now + AHEAD_MS
+        val time = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
+        var channelId: String? = null
+        var progChannel: String? = null
+        var start = 0L
+        var end = 0L
+        var title = ""
+        var about = ""
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                when (parser.name) {
+                    "channel" -> {
+                        channelId = parser.getAttributeValue(null, "id")
+                        channelId?.let { id -> names.getOrPut(id) { HashSet() }.add(key(id)) }
+                    }
+                    "display-name" -> channelId?.let { id ->
+                        val n = parser.nextText().trim()
+                        if (n.isNotEmpty()) names.getOrPut(id) { HashSet() }.add(key(n))
+                    }
+                    "programme" -> {
+                        progChannel = parser.getAttributeValue(null, "channel")
+                        start = stamp(time, parser.getAttributeValue(null, "start"))
+                        end = stamp(time, parser.getAttributeValue(null, "stop"))
+                        title = ""
+                        about = ""
+                    }
+                    "title" -> if (progChannel != null && title.isEmpty()) title = parser.nextText().trim()
+                    "desc" -> if (progChannel != null && about.isEmpty()) about = parser.nextText().trim()
+                }
+            } else if (event == XmlPullParser.END_TAG) {
+                when (parser.name) {
+                    "channel" -> channelId = null
+                    "programme" -> {
+                        val id = progChannel
+                        if (id != null && title.isNotEmpty() && end > start && end > from && start < to) {
+                            progs.getOrPut(id) { ArrayList() }.add(Prog(title, start, end, about.take(400)))
+                        }
+                        progChannel = null
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        val out = HashMap<String, List<Prog>>()
+        progs.forEach { (id, list) ->
+            val sorted = list.sortedBy { it.start }.fold(ArrayList<Prog>()) { acc, p ->
+                // Two sources can list the same hour: the first one stays.
+                if (acc.isEmpty() || p.start >= acc.last().end - 60_000L) acc.add(p)
+                acc
+            }
+            names[id].orEmpty().filter { it.isNotBlank() }.forEach { k ->
+                // A name two channels share keeps the fuller guide.
+                if ((out[k]?.size ?: 0) < sorted.size) out[k] = sorted
+            }
+        }
+        return out
+    }
+
+    private fun stamp(f: SimpleDateFormat, v: String?): Long = try {
+        if (v.isNullOrBlank()) 0L else f.parse(v.trim())?.time ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+}

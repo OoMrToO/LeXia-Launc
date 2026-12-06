@@ -680,6 +680,12 @@ class SettingsActivity : Activity() {
                 },
                 action = { LiveTv.chooseGroups(this) { refreshValues() } }
             ),
+            Row(
+                "Gizlenen kanallar",
+                "Canlı TV'de uzun basıp gizlediğin kanallar. Birini ya da hepsini geri getir.",
+                value = { LiveTv.hiddenChannels(this).size.let { if (it == 0) "Yok" else "$it kanal" } },
+                action = { hiddenChannels() }
+            ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
                 value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),
             sub("Uygulamalar ve kumanda", "Ana ekrandaki uygulamalar, yerleri ve sırası; kumandanın renkli tuşları.", { appsPage() }),
@@ -1117,6 +1123,23 @@ class SettingsActivity : Activity() {
 
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
     private val FIXED_PLATFORMS = listOf("Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD", "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV")
+
+    /** The channels put out of sight in Canlı TV: OK on one brings it back; "Hepsini geri getir" on top. */
+    private fun hiddenChannels() {
+        val gone = LiveTv.hiddenChannels(this).toList()
+        if (gone.isEmpty()) {
+            Glass.toast(this, "Gizlenen kanal yok")
+            return
+        }
+        LiveTv.cached(this)
+        val byKey = LiveTv.channels.associateBy { it.key }
+        val names = gone.map { byKey[it]?.name ?: it.substringAfter(':') }
+        Dialogs.choose(this, "Gizlenen kanallar", listOf("Hepsini geri getir") + names) { i ->
+            if (i == 0) LiveTv.showAllChannels(this) else gone.getOrNull(i - 1)?.let { LiveTv.toggleHidden(this, it) }
+            Glass.toast(this, if (i == 0) "Bütün kanallar geri geldi" else "${names.getOrNull(i - 1).orEmpty()} geri geldi")
+            refreshValues()
+        }
+    }
 
     private fun noticesPage() = Page("Bildirimler", R.drawable.ic_bell, keys = listOf("noticeOff", "noticeOnlyMine", "noticeHidden", "noticePlatOff", "noticeShortcutsOff")) {
         val items = ArrayList<Item>()

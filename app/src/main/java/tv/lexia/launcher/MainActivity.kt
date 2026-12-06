@@ -5906,6 +5906,7 @@ class MainActivity : Activity() {
         handler.postDelayed(risingWarm, 8_000L)
         Fx.lite = prefs.lite
         NightSleep.schedule(this)
+        LiveReminders.schedule(this)
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).
