@@ -106,6 +106,8 @@ internal object LiveTv {
     /** Reads every channel again (the portal and the add-ons, side by side) and keeps the list. */
     fun load(ctx: Context): List<Channel> {
         val app = ctx.applicationContext
+        // The TV guide comes in beside the channels.
+        Thread { runCatching { LiveGuide.ensure(app) } }.start()
         val portal = stalker(app)
         var why = ""
         // The subscription and the add-ons are asked side by side.
@@ -238,12 +240,32 @@ internal object LiveTv {
     /** Asks the portal's guide for [ch] (at most every 5 min) and finds the programme's picture. */
     fun fetchNow(ctx: Context, ch: Channel): Now? {
         nowOf(ch)?.let { return it }
-        val id = ch.portalId
-        if (id.isEmpty()) return null
         val t = System.currentTimeMillis()
-        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return now[ch.key]
+        // The public guide first when it already knows the channel: no question to the portal.
+        fromGuide(ch, t)?.let { return it }
+        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return now[ch.key]?.takeIf { it.current }
         nowAskedAt[ch.key] = t
-        val list = try { stalker(ctx)?.guide(id).orEmpty() } catch (e: Exception) { emptyList() }
+        val id = ch.portalId
+        if (id.isNotEmpty()) {
+            val list = try { stalker(ctx)?.guide(id).orEmpty() } catch (e: Exception) { emptyList() }
+            val at = list.indexOfFirst { t in it.start until it.end }
+            if (at >= 0) {
+                val p = list[at]
+                val next = list.getOrNull(at + 1)
+                val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+                now[ch.key] = n
+                return n
+            }
+        }
+        // Channels the subscription has no guide for, and every add-on channel: the public guide.
+        LiveGuide.ensure(ctx)
+        return fromGuide(ch, t)
+    }
+
+    /** What is on [ch] now by the public Turkish guide (LiveGuide), if it knows the channel. */
+    private fun fromGuide(ch: Channel, t: Long): Now? {
+        if (!LiveGuide.ready()) return null
+        val list = LiveGuide.of(ch.name)
         val at = list.indexOfFirst { t in it.start until it.end }
         if (at < 0) return null
         val p = list[at]
@@ -251,6 +273,22 @@ internal object LiveTv {
         val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
         now[ch.key] = n
         return n
+    }
+
+    /**
+     * The programmes of [ch] between [from] and [to] (the TV guide's rows): the public guide, else
+     * the subscription's short guide. Off the main thread.
+     */
+    fun programmes(ctx: Context, ch: Channel, from: Long, to: Long): List<LiveGuide.Prog> {
+        val guide = LiveGuide.of(ch.name).filter { it.end > from && it.start < to }
+        if (guide.isNotEmpty()) return guide
+        val id = ch.portalId
+        if (id.isEmpty()) return emptyList()
+        return try {
+            stalker(ctx)?.guide(id).orEmpty().filter { it.end > from && it.start < to }.map { LiveGuide.Prog(it.title, it.start, it.end, it.about) }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
