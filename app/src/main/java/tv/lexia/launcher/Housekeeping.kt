@@ -137,6 +137,7 @@ internal object Housekeeping {
                     val first = !store.everFound(film.key)
                     val found = findSources(app, film)
                     if (found.isNotEmpty() && first) store.markReady(film.key)
+                    if (found.isNotEmpty()) store.noteDub(film.key, found.any { it.tags.turkish == "Dublaj" })
                 }
             } catch (e: Exception) {
                 Log.w("LeXiaHousekeeping", "Sources not looked up: ${e.message}")

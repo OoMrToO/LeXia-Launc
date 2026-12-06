@@ -168,6 +168,30 @@ internal class MediaPlaybackStore(context: Context) {
         return preferences.getLong("${key}_ready", 0L)
     }
 
+    /**
+     * What the TV saw of this title's sources while it rested: [dubbed] when one was Türkçe dublaj.
+     * The first time a dub shows up after sources without one were seen, the bell says so.
+     */
+    fun noteDub(watchKey: String, dubbed: Boolean) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        val noDub = preferences.getLong("${key}_nodub", 0L)
+        val edit = preferences.edit()
+        if (!dubbed) {
+            if (noDub == 0L) edit.putLong("${key}_nodub", System.currentTimeMillis())
+        } else if (noDub > 0L && preferences.getLong("${key}_dub", 0L) == 0L) {
+            edit.putLong("${key}_dub", System.currentTimeMillis())
+        }
+        edit.apply()
+    }
+
+    /** When Türkçe dublaj came for this title (0 = never seen coming). */
+    fun dubAt(watchKey: String): Long {
+        if (watchKey.isBlank()) return 0L
+        val key = prefix(watchKey)
+        return preferences.getLong("${key}_dub", 0L)
+    }
+
     /** Sources were found within the last week (links on these sites do not last much longer). */
     fun isAvailable(watchKey: String): Boolean {
         if (watchKey.isBlank()) return false

@@ -130,6 +130,8 @@ ${key}_last text
 ${key}_seasons text
 ${key}_found long
 ${key}_ready long
+${key}_nodub long
+${key}_dub long
 playAudioLang text
 playSubLang text
 playSubSmart bool

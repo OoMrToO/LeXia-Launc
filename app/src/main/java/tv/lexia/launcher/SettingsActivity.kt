@@ -1144,6 +1144,7 @@ class SettingsActivity : Activity() {
             Triple("plat", "Platformlara gelenler", "Seçtiğin platformların yeni yapımları."),
             Triple("now", "Artık platformda", "Listem'deki bir film bir platforma gelince."),
             Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin kaynağı ilk kez bulununca."),
+            Triple("dub", "Türkçe dublajı çıktı", "Listem'deki bir filme dublajlı kaynak gelince."),
             Triple("night", "Akşam planı", "Bu akşam izlemeyi planladığın filme kalan süre."),
             Triple("listold", "Listende bekleyenler", "Hafta sonu, Listem'de uzun süredir bekleyen bir film."),
             Triple("paused", "Ara verdiğin diziler", "Yarım bırakıp iki haftadır açmadığın bir dizi, ayda bir.")

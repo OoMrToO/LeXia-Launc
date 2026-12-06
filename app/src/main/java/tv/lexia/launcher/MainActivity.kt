@@ -1599,7 +1599,7 @@ class MainActivity : Activity() {
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
         "soon" to "Yakında vizyonda", "plat" to "Platformlara gelenler", "now" to "Artık platformda",
-        "ready" to "Artık izlenebilir", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
+        "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
         "paused" to "Ara verdiğin diziler"
     )
 
@@ -1716,6 +1716,14 @@ class MainActivity : Activity() {
             if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(p.key)) continue
             out.add(Notice("ready:${p.key}", R.drawable.ic_film, "Artık izlenebilir: ${p.title}",
                 "Kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
+        }
+        // A Listem film whose sources had no Türkçe dublaj and now have one: three days.
+        for (p in prefs.watchlist) {
+            if (p.isSeries) continue
+            val at = playback.dubAt(p.key)
+            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(p.key)) continue
+            out.add(Notice("dub:${p.key}", R.drawable.ic_film, "Türkçe dublajı çıktı: ${p.title}",
+                "Dublajlı kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
         }
         listNudge()?.let { out.add(it) }
         pausedSeries()?.let { out.add(it) }
