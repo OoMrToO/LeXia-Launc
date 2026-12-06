@@ -312,6 +312,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private fun LiveLayer(viewModel: PlayerViewModel) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            LeXiaLive.on = true
+            onDispose { LeXiaLive.on = false }
+        }
         LaunchedEffect(Unit) {
             while (true) {
                 kotlinx.coroutines.delay(500)
@@ -328,9 +332,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Live TV keys, before the player sees them (LeXiaLiveController.onKey): OK opens the channel
-     * list on the left, CH+ / CH− and the number keys change the channel; ▲ ▼ keep the player's
-     * own controls (sound and subtitles).
+     * Live TV keys, before the player sees them (LeXiaLiveController.onKey), as on a TV: ▲ ▼,
+     * CH+ / CH− and the number keys change the channel, OK opens the channel list, ◀ the
+     * categories, ▶ / Info the channel card; OK held or Menu bring the player's own controls.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val control = liveControl

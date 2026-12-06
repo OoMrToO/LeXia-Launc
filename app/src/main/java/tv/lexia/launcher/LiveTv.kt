@@ -401,7 +401,7 @@ internal object LiveTv {
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
-                    title = "Canlı TV",
+                    title = ch.name,
                     contentId = "lexia-live",
                     contentType = "tv",
                     videoId = "lexia-live",

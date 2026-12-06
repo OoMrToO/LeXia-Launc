@@ -787,7 +787,8 @@ internal fun LeXiaPlayerControls(
     LaunchedEffect(subtitleReportingActive, clearance) { if (subtitleReportingActive && clearance > 0f) latestClearance(clearance) }
     LaunchedEffect(subtitleReportingActive, barClearance) { if (subtitleReportingActive) latestBounds(barClearance, 0f) }
     val timeline by viewModel.playbackTimeline.collectAsState()
-    val live = timeline.isLive
+    // Live TV counts as live even before the stream says so (no bar, no "next episode").
+    val live = timeline.isLive || com.nuvio.tv.lexiaLiveChannelShown()
     val topFocus = remember { FocusRequester() }
     var topHasFocus by remember { mutableStateOf(false) }
     var barFocused by remember { mutableStateOf(false) }
@@ -1005,7 +1006,13 @@ internal fun LeXiaPlayerControls(
                     Modifier.fillMaxWidth().padding(bottom = 18.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (live && com.nuvio.tv.lexiaLiveChannelShown()) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Live TV: the channel and its programme, as a TV's info bar shows them.
+                        com.nuvio.tv.LeXiaLiveControlsInfo()
+                        if (quality.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            quality.forEachIndexed { i, label -> Badge(label.uppercase(Locale.ROOT), isAccent = i == 0) }
+                        }
+                    } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         LogoOrTitle(uiState.logo, if (series) uiState.contentName ?: uiState.title else uiState.title, 40, Alignment.BottomStart)
                         val meta = buildString {
                             if (series) {
@@ -1146,7 +1153,10 @@ internal fun LeXiaPlayerControls(
                         play = play,
                         pause = pause
                     )
-                    Text("Canlı · ${lexiaSpan(timeline.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
+                    if (com.nuvio.tv.lexiaLiveChannelShown()) Text(
+                        if (uiState.isPlaying) "OK  Duraklat   ·   ▼  Kapat" else "Duraklatıldı   ·   OK  Sürdür",
+                        style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f))
+                    ) else Text("Canlı · ${lexiaSpan(timeline.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
                 }
             }
         }
