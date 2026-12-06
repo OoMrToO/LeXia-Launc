@@ -13,10 +13,15 @@ import android.view.WindowManager
  * LeXia's own screensaver on every page, not only the home screen. A page left alone (the add-ons
  * page while it tries providers, Ayarlar, Canlı TV…) used to get the TV's own screensaver, as only
  * the home screen kept it away. Now a page keeps the screen on as the home screen does, and once
- * no key has come for the screensaver's time it hands over to the home screen's screensaver
- * ([MainActivity.EXTRA_SAVER]). Pages that play a picture of their own are left alone.
+ * no key has come for the screensaver's time LeXia's screensaver opens over it ([SaverActivity]);
+ * a key closes it and the page is there as it was. Pages that play a picture of their own are left alone.
  */
 internal object PageSaver {
+
+    /** What the screensaver shows: the home screen's screensaver films, and its weather, kept as it leaves. */
+    @Volatile var films: List<Pick> = emptyList()
+    @Volatile var temp: String = ""
+    @Volatile var weatherIcon: Int = 0
 
     private val main = Handler(Looper.getMainLooper())
     private var page: Activity? = null
@@ -24,7 +29,7 @@ internal object PageSaver {
 
     /** Pages with their own picture, or that are the home screen itself. */
     private fun skipped(a: Activity): Boolean =
-        a is MainActivity || a is PlayerActivity || a is TrailerActivity || a is SetupActivity ||
+        a is MainActivity || a is SaverActivity || a is PlayerActivity || a is TrailerActivity || a is SetupActivity ||
             a.javaClass.name.startsWith("tv.lexia.launcher").not()
 
     fun resumed(a: Activity) {
@@ -53,8 +58,8 @@ internal object PageSaver {
     private fun start() {
         val a = page ?: return
         if (a.isFinishing || !a.hasWindowFocus()) return again()
-        a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        a.startActivity(Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_SAVER, true))
+        if (films.none { it.backdrop.isNotEmpty() }) return
+        a.startActivity(Intent(a, SaverActivity::class.java))
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 

@@ -1,0 +1,211 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import java.util.Locale
+
+/**
+ * LeXia's screensaver over any page ([PageSaver]): the same films, words and clock as the home
+ * screen's, opened on top so the page under it stays as it was (a provider test goes on). Any key
+ * closes it and the page is there again; the volume keys only change the volume.
+ */
+class SaverActivity : Activity() {
+
+    private val ui by lazy { Ui(this) }
+    private val prefs by lazy { Prefs(this) }
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var stage: FrameLayout
+    private lateinit var back: ImageView
+    private lateinit var front: ImageView
+    private lateinit var words: View
+    private lateinit var tag: android.widget.TextView
+    private lateinit var title: android.widget.TextView
+    private lateinit var meta: android.widget.TextView
+    private lateinit var line: android.widget.TextView
+    private var trailer: HeroTrailer? = null
+    private var films: List<Pick> = emptyList()
+    private var index = 0
+    private var trailersUntil = 0L
+    private val tr = Locale("tr", "TR")
+
+    private val next = Runnable { show(index + 1) }
+    private val release = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        films = PageSaver.films.filter { it.backdrop.isNotEmpty() }
+        if (films.isEmpty()) return finish()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // As the home screen: after the chosen while the TV's own sleep setting has its say again.
+        if (prefs.saverHoldMin > 0) main.postDelayed(release, prefs.saverHoldMin * 60_000L)
+        stage = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        back = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        front = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        stage.addView(back, FrameLayout.LayoutParams(-1, -1))
+        stage.addView(front, FrameLayout.LayoutParams(-1, -1))
+        // The words sit on a soft dark fall at the bottom, as on the home screen.
+        stage.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
+        trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, stage).also { t ->
+            t.height = 720
+            t.sound = prefs.saverSound == 2
+            t.soundOnKey = false
+            t.onShowing = { on -> words.animate().alpha(if (on) 0f else 1f).setDuration(500).start() }
+            t.onFinished = { main.removeCallbacks(next); main.postDelayed(next, 1_200) }
+        } else null
+        trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
+        words = wordsBlock()
+        stage.addView(words, FrameLayout.LayoutParams(-1, -1))
+        setContentView(stage)
+        stage.alpha = 0f
+        stage.animate().alpha(1f).setDuration(700).start()
+        show(0)
+    }
+
+    private fun wordsBlock(): FrameLayout {
+        val box = FrameLayout(this)
+        val col = ui.vbox()
+        tag = ui.label("GÜNÜN FİLMLERİ")
+        title = ui.text("", 44, C.TEXT, 600)
+        meta = ui.text("", 20, C.TEXT2, 600)
+        line = ui.text("", 22, C.TEXT2, 400).apply {
+            maxWidth = ui.u(900)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        for (t in listOf(title, meta, line)) t.setShadowLayer(ui.uf(20), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        col.addView(tag)
+        col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 10))
+        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 10))
+        col.addView(line, ui.ll(ui.wrap, ui.wrap, top = 8))
+        box.addView(col, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).also {
+            it.leftMargin = ui.u(110)
+            it.bottomMargin = ui.u(90)
+        })
+        val right = ui.hbox()
+        if (prefs.saverWeather && prefs.weather && PageSaver.temp.isNotEmpty()) {
+            if (PageSaver.weatherIcon != 0) right.addView(ImageView(this).apply {
+                setImageResource(PageSaver.weatherIcon)
+                setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            }, ui.ll(ui.u(44), ui.u(44)))
+            right.addView(ui.text(PageSaver.temp, 40, C.TEXT, 400).apply {
+                setShadowLayer(ui.uf(20), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+            }, ui.ll(ui.wrap, ui.wrap, left = 12, right = 40))
+        }
+        if (prefs.saverClock != 0) {
+            val clock = RollingClock(this, ui, 72, 400, C.TEXT, light = true)
+            clock.use24 = prefs.clock24
+            clock.warmAtNight = true
+            clock.setShadow(ui.uf(24), ui.uf(3), Color.argb(150, 0, 0, 0))
+            if (prefs.saverClock == 2) {
+                clock.scaleX = 1.6f
+                clock.scaleY = 1.6f
+                clock.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    v.pivotX = v.width.toFloat()
+                    v.pivotY = v.height.toFloat()
+                }
+            }
+            right.addView(clock)
+        }
+        box.addView(right, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).also {
+            it.rightMargin = ui.u(110)
+            it.bottomMargin = ui.u(80)
+        })
+        return box
+    }
+
+    /** Film [i]: its picture fades in and drifts slowly; its trailer follows when the marathon is on. */
+    private fun show(i: Int) {
+        if (isFinishing) return
+        main.removeCallbacks(next)
+        trailer?.stop()
+        index = ((i % films.size) + films.size) % films.size
+        val p = films[index]
+        Img.load(this, if (resources.displayMetrics.widthPixels > 1280) "original" else "w1280", p.backdrop, resources.displayMetrics.widthPixels, front) { ok ->
+            if (!ok || isFinishing) return@load
+            front.scaleX = 1.0f
+            front.scaleY = 1.0f
+            front.animate().alpha(1f).setDuration(900).withEndAction {
+                back.animate().cancel()
+                back.setImageDrawable(front.drawable)
+                back.scaleX = 1f
+                back.scaleY = 1f
+                front.alpha = 0f
+                // A slow drift, as on the home screen.
+                if (!Fx.lite) back.animate().scaleX(1.08f).scaleY(1.08f).setDuration(prefs.saverSec * 1000L + 2_000).start()
+            }.start()
+        }
+        setWords(p)
+        val sec = prefs.saverSec.coerceAtLeast(8)
+        val t = trailer
+        if (t != null && System.currentTimeMillis() < trailersUntil && p.homeTrailer.isNotBlank()) {
+            main.postDelayed({ if (!isFinishing && films.getOrNull(index) === p) t.start(p.homeTrailer) }, 2_500)
+            // A trailer that never comes leaves its picture for the usual while.
+            main.postDelayed(next, sec * 1000L + 60_000L)
+        } else {
+            main.postDelayed(next, sec * 1000L)
+        }
+    }
+
+    private fun setWords(p: Pick) {
+        title.text = p.title
+        tag.text = when {
+            p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
+            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            else -> "GÜNÜN FİLMLERİ"
+        }
+        val bits = ArrayList<String>()
+        if (p.years > 0) bits.add("${p.years} yıl önce bugün gösterime girdi")
+        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
+        if (p.year.isNotEmpty()) bits.add(p.year)
+        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+        meta.text = bits.joinToString("   ·   ")
+        val slogan = p.tagline.trim()
+        if (slogan.isNotEmpty()) {
+            line.text = slogan
+            line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
+            line.setTextColor(C.TEXT)
+        } else {
+            line.text = p.overview.trim().ifEmpty { p.reason }
+            line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(22))
+            line.setTextColor(C.TEXT2)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+        }
+        // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.
+        if (event.action == KeyEvent.ACTION_DOWN && !isFinishing) {
+            finish()
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+        return true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Another app or the TV's sleep took over: the screensaver ends.
+        if (!isFinishing) finish()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        trailer?.release()
+        super.onDestroy()
+    }
+}

@@ -48,8 +48,6 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 
     companion object {
-        /** Opened by [PageSaver]: start the screensaver at once. */
-        const val EXTRA_SAVER = "lexia.saver"
         private val DRIFT_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
         /**
          * Each film once, whichever list it came from: Listem's copy and the day's list's may carry
@@ -4388,11 +4386,6 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        // Another LeXia page was left alone: our screensaver, not the TV's (PageSaver).
-        if (intent?.getBooleanExtra(EXTRA_SAVER, false) == true) {
-            if (!idle) handler.postDelayed({ if (!idle) enterIdle(force = true) }, 400)
-            return
-        }
         // Home pressed twice (by Android, or by our Home key helper): the strip of last used apps.
         val home = intent?.hasCategory(Intent.CATEGORY_HOME) == true || intent?.getBooleanExtra(HomeButtonService.HOME_KEY, false) == true
         if (home) {
@@ -5634,6 +5627,8 @@ class MainActivity : Activity() {
                     }
                     tempView.text = "$temp°"
                     weatherIcon.setImageResource(icon)
+                    PageSaver.temp = "$temp°"
+                    PageSaver.weatherIcon = icon
                     liveIcon(weatherIcon, icon)
                     weatherNote.text = soon?.let { (h, k) -> "${if (h <= 1) "1 saat" else "$h saat"} içinde $k" }.orEmpty()
                     weatherNote.visibility = if (soon != null) View.VISIBLE else View.GONE
@@ -6050,6 +6045,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // Another LeXia page left alone shows these films too (PageSaver).
+        try {
+            PageSaver.films = (listOfNotNull(picks.getOrNull(pickIndex)) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
+        } catch (_: Exception) {
+        }
         // "Kaldığın yerden" was on the screen first: today it has had its turn.
         if (resumeKey.isNotEmpty() && (savedPicks ?: picks).firstOrNull()?.key == resumeKey) prefs.resumeFirstDay = todayStr()
         handler.removeCallbacks(rowsAgain)
