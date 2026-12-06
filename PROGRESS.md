@@ -14,7 +14,7 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 - **Diğer ekranlar yeni görünüm (1 Aralık):** fragman, hafta sonu, arama, kütüphane, kaynak listesi, afiş duvarı, düello, platformlar, takvim, ayarlar HomeLook diline geçti. **TV'de henüz denenmedi.**
 - **Diğer ekranlar ikinci tur ve cila (1 Aralık):** kaynak süzgeci ve kartları taslağa birebir, Kütüphanem yatay kartlar, film gecesi, film sayfası sekmeleri; hizalama ve renk hataları düzeldi. **TV'de henüz denenmedi.**
 
-- **Kabul edildi, başlanmadı (6 Aralık gece):** Canlı TV yayın akışı tablosu (TV rehberi: kanallar alt alta, programlar saat saat). #168 yayınlandıktan sonra.
+- **Canlı TV rehberi + hatırlatıcı + arama + kanal düzeni (6 Aralık gece):** yapıldı, ayrı PR ile yayında; TV'de henüz denenmedi.
 
 ## 4 güncelleme (6 Aralık, kullanıcı kabul etti; bu sırayla)
 
