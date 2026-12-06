@@ -251,7 +251,9 @@ class MediaAddonsActivity : Activity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        val kinds = scraper.supportedTypes.map { if (it.equals("movie", true)) "Film" else "Dizi" }.distinct().joinToString(", ")
+        // "tv" is a series to most providers, but a live provider ("channel", "Canlı TV") gives channels.
+        val kinds = if (com.nuvio.tv.LeXiaLiveSources.isLive(scraper.supportedTypes, scraper.name)) "Canlı TV"
+        else scraper.supportedTypes.map { if (it.equals("movie", true)) "Film" else "Dizi" }.distinct().joinToString(", ")
         val langs = scraper.contentLanguage.joinToString(", ") { Lang.name(Lang.code(it)).ifBlank { it.uppercase() } }
         // Many repositories describe a scraper only as "Film • Dizi", which repeats the kinds.
         val onlyKinds = scraper.description.split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
@@ -473,14 +475,15 @@ class MediaAddonsActivity : Activity() {
                 val name = known[next].orEmpty()
                 runOnUiThread { status.text = "$name deneniyor…" }
                 val started = System.currentTimeMillis()
-                val (count, error) = try {
+                val live = nuvioRepository.liveChannelCount(next)
+                val (count, error) = if (live != null) live to "" else try {
                     nuvioRepository.testScraper(next)
                 } catch (e: Exception) {
                     0 to (e.message ?: "")
                 }
                 val secs = (System.currentTimeMillis() - started) / 100 / 10.0
                 val time = String.format(java.util.Locale.forLanguageTag("tr-TR"), "%.1f sn", secs)
-                val result = if (count > 0) true to "✓ Çalışıyor  ·  $count kaynak buldu  ·  $time"
+                val result = if (count > 0) true to "✓ Çalışıyor  ·  $count ${if (live != null) "kanal" else "kaynak"} buldu  ·  $time"
                 else false to ("✕ Sonuç yok  ·  $time" + error.takeIf { it.isNotBlank() }?.let { "  ·  ${it.take(80)}" }.orEmpty())
                 synchronized(tested) { tested[next] = result }
                 testing.remove(next)

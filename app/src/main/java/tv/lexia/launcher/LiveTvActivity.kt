@@ -66,6 +66,7 @@ class LiveTvActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var clockText: TextView
     private lateinit var body: FrameLayout
+    private lateinit var stateBox: FrameLayout
 
     private var accent = 0
     private var tab = ""
@@ -201,6 +202,12 @@ class LiveTvActivity : Activity() {
         val blp = ui.fl(m, ui.u(440), Gravity.BOTTOM)
         frame.addView(body, blp)
 
+        // "Nothing to show" sits in the middle of the screen, not in the cards' strip (its halo was cut, TV 6 Aralık).
+        stateBox = FrameLayout(this)
+        stateBox.clipChildren = false
+        stateBox.visibility = View.GONE
+        frame.addView(stateBox, ui.fl(m, m))
+
         setContentView(frame)
         tickClock()
 
@@ -277,6 +284,9 @@ class LiveTvActivity : Activity() {
             return
         }
         tabsScroll.visibility = View.VISIBLE
+        stateBox.removeAllViews()
+        stateBox.visibility = View.GONE
+        body.visibility = View.VISIBLE
         info.visibility = View.VISIBLE
         if (tab !in names) tab = if (RECENT in names) RECENT else ALL
         tabsRow.removeAllViews()
@@ -597,7 +607,10 @@ class LiveTvActivity : Activity() {
                 action = "Aboneliği düzenle"
             ) { LiveTv.setup(this) { draw(keepFocus = false) } }
         }
-        grid.addView(box, ui.ll(ui.u(1728), ui.wrap, top = 0))
+        body.visibility = View.GONE
+        stateBox.removeAllViews()
+        stateBox.visibility = View.VISIBLE
+        stateBox.addView(box, ui.fl(ui.u(1100), ui.wrap, android.view.Gravity.CENTER))
         box.post { box.findFocus() ?: focusFirst(box) }
     }
 

@@ -80,6 +80,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
+        liveFrameRate()
         val keep = progress
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -272,6 +273,37 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Live TV plays without matching the TV's refresh rate to the stream: the check reads the
+     * stream for up to 18 s before the picture (a live channel never ends, so it waits that long;
+     * TV, 6 Aralık: "Yayın biçimi algılanıyor" stayed) and every channel change would black the
+     * screen. Switched off for live, back on for the next film; kept on the device so it comes back
+     * even if the app was closed while watching.
+     */
+    private fun liveFrameRate() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        runCatching {
+            if (live) {
+                if (LeXiaNuvio.frameRateMatching(this)) {
+                    keep.edit().putBoolean("afrWasOn", true).commit()
+                    LeXiaNuvio.setFrameRateMatching(this, false)
+                }
+            } else restoreFrameRate()
+        }
+    }
+
+    private fun restoreFrameRate() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        if (!keep.getBoolean("afrWasOn", false)) return
+        runCatching { LeXiaNuvio.setFrameRateMatching(this, true) }
+        keep.edit().remove("afrWasOn").apply()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (live && isFinishing) restoreFrameRate()
+    }
+
     /** Live TV ([EXTRA_LIVE]): channels change in place and a stall never ends playback (LeXiaLive). */
     private val live: Boolean get() = intent.getStringExtra(EXTRA_LIVE) == "1"
     private var liveControl: LeXiaLiveController? = null
@@ -284,8 +316,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
             while (true) {
                 kotlinx.coroutines.delay(500)
                 control.tick()
-                // The list closes by itself when left alone.
-                if (control.panel >= 0 && android.os.SystemClock.elapsedRealtime() - control.panelTouched > 9_000L) control.panel = -1
             }
         }
         LaunchedEffect(Unit) {
@@ -294,61 +324,23 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { LeXiaLive.keepAlive?.invoke() } }
             }
         }
-        LeXiaLiveCard(control)
-        if (control.panel >= 0) LeXiaLive.Panel(control.panel)
+        LeXiaLiveLayer(control)
     }
 
     /**
-     * Live TV keys, before the player sees them: CH+ / CH− change the channel; ▲ or ▼ with the
-     * controls hidden opens the channel list, where ◀ ▶ choose, OK opens and Geri closes.
+     * Live TV keys, before the player sees them (LeXiaLiveController.onKey): OK opens the channel
+     * list on the left, CH+ / CH− and the number keys change the channel; ▲ ▼ keep the player's
+     * own controls (sound and subtitles).
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val control = liveControl
         if (!live || control == null) return super.dispatchKeyEvent(event)
-        val down = event.action == android.view.KeyEvent.ACTION_DOWN
-        val up = event.action == android.view.KeyEvent.ACTION_UP
-        val k = event.keyCode
-        if (control.panel >= 0) {
-            val list = LeXiaLive.items
-            control.panelTouched = android.os.SystemClock.elapsedRealtime()
-            when (k) {
-                android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
-                android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
-                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (down && list.isNotEmpty()) {
-                    val by = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                    control.panel = (control.panel + by).coerceIn(0, list.lastIndex)
-                    list.getOrNull(control.panel)?.let { item -> LeXiaLive.prefetch?.let { p -> Thread { runCatching { p(item.key) } }.start() } }
-                }
-                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
-                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> if (up) {
-                    val item = list.getOrNull(control.panel)
-                    control.panel = -1
-                    if (item != null && item.key != control.current) control.zap(item.key)
-                }
-                android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_DPAD_UP,
-                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> if (up) control.panel = -1
-            }
-            return true
-        }
-        when (k) {
-            android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP,
-            android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
-                if (down && event.repeatCount == 0) {
-                    control.step(if (k == android.view.KeyEvent.KEYCODE_CHANNEL_UP || k == android.view.KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
-                }
-                return true
-            }
-            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
-                val vm = playerViewModel
-                if (vm != null && !vm.uiState.value.showControls && LeXiaLive.items.size > 1) {
-                    if (up) {
-                        control.panel = LeXiaLive.indexOf(control.current).coerceAtLeast(0)
-                        control.panelTouched = android.os.SystemClock.elapsedRealtime()
-                    }
-                    return true
-                }
-            }
-        }
+        val s = playerViewModel?.uiState?.value
+        val controlsShown = s == null || s.showControls || s.showPauseOverlay ||
+            s.showEpisodesPanel || s.showSourcesPanel || s.showPartyPanel || s.showChaptersPanel ||
+            s.showAudioOverlay || s.showSubtitleOverlay || s.showSubtitleStylePanel || s.showSpeedDialog ||
+            s.showSubtitleDelayOverlay || s.showSubtitleTimingDialog || s.showMoreDialog
+        if (control.onKey(event, controlsShown)) return true
         return super.dispatchKeyEvent(event)
     }
 
