@@ -4,6 +4,7 @@
 addonMatchMode text
 addonMatchRepository text
 ambience bool
+answered text
 appShape text
 appSort text
 appsSide bool

@@ -122,6 +122,13 @@ object LeXiaNuvio {
     @Volatile
     var subtitleSource: ((String, String) -> List<com.nuvio.tv.domain.model.Subtitle>)? = null
 
+    /**
+     * The episode after the one playing will soon be wanted (the last minutes are on): (season,
+     * episode). The source page sets it while it plays an episode, so it can look the next one up.
+     */
+    @Volatile
+    var nextEpisodeSoon: ((Int, Int) -> Unit)? = null
+
     @Volatile private var dataStore: PluginDataStore? = null
     @Volatile private var manager: PluginManager? = null
     @Volatile private var client: OkHttpClient? = null
