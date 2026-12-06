@@ -9,6 +9,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - Premium/Apple TV hissi; yazım ve görsel kusur kabul edilmez.
 - TV burada yok: denenmeyene "TV'de henüz denenmedi" yazılır. Ekran resmi (yerel çizim) kullanıcı istemedikçe çıkarılmaz. Mesaj sonu: sürüm numarası + "Güncelleme geldi" düğmesi.
 - APK'ya kullanıcı adı, e-posta, depo adresi yazılmaz.
+- Saat hep Türkiye saatiyle (UTC+3) yazılır; sunucu saati UTC'dir, 3 saat eklenir.
 
 ## Verimli çalışma
 - Yalnızca ilgili dosyayı, `Grep` ile bulunan kısmıyla oku. Büyük dosyalar (`MainActivity`, `MediaSourcePickerActivity`, `TrailerActivity`, `SettingsActivity`) bütün okunmaz.
