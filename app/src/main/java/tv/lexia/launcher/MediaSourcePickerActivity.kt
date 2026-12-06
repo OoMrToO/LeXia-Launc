@@ -155,6 +155,8 @@ class MediaSourcePickerActivity : Activity() {
     private var streams: List<MediaStream> = emptyList()
     /** Sources left out for a picture below the lowest wanted (their addresses, counted once). */
     private val lowHidden = HashSet<String>()
+    /** Sources whose file says it is another episode or film (WrongFile): off the list unless nothing else came. */
+    private val wrongHidden = ArrayList<MediaStream>()
     /** Subtitles from subtitle add-ons (OpenSubtitles and the like); they go with whichever source is played. */
     private var addonSubtitles: List<MediaSubtitle> = emptyList()
     private var playbackTitle = ""
@@ -997,6 +999,7 @@ class MediaSourcePickerActivity : Activity() {
         val mine = ++generation
         streams = emptyList()
         lowHidden.clear()
+        wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
         lastFailure = ""
@@ -1089,8 +1092,12 @@ class MediaSourcePickerActivity : Activity() {
         val new = part.filter { known.add("${it.addonName.lowercase()}|${it.url}") }
         // Below the lowest picture wanted (Ayarlar › Oynatma ve Takip): left out, only counted.
         val min = prefs.playMinRes
-        val fresh = new.filter { !it.tags.belowMin(min) }
+        val kept = new.filter { !it.tags.belowMin(min) }
         lowHidden.addAll(new.filter { it.tags.belowMin(min) }.map { it.url })
+        // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
+        val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
+        wrongHidden.addAll(wrong)
+        val fresh = kept - wrong.toSet()
         if (fresh.isEmpty()) return
         val first = streams.isEmpty()
         // The home screen marks this title as playable.
@@ -1133,6 +1140,13 @@ class MediaSourcePickerActivity : Activity() {
         running.clear()
         // The site "Devam et" waited for did not answer: the list (or the best source) instead.
         resumeSite = ""
+        // Only files that looked like another one came: shown after all (the name may lie), never started alone.
+        if (streams.isEmpty() && wrongHidden.isNotEmpty()) {
+            auto = Auto.NO
+            streams = wrongHidden.toList()
+            wrongHidden.clear()
+            renderStreams()
+        }
         if (streams.isEmpty()) {
             auto = Auto.NO
             if (lowHidden.isNotEmpty()) showMessage(
@@ -1829,7 +1843,8 @@ class MediaSourcePickerActivity : Activity() {
         // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K (as the approved drawing).
         val notes = listOfNotNull(
             "$gone açılmadı, çıkarıldı".takeIf { gone > 0 },
-            "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() }
+            "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() },
+            "${wrongHidden.size} yanlış dosya ayıklandı".takeIf { wrongHidden.isNotEmpty() }
         ).joinToString("  ·  ")
         if (!addSourceFilter(streams.filter { allFailed || it.url !in failed }, notes)) {
             addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" + (if (notes.isNotEmpty()) "  ·  $notes" else ""))

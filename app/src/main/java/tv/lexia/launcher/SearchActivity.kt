@@ -342,15 +342,29 @@ class SearchActivity : Activity() {
                 return@execute
             }
             val byId = local.filter { it.id > 0 }.associateBy { "${it.kind}:${it.id}" }
-            val titles = found.mapNotNull { f -> f.pick?.let { p -> byId["${p.kind}:${p.id}"] ?: p } }
+            var titles = found.mapNotNull { f -> f.pick?.let { p -> byId["${p.kind}:${p.id}"] ?: p } }
                 .filter { it.poster.isNotBlank() }.take(30)
-            val people = found.filter { it.pick == null && it.person.isNotBlank() }.take(16)
+            var people = found.filter { it.pick == null && it.person.isNotBlank() }.take(16)
+            // Nothing by that spelling: a typo is forgiven ("Intersteller"): today's list by the
+            // nearest names, then TMDB asked for the name meant (or the words without their marks).
+            var meant: String? = null
+            if (titles.isEmpty() && wished.isEmpty()) {
+                val near = Typo.closest(q, local.filter { it.poster.isNotBlank() }) { listOf(it.title, it.originalTitle) }
+                meant = near.firstOrNull()?.title
+                val again = (meant ?: Typo.norm(q).takeIf { it != q.lowercase(tr) })?.takeIf { BuildConfig.TMDB_API_KEY.isNotBlank() }
+                    ?.let { try { TmdbDiscover.search(it) { p -> Taste.cached(this).fit(p) } } catch (e: Exception) { null } }
+                    .orEmpty()
+                val more = again.mapNotNull { f -> f.pick?.let { p -> byId["${p.kind}:${p.id}"] ?: p } }.filter { it.poster.isNotBlank() }
+                titles = (near + more).distinctBy { "${it.kind}:${it.id}:${it.key}" }.take(30)
+                if (people.isEmpty()) people = again.filter { it.pick == null && it.person.isNotBlank() }.take(16)
+                if (meant == null && titles.isNotEmpty()) meant = titles.first().title
+            }
             // A title that really is called so ("Aile Arasında") stays first; otherwise the wish leads.
             val nq = Wish.norm(q)
             val titled = titles.take(3).any { Wish.norm(it.title).startsWith(nq) }
             runOnUiThread {
                 if (mine != token || isFinishing) return@runOnUiThread
-                if (wish != null && wished.size >= 3) showWish(q, wish, wished, titles, people, titled) else showResults(q, titles, people)
+                if (wish != null && wished.size >= 3) showWish(q, wish, wished, titles, people, titled) else showResults(q, titles, people, meant)
             }
         }
     }
@@ -373,9 +387,13 @@ class SearchActivity : Activity() {
         backdrop(list.firstOrNull())
     }
 
-    private fun showResults(q: String, titles: List<Pick>, people: List<TmdbDiscover.Found>) {
+    private fun showResults(q: String, titles: List<Pick>, people: List<TmdbDiscover.Found>, meant: String? = null) {
         val total = titles.size + people.size
-        status.text = if (total == 0) "“$q” için sonuç bulunamadı" else "“$q”  ·  $total sonuç"
+        status.text = when {
+            total == 0 -> "“$q” için sonuç bulunamadı"
+            meant != null -> "“$q” bulunamadı  ·  “$meant” mı demek istedin?  ·  $total sonuç"
+            else -> "“$q”  ·  $total sonuç"
+        }
         // Nothing found: today's popular titles stay, so the page is not empty and the remote has a row.
         val shown = if (total == 0) pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20) else titles
         titlesLabel.text = if (total == 0) "BUNLARA GÖZ AT" else "FİLMLER VE DİZİLER"

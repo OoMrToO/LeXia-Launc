@@ -273,6 +273,9 @@ internal class MediaAddonRepository(context: Context) {
      * One season's episodes in Turkish from TMDB (name, summary, still, air date, length), by
      * episode number; empty when TMDB has no such season or there is no key.
      */
+    /** A season's own Turkish summary ("$tmdbId:$season"), kept once [tmdbSeason] asked for it. */
+    fun seasonStory(tmdbId: Int, season: Int): String = seasonStories["$tmdbId:$season"].orEmpty()
+
     fun tmdbSeason(tmdbId: Int, season: Int): Map<Int, MediaEpisode> {
         val key = BuildConfig.TMDB_API_KEY
         if (key.isBlank() || tmdbId <= 0 || season < 0) return emptyMap()
@@ -280,6 +283,7 @@ internal class MediaAddonRepository(context: Context) {
             .addPathSegment("tv").addPathSegment(tmdbId.toString())
             .addPathSegment("season").addPathSegment(season.toString())
             .addQueryParameter("api_key", key).addQueryParameter("language", "tr-TR").build())
+        root.optString("overview").takeIf { it.isNotBlank() }?.let { seasonStories["$tmdbId:$season"] = it }
         val list = root.optJSONArray("episodes") ?: return emptyMap()
         val result = HashMap<Int, MediaEpisode>()
         for (i in 0 until list.length()) {
@@ -557,6 +561,7 @@ internal class MediaAddonRepository(context: Context) {
     }
 
     companion object {
+        private val seasonStories = java.util.concurrent.ConcurrentHashMap<String, String>()
         const val CINEMETA = "https://v3-cinemeta.strem.io"
         const val TMDB = "https://api.themoviedb.org/3"
         /** OpenSubtitles' free Stremio add-on, asked when no installed add-on gave a Turkish subtitle. */

@@ -435,6 +435,9 @@ internal object TmdbDiscover {
             val minutes = if (kind == "tv") o.optJSONArray("episode_run_time")?.optInt(0) ?: 0 else o.optInt("runtime")
             if (minutes > 0) out.put("runtime", minutes)
         }
+        if (p.originalTitle.isBlank()) {
+            o.optString(if (kind == "tv") "original_name" else "original_title").takeIf { it.isNotBlank() }?.let { out.put("original_title", it) }
+        }
         if (p.overview.isBlank()) out.put("overview", o.optString("overview"))
         if (p.tagline.isBlank()) out.put("tagline", o.optString("tagline"))
         if (kind == "tv" && p.seasons <= 0) out.put("seasons", o.optInt("number_of_seasons"))
@@ -457,6 +460,23 @@ internal object TmdbDiscover {
             if (!name.isNullOrBlank()) out.put("director", name)
         }
         return try { Pick.from(out) } catch (e: Exception) { null }
+    }
+
+    /**
+     * The film's scene pictures (TMDB backdrops without words), the best liked first, at most [max];
+     * the film's own picture ([Pick.backdrop]) left out. Empty when TMDB cannot be reached.
+     */
+    fun scenes(p: Pick, max: Int = 8): List<String> {
+        if (p.id <= 0) return emptyList()
+        val kind = if (p.isSeries) "tv" else "movie"
+        val o = get("$kind/${p.id}/images", mapOf("include_image_language" to "null")) ?: return emptyList()
+        val list = o.optJSONArray("backdrops") ?: return emptyList()
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .filter { it.optInt("width") >= 1280 }
+            .sortedByDescending { it.optDouble("vote_average") * 10 + it.optInt("vote_count") }
+            .mapNotNull { it.optString("file_path").takeIf { f -> f.startsWith("/") && f != p.backdrop } }
+            .distinct()
+            .take(max)
     }
 
     /** A person (actor, director) by name: TMDB's page, with every film and series they made. */
