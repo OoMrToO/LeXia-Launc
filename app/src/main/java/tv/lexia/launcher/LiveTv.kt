@@ -1,0 +1,548 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.view.View
+import com.nuvio.tv.LeXiaLive
+import com.nuvio.tv.LeXiaPlayerActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Canlı TV: the owner's subscription (a MAG portal, [Stalker]) and every live channel of the
+ * switched-on add-ons, as one list. The same channel from several places is one card with all
+ * its sources behind it: the subscription first, then the add-ons; the player moves on to the
+ * next when one does not play ([LeXiaLive]). What is on now comes from the portal's guide, and
+ * its picture from TMDB when the programme is a film or a series. Network work off the main thread.
+ */
+internal object LiveTv {
+
+    class Source(val portal: Boolean, val ref: String, val channelId: String, val addonBase: String, val type: String, val label: String) {
+        fun toJson(): JSONObject = JSONObject().put("p", portal).put("r", ref).put("c", channelId).put("b", addonBase).put("t", type).put("l", label)
+        companion object {
+            fun from(o: JSONObject) = Source(o.optBoolean("p"), o.optString("r"), o.optString("c"), o.optString("b"), o.optString("t"), o.optString("l"))
+        }
+    }
+
+    class Channel(val key: String, val name: String, val number: Int, val logo: String, val group: String, val sources: List<Source>) {
+        val portalId: String get() = sources.firstOrNull { it.portal }?.channelId.orEmpty()
+        fun toJson(): JSONObject = JSONObject().put("k", key).put("n", name).put("u", number).put("o", logo).put("g", group)
+            .put("s", JSONArray().apply { sources.forEach { put(it.toJson()) } })
+        companion object {
+            fun from(o: JSONObject): Channel? {
+                val arr = o.optJSONArray("s") ?: return null
+                val sources = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Source::from) }
+                if (sources.isEmpty()) return null
+                return Channel(o.optString("k"), o.optString("n"), o.optInt("u"), o.optString("o"), o.optString("g"), sources)
+            }
+        }
+    }
+
+    /** What is on a channel: now, and the one after. [art] is a TMDB backdrop path, or empty. */
+    class Now(val title: String, val start: Long, val end: Long, val about: String, val next: String, val nextAt: Long, val art: String) {
+        val progress: Float get() = if (end > start) ((System.currentTimeMillis() - start).toFloat() / (end - start)).coerceIn(0f, 1f) else -1f
+        val current: Boolean get() = System.currentTimeMillis() in start until end
+    }
+
+    @Volatile var channels: List<Channel> = emptyList()
+        private set
+    /** The channel groups, in the order the subscription gives them. */
+    @Volatile var groups: List<String> = emptyList()
+        private set
+    @Volatile private var loadedAt = 0L
+    /** Why the last load found nothing ("Portala ulaşılamadı"), shown on the page. */
+    @Volatile var problem: String = ""
+        private set
+
+    private val now = ConcurrentHashMap<String, Now>()
+    private val nowAskedAt = ConcurrentHashMap<String, Long>()
+    private val art = ConcurrentHashMap<String, String>()
+    private val links = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val addonStreams = ConcurrentHashMap<String, Pair<List<MediaStream>, Long>>()
+
+    @Volatile private var stalker: Stalker? = null
+    @Volatile private var stalkerOf = ""
+
+    fun configured(ctx: Context): Boolean {
+        val p = Prefs(ctx)
+        return p.livePortal.isNotBlank() && Stalker.validMac(p.liveMac)
+    }
+
+    fun stalker(ctx: Context): Stalker? {
+        val p = Prefs(ctx)
+        if (!configured(ctx)) return null
+        val of = p.livePortal + "|" + p.liveMac
+        if (of != stalkerOf || stalker == null) {
+            stalker = Stalker(p.livePortal, p.liveMac)
+            stalkerOf = of
+        }
+        return stalker
+    }
+
+    fun fresh(): Boolean = channels.isNotEmpty() && System.currentTimeMillis() - loadedAt < 30 * 60_000L
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "live_tv.json")
+
+    /** The list as it was last time, for an instant page; empty when there is none. */
+    fun cached(ctx: Context): List<Channel> {
+        if (channels.isNotEmpty()) return channels
+        return try {
+            val o = JSONObject(file(ctx).readText())
+            val arr = o.optJSONArray("c") ?: return emptyList()
+            val list = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Channel::from) }
+            val g = o.optJSONArray("g")
+            groups = (0 until (g?.length() ?: 0)).map { g!!.optString(it) }
+            channels = list
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Reads every channel again (the portal and the add-ons, side by side) and keeps the list. */
+    fun load(ctx: Context): List<Channel> {
+        val app = ctx.applicationContext
+        val portal = stalker(app)
+        var why = ""
+        // The subscription and the add-ons are asked side by side.
+        var portalAnswer: Pair<List<Stalker.Genre>, List<Stalker.Channel>>? = null
+        val asking = Thread {
+            try {
+                if (portal != null) portalAnswer = portal.genres() to portal.channels()
+            } catch (e: Exception) {
+                why = e.message?.takeIf { m -> m.isNotBlank() } ?: "Aboneliğe bağlanılamadı"
+            }
+        }
+        asking.start()
+        val addonList = try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() }
+        asking.join(60_000L)
+        val byName = LinkedHashMap<String, MutableList<Source>>()
+        val info = HashMap<String, Channel>()
+        val groupOrder = ArrayList<String>()
+        fun group(g: String) { if (g.isNotBlank() && g !in groupOrder) groupOrder.add(g) }
+        portalAnswer?.let { answer ->
+            val (genres, list) = answer
+            val genreName = genres.associate { it.id to it.title }
+            genres.forEach { group(it.title) }
+            for (c in list.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }) {
+                val norm = norm(c.name)
+                val g = genreName[c.genre].orEmpty()
+                val src = Source(true, c.cmd, c.id, "", "", "Abonelik")
+                val known = byName[norm]
+                if (known != null) { known.add(src); continue }
+                byName[norm] = mutableListOf(src)
+                info[norm] = Channel("p:${c.id}", c.name, c.number, c.logo, g, emptyList())
+            }
+        }
+        for (c in addonList) {
+            val norm = norm(c.name)
+            val src = Source(false, c.id, "", c.addon.baseUrl, c.type, c.addon.name)
+            val known = byName[norm]
+            if (known != null) {
+                known.add(src)
+                // A channel the subscription lists without a logo takes the add-on's.
+                info[norm]?.let { ch -> if (ch.logo.isBlank() && c.logo.isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
+                continue
+            }
+            group(c.group)
+            byName[norm] = mutableListOf(src)
+            info[norm] = Channel("a:${c.addon.id}:${c.id}", c.name, 0, c.logo, c.group, emptyList())
+        }
+        val list = byName.mapNotNull { (norm, sources) ->
+            val ch = info[norm] ?: return@mapNotNull null
+            Channel(ch.key, ch.name, ch.number, ch.logo, ch.group, sources.toList())
+        }
+        problem = if (list.isEmpty()) why.ifEmpty { if (portal == null) "" else "Abonelikte kanal görünmüyor" } else ""
+        if (list.isNotEmpty() || channels.isEmpty()) {
+            channels = list
+            groups = groupOrder.filter { g -> list.any { it.group == g } }
+            loadedAt = System.currentTimeMillis()
+            try {
+                val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groups))
+                file(app).writeText(o.toString())
+            } catch (_: Exception) {
+            }
+        }
+        return channels
+    }
+
+    /** One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D"). */
+    fun norm(name: String): String {
+        var s = name.lowercase(Locale("tr", "TR"))
+        // A country mark in front ("TR:", "[TR]", "(DE)") is not part of the name.
+        s = s.replace(Regex("^\\s*(\\[[^]]*]|\\([^)]*\\)|(tr|türk|turk|uk|us|de|fr|nl|az|ar|en|ru|it|es|gr)\\s*[:|-])\\s*"), "")
+        s = s.replace(Regex("\\b(fhd|uhd|hd|sd|4k|hevc|h265|1080p?|720p?|tr|türkiye|turkey)\\b"), " ")
+        s = s.replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
+        return s.filter { it.isLetterOrDigit() }.ifEmpty { name.lowercase(Locale.ROOT) }
+    }
+
+    fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
+
+    // ── What is on ──────────────────────────────────────────────────────────────
+
+    fun nowOf(ch: Channel): Now? = now[ch.key]?.takeIf { it.current }
+
+    /** Asks the portal's guide for [ch] (at most every 5 min) and finds the programme's picture. */
+    fun fetchNow(ctx: Context, ch: Channel): Now? {
+        nowOf(ch)?.let { return it }
+        val id = ch.portalId
+        if (id.isEmpty()) return null
+        val t = System.currentTimeMillis()
+        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return now[ch.key]
+        nowAskedAt[ch.key] = t
+        val list = try { stalker(ctx)?.guide(id).orEmpty() } catch (e: Exception) { emptyList() }
+        val at = list.indexOfFirst { t in it.start until it.end }
+        if (at < 0) return null
+        val p = list[at]
+        val next = list.getOrNull(at + 1)
+        val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+        now[ch.key] = n
+        return n
+    }
+
+    /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
+    private fun artFor(title: String): String {
+        val clean = title
+            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+            .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
+            .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
+            .trim()
+        if (clean.length < 2) return ""
+        art[clean]?.let { return it }
+        val found = try {
+            val answer = TmdbDiscover.json("search/multi", mapOf("query" to clean, "include_adult" to "false"))
+            val results = answer?.optJSONArray("results")
+            (0 until (results?.length() ?: 0)).mapNotNull { results!!.optJSONObject(it) }
+                .filter { it.optString("media_type") in setOf("movie", "tv") && it.optString("backdrop_path").startsWith("/") }
+                // Only a whole-title match: a news bulletin must not show some film's picture.
+                .filter { TmdbDiscover.searchRank(clean, it) >= 30.0 }
+                .maxByOrNull { TmdbDiscover.searchRank(clean, it) }
+                ?.optString("backdrop_path").orEmpty()
+        } catch (e: Exception) {
+            return ""
+        }
+        art[clean] = found
+        return found
+    }
+
+    // ── Playing ─────────────────────────────────────────────────────────────────
+
+    /**
+     * The [attempt]th way to open [key]: the subscription's fresh link first, then each address
+     * the add-ons give. A way that cannot be had is passed over; null past the last one.
+     */
+    fun candidate(ctx: Context, key: String, attempt: Int): LeXiaLive.Candidate? {
+        val ch = byKey(key) ?: return null
+        var i = 0
+        for (s in ch.sources) {
+            if (s.portal) {
+                if (i >= attempt) {
+                    val url = portalLink(ctx, s)
+                    if (url != null) return LeXiaLive.Candidate(url, stalker(ctx)?.playHeaders.orEmpty(), "Abonelik")
+                }
+                i++
+            } else {
+                for (st in streamsOf(ctx, s)) {
+                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label)
+                    i++
+                }
+            }
+        }
+        return null
+    }
+
+    private fun portalLink(ctx: Context, s: Source): String? {
+        links.remove(s.ref)?.let { (url, at) -> if (System.currentTimeMillis() - at < 20_000L) return url }
+        return try { stalker(ctx)?.link(s.ref)?.takeIf { it.startsWith("http") } } catch (e: Exception) { null }
+    }
+
+    private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
+        val k = s.addonBase + "|" + s.ref
+        addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
+        val list = try { MediaAddonRepository(ctx).liveStreams(s.addonBase, s.type.ifBlank { "tv" }, s.ref) } catch (e: Exception) { emptyList() }
+        addonStreams[k] = list to System.currentTimeMillis()
+        return list
+    }
+
+    /** Gets [key]'s first way ready while it is only chosen, so OK opens it at once. */
+    fun prefetch(ctx: Context, key: String) {
+        val ch = byKey(key) ?: return
+        val s = ch.sources.first()
+        if (s.portal) {
+            if (links[s.ref]?.let { System.currentTimeMillis() - it.second < 20_000L } == true) return
+            val url = try { stalker(ctx)?.link(s.ref) } catch (e: Exception) { null } ?: return
+            links[s.ref] = url to System.currentTimeMillis()
+        } else {
+            streamsOf(ctx, s)
+        }
+    }
+
+    /** The player's tile for [ch]. */
+    fun item(ch: Channel): LeXiaLive.Item {
+        val n = nowOf(ch)
+        val line = buildList {
+            if (ch.number > 0) add("${ch.number}")
+            add(ch.name)
+            if (n != null && n.end > 0) add(untilText(n.end))
+        }.joinToString(" · ")
+        val image = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w500${n.art}" else ch.logo
+        return LeXiaLive.Item(ch.key, ch.name, n?.title.orEmpty(), line, image, n?.art.isNullOrBlank(), n?.progress ?: -1f)
+    }
+
+    fun clock(ms: Long): String = java.text.SimpleDateFormat("HH:mm", Locale("tr", "TR")).format(java.util.Date(ms))
+
+    /** "22:45'e kadar": the ending follows the last number said aloud ("kırk beş" → 'e, "yirmi iki" → 'ye). */
+    fun untilText(ms: Long): String {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+        val m = c.get(java.util.Calendar.MINUTE)
+        return "${clock(ms)}'${dative(if (m == 0) h else m)} kadar"
+    }
+
+    private fun dative(n: Int): String = when (n % 10) {
+        1, 3, 4, 5, 8 -> "e"
+        2, 7 -> "ye"
+        6 -> "ya"
+        9 -> "a"
+        else -> when (n) { 20, 50 -> "ye"; else -> "a" } // on, otuz, kırk, sıfır → 'a; yirmi, elli → 'ye
+    }
+
+    /**
+     * Plays [ch] in LeXia's player, with [list] (the tab it was chosen in) as the channels the
+     * player moves between. [opening] says it is on its way; [failed] that no source opened.
+     */
+    fun watch(a: Activity, ch: Channel, list: List<Channel>, group: String, request: Int, opening: () -> Unit, failed: () -> Unit) {
+        val app = a.applicationContext
+        LeXiaLive.items = list.map(::item)
+        LeXiaLive.current = ch.key
+        LeXiaLive.group = group
+        LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
+        LeXiaLive.onPlaying = { key -> addRecent(app, key) }
+        LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
+        LeXiaLive.prefetch = { key -> prefetch(app, key) }
+        opening()
+        Thread {
+            val first = try { candidate(app, ch.key, 0) } catch (e: Exception) { null }
+            a.runOnUiThread {
+                if (a.isFinishing) return@runOnUiThread
+                val c = first
+                if (c == null) {
+                    failed()
+                    return@runOnUiThread
+                }
+                LeXiaPlayerActivity.progress = null
+                val intent = LeXiaPlayerActivity.intent(
+                    a,
+                    streamUrl = c.url,
+                    title = "Canlı TV",
+                    contentId = "lexia-live",
+                    contentType = "tv",
+                    videoId = "lexia-live",
+                    headers = c.headers,
+                    streamName = c.label,
+                    addonName = c.label
+                ).putExtra(LeXiaPlayerActivity.EXTRA_LIVE, "1")
+                a.startActivityForResult(intent, request)
+                a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+            }
+        }.start()
+    }
+
+    // ── Favourites and recent ───────────────────────────────────────────────────
+
+    private fun keys(raw: String): List<String> = try {
+        JSONArray(raw).let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() } }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun favourites(ctx: Context): List<String> = keys(Prefs(ctx).liveFav)
+    fun recent(ctx: Context): List<String> = keys(Prefs(ctx).liveRecent)
+
+    fun isFavourite(ctx: Context, key: String) = key in favourites(ctx)
+
+    fun toggleFavourite(ctx: Context, key: String): Boolean {
+        val list = favourites(ctx).toMutableList()
+        val on = if (key in list) { list.remove(key); false } else { list.add(key); true }
+        Prefs(ctx).liveFav = JSONArray(list).toString()
+        return on
+    }
+
+    fun addRecent(ctx: Context, key: String) {
+        val list = (listOf(key) + recent(ctx).filter { it != key }).take(12)
+        Prefs(ctx).liveRecent = JSONArray(list).toString()
+    }
+
+    // ── Categories ──────────────────────────────────────────────────────────────
+
+    fun hiddenGroups(ctx: Context): Set<String> = keys(Prefs(ctx).liveHidden).toSet()
+
+    /** The groups the owner keeps, in order. */
+    fun shownGroups(ctx: Context): List<String> {
+        val hidden = hiddenGroups(ctx)
+        return groups.filter { it !in hidden }
+    }
+
+    /** Every channel except those in switched-off categories (a channel with no category always shows). */
+    fun shownChannels(ctx: Context): List<Channel> {
+        val hidden = hiddenGroups(ctx)
+        return if (hidden.isEmpty()) channels else channels.filter { it.group.isBlank() || it.group !in hidden }
+    }
+
+    /**
+     * Which categories show: every one with a tick, OK on a line switches it. "Hepsini seç" and
+     * "Hepsini kaldır" on top. Opens after connecting and from Ayarlar › Canlı TV kategorileri.
+     */
+    fun chooseGroups(a: Activity, done: () -> Unit) {
+        if (channels.isEmpty() && cached(a).isEmpty()) {
+            Glass.toast(a, "Kanallar okunuyor…")
+            Thread {
+                try { load(a.applicationContext) } catch (_: Exception) {}
+                a.runOnUiThread {
+                    if (a.isFinishing) return@runOnUiThread
+                    if (groups.isEmpty()) Glass.toast(a, "Kategori bulunamadı") else chooseGroups(a, done)
+                }
+            }.start()
+            return
+        }
+        val all = groups
+        if (all.isEmpty()) {
+            Glass.toast(a, "Kategori bulunamadı")
+            return
+        }
+        val counts = channels.groupingBy { it.group }.eachCount()
+        val off = hiddenGroups(a).toMutableSet()
+        val marks = ArrayList<android.widget.ImageView>()
+        fun paint() = marks.forEachIndexed { i, m -> m.alpha = if (all[i] in off) 0f else 1f }
+        Dialogs.form(
+            a, "Canlı TV kategorileri",
+            "İşaretli olanlar Canlı TV'de görünür. OK ile aç ya da kapat.",
+            "Kaydet", wide = true,
+            build = { ui, box ->
+                fun line(label: String, value: String, mark: Boolean, click: () -> Unit): View {
+                    val row = ui.hbox()
+                    row.gravity = android.view.Gravity.CENTER_VERTICAL
+                    row.isFocusable = true
+                    row.isClickable = true
+                    row.setPadding(ui.u(24), 0, ui.u(24), 0)
+                    val check = android.widget.ImageView(a)
+                    check.setImageResource(R.drawable.ic_check)
+                    check.setColorFilter(C.TEXT, android.graphics.PorterDuff.Mode.SRC_IN)
+                    val ring = android.widget.FrameLayout(a)
+                    ring.background = ui.round(android.graphics.Color.TRANSPARENT, 8, 2, C.STROKE)
+                    ring.addView(check, ui.fl(ui.match, ui.match).apply { setMargins(ui.u(4), ui.u(4), ui.u(4), ui.u(4)) })
+                    if (mark) {
+                        row.addView(ring, ui.ll(ui.u(34), ui.u(34), right = 20))
+                        marks.add(check)
+                    }
+                    val t = ui.text(label, 25, C.TEXT, 500)
+                    t.maxLines = 1
+                    t.ellipsize = android.text.TextUtils.TruncateAt.END
+                    row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
+                    val v = ui.text(value, 21, C.TEXT3, 500)
+                    row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 16))
+                    row.setOnFocusChangeListener { _, f ->
+                        row.background = if (f) ui.round(android.graphics.Color.WHITE, D.PLATE) else null
+                        t.setTextColor(if (f) C.INK else C.TEXT)
+                        v.setTextColor(if (f) android.graphics.Color.argb(153, 11, 11, 13) else C.TEXT3)
+                        check.setColorFilter(if (f) C.INK else C.TEXT, android.graphics.PorterDuff.Mode.SRC_IN)
+                        ring.background = ui.round(android.graphics.Color.TRANSPARENT, 8, 2, if (f) C.INK else C.STROKE)
+                    }
+                    row.setOnClickListener { click() }
+                    return row
+                }
+                val list = ui.vbox()
+                list.setPadding(0, ui.u(4), 0, ui.u(4))
+                val first = line("Hepsini seç", "", false) { off.clear(); paint() }
+                list.addView(first, ui.ll(ui.match, ui.u(68), bottom = 4))
+                list.addView(line("Hepsini kaldır", "", false) { off.addAll(all); paint() }, ui.ll(ui.match, ui.u(68), bottom = 10))
+                for (g in all) {
+                    list.addView(line(g, "${counts[g] ?: 0} kanal", true) {
+                        if (!off.remove(g)) off.add(g)
+                        paint()
+                    }, ui.ll(ui.match, ui.u(68), bottom = 4))
+                }
+                paint()
+                val scroll = android.widget.ScrollView(a)
+                scroll.isVerticalScrollBarEnabled = false
+                scroll.addView(list)
+                box.addView(ui.clipBox(scroll), ui.ll(ui.match, ui.u(minOf((all.size + 2) * 72 + 20, 560))))
+                first
+            },
+            ok = {
+                if (off.containsAll(all)) {
+                    Glass.toast(a, "En az bir kategori seç")
+                    false
+                } else {
+                    Prefs(a).liveHidden = JSONArray(all.filter { it in off }).toString()
+                    done()
+                    true
+                }
+            }
+        )
+    }
+
+    // ── Setting up ──────────────────────────────────────────────────────────────
+
+    /** Ayarlar › Canlı TV: the portal's address and the MAC address, then a test. */
+    fun setup(a: Activity, done: () -> Unit) {
+        val p = Prefs(a)
+        var portalField: android.widget.EditText? = null
+        var macField: android.widget.EditText? = null
+        Dialogs.form(
+            a, "Canlı TV aboneliği",
+            "Sağlayıcının verdiği portal adresi ve MAC adresi. Yalnızca bu TV'de saklanır.",
+            "Bağlan", wide = true,
+            build = { ui, box ->
+                box.addView(ui.label("PORTAL ADRESİ"), ui.ll(ui.wrap, ui.wrap))
+                val portal = Dialogs.field(a, ui, p.livePortal, "http://ornek.com:8080/c/")
+                box.addView(portal, ui.ll(ui.match, ui.wrap, top = 10))
+                box.addView(ui.label("MAC ADRESİ"), ui.ll(ui.wrap, ui.wrap, top = 26))
+                val mac = Dialogs.field(a, ui, p.liveMac, "00:1A:79:00:00:00")
+                box.addView(mac, ui.ll(ui.match, ui.wrap, top = 10))
+                portalField = portal
+                macField = mac
+                portal
+            },
+            ok = {
+                val portal = portalField?.text?.toString()?.trim().orEmpty()
+                val mac = Stalker.normalMac(macField?.text?.toString().orEmpty())
+                when {
+                    portal.isEmpty() && mac.isEmpty() -> {
+                        p.livePortal = ""
+                        p.liveMac = ""
+                        channels = emptyList()
+                        Glass.toast(a, "Canlı TV aboneliği kaldırıldı")
+                        done()
+                        true
+                    }
+                    portal.isEmpty() -> { Glass.toast(a, "Portal adresini yaz"); false }
+                    !Stalker.validMac(mac) -> { Glass.toast(a, "MAC adresi 00:1A:79:12:34:56 gibi olmalı"); false }
+                    else -> {
+                        p.livePortal = Stalker.canonical(portal)
+                        p.liveMac = mac
+                        Glass.toast(a, "Aboneliğe bağlanılıyor…")
+                        Thread {
+                            val list = try { load(a.applicationContext) } catch (e: Exception) { emptyList() }
+                            val fromPortal = list.count { ch -> ch.sources.any { it.portal } }
+                            a.runOnUiThread {
+                                if (fromPortal > 0) {
+                                    Glass.toast(a, "Abonelik bağlandı: $fromPortal kanal")
+                                    // Then which of its categories to keep.
+                                    if (groups.size > 1) chooseGroups(a, done) else done()
+                                } else {
+                                    Glass.toast(a, "Bağlanamadı: ${problem.ifEmpty { "adresi ve MAC'i denetle" }}", long = true)
+                                    done()
+                                }
+                            }
+                        }.start()
+                        true
+                    }
+                }
+            }
+        )
+    }
+}

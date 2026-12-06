@@ -105,6 +105,14 @@ class Prefs(ctx: Context) {
     var cardSize: Int get() = int("card", 1); set(v) = putInt("card", v)
     var greet: Boolean get() = bool("greet", true); set(v) = putBool("greet", v)
     var name: String get() = str("name"); set(v) = putStr("name", v)
+
+    // Canlı TV: the owner's subscription (a MAG portal and the box's MAC address), favourite and recent channels (JSON lists of keys).
+    var livePortal: String get() = str("livePortal"); set(v) = putStr("livePortal", v)
+    var liveMac: String get() = str("liveMac"); set(v) = putStr("liveMac", v)
+    var liveFav: String get() = str("liveFav"); set(v) = putStr("liveFav", v)
+    var liveRecent: String get() = str("liveRecent"); set(v) = putStr("liveRecent", v)
+    /** Canlı TV categories the owner switched off (JSON list of names); new ones come on. */
+    var liveHidden: String get() = str("liveHidden"); set(v) = putStr("liveHidden", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */
