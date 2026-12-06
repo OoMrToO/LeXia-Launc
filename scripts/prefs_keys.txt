@@ -180,3 +180,4 @@ liveFav text
 liveMac text
 livePortal text
 liveRecent text
+liveHidden text

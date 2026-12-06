@@ -670,6 +670,16 @@ class SettingsActivity : Activity() {
                 value = { if (LiveTv.configured(this)) "Bağlı" else "Kurulmadı" },
                 action = { LiveTv.setup(this) { refreshValues() } }
             ),
+            Row(
+                "Canlı TV kategorileri",
+                "Abonelikteki ve eklentilerdeki kategorilerden hangileri görünsün.",
+                value = {
+                    LiveTv.cached(this)
+                    val all = LiveTv.groups.size
+                    if (all == 0) "" else "${LiveTv.shownGroups(this).size} / $all açık"
+                },
+                action = { LiveTv.chooseGroups(this) { refreshValues() } }
+            ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
                 value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),
             sub("Uygulamalar ve kumanda", "Ana ekrandaki uygulamalar, yerleri ve sırası; kumandanın renkli tuşları.", { appsPage() }),

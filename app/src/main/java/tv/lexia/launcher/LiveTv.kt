@@ -2,6 +2,7 @@ package tv.lexia.launcher
 
 import android.app.Activity
 import android.content.Context
+import android.view.View
 import com.nuvio.tv.LeXiaLive
 import com.nuvio.tv.LeXiaPlayerActivity
 import org.json.JSONArray
@@ -375,6 +376,115 @@ internal object LiveTv {
         Prefs(ctx).liveRecent = JSONArray(list).toString()
     }
 
+    // ── Categories ──────────────────────────────────────────────────────────────
+
+    fun hiddenGroups(ctx: Context): Set<String> = keys(Prefs(ctx).liveHidden).toSet()
+
+    /** The groups the owner keeps, in order. */
+    fun shownGroups(ctx: Context): List<String> {
+        val hidden = hiddenGroups(ctx)
+        return groups.filter { it !in hidden }
+    }
+
+    /** Every channel except those in switched-off categories (a channel with no category always shows). */
+    fun shownChannels(ctx: Context): List<Channel> {
+        val hidden = hiddenGroups(ctx)
+        return if (hidden.isEmpty()) channels else channels.filter { it.group.isBlank() || it.group !in hidden }
+    }
+
+    /**
+     * Which categories show: every one with a tick, OK on a line switches it. "Hepsini seç" and
+     * "Hepsini kaldır" on top. Opens after connecting and from Ayarlar › Canlı TV kategorileri.
+     */
+    fun chooseGroups(a: Activity, done: () -> Unit) {
+        if (channels.isEmpty() && cached(a).isEmpty()) {
+            Glass.toast(a, "Kanallar okunuyor…")
+            Thread {
+                try { load(a.applicationContext) } catch (_: Exception) {}
+                a.runOnUiThread {
+                    if (a.isFinishing) return@runOnUiThread
+                    if (groups.isEmpty()) Glass.toast(a, "Kategori bulunamadı") else chooseGroups(a, done)
+                }
+            }.start()
+            return
+        }
+        val all = groups
+        if (all.isEmpty()) {
+            Glass.toast(a, "Kategori bulunamadı")
+            return
+        }
+        val counts = channels.groupingBy { it.group }.eachCount()
+        val off = hiddenGroups(a).toMutableSet()
+        val marks = ArrayList<android.widget.ImageView>()
+        fun paint() = marks.forEachIndexed { i, m -> m.alpha = if (all[i] in off) 0f else 1f }
+        Dialogs.form(
+            a, "Canlı TV kategorileri",
+            "İşaretli olanlar Canlı TV'de görünür. OK ile aç ya da kapat.",
+            "Kaydet", wide = true,
+            build = { ui, box ->
+                fun line(label: String, value: String, mark: Boolean, click: () -> Unit): View {
+                    val row = ui.hbox()
+                    row.gravity = android.view.Gravity.CENTER_VERTICAL
+                    row.isFocusable = true
+                    row.isClickable = true
+                    row.setPadding(ui.u(24), 0, ui.u(24), 0)
+                    val check = android.widget.ImageView(a)
+                    check.setImageResource(R.drawable.ic_check)
+                    check.setColorFilter(C.TEXT, android.graphics.PorterDuff.Mode.SRC_IN)
+                    val ring = android.widget.FrameLayout(a)
+                    ring.background = ui.round(android.graphics.Color.TRANSPARENT, 8, 2, C.STROKE)
+                    ring.addView(check, ui.fl(ui.match, ui.match).apply { setMargins(ui.u(4), ui.u(4), ui.u(4), ui.u(4)) })
+                    if (mark) {
+                        row.addView(ring, ui.ll(ui.u(34), ui.u(34), right = 20))
+                        marks.add(check)
+                    }
+                    val t = ui.text(label, 25, C.TEXT, 500)
+                    t.maxLines = 1
+                    t.ellipsize = android.text.TextUtils.TruncateAt.END
+                    row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
+                    val v = ui.text(value, 21, C.TEXT3, 500)
+                    row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 16))
+                    row.setOnFocusChangeListener { _, f ->
+                        row.background = if (f) ui.round(android.graphics.Color.WHITE, D.PLATE) else null
+                        t.setTextColor(if (f) C.INK else C.TEXT)
+                        v.setTextColor(if (f) android.graphics.Color.argb(153, 11, 11, 13) else C.TEXT3)
+                        check.setColorFilter(if (f) C.INK else C.TEXT, android.graphics.PorterDuff.Mode.SRC_IN)
+                        ring.background = ui.round(android.graphics.Color.TRANSPARENT, 8, 2, if (f) C.INK else C.STROKE)
+                    }
+                    row.setOnClickListener { click() }
+                    return row
+                }
+                val list = ui.vbox()
+                list.setPadding(0, ui.u(4), 0, ui.u(4))
+                val first = line("Hepsini seç", "", false) { off.clear(); paint() }
+                list.addView(first, ui.ll(ui.match, ui.u(68), bottom = 4))
+                list.addView(line("Hepsini kaldır", "", false) { off.addAll(all); paint() }, ui.ll(ui.match, ui.u(68), bottom = 10))
+                for (g in all) {
+                    list.addView(line(g, "${counts[g] ?: 0} kanal", true) {
+                        if (!off.remove(g)) off.add(g)
+                        paint()
+                    }, ui.ll(ui.match, ui.u(68), bottom = 4))
+                }
+                paint()
+                val scroll = android.widget.ScrollView(a)
+                scroll.isVerticalScrollBarEnabled = false
+                scroll.addView(list)
+                box.addView(ui.clipBox(scroll), ui.ll(ui.match, ui.u(minOf((all.size + 2) * 72 + 20, 560))))
+                first
+            },
+            ok = {
+                if (off.containsAll(all)) {
+                    Glass.toast(a, "En az bir kategori seç")
+                    false
+                } else {
+                    Prefs(a).liveHidden = JSONArray(all.filter { it in off }).toString()
+                    done()
+                    true
+                }
+            }
+        )
+    }
+
     // ── Setting up ──────────────────────────────────────────────────────────────
 
     /** Ayarlar › Canlı TV: the portal's address and the MAC address, then a test. */
@@ -419,9 +529,14 @@ internal object LiveTv {
                             val list = try { load(a.applicationContext) } catch (e: Exception) { emptyList() }
                             val fromPortal = list.count { ch -> ch.sources.any { it.portal } }
                             a.runOnUiThread {
-                                if (fromPortal > 0) Glass.toast(a, "Abonelik bağlandı: $fromPortal kanal")
-                                else Glass.toast(a, "Bağlanamadı: ${problem.ifEmpty { "adresi ve MAC'i denetle" }}", long = true)
-                                done()
+                                if (fromPortal > 0) {
+                                    Glass.toast(a, "Abonelik bağlandı: $fromPortal kanal")
+                                    // Then which of its categories to keep.
+                                    if (groups.size > 1) chooseGroups(a, done) else done()
+                                } else {
+                                    Glass.toast(a, "Bağlanamadı: ${problem.ifEmpty { "adresi ve MAC'i denetle" }}", long = true)
+                                    done()
+                                }
                             }
                         }.start()
                         true

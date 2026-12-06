@@ -253,13 +253,13 @@ class LiveTvActivity : Activity() {
         if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
         names.add(ALL)
-        names.addAll(LiveTv.groups)
+        names.addAll(LiveTv.shownGroups(this))
         return names
     }
 
     private fun channelsOf(name: String): List<LiveTv.Channel> {
-        val all = LiveTv.channels
-        val byKey = all.associateBy { it.key }
+        val all = LiveTv.shownChannels(this)
+        val byKey = LiveTv.channels.associateBy { it.key }
         return when (name) {
             RECENT -> LiveTv.recent(this).mapNotNull { byKey[it] }
             FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
