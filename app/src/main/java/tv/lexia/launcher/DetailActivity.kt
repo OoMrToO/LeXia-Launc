@@ -26,6 +26,8 @@ import java.util.Locale
 class DetailActivity : Activity() {
 
     companion object {
+        /** The page is drawn first; then its sources are looked for. */
+        private const val READY_SOURCES_MS = 1_200L
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -71,6 +73,50 @@ class DetailActivity : Activity() {
                 row = parent
             }
             return emptyList()
+        }
+
+        /**
+         * As the home screen does: the poster under the remote grows to fill the screen and becomes
+         * the film page (Apple TV). The page it came from is put back as it was when it shows again.
+         */
+        fun grow(a: Activity, p: Pick, from: View, row: List<Pick>? = null) {
+            val root = a.findViewById<View>(android.R.id.content) as? FrameLayout
+            val picture = firstPicture(from)
+            if (root == null || picture == null || Fx.lite) {
+                open(a, p, row = row)
+                return
+            }
+            Fx.zoomOpen(root, from, picture) {
+                try {
+                    open(a, p, row = row)
+                    a.overridePendingTransition(0, 0)
+                    // Back on this page: the grown picture goes back into its poster.
+                    a.application.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+                        override fun onActivityResumed(activity: Activity) {
+                            if (activity !== a) return
+                            a.application.unregisterActivityLifecycleCallbacks(this)
+                            Fx.zoomReset(root)
+                        }
+                        override fun onActivityDestroyed(activity: Activity) {
+                            if (activity === a) a.application.unregisterActivityLifecycleCallbacks(this)
+                        }
+                        override fun onActivityCreated(activity: Activity, b: Bundle?) {}
+                        override fun onActivityStarted(activity: Activity) {}
+                        override fun onActivityPaused(activity: Activity) {}
+                        override fun onActivityStopped(activity: Activity) {}
+                        override fun onActivitySaveInstanceState(activity: Activity, b: Bundle) {}
+                    })
+                } catch (e: Exception) {
+                    Fx.zoomReset(root, animate = false)
+                }
+            }
+        }
+
+        /** The picture a poster shows (itself, or the first picture inside it). */
+        private fun firstPicture(v: View): android.graphics.drawable.Drawable? {
+            if (v is ImageView) return v.drawable
+            if (v is ViewGroup) for (i in 0 until v.childCount) firstPicture(v.getChildAt(i))?.let { return it }
+            return null
         }
 
         /** [full]: straight to the full page, no opening card (opened from a "Detaylar" button). */
@@ -397,6 +443,8 @@ class DetailActivity : Activity() {
         }
         updatePlayBtn()
         if (!film.isSeries && cinemaState.isEmpty()) loadCinemaState()
+        // The sources are looked for as the page opens (a moment later, once the page is drawn).
+        playBtn.postDelayed(readySources, READY_SOURCES_MS)
         fun act(label: String, icon: Int, go: () -> Unit): LinearLayout {
             val b = HomeLook.round(ui, this, label, icon) { filmAccent }
             b.setOnClickListener { go() }
@@ -1641,19 +1689,29 @@ class DetailActivity : Activity() {
     }
 
     /** Sources asked for once on this page (Oynat kept the remote two seconds). */
-    private var sourcesReadied = false
+    /** The film or episode whose sources were readied on this page ("" = none yet). */
+    private var sourcesReadiedFor = ""
 
     /**
-     * Oynat'ta kaynak hazırlığı: a film (not a series, not only in cinemas or still to come) gets
-     * its sources looked up in the background; they are kept for a few hours, so the source page
-     * starts at once. Once per page.
+     * Kaynak hazırlığı: as soon as the page opens, a film (not only in cinemas or still to come), or
+     * the episode "Devam et"/"Sonraki" opens, gets its sources looked up in the background. Nuvio
+     * keeps that search running, and the source page joins it, so "İzle" starts sooner. Once per
+     * film or episode on this page.
      */
     private val readySources = Runnable {
-        if (sourcesReadied || isFinishing || film.isSeries || film.id <= 0 || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
-        sourcesReadied = true
+        if (isFinishing || film.id <= 0) return@Runnable
         val p = film
         val app = applicationContext
-        Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+        if (p.isSeries) {
+            val episode = continueEpisode
+            if (episode.isEmpty() || episode == sourcesReadiedFor) return@Runnable
+            sourcesReadiedFor = episode
+            Thread { try { Housekeeping.findEpisodeSources(app, p, episode) } catch (_: Exception) {} }.start()
+        } else {
+            if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
+            sourcesReadiedFor = p.key
+            Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+        }
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
@@ -1712,6 +1770,11 @@ class DetailActivity : Activity() {
         updatePlayBtn()
         renderEpisodes()
         if (episodeList.isNotEmpty()) showEpisodeSummary()
+        // Back from an episode: the next one's sources are looked for now.
+        if (film.isSeries && ::playBtn.isInitialized) {
+            playBtn.removeCallbacks(readySources)
+            playBtn.postDelayed(readySources, READY_SOURCES_MS)
+        }
     }
     /** The episode "Devam et" opens ("tt…:2:5"); "" for a film or a series not started. */
     private var continueEpisode = ""

@@ -116,12 +116,33 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
+                NextSoon(viewModel)
                 }
                 }
             }
         }
         // "Görüntü" fits (crop, stretch, zoom) as a real size: this TV ignores a scaled video picture.
         com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
+    }
+
+    /**
+     * The last [NEXT_SOON_MS] of an episode: LeXia is told which comes next, so its sources are
+     * looked for now and it starts at once. Once per next episode.
+     */
+    @androidx.compose.runtime.Composable
+    private fun NextSoon(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val timeline by viewModel.playbackTimeline.collectAsState()
+        val next = state.nextEpisode
+        val left = timeline.duration - timeline.currentPosition
+        val near = next != null && next.hasAired && !next.isOtherType && !timeline.isLive &&
+            timeline.duration > 2 * NEXT_SOON_MS && left in 1..NEXT_SOON_MS
+        var asked by remember { mutableStateOf("") }
+        LaunchedEffect(near, next?.videoId) {
+            if (!near || next == null || asked == next.videoId) return@LaunchedEffect
+            asked = next.videoId
+            try { LeXiaNuvio.nextEpisodeSoon?.invoke(next.season, next.episode) } catch (_: Exception) {}
+        }
     }
 
     /**
@@ -657,6 +678,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         /** How much picture ahead fills the opening's logo to the top (the player starts about there). */
         private const val START_BUFFER_MS = 4_000L
         const val RESULT_FAILED = Activity.RESULT_FIRST_USER
+        /** The next episode's sources are looked for this long before the end. */
+        private const val NEXT_SOON_MS = 5 * 60 * 1000L
         const val RESULT_NEXT = Activity.RESULT_FIRST_USER + 1
         /** A film offered during the credits was chosen; its place in the list is [RESULT_SUGGESTION]. */
         const val RESULT_SUGGEST = Activity.RESULT_FIRST_USER + 2

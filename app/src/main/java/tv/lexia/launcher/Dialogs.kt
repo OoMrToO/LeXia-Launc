@@ -217,6 +217,74 @@ object Dialogs {
         show(d, card, focus)
     }
 
+    /** One column of [columns]: its heading, its rows (name, quiet value) and the chosen one. */
+    class Column(val title: String, val rows: List<Pair<String, String>>, val current: Int = -1)
+
+    /**
+     * The LeXia list window with lists side by side (the trailer's "Ses ve Altyazı": the sound's
+     * language on the left, the subtitles on the right). ◀ ▶ go between them; OK chooses
+     * ([done] with the column and the row) and closes. Back closes.
+     */
+    fun columns(
+        a: Activity, title: String, columns: List<Column>, subtitle: String = "",
+        icon: Int = 0, done: (Int, Int) -> Unit
+    ) {
+        val (d, ui, card) = sheet(a, icon, title, subtitle, wide = true)
+        val sides = ui.hbox()
+        sides.clipChildren = false
+        sides.clipToPadding = false
+        var focus: View? = null
+        for ((c, col) in columns.withIndex()) {
+            val box = ui.vbox()
+            box.clipChildren = false
+            box.clipToPadding = false
+            box.setPadding(ui.u(14), ui.u(6), ui.u(14), ui.u(6))
+            val head = ui.text(col.title.uppercase(java.util.Locale("tr", "TR")), 18, C.TEXT3, 700)
+            head.letterSpacing = 0.16f
+            box.addView(head, ui.ll(ui.wrap, ui.wrap, left = 26, bottom = 12))
+            for ((i, r) in col.rows.withIndex()) {
+                val row = ui.hbox()
+                row.isFocusable = true
+                row.isClickable = true
+                row.setPadding(ui.u(26), 0, ui.u(26), 0)
+                val t = ui.text(r.first, 27, C.TEXT, 500)
+                t.maxLines = 1
+                t.ellipsize = TextUtils.TruncateAt.END
+                row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
+                val v = ui.text(r.second, 21, C.TEXT3, 500)
+                v.maxLines = 1
+                if (r.second.isNotEmpty()) row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 16))
+                val check = ImageView(a)
+                check.setImageResource(R.drawable.ic_check)
+                check.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+                if (i == col.current) row.addView(check, ui.ll(ui.u(28), ui.u(28), left = 16))
+                row.setOnFocusChangeListener { _, f ->
+                    row.background = if (f) ui.round(Color.WHITE, D.PLATE) else null
+                    t.setTextColor(if (f) C.INK else C.TEXT)
+                    t.typeface = ui.font(if (f) 600 else 500)
+                    v.setTextColor(if (f) Color.argb(153, 11, 11, 13) else C.TEXT3)
+                    check.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
+                    ui.lift(row, f, 1.025f, 10)
+                }
+                row.setOnClickListener {
+                    d.dismiss()
+                    done(c, i)
+                }
+                box.addView(row, ui.ll(ui.match, ui.u(76), bottom = 6))
+                if (focus == null && i == col.current) focus = row
+            }
+            if (c > 0) {
+                val line = View(a)
+                line.setBackgroundColor(Color.argb(26, 255, 255, 255))
+                sides.addView(line, ui.ll(ui.u(2), ui.match, top = 10, bottom = 10))
+            }
+            sides.addView(box, ui.ll(0, ui.wrap, weight = 1f))
+        }
+        if (focus == null) focus = (sides.getChildAt(0) as? ViewGroup)?.getChildAt(1)
+        card.addView(sides, ui.ll(ui.match, ui.wrap, left = -14, right = -14, top = 24))
+        show(d, card, focus)
+    }
+
     /** A full-screen window with the dark glass card in the middle and its heading. */
     private fun sheet(a: Activity, icon: Int, title: String, subtitle: String, wide: Boolean = false): Triple<Dialog, Ui, LinearLayout> {
         val ui = Ui(a)

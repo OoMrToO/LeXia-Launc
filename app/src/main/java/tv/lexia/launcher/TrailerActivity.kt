@@ -270,13 +270,11 @@ class TrailerActivity : Activity() {
     private lateinit var timeNow: TextView
     private lateinit var hint: TextView
     /** Big play sign in a glass circle while paused. */
-    private lateinit var center: TextView
     /** Paused: the film's logo (or name) alone in the middle, no controls (as on the home screen). */
     private lateinit var pauseBox: LinearLayout
     private lateinit var pauseLogo: ImageView
     private lateinit var pauseTitle: TextView
     /** "+30 sn" while skipping with the arrows held. */
-    private lateinit var bubble: TextView
     /** Seek target shown in the player HUD; real frame thumbnails need source-side indexes. */
     private var seekTargetSeconds = -1L
     private lateinit var status: TextView
@@ -344,7 +342,7 @@ class TrailerActivity : Activity() {
     }
     private var countdown: Runnable? = null
 
-    private val skipEnd = Runnable { skipSum = 0; bubble.animate().alpha(0f).setDuration(D.MED).start() }
+    private val skipEnd = Runnable { skipSum = 0 }
     /** Nothing played after this long: the YouTube app takes over (or the next trailer). */
     private val giveUp = Runnable {
         if (!playing) {
@@ -460,15 +458,6 @@ class TrailerActivity : Activity() {
         curtainLow.setBackgroundColor(Color.BLACK)
         frame.addView(curtainLow, ui.fl(ui.match, half, Gravity.BOTTOM))
 
-        center = ui.text("▶", 56, Color.WHITE, 400)
-        center.gravity = Gravity.CENTER
-        center.setPadding(ui.u(12), 0, 0, 0)
-        center.background = ui.round(Color.argb(60, 255, 255, 255), 75, 1, Color.argb(70, 255, 255, 255))
-        center.elevation = ui.uf(8)
-        center.alpha = 0f
-        val clp = ui.fl(ui.u(150), ui.u(150), Gravity.CENTER)
-        clp.bottomMargin = ui.u(130)
-        frame.addView(center, clp)
 
         pauseBox = ui.vbox()
         pauseBox.gravity = Gravity.CENTER_HORIZONTAL
@@ -491,12 +480,6 @@ class TrailerActivity : Activity() {
         pauseBox.visibility = View.GONE
         frame.addView(pauseBox, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
 
-        bubble = ui.text("", 30, C.INK, 800)
-        bubble.gravity = Gravity.CENTER
-        bubble.setPadding(ui.u(26), ui.u(10), ui.u(26), ui.u(10))
-        bubble.background = ui.round(Color.WHITE, 30)
-        bubble.alpha = 0f
-        frame.addView(bubble, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
 
         status = ui.text(if (title.isEmpty()) "Fragman yükleniyor…" else "$title  ·  fragman yükleniyor…", 26, C.TEXT2, 500)
         frame.addView(status, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
@@ -986,10 +969,11 @@ class TrailerActivity : Activity() {
         miniTitle.maxWidth = ui.u(700)
         mini.addView(miniTitle, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
         floor.addView(mini, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
-        val up = ImageView(this)
-        up.setImageDrawable(chevronUp())
+        // As in the film player: where the options are, a quiet word on the right.
+        val up = ui.text("▲  Seçenekler", 28, Color.argb(140, 255, 255, 255), 500)
+        up.letterSpacing = 0.02f
         chevron = up
-        floor.addView(up, ui.fl(ui.u(34), ui.u(18), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        floor.addView(up, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END))
         foot.addView(floor, ui.ll(ui.match, ui.u(64)))
 
         // The bar, as the film player's: a track 4 (dp) thick in the film's colour, a round knob,
@@ -1120,22 +1104,10 @@ class TrailerActivity : Activity() {
             round(listButton(p))
             round(roundButton("Detaylar", R.drawable.ic_info) { details(p) })
             if (p.trailers.size > 1) round(roundButton("Fragmanlar", R.drawable.ic_film) { chooseTrailer(p) })
-            if (p.trailers.isNotEmpty() || StreailerTrailers.cached(p) != null) {
+            // Sound and subtitles in one window, as in the film player (the language, and subtitles on or off).
+            if (p.trailers.isNotEmpty() || StreailerTrailers.cached(p) != null || hasSubtitles) {
                 val now = when (trailerLanguage()) { "dub", "tr" -> "Dublaj"; "sub" -> "Altyazılı"; else -> "Orijinal" }
-                round(roundButton("Dil · $now", R.drawable.ic_language) { chooseLanguage(p) })
-            }
-            if (hasSubtitles) {
-                fun subsLabel() = if (subtitlesOn) "Altyazı açık" else "Altyazı kapalı"
-                lateinit var subs: LinearLayout
-                subs = roundButton(subsLabel(), R.drawable.ic_cc) {
-                    subtitlesOn = !subtitlesOn
-                    exo?.let { e ->
-                        e.trackSelectionParameters = e.trackSelectionParameters.buildUpon()
-                            .setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, !subtitlesOn).build()
-                    }
-                    HomeLook.relabel(subs, subsLabel(), R.drawable.ic_cc)
-                }
-                round(subs)
+                round(roundButton("Ses ve Altyazı · $now", R.drawable.ic_cc) { chooseSound(p) })
             }
             if (p.cast.isNotEmpty()) round(roundButton("Oyuncular", R.drawable.ic_eye) { toggleCast(p) })
         }
@@ -1210,7 +1182,6 @@ class TrailerActivity : Activity() {
             // The YouTube page gets no second hidden player any more: two players at once froze and
             // closed LeXia on the TV during marathons. The next one loads when its turn comes.
         }
-        center.animate().alpha(0f).scaleX(1.25f).scaleY(1.25f).setDuration(D.MED).start()
         hidePauseLogo()
         status.animate().alpha(0f).setDuration(D.MED).start()
         // A moment after it starts: YouTube shows its title over the first frames.
@@ -1222,8 +1193,6 @@ class TrailerActivity : Activity() {
     private fun onPaused() {
         paused = true
         guide.hide(quick = true)
-        center.animate().cancel()
-        center.alpha = 0f
         // YouTube's embedded player (the fallback) blurs and marks its own picture when paused
         // (TV photo, 25 Kasım: "cam düşüyor"): it goes almost dark under LeXia's pause instead.
         shieldTo(if (nativeMode) 0.6f else 0.95f)
@@ -1321,7 +1290,8 @@ class TrailerActivity : Activity() {
         // While skipping, the tip keeps where it goes and by how much ("1:12  ·  +10 sn").
         if (tip.alpha == 0f) tip.text = clock(now)
         timeNow.text = clock(now)
-        timeLeft.text = "−" + clock(all - now)
+        // As under the film player's bar: what is left, in the film's colour.
+        timeLeft.text = clock(all - now) + " kaldı"
         placeKnob()
     }
 
@@ -1453,29 +1423,6 @@ class TrailerActivity : Activity() {
         miniTitle.visibility = if (logo == null) View.VISIBLE else View.GONE
     }
 
-    /** "︿", drawn: two thin white strokes. */
-    private fun chevronUp(): android.graphics.drawable.Drawable = object : android.graphics.drawable.Drawable() {
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = ui.uf(3)
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-        }
-        override fun draw(c: android.graphics.Canvas) {
-            val b = bounds
-            val p = android.graphics.Path()
-            p.moveTo(b.left + ui.uf(4), b.bottom - ui.uf(4))
-            p.lineTo(b.exactCenterX(), b.top + ui.uf(4))
-            p.lineTo(b.right - ui.uf(4), b.bottom - ui.uf(4))
-            c.drawPath(p, paint)
-        }
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-    }
-
     private fun skip(s: Int) {
         val target = if (nativeMode) {
             val p = exo ?: return
@@ -1491,12 +1438,10 @@ class TrailerActivity : Activity() {
         }
         if (nativeMode) seekTargetSeconds = target
         skipSum += s
-        bubble.text = (if (skipSum >= 0) "+" else "−") + Math.abs(skipSum) + " sn"
-        bubble.animate().cancel()
-        bubble.alpha = 1f
+        // How far, only over the knob (as the film player): nothing in the middle of the picture.
         handler.removeCallbacks(skipEnd)
         handler.postDelayed(skipEnd, 900)
-        tip.text = clock(target.toDouble()) + "  ·  " + bubble.text
+        tip.text = clock(target.toDouble()) + "  ·  " + (if (skipSum >= 0) "+" else "−") + Math.abs(skipSum) + " sn"
         tip.animate().cancel()
         tip.alpha = 1f
         knob.animate().cancel()
@@ -1643,7 +1588,6 @@ class TrailerActivity : Activity() {
         hideCast()
         handler.removeCallbacks(hideInfo)
         info.animate().alpha(0f).setDuration(D.MED).start()
-        center.alpha = 0f
         shieldTo(1f)
         val box = FrameLayout(this)
         val p = film()
@@ -2088,23 +2032,37 @@ class TrailerActivity : Activity() {
     }
 
     /**
-     * Dil: Türkçe dublaj, Türkçe altyazılı or Orijinal, whenever the film has trailers; a language
-     * this film's trailers do not have is shown dim (TV, 29 Kasım: the choice was hard to find).
+     * "Ses ve Altyazı", as in the film player: on the left the sound (Türkçe dublaj, Türkçe altyazılı
+     * or Orijinal, whenever the film has trailers; a language its trailers do not have says so), on
+     * the right the subtitles, off or on, when the trailer has them.
      */
-    private fun chooseLanguage(p: Pick) {
+    private fun chooseSound(p: Pick) {
         guide.hide(quick = true)
         val byLang = LinkedHashMap<String, Pair<String, String>>()
         StreailerTrailers.cached(p)?.let { f -> byLang.getOrPut(f.language.ifBlank { "orig" }) { f.key to f.title } }
         for (v in p.trailers) byLang.getOrPut(languageOfLabel(v.label)) { v.key to v.label }
         val order = listOf("dub" to "Türkçe dublaj", "sub" to "Türkçe altyazılı", "orig" to "Orijinal ses")
         val now = trailerLanguage().let { if (it == "tr") "dub" else it.ifBlank { "orig" } }
-        val rows = order.map { (k, name) -> name to (if (k in byLang) (if (k == now) "Şu an bu" else "") else "Bu filmin fragmanlarında yok") }
-        Dialogs.list(this, "Dil", rows, subtitle = p.title, icon = R.drawable.ic_language,
-            current = order.indexOfFirst { it.first == now }) { i ->
+        val sound = Dialogs.Column(
+            "Ses",
+            order.map { (k, name) -> name to (if (k in byLang) "" else "Bu filmde yok") },
+            order.indexOfFirst { it.first == now }
+        )
+        val subs = if (hasSubtitles) Dialogs.Column("Altyazı", listOf("Kapalı" to "", "Açık" to ""), if (subtitlesOn) 1 else 0) else null
+        Dialogs.columns(this, "Ses ve Altyazı", listOfNotNull(sound, subs), subtitle = p.title, icon = R.drawable.ic_cc) { c, i ->
+            if (c == 1) {
+                subtitlesOn = i == 1
+                exo?.let { e ->
+                    e.trackSelectionParameters = e.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, !subtitlesOn).build()
+                }
+                return@columns
+            }
+            if (order[i].first == now) return@columns
             val pick = byLang[order[i].first]
             if (pick == null) {
                 Glass.toast(this, "Bu filmin ${order[i].second.lowercase(java.util.Locale("tr", "TR"))} fragmanı yok")
-                return@list
+                return@columns
             }
             switchedFor.add(p.key)
             switchTo(p, pick.first, pick.second)
@@ -2189,20 +2147,14 @@ class TrailerActivity : Activity() {
         barFill.background = ui.round(barColor, 4)
         knob.background = ui.round(barColor, 13, 6, Color.argb(50, 255, 255, 255))
         infoLabel.setTextColor(barColor)
-        center.setTextColor(accentInk())
-        center.background = ui.round(accentWash(54), 75, 2, accentWash(210))
-        bubble.setTextColor(accentInk())
-        bubble.background = ui.round(barColor, 30, 1, accentWash(210))
+        // The film player's "kaldı" line: the film's colour, softened toward white.
+        fun soft(c: Int) = (c + (255 - c) * 0.6f).toInt()
+        timeLeft.setTextColor(Color.rgb(soft(Color.red(barColor)), soft(Color.green(barColor)), soft(Color.blue(barColor))))
         trayPlay?.let { HomeLook.stylePlay(ui, it, filmTint) }
         endPlay?.let { HomeLook.stylePlay(ui, it, filmTint) }
         HomeLook.tintTitle(infoTitle, filmTint)
         endTitle?.let { HomeLook.tintTitle(it, filmTint) }
     }
-
-    private fun accentInk(): Int = if (Color.luminance(barColor) > 0.55f) C.INK else Color.WHITE
-
-    private fun accentWash(alpha: Int): Int =
-        Color.argb(alpha, Color.red(barColor), Color.green(barColor), Color.blue(barColor))
 
     override fun finish() {
         super.finish()

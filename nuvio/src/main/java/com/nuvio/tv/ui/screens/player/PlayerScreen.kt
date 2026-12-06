@@ -1887,7 +1887,8 @@ fun PlayerScreen(
             ),
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // LeXia: the episodes on LeXia's glass.
+            LeXiaGlassSide {
                 EpisodesSidePanel(
                     uiState = uiState,
                     episodesFocusRequester = episodesFocusRequester,
@@ -1933,7 +1934,8 @@ fun PlayerScreen(
             ),
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // LeXia: the sources on LeXia's glass.
+            LeXiaGlassSide {
                 StreamSourcesSidePanel(
                     uiState = uiState,
                     currentFilename = viewModel.playerStreamFilename(),
@@ -2073,9 +2075,15 @@ fun PlayerScreen(
             }
         }
 
+        // LeXia: sound and subtitles together in LeXia's glass; AudioSelectionOverlay only for "Ses ayarları".
+        LeXiaSoundPanel(
+            uiState = uiState,
+            onEvent = { viewModel.onEvent(it) },
+            modifier = Modifier.fillMaxSize().zIndex(2.6f).then(playerControlsDim)
+        )
         // Audio track dialog
         AudioSelectionOverlay(
-            visible = uiState.showAudioOverlay,
+            visible = uiState.showAudioOverlay && LeXiaPanels.soundSettings,
             tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks },
             selectedIndex = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex,
             audioDelayMs = uiState.audioDelayMs,

@@ -48,6 +48,7 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 
     companion object {
+        private val DRIFT_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
         /**
          * Each film once, whichever list it came from: Listem's copy and the day's list's may carry
          * different pictures (their key), so the TMDB id, and the name with the year, decide
@@ -73,6 +74,8 @@ class MainActivity : Activity() {
         private const val SHELF_H = 330
         private const val TOP_H = 420
         private const val POSTER_H = 470
+        /** "Yarım kalanlar" scene cards' width (16:9). */
+        private const val WIDE_W = 520
         private const val PLAT_H = 300
         /** After this long without a key, the quiet top bar is fully back. */
         private const val BAR_WAKE_MS = 8_000L
@@ -1277,7 +1280,11 @@ class MainActivity : Activity() {
         return box
     }
 
-    /** A scene card (16:9) for "Yarım kalanlar": the film's picture, its name, the bar where it was left. */
+    /**
+     * A scene card (16:9) for "Yarım kalanlar", as Apple TV's "Sıradaki": the film's picture with a
+     * thin white bar where it was left, and under it its name and what is left ("2. Sezon 5. Bölüm ·
+     * 23 dk kaldı"). A title that came without a scene picture gets it from TMDB.
+     */
     private fun wideCard(p: Pick, rowId: String): View {
         val col = ui.vbox()
         col.clipChildren = false
@@ -1289,21 +1296,46 @@ class MainActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(420), img)
+        if (p.backdrop.isNotEmpty()) {
+            Img.load(this, "w780", p.backdrop, ui.u(WIDE_W), img)
+        } else {
+            Img.load(this, "w500", p.poster, ui.u(WIDE_W), img)
+            Thread {
+                val full = try { TmdbDiscover.complete(p) } catch (_: Exception) { null }
+                val path = full?.backdrop.orEmpty()
+                if (path.isNotEmpty()) runOnUiThread { if (!isFinishing) Img.load(this, "w780", path, ui.u(WIDE_W), img) }
+            }.start()
+        }
         val shade = View(this)
-        shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(210, 0, 0, 0), Color.TRANSPARENT)
-        box.addView(shade, ui.fl(ui.match, ui.u(140), Gravity.BOTTOM))
-        val name = ui.text(p.title, 24, C.TEXT, 800)
+        shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
+        box.addView(shade, ui.fl(ui.match, ui.u(110), Gravity.BOTTOM))
+        val state = WatchMarks.of(playback, p)
+        // Where it was left: a thin white bar along the picture's foot.
+        state?.fraction?.let { fraction ->
+            val track = FrameLayout(this)
+            track.background = ui.round(Color.argb(90, 255, 255, 255), 3)
+            val fill = View(this)
+            fill.background = ui.round(Color.WHITE, 3)
+            track.addView(fill, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
+            track.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+                val w = ((r - l) * fraction).toInt().coerceAtLeast(ui.u(6))
+                if (fill.layoutParams.width != w) fill.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.MATCH_PARENT)
+            }
+            val tlp = ui.fl(ui.match, ui.u(6), Gravity.BOTTOM)
+            tlp.setMargins(ui.u(22), 0, ui.u(22), ui.u(20))
+            box.addView(track, tlp)
+        }
+        val fx = Fx.decorate(ui, box, D.CARD)
+        val name = ui.text(p.title, 24, C.TEXT2, 700)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        val nlp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        nlp.setMargins(ui.u(18), 0, ui.u(18), ui.u(30))
-        box.addView(name, nlp)
-        WatchMarks.add(ui, box, WatchMarks.of(playback, p))
-        val fx = Fx.decorate(ui, box, D.CARD)
+        val info = ui.text(continueLine(p, state), 19, C.TEXT3, 500)
+        info.maxLines = 1
+        info.ellipsize = TextUtils.TruncateAt.END
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.06f, 30)
             fx(f)
+            name.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
@@ -1317,9 +1349,30 @@ class MainActivity : Activity() {
             rowMenu(rowId, box)
             true
         }
-        col.addView(box, ui.ll(ui.u(420), ui.u(236)))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 26)
+        col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_W * 9 / 16)))
+        col.addView(name, ui.ll(ui.u(WIDE_W), ui.wrap, top = 16))
+        col.addView(info, ui.ll(ui.u(WIDE_W), ui.wrap, top = 4))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
+    }
+
+    /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */
+    private fun continueLine(p: Pick, state: WatchMarks.State?): String {
+        val last = playback.last(p.key)
+        val m = Regex(":(\\d+):(\\d+)$").find(last)
+        val left = (playback.durationMs(last) - playback.resumePositionMs(last)).takeIf { state?.fraction != null && it > 0 }
+        val leftText = left?.let {
+            val min = ((it + 59_999) / 60_000).toInt()
+            if (min >= 60) "${min / 60} sa ${min % 60} dk kaldı" else "$min dk kaldı"
+        }
+        if (p.isSeries && m != null) {
+            if (state?.fraction == null) {
+                val next = WatchMarks.next(playback, p.key, last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                if (next != null) return "Sıradaki  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
+            }
+            return listOfNotNull("${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText).joinToString("  ·  ")
+        }
+        return leftText ?: (listOf(p.year) + p.genres.take(1)).filter { it.isNotBlank() }.joinToString("  ·  ")
     }
 
     private fun shelfOf(id: String): Pair<View, Int> = when (id) {
@@ -2641,7 +2694,7 @@ class MainActivity : Activity() {
         if (sig == contSig) return
         contSig = sig
         contRow.removeAllViews()
-        for (p in list) contRow.addView(if (p.backdrop.isNotEmpty()) wideCard(p, "cont") else posterCard(p, "cont", "", scoreLine(p)))
+        for (p in list) contRow.addView(wideCard(p, "cont"))
         showTopRows()
     }
 
@@ -4200,6 +4253,8 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> 2
                 else -> Fx.lastDir
             }
+            // Depth: the picture behind slides a little against the move.
+            if (!idle && event.keyCode in DRIFT_KEYS) Fx.drift(Fx.lastDir, backA, backB)
         }
         if (event.action == KeyEvent.ACTION_DOWN) Sleep.onKey()
         // The remote's coloured keys open what Ayarlar › Renkli tuşlar says.
