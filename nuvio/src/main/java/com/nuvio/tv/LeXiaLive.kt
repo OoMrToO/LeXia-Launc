@@ -1,6 +1,8 @@
 // LeXia: live TV in LeXia's player. Not Nuvio code.
 package com.nuvio.tv
 
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,22 +13,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -43,34 +54,67 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.withContext
 
 /**
  * Live TV: the channels the player can move between, handed over by LeXia's Canlı TV page before
- * the player starts. ▲ or ▼ opens them at the top of the picture (as Apple TV's channel panel),
- * CH+ / CH− change the channel at once; the player then answers [LeXiaPlayerActivity.RESULT_CHANNEL]
- * and LeXia opens the chosen channel with its own sources.
+ * the player starts, in the page's categories. OK opens them on the left of the picture (a
+ * category column and the channel list); CH+ / CH− and the number keys change the channel at
+ * once. The player answers [LeXiaPlayerActivity.RESULT_LIVE_KEY] with the channel playing.
  */
 object LeXiaLive {
 
-    /** One channel in the panel. [image] is the programme's picture or the channel's logo; [logoOnly] when it is the logo. */
+    /** One channel: its number (0 when it has none), logo, and what is on now and next. */
     class Item(
         val key: String,
         val name: String,
+        val number: Int,
+        val logo: String,
         val title: String,
-        val line: String,
-        val image: String,
-        val logoOnly: Boolean,
+        /** "21:30'a kadar"; empty when unknown. */
+        val until: String,
+        val next: String,
+        /** The programme's picture (a film's or series' backdrop); empty for news and the like. */
+        val art: String,
         /** How far the programme on now has gone, 0–1; negative when unknown. */
         val progress: Float
     )
 
-    /** The channels of the tab the player was opened from, in order, and the one playing. */
-    @Volatile var items: List<Item> = emptyList()
+    /** A category of the list: "Favoriler", "Tüm kanallar", "Spor"… */
+    class Group(val name: String, val keys: List<String>)
+
+    @Volatile private var index: Map<String, Item> = emptyMap()
+    @Volatile var groups: List<Group> = emptyList()
+        private set
     @Volatile var current: String = ""
-    /** The tab's name above the channels ("Spor", "Favoriler"). */
+    /** The category the channel was chosen in. */
     @Volatile var group: String = ""
+        private set
+
+    /** Programme lines read while the list is open, newer than those handed over. */
+    val fresh = mutableStateMapOf<String, Item>()
+
+    /** Hands over every channel, the categories, the one to play and the category it is in. */
+    fun set(items: List<Item>, groups: List<Group>, current: String, group: String) {
+        index = items.associateBy { it.key }
+        this.groups = groups.filter { g -> g.keys.any { it in index } }.map { g -> Group(g.name, g.keys.filter { it in index }) }
+        this.current = current
+        this.group = group
+        fresh.clear()
+    }
+
+    fun get(key: String): Item? = fresh[key] ?: index[key]
+
+    /** The channel numbered [n]: in [preferred] first (two subscriptions can share numbers). */
+    fun byNumber(n: Int, preferred: Group?): Item? {
+        if (n <= 0) return null
+        preferred?.keys?.forEach { k -> index[k]?.takeIf { it.number == n }?.let { return get(k) } }
+        return index.values.firstOrNull { it.number == n }?.let { get(it.key) }
+    }
 
     /** One way to open a channel: an address and the headers it wants. */
     class Candidate(val url: String, val headers: Map<String, String>, val label: String)
@@ -79,128 +123,14 @@ object LeXiaLive {
      * LeXia's side, set before the player starts. [resolver] runs off the main thread and gives the
      * channel's [attempt]th way to open it (a fresh link each time), or null when there is none
      * that far; [onPlaying] is told when a channel really plays; [keepAlive] runs every minute while
-     * watching (the subscription's session); [prefetch] gets a channel ready before it is chosen.
+     * watching (the subscription's session); [prefetch] gets a channel ready before it is chosen;
+     * [refresh] reads what is on a channel again (off the main thread).
      */
     @Volatile var resolver: ((key: String, attempt: Int) -> Candidate?)? = null
     @Volatile var onPlaying: ((String) -> Unit)? = null
     @Volatile var keepAlive: (() -> Unit)? = null
     @Volatile var prefetch: ((String) -> Unit)? = null
-
-    fun indexOf(key: String): Int = items.indexOfFirst { it.key == key }
-
-    /** The channel [step] away from the one playing (CH+ is +1), round the list. */
-    fun neighbour(step: Int): Item? {
-        val list = items
-        if (list.size < 2) return null
-        val at = indexOf(current).coerceAtLeast(0)
-        return list[((at + step) % list.size + list.size) % list.size]
-    }
-
-    @Composable
-    fun Panel(chosen: Int) {
-        val list = items
-        if (list.isEmpty()) return
-        val state = rememberLazyListState(initialFirstVisibleItemIndex = (chosen - 1).coerceAtLeast(0))
-        LaunchedEffect(chosen) {
-            val first = state.firstVisibleItemIndex
-            val shown = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(4)
-            if (chosen < first + 1 || chosen > first + shown - 2) state.animateScrollToItem((chosen - 1).coerceAtLeast(0))
-        }
-        val shape = RoundedCornerShape(28.dp)
-        Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(start = 32.dp, end = 32.dp, top = 22.dp)
-                    .fillMaxWidth()
-                    .shadow(30.dp, shape)
-                    .clip(shape)
-                    .background(Color(0xD91C1C20))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-                    .padding(top = 16.dp, bottom = 18.dp)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Kanallar",
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                    if (group.isNotBlank()) Text(
-                        group,
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f)),
-                        modifier = Modifier.padding(start = 14.dp)
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "◀ ▶ seç  ·  OK aç  ·  Geri kapat",
-                        style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f))
-                    )
-                }
-                LazyRow(
-                    state = state,
-                    contentPadding = PaddingValues(horizontal = 26.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 18.dp)
-                ) {
-                    itemsIndexed(list, key = { _, it -> it.key }) { i, item -> Tile(item, i == chosen, item.key == current) }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun Tile(item: Item, focused: Boolean, playing: Boolean) {
-        val grow by animateFloatAsState(if (focused) 1.07f else 1f, tween(160), label = "tile")
-        val shape = RoundedCornerShape(12.dp)
-        Column(Modifier.width(200.dp)) {
-            Box(
-                Modifier
-                    .padding(top = 6.dp)
-                    .width(200.dp)
-                    .height(112.dp)
-                    .scale(grow)
-                    .then(if (focused) Modifier.shadow(22.dp, shape) else Modifier)
-                    .clip(shape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF2A2D36), Color(0xFF15161B))))
-                    .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
-            ) {
-                if (item.image.isNotBlank()) AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(item.image).crossfade(true).build(),
-                    contentDescription = item.name,
-                    contentScale = if (item.logoOnly) ContentScale.Fit else ContentScale.Crop,
-                    modifier = if (item.logoOnly) Modifier.fillMaxSize().padding(horizontal = 38.dp, vertical = 26.dp) else Modifier.fillMaxSize()
-                ) else Text(
-                    item.name,
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp)
-                )
-                if (playing) Text(
-                    "İZLENİYOR",
-                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp, color = Color.Black),
-                    modifier = Modifier.padding(8.dp).clip(RoundedCornerShape(5.dp)).background(Color.White).padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                if (item.progress >= 0f) Box(
-                    Modifier.align(Alignment.BottomStart).padding(start = 9.dp, end = 9.dp, bottom = 8.dp).fillMaxWidth().height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f))
-                ) {
-                    Box(Modifier.fillMaxWidth(item.progress.coerceIn(0.02f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
-                }
-            }
-            Text(
-                item.title.ifBlank { item.name },
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-            Text(
-                item.line,
-                style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-    }
+    @Volatile var refresh: ((String) -> Item?)? = null
 }
 
 /**
@@ -209,21 +139,43 @@ object LeXiaLive {
  * then the channel's other sources, round and round with growing pauses; only when every way
  * failed for a while does it say so and open the channel list. A channel left far behind live
  * goes back to live. Channels change in place, without closing the player.
+ *
+ * It also holds the channel list's state and answers the remote while live TV plays.
  */
 @androidx.media3.common.util.UnstableApi
 class LeXiaLiveController(
     private val vm: com.nuvio.tv.ui.screens.player.PlayerViewModel,
     private val scope: kotlinx.coroutines.CoroutineScope
 ) {
-    /** The chosen tile while the channel list is open; -1 when it is closed. */
-    var panel by androidx.compose.runtime.mutableStateOf(-1)
-    /** A short word in the corner ("Yeniden bağlanıyor…"); empty when all is well. */
-    var note by androidx.compose.runtime.mutableStateOf("")
-    /** The channel card shows until this time (elapsed ms). */
-    var cardUntil by androidx.compose.runtime.mutableStateOf(now() + CARD_MS)
-    var current by androidx.compose.runtime.mutableStateOf(LeXiaLive.current)
+    /** The channel list on the left. */
+    var open by mutableStateOf(false)
         private set
-    var panelTouched = now()
+    /** In the list, the category column has the remote (◀ goes there). */
+    var inCategories by mutableStateOf(false)
+        private set
+    /** The category shown in the list. */
+    var cat by mutableStateOf(0)
+        private set
+    /** The chosen line of the list. */
+    var row by mutableStateOf(0)
+        private set
+    /** The number being typed with the number keys. */
+    var digits by mutableStateOf("")
+        private set
+    /** A short word at the top ("Yeniden bağlanıyor…"); empty when all is well. */
+    var note by mutableStateOf("")
+        private set
+    /** The channel card shows until this time (elapsed ms). */
+    var cardUntil by mutableStateOf(now() + CARD_MS)
+        private set
+    var current by mutableStateOf(LeXiaLive.current)
+        private set
+    /** The channel watched before this one ("Önceki kanal"). */
+    var previous by mutableStateOf("")
+        private set
+    private var touched = now()
+    /** The category CH+ / CH− move in. */
+    private var playingCat = startCategory()
 
     private var attempt = 0
     private var rounds = 0
@@ -235,12 +187,78 @@ class LeXiaLiveController(
     /** The last time more of the stream arrived: a channel still loading is waited for, not restarted. */
     private var lastLoad = now()
     private var lastBuffered = -1L
+    private var digitJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var noteJob: Job? = null
 
-    private fun now() = android.os.SystemClock.elapsedRealtime()
+    private fun now() = SystemClock.elapsedRealtime()
+
+    private fun startCategory(): Int {
+        val g = LeXiaLive.groups
+        val named = g.indexOfFirst { it.name == LeXiaLive.group && current in it.keys }
+        if (named >= 0) return named
+        return g.indexOfFirst { current in it.keys }.coerceAtLeast(0)
+    }
+
+    /** The lines of category [c]: "Önceki kanal" first when there is one, then its channels. */
+    fun rows(c: Int = cat): List<String> {
+        val keys = LeXiaLive.groups.getOrNull(c)?.keys.orEmpty()
+        val prev = previous
+        return if (prev.isNotBlank() && prev != current && LeXiaLive.get(prev) != null) listOf(PREVIOUS) + keys else keys
+    }
+
+    // ── The list ────────────────────────────────────────────────────────────────
+
+    fun openList(categories: Boolean = false) {
+        if (LeXiaLive.groups.isEmpty()) return
+        cat = playingCat.coerceIn(0, LeXiaLive.groups.lastIndex)
+        row = rows().indexOf(current).coerceAtLeast(0)
+        inCategories = categories
+        touched = now()
+        open = true
+    }
+
+    fun closeList() {
+        open = false
+        inCategories = false
+    }
+
+    private fun move(by: Int) {
+        if (inCategories) {
+            val last = LeXiaLive.groups.lastIndex
+            if (last < 0) return
+            cat = (cat + by).coerceIn(0, last)
+            // The channels beside follow the category, landing on the one playing when it is there.
+            row = rows().indexOf(current).coerceAtLeast(0)
+            return
+        }
+        val list = rows()
+        if (list.isEmpty()) return
+        row = (row + by).coerceIn(0, list.lastIndex)
+        // The chosen channel is made ready once the list rests on it, so OK opens it at once.
+        val key = list[row].let { if (it == PREVIOUS) previous else it }
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
+            delay(450)
+            withContext(Dispatchers.IO) { runCatching { LeXiaLive.prefetch?.invoke(key) } }
+        }
+    }
+
+    private fun choose() {
+        val list = rows()
+        val picked = list.getOrNull(row) ?: return closeList()
+        closeList()
+        if (picked == PREVIOUS) return zap(previous)
+        playingCat = cat
+        if (picked != current) zap(picked)
+    }
+
+    // ── Changing the channel ────────────────────────────────────────────────────
 
     /** Opens [key] in the running player. */
     fun zap(key: String) {
-        if (key.isBlank()) return
+        if (key.isBlank() || key == current) return
+        if (current.isNotBlank()) previous = current
         current = key
         LeXiaLive.current = key
         attempt = 0
@@ -249,14 +267,117 @@ class LeXiaLiveController(
         note = ""
         cardUntil = now() + CARD_MS
         open(key, 0)
+        // The card shows what is on now, read afresh.
+        scope.launch {
+            val item = withContext(Dispatchers.IO) { runCatching { LeXiaLive.refresh?.invoke(key) }.getOrNull() }
+            if (item != null) LeXiaLive.fresh[key] = item
+        }
     }
 
+    /** CH+ / CH−: the next channel of the category it was chosen in. */
     fun step(by: Int) {
-        val at = LeXiaLive.indexOf(current)
-        val list = LeXiaLive.items
-        if (list.size < 2 || at < 0) return
-        zap(list[((at + by) % list.size + list.size) % list.size].key)
+        val keys = LeXiaLive.groups.getOrNull(playingCat)?.keys.orEmpty()
+        val at = keys.indexOf(current)
+        if (keys.size < 2 || at < 0) return
+        zap(keys[((at + by) % keys.size + keys.size) % keys.size])
     }
+
+    private fun type(d: Int) {
+        if (digits.length >= 4) digits = ""
+        digits += d.toString()
+        digitJob?.cancel()
+        digitJob = scope.launch {
+            delay(if (digits.length >= 4) 600 else 1_600)
+            commitDigits()
+        }
+    }
+
+    /** The channel the typed number names, if any. */
+    fun typed(): LeXiaLive.Item? = digits.toIntOrNull()?.let { LeXiaLive.byNumber(it, LeXiaLive.groups.getOrNull(playingCat)) }
+
+    private fun commitDigits() {
+        val n = digits.toIntOrNull()
+        val found = typed()
+        digits = ""
+        if (n == null) return
+        if (found == null) return say("$n numaralı kanal yok")
+        closeList()
+        zap(found.key)
+    }
+
+    private fun say(text: String) {
+        note = text
+        noteJob?.cancel()
+        noteJob = scope.launch {
+            delay(3_000)
+            if (note == text) note = ""
+        }
+    }
+
+    // ── The remote ──────────────────────────────────────────────────────────────
+
+    /**
+     * Live TV's keys, before the player sees them. [controlsShown]: the player's own controls or
+     * pause screen are up, and OK and the arrows are theirs. True when the key was used here.
+     */
+    fun onKey(event: KeyEvent, controlsShown: Boolean): Boolean {
+        val k = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val up = event.action == KeyEvent.ACTION_UP
+        val digit = when (k) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> k - KeyEvent.KEYCODE_0
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> k - KeyEvent.KEYCODE_NUMPAD_0
+            else -> -1
+        }
+        if (digit >= 0) {
+            if (down && event.repeatCount == 0) type(digit)
+            return true
+        }
+        if (open) {
+            touched = now()
+            when (k) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return false
+                KeyEvent.KEYCODE_DPAD_UP -> if (down) move(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (down) move(1)
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> if (down) move(-PAGE)
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> if (down) move(PAGE)
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (down) inCategories = true
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) inCategories = false
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    if (up) { if (inCategories) inCategories = false else choose() }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (up) closeList()
+                KeyEvent.KEYCODE_LAST_CHANNEL -> if (up && previous.isNotBlank()) { closeList(); zap(previous) }
+            }
+            return true
+        }
+        when (k) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                if (down && event.repeatCount == 0) step(if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
+                return true
+            }
+            KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                if (up && previous.isNotBlank()) zap(previous)
+                return true
+            }
+        }
+        if (controlsShown) return false
+        when (k) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (up) openList()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (up) openList(categories = true)
+                return true
+            }
+            // A live channel has nothing to wind forward to.
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+        }
+        return false
+    }
+
+    // ── Keeping it playing ──────────────────────────────────────────────────────
 
     private fun open(key: String, att: Int) {
         busy = true
@@ -265,7 +386,7 @@ class LeXiaLiveController(
         lastBuffered = -1L
         started = false
         scope.launch {
-            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val found = withContext(Dispatchers.IO) {
                 runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull()
             }
             busy = false
@@ -299,26 +420,27 @@ class LeXiaLiveController(
     private fun giveUp() {
         note = "Bu kanal şu an açılmıyor"
         retryAt = 0L
-        panel = LeXiaLive.indexOf(current).coerceAtLeast(0)
-        panelTouched = now()
+        openList()
     }
 
     /** The next way to open the channel playing: a fresh link, or another source. */
     fun recover() {
         if (busy || current.isBlank()) return
-        note = "Yeniden bağlanıyor…"
+        note = RECONNECTING
         attempt++
         open(current, attempt)
     }
 
     /** Called every half second while the player is open. */
     fun tick() {
-        if (busy) return
         val t = now()
+        // The list closes by itself when left alone.
+        if (open && t - touched > LIST_IDLE_MS) closeList()
+        if (busy) return
         if (retryAt > 0L) {
             if (t >= retryAt) {
                 retryAt = 0L
-                note = "Yeniden bağlanıyor…"
+                note = RECONNECTING
                 open(current, 0)
             }
             return
@@ -336,7 +458,7 @@ class LeXiaLiveController(
             if (!started) {
                 started = true
                 rounds = 0
-                if (note == "Yeniden bağlanıyor…") note = ""
+                if (note == RECONNECTING || note == "Bu kanal şu an açılmıyor") note = ""
                 LeXiaLive.onPlaying?.invoke(current)
                 // Opened in place of another channel, the player may start where that one was: live is wanted.
                 if (exo != null && exo.isCurrentMediaItemLive && exo.currentLiveOffset > BEHIND_MS / 3) exo.seekToDefaultPosition()
@@ -361,7 +483,12 @@ class LeXiaLiveController(
     }
 
     companion object {
-        private const val CARD_MS = 5_000L
+        /** The "Önceki kanal" line of the list. */
+        const val PREVIOUS = "\u0001previous"
+        private const val RECONNECTING = "Yeniden bağlanıyor…"
+        private const val CARD_MS = 4_000L
+        private const val LIST_IDLE_MS = 8_000L
+        private const val PAGE = 8
         /** A channel gets this long to show a picture before the next way is tried. */
         private const val START_WAIT_MS = 25_000L
         /** However it is loading, a channel that shows nothing after this long is reopened. */
@@ -374,48 +501,422 @@ class LeXiaLiveController(
     }
 }
 
-/** The channel's name and what is on, bottom left, for a few seconds after a change. */
+// ── The look ───────────────────────────────────────────────────────────────────
+
+private val Ink = Color(0xFF111216)
+private val InkSoft = Color(0xFF55575E)
+private val Glass = Color(0xD916171C)
+private val LiveRed = Color(0xFFFF3B30)
+private val GuideLoads = Dispatchers.IO.limitedParallelism(4)
+
+/** Everything live TV draws over the picture: the channel card, the typed number, the note and the list. */
+@androidx.media3.common.util.UnstableApi
 @Composable
-fun LeXiaLiveCard(control: LeXiaLiveController) {
-    val now = androidx.compose.runtime.produceState(android.os.SystemClock.elapsedRealtime(), control.cardUntil) {
-        while (true) {
-            value = android.os.SystemClock.elapsedRealtime()
-            kotlinx.coroutines.delay(250)
-        }
-    }
-    val item = LeXiaLive.items.firstOrNull { it.key == control.current }
-    val shown = now.value < control.cardUntil && control.panel < 0 && item != null
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(300), label = "card")
+fun LeXiaLiveLayer(control: LeXiaLiveController) {
     Box(Modifier.fillMaxSize()) {
-        if (alpha > 0f && item != null) Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 40.dp)
-                .alpha(alpha)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xCC16171B))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 22.dp, vertical = 16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "CANLI",
-                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, color = Color.White),
-                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFFF3B30)).padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-                Text(item.name, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f)), modifier = Modifier.padding(start = 10.dp))
-            }
-            if (item.title.isNotBlank()) Text(
-                item.title,
-                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp).width(460.dp)
-            )
-        }
+        LiveList(control)
+        ChannelCard(control)
+        TypedNumber(control)
         if (control.note.isNotBlank()) Text(
             control.note,
-            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 36.dp)
-                .clip(RoundedCornerShape(18.dp)).background(Color(0xCC16171B)).padding(horizontal = 14.dp, vertical = 7.dp)
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
+                .clip(RoundedCornerShape(20.dp)).background(Glass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 18.dp, vertical = 8.dp)
         )
     }
 }
 
+/** Reads what is on [key] once it shows in the list. */
+@Composable
+private fun Fresh(key: String) {
+    LaunchedEffect(key) {
+        if (LeXiaLive.fresh.containsKey(key)) return@LaunchedEffect
+        val item = withContext(GuideLoads) { runCatching { LeXiaLive.refresh?.invoke(key) }.getOrNull() }
+        if (item != null) LeXiaLive.fresh[key] = item
+    }
+}
+
+@Composable
+private fun minuteClock(): String {
+    val v = produceState(clockText()) {
+        while (true) {
+            delay(10_000)
+            value = clockText()
+        }
+    }
+    return v.value
+}
+
+private fun clockText(): String =
+    java.text.SimpleDateFormat("HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date())
+
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun LiveList(c: LeXiaLiveController) {
+    val shown by animateFloatAsState(if (c.open) 1f else 0f, tween(if (c.open) 240 else 200), label = "list")
+    if (shown <= 0.001f) return
+    val groups = LeXiaLive.groups
+    val group = groups.getOrNull(c.cat) ?: return
+    val rows = c.rows()
+    Box(Modifier.fillMaxSize().alpha(shown)) {
+        // The left half darkens softly; the picture stays clear on the right.
+        Box(
+            Modifier.fillMaxHeight().width(820.dp).background(
+                Brush.horizontalGradient(
+                    0f to Color(0xF5050507),
+                    0.5f to Color(0xE0050507),
+                    0.78f to Color(0x80050507),
+                    1f to Color.Transparent
+                )
+            )
+        )
+        Row(
+            Modifier.fillMaxHeight()
+                .offset(x = (-36 * (1f - shown)).dp)
+                .padding(start = 40.dp, top = 30.dp, bottom = 24.dp)
+        ) {
+            Categories(c, groups, Modifier.width(178.dp).fillMaxHeight())
+            Spacer(Modifier.width(20.dp))
+            Column(Modifier.width(430.dp).fillMaxHeight()) {
+                Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        group.name,
+                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        "${group.keys.size} kanal",
+                        style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.45f)),
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(minuteClock(), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f)))
+                }
+                val state = rememberLazyListState(initialFirstVisibleItemIndex = (c.row - 3).coerceAtLeast(0))
+                FollowRow(state, c.row, c.cat)
+                LazyColumn(
+                    state = state,
+                    contentPadding = PaddingValues(vertical = 6.dp, horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    itemsIndexed(rows, key = { _, k -> k }) { i, k ->
+                        val chosen = i == c.row && !c.inCategories
+                        if (k == LeXiaLiveController.PREVIOUS) PreviousRow(c.previous, chosen)
+                        else ChannelRow(k, chosen, k == c.current)
+                    }
+                }
+                val picked = rows.getOrNull(c.row)?.let { if (it == LeXiaLiveController.PREVIOUS) c.previous else it }
+                if (picked != null) Info(picked)
+            }
+        }
+    }
+}
+
+/** Keeps the chosen line in view, a few lines from the top, scrolling smoothly. */
+@Composable
+private fun FollowRow(state: LazyListState, row: Int, cat: Int) {
+    LaunchedEffect(cat) { state.scrollToItem((row - 3).coerceAtLeast(0)) }
+    LaunchedEffect(row) {
+        val first = state.firstVisibleItemIndex
+        val seen = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(6)
+        if (row < first + 2 || row > first + seen - 3) state.animateScrollToItem((row - 3).coerceAtLeast(0))
+    }
+}
+
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun Categories(c: LeXiaLiveController, groups: List<LeXiaLive.Group>, modifier: Modifier) {
+    val dim by animateFloatAsState(if (c.inCategories) 1f else 0.62f, tween(180), label = "cats")
+    Column(modifier.alpha(dim)) {
+        Text(
+            "KATEGORİLER",
+            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Color.White.copy(alpha = 0.45f)),
+            modifier = Modifier.height(34.dp).padding(start = 14.dp, top = 11.dp)
+        )
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = (c.cat - 3).coerceAtLeast(0))
+        LaunchedEffect(c.cat) {
+            val first = state.firstVisibleItemIndex
+            val seen = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(6)
+            if (c.cat < first + 1 || c.cat > first + seen - 2) state.animateScrollToItem((c.cat - 3).coerceAtLeast(0))
+        }
+        LazyColumn(
+            state = state,
+            contentPadding = PaddingValues(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(groups, key = { _, g -> g.name }) { i, g ->
+                val focused = c.inCategories && i == c.cat
+                val active = i == c.cat
+                val shape = RoundedCornerShape(10.dp)
+                Row(
+                    Modifier.fillMaxWidth().height(38.dp).clip(shape)
+                        .background(if (focused) Color.White else Color.Transparent)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (active && !focused) Box(Modifier.padding(end = 9.dp).size(width = 3.dp, height = 16.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+                    Text(
+                        g.name,
+                        style = TextStyle(
+                            fontSize = 14.5.sp,
+                            fontWeight = if (active || focused) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                focused -> Ink
+                                active -> Color.White
+                                else -> Color.White.copy(alpha = 0.6f)
+                            }
+                        ),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Logo(item: LeXiaLive.Item?, chosen: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(7.dp)
+    Box(
+        modifier.clip(shape).background(if (chosen) Color(0x14000000) else Color.White.copy(alpha = 0.07f)),
+        contentAlignment = Alignment.Center
+    ) {
+        val logo = item?.logo.orEmpty()
+        if (logo.isNotBlank()) AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current).data(logo).crossfade(true).build(),
+            contentDescription = item?.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)
+        ) else Text(
+            initials(item?.name.orEmpty()),
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (chosen) Ink else Color.White.copy(alpha = 0.8f))
+        )
+    }
+}
+
+private fun initials(name: String): String =
+    name.split(' ', '-', '.').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
+
+@Composable
+private fun Plate(chosen: Boolean, content: @Composable () -> Unit) {
+    val grow by animateFloatAsState(if (chosen) 1.035f else 1f, tween(150), label = "row")
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        Modifier.fillMaxWidth().height(46.dp).scale(grow)
+            .then(if (chosen) Modifier.shadow(14.dp, shape) else Modifier)
+            .clip(shape)
+            .background(if (chosen) Color.White else Color.Transparent)
+    ) { content() }
+}
+
+@Composable
+private fun ChannelRow(key: String, chosen: Boolean, playing: Boolean) {
+    Fresh(key)
+    val item = LeXiaLive.get(key) ?: return
+    Plate(chosen) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (item.number > 0) "${item.number}" else "",
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.45f), textAlign = TextAlign.End),
+                maxLines = 1,
+                modifier = Modifier.width(36.dp)
+            )
+            Logo(item, chosen, Modifier.padding(start = 10.dp).size(width = 58.dp, height = 33.dp))
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (playing) Box(Modifier.padding(end = 7.dp).size(7.dp).clip(CircleShape).background(LiveRed))
+                    Text(
+                        item.name,
+                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (chosen) Ink else Color.White),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (item.title.isNotBlank()) Text(
+                    item.title,
+                    style = TextStyle(fontSize = 11.5.sp, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.55f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (item.progress >= 0f) Progress(item.progress, chosen, Modifier.padding(top = 3.dp).fillMaxWidth(0.62f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviousRow(key: String, chosen: Boolean) {
+    val item = LeXiaLive.get(key) ?: return
+    Plate(chosen) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "↩",
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.55f), textAlign = TextAlign.End),
+                modifier = Modifier.width(36.dp)
+            )
+            Logo(item, chosen, Modifier.padding(start = 10.dp).size(width = 58.dp, height = 33.dp))
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(
+                    "Önceki kanal",
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (chosen) Ink else Color.White),
+                    maxLines = 1
+                )
+                Text(
+                    item.name,
+                    style = TextStyle(fontSize = 11.5.sp, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.55f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Progress(value: Float, dark: Boolean, modifier: Modifier) {
+    Box(modifier.height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(if (dark) Color(0x26000000) else Color.White.copy(alpha = 0.2f))) {
+        Box(Modifier.fillMaxWidth(value.coerceIn(0.03f, 1f)).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(if (dark) Ink else Color.White))
+    }
+}
+
+/** Under the list: the chosen channel's programme, with its picture when it is a film or series. */
+@Composable
+private fun Info(key: String) {
+    val item = LeXiaLive.get(key) ?: return
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().height(96.dp).padding(top = 10.dp, start = 8.dp, end = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(width = 124.dp, height = 70.dp).clip(shape)
+                .background(Brush.linearGradient(listOf(Color(0xFF2A2C34), Color(0xFF141519)))),
+            contentAlignment = Alignment.Center
+        ) {
+            if (item.art.isNotBlank()) AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(item.art).crossfade(true).build(),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            ) else if (item.logo.isNotBlank()) AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(item.logo).crossfade(true).build(),
+                contentDescription = item.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp)
+            ) else Text(initials(item.name), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.8f)))
+        }
+        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(
+                item.title.ifBlank { item.name },
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (item.title.isBlank()) "Program bilgisi yok" else listOf(item.until, item.name).filter { it.isNotBlank() }.joinToString("  ·  "),
+                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.6f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+            if (item.next.isNotBlank()) Text(
+                "Sonra: ${item.next}",
+                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.42f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+/** The channel's logo, name and what is on, bottom left, for a few seconds after a change. */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun ChannelCard(c: LeXiaLiveController) {
+    val now = produceState(SystemClock.elapsedRealtime(), c.cardUntil) {
+        while (true) {
+            value = SystemClock.elapsedRealtime()
+            delay(250)
+        }
+    }
+    val item = LeXiaLive.get(c.current)
+    val shown = now.value < c.cardUntil && !c.open && item != null
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(320), label = "card")
+    if (alpha <= 0f || item == null) return
+    val shape = RoundedCornerShape(22.dp)
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.align(Alignment.BottomStart)
+                .padding(start = 48.dp, bottom = 40.dp)
+                .offset(y = (14 * (1f - alpha)).dp)
+                .alpha(alpha)
+                .shadow(24.dp, shape)
+                .clip(shape)
+                .background(Glass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Logo(item, false, Modifier.size(width = 92.dp, height = 52.dp))
+            Column(Modifier.padding(start = 16.dp, end = 10.dp).width(400.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "CANLI",
+                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, color = Color.White),
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(LiveRed).padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        if (item.number > 0) "${item.number}  ${item.name}" else item.name,
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f)),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp)
+                    )
+                }
+                Text(
+                    item.title.ifBlank { item.name },
+                    style = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                if (item.until.isNotBlank() || item.progress >= 0f) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (item.progress >= 0f) Progress(item.progress, false, Modifier.width(150.dp))
+                    if (item.until.isNotBlank()) Text(
+                        item.until,
+                        style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.6f)),
+                        modifier = Modifier.padding(start = if (item.progress >= 0f) 12.dp else 0.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The number typed with the number keys, large at the top right, and the channel it names. */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun TypedNumber(c: LeXiaLiveController) {
+    if (c.digits.isEmpty()) return
+    val found = c.typed()
+    val shape = RoundedCornerShape(20.dp)
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 40.dp)
+                .shadow(24.dp, shape).clip(shape).background(Glass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(c.digits, style = TextStyle(fontSize = 46.sp, fontWeight = FontWeight.Bold, color = Color.White))
+            Text(
+                found?.name ?: "…",
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.End),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(180.dp)
+            )
+        }
+    }
+}

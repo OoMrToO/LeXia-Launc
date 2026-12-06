@@ -126,6 +126,12 @@ internal class NuvioJsRepository(context: Context) {
         pair.first.size to (pair.second.steps.lastOrNull { it.startsWith("Exception") }?.substringAfter(": ").orEmpty())
     }
 
+    /** For a live TV provider, how many channels its list gives; null for any other provider. */
+    fun liveChannelCount(scraperId: String): Int? {
+        val scraper = com.nuvio.tv.LeXiaLiveSources.liveProvider(appContext, scraperId) ?: return null
+        return com.nuvio.tv.LeXiaLiveSources.channels(appContext, scraper).size
+    }
+
     /** Scraper ids are Nuvio's own ("<repository id>:<scraper id>"). */
     fun setScraperEnabled(repositoryId: String, scraperId: String, enabled: Boolean) =
         runBlocking { manager.toggleScraper(scraperId, enabled) }

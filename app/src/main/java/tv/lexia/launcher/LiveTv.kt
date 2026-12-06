@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.view.View
 import com.nuvio.tv.LeXiaLive
+import com.nuvio.tv.LeXiaLiveSources
 import com.nuvio.tv.LeXiaPlayerActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,6 +119,7 @@ internal object LiveTv {
         }
         asking.start()
         val addonList = try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() }
+        val providerList = providerChannels(app)
         asking.join(60_000L)
         val byName = LinkedHashMap<String, MutableList<Source>>()
         val info = HashMap<String, Channel>()
@@ -151,6 +153,19 @@ internal object LiveTv {
             byName[norm] = mutableListOf(src)
             info[norm] = Channel("a:${c.addon.id}:${c.id}", c.name, 0, c.logo, c.group, emptyList())
         }
+        for (c in providerList) {
+            val norm = norm(c.name)
+            val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(Regex("(?i)^anthology\\s+"), "").ifBlank { c.providerName })
+            val known = byName[norm]
+            if (known != null) {
+                known.add(src)
+                info[norm]?.let { ch -> if (ch.logo.isBlank() && c.logo.isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
+                continue
+            }
+            group(c.group)
+            byName[norm] = mutableListOf(src)
+            info[norm] = Channel("a:${c.provider}:${c.id}", c.name, 0, c.logo, c.group, emptyList())
+        }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
             Channel(ch.key, ch.name, ch.number, ch.logo, ch.group, sources.toList())
@@ -167,6 +182,20 @@ internal object LiveTv {
             }
         }
         return channels
+    }
+
+    private const val PLUGIN = "plugin:"
+
+    /** The live channels of the repositories' live providers (Canlı TV, Canlı Spor…), asked side by side. */
+    private fun providerChannels(ctx: Context): List<LeXiaLiveSources.Channel> {
+        val providers = try { LeXiaLiveSources.providers(ctx) } catch (e: Exception) { emptyList() }
+        if (providers.isEmpty()) return emptyList()
+        val found = java.util.Collections.synchronizedMap(LinkedHashMap<String, List<LeXiaLiveSources.Channel>>())
+        val threads = providers.map { p ->
+            Thread { found[p.id] = try { LeXiaLiveSources.channels(ctx, p) } catch (e: Exception) { emptyList() } }.also { it.start() }
+        }
+        threads.forEach { it.join(75_000L) }
+        return providers.flatMap { found[it.id].orEmpty() }
     }
 
     /** One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D"). */
@@ -262,8 +291,17 @@ internal object LiveTv {
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
         val k = s.addonBase + "|" + s.ref
         addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
-        val list = try { MediaAddonRepository(ctx).liveStreams(s.addonBase, s.type.ifBlank { "tv" }, s.ref) } catch (e: Exception) { emptyList() }
-        addonStreams[k] = list to System.currentTimeMillis()
+        val plugin = s.addonBase.startsWith(PLUGIN)
+        val list = try {
+            if (plugin) {
+                LeXiaLiveSources.streams(ctx, s.addonBase.removePrefix(PLUGIN), s.ref)
+                    .map { MediaStream(s.label, s.label, "", it.url, it.headers, emptyList()) }
+            } else MediaAddonRepository(ctx).liveStreams(s.addonBase, s.type.ifBlank { "tv" }, s.ref)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        // A provider's links are short-lived: kept one minute, an add-on's three.
+        addonStreams[k] = list to System.currentTimeMillis() - if (plugin) 2 * 60_000L else 0L
         return list
     }
 
@@ -280,16 +318,39 @@ internal object LiveTv {
         }
     }
 
-    /** The player's tile for [ch]. */
+    /** [ch] as the player's channel list shows it. */
     fun item(ch: Channel): LeXiaLive.Item {
         val n = nowOf(ch)
-        val line = buildList {
-            if (ch.number > 0) add("${ch.number}")
-            add(ch.name)
-            if (n != null && n.end > 0) add(untilText(n.end))
-        }.joinToString(" · ")
-        val image = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w500${n.art}" else ch.logo
-        return LeXiaLive.Item(ch.key, ch.name, n?.title.orEmpty(), line, image, n?.art.isNullOrBlank(), n?.progress ?: -1f)
+        return LeXiaLive.Item(
+            key = ch.key,
+            name = ch.name,
+            number = ch.number,
+            logo = ch.logo,
+            title = n?.title.orEmpty(),
+            until = if (n != null && n.end > 0) untilText(n.end) else "",
+            next = n?.next.orEmpty(),
+            art = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w300${n.art}" else "",
+            progress = n?.progress ?: -1f
+        )
+    }
+
+    /**
+     * The player list's categories, as the Canlı TV page has them: Son izlenenler, Favoriler,
+     * Tüm kanallar, then the subscription's categories the owner keeps.
+     */
+    private fun playerGroups(ctx: Context): Pair<List<Channel>, List<LeXiaLive.Group>> {
+        val all = shownChannels(ctx)
+        val known = channels.associateBy { it.key }
+        val groups = ArrayList<LeXiaLive.Group>()
+        val recent = recent(ctx).filter { it in known }
+        if (recent.isNotEmpty()) groups.add(LeXiaLive.Group("Son izlenenler", recent))
+        val favs = favourites(ctx).filter { it in known }
+        if (favs.isNotEmpty()) groups.add(LeXiaLive.Group("Favoriler", favs))
+        groups.add(LeXiaLive.Group("Tüm kanallar", all.map { it.key }))
+        val byGroup = all.groupBy { it.group }
+        shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
+        val used = (recent + favs).mapNotNull { known[it] }
+        return (all + used).distinctBy { it.key } to groups
     }
 
     fun clock(ms: Long): String = java.text.SimpleDateFormat("HH:mm", Locale("tr", "TR")).format(java.util.Date(ms))
@@ -316,9 +377,12 @@ internal object LiveTv {
      */
     fun watch(a: Activity, ch: Channel, list: List<Channel>, group: String, request: Int, opening: () -> Unit, failed: () -> Unit) {
         val app = a.applicationContext
-        LeXiaLive.items = list.map(::item)
-        LeXiaLive.current = ch.key
-        LeXiaLive.group = group
+        val (every, groups) = playerGroups(app)
+        val withChosen = if (every.any { it.key == ch.key }) every else every + ch
+        // A category the player does not know (opened from elsewhere): the page's own list.
+        val named = if (groups.any { it.name == group }) groups else groups + LeXiaLive.Group(group, list.map { it.key })
+        LeXiaLive.set((withChosen + list).distinctBy { it.key }.map(::item), named, ch.key, group)
+        LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
         LeXiaLive.onPlaying = { key -> addRecent(app, key) }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
