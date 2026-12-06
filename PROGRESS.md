@@ -14,9 +14,11 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 
 ## 4 güncelleme (6 Aralık, kullanıcı kabul etti; bu sırayla)
 
-1. **Hız:** sonraki bölüm son 5 dk'da aranır; arama film sayfası açılınca; son 10 aramada sonuç vermeyen sağlayıcı beklenmez; kaynak sayfasında oynatıcı + siteye bağlantı önceden. **PR #160.**
-2. **Oynatıcılar:** Ses ve Altyazı tek panel; Ses/Altyazı/Kaynak/Bölümler panelleri LeXia camında (PlayerScreen'de yeni "LeXia:" yeri izinli); ortadaki 10 sn/Oynat düğmeleri kalkar; fragman ve film oynatıcısı tek görünüm (yuvarlak cam düğmeler, tuşlar aynı); fragmanda da Ses ve Altyazı paneli.
-3. **Apple TV hissi:** afiş büyüyerek film sayfasına dönüşür; ana ekran ve Keşfet'te derinlik (arka resim hafif ters kayar); Yarım kalanlar yatay sahne kartları.
-4. **Özellik:** film sayfasında sahne resimleri yavaşça değişir; aramada yazım hatası affı; "Türkçe dublajı çıktı" bildirimi; yanlış dosya kalkanı; film sayfasında orijinal ad; sezona göre değişen dizi sayfası.
+1. **Hız:** sonraki bölüm son 5 dk'da aranır; arama film sayfası açılınca; son 10 aramada sonuç vermeyen sağlayıcı beklenmez; kaynak sayfasında oynatıcı + siteye bağlantı önceden. **Yayınlandı, sürüm 147 (#160).**
+2. **Oynatıcılar:** Ses ve Altyazı tek panel; Ses/Altyazı/Kaynak/Bölümler panelleri LeXia camında (PlayerScreen'de yeni "LeXia:" yeri izinli); ortadaki 10 sn/Oynat düğmeleri kalkar; fragman ve film oynatıcısı tek görünüm (yuvarlak cam düğmeler, tuşlar aynı); fragmanda da Ses ve Altyazı paneli. **Yayınlandı, sürüm 148 (#161).**
+3. **Apple TV hissi:** afiş büyüyerek film sayfasına dönüşür; ana ekran ve Keşfet'te derinlik (arka resim hafif ters kayar); Yarım kalanlar yatay sahne kartları. **Yayınlandı, sürüm 149 (#163).**
+4. **Özellik:** film sayfasında sahne resimleri yavaşça değişir; aramada yazım hatası affı; "Türkçe dublajı çıktı" bildirimi; yanlış dosya kalkanı; film sayfasında orijinal ad; sezona göre değişen dizi sayfası. **Yayınlandı, sürüm 150 (#164).**
+
+Dördü de TV'de henüz denenmedi.
 
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
