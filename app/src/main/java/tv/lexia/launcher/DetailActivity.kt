@@ -28,6 +28,9 @@ class DetailActivity : Activity() {
     companion object {
         /** The page is drawn first; then its sources are looked for. */
         private const val READY_SOURCES_MS = 1_200L
+        /** A scene stays this long; the next one comes in over [SCENE_FADE]. */
+        private const val SCENE_MS = 9_000L
+        private const val SCENE_FADE = 1_600L
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -197,6 +200,12 @@ class DetailActivity : Activity() {
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         back.alpha = 0f
         frame.addView(back, ui.fl(m, m))
+        // The film's other scenes come over it slowly, one after another (sceneTurn).
+        for (v in sceneViews) {
+            v.scaleType = ImageView.ScaleType.CENTER_CROP
+            v.alpha = 0f
+            frame.addView(v, ui.fl(m, m))
+        }
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
@@ -217,6 +226,7 @@ class DetailActivity : Activity() {
                 return@load
             }
             settleBack()
+            loadScenes()
             // A picture not in the cache yet comes in fading over the placeholder: its last layer is it.
             val bmp = when (val d = back.drawable) {
                 is android.graphics.drawable.BitmapDrawable -> d.bitmap
@@ -328,6 +338,15 @@ class DetailActivity : Activity() {
         pageTitle = title
         top.addView(logo, ui.ll(w, w, top = 18))
         top.addView(title, ui.ll(w, w, top = 10))
+        // The original name, when it is not the one shown ("Orijinal adı: Le Fabuleux Destin…").
+        val original = ui.text("", 20, C.TEXT2, 500)
+        original.maxLines = 1
+        original.ellipsize = TextUtils.TruncateAt.END
+        original.maxWidth = ui.u(900)
+        original.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+        originalName = original
+        showOriginalName()
+        top.addView(original, ui.ll(w, w, top = 8))
         if (film.logo.isNotEmpty()) {
             Img.load(this, "w500", film.logo, ui.u(640), logo, opaque = false, skipDark = true) { ok ->
                 if (ok) {
@@ -377,6 +396,7 @@ class DetailActivity : Activity() {
             // The story at a comfortable reading width (about 70 letters a line), three lines; OK opens it.
             // Resting, it is plain text over the shade; chosen, the white plate with dark text, as everywhere.
             val story = ui.text(film.overview, 22, C.TEXT, 400)
+            storyView = story
             story.maxWidth = ui.u(900)
             story.maxLines = 3
             story.ellipsize = TextUtils.TruncateAt.END
@@ -403,7 +423,7 @@ class DetailActivity : Activity() {
                 story.maxLines = if (expanded) 3 else Integer.MAX_VALUE
                 story.ellipsize = if (expanded) TextUtils.TruncateAt.END else null
                 story.contentDescription = if (expanded) "Hikâye kısaltıldı. Açmak için OK tuşuna bas" else "Hikâye tamamı gösteriliyor. Kapatmak için OK tuşuna bas"
-                story.text = film.overview
+                story.text = storyText ?: film.overview
             }
             // The plate's padding sits outside the words: they line up with the name above.
             top.addView(story, ui.ll(w, w, left = -20, top = 22 - 12))
@@ -470,7 +490,7 @@ class DetailActivity : Activity() {
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
-        if (film.trailer.isEmpty() && film.id > 0) completeFromTmdb()
+        if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite)) && film.id > 0) completeFromTmdb()
         listBtn = act("", R.drawable.ic_plus) { toggleList() }
         updateListBtn()
         watchedBtn = act("İzledim", R.drawable.ic_eye) { toggleWatched() }
@@ -1232,6 +1252,7 @@ class DetailActivity : Activity() {
                 shownSeason = number
                 renderSeasons()
                 renderEpisodes()
+                showSeason(number)
                 seasonRow.findViewWithTag<View>("season:$number")?.requestFocus()
             }
             pill.tag = "season:$number"
@@ -1269,8 +1290,42 @@ class DetailActivity : Activity() {
                     )
                 }
                 if (shownSeason == number) renderEpisodes()
+                if (shownSeason == number && seasonChosen) showSeason(number)
             }
         }.start()
+    }
+
+    private var storyView: TextView? = null
+    /** The story shown now: the chosen season's own, else the series' (null). */
+    private var storyText: String? = null
+    /** A season was chosen on the page: the page now shows that season. */
+    private var seasonChosen = false
+
+    /**
+     * Sezona göre değişen dizi sayfası: a chosen season brings its own summary into the story and
+     * its episodes' pictures into the scenes that take turns behind the page, at once.
+     */
+    private fun showSeason(number: Int) {
+        seasonChosen = true
+        val own = MediaAddonRepository(this).seasonStory(film.id, number)
+        storyText = own.ifBlank { null }
+        storyView?.let { v ->
+            val text = storyText ?: film.overview
+            if (v.text.toString() != text) {
+                v.animate().cancel()
+                v.animate().alpha(0f).setDuration(160).withEndAction {
+                    v.text = text
+                    v.animate().alpha(1f).setDuration(220).start()
+                }.start()
+            }
+        }
+        if (Fx.lite) return
+        val stills = episodeList.filter { it.season == number && it.thumbnail.isNotBlank() }.map { it.thumbnail }.distinct()
+        if (stills.size < 2) return
+        scenes = stills.shuffled().take(8)
+        sceneAt = -1
+        back.removeCallbacks(sceneTurn)
+        back.post(sceneTurn)
     }
 
     private fun isUnaired(e: MediaEpisode): Boolean {
@@ -1714,6 +1769,84 @@ class DetailActivity : Activity() {
         }
     }
 
+    private var originalName: TextView? = null
+
+    /** "Orijinal adı: …" under the name, only when it differs from the name shown. */
+    private fun showOriginalName() {
+        val v = originalName ?: return
+        val tr = java.util.Locale("tr", "TR")
+        val o = film.originalTitle.trim()
+        val differs = o.isNotEmpty() && o.lowercase(tr) != film.title.trim().lowercase(tr)
+        v.text = if (differs) "Orijinal adı:  $o" else ""
+        v.visibility = if (differs) View.VISIBLE else View.GONE
+    }
+
+    // ---------- Scenes ----------
+
+    /** Two pictures over [back] that take turns (cross-fade) showing the film's other scenes. */
+    private val sceneViews by lazy { listOf(ImageView(this), ImageView(this)) }
+    private var scenes: List<String> = emptyList()
+    private var sceneAt = -1
+    private var sceneFront = -1
+
+    /** The film's other scene pictures, asked of TMDB once the page's own picture is in. Not in light mode. */
+    private fun loadScenes() {
+        if (Fx.lite || film.id <= 0 || scenes.isNotEmpty()) return
+        val p = film
+        Thread {
+            val found = try { TmdbDiscover.scenes(p) } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || found.isEmpty() || seasonChosen) return@runOnUiThread
+                scenes = found
+                back.removeCallbacks(sceneTurn)
+                back.postDelayed(sceneTurn, SCENE_MS)
+            }
+        }.start()
+    }
+
+    /**
+     * Film sayfasında sahne resimleri yavaşça değişir: every [SCENE_MS] the next scene fades in over
+     * the last (slowly drawing nearer), and after the last one the page's own picture comes back.
+     * Not while the page's trailer plays, nor once the page is scrolled down to its rows.
+     */
+    private val sceneTurn: Runnable = Runnable {
+        if (isFinishing || isDestroyed || scenes.isEmpty()) return@Runnable
+        back.postDelayed(sceneTurn, SCENE_MS)
+        if (pageTrailer?.active == true || (::scroll.isInitialized && scroll.scrollY > 0 && !seasonChosen)) return@Runnable
+        sceneAt++
+        if (sceneAt >= scenes.size) {
+            // Round again: the page's own picture shows (the scenes fade away).
+            sceneAt = -1
+            sceneViews.forEach { it.animate().alpha(0f).setDuration(SCENE_FADE).start() }
+            sceneFront = -1
+            return@Runnable
+        }
+        val i = if (sceneFront == 0) 1 else 0
+        val target = sceneViews[i]
+        val other = sceneViews.getOrNull(sceneFront)
+        val w = resources.displayMetrics.widthPixels
+        Img.load(this, if (w > 1280) "original" else "w1280", scenes[sceneAt], w, target) { ok ->
+            if (!ok || isFinishing) return@load
+            target.animate().cancel()
+            // Over the other scene, under everything else on the page.
+            frame.removeView(target)
+            frame.addView(target, frame.indexOfChild(back) + 2)
+            target.alpha = 0f
+            target.animate().alpha(1f).setDuration(SCENE_FADE).start()
+            android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                target,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.05f)
+            ).apply {
+                duration = SCENE_MS + SCENE_FADE
+                interpolator = android.view.animation.LinearInterpolator()
+            }.start()
+            // The one before fades out only once the new one has come in.
+            other?.let { o -> o.postDelayed({ if (sceneFront == i) o.alpha = 0f }, SCENE_FADE) }
+            sceneFront = i
+        }
+    }
+
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
     private fun completeFromTmdb() {
         val before = film
@@ -1722,6 +1855,7 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || film !== before) return@runOnUiThread
                 film = full
+                showOriginalName()
                 if (full.trailer.isNotEmpty()) {
                     trailerBtn.visibility = View.VISIBLE
                     syncIntro()
@@ -1753,6 +1887,7 @@ class DetailActivity : Activity() {
     override fun onPause() {
         super.onPause()
         stopPageTrailer()
+        back.removeCallbacks(sceneTurn)
     }
 
     override fun onDestroy() {
@@ -1766,6 +1901,7 @@ class DetailActivity : Activity() {
         queuePageTrailer()
         updateTonight()
         if (::frame.isInitialized) Fx.zoomReset(frame)
+        if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()
         renderEpisodes()
