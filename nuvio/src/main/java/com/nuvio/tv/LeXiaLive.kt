@@ -1206,6 +1206,13 @@ fun LeXiaLiveControlsInfo() {
     LeXiaLive.get(LeXiaLive.current)?.let { LiveHeader(it) }
 }
 
+/**
+ * The player asks this when a source is switched: while live TV plays in a running ExoPlayer, the
+ * channel changes inside it instead of the player being taken down and built again (about a second
+ * saved on every change; the player's own in-place path).
+ */
+fun lexiaKeepPlayerOnSwitch(exoRunning: Boolean): Boolean = LeXiaLive.on && exoRunning
+
 /** Live TV plays and its channel is known: the controls show [LeXiaLiveControlsInfo]. */
 fun lexiaLiveChannelShown(): Boolean = LeXiaLive.on && LeXiaLive.get(LeXiaLive.current) != null
 
