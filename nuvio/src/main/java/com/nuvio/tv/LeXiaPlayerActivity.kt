@@ -80,6 +80,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
+        liveFrameRate()
         val keep = progress
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -270,6 +271,37 @@ class LeXiaPlayerActivity : ComponentActivity() {
         if (startMs < 0 && state.isPlaying && !state.showLoadingOverlay) {
             startMs = android.os.SystemClock.elapsedRealtime() - openedAt
         }
+    }
+
+    /**
+     * Live TV plays without matching the TV's refresh rate to the stream: the check reads the
+     * stream for up to 18 s before the picture (a live channel never ends, so it waits that long;
+     * TV, 6 Aralık: "Yayın biçimi algılanıyor" stayed) and every channel change would black the
+     * screen. Switched off for live, back on for the next film; kept on the device so it comes back
+     * even if the app was closed while watching.
+     */
+    private fun liveFrameRate() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        runCatching {
+            if (live) {
+                if (LeXiaNuvio.frameRateMatching(this)) {
+                    keep.edit().putBoolean("afrWasOn", true).commit()
+                    LeXiaNuvio.setFrameRateMatching(this, false)
+                }
+            } else restoreFrameRate()
+        }
+    }
+
+    private fun restoreFrameRate() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        if (!keep.getBoolean("afrWasOn", false)) return
+        runCatching { LeXiaNuvio.setFrameRateMatching(this, true) }
+        keep.edit().remove("afrWasOn").apply()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (live && isFinishing) restoreFrameRate()
     }
 
     /** Live TV ([EXTRA_LIVE]): channels change in place and a stall never ends playback (LeXiaLive). */

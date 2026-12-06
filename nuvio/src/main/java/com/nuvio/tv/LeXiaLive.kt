@@ -232,6 +232,9 @@ class LeXiaLiveController(
     private var switchedAt = now()
     private var lastGood = now()
     private var retryAt = 0L
+    /** The last time more of the stream arrived: a channel still loading is waited for, not restarted. */
+    private var lastLoad = now()
+    private var lastBuffered = -1L
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
@@ -258,6 +261,8 @@ class LeXiaLiveController(
     private fun open(key: String, att: Int) {
         busy = true
         switchedAt = now()
+        lastLoad = now()
+        lastBuffered = -1L
         started = false
         scope.launch {
             val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -320,6 +325,11 @@ class LeXiaLiveController(
         }
         val s = vm.uiState.value
         val exo = vm.exoPlayer
+        val buffered = vm.playbackTimeline.value.bufferedPosition
+        if (buffered != lastBuffered) {
+            lastBuffered = buffered
+            lastLoad = t
+        }
         val playing = s.isPlaying && !s.showLoadingOverlay && !s.isBuffering && s.error == null
         if (playing) {
             lastGood = t
@@ -343,15 +353,19 @@ class LeXiaLiveController(
         }
         when {
             s.error != null -> recover()
-            !started && t - switchedAt > START_WAIT_MS -> recover()
-            started && t - lastGood > STALL_MS -> recover()
+            // Not playing yet: given time while nothing arrives, and a longer limit in all.
+            !started && t - maxOf(switchedAt, lastLoad) > START_WAIT_MS -> recover()
+            !started && t - switchedAt > START_LIMIT_MS -> recover()
+            started && t - maxOf(lastGood, lastLoad) > STALL_MS -> recover()
         }
     }
 
     companion object {
         private const val CARD_MS = 5_000L
         /** A channel gets this long to show a picture before the next way is tried. */
-        private const val START_WAIT_MS = 14_000L
+        private const val START_WAIT_MS = 25_000L
+        /** However it is loading, a channel that shows nothing after this long is reopened. */
+        private const val START_LIMIT_MS = 45_000L
         /** Stalled this long while playing: reconnected. */
         private const val STALL_MS = 9_000L
         /** This far behind live: back to live. */
