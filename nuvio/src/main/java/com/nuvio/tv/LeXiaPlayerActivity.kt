@@ -86,6 +86,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 LeXiaNuvio.playerViewModel(applicationContext, arguments, keep) as T
         })[PlayerViewModel::class.java]
+        playerViewModel = viewModel
         val curtain = LeXiaCinema.enabled && savedInstanceState == null
         setContent {
             // The player's windows in LeXia's colours (LeXiaTheme), Nuvio's code unchanged.
@@ -105,6 +106,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
                         }
                     }
                 )
+                if (live) {
+                    LiveLayer(viewModel)
+                } else {
                 if (curtain) Opening(viewModel)
                 Credits(viewModel)
                 com.nuvio.tv.ui.screens.player.LeXiaQualityCard(viewModel)
@@ -112,6 +116,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
+                }
                 }
             }
         }
@@ -245,6 +250,88 @@ class LeXiaPlayerActivity : ComponentActivity() {
             startMs = android.os.SystemClock.elapsedRealtime() - openedAt
         }
     }
+
+    /** Live TV ([EXTRA_LIVE]): channels change in place and a stall never ends playback (LeXiaLive). */
+    private val live: Boolean get() = intent.getStringExtra(EXTRA_LIVE) == "1"
+    private var liveControl: LeXiaLiveController? = null
+
+    @Composable
+    private fun LiveLayer(viewModel: PlayerViewModel) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(500)
+                control.tick()
+                // The list closes by itself when left alone.
+                if (control.panel >= 0 && android.os.SystemClock.elapsedRealtime() - control.panelTouched > 9_000L) control.panel = -1
+            }
+        }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { LeXiaLive.keepAlive?.invoke() } }
+            }
+        }
+        LeXiaLiveCard(control)
+        if (control.panel >= 0) LeXiaLive.Panel(control.panel)
+    }
+
+    /**
+     * Live TV keys, before the player sees them: CH+ / CH− change the channel; ▲ or ▼ with the
+     * controls hidden opens the channel list, where ◀ ▶ choose, OK opens and Geri closes.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val control = liveControl
+        if (!live || control == null) return super.dispatchKeyEvent(event)
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        val up = event.action == android.view.KeyEvent.ACTION_UP
+        val k = event.keyCode
+        if (control.panel >= 0) {
+            val list = LeXiaLive.items
+            control.panelTouched = android.os.SystemClock.elapsedRealtime()
+            when (k) {
+                android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+                android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (down && list.isNotEmpty()) {
+                    val by = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    control.panel = (control.panel + by).coerceIn(0, list.lastIndex)
+                    list.getOrNull(control.panel)?.let { item -> LeXiaLive.prefetch?.let { p -> Thread { runCatching { p(item.key) } }.start() } }
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> if (up) {
+                    val item = list.getOrNull(control.panel)
+                    control.panel = -1
+                    if (item != null && item.key != control.current) control.zap(item.key)
+                }
+                android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_DPAD_UP,
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> if (up) control.panel = -1
+            }
+            return true
+        }
+        when (k) {
+            android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP,
+            android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
+                if (down && event.repeatCount == 0) {
+                    control.step(if (k == android.view.KeyEvent.KEYCODE_CHANNEL_UP || k == android.view.KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val vm = playerViewModel
+                if (vm != null && !vm.uiState.value.showControls && LeXiaLive.items.size > 1) {
+                    if (up) {
+                        control.panel = LeXiaLive.indexOf(control.current).coerceAtLeast(0)
+                        control.panelTouched = android.os.SystemClock.elapsedRealtime()
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private var playerViewModel: PlayerViewModel? = null
 
     private val quickFailMs: Long get() = intent.getStringExtra(EXTRA_QUICK_FAIL)?.toLongOrNull() ?: 0L
 
@@ -561,6 +648,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             if (startMs > 0) putExtra(RESULT_START_MS, startMs)
             if (realHeight > 0) putExtra(RESULT_HEIGHT, realHeight)
             lastSubtitleDelay?.let { putExtra(RESULT_SUB_DELAY, it) }
+            if (live) putExtra(RESULT_LIVE_KEY, liveControl?.current ?: LeXiaLive.current)
         })
         finish()
     }
@@ -591,6 +679,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_EXPECT_MIN = "lexia.player.expectMin"
         /** The site's usual subtitle timing in ms (text), used when this video has none saved. */
         const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
+        /** "1": a live channel (LeXiaLive): channels change in place, a stall is mended, not ended. */
+        const val EXTRA_LIVE = "lexia.player.live"
+        /** With live TV: the channel playing when the player closed. */
+        const val RESULT_LIVE_KEY = "lexia.player.liveKey"
         /** Milliseconds to wait for the picture before giving up on a remembered source. */
         const val EXTRA_QUICK_FAIL = "lexia.player.quickFail"
 

@@ -664,6 +664,12 @@ class SettingsActivity : Activity() {
                 value = { "${MediaAddonRepository(this).installedAddons().size + NuvioJsRepository(this).installedRepositories().size} kurulu" },
                 action = { startActivity(Intent(this, MediaAddonsActivity::class.java)) }
             ),
+            Row(
+                "Canlı TV",
+                "IPTV aboneliğin (portal adresi ve MAC adresi). Eklentilerdeki TV kanalları da Canlı TV'de görünür.",
+                value = { if (LiveTv.configured(this)) "Bağlı" else "Kurulmadı" },
+                action = { LiveTv.setup(this) { refreshValues() } }
+            ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
                 value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),
             sub("Uygulamalar ve kumanda", "Ana ekrandaki uygulamalar, yerleri ve sırası; kumandanın renkli tuşları.", { appsPage() }),

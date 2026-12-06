@@ -1,0 +1,621 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.nuvio.tv.LeXiaPlayerActivity
+import java.util.concurrent.Executors
+
+/**
+ * Canlı TV, as Apple TV shows it: the chosen channel's programme fills the screen (its film or
+ * series picture when there is one), its name, what is on, how far it has gone and "İzle" on the
+ * left; glass tabs on top (recent, favourites, every channel, the subscription's groups); the
+ * channels as wide cards below. Long press on a card: favourite. Back from the player lands on
+ * the channel last watched.
+ */
+class LiveTvActivity : Activity() {
+
+    companion object {
+        private const val REQUEST_WATCH = 41
+        private const val COLUMNS = 5
+        /** Rows put on the page at a time; more come as the remote nears the end. */
+        private const val ROWS_AT_ONCE = 24
+
+        fun open(a: Activity) {
+            a.startActivity(Intent(a, LiveTvActivity::class.java))
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+        }
+    }
+
+    private lateinit var ui: Ui
+    private val main = Handler(Looper.getMainLooper())
+    private val work = Executors.newFixedThreadPool(4)
+
+    private lateinit var heroA: ImageView
+    private lateinit var heroB: ImageView
+    private var heroFront = true
+    private var heroArt = ""
+    private lateinit var info: LinearLayout
+    private lateinit var where: TextView
+    private lateinit var title: TextView
+    private lateinit var about: TextView
+    private lateinit var timeRow: LinearLayout
+    private lateinit var startText: TextView
+    private lateinit var bar: View
+    private lateinit var barFill: View
+    private lateinit var endText: TextView
+    private lateinit var play: TextView
+    private lateinit var fav: LinearLayout
+    private lateinit var tabsRow: LinearLayout
+    private lateinit var tabsScroll: HorizontalScrollView
+    private lateinit var rowTitle: TextView
+    private lateinit var grid: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var clockText: TextView
+    private lateinit var body: FrameLayout
+
+    private var accent = 0
+    private var tab = ""
+    private var shown: List<LiveTv.Channel> = emptyList()
+    private var rendered = 0
+    private var chosen: LiveTv.Channel? = null
+    private var landOn = ""
+    private var opening = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = Ui(this)
+        val m = ui.match
+        val w = ui.wrap
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(Color.BLACK)
+        frame.clipChildren = false
+
+        heroA = ImageView(this)
+        heroB = ImageView(this)
+        for (h in listOf(heroA, heroB)) {
+            h.scaleType = ImageView.ScaleType.CENTER_CROP
+            h.alpha = 0f
+            frame.addView(h, ui.fl(m, m))
+        }
+        val left = View(this)
+        left.background = ui.gradient(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            Color.argb(215, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(20, 0, 0, 0), Color.TRANSPARENT
+        )
+        frame.addView(left, ui.fl(m, m))
+        val low = View(this)
+        low.background = ui.gradient(
+            GradientDrawable.Orientation.BOTTOM_TOP,
+            Color.BLACK, Color.argb(235, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.TRANSPARENT
+        )
+        frame.addView(low, ui.fl(m, ui.u(700), Gravity.BOTTOM))
+
+        // The programme, left.
+        info = ui.vbox()
+        info.clipChildren = false
+        info.clipToPadding = false
+        val badgeRow = ui.hbox()
+        badgeRow.gravity = Gravity.CENTER_VERTICAL
+        val live = ui.text("CANLI", 16, Color.WHITE, 800)
+        live.letterSpacing = 0.08f
+        live.setPadding(ui.u(12), ui.u(4), ui.u(12), ui.u(4))
+        live.background = ui.round(Color.parseColor("#FF3B30"), 8)
+        badgeRow.addView(live)
+        where = ui.text("", 22, C.TEXT, 600)
+        where.alpha = 0.9f
+        badgeRow.addView(where, ui.ll(w, w, left = 16))
+        info.addView(badgeRow)
+        title = ui.text("", 64, C.TEXT, 700)
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.setShadowLayer(ui.uf(10), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+        info.addView(title, ui.ll(ui.u(980), w, top = 18))
+        about = ui.text("", 23, C.TEXT2, 400)
+        about.maxLines = 2
+        about.ellipsize = TextUtils.TruncateAt.END
+        about.setLineSpacing(0f, 1.2f)
+        info.addView(about, ui.ll(ui.u(860), w, top = 14))
+        timeRow = ui.hbox()
+        timeRow.gravity = Gravity.CENTER_VERTICAL
+        startText = ui.text("", 19, C.TEXT2, 500)
+        timeRow.addView(startText)
+        bar = FrameLayout(this)
+        bar.background = ui.round(Color.argb(64, 255, 255, 255), 3)
+        barFill = View(this)
+        barFill.background = ui.round(Color.WHITE, 3)
+        (bar as FrameLayout).addView(barFill, ui.fl(0, m))
+        timeRow.addView(bar, ui.ll(ui.u(300), ui.u(6), left = 16, right = 16))
+        endText = ui.text("", 19, C.TEXT2, 500)
+        timeRow.addView(endText)
+        info.addView(timeRow, ui.ll(w, w, top = 22))
+
+        val buttons = ui.hbox()
+        buttons.gravity = Gravity.TOP
+        buttons.clipChildren = false
+        buttons.clipToPadding = false
+        play = HomeLook.play(ui, this, "İzle") { accent }
+        play.setOnClickListener { chosen?.let(::watch) }
+        buttons.addView(play, ui.ll(w, ui.u(76)))
+        fav = HomeLook.round(ui, this, "Favorilere ekle", R.drawable.ic_heart_outline) { accent }
+        fav.setOnClickListener { chosen?.let { toggleFavourite(it) } }
+        buttons.addView(fav, ui.ll(w, w, left = 28))
+        info.addView(buttons, ui.ll(w, w, top = 30))
+        val ilp = ui.fl(w, w, Gravity.TOP or Gravity.START)
+        ilp.setMargins(ui.u(96), ui.u(210), 0, 0)
+        frame.addView(info, ilp)
+
+        // Glass tabs, top.
+        tabsScroll = HorizontalScrollView(this)
+        tabsScroll.isHorizontalScrollBarEnabled = false
+        tabsScroll.clipChildren = false
+        tabsScroll.clipToPadding = false
+        tabsRow = ui.hbox()
+        tabsRow.setPadding(ui.u(8), ui.u(8), ui.u(8), ui.u(8))
+        tabsRow.background = ui.glass(Color.argb(96, 40, 40, 46), 40, 2, 1f)
+        tabsScroll.addView(tabsRow)
+        val tlp = ui.fl(w, w, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        tlp.setMargins(ui.u(200), ui.u(40), ui.u(200), 0)
+        frame.addView(tabsScroll, tlp)
+
+        clockText = ui.text("", 30, C.TEXT, 400)
+        clockText.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        val clp = ui.fl(w, w, Gravity.TOP or Gravity.END)
+        clp.setMargins(0, ui.u(50), ui.u(72), 0)
+        frame.addView(clockText, clp)
+
+        // The channels, below.
+        body = FrameLayout(this)
+        body.clipChildren = false
+        val bodyBox = ui.vbox()
+        bodyBox.clipChildren = false
+        bodyBox.clipToPadding = false
+        rowTitle = ui.text("", 26, C.TEXT, 700)
+        bodyBox.addView(rowTitle, ui.ll(w, w, left = 96))
+        scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.isSmoothScrollingEnabled = true
+        scroll.clipChildren = false
+        scroll.clipToPadding = false
+        scroll.setPadding(0, ui.u(18), 0, ui.u(60))
+        grid = ui.vbox()
+        grid.clipChildren = false
+        grid.clipToPadding = false
+        grid.setPadding(ui.u(96), 0, ui.u(96), 0)
+        scroll.addView(grid)
+        bodyBox.addView(ui.clipBox(scroll), ui.ll(m, 0, top = 0, weight = 1f))
+        body.addView(bodyBox, ui.fl(m, m))
+        val blp = ui.fl(m, ui.u(440), Gravity.BOTTOM)
+        frame.addView(body, blp)
+
+        setContentView(frame)
+        tickClock()
+
+        val kept = LiveTv.cached(this)
+        if (kept.isNotEmpty()) draw(keepFocus = false)
+        else showState(loading = true)
+        if (!LiveTv.fresh()) refresh()
+    }
+
+    private fun refresh() {
+        work.execute {
+            try { LiveTv.load(applicationContext) } catch (_: Exception) {}
+            runOnUiThread { if (!isFinishing) draw(keepFocus = true) }
+        }
+    }
+
+    private val clockTick = object : Runnable {
+        override fun run() {
+            tickClock()
+            main.postDelayed(this, 20_000L)
+        }
+    }
+
+    private fun tickClock() {
+        clockText.text = LiveTv.clock(System.currentTimeMillis())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.removeCallbacks(clockTick)
+        main.post(clockTick)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(clockTick)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        work.shutdownNow()
+        main.removeCallbacksAndMessages(null)
+    }
+
+    // ── Tabs ────────────────────────────────────────────────────────────────────
+
+    private fun tabNames(): List<String> {
+        val names = ArrayList<String>()
+        val byKey = LiveTv.channels.associateBy { it.key }
+        if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
+        if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
+        names.add(ALL)
+        names.addAll(LiveTv.groups)
+        return names
+    }
+
+    private fun channelsOf(name: String): List<LiveTv.Channel> {
+        val all = LiveTv.channels
+        val byKey = all.associateBy { it.key }
+        return when (name) {
+            RECENT -> LiveTv.recent(this).mapNotNull { byKey[it] }
+            FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
+            ALL -> all
+            else -> all.filter { it.group == name }
+        }
+    }
+
+    private fun draw(keepFocus: Boolean) {
+        val names = tabNames()
+        if (LiveTv.channels.isEmpty()) {
+            tabsRow.removeAllViews()
+            tabsScroll.visibility = View.GONE
+            showState(loading = false)
+            return
+        }
+        tabsScroll.visibility = View.VISIBLE
+        info.visibility = View.VISIBLE
+        if (tab !in names) tab = if (RECENT in names) RECENT else ALL
+        tabsRow.removeAllViews()
+        for (n in names) tabsRow.addView(tabPill(n))
+        val focusKey = if (keepFocus) landOn.ifEmpty { chosen?.key.orEmpty() } else landOn
+        showTab(tab, focusKey)
+    }
+
+    private fun tabPill(name: String): TextView {
+        val t = ui.text(name, 22, C.TEXT, 600)
+        t.isFocusable = true
+        t.isClickable = true
+        t.isSingleLine = true
+        t.setPadding(ui.u(26), ui.u(12), ui.u(26), ui.u(12))
+        fun style(f: Boolean) {
+            val on = name == tab
+            t.background = when {
+                f -> ui.round(Color.WHITE, 28)
+                on -> ui.round(Color.argb(56, 255, 255, 255), 28)
+                else -> null
+            }
+            t.setTextColor(if (f) C.INK else if (on) C.TEXT else C.TEXT2)
+        }
+        style(false)
+        t.tag = name
+        t.setOnFocusChangeListener { _, f -> style(f) }
+        t.setOnClickListener {
+            if (tab == name) return@setOnClickListener
+            tab = name
+            for (i in 0 until tabsRow.childCount) (tabsRow.getChildAt(i) as? TextView)?.let { p -> p.onFocusChangeListener?.onFocusChange(p, p.isFocused) }
+            showTab(name, "")
+        }
+        // Down from a tab goes to the first channel, not to a button above the cards.
+        t.setOnKeyListener { _, code, e ->
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.action == android.view.KeyEvent.ACTION_DOWN) {
+                firstTile()?.requestFocus()
+                true
+            } else false
+        }
+        return t
+    }
+
+    private fun showTab(name: String, focusKey: String) {
+        tab = name
+        shown = channelsOf(name)
+        rowTitle.text = if (name == ALL) "Tüm kanallar  ·  ${shown.size}" else name
+        grid.removeAllViews()
+        rendered = 0
+        val at = shown.indexOfFirst { it.key == focusKey }
+        renderUntil(maxOf(ROWS_AT_ONCE * COLUMNS, at + COLUMNS * 2))
+        scroll.scrollTo(0, 0)
+        val focus = (if (at >= 0) tileAt(at) else null) ?: firstTile()
+        if (focus != null) {
+            focus.post { focus.requestFocus() }
+        } else {
+            chosen = null
+        }
+        landOn = ""
+    }
+
+    private fun renderUntil(count: Int) {
+        val end = minOf(count, shown.size)
+        var row = grid.getChildAt(grid.childCount - 1) as? LinearLayout
+        while (rendered < end) {
+            if (rendered % COLUMNS == 0) {
+                row = ui.hbox()
+                row.clipChildren = false
+                row.clipToPadding = false
+                grid.addView(row, ui.ll(ui.wrap, ui.wrap, top = if (grid.childCount == 0) 0 else 34))
+            }
+            val i = rendered
+            row!!.addView(tile(shown[i], i), ui.ll(ui.u(TILE_W), ui.wrap, left = if (i % COLUMNS == 0) 0 else TILE_GAP))
+            rendered++
+        }
+    }
+
+    private fun tileAt(i: Int): View? = (grid.getChildAt(i / COLUMNS) as? LinearLayout)?.getChildAt(i % COLUMNS)
+    private fun firstTile(): View? = tileAt(0)
+
+    // ── Cards ───────────────────────────────────────────────────────────────────
+
+    private class Tile(val ch: LiveTv.Channel, val img: ImageView, val name: TextView, val line: TextView, val fill: View, val track: View, val card: FrameLayout) {
+        var asked = false
+    }
+
+    private fun tile(ch: LiveTv.Channel, index: Int): View {
+        val box = ui.vbox()
+        box.clipChildren = false
+        box.clipToPadding = false
+        box.isFocusable = true
+        box.isClickable = true
+        box.isLongClickable = true
+        val card = FrameLayout(this)
+        card.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#2A2D36"), Color.parseColor("#15161B"), radius = 20)
+        card.clipToOutline = true
+        val img = ImageView(this)
+        img.scaleType = ImageView.ScaleType.FIT_CENTER
+        val pad = ui.u(46)
+        img.setPadding(pad, pad, pad, pad)
+        card.addView(img, ui.fl(ui.match, ui.match))
+        val tag = ui.text(if (ch.number > 0) "${ch.number}  ${ch.name}" else ch.name, 15, Color.WHITE, 800)
+        tag.isSingleLine = true
+        tag.ellipsize = TextUtils.TruncateAt.END
+        tag.maxWidth = ui.u(TILE_W - 40)
+        tag.setPadding(ui.u(10), ui.u(4), ui.u(10), ui.u(4))
+        tag.background = ui.round(Color.argb(115, 0, 0, 0), 8)
+        val tagLp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
+        tagLp.setMargins(ui.u(12), ui.u(12), 0, 0)
+        card.addView(tag, tagLp)
+        val track = FrameLayout(this)
+        track.background = ui.round(Color.argb(80, 255, 255, 255), 2)
+        val fill = View(this)
+        fill.background = ui.round(Color.WHITE, 2)
+        track.addView(fill, ui.fl(0, ui.match))
+        val trLp = ui.fl(ui.match, ui.u(4), Gravity.BOTTOM)
+        trLp.setMargins(ui.u(14), 0, ui.u(14), ui.u(12))
+        track.visibility = View.GONE
+        card.addView(track, trLp)
+        val ring = View(this)
+        ring.background = ui.round(Color.TRANSPARENT, 20, 4, Color.WHITE)
+        ring.visibility = View.GONE
+        card.addView(ring, ui.fl(ui.match, ui.match))
+        box.addView(card, ui.ll(ui.u(TILE_W), ui.u(TILE_H)))
+        val name = ui.text(ch.name, 21, C.TEXT, 600)
+        name.isSingleLine = true
+        name.ellipsize = TextUtils.TruncateAt.END
+        box.addView(name, ui.ll(ui.u(TILE_W), ui.wrap, top = 14))
+        val line = ui.text(ch.group.ifBlank { " " }, 17, C.TEXT3, 500)
+        line.isSingleLine = true
+        line.ellipsize = TextUtils.TruncateAt.END
+        box.addView(line, ui.ll(ui.u(TILE_W), ui.wrap, top = 4))
+        val t = Tile(ch, img, name, line, fill, track, card)
+        box.tag = t
+        bindNow(t)
+        box.setOnFocusChangeListener { _, f ->
+            ring.visibility = if (f) View.VISIBLE else View.GONE
+            ui.lift(card, f, 1.08f, 24)
+            if (f) {
+                choose(ch)
+                // Near the end of what is on the page: the next rows come.
+                if (index >= rendered - COLUMNS * 3 && rendered < shown.size) renderUntil(rendered + ROWS_AT_ONCE * COLUMNS)
+                lookAround(index)
+            }
+        }
+        box.setOnClickListener { watch(ch) }
+        box.setOnLongClickListener { toggleFavourite(ch); true }
+        // Up from the first row goes to the tabs; the buttons above stay reachable from there.
+        box.setOnKeyListener { _, code, e ->
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_UP && e.action == android.view.KeyEvent.ACTION_DOWN && index < COLUMNS) {
+                play.requestFocus()
+                true
+            } else false
+        }
+        return box
+    }
+
+    /** The guide for the cards around [index] (the ones on screen and the next row). */
+    private fun lookAround(index: Int) {
+        val row = index / COLUMNS
+        for (r in maxOf(0, row - 1)..row + 2) for (c in 0 until COLUMNS) {
+            val v = tileAt(r * COLUMNS + c) ?: continue
+            val t = v.tag as? Tile ?: continue
+            if (t.asked) continue
+            t.asked = true
+            work.execute {
+                val n = try { LiveTv.fetchNow(applicationContext, t.ch) } catch (_: Exception) { null }
+                if (n != null) runOnUiThread { if (!isFinishing) bindNow(t) }
+            }
+        }
+    }
+
+    private fun bindNow(t: Tile) {
+        val n = LiveTv.nowOf(t.ch)
+        if (n != null) {
+            t.name.text = n.title
+            t.line.text = "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
+            t.track.visibility = View.VISIBLE
+            t.track.post {
+                t.fill.layoutParams = (t.fill.layoutParams as FrameLayout.LayoutParams).apply { width = (t.track.width * n.progress).toInt().coerceAtLeast(ui.u(4)) }
+                t.fill.requestLayout()
+            }
+        }
+        if (n != null && n.art.isNotBlank()) {
+            t.img.scaleType = ImageView.ScaleType.CENTER_CROP
+            t.img.setPadding(0, 0, 0, 0)
+            Img.load(this, "w500", n.art, ui.u(TILE_W), t.img)
+        } else if (t.ch.logo.isNotBlank() && t.img.drawable == null) {
+            Img.load(this, "w300", t.ch.logo, ui.u(TILE_W), t.img, opaque = false)
+        } else if (t.ch.logo.isBlank() && t.card.findViewWithTag<View>("initials") == null) {
+            val big = ui.text(t.ch.name.take(14), 30, C.TEXT2, 700)
+            big.tag = "initials"
+            big.gravity = Gravity.CENTER
+            t.card.addView(big, 1, ui.fl(ui.match, ui.match))
+        }
+    }
+
+    // ── The chosen channel ──────────────────────────────────────────────────────
+
+    private val chooseLater = Runnable { chosen?.let { showChosen(it, fetch = true) } }
+
+    private fun choose(ch: LiveTv.Channel) {
+        chosen = ch
+        showChosen(ch, fetch = false)
+        main.removeCallbacks(chooseLater)
+        main.postDelayed(chooseLater, 260L)
+    }
+
+    private fun showChosen(ch: LiveTv.Channel, fetch: Boolean) {
+        val n = LiveTv.nowOf(ch)
+        where.text = if (ch.number > 0) "${ch.name}  ·  ${ch.number}" else ch.name
+        title.text = n?.title ?: ch.name
+        about.text = n?.about?.takeIf { it.isNotBlank() } ?: if (n == null) ch.group else ""
+        about.visibility = if (about.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        if (n != null) {
+            timeRow.visibility = View.VISIBLE
+            startText.text = LiveTv.clock(n.start)
+            val left = ((n.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+            val leftText = if (left >= 60) "${left / 60} sa ${left % 60} dk kaldı" else "$left dk kaldı"
+            endText.text = LiveTv.clock(n.end) + "  ·  " + leftText + if (n.next.isNotBlank()) "  ·  Sonra: ${n.next}" else ""
+            bar.post {
+                barFill.layoutParams = (barFill.layoutParams as FrameLayout.LayoutParams).apply { width = (bar.width * n.progress).toInt() }
+                barFill.requestLayout()
+            }
+        } else {
+            timeRow.visibility = View.GONE
+        }
+        val isFav = LiveTv.isFavourite(this, ch.key)
+        HomeLook.relabel(fav, if (isFav) "Favorilerde" else "Favorilere ekle", if (isFav) R.drawable.ic_heart else R.drawable.ic_heart_outline)
+        hero(n?.art.orEmpty())
+        if (fetch) {
+            work.execute {
+                val got = try { LiveTv.fetchNow(applicationContext, ch) } catch (_: Exception) { null }
+                runOnUiThread { if (!isFinishing && chosen?.key == ch.key && got != null && got !== n) showChosen(ch, fetch = false) }
+            }
+            // Its link made ready while it is only chosen: OK then opens it at once.
+            main.postDelayed({ if (chosen?.key == ch.key) work.execute { runCatching { LiveTv.prefetch(applicationContext, ch.key) } } }, 900L)
+        }
+    }
+
+    /** The programme's picture across the screen, crossfading; the dark page when there is none. */
+    private fun hero(path: String) {
+        if (path == heroArt) return
+        heroArt = path
+        val (front, back) = if (heroFront) heroB to heroA else heroA to heroB
+        if (path.isEmpty()) {
+            for (h in listOf(heroA, heroB)) h.animate().alpha(0f).setDuration(400).start()
+            accent = 0
+            HomeLook.stylePlay(ui, play, 0)
+            return
+        }
+        Img.load(this, "w1280", path, ui.u(1920), front) { ok ->
+            if (!ok || heroArt != path) return@load
+            heroFront = !heroFront
+            front.animate().alpha(1f).setDuration(450).start()
+            back.animate().alpha(0f).setDuration(450).start()
+            Img.bitmapOf(front)?.let { b ->
+                accent = Fx.accent(b)
+                HomeLook.stylePlay(ui, play, accent)
+            }
+        }
+    }
+
+    private fun toggleFavourite(ch: LiveTv.Channel) {
+        val on = LiveTv.toggleFavourite(this, ch.key)
+        Glass.toast(this, if (on) "${ch.name} favorilere eklendi" else "${ch.name} favorilerden çıkarıldı")
+        if (chosen?.key == ch.key) showChosen(ch, fetch = false)
+        // The tabs follow (a first favourite brings "Favoriler").
+        val had = (0 until tabsRow.childCount).map { tabsRow.getChildAt(it).tag }
+        if (tabNames() != had) {
+            landOn = ch.key
+            draw(keepFocus = true)
+        }
+    }
+
+    // ── Watching ────────────────────────────────────────────────────────────────
+
+    private fun watch(ch: LiveTv.Channel) {
+        if (opening) return
+        val list = shown.ifEmpty { listOf(ch) }
+        LiveTv.watch(this, ch, list, if (tab == ALL) "Tüm kanallar" else tab, REQUEST_WATCH,
+            opening = {
+                opening = true
+                Glass.toast(this, "${ch.name} açılıyor…")
+                main.postDelayed({ opening = false }, 4_000L)
+            },
+            failed = {
+                opening = false
+                Glass.toast(this, "${ch.name} şu an açılmıyor", long = true)
+            }
+        )
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_WATCH) return
+        opening = false
+        landOn = data?.getStringExtra(LeXiaPlayerActivity.RESULT_LIVE_KEY).orEmpty()
+        draw(keepFocus = true)
+    }
+
+    // ── Nothing to show ─────────────────────────────────────────────────────────
+
+    private fun showState(loading: Boolean) {
+        info.visibility = View.GONE
+        rowTitle.text = ""
+        grid.removeAllViews()
+        hero("")
+        val box = when {
+            loading -> ui.emptyState(R.drawable.ic_tv, "Kanallar yükleniyor", "Aboneliğin ve eklentilerin kanalları okunuyor.")
+            !LiveTv.configured(this) -> ui.emptyState(
+                R.drawable.ic_tv, "Canlı TV kurulmadı",
+                "Aboneliğinin portal adresini ve MAC adresini gir. Eklentilerdeki TV kanalları da burada görünür.",
+                action = "Aboneliği ekle"
+            ) { LiveTv.setup(this) { draw(keepFocus = false) } }
+            else -> ui.emptyState(
+                R.drawable.ic_tv, "Kanallar gelmedi",
+                LiveTv.problem.ifEmpty { "Abonelikten kanal listesi alınamadı." } + " Adresi ve MAC'i denetleyebilirsin.",
+                action = "Aboneliği düzenle"
+            ) { LiveTv.setup(this) { draw(keepFocus = false) } }
+        }
+        grid.addView(box, ui.ll(ui.u(1728), ui.wrap, top = 0))
+        box.post { box.findFocus() ?: focusFirst(box) }
+    }
+
+    private fun focusFirst(v: View) {
+        val list = ArrayList<View>()
+        v.addFocusables(list, View.FOCUS_DOWN)
+        list.firstOrNull()?.requestFocus()
+    }
+
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+    }
+}
+
+private const val RECENT = "Son izlenenler"
+private const val FAVS = "Favoriler"
+private const val ALL = "Tüm kanallar"
+private const val TILE_W = 318
+private const val TILE_H = 179
+private const val TILE_GAP = 34

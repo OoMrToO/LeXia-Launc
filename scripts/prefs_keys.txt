@@ -175,3 +175,7 @@ tasteFix text
 tasteOffers text
 tasteNudge text
 tasteRows text
+liveFav text
+liveMac text
+livePortal text
+liveRecent text

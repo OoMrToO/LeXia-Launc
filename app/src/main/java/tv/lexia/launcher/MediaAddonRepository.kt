@@ -413,9 +413,78 @@ internal class MediaAddonRepository(context: Context) {
 
 
 
+    // "tv" is Stremio's live TV, not series: a channel add-on is not asked for episodes or subtitles.
     private fun supports(addon: InstalledMediaAddon, type: String): Boolean =
-        addon.types.isEmpty() || type in addon.types ||
-            (type == "series" && "tv" in addon.types)
+        addon.types.isEmpty() || type in addon.types
+
+    /** A live channel from an add-on's "tv" catalogue. */
+    class LiveChannel(val addon: InstalledMediaAddon, val type: String, val id: String, val name: String, val logo: String, val group: String)
+
+    /**
+     * Every live channel the switched-on add-ons offer: their "tv" (or "channel") catalogues, read
+     * from each manifest, page by page. An add-on that cannot be reached is left out.
+     */
+    fun liveChannels(): List<LiveChannel> {
+        val result = ArrayList<LiveChannel>()
+        for (addon in activeAddons()) {
+            if (addon.types.none { it in LIVE_TYPES } || "catalog" !in addon.resources) continue
+            val manifest = runCatching { getJson(endpoint(addon.baseUrl, "manifest.json")) }.getOrNull() ?: continue
+            val catalogs = manifest.optJSONArray("catalogs") ?: continue
+            for (i in 0 until catalogs.length()) {
+                val cat = catalogs.optJSONObject(i) ?: continue
+                val type = cat.optString("type")
+                val id = cat.optString("id")
+                if (type !in LIVE_TYPES || id.isBlank()) continue
+                // A catalogue that cannot be listed without a choice (a search box) is skipped.
+                val extra = cat.optJSONArray("extra")
+                val needs = (0 until (extra?.length() ?: 0)).any { j ->
+                    extra!!.optJSONObject(j)?.let { it.optBoolean("isRequired") && it.optString("name") != "skip" } == true
+                }
+                if (needs || cat.optJSONArray("extraRequired")?.let { r -> (0 until r.length()).any { r.optString(it) != "skip" } } == true) continue
+                val group = cat.optString("name").trim()
+                var skip = 0
+                while (skip < MAX_LIVE_PER_CATALOG) {
+                    val url = if (skip == 0) endpoint(addon.baseUrl, "catalog", type, id)
+                    else endpoint(addon.baseUrl, "catalog", type, id, "skip=$skip")
+                    val metas = runCatching { getJson(url).optJSONArray("metas") }.getOrNull() ?: break
+                    if (metas.length() == 0) break
+                    for (j in 0 until metas.length()) {
+                        val m = metas.optJSONObject(j) ?: continue
+                        val mid = m.optString("id")
+                        val name = m.optString("name").trim()
+                        if (mid.isBlank() || name.isBlank()) continue
+                        val logo = listOf("logo", "poster", "background").map { m.optString(it) }.firstOrNull { isDirectHttpUrl(it) }.orEmpty()
+                        val genre = m.optJSONArray("genres")?.optString(0)?.trim().orEmpty().ifEmpty { m.optJSONArray("genre")?.optString(0)?.trim().orEmpty() }
+                        result.add(LiveChannel(addon, m.optString("type").ifBlank { type }, mid, name, logo, genre.ifEmpty { group }))
+                    }
+                    if (metas.length() < 50) break
+                    skip += metas.length()
+                }
+            }
+        }
+        return result
+    }
+
+    /** The playable addresses an add-on gives for one of its live channels, best first as it lists them. */
+    fun liveStreams(baseUrl: String, type: String, id: String): List<MediaStream> {
+        val addon = installedAddons().firstOrNull { same(it.baseUrl, baseUrl) } ?: return emptyList()
+        val json = getJson(endpoint(addon.baseUrl, "stream", type, id))
+        val streams = json.optJSONArray("streams") ?: return emptyList()
+        return (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }.mapNotNull { st ->
+            val url = st.optString("url")
+            if (!isDirectHttpUrl(url)) return@mapNotNull null
+            val hints = st.optJSONObject("behaviorHints")
+            val headers = sanitizeHeaders(hints?.optJSONObject("proxyHeaders")?.optJSONObject("request") ?: st.optJSONObject("headers"))
+            MediaStream(
+                addonName = addon.name,
+                name = st.optString("name").ifBlank { addon.name },
+                description = st.optString("description").ifBlank { st.optString("title") },
+                url = url,
+                headers = headers,
+                subtitles = emptyList()
+            )
+        }
+    }
 
     private fun supportsId(addon: InstalledMediaAddon, videoId: String): Boolean {
         if (addon.idPrefixes.isEmpty()) return true
@@ -557,6 +626,9 @@ internal class MediaAddonRepository(context: Context) {
     }
 
     companion object {
+        /** Stremio's live TV types. */
+        private val LIVE_TYPES = setOf("tv", "channel")
+        private const val MAX_LIVE_PER_CATALOG = 1500
         const val CINEMETA = "https://v3-cinemeta.strem.io"
         const val TMDB = "https://api.themoviedb.org/3"
         /** OpenSubtitles' free Stremio add-on, asked when no installed add-on gave a Turkish subtitle. */
