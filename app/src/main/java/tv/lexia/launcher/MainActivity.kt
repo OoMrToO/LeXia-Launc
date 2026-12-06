@@ -5627,6 +5627,8 @@ class MainActivity : Activity() {
                     }
                     tempView.text = "$temp°"
                     weatherIcon.setImageResource(icon)
+                    PageSaver.temp = "$temp°"
+                    PageSaver.weatherIcon = icon
                     liveIcon(weatherIcon, icon)
                     weatherNote.text = soon?.let { (h, k) -> "${if (h <= 1) "1 saat" else "$h saat"} içinde $k" }.orEmpty()
                     weatherNote.visibility = if (soon != null) View.VISIBLE else View.GONE
@@ -6043,6 +6045,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // Another LeXia page left alone shows these films too (PageSaver).
+        try {
+            PageSaver.films = (listOfNotNull(picks.getOrNull(pickIndex)) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
+        } catch (_: Exception) {
+        }
         // "Kaldığın yerden" was on the screen first: today it has had its turn.
         if (resumeKey.isNotEmpty() && (savedPicks ?: picks).firstOrNull()?.key == resumeKey) prefs.resumeFirstDay = todayStr()
         handler.removeCallbacks(rowsAgain)
