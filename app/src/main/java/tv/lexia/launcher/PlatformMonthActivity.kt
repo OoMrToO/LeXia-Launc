@@ -275,7 +275,7 @@ class PlatformMonthActivity : Activity() {
                 glow?.invoke(f)
                 if (f && shown !== p) choose(p)
             }
-            v.setOnClickListener { DetailActivity.open(this, p) }
+            v.setOnClickListener { DetailActivity.grow(this, p, v) }
         }
         (chosen ?: posters.getChildAt(0))?.requestFocus()
     }
