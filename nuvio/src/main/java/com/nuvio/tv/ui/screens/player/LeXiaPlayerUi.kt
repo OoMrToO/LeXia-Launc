@@ -116,16 +116,16 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** The film's own colour (LeXia gives it), or LeXia's blue. */
-private fun lexiaAccent(): Color =
+internal fun lexiaAccent(): Color =
     LeXiaCinema.accent.takeIf { it != 0 }?.let { Color(it) } ?: Color(0xFF8AB4FF)
 
 private val Ink = Color(0xFF111111)
-private val Ink2 = Color(0xFF0B0B0D)
+internal val Ink2 = Color(0xFF0B0B0D)
 private val TR = Locale.forLanguageTag("tr-TR")
 private val Glass = Color.White.copy(alpha = 0.12f)
 private val GlassBorder = Color.White.copy(alpha = 0.08f)
 private val GlassHi = Color.White.copy(alpha = 0.20f)
-private val Dim = Color.White.copy(alpha = 0.52f)
+internal val Dim = Color.White.copy(alpha = 0.52f)
 private val Dim2 = Color.White.copy(alpha = 0.32f)
 
 /** "1 sa 37 dk", "42 dk", "40 sn". */
@@ -298,7 +298,7 @@ internal fun lexiaQuality(info: PlayerMediaInfo): List<String> = buildList {
     if (audio.isNotBlank()) add(audio)
 }
 
-private fun lexiaLanguage(code: String?): String? {
+internal fun lexiaLanguage(code: String?): String? {
     val c = code?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "und" } ?: return null
     val tag = when (c) { "tur" -> "tr"; "eng" -> "en"; else -> c }
     val name = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.forLanguageTag("tr-TR"))
@@ -571,39 +571,6 @@ private fun NextPill(
 }
 
 /** A glass circle with what OK just did (▶ or ❚❚), in the middle for a moment. Not on the first show. */
-@Composable
-private fun PlayPauseFlash(isPlaying: Boolean, play: Painter, pause: Painter) {
-    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-    var first by remember { mutableStateOf(true) }
-    LaunchedEffect(isPlaying) {
-        if (first) { first = false; return@LaunchedEffect }
-        shown.snapTo(0f)
-        shown.animateTo(1f, tween(140))
-        delay(420)
-        shown.animateTo(0f, tween(380))
-    }
-    if (shown.value <= 0f) return
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = shown.value
-                    val s = 0.88f + 0.12f * shown.value
-                    scaleX = s
-                    scaleY = s
-                }
-                .size(88.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.38f))
-                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f))), CircleShape)
-        ) {
-            Icon(if (isPlaying) play else pause, null, tint = Color.White, modifier = Modifier.size(32.dp))
-        }
-    }
-}
-
 /** Small transport button (10s back/forward, next episode). */
 @Composable
 private fun TransportButton(
@@ -663,7 +630,7 @@ private fun TransportButton(
     }
 }
 
-private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+internal val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
 
 /**
  * The bar: played part in the film's colour. With the remote on it, it thickens softly and its knob
@@ -791,7 +758,7 @@ internal fun LeXiaPlayerControls(
     onShowEpisodesPanel: () -> Unit,
     onShowSourcesPanel: () -> Unit,
     onShowAudioDialog: () -> Unit,
-    onShowSubtitleDialog: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onShowSubtitleDialog: () -> Unit,
     onShowSpeedDialog: () -> Unit,
     onToggleAspectRatio: () -> Unit,
     onSwitchPlayerEngine: () -> Unit,
@@ -870,7 +837,6 @@ internal fun LeXiaPlayerControls(
     val play = rememberRawSvgPainter(R.raw.ic_player_play)
     val pause = rememberRawSvgPainter(R.raw.ic_player_pause)
     val subs = rememberRawSvgPainter(R.raw.ic_player_subtitles)
-    val audio = rememberRawSvgPainter(R.raw.ic_player_audio_filled)
     val sourceIcon = rememberRawSvgPainter(R.raw.ic_player_source)
     val episodesIcon = rememberRawSvgPainter(R.raw.ic_player_episodes)
     val aspect = rememberRawSvgPainter(R.raw.ic_player_aspect_ratio)
@@ -946,8 +912,10 @@ internal fun LeXiaPlayerControls(
                         translationY = (1f - topShown) * -10.dp.toPx()
                     }
               ) {
-                if (uiState.audioTracks.isNotEmpty()) PillButton(painter = audio, label = "Ses", onClick = onShowAudioDialog, down = barTarget, onFocused = onResetHideTimer, accent = accent)
-                if (uiState.subtitleTracks.isNotEmpty() || uiState.addonSubtitles.isNotEmpty()) PillButton(painter = subs, label = "Altyazı", onClick = onShowSubtitleDialog, down = barTarget, onFocused = onResetHideTimer, accent = accent)
+                // Sound and subtitles together, in one LeXia panel (LeXiaSoundPanel).
+                if (uiState.audioTracks.isNotEmpty() || uiState.subtitleTracks.isNotEmpty() || uiState.addonSubtitles.isNotEmpty()) {
+                    PillButton(painter = subs, label = "Ses ve Altyazı", onClick = onShowAudioDialog, down = barTarget, onFocused = onResetHideTimer, accent = accent)
+                }
                 PillButton(painter = sourceIcon, label = "Kaynak", onClick = onShowSourcesPanel, focusRequester = topFocus, down = barTarget, onFocused = onResetHideTimer, accent = accent)
                 if (uiState.currentSeason != null && uiState.currentEpisode != null) PillButton(painter = episodesIcon, label = "Bölümler", onClick = onShowEpisodesPanel, down = barTarget, onFocused = onResetHideTimer, accent = accent)
                 PillButton(
@@ -1183,8 +1151,6 @@ internal fun LeXiaPlayerControls(
             }
         }
 
-        // OK pressed: a glass circle with ▶ or ❚❚ in the middle, there and gone, so the press is felt.
-        PlayPauseFlash(uiState.isPlaying, play, pause)
     }
 
     if (showEngineConfirm) {
@@ -1211,7 +1177,7 @@ private fun formatSpeed(rate: Float): String =
 private fun speedName(rate: Float): String = if (rate == 1f) "Normal" else formatSpeed(rate)
 
 /** LeXia's glass for a floating list: dark, a faint sheen from above, a thin lit rim. */
-private fun Modifier.lexiaPanel(radius: Int = 22): Modifier = this
+internal fun Modifier.lexiaPanel(radius: Int = 22): Modifier = this
     .shadow(24.dp, RoundedCornerShape(radius.dp), ambientColor = Color.Black, spotColor = Color.Black)
     .clip(RoundedCornerShape(radius.dp))
     .background(Color(0xDB141418))
@@ -1377,7 +1343,7 @@ private fun LeXiaMoreMenu(
 }
 
 @Composable
-private fun MenuRow(
+internal fun MenuRow(
     icon: ImageVector? = null,
     painter: Painter? = null,
     label: String,
@@ -1390,6 +1356,7 @@ private fun MenuRow(
     last: Boolean = false,
     onUp: (() -> Unit)? = null,
     onLeft: (() -> Unit)? = null,
+    onRight: (() -> Unit)? = null,
     /** The rows above and below: ▲ ▼ go there and never leave the list (TV, 1 Aralık: ▲ closed it). */
     up: FocusRequester? = null,
     down: FocusRequester? = null,
@@ -1429,7 +1396,7 @@ private fun MenuRow(
                         else -> last
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { onLeft?.invoke(); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { onRight?.invoke(); true }
                     else -> false
                 }
             }

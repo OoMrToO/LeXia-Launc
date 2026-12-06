@@ -56,11 +56,29 @@ object LeXiaTheme {
         playerOverlay = Color(0xB3000000)
     )
 
+    /**
+     * Inside LeXia's glass (the player's side panels: sources, episodes): the panel's own plate is
+     * clear, so the glass drawn behind it shows. Only inside [Wrap].
+     */
+    @Composable
+    fun Glass(content: @Composable () -> Unit) {
+        val palette = androidx.compose.runtime.remember { palette(ring()).copy(backgroundElevated = Color.Transparent) }
+        Provide(palette, content)
+    }
+
     @OptIn(ExperimentalTvMaterial3Api::class)
     @Composable
     fun Wrap(content: @Composable () -> Unit) {
         NuvioTheme {
             val palette = androidx.compose.runtime.remember { palette(ring()) }
+            Provide(palette, content)
+        }
+    }
+
+    @OptIn(ExperimentalTvMaterial3Api::class)
+    @Composable
+    private fun Provide(palette: ThemeColorPalette, content: @Composable () -> Unit) {
+        run {
             val scheme = NuvioColorScheme(palette)
             val extended = NuvioExtendedColors(
                 backgroundElevated = scheme.BackgroundElevated,
