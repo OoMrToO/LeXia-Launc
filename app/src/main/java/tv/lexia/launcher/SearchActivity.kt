@@ -570,7 +570,7 @@ class SearchActivity : Activity() {
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener {
             if (keep) remember()
-            DetailActivity.open(this, p, row = DetailActivity.rowAround(poster))
+            DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster))
         }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)

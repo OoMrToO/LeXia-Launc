@@ -580,7 +580,7 @@ class WeekendActivity : Activity() {
             fx(f)
             if (f) show(item)
         }
-        card.setOnClickListener { DetailActivity.open(this, item.film) }
+        card.setOnClickListener { DetailActivity.grow(this, item.film, card) }
         card.layoutParams = ui.ll(ui.u(cw), ui.u(cw * 3 / 2), right = 26)
         return card
     }

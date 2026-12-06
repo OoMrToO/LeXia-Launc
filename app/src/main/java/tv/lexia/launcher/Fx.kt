@@ -193,6 +193,48 @@ object Fx {
     /** Direction of the last D-pad move: -1 left, 1 right, -2 up, 2 down, 0 none. */
     @Volatile var lastDir = 0
 
+    /**
+     * Depth (Apple TV): the picture behind slides a little against the remote's move ([dir] as
+     * [lastDir]), then settles back on its own. Each picture is drawn a touch larger, so no edge
+     * shows. Its own animators: a cross-fade or slow zoom running on the picture is left alone.
+     */
+    fun drift(dir: Int, vararg backs: View) {
+        if (lite || dir == 0) return
+        for (b in backs) {
+            val w = b.width.toFloat()
+            if (w <= 0f) continue
+            if (b.getTag(R.id.lexia_drift) == null) {
+                // Room for the slide: 2 % larger, unless it is already (a slow zoom).
+                if (b.scaleX < 1.02f) { b.scaleX = 1.02f; b.scaleY = 1.02f }
+            }
+            (b.getTag(R.id.lexia_drift) as? android.animation.Animator)?.cancel()
+            val step = w * DRIFT_STEP
+            val max = w * DRIFT_MAX
+            val tx = (b.translationX + when (dir) { 1 -> -step; -1 -> step; else -> 0f }).coerceIn(-max, max)
+            val ty = (b.translationY + when (dir) { 2 -> -step * 0.6f; -2 -> step * 0.6f; else -> 0f }).coerceIn(-max, max)
+            val out = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                b,
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, tx),
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, ty)
+            ).setDuration(700)
+            out.interpolator = DecelerateInterpolator(2f)
+            val home = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                b,
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, 0f),
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, 0f)
+            ).setDuration(2600)
+            home.startDelay = 1800
+            home.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            val both = android.animation.AnimatorSet()
+            both.playSequentially(out, home)
+            b.setTag(R.id.lexia_drift, both)
+            both.start()
+        }
+    }
+
+    private const val DRIFT_STEP = 0.004f
+    private const val DRIFT_MAX = 0.009f
+
     /** A direction key is being held: cards pass without growing, tilting or shining (Press.held). */
     @Volatile var held = false
 

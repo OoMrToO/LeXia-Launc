@@ -75,6 +75,50 @@ class DetailActivity : Activity() {
             return emptyList()
         }
 
+        /**
+         * As the home screen does: the poster under the remote grows to fill the screen and becomes
+         * the film page (Apple TV). The page it came from is put back as it was when it shows again.
+         */
+        fun grow(a: Activity, p: Pick, from: View, row: List<Pick>? = null) {
+            val root = a.findViewById<View>(android.R.id.content) as? FrameLayout
+            val picture = firstPicture(from)
+            if (root == null || picture == null || Fx.lite) {
+                open(a, p, row = row)
+                return
+            }
+            Fx.zoomOpen(root, from, picture) {
+                try {
+                    open(a, p, row = row)
+                    a.overridePendingTransition(0, 0)
+                    // Back on this page: the grown picture goes back into its poster.
+                    a.application.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+                        override fun onActivityResumed(activity: Activity) {
+                            if (activity !== a) return
+                            a.application.unregisterActivityLifecycleCallbacks(this)
+                            Fx.zoomReset(root)
+                        }
+                        override fun onActivityDestroyed(activity: Activity) {
+                            if (activity === a) a.application.unregisterActivityLifecycleCallbacks(this)
+                        }
+                        override fun onActivityCreated(activity: Activity, b: Bundle?) {}
+                        override fun onActivityStarted(activity: Activity) {}
+                        override fun onActivityPaused(activity: Activity) {}
+                        override fun onActivityStopped(activity: Activity) {}
+                        override fun onActivitySaveInstanceState(activity: Activity, b: Bundle) {}
+                    })
+                } catch (e: Exception) {
+                    Fx.zoomReset(root, animate = false)
+                }
+            }
+        }
+
+        /** The picture a poster shows (itself, or the first picture inside it). */
+        private fun firstPicture(v: View): android.graphics.drawable.Drawable? {
+            if (v is ImageView) return v.drawable
+            if (v is ViewGroup) for (i in 0 until v.childCount) firstPicture(v.getChildAt(i))?.let { return it }
+            return null
+        }
+
         /** [full]: straight to the full page, no opening card (opened from a "Detaylar" button). */
         fun open(ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false) {
             if (row != null) siblings = row

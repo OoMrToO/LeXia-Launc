@@ -182,6 +182,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     }
 
     /** The remote is on a poster below: after a breath, the picture and the facts are its. */
+    /** Depth: the picture behind slides a little against the remote's move (Fx.drift). */
+    fun drift(dir: Int) = Fx.drift(dir, *pictures)
+
     fun focusOn(p: Pick) {
         Preload.soon(activity, p)
         if (big) leaveShowcase()

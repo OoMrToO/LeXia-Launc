@@ -312,6 +312,16 @@ class ExploreActivity : Activity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         Fx.edgeNudge(this, event, ui)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val dir = when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> -2
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 2
+                else -> 0
+            }
+            if (dir != 0 && ::stage.isInitialized) stage.drift(dir)
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -1585,7 +1595,7 @@ class ExploreActivity : Activity() {
             if (f) stage.focusOn(p)
         }
         poster.setTag(R.id.lexia_pick, p)
-        poster.setOnClickListener { DetailActivity.open(this, p, row = DetailActivity.rowAround(poster)) }
+        poster.setOnClickListener { DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster)) }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
@@ -1662,7 +1672,7 @@ class ExploreActivity : Activity() {
             if (f) stage.focusOn(p)
         }
         box.setTag(R.id.lexia_pick, p)
-        box.setOnClickListener { DetailActivity.open(this, p, row = DetailActivity.rowAround(box)) }
+        box.setOnClickListener { DetailActivity.grow(this, p, box, DetailActivity.rowAround(box)) }
         col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_H)))
         col.addView(sub, ui.ll(ui.u(WIDE_W), ui.wrap, top = 12))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
