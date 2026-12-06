@@ -59,13 +59,17 @@ class App : Application() {
                 // Also light where this TV draws the page slowly (Smooth measures it while it is used).
                 Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)
                 Smooth.watch(a, Guard.page)
+                PageSaver.resumed(a)
             }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {
                 Guard.page = a.javaClass.simpleName
                 if (Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)) Fx.lite = true
             }
             override fun onActivityStarted(a: android.app.Activity) {}
-            override fun onActivityPaused(a: android.app.Activity) { Smooth.stop() }
+            override fun onActivityPaused(a: android.app.Activity) {
+                Smooth.stop()
+                PageSaver.paused(a)
+            }
             override fun onActivityStopped(a: android.app.Activity) {}
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
             override fun onActivityDestroyed(a: android.app.Activity) {}
