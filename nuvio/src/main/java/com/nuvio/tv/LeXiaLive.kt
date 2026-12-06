@@ -3,6 +3,7 @@ package com.nuvio.tv
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -169,6 +171,9 @@ class LeXiaLiveController(
     /** A short word at the top ("Yeniden bağlanıyor…"); empty when all is well. */
     var note by mutableStateOf("")
         private set
+    /** A channel is on its way (no picture yet): the opening screen covers the player's own. */
+    var opening by mutableStateOf(true)
+        private set
     /** The channel ▲ ▼ are moving to, opened once the remote rests (empty when none). */
     var pending by mutableStateOf("")
         private set
@@ -213,6 +218,9 @@ class LeXiaLiveController(
 
     /** The player's state: its controls showing hide the card. */
     val playerState get() = vm.uiState
+
+    /** The opening screen is up (set by it, so the card and the note keep out of its way). */
+    var coverShown by mutableStateOf(false)
 
     private fun startCategory(): Int {
         val g = LeXiaLive.groups
@@ -484,6 +492,7 @@ class LeXiaLiveController(
         lastLoad = now()
         lastBuffered = -1L
         started = false
+        opening = true
         scope.launch {
             val found = withContext(Dispatchers.IO) {
                 runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull()
@@ -556,6 +565,9 @@ class LeXiaLiveController(
             lastGood = t
             if (!started) {
                 started = true
+                // The picture is there: the opening screen goes and the card stays a moment.
+                if (opening) cardUntil = maxOf(cardUntil, now() + CARD_MS)
+                opening = false
                 rounds = 0
                 if (note == RECONNECTING || note == "Bu kanal şu an açılmıyor") note = ""
                 LeXiaLive.onPlaying?.invoke(current)
@@ -617,10 +629,11 @@ private val GuideLoads = Dispatchers.IO.limitedParallelism(4)
 @Composable
 fun LeXiaLiveLayer(control: LeXiaLiveController) {
     Box(Modifier.fillMaxSize()) {
+        Opening(control)
         LiveList(control)
         ChannelCard(control)
         TypedNumber(control)
-        if (control.note.isNotBlank()) Text(
+        if (control.note.isNotBlank() && !control.coverShown) Text(
             control.note,
             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
@@ -937,6 +950,86 @@ private fun Info(key: String) {
 }
 
 /**
+ * While a channel opens, in place of the player's own loading screen (a turning circle and
+ * "Canlı TV"): the channel's logo large in the middle, its number and name, what is on, and
+ * "açılıyor…" with a thin moving line, as a TV shows it. ▲ ▼ show the channel they land on.
+ */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun Opening(c: LeXiaLiveController) {
+    val ui by c.playerState.collectAsState()
+    val want = (c.opening || ui.showLoadingOverlay) && !c.open && ui.error == null
+    androidx.compose.runtime.SideEffect { c.coverShown = want }
+    val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 380), label = "opening")
+    if (alpha <= 0.001f) return
+    val item = LeXiaLive.get(c.cardKey) ?: return
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier.fillMaxSize().alpha(alpha)
+            .background(Brush.radialGradient(listOf(Color(0xFF1B1D24), Color(0xFF07080A)), radius = 1400f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(width = 236.dp, height = 132.dp).shadow(30.dp, shape).clip(shape)
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.logo.isNotBlank()) AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(item.logo).crossfade(true).build(),
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 22.dp)
+                ) else Text(initials(item.name), style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f)))
+            }
+            Row(Modifier.padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.number > 0) Text(
+                    "${item.number}",
+                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.55f), fontFeatureSettings = "tnum"),
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+                Text(
+                    item.name,
+                    style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.title.isNotBlank()) Text(
+                item.title,
+                style = TextStyle(fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp).width(560.dp)
+            )
+            OpeningLine(Modifier.padding(top = 26.dp).width(180.dp))
+            Text(
+                c.note.ifBlank { "açılıyor…" },
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.5f), letterSpacing = 0.3.sp),
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
+    }
+}
+
+/** A thin line with a light gliding along it: something is on its way. */
+@Composable
+private fun OpeningLine(modifier: Modifier) {
+    val glide = androidx.compose.animation.core.rememberInfiniteTransition(label = "line")
+    val x by glide.animateFloat(
+        -0.35f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+        label = "x"
+    )
+    Box(modifier.height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
+        Box(
+            Modifier.fillMaxWidth(0.35f).fillMaxHeight()
+                .graphicsLayer { translationX = x * size.width / 0.35f }
+                .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.85f))
+        )
+    }
+}
+
+/**
  * The channel's logo, name and what is on, bottom left: for a few seconds after a change (▲ ▼ show
  * the one they land on at once), longer with ▶ or Info, which also show the remote's keys.
  */
@@ -951,7 +1044,7 @@ private fun ChannelCard(c: LeXiaLiveController) {
     }
     val ui by c.playerState.collectAsState()
     val item = LeXiaLive.get(c.cardKey)
-    val shown = now.value < c.cardUntil && !c.open && !ui.showControls && item != null
+    val shown = now.value < c.cardUntil && !c.open && !ui.showControls && !c.coverShown && item != null
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(320), label = "card")
     if (alpha <= 0f || item == null) return
     val shape = RoundedCornerShape(22.dp)
