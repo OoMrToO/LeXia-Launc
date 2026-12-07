@@ -133,6 +133,10 @@ class Prefs(ctx: Context) {
     var liveNames: String get() = str("liveNames"); set(v) = putStr("liveNames", v)
     /** The owner's own channel numbers (JSON: channel key → number). */
     var liveNumbers: String get() = str("liveNumbers"); set(v) = putStr("liveNumbers", v)
+    /** Canlı TV: a channel moved to another category by the owner (key → category). */
+    var liveGroupOf: String get() = str("liveGroupOf"); set(v) = putStr("liveGroupOf", v)
+    /** Canlı TV: the owner's own groups, in order, each with its channels. */
+    var liveMyGroups: String get() = str("liveMyGroups"); set(v) = putStr("liveMyGroups", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */
