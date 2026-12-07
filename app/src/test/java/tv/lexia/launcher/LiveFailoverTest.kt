@@ -189,6 +189,31 @@ class LiveFailoverTest {
         assertTrue(LiveTv.inSection(ch, LiveTv.ADDONS))
     }
 
+    @Test fun inEklentilerAChannelBothHaveIsInTheAddOnsCategoryNotTheSubscriptions() {
+        LiveTv.sourcesForTest = {
+            LiveTv.Sources(
+                { LiveTv.PortalAnswer(listOf(Stalker.Genre("9", "TR ◆ ULUSAL")), listOf(Stalker.Channel("7", "TR: ATV HD", 3, "ffrt http://x/ch/7", "", "9"))) },
+                { emptyList() },
+                {
+                    listOf(
+                        LeXiaLiveSources.Channel("r:plugin.kool", "Kool Türkiye", "kool:atv", "4K TR: ATV HD (1)", "", ""),
+                        LeXiaLiveSources.Channel("r:plugin.tvvoo", "TvVoo Türkiye", "tvvoo:atv", "ATV RAW", "", "Movies"),
+                        LeXiaLiveSources.Channel("r:plugin.tvvoo", "TvVoo Türkiye", "tvvoo:cnn", "CNN TÜRK", "", "Haber")
+                    )
+                }
+            )
+        }
+        LiveTv.load(app)
+        val atv = LiveTv.channels.first { it.sources.any { s -> s.portal } }
+        assertEquals("TR ◆ ULUSAL", LiveTv.groupIn(atv, LiveTv.SUBSCRIPTION))
+        assertEquals("Film", LiveTv.groupIn(atv, LiveTv.ADDONS))
+        assertEquals("Abonelik +2", LiveTv.sourceLabel(atv, LiveTv.SUBSCRIPTION))
+        assertEquals("Kool Türkiye +2", LiveTv.sourceLabel(atv, LiveTv.ADDONS))
+        val cnn = LiveTv.channels.first { it.sources.none { s -> s.portal } }
+        assertEquals("Haber", LiveTv.groupIn(cnn, LiveTv.ADDONS))
+        assertTrue(LiveTv.groups.containsAll(listOf("TR ◆ ULUSAL", "Film", "Haber")))
+    }
+
     @Test fun theSectionItIsOpenedFromComesFirst() {
         setUpAtv()
         val key = LiveTv.channels.single().key

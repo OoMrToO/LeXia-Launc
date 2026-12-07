@@ -329,10 +329,10 @@ class LiveTvActivity : Activity() {
         val all = LiveTv.ofSection(LiveTv.shownChannels(this), section)
         names.addAll(LiveTv.sourceGroupsOf(section).filter { LiveTv.ofSource(it, all).isNotEmpty() })
         // A category whose channels were all moved elsewhere is left out.
-        val used = all.mapTo(HashSet()) { it.group }
+        val used = all.mapTo(HashSet()) { LiveTv.groupIn(it, section) }
         // A locked category keeps its tab (with a lock) while its channels are out of sight.
         val shut = LiveTv.shutGroups(this)
-        val lockedUsed = if (shut.isEmpty()) emptySet() else LiveTv.channels.mapTo(HashSet()) { it.group }
+        val lockedUsed = if (shut.isEmpty()) emptySet() else LiveTv.channels.mapTo(HashSet()) { LiveTv.groupIn(it, section) }
         names.addAll(LiveTv.shownGroups(this).filter { it in used || (it in shut && it in lockedUsed) })
         // In a section, a tab with none of its channels goes (a locked category keeps its tab).
         if (section.isEmpty()) return names.distinct()
@@ -354,7 +354,7 @@ class LiveTvActivity : Activity() {
             SEARCH -> found(query)
             in LiveTv.myGroupNames(this) -> LiveTv.withoutShut(this, LiveTv.myGroup(this, name))
             in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
-            else -> all.filter { it.group == name }
+            else -> all.filter { LiveTv.groupIn(it, section) == name }
         }
     }
 
@@ -590,8 +590,8 @@ class LiveTvActivity : Activity() {
         mark.visibility = if (selecting && ch.key in picked) View.VISIBLE else View.GONE
         card.addView(mark, markLp)
         // Where it comes from ("Abonelik +1", "Kool Türkiye"): shown when it says something.
-        val from = LiveTv.sourceLabel(ch)
-        val names = LiveTv.sourceNames(ch)
+        val from = LiveTv.sourceLabel(ch, section)
+        val names = LiveTv.sourceNamesIn(ch, section)
         val showFrom = from.isNotEmpty() && !LiveTv.isRadio(ch) &&
             (names.size > 1 || section == LiveTv.ADDONS || (section.isEmpty() && LiveTv.sourceGroups().isNotEmpty() && names[0] != LiveTv.SUBSCRIPTION))
         if (showFrom) {
@@ -610,7 +610,7 @@ class LiveTvActivity : Activity() {
         name.isSingleLine = true
         name.ellipsize = TextUtils.TruncateAt.END
         box.addView(name, ui.ll(ui.u(TILE_W), ui.wrap, top = 14))
-        val line = ui.text(ch.group.ifBlank { " " }, 17, C.TEXT3, 500)
+        val line = ui.text(LiveTv.groupIn(ch, section).ifBlank { " " }, 17, C.TEXT3, 500)
         line.isSingleLine = true
         line.ellipsize = TextUtils.TruncateAt.END
         box.addView(line, ui.ll(ui.u(TILE_W), ui.wrap, top = 4))
@@ -659,7 +659,7 @@ class LiveTvActivity : Activity() {
         // Would not open when last tried: faded, said under it (still opens with OK).
         val dead = t.ch.key in failedNow
         t.card.alpha = if (dead) 0.45f else 1f
-        if (n == null) t.line.text = if (dead) "Son denemede açılmadı" else t.ch.group.ifBlank { " " }
+        if (n == null) t.line.text = if (dead) "Son denemede açılmadı" else LiveTv.groupIn(t.ch, section).ifBlank { " " }
         if (n != null) {
             t.name.text = n.title
             t.line.text = if (dead) "Son denemede açılmadı" else "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
@@ -696,10 +696,10 @@ class LiveTvActivity : Activity() {
 
     private fun showChosen(ch: LiveTv.Channel, fetch: Boolean) {
         val n = LiveTv.nowOf(ch)
-        val from = LiveTv.sourceNames(ch).joinToString(" + ")
+        val from = LiveTv.sourceNamesIn(ch, section).joinToString(" + ")
         where.text = listOf(ch.name, if (ch.number > 0) "${ch.number}" else "", from).filter { it.isNotBlank() }.joinToString("  ·  ")
         title.text = n?.title ?: ch.name
-        about.text = listOf(n?.meta.orEmpty(), n?.about.orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ").ifBlank { if (n == null) ch.group else "" }
+        about.text = listOf(n?.meta.orEmpty(), n?.about.orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ").ifBlank { if (n == null) LiveTv.groupIn(ch, section) else "" }
         about.visibility = if (about.text.isNullOrBlank()) View.GONE else View.VISIBLE
         if (n != null) {
             timeRow.visibility = View.VISIBLE

@@ -64,6 +64,12 @@ internal object LiveTv {
         private set
     /** The channel groups, in the order the subscription gives them. */
     @Volatile var groups: List<String> = emptyList()
+
+    /**
+     * A channel the subscription and an add-on both have is the subscription's card, in its
+     * category; in Eklentiler it is in the add-on's category instead (card key → that category).
+     */
+    @Volatile var addonGroups: Map<String, String> = emptyMap()
         private set
     @Volatile private var loadedAt = 0L
     /** Why the last load found nothing ("Portala ulaşılamadı"), shown on the page. */
@@ -120,6 +126,7 @@ internal object LiveTv {
             val list = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Channel::from) }
             val g = o.optJSONArray("g")
             groups = (0 until (g?.length() ?: 0)).map { g!!.optString(it) }
+            addonGroups = readAddonGroups(o.optJSONObject("ag"))
             channels = own(ctx, list)
             channels
         } catch (e: Exception) {
@@ -259,11 +266,12 @@ internal object LiveTv {
         migrateKeys(app, list, built.aliases)
         channels = own(app, list)
         groups = groupList
+        addonGroups = built.addonGroups
         if (whole) {
             committedFrom = started
             loadedAt = System.currentTimeMillis()
             try {
-                val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groupList))
+                val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groupList)).put("ag", JSONObject(built.addonGroups))
                 file(app).writeText(o.toString())
             } catch (_: Exception) {
             }
@@ -279,7 +287,10 @@ internal object LiveTv {
      * its own, for the card it is part of (favourites and the owner's names follow a channel that
      * became one with another).
      */
-    internal class Built(val list: List<Channel>, val groups: List<String>, val aliases: Map<String, String>)
+    internal class Built(val list: List<Channel>, val groups: List<String>, val aliases: Map<String, String>, val addonGroups: Map<String, String> = emptyMap())
+
+    private fun readAddonGroups(o: JSONObject?): Map<String, String> =
+        o?.keys()?.asSequence()?.associateWith { o.optString(it) }?.filterValues { it.isNotBlank() }.orEmpty()
 
     /** The channels and their categories, from what each place gave; the same channel is one, with every source. */
     internal fun build(
@@ -293,6 +304,9 @@ internal object LiveTv {
         fun alias(norm: String, own: String) { ownKeys[own] = norm }
         val groupOrder = ArrayList<String>()
         fun group(g: String) { if (g.isNotBlank() && g !in groupOrder) groupOrder.add(g) }
+        // The add-on's own category of a channel the subscription has too (the first add-on's that gives one).
+        val addonGroup = HashMap<String, String>()
+        fun addonGroupOf(norm: String, g: String) { if (g.isNotBlank() && norm !in addonGroup && byName[norm]?.any { it.portal } == true) { addonGroup[norm] = g; group(g) } }
         portalAnswer?.let { answer ->
             val genreName = answer.genres.associate { it.id to it.title }
             answer.genres.forEach { group(it.title) }
@@ -315,6 +329,7 @@ internal object LiveTv {
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
+                addonGroupOf(norm, LeXiaLiveSources.turkishCategory(c.group))
                 // A channel the subscription lists without a logo takes the add-on's.
                 info[norm]?.let { ch -> if (ch.logo.isBlank() && LeXiaLiveSources.realLogo(c.logo).isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
                 continue
@@ -332,6 +347,7 @@ internal object LiveTv {
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
+                addonGroupOf(norm, LeXiaLiveSources.turkishCategory(c.group))
                 info[norm]?.let { ch -> if (ch.logo.isBlank() && c.logo.isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
                 continue
             }
@@ -353,7 +369,9 @@ internal object LiveTv {
         }
         if (radio.isNotEmpty()) group(LiveRadio.GROUP)
         val all = list + radio
-        return Built(all, groupOrder.filter { g -> all.any { it.group == g } }, aliases)
+        val addonGroups = addonGroup.mapNotNull { (norm, g) -> keyOf[norm]?.let { it to g } }.toMap()
+        val usedGroups = all.mapTo(HashSet()) { it.group } + addonGroups.values
+        return Built(all, groupOrder.filter { it in usedGroups }, aliases, addonGroups)
     }
 
     private fun portalFile(ctx: Context) = File(ctx.filesDir, "live_portal.json")
@@ -429,6 +447,7 @@ internal object LiveTv {
         synchronized(commitLock) {
             channels = emptyList()
             groups = emptyList()
+            addonGroups = emptyMap()
             loadedAt = 0L
             committedFrom = 0L
             problem = ""
@@ -593,6 +612,23 @@ internal object LiveTv {
         else -> true
     }
 
+    /**
+     * [ch]'s category in [section]: in Eklentiler a channel the subscription has too is in its
+     * add-on's category (none when the add-on gives none), never in the subscription's.
+     */
+    fun groupIn(ch: Channel, section: String): String =
+        if (section == ADDONS && !isRadio(ch) && ch.sources.any { it.portal }) addonGroups[ch.key].orEmpty() else ch.group
+
+    /** [ch]'s sources, the section's first ("Kool Türkiye", "Abonelik" in Eklentiler). */
+    fun sourceNamesIn(ch: Channel, section: String = prefer): List<String> {
+        val names = sourceNames(ch)
+        return when (section) {
+            ADDONS -> names.filter { it != SUBSCRIPTION } + names.filter { it == SUBSCRIPTION }
+            SUBSCRIPTION -> names.filter { it == SUBSCRIPTION } + names.filter { it != SUBSCRIPTION }
+            else -> names
+        }
+    }
+
     /** The channels of [list] in [section]. */
     fun ofSection(list: List<Channel>, section: String): List<Channel> = if (section.isBlank()) list else list.filter { inSection(it, section) }
 
@@ -607,8 +643,8 @@ internal object LiveTv {
      * Where [ch] comes from, short, for its card: "Abonelik", "Kool Türkiye", "Abonelik +2" (the
      * other ways stay behind it and take over when it stalls).
      */
-    fun sourceLabel(ch: Channel): String {
-        val names = sourceNames(ch)
+    fun sourceLabel(ch: Channel, section: String = prefer): String {
+        val names = sourceNamesIn(ch, section)
         return when (names.size) {
             0 -> ""
             1 -> names[0]
@@ -1023,7 +1059,7 @@ internal object LiveTv {
         mine.forEach { (n, k) -> groups.add(LeXiaLive.Group(n, k)) }
         groups.add(LeXiaLive.Group("Tüm kanallar", tvOnly(all).map { it.key }))
         sourceGroupsOf(section).forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
-        val byGroup = all.groupBy { it.group }
+        val byGroup = all.groupBy { groupIn(it, section) }
         shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val used = (recent + favs + mine.flatMap { it.second }).mapNotNull { known[it] }
         return (all + used).distinctBy { it.key } to groups
