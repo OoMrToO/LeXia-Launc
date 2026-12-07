@@ -93,8 +93,8 @@ object LeXiaLiveSources {
             runBlocking {
                 val store = LeXiaNuvio.pluginDataStore(context)
                 val all = store.scrapers.first()
-                // The manifests' kinds (TvVoo's "livetv"), read at most every 6 h, kept on disk.
-                if (all.any { it.type == RepositoryType.NUVIO_JS }) store.repositories.first().filter { it.enabled }.forEach { readManifest(context, it) }
+                // The manifests' kinds (TvVoo's "livetv"): the copy on disk only, a search waits for no download.
+                if (all.any { it.type == RepositoryType.NUVIO_JS }) store.repositories.first().filter { it.enabled }.forEach { readManifest(context, it, network = false) }
                 outOfSearch(all)?.let { store.saveScrapers(it) }
             }
         } catch (_: Exception) {
@@ -179,11 +179,18 @@ object LeXiaLiveSources {
     @Volatile var manifestForTest: ((String) -> String?)? = null
 
     /** The manifest of [repo], at most every few hours; the last copy kept on disk stands in when it cannot be read. */
-    private fun readManifest(context: Context, repo: PluginRepository) {
+    private fun readManifest(context: Context, repo: PluginRepository, network: Boolean = true) {
+        val file = File(context.cacheDir, "lexia_live_manifest_${repo.id.hashCode().toUInt()}.json")
+        if (!network) {
+            // Only what is known already: the disk copy when this run has not read it.
+            if (readAt.containsKey(repo.id) || manifestForTest != null) return
+            val text = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() ?: return
+            parseManifest(text).forEach { (own, d) -> described.putIfAbsent("${repo.id}:$own", d) }
+            return
+        }
         val at = readAt[repo.id] ?: 0L
         if (System.currentTimeMillis() - at < MANIFEST_AGE_MS && manifestForTest == null) return
         readAt[repo.id] = System.currentTimeMillis()
-        val file = File(context.cacheDir, "lexia_live_manifest_${repo.id.hashCode().toUInt()}.json")
         val fresh = manifestForTest?.invoke(repo.url) ?: runCatching { download(repo.url) }.getOrNull()
         if (fresh != null && manifestForTest == null) runCatching { file.writeText(fresh) }
         val text = fresh ?: runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() ?: return
