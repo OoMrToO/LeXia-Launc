@@ -1540,7 +1540,7 @@ class SettingsActivity : Activity() {
             Header("BAĞLANTI"),
             Row(
                 "Engelli adreslere eriş",
-                "İnternet sağlayıcın bazı kaynak sitelerini ya da yayın adreslerini engelliyorsa adresler Cloudflare'e ya da Google'a şifreli sorulur; engel aşılır. Yanıt gelmezse TV'nin kendi ayarı kullanılır, internet kesilmez.",
+                "İnternet sağlayıcın bazı kaynak sitelerini, kanal listesini ya da yayın adreslerini engelliyorsa adresler Cloudflare'e ya da Google'a şifreli sorulur; engel aşılır. Yanıt gelmezse TV'nin kendi ayarı kullanılır, internet kesilmez.",
                 choices = listOf("Kapalı", "Cloudflare", "Google"),
                 selected = { prefs.dnsMode.coerceIn(0, 2) },
                 pick = { prefs.dnsMode = it; com.nuvio.tv.LeXiaDns.mode = it }

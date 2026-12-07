@@ -306,6 +306,8 @@ class LiveTvActivity : Activity() {
         names.addAll(LiveTv.myGroups(this).filter { (_, k) -> k.any { it in byKey } }.map { it.first })
         if (query.isNotEmpty()) names.add(SEARCH)
         names.add(ALL)
+        // Radio stations next to all channels, not at the end of a long category list.
+        if (LiveTv.channels.any { LiveTv.isRadio(it) } && LiveRadio.GROUP in LiveTv.shownGroups(this) && LiveRadio.GROUP !in LiveTv.shutGroups(this)) names.add(LiveRadio.GROUP)
         // What is on now, by kind ("Şimdi · Film", "Şimdi · Spor"…), from the TV guide.
         names.addAll(LiveTv.nowTabs(this).map { it.first })
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
