@@ -57,6 +57,8 @@ internal object NuvioSearch {
         quiet: Boolean = false,
         onUpdate: (List<MediaStream>) -> Unit
     ): List<MediaStream> {
+        // Live TV providers saying "tv" (Kool, TvVoo) are not asked for series.
+        com.nuvio.tv.LeXiaLiveSources.keepOutOfSearch(context)
         val found = Notes()
         if (!quiet) notes = found
         val memory = SourceMemory(context)

@@ -60,6 +60,47 @@ object LeXiaLiveSources {
 
     private fun isLive(s: ScraperInfo) = isLive(s.supportedTypes, s.name, s.description, described[s.id]?.pluginType.orEmpty())
 
+    /**
+     * A channels-only provider that says it gives "tv" (Kool, TvVoo) is run by the player for every
+     * series search, for nothing. Such a provider is kept as "channel": still live TV here, never
+     * asked for a series. Films-and-series providers are left alone. Null when nothing changes.
+     */
+    fun outOfSearch(list: List<ScraperInfo>): List<ScraperInfo>? {
+        var changed = false
+        val fixed = list.map { s ->
+            val kinds = s.supportedTypes.map { it.lowercase() }
+            if (s.type == RepositoryType.NUVIO_JS && kinds.isNotEmpty() && kinds.all { it in CHANNEL_LIKE } &&
+                kinds.any { it !in LIVE_TYPES } && isLive(s)
+            ) {
+                changed = true
+                s.copy(supportedTypes = listOf("channel"))
+            } else s
+        }
+        return if (changed) fixed else null
+    }
+
+    @Volatile private var keptOutAt = 0L
+
+    /**
+     * [outOfSearch] on the installed providers (again after a repository update puts "tv" back).
+     * At most every 30 s; called off the main thread, before a series search and with live TV.
+     */
+    fun keepOutOfSearch(context: Context) {
+        val t = System.currentTimeMillis()
+        if (t - keptOutAt < 30_000L) return
+        keptOutAt = t
+        try {
+            runBlocking {
+                val store = LeXiaNuvio.pluginDataStore(context)
+                val all = store.scrapers.first()
+                // The manifests' kinds (TvVoo's "livetv"), read at most every 6 h, kept on disk.
+                if (all.any { it.type == RepositoryType.NUVIO_JS }) store.repositories.first().filter { it.enabled }.forEach { readManifest(context, it) }
+                outOfSearch(all)?.let { store.saveScrapers(it) }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun providers(context: Context): List<ScraperInfo> = runBlocking {
         val store = LeXiaNuvio.pluginDataStore(context)
         val repos = store.repositories.first().filter { it.enabled }

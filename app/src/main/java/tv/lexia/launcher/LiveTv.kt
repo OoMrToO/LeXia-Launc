@@ -464,6 +464,7 @@ internal object LiveTv {
 
     /** The live channels of the repositories' live providers (Canlı TV, Canlı Spor…), asked side by side. */
     private fun providerChannels(ctx: Context): List<LeXiaLiveSources.Channel> {
+        LeXiaLiveSources.keepOutOfSearch(ctx)
         val providers = try { LeXiaLiveSources.providers(ctx) } catch (e: Exception) { emptyList() }
         if (providers.isEmpty()) return emptyList()
         val found = java.util.Collections.synchronizedMap(LinkedHashMap<String, List<LeXiaLiveSources.Channel>>())
