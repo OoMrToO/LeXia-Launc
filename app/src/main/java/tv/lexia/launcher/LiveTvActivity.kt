@@ -354,7 +354,9 @@ class LiveTvActivity : Activity() {
             SEARCH -> found(query)
             in LiveTv.myGroupNames(this) -> LiveTv.withoutShut(this, LiveTv.myGroup(this, name))
             in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
-            else -> all.filter { LiveTv.groupIn(it, section) == name }
+            // "Şimdi · Film": what is on now, by kind (from the TV guide).
+            else -> if (name.startsWith(LiveTv.NOW_PREFIX)) LiveTv.tvOnly(all).filter { LiveTv.NOW_PREFIX + LiveTv.kindNow(it) == name }
+                else all.filter { LiveTv.groupIn(it, section) == name }
         }
     }
 
@@ -898,7 +900,8 @@ class LiveTvActivity : Activity() {
     /** Number keys on the page: the channel with that number, among every channel. */
     private fun jumpTo(number: String) {
         val n = number.toIntOrNull() ?: return
-        val ch = LiveTv.shownChannels(this).firstOrNull { it.number == n }
+        // In the section shown (a number the other section has is not a card here).
+        val ch = LiveTv.ofSection(LiveTv.shownChannels(this), section).firstOrNull { it.number == n }
         if (ch == null) {
             Glass.toast(this, "$n numaralı kanal yok")
             return

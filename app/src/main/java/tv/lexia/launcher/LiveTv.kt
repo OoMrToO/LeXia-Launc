@@ -1428,17 +1428,20 @@ internal object LiveTv {
 
     /** The channels of a tab by its name: recent, favourites, every channel, a source or a category. */
     fun channelsOf(ctx: Context, name: String): List<Channel> {
-        val all = shownChannels(ctx)
+        // The section the page shows (Abonelik or Eklentiler): the guide is that section's too.
+        val section = prefer
+        val all = ofSection(shownChannels(ctx), section)
         val byKey = channels.associateBy { it.key }
-        return when (name) {
+        val list = when (name) {
             "Son izlenenler" -> withoutShut(ctx, recent(ctx).mapNotNull { byKey[it] })
             "Favoriler" -> withoutShut(ctx, favourites(ctx).mapNotNull { byKey[it] })
             "Tüm kanallar", "" -> tvOnly(all)
             in myGroupNames(ctx) -> withoutShut(ctx, myGroup(ctx, name))
-            in sourceGroups() -> ofSource(name, all)
+            in sourceGroupsOf(section) -> ofSource(name, all)
             else -> if (name.startsWith(NOW_PREFIX)) all.filter { NOW_PREFIX + kindNow(it) == name }.ifEmpty { all }
-                else all.filter { it.group == name }.ifEmpty { all }
+                else all.filter { groupIn(it, section) == name }.ifEmpty { all }
         }
+        return ofSection(list, section)
     }
 
     /**
