@@ -73,6 +73,10 @@ class LiveTvActivity : Activity() {
 
     private var accent = 0
     private var tab = ""
+    /** The section shown: "Abonelik" or "Eklentiler" (empty when the channels come from one kind of place). */
+    private var section = ""
+    private lateinit var sectionsRow: LinearLayout
+    private lateinit var tabsLp: FrameLayout.LayoutParams
     private var shown: List<LiveTv.Channel> = emptyList()
     private var rendered = 0
     private var chosen: LiveTv.Channel? = null
@@ -189,7 +193,18 @@ class LiveTvActivity : Activity() {
         tabsScroll.addView(tabsRow)
         val tlp = ui.fl(w, w, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         tlp.setMargins(ui.u(200), ui.u(40), ui.u(200), 0)
+        tabsLp = tlp
         frame.addView(tabsScroll, tlp)
+
+        // The two sections, above the tabs: the subscription's channels, and the add-ons'.
+        sectionsRow = ui.hbox()
+        sectionsRow.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
+        sectionsRow.background = ui.glass(Color.argb(110, 40, 40, 46), 34, 2, 1f)
+        sectionsRow.visibility = View.GONE
+        val slp = ui.fl(w, w, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        slp.setMargins(0, ui.u(26), 0, 0)
+        frame.addView(sectionsRow, slp)
+        section = Prefs(this).liveSection
 
         clockText = ui.text("", 30, C.TEXT, 400)
         clockText.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
@@ -299,7 +314,7 @@ class LiveTvActivity : Activity() {
 
     private fun tabNames(): List<String> {
         val names = ArrayList<String>()
-        val byKey = LiveTv.channels.associateBy { it.key }
+        val byKey = LiveTv.ofSection(LiveTv.channels, section).associateBy { it.key }
         if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
         // The owner's own groups.
@@ -309,18 +324,25 @@ class LiveTvActivity : Activity() {
         // What is on now, by kind ("Şimdi · Film", "Şimdi · Spor"…), from the TV guide.
         names.addAll(LiveTv.nowTabs(this).map { it.first })
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
-        val all = LiveTv.shownChannels(this)
-        names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
+        val all = LiveTv.ofSection(LiveTv.shownChannels(this), section)
+        names.addAll(LiveTv.sourceGroupsOf(section).filter { LiveTv.ofSource(it, all).isNotEmpty() })
         // A category whose channels were all moved elsewhere is left out.
         val used = all.mapTo(HashSet()) { it.group }
         // A locked category keeps its tab (with a lock) while its channels are out of sight.
         val shut = LiveTv.shutGroups(this)
         val lockedUsed = if (shut.isEmpty()) emptySet() else LiveTv.channels.mapTo(HashSet()) { it.group }
         names.addAll(LiveTv.shownGroups(this).filter { it in used || (it in shut && it in lockedUsed) })
-        return names.distinct()
+        // In a section, a tab with none of its channels goes (a locked category keeps its tab).
+        if (section.isEmpty()) return names.distinct()
+        return names.distinct().filter { it == ALL || it == SEARCH || it in shut || channelsOf(it).isNotEmpty() }
     }
 
-    private fun channelsOf(name: String): List<LiveTv.Channel> {
+    /** The channels of tab [name], in the section shown. */
+    private fun channelsOf(name: String): List<LiveTv.Channel> =
+        // A search finds a channel in either section.
+        if (name == SEARCH) tabChannels(name) else LiveTv.ofSection(tabChannels(name), section)
+
+    private fun tabChannels(name: String): List<LiveTv.Channel> {
         val all = LiveTv.shownChannels(this)
         val byKey = LiveTv.channels.associateBy { it.key }
         return when (name) {
@@ -335,10 +357,12 @@ class LiveTvActivity : Activity() {
     }
 
     private fun draw(keepFocus: Boolean) {
+        drawSections()
         val names = tabNames()
         if (LiveTv.channels.isEmpty()) {
             tabsRow.removeAllViews()
             tabsScroll.visibility = View.GONE
+            sectionsRow.visibility = View.GONE
             showState(loading = false)
             return
         }
@@ -352,6 +376,63 @@ class LiveTvActivity : Activity() {
         for (n in names) tabsRow.addView(tabPill(n))
         val focusKey = if (keepFocus) landOn.ifEmpty { chosen?.key.orEmpty() } else landOn
         showTab(tab, focusKey)
+    }
+
+    /**
+     * "Abonelik" and "Eklentiler" when the channels come from both (else none, and the page is as
+     * before). The section chosen is kept; a channel both have is in both, its other ways behind it.
+     */
+    private fun drawSections() {
+        val all = LiveTv.sections()
+        if (section !in all) section = all.firstOrNull { it == Prefs(this).liveSection } ?: all.firstOrNull().orEmpty()
+        LiveTv.prefer = section
+        sectionsRow.removeAllViews()
+        sectionsRow.visibility = if (all.isEmpty()) View.GONE else View.VISIBLE
+        tabsLp.topMargin = ui.u(if (all.isEmpty()) 40 else 112)
+        tabsScroll.layoutParams = tabsLp
+        for (name in all) sectionsRow.addView(sectionPill(name))
+    }
+
+    private fun sectionPill(name: String): TextView {
+        val t = ui.text(name, 22, C.TEXT, 700)
+        t.isFocusable = true
+        t.isClickable = true
+        t.isSingleLine = true
+        t.setPadding(ui.u(34), ui.u(10), ui.u(34), ui.u(10))
+        fun style(f: Boolean) {
+            val on = name == section
+            t.background = when {
+                f -> ui.round(Color.WHITE, 26)
+                on -> ui.round(Color.argb(64, 255, 255, 255), 26)
+                else -> null
+            }
+            t.setTextColor(if (f) C.INK else if (on) C.TEXT else C.TEXT2)
+        }
+        style(false)
+        t.setOnFocusChangeListener { _, f -> style(f) }
+        t.setOnClickListener {
+            if (section == name) return@setOnClickListener
+            section = name
+            Prefs(this).liveSection = name
+            LiveTv.prefer = name
+            landOn = ""
+            for (i in 0 until sectionsRow.childCount) (sectionsRow.getChildAt(i) as? TextView)?.let { p -> p.onFocusChangeListener?.onFocusChange(p, p.isFocused) }
+            val names = tabNames()
+            if (tab !in names) tab = if (RECENT in names) RECENT else ALL
+            tabsRow.removeAllViews()
+            for (n in names) tabsRow.addView(tabPill(n))
+            showTab(tab, "")
+            // The remote stays on the section (the first channel is chosen, not focused).
+            t.post { t.requestFocus() }
+        }
+        // Down goes to the tabs.
+        t.setOnKeyListener { _, code, e ->
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.action == android.view.KeyEvent.ACTION_DOWN) {
+                (tabsRow.findViewWithTag<View>(tab) ?: tabsRow.getChildAt(0))?.requestFocus()
+                true
+            } else false
+        }
+        return t
     }
 
     private fun tabPill(name: String): TextView {
@@ -506,6 +587,22 @@ class LiveTvActivity : Activity() {
         markLp.setMargins(0, ui.u(12), ui.u(12), 0)
         mark.visibility = if (selecting && ch.key in picked) View.VISIBLE else View.GONE
         card.addView(mark, markLp)
+        // Where it comes from ("Abonelik +1", "Kool Türkiye"): shown when it says something.
+        val from = LiveTv.sourceLabel(ch)
+        val names = LiveTv.sourceNames(ch)
+        val showFrom = from.isNotEmpty() && !LiveTv.isRadio(ch) &&
+            (names.size > 1 || section == LiveTv.ADDONS || (section.isEmpty() && LiveTv.sourceGroups().isNotEmpty() && names[0] != LiveTv.SUBSCRIPTION))
+        if (showFrom) {
+            val chip = ui.text(from, 14, Color.WHITE, 700)
+            chip.isSingleLine = true
+            chip.ellipsize = TextUtils.TruncateAt.END
+            chip.maxWidth = ui.u(TILE_W / 2)
+            chip.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
+            chip.background = ui.round(Color.argb(140, 0, 0, 0), 8)
+            val chipLp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END)
+            chipLp.setMargins(0, 0, ui.u(12), ui.u(24))
+            card.addView(chip, chipLp)
+        }
         box.addView(card, ui.ll(ui.u(TILE_W), ui.u(TILE_H)))
         val name = ui.text(ch.name, 21, C.TEXT, 600)
         name.isSingleLine = true
@@ -1026,6 +1123,7 @@ class LiveTvActivity : Activity() {
     private fun watch(ch: LiveTv.Channel) {
         if (opening) return
         val list = shown.ifEmpty { listOf(ch) }
+        LiveTv.prefer = section
         LiveTv.watch(this, ch, list, if (tab == ALL) "Tüm kanallar" else tab, REQUEST_WATCH,
             opening = {
                 opening = true

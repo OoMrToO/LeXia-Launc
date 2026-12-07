@@ -121,6 +121,10 @@ class Prefs(ctx: Context) {
     var liveFailed: String get() = str("liveFailed"); set(v) = putStr("liveFailed", v)
     /** The source each channel last opened from (JSON: channel key → "Abonelik" or an add-on's name). */
     var liveWorked: String get() = str("liveWorked"); set(v) = putStr("liveWorked", v)
+    /** Each source's record for each channel (JSON, `LiveHealth`): opening time, failures, stalls, last success, switches. */
+    var liveHealth: String get() = str("liveHealth"); set(v) = putStr("liveHealth", v)
+    /** The Canlı TV page's section: "Abonelik" or "Eklentiler" (empty: the first there is). */
+    var liveSection: String get() = str("liveSection"); set(v) = putStr("liveSection", v)
     /** How often each channel was watched (JSON: channel key → count). */
     var liveCounts: String get() = str("liveCounts"); set(v) = putStr("liveCounts", v)
     /** Canlı TV order: 0 by number, 1 by name, 2 most watched first. */
