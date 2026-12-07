@@ -36,3 +36,8 @@ Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de dene
 - 27. Görüntü kalitesi rozeti (kanal kartında gerçek kalite: 4K, FHD, HD).
 - 29. Kanal rengi (logodan renk; kart, açılış ve seçili satır bu renkte parlar).
 - 32. Logo şeridi (▲▼ ile kanal değişirken logolar kenarda kayar).
+
+## Oynatıcı: kabul edildi, "okey" deyince yapılacak (7 Aralık)
+- 34. Bitiş saati ("22:41'de biter"; duraklatma/sarmada güncellenir).
+- 36. Yumuşak ses (başlarken ve duraklatmadan dönerken yarım saniyede yükselir).
+- 37. Teknik bilgi kartı (çözünürlük, bit hızı, ses biçimi, tampon, atlanan kare).
