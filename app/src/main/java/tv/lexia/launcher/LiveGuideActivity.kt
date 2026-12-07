@@ -27,8 +27,8 @@ import java.util.concurrent.Executors
  * The TV guide, as a TV box shows it: the channels down the left, their programmes hour by hour
  * across, a red line at the present minute. ▲ ▼ go through the channels, ◀ ▶ through the
  * programmes (the hours follow), CH+ / CH− a page at a time, the number keys jump to a channel.
- * OK on what is on now (or already over) opens the channel; on a later programme it sets a
- * reminder (OK again takes it away). The chosen programme is told large at the top.
+ * OK on a programme opens its card: İzle (on now), Hatırlat (later), Kanalı aç (over), and its
+ * page when it is a known film or series. The chosen programme is told large at the top.
  */
 class LiveGuideActivity : Activity() {
 
@@ -111,7 +111,7 @@ class LiveGuideActivity : Activity() {
         grid.work = work
         box.addView(grid, ui.ll(m, 0, top = 16, weight = 1f))
 
-        val hint = ui.text("▲ ▼  Kanal     ◀ ▶  Saat     OK  İzle / Hatırlat     CH+ CH−  Sayfa     0–9  Kanal no", 17, C.TEXT3, 500)
+        val hint = ui.text("▲ ▼  Kanal     ◀ ▶  Saat     OK  Program kartı     CH+ CH−  Sayfa     0–9  Kanal no", 17, C.TEXT3, 500)
         hint.gravity = Gravity.CENTER
         box.addView(hint, ui.ll(m, w, top = 6, bottom = 22))
         frame.addView(box, ui.fl(m, m))
@@ -186,23 +186,54 @@ class LiveGuideActivity : Activity() {
         val span = "${LiveTv.clock(p.start)} – ${LiveTv.clock(p.end)}"
         val mins = ((p.end - p.start) / 60_000L).toInt()
         meta.text = when {
-            t in p.start until p.end -> "$span  ·  ${((p.end - t) / 60_000L).coerceAtLeast(1)} dk kaldı  ·  OK ile izle"
-            p.end <= t -> "$span  ·  OK ile kanalı aç"
-            reminded -> "$span  ·  $mins dk  ·  OK ile hatırlatıcıyı kaldır"
-            else -> "$span  ·  $mins dk  ·  OK ile hatırlat"
+            t in p.start until p.end -> "$span  ·  ${((p.end - t) / 60_000L).coerceAtLeast(1)} dk kaldı"
+            p.end <= t -> "$span  ·  Bitti"
+            reminded -> "$span  ·  $mins dk  ·  Hatırlatıcı kurulu"
+            else -> "$span  ·  $mins dk"
         }
         about.text = p.about
     }
 
+    /**
+     * OK on a programme: its card first (as Apple TV shows one): picture and what it is when it is a
+     * known film or series, when, what it is about; İzle (on now) or Hatırlat (later), its page.
+     */
     private fun pick(ch: LiveTv.Channel, p: LiveGuide.Prog?) {
+        if (p == null) return watch(ch)
         val t = System.currentTimeMillis()
-        if (p != null && p.start > t) {
-            val on = LiveReminders.toggle(this, ch.key, ch.name, p.title, p.start)
-            Glass.toast(this, if (on) "Hatırlatıcı kuruldu: ${LiveReminders.whenText(p.start)} ${p.title}" else "Hatırlatıcı kaldırıldı")
+        Thread {
+            // A moment at most for the film or series it is; the card does not wait longer.
+            val task = java.util.concurrent.FutureTask { runCatching { LiveTv.lookUp(p.title) }.getOrNull() }
+            Thread(task).start()
+            val found = try { task.get(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Exception) { null }
+            runOnUiThread { if (!isFinishing) card(ch, p, found, t) }
+        }.start()
+    }
+
+    private fun card(ch: LiveTv.Channel, p: LiveGuide.Prog, found: Pick?, t: Long) {
+        val on = t in p.start until p.end
+        val later = p.start > t
+        val set = later && LiveReminders.isSet(this, ch.key, p.start)
+        val kind = found?.let { f -> listOf(if (f.isSeries) "Dizi" else "Film", f.year, f.genres.firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ") }
+            ?: p.kind
+        val whenText = if (on) "Şimdi · ${LiveTv.untilText(p.end)}" else if (later) LiveReminders.whenText(p.start) + " – " + LiveTv.clock(p.end)
+            else LiveTv.clock(p.start) + " – " + LiveTv.clock(p.end) + " · Bitti"
+        val subtitle = listOf(ch.name, whenText, kind).filter { it.isNotBlank() }.joinToString("  ·  ")
+        val buttons = ArrayList<Pair<String, () -> Unit>>()
+        if (on) buttons.add("İzle" to { watch(ch) })
+        if (later) buttons.add((if (set) "Hatırlatıcıyı kaldır" else "Hatırlat") to {
+            val now = LiveReminders.toggle(this, ch.key, ch.name, p.title, p.start)
+            Glass.toast(this, if (now) "Hatırlatıcı kuruldu: ${LiveReminders.whenText(p.start)} ${p.title}" else "Hatırlatıcı kaldırıldı")
             grid.invalidate()
             showChosen(ch, p)
-            return
-        }
+        })
+        if (!on && !later) buttons.add("Kanalı aç" to { watch(ch) })
+        if (found != null) buttons.add((if (found.isSeries) "Dizinin sayfası" else "Filmin sayfası") to { DetailActivity.open(this, found, full = true) })
+        buttons.add("Kapat" to {})
+        Dialogs.programme(this, p.title, subtitle, p.about.ifBlank { found?.overview.orEmpty() }, found?.backdrop.orEmpty(), buttons)
+    }
+
+    private fun watch(ch: LiveTv.Channel) {
         if (fromPlayer) {
             com.nuvio.tv.LeXiaLive.zapRequest = ch.key
             finish()
@@ -367,6 +398,8 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> step(visibleRows())
             KeyEvent.KEYCODE_DPAD_LEFT -> side(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> side(1)
+            // Red (or Rehber) again: the guide closes, as it opened.
+            KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_GUIDE -> (context as? android.app.Activity)?.finish()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (event.repeatCount == 0) channels.getOrNull(row)?.let { onPick(it, chosen()) }
             }

@@ -374,6 +374,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
         androidx.compose.runtime.DisposableEffect(Unit) {
             LeXiaLive.on = true
+            LeXiaLive.host = java.lang.ref.WeakReference(this@LeXiaPlayerActivity)
             LeXiaLive.remind = { key, title, channel -> control.showReminder(key, title, channel); true }
             onDispose {
                 LeXiaLive.on = false

@@ -87,7 +87,13 @@ object LeXiaLive {
         /** The programme's picture (a film's or series' backdrop); empty for news and the like. */
         val art: String,
         /** How far the programme on now has gone, 0–1; negative when unknown. */
-        val progress: Float
+        val progress: Float,
+        /** What the programme is when known: "Dizi · 2019 · Dram". */
+        val meta: String = "",
+        /** The programme has a LeXia page (a film or series): ▶ on the card opens it. */
+        val page: Boolean = false,
+        /** The programme's picture, large (the opening screen and the list's glass). */
+        val bigArt: String = ""
     )
 
     /** A category of the list: "Favoriler", "Tüm kanallar", "Spor"… */
@@ -112,6 +118,10 @@ object LeXiaLive {
     @Volatile var playingFrom: String = ""
     /** Told when a channel would not open (every way tried). */
     @Volatile var onFailed: ((String) -> Unit)? = null
+    /** Opens the LeXia page of what is on [key] now (a film or series), over [host]. */
+    @Volatile var openPage: ((host: android.app.Activity, key: String) -> Unit)? = null
+    /** The player showing live TV, for what opens over it. */
+    @Volatile var host: java.lang.ref.WeakReference<android.app.Activity>? = null
     /** Loud and quiet channels evened out (the player's night sound, while live TV plays). */
     @Volatile var evenSound: Boolean = true
     /** Where each channel's own picture fit and sound language are kept (set by the player). */
@@ -289,9 +299,10 @@ class LeXiaLiveController(
 
     // ── The list ────────────────────────────────────────────────────────────────
 
-    fun openList(categories: Boolean = false) {
+    fun openList(categories: Boolean = false, group: String = "") {
         if (LeXiaLive.groups.isEmpty()) return
-        cat = playingCat.coerceIn(0, LeXiaLive.groups.lastIndex)
+        val named = if (group.isEmpty()) -1 else LeXiaLive.groups.indexOfFirst { it.name == group }
+        cat = if (named >= 0) named else playingCat.coerceIn(0, LeXiaLive.groups.lastIndex)
         row = rows().indexOf(current).coerceAtLeast(0)
         inCategories = categories
         touched = now()
@@ -352,6 +363,8 @@ class LeXiaLiveController(
         neighbourJob?.cancel()
         cardUntil = now() + CARD_MS
         cardLong = false
+        // The sound goes down softly rather than cutting off; it comes up with the new picture.
+        fade(0f, 160L)
         open(key, 0)
         // The card shows what is on now, read afresh.
         scope.launch {
@@ -490,8 +503,21 @@ class LeXiaLiveController(
                 if (up && previous.isNotBlank()) zap(previous)
                 return true
             }
-            KeyEvent.KEYCODE_GUIDE -> {
+            KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_PROG_RED -> {
                 if (up) { if (LeXiaLive.openGuide != null) LeXiaLive.openGuide?.invoke() else openList() }
+                return true
+            }
+            // The coloured keys, as on a TV box: green favourites, yellow recent, blue the categories.
+            KeyEvent.KEYCODE_PROG_GREEN -> {
+                if (up) openList(group = "Favoriler")
+                return true
+            }
+            KeyEvent.KEYCODE_PROG_YELLOW -> {
+                if (up) openList(group = "Son izlenenler")
+                return true
+            }
+            KeyEvent.KEYCODE_PROG_BLUE -> {
+                if (up) openList(categories = true)
                 return true
             }
         }
@@ -542,7 +568,19 @@ class LeXiaLiveController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
-                if (up) { if (cardShown && cardLong) hideCard() else showCard() }
+                if (up) {
+                    val item = LeXiaLive.get(cardKey)
+                    val host = LeXiaLive.host?.get()
+                    when {
+                        // ▶ again on the card of a film or series: its LeXia page.
+                        k == KeyEvent.KEYCODE_DPAD_RIGHT && cardShown && cardLong && item?.page == true && host != null -> {
+                            hideCard()
+                            LeXiaLive.openPage?.invoke(host, cardKey)
+                        }
+                        cardShown && cardLong -> hideCard()
+                        else -> showCard()
+                    }
+                }
                 return true
             }
             KeyEvent.KEYCODE_MENU -> {
@@ -616,7 +654,24 @@ class LeXiaLiveController(
         }
     }
 
+    private var fadeJob: Job? = null
+
+    /** The player's sound eased to [to] (0–1) over [ms]. */
+    private fun fade(to: Float, ms: Long) {
+        val exo = vm.exoPlayer ?: return
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            val from = runCatching { exo.volume }.getOrDefault(1f)
+            val steps = 10
+            for (i in 1..steps) {
+                runCatching { exo.volume = from + (to - from) * i / steps }
+                delay(ms / steps)
+            }
+        }
+    }
+
     private fun giveUp() {
+        fade(1f, 1L)
         if (current.isNotBlank()) {
             LeXiaLive.failed[current] = true
             LeXiaLive.onFailed?.invoke(current)
@@ -762,6 +817,7 @@ class LeXiaLiveController(
                 opening = false
                 rounds = 0
                 if (note == RECONNECTING || note == TRYING || note == GAVE_UP) note = ""
+                fade(1f, 550L)
                 LeXiaLive.failed.remove(current)
                 LeXiaLive.onPlaying?.invoke(current)
                 looksFor(current)
@@ -880,6 +936,17 @@ private fun LiveList(c: LeXiaLiveController) {
     val group = groups.getOrNull(c.cat) ?: return
     val rows = c.rows()
     Box(Modifier.fillMaxSize().alpha(shown)) {
+        // Frosted glass: the chosen channel's programme picture shows through the dark (Apple TV).
+        val pickedKey = rows.getOrNull(c.row)?.let { if (it == LeXiaLiveController.PREVIOUS) c.previous else it }
+        val glassArt = pickedKey?.let { LeXiaLive.get(it) }?.let { it.bigArt.ifBlank { it.art } }.orEmpty()
+        androidx.compose.animation.Crossfade(glassArt, animationSpec = tween(450), label = "glass") { art ->
+            if (art.isNotBlank()) AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(art).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxHeight().width(820.dp).alpha(0.38f)
+            )
+        }
         // The left half darkens softly; the picture stays clear on the right.
         Box(
             Modifier.fillMaxHeight().width(820.dp).background(
@@ -1176,11 +1243,22 @@ private fun Opening(c: LeXiaLiveController) {
     if (alpha <= 0.001f) return
     val item = LeXiaLive.get(c.cardKey) ?: return
     val shape = RoundedCornerShape(26.dp)
+    // The programme on now behind it, darkened, as a cinema's curtain (none for news and the like).
+    val art = item.bigArt.ifBlank { item.art }
     Box(
-        Modifier.fillMaxSize().alpha(alpha)
-            .background(Brush.radialGradient(listOf(Color(0xFF1B1D24), Color(0xFF07080A)), radius = 1400f)),
+        Modifier.fillMaxSize().alpha(alpha).background(Color(0xFF07080A)),
         contentAlignment = Alignment.Center
     ) {
+        if (art.isNotBlank()) AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current).data(art).crossfade(true).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().alpha(0.5f)
+        )
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+            listOf(Color(if (art.isNotBlank()) 0x8C0B0C10 else 0xFF1B1D24), Color(if (art.isNotBlank()) 0xEB07080A else 0xFF07080A)),
+            radius = 1400f
+        )))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // The logo alone, large (TV, 7 Aralık: a logo with its own white square sat in a grey
             // box, a box in a box). Only a channel without a logo gets the glass tile and its initials.
@@ -1291,8 +1369,9 @@ private fun ChannelCard(c: LeXiaLiveController) {
             ) {
                 KeyHint("▲ ▼", "Kanal")
                 KeyHint("OK", "Kanal listesi")
-                KeyHint("◀", "Kategoriler")
-                KeyHint("OK basılı", "Seçenekler")
+                if (item.page) KeyHint("▶", if (item.meta.startsWith("Film")) "Filmin sayfası" else "Dizinin sayfası")
+                else KeyHint("◀", "Kategoriler")
+                KeyHint("Kırmızı", "Rehber")
             }
         }
     }
@@ -1353,6 +1432,13 @@ private fun LiveHeader(item: LeXiaLive.Item, moving: Boolean = false) {
                 style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = if (item.title.isBlank()) 0.6f else 1f)),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp)
+            )
+            // The programme known as a film or series: what it is.
+            if (item.meta.isNotBlank()) Text(
+                item.meta,
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
             )
             if (item.until.isNotBlank() || item.progress >= 0f) Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item.progress >= 0f) Progress(item.progress, false, Modifier.width(170.dp))

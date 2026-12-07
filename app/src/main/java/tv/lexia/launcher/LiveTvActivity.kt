@@ -549,7 +549,7 @@ class LiveTvActivity : Activity() {
         val from = LiveTv.sourceNames(ch).joinToString(" + ")
         where.text = listOf(ch.name, if (ch.number > 0) "${ch.number}" else "", from).filter { it.isNotBlank() }.joinToString("  ·  ")
         title.text = n?.title ?: ch.name
-        about.text = n?.about?.takeIf { it.isNotBlank() } ?: if (n == null) ch.group else ""
+        about.text = listOf(n?.meta.orEmpty(), n?.about.orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ").ifBlank { if (n == null) ch.group else "" }
         about.visibility = if (about.text.isNullOrBlank()) View.GONE else View.VISIBLE
         if (n != null) {
             timeRow.visibility = View.VISIBLE
@@ -622,6 +622,7 @@ class LiveTvActivity : Activity() {
         items.add((if (isFav) "Favorilerden çıkar" else "Favorilere ekle") to { toggleFavourite(ch) })
         if (isFav && at > 0) items.add("Favorilerde yukarı taşı" to { moveFavourite(ch, -1) })
         if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
+        LiveTv.nowOf(ch)?.pick?.let { p -> items.add((if (p.isSeries) "Dizinin sayfası" else "Filmin sayfası") + ": " + p.title to { DetailActivity.open(this, p, full = true) }) }
         items.add("TV Rehberinde aç" to { openGuide() })
         items.add("Kanalı gizle" to { hide(ch) })
         val dead = LiveTv.failedKeys(this).size
@@ -690,6 +691,15 @@ class LiveTvActivity : Activity() {
         }
     }
 
+    private fun jumpTab(name: String, none: String) {
+        if (name !in tabNames()) {
+            Glass.toast(this, none)
+            return
+        }
+        tab = name
+        draw(keepFocus = false)
+    }
+
     /** Number keys on the page: the channel with that number, among every channel. */
     private fun jumpTo(number: String) {
         val n = number.toIntOrNull() ?: return
@@ -717,7 +727,11 @@ class LiveTvActivity : Activity() {
                     main.postDelayed(typedGo, 1_300L)
                     return true
                 }
-                android.view.KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
+                android.view.KeyEvent.KEYCODE_GUIDE, android.view.KeyEvent.KEYCODE_PROG_RED -> { openGuide(); return true }
+                // The coloured keys, as on a TV box: green favourites, yellow recent, blue search.
+                android.view.KeyEvent.KEYCODE_PROG_GREEN -> { jumpTab(FAVS, "Henüz favori kanal yok · uzun bas › Favorilere ekle"); return true }
+                android.view.KeyEvent.KEYCODE_PROG_YELLOW -> { jumpTab(RECENT, "Henüz izlenen kanal yok"); return true }
+                android.view.KeyEvent.KEYCODE_PROG_BLUE -> { search(); return true }
                 android.view.KeyEvent.KEYCODE_SEARCH -> { search(); return true }
                 android.view.KeyEvent.KEYCODE_MENU -> { chosen?.let(::menu); return true }
             }

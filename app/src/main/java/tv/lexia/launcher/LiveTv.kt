@@ -38,13 +38,16 @@ internal object LiveTv {
                 val arr = o.optJSONArray("s") ?: return null
                 val sources = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Source::from) }
                 if (sources.isEmpty()) return null
-                return Channel(o.optString("k"), shownName(o.optString("n")), o.optInt("u"), o.optString("o"), o.optString("g"), sources)
+                val name = shownName(o.optString("n"))
+                return Channel(o.optString("k"), name, o.optInt("u"), o.optString("o").ifBlank { LiveLogos.of(name) }, o.optString("g"), sources)
             }
         }
     }
 
     /** What is on a channel: now, and the one after. [art] is a TMDB backdrop path, or empty. */
-    class Now(val title: String, val start: Long, val end: Long, val about: String, val next: String, val nextAt: Long, val art: String) {
+    class Now(val title: String, val start: Long, val end: Long, val about: String, val next: String, val nextAt: Long, val art: String, val pick: Pick? = null) {
+        /** What it is when known: "Dizi · 2019 · Dram". */
+        val meta: String get() = pick?.let { p -> listOf(if (p.isSeries) "Dizi" else "Film", p.year, p.genres.firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ") }.orEmpty()
         val progress: Float get() = if (end > start) ((System.currentTimeMillis() - start).toFloat() / (end - start)).coerceIn(0f, 1f) else -1f
         val current: Boolean get() = System.currentTimeMillis() in start until end
     }
@@ -95,6 +98,7 @@ internal object LiveTv {
         if (!memoryRead) {
             memoryRead = true
             readMemory(ctx)
+            LiveLogos.load(ctx)
         }
         if (channels.isNotEmpty()) return channels
         return try {
@@ -117,6 +121,7 @@ internal object LiveTv {
             memoryRead = true
             readMemory(app)
         }
+        LiveLogos.load(app)
         // The TV guide comes in beside the channels.
         Thread { runCatching { LiveGuide.ensure(app) } }.start()
         val portal = stalker(app)
@@ -181,7 +186,7 @@ internal object LiveTv {
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
-            Channel(ch.key, ch.name, ch.number, ch.logo, ch.group, sources.toList())
+            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, sources.toList())
         }
         problem = if (list.isEmpty()) why.ifEmpty { if (portal == null) "" else "Abonelikte kanal görünmüyor" } else ""
         if (list.isNotEmpty() || channels.isEmpty()) {
@@ -282,7 +287,7 @@ internal object LiveTv {
             if (at >= 0) {
                 val p = list[at]
                 val next = list.getOrNull(at + 1)
-                val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+                val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title), pickFor(p.title))
                 now[ch.key] = n
                 return n
             }
@@ -300,7 +305,7 @@ internal object LiveTv {
         if (at < 0) return null
         val p = list[at]
         val next = list.getOrNull(at + 1)
-        val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+        val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title), pickFor(p.title))
         now[ch.key] = n
         return n
     }
@@ -322,12 +327,25 @@ internal object LiveTv {
     }
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
+    private fun cleanTitle(title: String) = title
+        .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+        .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
+        .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
+        .trim()
+
+    /** The film or series a programme is (its LeXia page), once [artFor] found it. */
+    fun pickFor(title: String): Pick? = picks[cleanTitle(title)]
+
+    /** Finds the film or series a programme is (off the main thread); null for news and the like. */
+    fun lookUp(title: String): Pick? {
+        artFor(title)
+        return pickFor(title)
+    }
+
+    private val picks = ConcurrentHashMap<String, Pick>()
+
     private fun artFor(title: String): String {
-        val clean = title
-            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-            .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
-            .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
-            .trim()
+        val clean = cleanTitle(title)
         if (clean.length < 2) return ""
         art[clean]?.let { return it }
         val found = try {
@@ -338,6 +356,7 @@ internal object LiveTv {
                 // Only a whole-title match: a news bulletin must not show some film's picture.
                 .filter { TmdbDiscover.searchRank(clean, it) >= 30.0 }
                 .maxByOrNull { TmdbDiscover.searchRank(clean, it) }
+                ?.also { o -> TmdbDiscover.pickOf(o, o.optString("media_type"))?.let { picks[clean] = it } }
                 ?.optString("backdrop_path").orEmpty()
         } catch (e: Exception) {
             return ""
@@ -434,7 +453,10 @@ internal object LiveTv {
             until = if (n != null && n.end > 0) untilText(n.end) else "",
             next = n?.next.orEmpty(),
             art = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w300${n.art}" else "",
-            progress = n?.progress ?: -1f
+            progress = n?.progress ?: -1f,
+            meta = n?.meta.orEmpty(),
+            page = n?.pick != null,
+            bigArt = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w780${n.art}" else ""
         )
     }
 
@@ -491,6 +513,8 @@ internal object LiveTv {
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
         LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
         LeXiaLive.onFailed = { key -> setFailed(app, key, true) }
+        // ▶ on the card of a film or series on now: its LeXia page, over the player.
+        LeXiaLive.openPage = { host, key -> byKey(key)?.let { nowOf(it)?.pick }?.let { DetailActivity.open(host, it, full = true) } }
         LeXiaLive.evenSound = Prefs(app).liveEvenSound
         LeXiaLive.failed.clear()
         failedKeys(app).forEach { LeXiaLive.failed[it] = true }

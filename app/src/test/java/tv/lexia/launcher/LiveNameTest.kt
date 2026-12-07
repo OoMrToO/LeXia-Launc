@@ -25,4 +25,15 @@ class LiveNameTest {
         assertEquals("Belgesel", LiveGuide.kindOf("Gezi & Seyahat"))
         assertEquals("", LiveGuide.kindOf("Magazin"))
     }
+
+    @Test fun logosByName() {
+        LiveLogos.use(LiveLogos.build(listOf("kanal-d-tr.png", "show-tr.png", "trt-1-hd-tr.png", "trt-1-tr.png", "now-tr.png",
+            "bein-movies-turk-hd-hz-tr.png", "bein-movies-turk-hd-tr.png", "star-tv-tr.png")))
+        assertEquals(true, LiveLogos.of("Kanal D HD").endsWith("kanal-d-tr.png"))
+        assertEquals(true, LiveLogos.of("Show TV").endsWith("show-tr.png"))
+        assertEquals(true, LiveLogos.of("NOW TV 4K").endsWith("now-tr.png"))
+        assertEquals(true, LiveLogos.of("Star TV").endsWith("star-tv-tr.png"))
+        assertEquals(true, LiveLogos.of("beIN MOVIES TURK HD").endsWith("bein-movies-turk-hd-hz-tr.png"))
+        assertEquals("", LiveLogos.of("Bilinmeyen Kanal"))
+    }
 }
