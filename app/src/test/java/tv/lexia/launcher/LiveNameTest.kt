@@ -36,4 +36,15 @@ class LiveNameTest {
         assertEquals(true, LiveLogos.of("beIN MOVIES TURK HD").endsWith("bein-movies-turk-hd-hz-tr.png"))
         assertEquals("", LiveLogos.of("Bilinmeyen Kanal"))
     }
+
+    // As LiveReminders.seriesName (that object needs the main thread, which a plain test has not).
+    private fun series(t: String) = LiveTv.cleanTitle(t).lowercase(java.util.Locale("tr", "TR")).trim()
+
+    @Test fun seriesKeepsItsName() {
+        assertEquals("kızılcık şerbeti", series("Kızılcık Şerbeti 85. Bölüm"))
+        assertEquals("kızılcık şerbeti", series("Kızılcık Şerbeti (Yeni Bölüm)"))
+        assertEquals("yalı çapkını", series("Yalı Çapkını - 3. Sezon"))
+        assertEquals(0, LiveGuide.kindColor("Magazin"))
+        assertEquals(true, LiveGuide.kindColor("Spor") != 0)
+    }
 }

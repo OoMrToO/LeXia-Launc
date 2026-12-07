@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -130,6 +132,70 @@ object LeXiaLive {
     @Volatile var setAspect: ((String) -> Unit)? = null
     /** The fit live TV uses for a channel with none of its own (the owner's usual). */
     @Volatile var usualAspect: String = ""
+
+    /** What a channel really sends, seen when it last played: "4K", "FHD · 50 fps"… */
+    val quality = mutableStateMapOf<String, String>()
+    /** Each channel's own colour, taken from its logo (0 when it has none to give). */
+    val tone = mutableStateMapOf<String, Int>()
+
+    fun qualityOf(key: String): String = quality[key] ?: looks?.getString("q:$key", null).orEmpty()
+
+    fun toneOf(key: String): Int = tone[key] ?: looks?.getInt("c:$key", 0) ?: 0
+
+    fun keepQuality(key: String, q: String) {
+        if (q.isEmpty() || quality[key] == q) return
+        quality[key] = q
+        looks?.edit()?.putString("q:$key", q)?.apply()
+    }
+
+    fun keepTone(key: String, c: Int) {
+        if (tone[key] == c) return
+        tone[key] = c
+        looks?.edit()?.putInt("c:$key", c)?.apply()
+    }
+
+    /** "4K", "FHD", "HD", "SD" from the picture's height; with the frame rate when it is high. */
+    fun qualityText(height: Int, fps: Float): String {
+        if (height <= 0) return ""
+        val q = when {
+            height >= 1800 -> "4K"
+            height >= 1000 -> "FHD"
+            height >= 700 -> "HD"
+            else -> "SD"
+        }
+        return if (fps >= 47f) "$q · ${Math.round(fps)} fps" else q
+    }
+
+    /**
+     * A logo's own colour: its most common strong hue (white, black and greys left out), made bright
+     * enough to glow on a dark screen. 0 when the logo is plain.
+     */
+    fun toneFrom(b: android.graphics.Bitmap): Int {
+        val small = try { android.graphics.Bitmap.createScaledBitmap(b, 24, 24, true) } catch (e: Exception) { return 0 }
+        val weight = FloatArray(12)
+        val sums = Array(12) { FloatArray(3) }
+        val hsv = FloatArray(3)
+        var seen = 0
+        for (y in 0 until 24) for (x in 0 until 24) {
+            val px = small.getPixel(x, y)
+            if (android.graphics.Color.alpha(px) < 128) continue
+            seen++
+            android.graphics.Color.colorToHSV(px, hsv)
+            if (hsv[1] < 0.35f || hsv[2] < 0.25f) continue
+            val bin = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
+            val w = hsv[1] * hsv[2]
+            weight[bin] += w
+            sums[bin][0] += hsv[0] * w
+            sums[bin][1] += hsv[1] * w
+            sums[bin][2] += hsv[2] * w
+        }
+        if (small !== b) small.recycle()
+        val best = weight.indices.maxByOrNull { weight[it] } ?: return 0
+        // A few coloured dots in a plain logo are not its colour.
+        if (seen == 0 || weight[best] < seen * 0.06f) return 0
+        val w = weight[best]
+        return android.graphics.Color.HSVToColor(floatArrayOf(sums[best][0] / w, (sums[best][1] / w).coerceIn(0.55f, 0.9f), 0.92f))
+    }
 
     /** Hands over every channel, the categories, the one to play and the category it is in. */
     fun set(items: List<Item>, groups: List<Group>, current: String, group: String) {
@@ -225,6 +291,12 @@ class LeXiaLiveController(
             reminder = null
         }
     }
+
+    /** The logo strip at the side shows until this time (elapsed ms): ▲ ▼ are moving through the channels. */
+    var stripUntil by mutableStateOf(0L)
+        private set
+    /** The channels ▲ ▼ move through, in order. */
+    val stepKeys: List<String> get() = LeXiaLive.groups.getOrNull(playingCat)?.keys.orEmpty()
 
     /** The channel ▲ ▼ are moving to, opened once the remote rests (empty when none). */
     var pending by mutableStateOf("")
@@ -385,6 +457,7 @@ class LeXiaLiveController(
         pending = target
         cardLong = false
         cardUntil = now() + CARD_MS
+        stripUntil = now() + STRIP_MS
         // Its link is fetched while the remote is still moving, so it opens the moment it rests.
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) { runCatching { LeXiaLive.prefetch?.invoke(target) } }
@@ -807,7 +880,14 @@ class LeXiaLiveController(
         val playing = s.isPlaying && !s.showLoadingOverlay && !s.isBuffering && s.error == null
         if (playing) {
             lastGood = t
-            if (started) keepLooks(t)
+            if (started) {
+                keepLooks(t)
+                // What the channel really sends, once it has settled.
+                if (exo != null && t - switchedAt > 3_000L) {
+                    val f = runCatching { exo.videoFormat }.getOrNull()
+                    if (f != null && f.height > 0) LeXiaLive.keepQuality(current, LeXiaLive.qualityText(minOf(f.width, f.height).takeIf { it > 0 } ?: f.height, f.frameRate))
+                }
+            }
             if (!started) {
                 started = true
                 everPlayed = true
@@ -855,6 +935,8 @@ class LeXiaLiveController(
         private const val MAX_ATTEMPTS = 12
         private const val CARD_MS = 4_000L
         private const val CARD_LONG_MS = 8_000L
+        /** The logo strip stays this long after the last ▲ ▼. */
+        private const val STRIP_MS = 1_600L
         /** ▲ ▼ wait this long for the next press before the channel opens. */
         private const val STEP_REST_MS = 300L
         private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
@@ -890,6 +972,7 @@ fun LeXiaLiveLayer(control: LeXiaLiveController) {
         Opening(control)
         LiveList(control)
         ChannelCard(control)
+        LogoStrip(control)
         TypedNumber(control)
         ReminderCard(control)
         if (control.note.isNotBlank() && !control.coverShown) Text(
@@ -1074,9 +1157,10 @@ private fun Logo(item: LeXiaLive.Item?, chosen: Boolean, modifier: Modifier) {
     ) {
         val logo = item?.logo.orEmpty()
         if (logo.isNotBlank()) AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).data(logo).crossfade(true).build(),
+            model = ImageRequest.Builder(LocalContext.current).data(logo).crossfade(true).allowHardware(false).build(),
             contentDescription = item?.name,
             contentScale = ContentScale.Fit,
+            onSuccess = { st -> item?.key?.let { k -> learnTone(k) { st.result.image.toBitmap() } } },
             modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)
         ) else Text(
             initials(item?.name.orEmpty()),
@@ -1085,16 +1169,41 @@ private fun Logo(item: LeXiaLive.Item?, chosen: Boolean, modifier: Modifier) {
     }
 }
 
+/** Logos already looked at for their colour this time (a plain one gives none, and is not asked again). */
+private val toneTried = java.util.Collections.synchronizedSet(HashSet<String>())
+
+/** The channel's colour from its logo, once. */
+private fun learnTone(key: String, bitmap: () -> android.graphics.Bitmap) {
+    if (LeXiaLive.toneOf(key) != 0 || !toneTried.add(key)) return
+    val c = runCatching { LeXiaLive.toneFrom(bitmap()) }.getOrDefault(0)
+    if (c != 0) LeXiaLive.keepTone(key, c)
+}
+
+/** A small chip with what the channel really sends ("FHD"). */
+@Composable
+private fun QualityChip(text: String, dark: Boolean, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, color = if (dark) InkSoft else Color.White.copy(alpha = 0.8f)),
+        maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(5.dp))
+            .border(1.dp, if (dark) Color(0x33000000) else Color.White.copy(alpha = 0.3f), RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    )
+}
+
 private fun initials(name: String): String =
     name.split(' ', '-', '.').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
 
 @Composable
-private fun Plate(chosen: Boolean, content: @Composable () -> Unit) {
+private fun Plate(chosen: Boolean, tone: Int = 0, content: @Composable () -> Unit) {
     val grow by animateFloatAsState(if (chosen) 1.035f else 1f, tween(150), label = "row")
     val shape = RoundedCornerShape(11.dp)
+    // The chosen line glows softly in its channel's colour.
+    val glow = if (tone != 0) Color(tone) else Color.Black
     Box(
         Modifier.fillMaxWidth().height(46.dp).scale(grow)
-            .then(if (chosen) Modifier.shadow(14.dp, shape) else Modifier)
+            .then(if (chosen) Modifier.shadow(if (tone != 0) 18.dp else 14.dp, shape, ambientColor = glow, spotColor = glow) else Modifier)
             .clip(shape)
             .background(if (chosen) Color.White else Color.Transparent)
     ) { content() }
@@ -1106,7 +1215,8 @@ private fun ChannelRow(key: String, chosen: Boolean, playing: Boolean) {
     val item = LeXiaLive.get(key) ?: return
     // Would not open when last tried: faded, "açılmadı" in place of what is on (still OK to try).
     val dead = LeXiaLive.failed[key] == true && !playing
-    Plate(chosen) {
+    val quality = LeXiaLive.qualityOf(key)
+    Plate(chosen, LeXiaLive.toneOf(key)) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp).alpha(if (dead && !chosen) 0.45f else 1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (item.number > 0) "${item.number}" else "",
@@ -1121,8 +1231,10 @@ private fun ChannelRow(key: String, chosen: Boolean, playing: Boolean) {
                     Text(
                         item.name,
                         style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (chosen) Ink else Color.White),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (quality.isNotEmpty()) QualityChip(quality.substringBefore(" ·"), chosen, Modifier.padding(start = 7.dp))
                 }
                 if (dead) Text(
                     "Son denemede açılmadı",
@@ -1259,6 +1371,12 @@ private fun Opening(c: LeXiaLiveController) {
             listOf(Color(if (art.isNotBlank()) 0x8C0B0C10 else 0xFF1B1D24), Color(if (art.isNotBlank()) 0xEB07080A else 0xFF07080A)),
             radius = 1400f
         )))
+        // The channel's own colour, a soft light behind its logo.
+        val tone = LeXiaLive.toneOf(item.key)
+        if (tone != 0) Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+            listOf(Color(tone).copy(alpha = 0.26f), Color.Transparent),
+            radius = 900f
+        )))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // The logo alone, large (TV, 7 Aralık: a logo with its own white square sat in a grey
             // box, a box in a box). Only a channel without a logo gets the glass tile and its initials.
@@ -1312,6 +1430,60 @@ private fun Opening(c: LeXiaLiveController) {
     }
 }
 
+/**
+ * While ▲ ▼ move through the channels: their logos down the right edge, sliding as the remote
+ * moves, the one landed on large and bright in the middle, its neighbours smaller and fading.
+ */
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun LogoStrip(c: LeXiaLiveController) {
+    val now = produceState(SystemClock.elapsedRealtime(), c.stripUntil) {
+        while (SystemClock.elapsedRealtime() < c.stripUntil) {
+            value = SystemClock.elapsedRealtime()
+            delay(120)
+        }
+        value = SystemClock.elapsedRealtime()
+    }
+    val shown = now.value < c.stripUntil && !c.open
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 140 else 380), label = "strip")
+    val keys = c.stepKeys
+    val at = keys.indexOf(c.cardKey)
+    // The strip follows the remote smoothly (a whole channel per press).
+    val target = at.coerceAtLeast(0).toFloat()
+    val pos by animateFloatAsState(target, tween(200), label = "stripPos")
+    if (alpha <= 0.001f || keys.size < 2 || at < 0) return
+    val step = 78f
+    Box(Modifier.fillMaxSize().alpha(alpha)) {
+        Box(
+            Modifier.align(Alignment.CenterEnd).padding(end = 36.dp).width(150.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x99000000)))),
+            contentAlignment = Alignment.Center
+        ) {
+            val near = (-3..3).map { at + it }
+            for (i in near) {
+                val k = keys[((i % keys.size) + keys.size) % keys.size]
+                val item = LeXiaLive.get(k) ?: continue
+                val d = i - pos
+                val far = kotlin.math.abs(d)
+                if (far > 3.2f) continue
+                val big = (1f - far.coerceAtMost(1f))
+                Box(
+                    Modifier.offset(y = (d * step).dp)
+                        .graphicsLayer {
+                            val sc = 0.78f + 0.32f * big
+                            scaleX = sc
+                            scaleY = sc
+                            this.alpha = (1f - far / 3.4f).coerceIn(0f, 1f) * (0.55f + 0.45f * big)
+                        }
+                ) {
+                    Logo(item, false, Modifier.size(width = 112.dp, height = 62.dp)
+                        .then(if (far < 0.5f) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(7.dp)) else Modifier))
+                }
+            }
+        }
+    }
+}
+
 /** A thin line with a light gliding along it: something is on its way. */
 @Composable
 private fun OpeningLine(modifier: Modifier) {
@@ -1349,16 +1521,19 @@ private fun ChannelCard(c: LeXiaLiveController) {
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(320), label = "card")
     if (alpha <= 0f || item == null) return
     val shape = RoundedCornerShape(22.dp)
+    val tone = LeXiaLive.toneOf(item.key)
+    val glow = if (tone != 0) Color(tone) else Color.Black
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.align(Alignment.BottomStart)
                 .padding(start = 48.dp, bottom = 40.dp)
                 .offset(y = (14 * (1f - alpha)).dp)
                 .alpha(alpha)
-                .shadow(24.dp, shape)
+                .shadow(24.dp, shape, ambientColor = glow, spotColor = glow)
                 .clip(shape)
                 .background(Glass)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                .background(Brush.horizontalGradient(listOf(glow.copy(alpha = if (tone != 0) 0.16f else 0f), Color.Transparent)))
+                .border(1.dp, if (tone != 0) glow.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f), shape)
                 .padding(14.dp)
         ) {
             LiveHeader(item, c.pending.isNotBlank())
@@ -1421,6 +1596,7 @@ private fun LiveHeader(item: LeXiaLive.Item, moving: Boolean = false) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = if (item.number > 0) 8.dp else 10.dp).weight(1f, fill = false)
                 )
+                LeXiaLive.qualityOf(item.key).takeIf { it.isNotEmpty() }?.let { QualityChip(it, false, Modifier.padding(start = 9.dp)) }
                 if (moving) Text(
                     "açılıyor…",
                     style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f)),

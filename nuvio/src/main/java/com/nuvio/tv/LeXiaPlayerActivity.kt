@@ -89,6 +89,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         })[PlayerViewModel::class.java]
         playerViewModel = viewModel
         val curtain = LeXiaCinema.enabled && savedInstanceState == null
+        com.nuvio.tv.ui.screens.player.LeXiaTech.shown = false
         setContent {
             // The player's windows in LeXia's colours (LeXiaTheme), Nuvio's code unchanged.
             LeXiaTheme.Wrap {
@@ -113,6 +114,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (curtain) Opening(viewModel)
                 Credits(viewModel)
                 com.nuvio.tv.ui.screens.player.LeXiaQualityCard(viewModel)
+                com.nuvio.tv.ui.screens.player.LeXiaTechCard(viewModel)
+                SoftSound(viewModel)
                 StartClock(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
@@ -124,6 +127,29 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         // "Görüntü" fits (crop, stretch, zoom) as a real size: this TV ignores a scaled video picture.
         com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
+    }
+
+    /**
+     * The sound never bursts in: when the film starts, and when it plays again after a pause or a
+     * stall, it rises from quiet to full in half a second.
+     */
+    @androidx.compose.runtime.Composable
+    private fun SoftSound(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val playing = state.isPlaying && !state.showLoadingOverlay
+        LaunchedEffect(playing) {
+            val exo = viewModel.exoPlayer ?: return@LaunchedEffect
+            if (!playing) return@LaunchedEffect
+            val steps = 10
+            for (i in 0..steps) {
+                runCatching { exo.volume = 0.15f + 0.85f * i / steps }
+                kotlinx.coroutines.delay(50)
+            }
+        }
+        // Leaving in the middle of a rise: full again.
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { runCatching { viewModel.exoPlayer?.volume = 1f } }
+        }
     }
 
     /**

@@ -27,17 +27,4 @@ Dördü de TV'de henüz denenmedi.
 
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
 
-## Canlı TV: kabul edildi, kullanıcı "okey" deyince yapılacak (7 Aralık)
-- 17. Rehberde tür renkleri (film, dizi, spor, haber, çocuk, belgesel).
-- 19. Dizinin her bölümünü hatırlat.
-- 22. Kanala kendi adını ve logosunu verme (yalnızca LeXia'da).
-- 23. Kendi kanal numaraları (rakam tuşları ve sıralama bunlarla).
-- 24. Rehberde tür süzgeci (yalnızca filmler / spor / diziler).
-- 27. Görüntü kalitesi rozeti (kanal kartında gerçek kalite: 4K, FHD, HD).
-- 29. Kanal rengi (logodan renk; kart, açılış ve seçili satır bu renkte parlar).
-- 32. Logo şeridi (▲▼ ile kanal değişirken logolar kenarda kayar).
-
-## Oynatıcı: kabul edildi, "okey" deyince yapılacak (7 Aralık)
-- 34. Bitiş saati ("22:41'de biter"; duraklatma/sarmada güncellenir).
-- 36. Yumuşak ses (başlarken ve duraklatmadan dönerken yarım saniyede yükselir).
-- 37. Teknik bilgi kartı (çözünürlük, bit hızı, ses biçimi, tampon, atlanan kare).
+- **Canlı TV ve oynatıcı, 11 özellik (7 Aralık):** 17, 19, 22, 23, 24, 27, 29, 32, 34, 36, 37 yapıldı; TV'de henüz denenmedi.

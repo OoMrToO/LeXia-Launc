@@ -127,6 +127,12 @@ class Prefs(ctx: Context) {
     var liveSort: Int get() = int("liveSort", 0); set(v) = putInt("liveSort", v)
     /** Canlı TV evens out loud and quiet channels. */
     var liveEvenSound: Boolean get() = bool("liveEvenSound", true); set(v) = putBool("liveEvenSound", v)
+    /** Series to remind every episode of (JSON: channel key, channel name, title). */
+    var liveSeriesReminders: String get() = str("liveSeriesReminders"); set(v) = putStr("liveSeriesReminders", v)
+    /** The owner's own channel names (JSON: channel key → name). */
+    var liveNames: String get() = str("liveNames"); set(v) = putStr("liveNames", v)
+    /** The owner's own channel numbers (JSON: channel key → number). */
+    var liveNumbers: String get() = str("liveNumbers"); set(v) = putStr("liveNumbers", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */

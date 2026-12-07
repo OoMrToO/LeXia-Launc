@@ -23,10 +23,10 @@ object Dialogs {
     /** Asks for one line of text, on the LeXia glass window; OK on the keyboard confirms. */
     fun input(
         a: Activity, title: String, start: String, numeric: Boolean = false,
-        subtitle: String = "", hint: String = "", done: (String) -> Unit
+        subtitle: String = "", hint: String = "", secret: Boolean = numeric, done: (String) -> Unit
     ) {
         val (d, ui, card) = sheet(a, 0, title, subtitle)
-        val e = field(a, ui, start, hint, numeric, secret = numeric)
+        val e = field(a, ui, start, hint, numeric, secret = secret)
         card.addView(e, ui.ll(ui.match, ui.wrap, left = 24, right = 24, top = 30))
         val ok = {
             d.dismiss()

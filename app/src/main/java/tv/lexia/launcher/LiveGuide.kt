@@ -30,6 +30,17 @@ object LiveGuide {
         val current: Boolean get() = System.currentTimeMillis().let { it in start until end }
     }
 
+    /** Each kind's colour in the TV guide (a thin bar and a tint); 0 for the rest. */
+    fun kindColor(kind: String): Int = when (kind) {
+        "Film" -> 0xFFBF5AF2.toInt()
+        "Dizi" -> 0xFF0A84FF.toInt()
+        "Spor" -> 0xFF30D158.toInt()
+        "Haber" -> 0xFFFFD60A.toInt()
+        "Çocuk" -> 0xFFFF7AB8.toInt()
+        "Belgesel" -> 0xFFAC8E68.toInt()
+        else -> 0
+    }
+
     /**
      * What a programme is, from the guide's category, as the "Şimdi" tabs name it: Film, Dizi,
      * Spor, Haber, Çocuk, Belgesel; empty for the rest.

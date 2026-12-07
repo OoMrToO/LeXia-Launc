@@ -624,11 +624,43 @@ class LiveTvActivity : Activity() {
         if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
         LiveTv.nowOf(ch)?.pick?.let { p -> items.add((if (p.isSeries) "Dizinin sayfası" else "Filmin sayfası") + ": " + p.title to { DetailActivity.open(this, p, full = true) }) }
         items.add("TV Rehberinde aç" to { openGuide() })
+        items.add("Adını değiştir" to { rename(ch) })
+        items.add((if (LiveTv.hasOwnNumber(this, ch.key)) "Numarasını değiştir (${ch.number})" else "Numara ver") to { renumber(ch) })
         items.add("Kanalı gizle" to { hide(ch) })
         val dead = LiveTv.failedKeys(this).size
         if (dead > 0) items.add("Açılmayan kanalları gizle ($dead)" to { hideFailed() })
         items.add("Sırala: ${LiveTv.SORT_NAMES[Prefs(this).liveSort.coerceIn(0, 2)].lowercase(java.util.Locale("tr", "TR"))}" to { chooseSort() })
         Dialogs.choose(this, ch.name, items.map { it.first }) { i -> items.getOrNull(i)?.second?.invoke() }
+    }
+
+    /** The owner's own name (only in LeXia; the logo follows the new name when one is known). */
+    private fun rename(ch: LiveTv.Channel) {
+        val own = LiveTv.hasOwnName(this, ch.key)
+        Dialogs.input(this, "Kanalın adı", ch.name, subtitle = if (own) "Listedeki adı: ${ch.real} · Boş bırakırsan o ad geri gelir" else "Listedeki adı: ${ch.real}") { typed ->
+            val name = typed.trim()
+            LiveTv.rename(this, ch.key, if (name == ch.real) "" else name)
+            Glass.toast(this, if (name.isBlank() || name == ch.real) "Listedeki ad geri geldi: ${ch.real}" else "Kanalın adı artık $name")
+            landOn = ch.key
+            draw(keepFocus = true)
+        }
+    }
+
+    /** The owner's own number: the digits and the number order follow it. */
+    private fun renumber(ch: LiveTv.Channel) {
+        val start = if (LiveTv.hasOwnNumber(this, ch.key)) ch.number.toString() else ""
+        Dialogs.input(this, "Kanal numarası", start, numeric = true,
+            subtitle = "${ch.name} · Boş bırakırsan listedeki numara geri gelir", hint = "Örneğin 1", secret = false) { typed ->
+            val n = typed.trim().toIntOrNull()?.takeIf { it in 1..9999 } ?: 0
+            val other = LiveTv.shownChannels(this).firstOrNull { n > 0 && it.number == n && it.key != ch.key && LiveTv.hasOwnNumber(this, it.key) }
+            LiveTv.renumber(this, ch.key, n)
+            Glass.toast(this, when {
+                n == 0 -> "Listedeki numara geri geldi"
+                other != null -> "${ch.name} artık $n · ${other.name} numarasını bıraktı"
+                else -> "${ch.name} artık $n"
+            }, long = other != null)
+            landOn = ch.key
+            draw(keepFocus = true)
+        }
     }
 
     private fun hideFailed() {
