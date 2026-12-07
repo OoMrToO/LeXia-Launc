@@ -100,6 +100,7 @@ internal class MediaAddonRepository(context: Context) {
     )
 
     private val http = OkHttpClient.Builder()
+        .dns(com.nuvio.tv.LeXiaDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .callTimeout(22, TimeUnit.SECONDS)

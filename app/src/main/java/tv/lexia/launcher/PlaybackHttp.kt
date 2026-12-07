@@ -2,7 +2,6 @@ package tv.lexia.launcher
 
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import com.nuvio.tv.core.network.IPv4FirstDns
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -27,7 +26,7 @@ internal object PlaybackHttp {
                 maxRequests = 64
                 maxRequestsPerHost = 32
             })
-            .dns(IPv4FirstDns())
+            .dns(com.nuvio.tv.LeXiaDns)
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)

@@ -308,6 +308,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
      */
     private fun liveFrameRate() {
         val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        LeXiaLive.building = live
         runCatching {
             if (live) {
                 if (LeXiaNuvio.frameRateMatching(this)) {
@@ -332,14 +333,38 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LeXiaLive.looks = keep
         val app = applicationContext
         LeXiaLive.setAspect = { name -> runCatching { LeXiaNuvio.setAspectMode(app, name) } }
+        // This TV once played a channel's Dolby sound as silence: live TV is decoded here as plain
+        // stereo from then on (films keep their own sound setting).
+        if (keep.getBoolean("stereo", false)) plainStereo(keep)
+        LeXiaLive.onSilent = {
+            runCatching {
+                if (LeXiaNuvio.plainStereo(app)) false
+                else {
+                    keep.edit().putBoolean("stereo", true).commit()
+                    plainStereo(keep)
+                    true
+                }
+            }.getOrDefault(false)
+        }
         if (LeXiaLive.evenSound && LeXiaNuvio.nightMode(this) == "off") {
             if (!keep.contains("nightWas")) keep.edit().putString("nightWas", "off").commit()
             LeXiaNuvio.setNightMode(this, "medium")
         } else if (!LeXiaLive.evenSound) restoreNight(keep)
     }
 
+    private fun plainStereo(keep: android.content.SharedPreferences) {
+        if (LeXiaNuvio.plainStereo(applicationContext)) return
+        if (!keep.contains("soundWas")) keep.edit().putString("soundWas", LeXiaNuvio.soundPath(applicationContext)).commit()
+        LeXiaNuvio.setPlainStereo(applicationContext)
+    }
+
     private fun restoreLooks() {
         val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        LeXiaLive.onSilent = null
+        keep.getString("soundWas", null)?.let { was ->
+            LeXiaNuvio.setSoundPath(applicationContext, was)
+            keep.edit().remove("soundWas").commit()
+        }
         keep.getString("aspectWas", null)?.let { was ->
             if (was.isNotBlank()) LeXiaNuvio.setAspectMode(this, was)
             keep.edit().remove("aspectWas").commit()

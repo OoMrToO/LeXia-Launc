@@ -288,6 +288,8 @@ class LiveTvActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Leaving Canlı TV shuts the locked categories again.
+        if (isFinishing) LiveTv.unlocked = false
         if (LiveTv.onChanged === listChanged) LiveTv.onChanged = null
         work.shutdownNow()
         main.removeCallbacksAndMessages(null)
@@ -311,7 +313,10 @@ class LiveTvActivity : Activity() {
         names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
         // A category whose channels were all moved elsewhere is left out.
         val used = all.mapTo(HashSet()) { it.group }
-        names.addAll(LiveTv.shownGroups(this).filter { it in used })
+        // A locked category keeps its tab (with a lock) while its channels are out of sight.
+        val shut = LiveTv.shutGroups(this)
+        val lockedUsed = if (shut.isEmpty()) emptySet() else LiveTv.channels.mapTo(HashSet()) { it.group }
+        names.addAll(LiveTv.shownGroups(this).filter { it in used || (it in shut && it in lockedUsed) })
         return names.distinct()
     }
 
@@ -319,11 +324,11 @@ class LiveTvActivity : Activity() {
         val all = LiveTv.shownChannels(this)
         val byKey = LiveTv.channels.associateBy { it.key }
         return when (name) {
-            RECENT -> LiveTv.recent(this).mapNotNull { byKey[it] }
-            FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
-            ALL -> all
+            RECENT -> LiveTv.withoutShut(this, LiveTv.recent(this).mapNotNull { byKey[it] })
+            FAVS -> LiveTv.withoutShut(this, LiveTv.favourites(this).mapNotNull { byKey[it] })
+            ALL -> LiveTv.tvOnly(all)
             SEARCH -> found(query)
-            in LiveTv.myGroupNames(this) -> LiveTv.myGroup(this, name)
+            in LiveTv.myGroupNames(this) -> LiveTv.withoutShut(this, LiveTv.myGroup(this, name))
             in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
             else -> all.filter { it.group == name }
         }
@@ -364,11 +369,30 @@ class LiveTvActivity : Activity() {
             }
             t.setTextColor(if (f) C.INK else if (on) C.TEXT else C.TEXT2)
         }
+        // A locked category: a small lock after its name, until the PIN opens it.
+        val lockIcon = if (name in LiveTv.shutGroups(this)) getDrawable(R.drawable.ic_lock)?.mutate()?.apply { setBounds(0, 0, ui.u(22), ui.u(22)) } else null
+        if (lockIcon != null) {
+            t.setCompoundDrawables(null, null, lockIcon, null)
+            t.compoundDrawablePadding = ui.u(10)
+        }
+        fun tint(f: Boolean) {
+            lockIcon?.setTint(if (f) C.INK else if (name == tab) C.TEXT else C.TEXT2)
+        }
         style(false)
+        tint(false)
         t.tag = name
-        t.setOnFocusChangeListener { _, f -> style(f) }
+        t.setOnFocusChangeListener { _, f -> style(f); tint(f) }
         t.setOnClickListener {
             if (tab == name) return@setOnClickListener
+            if (name in LiveTv.shutGroups(this)) {
+                Dialogs.pin(this, ok = {
+                    LiveTv.unlocked = true
+                    tab = name
+                    landOn = ""
+                    draw(keepFocus = false)
+                })
+                return@setOnClickListener
+            }
             tab = name
             for (i in 0 until tabsRow.childCount) (tabsRow.getChildAt(i) as? TextView)?.let { p -> p.onFocusChangeListener?.onFocusChange(p, p.isFocused) }
             showTab(name, "")
@@ -661,6 +685,10 @@ class LiveTvActivity : Activity() {
         items.add("Kategoriye taşı" to { toCategory(listOf(ch.key)) })
         items.add("Kanalı gizle" to { hide(ch) })
         if (tab in LiveTv.myGroupNames(this)) items.add("Grubu sil ($tab)" to { deleteGroup(tab) })
+        if (tab in LiveTv.groups) {
+            val locked = tab in LiveTv.lockedGroups(this)
+            items.add((if (locked) "Kategorinin kilidini kaldır ($tab)" else "Kategoriyi PIN ile kilitle ($tab)") to { lockCategory(tab, !locked) })
+        }
         val dead = LiveTv.failedKeys(this).size
         if (dead > 0) items.add("Açılmayan kanalları gizle ($dead)" to { hideFailed() })
         items.add("Sırala: ${LiveTv.SORT_NAMES[Prefs(this).liveSort.coerceIn(0, 2)].lowercase(java.util.Locale("tr", "TR"))}" to { chooseSort() })
@@ -910,6 +938,45 @@ class LiveTvActivity : Activity() {
             Glass.toast(this, "“$name” grubu silindi")
             tab = ALL
             draw(keepFocus = false)
+        }
+    }
+
+    /** A category that opens only with the PIN (one is made first when there is none), or open again. */
+    private fun lockCategory(name: String, on: Boolean) {
+        if (!on) {
+            Dialogs.pin(this, ok = {
+                LiveTv.setLocked(this, name, false)
+                Glass.toast(this, "“$name” kategorisinin kilidi kaldırıldı")
+                draw(keepFocus = true)
+            })
+            return
+        }
+        val lock = {
+            LiveTv.setLocked(this, name, true)
+            LiveTv.unlocked = false
+            Glass.toast(this, "“$name” kilitlendi · açmak için PIN sorulur", long = true)
+            tab = ALL
+            landOn = ""
+            draw(keepFocus = false)
+        }
+        if (Prefs(this).pin.isNotEmpty()) {
+            lock()
+            return
+        }
+        Dialogs.input(this, "4 haneli PIN belirle", "", numeric = true,
+            subtitle = "Kilitli kategoriler bu PIN ile açılır; ayarlar da aynı PIN'le korunur.") { a ->
+            if (a.length != 4 || a.any { !it.isDigit() }) {
+                Glass.toast(this, "PIN 4 haneli olmalı")
+                return@input
+            }
+            Dialogs.input(this, "PIN'i tekrar gir", "", numeric = true) { b ->
+                if (a != b) {
+                    Glass.toast(this, "PIN'ler uyuşmadı")
+                    return@input
+                }
+                Prefs(this).pin = a
+                lock()
+            }
         }
     }
 

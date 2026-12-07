@@ -129,6 +129,16 @@ object LeXiaLive {
     @Volatile var openPage: ((host: android.app.Activity, key: String) -> Unit)? = null
     /** The player showing live TV, for what opens over it. */
     @Volatile var host: java.lang.ref.WeakReference<android.app.Activity>? = null
+    /** Set before the player is built: this player is for live TV (read by [lexiaTsFlags]). */
+    @Volatile var building: Boolean = false
+    /**
+     * Picture but no sound: the TV took the channel's Dolby sound and played nothing. Set by the
+     * player: the sound is decoded here as plain stereo from now on (live TV only), and the player
+     * is built again. False when it was already plain stereo (nothing left to try).
+     */
+    @Volatile var onSilent: (() -> Boolean)? = null
+    /** The next channel change builds the player afresh (once), so new sound settings take hold. */
+    @Volatile var rebuildOnce: Boolean = false
     /** Loud and quiet channels evened out (the player's night sound, while live TV plays). */
     @Volatile var evenSound: Boolean = true
     /** Where each channel's own picture fit and sound language are kept (set by the player). */
@@ -713,7 +723,34 @@ class LeXiaLiveController(
 
     // ── Keeping it playing ──────────────────────────────────────────────────────
 
+    private val sound = LiveSoundWatch()
+    private var soundOn: androidx.media3.exoplayer.ExoPlayer? = null
+    private var soundAt = 0L
+    /** Once a session: the sound was found silent and mended (or nothing was left to try). */
+    private var soundMended = false
+
+    /** Picture but no sound, or sound that keeps breaking: plain stereo, and the channel again. */
+    private fun checkSound(t: Long, exo: androidx.media3.exoplayer.ExoPlayer?) {
+        if (exo !== soundOn) {
+            runCatching { soundOn?.removeAnalyticsListener(sound) }
+            sound.reset()
+            soundOn = exo
+            runCatching { exo?.addAnalyticsListener(sound) }
+            soundAt = t
+            return
+        }
+        val dt = (t - soundAt).coerceIn(0L, 1_000L)
+        soundAt = t
+        if (soundMended || !sound.poll(dt)) return
+        soundMended = true
+        if (LeXiaLive.onSilent?.invoke() != true) return
+        LeXiaLive.rebuildOnce = true
+        say(SOUND_FIX)
+        open(current, attempt)
+    }
+
     private fun open(key: String, att: Int) {
+        sound.reset()
         busy = true
         switchedAt = now()
         lastLoad = now()
@@ -944,6 +981,7 @@ class LeXiaLiveController(
         val playing = s.isPlaying && !s.showLoadingOverlay && !s.isBuffering && s.error == null
         if (playing) {
             lastGood = t
+            checkSound(t, exo)
             if (started) {
                 keepLooks(t)
                 // What the channel really sends, once it has settled.
@@ -991,6 +1029,7 @@ class LeXiaLiveController(
     companion object {
         /** The "Önceki kanal" line of the list. */
         const val PREVIOUS = "\u0001previous"
+        private const val SOUND_FIX = "Ses düzeltiliyor…"
         private const val RECONNECTING = "Yeniden bağlanıyor…"
         private const val TRYING = "Başka kaynak deneniyor…"
         const val GAVE_UP = "Bu kanal şu an açılmıyor"
@@ -1417,7 +1456,9 @@ private fun Opening(c: LeXiaLiveController) {
     // Also under the list and over the player's own error screen: live TV never shows those.
     // The picture is there: the cover goes at once, not at the controller's next look.
     val showing = ui.isPlaying && !ui.showLoadingOverlay && !ui.isBuffering && ui.error == null && c.note != LeXiaLiveController.GAVE_UP
-    val want = (c.opening && !showing) || ui.showLoadingOverlay || ui.error != null
+    // A radio station has no picture: its face (logo, name) stays while it plays.
+    val radio = c.cardKey.startsWith(RADIO_KEY)
+    val want = (c.opening && !showing) || ui.showLoadingOverlay || ui.error != null || radio
     androidx.compose.runtime.SideEffect { c.coverShown = want }
     val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 220), label = "opening")
     if (alpha <= 0.001f) return
@@ -1488,9 +1529,14 @@ private fun Opening(c: LeXiaLiveController) {
                 modifier = Modifier.padding(top = 6.dp).width(560.dp)
             )
             val failed = c.note == LeXiaLiveController.GAVE_UP
-            if (failed) Spacer(Modifier.height(28.5.dp)) else OpeningLine(Modifier.padding(top = 26.dp).width(180.dp))
+            val onAir = radio && showing
+            if (failed || onAir) Spacer(Modifier.height(28.5.dp)) else OpeningLine(Modifier.padding(top = 26.dp).width(180.dp))
             Text(
-                if (failed) "Bu kanal şu an açılmıyor  ·  OK ile başka kanal seç" else c.note.ifBlank { "açılıyor…" },
+                when {
+                    failed -> if (radio) "Bu istasyon şu an açılmıyor  ·  OK ile başka kanal seç" else "Bu kanal şu an açılmıyor  ·  OK ile başka kanal seç"
+                    onAir -> c.note.ifBlank { "Radyo  ·  yayında" }
+                    else -> c.note.ifBlank { "açılıyor…" }
+                },
                 style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.3.sp),
                 modifier = Modifier.padding(top = 14.dp)
             )
@@ -1551,6 +1597,9 @@ private fun LogoStrip(c: LeXiaLiveController) {
         }
     }
 }
+
+/** Radio stations' keys in the channel list (LeXia's own list adds them). */
+private const val RADIO_KEY = "r:"
 
 /** A thin line with a light gliding along it: something is on its way. */
 @Composable
@@ -1716,7 +1765,25 @@ fun LeXiaLiveControlsInfo() {
  * channel changes inside it instead of the player being taken down and built again (about a second
  * saved on every change; the player's own in-place path).
  */
-fun lexiaKeepPlayerOnSwitch(exoRunning: Boolean): Boolean = LeXiaLive.on && exoRunning
+fun lexiaKeepPlayerOnSwitch(exoRunning: Boolean): Boolean {
+    if (LeXiaLive.rebuildOnce) {
+        LeXiaLive.rebuildOnce = false
+        return false
+    }
+    return LeXiaLive.on && exoRunning
+}
+
+/**
+ * The player's MPEG-TS reading. Live TV adds two things a TV box does: frames are found without the
+ * stream's own markers, and a channel can start on a frame that is not a full IDR frame. Without
+ * them such a channel stays black, "yükleniyor", for ever (Media3's troubleshooting guide); the
+ * cost is a moment of blocky picture as it starts. Films are read as before.
+ */
+fun lexiaTsFlags(base: Int): Int =
+    if (LeXiaLive.building || LeXiaLive.on) base or
+        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+    else base
 
 /** Live TV plays and its channel is known: the controls show [LeXiaLiveControlsInfo]. */
 fun lexiaLiveChannelShown(): Boolean = LeXiaLive.on && LeXiaLive.get(LeXiaLive.current) != null
@@ -1788,5 +1855,73 @@ private fun TypedNumber(c: LeXiaLiveController) {
                 modifier = Modifier.width(180.dp)
             )
         }
+    }
+}
+
+/**
+ * Watches live TV's sound for the two faults heard as "picture, no sound" and "the sound keeps
+ * breaking" (after OwnTV's audio watchdog, written anew): the sink says it failed; a sound track
+ * was handed over but the sound never started moving in [NO_SOUND_MS] of playing time (a TV that
+ * took Dolby and plays silence); or [UNDERRUNS] underruns in [UNDERRUN_WINDOW_MS].
+ */
+@androidx.media3.common.util.UnstableApi
+internal class LiveSoundWatch : androidx.media3.exoplayer.analytics.AnalyticsListener {
+    @Volatile private var armed = false
+    @Volatile private var moving = false
+    @Volatile private var failed = false
+    private var playedMs = 0L
+    private val underruns = ArrayDeque<Long>()
+
+    fun reset() {
+        armed = false; moving = false; failed = false; playedMs = 0L
+        synchronized(underruns) { underruns.clear() }
+    }
+
+    /** [dt]: milliseconds just played. True once the sound is taken for broken. */
+    fun poll(dt: Long): Boolean {
+        if (failed) return true
+        if (armed && !moving) {
+            playedMs += dt
+            if (playedMs >= NO_SOUND_MS) failed = true
+        }
+        return failed
+    }
+
+    override fun onAudioInputFormatChanged(
+        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+        format: androidx.media3.common.Format,
+        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
+    ) {
+        armed = true
+        moving = false
+        playedMs = 0L
+    }
+
+    override fun onAudioPositionAdvancing(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+        moving = true
+    }
+
+    override fun onAudioUnderrun(
+        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+        bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(underruns) {
+            underruns.addLast(now)
+            while (underruns.isNotEmpty() && now - underruns.first() > UNDERRUN_WINDOW_MS) underruns.removeFirst()
+            if (underruns.size >= UNDERRUNS) failed = true
+        }
+    }
+
+    override fun onAudioSinkError(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSinkError: Exception) {
+        // A gap in the stream's own timestamps mends itself; it is not the TV's fault.
+        if (audioSinkError is androidx.media3.exoplayer.audio.AudioSink.UnexpectedDiscontinuityException) return
+        failed = true
+    }
+
+    companion object {
+        const val NO_SOUND_MS = 6_000L
+        const val UNDERRUNS = 4
+        const val UNDERRUN_WINDOW_MS = 10_000L
     }
 }

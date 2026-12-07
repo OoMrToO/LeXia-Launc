@@ -62,7 +62,6 @@ import com.nuvio.tv.core.debrid.DebridStreamPresentation
 import com.nuvio.tv.core.debrid.DirectDebridResolver
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
 import com.nuvio.tv.core.debrid.LocalDebridAvailabilityService
-import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.core.party.PartyRepository
 import com.nuvio.tv.core.player.ExternalPlaybackTracker
@@ -168,7 +167,7 @@ object LeXiaNuvio {
 
     private fun okHttpClient(context: Context): OkHttpClient = client ?: synchronized(this) {
         client ?: OkHttpClient.Builder()
-            .dns(IPv4FirstDns())
+            .dns(LeXiaDns)
             .socketFactory(NoDelaySocketFactory)
             .cache(Cache(File(context.cacheDir, "http_cache_v2"), 50L * 1024 * 1024))
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -287,7 +286,7 @@ object LeXiaNuvio {
         TmdbService(
             Retrofit.Builder()
                 .baseUrl("https://api.themoviedb.org/3/")
-                .client(OkHttpClient.Builder().dns(IPv4FirstDns()).build())
+                .client(OkHttpClient.Builder().dns(LeXiaDns).build())
                 .addConverterFactory(MoshiConverterFactory.create(moshi))
                 .build()
                 .create(TmdbApi::class.java)
@@ -314,7 +313,7 @@ object LeXiaNuvio {
     }
 
 
-    private val playerClient: OkHttpClient by lazy { OkHttpClient.Builder().dns(IPv4FirstDns()).build() }
+    private val playerClient: OkHttpClient by lazy { OkHttpClient.Builder().dns(LeXiaDns).build() }
 
     private fun playerRetrofit(baseUrl: String): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
@@ -337,7 +336,7 @@ object LeXiaNuvio {
     private val tmdbApi: TmdbApi by lazy {
         Retrofit.Builder()
             .baseUrl("https://api.themoviedb.org/3/")
-            .client(OkHttpClient.Builder().dns(IPv4FirstDns()).build())
+            .client(OkHttpClient.Builder().dns(LeXiaDns).build())
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(TmdbApi::class.java)
@@ -382,6 +381,14 @@ object LeXiaNuvio {
                 settings.setParallelNetworkEnabled(true)
                 settings.setUseParallelConnections(true)
             }
+            if (done < 7) {
+                // HDR films: subtitles a little dimmer, so a white line does not glare at full HDR
+                // brightness (Nuvio's own HDR subtitle option, off by default there).
+                val s = settings.playerSettings.first().subtitleStyle
+                settings.setSubtitleHdrTextColor(s.textColor)
+                settings.setSubtitleHdrBrightness(HDR_SUB_LEVELS[2])
+                settings.setSubtitleHdrStyleEnabled(true)
+            }
             if (done >= 1) return@runBlocking
             settings.setPreloadNextEpisodeSources(true)
             settings.setStreamAutoPlayNextEpisodeEnabled(true)
@@ -394,7 +401,24 @@ object LeXiaNuvio {
         marks.edit().putInt("player_defaults", PLAYER_DEFAULTS).apply()
     }
 
-    private const val PLAYER_DEFAULTS = 6
+    private const val PLAYER_DEFAULTS = 7
+
+    /** Nuvio's HDR subtitle brightness for LeXia's levels: Kapalı (not used), Hafif, Orta, Belirgin. */
+    private val HDR_SUB_LEVELS = intArrayOf(100, 70, 45, 20)
+
+    /** Ayarlar › Altyazı görünümü › "HDR'de altyazı": 0 Kapalı, 1 Hafif, 2 Orta, 3 Belirgin kısık. */
+    fun hdrSubtitleDim(context: Context): Int {
+        val s = playerSettings(context).subtitleStyle
+        if (!s.hdrStyleEnabled) return 0
+        return (1..3).minByOrNull { kotlin.math.abs(HDR_SUB_LEVELS[it] - s.hdrBrightness) } ?: 2
+    }
+
+    fun setHdrSubtitleDim(context: Context, level: Int) = kotlinx.coroutines.runBlocking {
+        val store = playerSettingsStore(context)
+        store.setSubtitleHdrTextColor(store.playerSettings.first().subtitleStyle.textColor)
+        if (level in 1..3) store.setSubtitleHdrBrightness(HDR_SUB_LEVELS[level])
+        store.setSubtitleHdrStyleEnabled(level in 1..3)
+    }
 
     /**
      * LeXia's own language choices (Ayarlar › Oynatma ve Takip) for Nuvio's player: the audio and
@@ -466,6 +490,8 @@ object LeXiaNuvio {
     fun setSubtitleLook(context: Context, look: Int) = kotlinx.coroutines.runBlocking {
         val store = playerSettingsStore(context)
         store.setSubtitleTextColor(if (look == 3) SUB_YELLOW else android.graphics.Color.WHITE)
+        // HDR films keep the same colour, only dimmer.
+        store.setSubtitleHdrTextColor(if (look == 3) SUB_YELLOW else android.graphics.Color.WHITE)
         store.setSubtitleBackgroundColor(if (look == 1) SUB_BOX else android.graphics.Color.TRANSPARENT)
         store.setSubtitleBackgroundRadius(if (look == 1) 6 else 0)
         store.setSubtitleOutlineEnabled(look != 1)
@@ -483,11 +509,12 @@ object LeXiaNuvio {
 
     fun subtitleSize(context: Context): Int = playerSettings(context).subtitleStyle.size
 
-    /** Ayarlar › Altyazı görünümü back to its first state: Klasik, Normal size, Normal place. */
+    /** Ayarlar › Altyazı görünümü back to its first state: Klasik, Normal size, Normal place, Kısık on HDR. */
     fun resetSubtitleLook(context: Context) {
         setSubtitleLook(context, 0)
         setSubtitleSize(context, 120)
         setSubtitleOffset(context, 5)
+        setHdrSubtitleDim(context, 2)
     }
 
     /** Style, size and place in one read (the settings page keeps them, not reading on every row). */
@@ -563,6 +590,32 @@ object LeXiaNuvio {
 
     fun setDialogueBoost(context: Context, db: Int) = kotlinx.coroutines.runBlocking {
         playerSettingsStore(context).setCenterMixLevelDb(db)
+    }
+
+    /** The player's sound path: "decoder priority|downmix|channels" (to put back with [setSoundPath]). */
+    fun soundPath(context: Context): String = playerSettings(context).let {
+        "${it.decoderPriority}|${it.downmixEnabled}|${it.audioOutputChannels.settingValue}"
+    }
+
+    fun setSoundPath(context: Context, path: String) = kotlinx.coroutines.runBlocking {
+        val p = path.split('|')
+        if (p.size != 3) return@runBlocking
+        val store = playerSettingsStore(context)
+        store.setDecoderPriority(p[0].toIntOrNull() ?: 1)
+        store.setAudioOutputChannels(com.nuvio.tv.data.local.AudioOutputChannels.fromSettingValue(p[2]))
+        store.setDownmixEnabled(p[1].toBoolean())
+    }
+
+    /** True when the sound is already decoded here as plain stereo (nothing goes to the TV as Dolby). */
+    fun plainStereo(context: Context): Boolean = playerSettings(context).let {
+        it.decoderPriority == 2 && it.downmixEnabled && it.audioOutputChannels.channelCount == 2
+    }
+
+    /** The sound decoded here (the app's decoder first) and mixed down to plain stereo. */
+    fun setPlainStereo(context: Context) = kotlinx.coroutines.runBlocking {
+        val store = playerSettingsStore(context)
+        store.setDecoderPriority(2)
+        store.setAudioOutputChannels(com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_2_0)
     }
 
     /** A sound system on the optical cable (which cannot tell what it plays): Dolby and DTS go to it as they are. */
