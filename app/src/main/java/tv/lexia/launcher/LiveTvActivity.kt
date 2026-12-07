@@ -336,26 +336,37 @@ class LiveTvActivity : Activity() {
         names.addAll(LiveTv.shownGroups(this).filter { it in used || (it in shut && it in lockedUsed) })
         // In a section, a tab with none of its channels goes (a locked category keeps its tab).
         if (section.isEmpty()) return names.distinct()
-        return names.distinct().filter { it == ALL || it == SEARCH || it in shut || channelsOf(it).isNotEmpty() }
+        // The channel list is read once for every tab (thousands of channels, dozens of tabs).
+        val snap = Snap()
+        return names.distinct().filter { it == ALL || it == SEARCH || it in shut || channelsOf(it, snap).isNotEmpty() }
+    }
+
+    /** What every tab is cut from, read once while the tabs are drawn. */
+    private inner class Snap {
+        val all = LiveTv.shownChannels(this@LiveTvActivity)
+        val byKey = LiveTv.channels.associateBy { it.key }
+        val sourceGroups = LiveTv.sourceGroups()
+        val myGroups = LiveTv.myGroupNames(this@LiveTvActivity)
+        val kinds: Map<String, String> by lazy { LiveTv.tvOnly(all).associate { it.key to LiveTv.kindNow(it) } }
     }
 
     /** The channels of tab [name], in the section shown. */
-    private fun channelsOf(name: String): List<LiveTv.Channel> =
+    private fun channelsOf(name: String, snap: Snap = Snap()): List<LiveTv.Channel> =
         // A search finds a channel in either section.
-        if (name == SEARCH) tabChannels(name) else LiveTv.ofSection(tabChannels(name), section)
+        if (name == SEARCH) tabChannels(name, snap) else LiveTv.ofSection(tabChannels(name, snap), section)
 
-    private fun tabChannels(name: String): List<LiveTv.Channel> {
-        val all = LiveTv.shownChannels(this)
-        val byKey = LiveTv.channels.associateBy { it.key }
+    private fun tabChannels(name: String, snap: Snap = Snap()): List<LiveTv.Channel> {
+        val all = snap.all
+        val byKey = snap.byKey
         return when (name) {
             RECENT -> LiveTv.withoutShut(this, LiveTv.recent(this).mapNotNull { byKey[it] })
             FAVS -> LiveTv.withoutShut(this, LiveTv.favourites(this).mapNotNull { byKey[it] })
             ALL -> LiveTv.tvOnly(all)
             SEARCH -> found(query)
-            in LiveTv.myGroupNames(this) -> LiveTv.withoutShut(this, LiveTv.myGroup(this, name))
-            in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
+            in snap.myGroups -> LiveTv.withoutShut(this, LiveTv.myGroup(this, name))
+            in snap.sourceGroups -> LiveTv.ofSource(name, all)
             // "Şimdi · Film": what is on now, by kind (from the TV guide).
-            else -> if (name.startsWith(LiveTv.NOW_PREFIX)) LiveTv.tvOnly(all).filter { LiveTv.NOW_PREFIX + LiveTv.kindNow(it) == name }
+            else -> if (name.startsWith(LiveTv.NOW_PREFIX)) LiveTv.tvOnly(all).filter { LiveTv.NOW_PREFIX + snap.kinds[it.key] == name }
                 else all.filter { LiveTv.groupIn(it, section) == name }
         }
     }

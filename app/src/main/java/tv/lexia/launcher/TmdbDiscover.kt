@@ -428,7 +428,10 @@ internal object TmdbDiscover {
         if (p.logo.isEmpty()) {
             val logos = o.optJSONObject("images")?.optJSONArray("logos")
             val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
-            (all.firstOrNull { it.optString("iso_639_1") == "tr" } ?: all.firstOrNull { it.optString("iso_639_1") == "en" } ?: all.firstOrNull())
+            // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
+            val turkish = o.optString("original_language") == "tr"
+            val noWords = all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
+            (all.firstOrNull { it.optString("iso_639_1") == "tr" } ?: if (turkish) noWords else all.firstOrNull { it.optString("iso_639_1") == "en" } ?: noWords)
                 ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", it) }
         }
         if (p.runtime <= 0) {

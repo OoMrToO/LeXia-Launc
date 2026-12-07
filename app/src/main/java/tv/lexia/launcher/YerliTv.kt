@@ -213,7 +213,8 @@ object YerliTv {
         val a = d.optJSONObject("images")?.optJSONArray("logos") ?: return ""
         val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("file_path").let { f -> f.startsWith("/") && (f.endsWith(".png") || f.endsWith(".jpg")) } }
         val pick = all.firstOrNull { it.optString("iso_639_1") == "tr" }
-            ?: all.firstOrNull { it.optString("iso_639_1") == "en" }
+            // A Turkish series never gets its English title artwork.
+            ?: all.firstOrNull { it.optString("iso_639_1") == "en" && d.optString("original_language") != "tr" }
             ?: all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
         return pick?.optString("file_path").orEmpty()
     }

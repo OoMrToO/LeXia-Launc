@@ -117,6 +117,9 @@ object LeXiaLiveSources {
     private const val CRASH_REST_MS = 24 * 60 * 60_000L
     @Volatile private var crashedRead: Set<String>? = null
 
+    /** How LeXia ended last time, as Android saw it (its time, and whether it was a crash); null when Android cannot say. Set by LeXia at start. */
+    @Volatile var lastExit: Pair<Long, Boolean>? = null
+
     /**
      * Providers that were running when LeXia last ended without warning (their code made it
      * crash, out of LeXia's hands): left out for a day, so Canlı TV opens again.
@@ -131,8 +134,12 @@ object LeXiaLiveSources {
                 .mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toLongOrNull() ?: 0L) } }
                 .toMap(LinkedHashMap())
             // A mark left behind: that provider was running when the process ended.
+            // A mark left behind: the provider was running when LeXia ended. Only a crash counts (Android
+            // also ends a LeXia left in the background, mid-load); where Android cannot say, it counts.
+            val exit = lastExit
             context.filesDir.listFiles { f -> f.name.startsWith(RUN_MARK) }?.forEach { f ->
-                runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { known[it] = now }
+                val crashed = exit == null || (exit.second && exit.first >= f.lastModified() - 1_000L)
+                if (crashed) runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { known[it] = now }
                 f.delete()
             }
             val kept = known.filterValues { now - it < CRASH_REST_MS }

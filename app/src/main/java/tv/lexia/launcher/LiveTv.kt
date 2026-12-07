@@ -345,7 +345,7 @@ internal object LiveTv {
         }
         for (c in providerList) {
             val norm = norm(c.name)
-            val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(Regex("(?i)^anthology\\s+"), "").ifBlank { c.providerName })
+            val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(ANTHOLOGY, "").ifBlank { c.providerName })
             alias(norm, "a:${c.provider}:${c.id}")
             val known = byName[norm]
             if (known != null) {
@@ -488,24 +488,37 @@ internal object LiveTv {
      * The name as the screen shows it: the country mark the lists put in front ("TR: NOW TV 4K",
      * "[TR] TRT 1", "TR | Show TV") goes, the rest stays as written (TV, 7 Aralık).
      */
+    // Made once: shownName runs for every channel each time the list is read.
+    private val SMALL_CAPS = mapOf('ʜ' to 'H', 'ᴅ' to 'D', 'ғ' to 'F', 'ᴜ' to 'U', 'ᴋ' to 'K', 'ɴ' to 'N', 'ʀ' to 'R', 'ᴛ' to 'T', 'ᴠ' to 'V', 'ɪ' to 'I', 'ᴇ' to 'E', 'ᴀ' to 'A', 'ʙ' to 'B', 'ᴍ' to 'M', 'ᴘ' to 'P', 'ᴏ' to 'O', 'ꜱ' to 'S', 'ʟ' to 'L', 'ᴄ' to 'C', 'ɢ' to 'G')
+    private val SHOWN_0 = Regex("^\\s*(4k|8k|uhd|fhd|hd|sd)\\s+(?=\\p{L}{2,5}\\s*[:|])", RegexOption.IGNORE_CASE)
+    private val SHOWN_1 = Regex("\\(\\s*\\d{1,2}\\s*\\)")
+    private val SHOWN_2 = Regex("\\(\\s*\\d{3,4}p?\\s*feed\\s*\\)", RegexOption.IGNORE_CASE)
+    private val SHOWN_3 = Regex("\\b(raw|hevc|h26[45]|feed)\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_4 = Regex("\\b(hd|fhd|uhd)\\+\\s*sd\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_5 = Regex("^\\s*(\\[[^]]{1,6}]|\\([^)]{1,6}\\)|\\|?\\s*(TR|TÜRK|TURK|Tr|tr)\\s*[:|\\-])\\s*")
+    private val SHOWN_6 = Regex("\\((\\d{3,4}p?|\\d+\\s*fps)\\)", RegexOption.IGNORE_CASE)
+    private val SHOWN_7 = Regex("\\b\\d+\\s*fps\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_8 = Regex("\\s(2160|1080|720|576|480)p?(?=\\s|$)", RegexOption.IGNORE_CASE)
+    private val SHOWN_9 = Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_10 = Regex("\\s+")
+
     fun shownName(raw: String): String {
         // Small capitals some lists use ("ʜᴅ" = "HD").
-        val small = mapOf('ʜ' to 'H', 'ᴅ' to 'D', 'ғ' to 'F', 'ᴜ' to 'U', 'ᴋ' to 'K', 'ɴ' to 'N', 'ʀ' to 'R', 'ᴛ' to 'T', 'ᴠ' to 'V', 'ɪ' to 'I', 'ᴇ' to 'E', 'ᴀ' to 'A', 'ʙ' to 'B', 'ᴍ' to 'M', 'ᴘ' to 'P', 'ᴏ' to 'O', 'ꜱ' to 'S', 'ʟ' to 'L', 'ᴄ' to 'C', 'ɢ' to 'G')
-        var s = raw.map { small[it] ?: it }.joinToString("")
+        var s = raw.map { SMALL_CAPS[it] ?: it }.joinToString("")
         // A picture mark before the country ("4K TR: A HABER"), copy numbers ("(1)"), feed marks ("RAW", "HEVC", "(720PFEED)").
-        s = s.replace(Regex("^\\s*(4k|8k|uhd|fhd|hd|sd)\\s+(?=\\p{L}{2,5}\\s*[:|])", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\(\\s*\\d{1,2}\\s*\\)"), " ")
-            .replace(Regex("\\(\\s*\\d{3,4}p?\\s*feed\\s*\\)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b(raw|hevc|h26[45]|feed)\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b(hd|fhd|uhd)\\+\\s*sd\\b", RegexOption.IGNORE_CASE), "HD")
+        s = s.replace(SHOWN_0, "")
+            .replace(SHOWN_1, " ")
+            .replace(SHOWN_2, " ")
+            .replace(SHOWN_3, " ")
+            .replace(SHOWN_4, "HD")
         // The country mark in front, picture details behind ("(720p)", "1080 50 FPS"), marks such as ⚽️.
-        s = s.replace(Regex("^\\s*(\\[[^]]{1,6}]|\\([^)]{1,6}\\)|\\|?\\s*(TR|TÜRK|TURK|Tr|tr)\\s*[:|\\-])\\s*"), "")
-            .replace(Regex("\\((\\d{3,4}p?|\\d+\\s*fps)\\)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b\\d+\\s*fps\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\s(2160|1080|720|576|480)p?(?=\\s|$)", RegexOption.IGNORE_CASE), " ")
+        s = s.replace(SHOWN_5, "")
+            .replace(SHOWN_6, " ")
+            .replace(SHOWN_7, " ")
+            .replace(SHOWN_8, " ")
             .filter { it.isLetterOrDigit() || it.isWhitespace() || it in "+&'.-!:/" }
-            .replace(Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.ROOT) }
-            .replace(Regex("\\s+"), " ").trim().trim('|', '-', ':').trim()
+            .replace(SHOWN_9) { it.value.uppercase(Locale.ROOT) }
+            .replace(SHOWN_10, " ").trim().trim('|', '-', ':').trim()
         // Another country's channel keeps its mark ("[DE] Kanal D" → "DE: Kanal D"): it is not the Turkish one.
         val c = country(raw).uppercase(Locale.ROOT)
         s = readable(s)
@@ -566,7 +579,8 @@ internal object LiveTv {
 
     private fun normWords(name: String) = name.lowercase(Locale("tr", "TR"))
         .replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        .replace(NOT_WORD, " ").trim()
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     /**
      * One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D" =
@@ -625,12 +639,16 @@ internal object LiveTv {
     internal fun pictureRank(raw: String): Int {
         val s = raw.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale.ROOT)
         return when {
-            Regex("\\b(uhd|4k|8k|2160p?)\\b").containsMatchIn(s) -> 2
-            Regex("\\b(fhd|hd|1080p?|720p?)\\b").containsMatchIn(s) -> 0
-            Regex("\\b(sd|576p?|480p?)\\b").containsMatchIn(s) -> 3
+            RANK_4K.containsMatchIn(s) -> 2
+            RANK_HD.containsMatchIn(s) -> 0
+            RANK_SD.containsMatchIn(s) -> 3
             else -> 1
         }
     }
+    private val ANTHOLOGY = Regex("(?i)^anthology\\s+")
+    private val RANK_4K = Regex("\\b(uhd|4k|8k|2160p?)\\b")
+    private val RANK_HD = Regex("\\b(fhd|hd|1080p?|720p?)\\b")
+    private val RANK_SD = Regex("\\b(sd|576p?|480p?)\\b")
 
     fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
 
@@ -812,11 +830,10 @@ internal object LiveTv {
         cleanTitle(a).lowercase(Locale("tr", "TR")).trim() == cleanTitle(b).lowercase(Locale("tr", "TR")).trim()
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
-    fun cleanTitle(title: String) = title
-        .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-        .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
-        .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
-        .trim()
+    fun cleanTitle(title: String) = title.replace(TITLE_BRACKETS, " ").replace(TITLE_EPISODE, "").replace(TITLE_EPISODE2, "").trim()
+    private val TITLE_BRACKETS = Regex("\\([^)]*\\)|\\[[^]]*]")
+    private val TITLE_EPISODE = Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$")
+    private val TITLE_EPISODE2 = Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$")
 
     /** The film or series a programme is (its LeXia page), once [artFor] found it. */
     fun pickFor(title: String): Pick? = picks[cleanTitle(title)]

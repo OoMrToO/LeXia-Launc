@@ -81,18 +81,22 @@ object LiveGuide {
      * One name for one channel, the guide's and the channel list's alike. Another country's channel
      * ("UK: TLC", "(DE) Kanal D") keeps its country, so the Turkish guide is not given to it.
      */
-    fun key(name: String): String {
+    fun key(name: String): String = keys.getOrPut(name) {
         val country = LiveTv.country(name)
         var s = name
         // Small capitals some lists use ("ʜᴅ", "sᴅ") and marks such as ⚽️.
-        val small = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
-        s = s.map { small[it] ?: it }.joinToString("")
-        s = s.replace(Regex("\\([^)]*\\)"), " ")
-            .replace(Regex("(?i)\\b\\d+\\s*fps\\b"), " ")
-            .replace(Regex("(?i)\\b(2160|1080|720|576|480)p?\\b"), " ")
-            .replace(Regex("(?i)\\.(tr|com\\.tr)$"), "")
-        return LiveTv.tagged(country, LiveTv.normBase(s))
+        s = s.map { KEY_SMALL[it] ?: it }.joinToString("")
+        s = s.replace(KEY_BRACKETS, " ").replace(KEY_FPS, " ").replace(KEY_PICTURE, " ").replace(KEY_DOMAIN, "")
+        LiveTv.tagged(country, LiveTv.normBase(s))
     }
+
+    // Asked for every channel each time a list is drawn: worked out once per name, the patterns made once.
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val KEY_SMALL = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
+    private val KEY_BRACKETS = Regex("\\([^)]*\\)")
+    private val KEY_FPS = Regex("(?i)\\b\\d+\\s*fps\\b")
+    private val KEY_PICTURE = Regex("(?i)\\b(2160|1080|720|576|480)p?\\b")
+    private val KEY_DOMAIN = Regex("(?i)\\.(tr|com\\.tr)$")
 
     /** The programmes of the channel named [name] (empty when the guide does not know it). */
     fun of(name: String): List<Prog> = byKey[key(name)].orEmpty()

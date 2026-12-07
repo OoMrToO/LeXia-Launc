@@ -401,6 +401,7 @@ class Prefs(ctx: Context) {
     var movieNight: String get() = str("movieNight"); set(v) = putStr("movieNight", v)
     /** The planned time whose card was already shown. */
     var crashShown: Long get() = p.getLong("crashShown", 0L); set(v) = p.edit().putLong("crashShown", v).apply()
+    var exitSeen: Long get() = p.getLong("exitSeen", 0L); set(v) = p.edit().putLong("exitSeen", v).apply()
     var movieNightShown: Long get() = p.getLong("movieNightShown", 0L); set(v) = p.edit().putLong("movieNightShown", v).apply()
     /** The week ("yyyy-ww") whose weekend guide opened by itself. */
     var weekendSeen: String get() = str("weekendSeen"); set(v) = putStr("weekendSeen", v)

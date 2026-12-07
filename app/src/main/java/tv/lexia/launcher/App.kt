@@ -29,6 +29,9 @@ class App : Application() {
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
         Guard.started(this)
+        // Why LeXia closed last time (a native crash or a frozen page never reaches the handler below).
+        ExitReason.read(this)
+        ExitReason.last?.let { com.nuvio.tv.LeXiaLiveSources.lastExit = it.at to it.crashed }
         // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
         com.nuvio.tv.LeXiaDns.mode = Prefs(this).dnsMode
         com.nuvio.tv.LeXiaImages.install(this)
