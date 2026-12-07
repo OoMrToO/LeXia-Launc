@@ -33,3 +33,4 @@ Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de dene
 - 22. Kanala kendi adını ve logosunu verme (yalnızca LeXia'da).
 - 23. Kendi kanal numaraları (rakam tuşları ve sıralama bunlarla).
 - 24. Rehberde tür süzgeci (yalnızca filmler / spor / diziler).
+- 27. Görüntü kalitesi rozeti (kanal kartında gerçek kalite: 4K, FHD, HD).
