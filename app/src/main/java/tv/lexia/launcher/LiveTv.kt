@@ -38,7 +38,7 @@ internal object LiveTv {
                 val arr = o.optJSONArray("s") ?: return null
                 val sources = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Source::from) }
                 if (sources.isEmpty()) return null
-                return Channel(o.optString("k"), o.optString("n"), o.optInt("u"), o.optString("o"), o.optString("g"), sources)
+                return Channel(o.optString("k"), shownName(o.optString("n")), o.optInt("u"), o.optString("o"), o.optString("g"), sources)
             }
         }
     }
@@ -63,6 +63,8 @@ internal object LiveTv {
     private val nowAskedAt = ConcurrentHashMap<String, Long>()
     private val art = ConcurrentHashMap<String, String>()
     private val links = ConcurrentHashMap<String, Pair<String, Long>>()
+    /** A subscription link being asked for right now: a second ask for it waits for that one instead. */
+    private val asking = ConcurrentHashMap<String, java.util.concurrent.FutureTask<String?>>()
     private val addonStreams = ConcurrentHashMap<String, Pair<List<MediaStream>, Long>>()
 
     @Volatile private var stalker: Stalker? = null
@@ -139,7 +141,7 @@ internal object LiveTv {
                 val known = byName[norm]
                 if (known != null) { known.add(src); continue }
                 byName[norm] = mutableListOf(src)
-                info[norm] = Channel("p:${c.id}", c.name, c.number, c.logo, g, emptyList())
+                info[norm] = Channel("p:${c.id}", shownName(c.name), c.number, c.logo, g, emptyList())
             }
         }
         for (c in addonList) {
@@ -154,7 +156,7 @@ internal object LiveTv {
             }
             group(c.group)
             byName[norm] = mutableListOf(src)
-            info[norm] = Channel("a:${c.addon.id}:${c.id}", c.name, 0, c.logo, c.group, emptyList())
+            info[norm] = Channel("a:${c.addon.id}:${c.id}", shownName(c.name), 0, c.logo, c.group, emptyList())
         }
         for (c in providerList) {
             val norm = norm(c.name)
@@ -167,7 +169,7 @@ internal object LiveTv {
             }
             group(c.group)
             byName[norm] = mutableListOf(src)
-            info[norm] = Channel("a:${c.provider}:${c.id}", c.name, 0, c.logo, c.group, emptyList())
+            info[norm] = Channel("a:${c.provider}:${c.id}", shownName(c.name), 0, c.logo, c.group, emptyList())
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
@@ -199,6 +201,25 @@ internal object LiveTv {
         }
         threads.forEach { it.join(75_000L) }
         return providers.flatMap { found[it.id].orEmpty() }
+    }
+
+    /**
+     * The name as the screen shows it: the country mark the lists put in front ("TR: NOW TV 4K",
+     * "[TR] TRT 1", "TR | Show TV") goes, the rest stays as written (TV, 7 Aralık).
+     */
+    fun shownName(raw: String): String {
+        // Small capitals some lists use ("ʜᴅ" = "HD").
+        val small = mapOf('ʜ' to 'H', 'ᴅ' to 'D', 'ғ' to 'F', 'ᴜ' to 'U', 'ᴋ' to 'K', 'ɴ' to 'N', 'ʀ' to 'R', 'ᴛ' to 'T', 'ᴠ' to 'V', 'ɪ' to 'I', 'ᴇ' to 'E', 'ᴀ' to 'A', 'ʙ' to 'B', 'ᴍ' to 'M', 'ᴘ' to 'P', 'ᴏ' to 'O', 'ꜱ' to 'S', 'ʟ' to 'L', 'ᴄ' to 'C', 'ɢ' to 'G')
+        var s = raw.map { small[it] ?: it }.joinToString("")
+        // The country mark in front, picture details behind ("(720p)", "1080 50 FPS"), marks such as ⚽️.
+        s = s.replace(Regex("^\\s*(\\[[^]]{1,6}]|\\([^)]{1,6}\\)|\\|?\\s*(TR|TÜRK|TURK|Tr|tr)\\s*[:|\\-])\\s*"), "")
+            .replace(Regex("\\((\\d{3,4}p?|\\d+\\s*fps)\\)", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\b\\d+\\s*fps\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s(2160|1080|720|576|480)p?(?=\\s|$)", RegexOption.IGNORE_CASE), " ")
+            .filter { it.isLetterOrDigit() || it.isWhitespace() || it in "+&'.-!:/" }
+            .replace(Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.ROOT) }
+            .replace(Regex("\\s+"), " ").trim().trim('|', '-', ':').trim()
+        return s.ifEmpty { raw.trim() }
     }
 
     /** One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D"). */
@@ -345,7 +366,19 @@ internal object LiveTv {
 
     private fun portalLink(ctx: Context, s: Source): String? {
         links.remove(s.ref)?.let { (url, at) -> if (System.currentTimeMillis() - at < 20_000L) return url }
-        return try { stalker(ctx)?.link(s.ref)?.takeIf { it.startsWith("http") } } catch (e: Exception) { null }
+        // ▲ ▼ already asked for it (the remote rested before the answer): that answer, not a second ask.
+        return askLink(ctx, s.ref).also { links.remove(s.ref) }?.takeIf { it.startsWith("http") }
+    }
+
+    private fun askLink(ctx: Context, ref: String): String? {
+        val mine = java.util.concurrent.FutureTask<String?> {
+            try {
+                // Kept for whoever opens it next (the opening that waits for it takes it out).
+                stalker(ctx)?.link(ref)?.also { links[ref] = it to System.currentTimeMillis() }
+            } catch (e: Exception) { null } finally { asking.remove(ref) }
+        }
+        val task = asking.putIfAbsent(ref, mine) ?: mine.also { it.run() }
+        return try { task.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
     }
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
@@ -371,8 +404,8 @@ internal object LiveTv {
         val s = ch.sources.first()
         if (s.portal) {
             if (links[s.ref]?.let { System.currentTimeMillis() - it.second < 20_000L } == true) return
-            val url = try { stalker(ctx)?.link(s.ref) } catch (e: Exception) { null } ?: return
-            links[s.ref] = url to System.currentTimeMillis()
+            if (asking.containsKey(s.ref)) return
+            askLink(ctx, s.ref)
         } else {
             streamsOf(ctx, s)
         }
@@ -448,6 +481,9 @@ internal object LiveTv {
         LeXiaLive.onPlaying = { key -> addRecent(app, key) }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
         LeXiaLive.prefetch = { key -> prefetch(app, key) }
+        // The channels either side: only add-on links (asking the subscription for another channel's
+        // link can end the one playing on a one-screen subscription).
+        LeXiaLive.prefetchNear = { key -> byKey(key)?.sources?.firstOrNull { !it.portal }?.let { streamsOf(app, it) } }
         // GUIDE / ▶ in the list: the TV guide over the player; OK on a programme on now changes channel.
         LeXiaLive.openGuide = {
             app.startActivity(

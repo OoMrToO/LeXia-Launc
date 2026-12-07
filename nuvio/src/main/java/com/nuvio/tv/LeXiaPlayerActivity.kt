@@ -347,7 +347,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) {
             while (true) {
-                kotlinx.coroutines.delay(500)
+                kotlinx.coroutines.delay(250)
                 control.tick()
             }
         }
