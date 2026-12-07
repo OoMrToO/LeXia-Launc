@@ -16,6 +16,23 @@ class LiveNameTest {
         assertEquals("TRT Spor", LiveTv.shownName("TR- TRT Spor"))
     }
 
+    /** The capitals some add-ons write, with their copy numbers and feed marks. */
+    @Test fun addOnNamesAreReadable() {
+        assertEquals("A Haber HD", LiveTv.shownName("4K TR: A HABER HD (1)"))
+        assertEquals("A Haber", LiveTv.shownName("A HABER (6)"))
+        assertEquals("A Haber", LiveTv.shownName("A HABER RAW (1)"))
+        assertEquals("A Haber", LiveTv.shownName("A HABER HEVC (1)"))
+        assertEquals("24 Haber HD", LiveTv.shownName("24 HABER HD+ SD"))
+        assertEquals("TRT Spor Yıldız", LiveTv.shownName("TRT SPOR YILDIZ"))
+        assertEquals("Habertürk", LiveTv.shownName("HABERTURK"))
+        assertEquals("TV8", LiveTv.shownName("TV8"))
+        assertEquals("Kanal D", LiveTv.shownName("KANAL D (720PFEED)"))
+        assertEquals("Eurosport 1", LiveTv.shownName("4K TR: EUROSPORT 1"))
+        assertEquals("Spor", LiveTv.categoryByName("BEIN SPORTS 1"))
+        assertEquals("Haber", LiveTv.categoryByName("A HABER"))
+        assertEquals("", LiveTv.categoryByName("KANAL D"))
+    }
+
     @Test fun guideKinds() {
         assertEquals("Film", LiveGuide.kindOf("Film"))
         assertEquals("Spor", LiveGuide.kindOf("Sports"))

@@ -22,6 +22,7 @@ city text
 clock24 bool
 code text
 crashSent text
+crashShown long
 crashes int
 defaultsDone bool
 disliked text

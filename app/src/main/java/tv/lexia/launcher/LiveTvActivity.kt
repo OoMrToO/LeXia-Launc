@@ -274,7 +274,7 @@ class LiveTvActivity : Activity() {
 
     private fun refresh() {
         work.execute {
-            try { LiveTv.load(applicationContext) } catch (_: Exception) {}
+            try { LiveTv.load(applicationContext) } catch (_: Throwable) {}
             runOnUiThread { if (!isFinishing) { draw(keepFocus = true); playIfAsked() } }
         }
     }

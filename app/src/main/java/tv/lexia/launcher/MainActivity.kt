@@ -5846,6 +5846,19 @@ class MainActivity : Activity() {
 
     // ---------- Lifecycle ----------
 
+    /** After LeXia closed by itself: what went wrong, shown once, so its photo tells what to fix. */
+    private fun showLastCrash() {
+        val f = App.crashFile(this)
+        val at = try { if (f.exists()) f.lastModified() else 0L } catch (_: Throwable) { 0L }
+        if (at == 0L || at <= prefs.crashShown) return
+        prefs.crashShown = at
+        val text = try { f.readText().take(3000) } catch (_: Throwable) { return }
+        handler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            Dialogs.message(this, "LeXia az önce kapandı", "Bu yazının fotoğrafını atarsan sebebi düzeltilir.\n\n$text", primary = "Kapat")
+        }, 1200L)
+    }
+
     override fun onResume() {
         super.onResume()
         Taste.active(this)
@@ -5859,6 +5872,7 @@ class MainActivity : Activity() {
             return
         }
         HomeButtonService.resume()
+        showLastCrash()
         // Back on the home screen after the day's first look at "Kaldığın yerden": new films from now on.
         if (resumeKey.isNotEmpty() && prefs.resumeFirstDay == todayStr() && savedPicks == null && picks.any { it.key == resumeKey } && picks.size > 1) {
             genreSig = ""

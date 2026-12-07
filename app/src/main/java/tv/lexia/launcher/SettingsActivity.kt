@@ -409,7 +409,8 @@ class SettingsActivity : Activity() {
             }
         }
         fun show() {
-            val s = r.value()
+            // A value that cannot be read leaves the row blank; the page stays open.
+            val s = try { r.value() } catch (_: Throwable) { "" }
             if (focused && segFits) {
                 value.visibility = View.GONE
                 seg.visibility = View.VISIBLE

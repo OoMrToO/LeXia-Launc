@@ -400,6 +400,7 @@ class Prefs(ctx: Context) {
     /** Film gecesi: {"at": time, "film": Pick JSON}, or "" when none is planned. */
     var movieNight: String get() = str("movieNight"); set(v) = putStr("movieNight", v)
     /** The planned time whose card was already shown. */
+    var crashShown: Long get() = p.getLong("crashShown", 0L); set(v) = p.edit().putLong("crashShown", v).apply()
     var movieNightShown: Long get() = p.getLong("movieNightShown", 0L); set(v) = p.edit().putLong("movieNightShown", v).apply()
     /** The week ("yyyy-ww") whose weekend guide opened by itself. */
     var weekendSeen: String get() = str("weekendSeen"); set(v) = putStr("weekendSeen", v)
