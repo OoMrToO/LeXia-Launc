@@ -703,8 +703,8 @@ class LeXiaLiveController(
         if (controlsShown) return false
         when (k) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                // ▲ the channel above in the list, ▼ the one below (TiviMate's way).
-                if (down) step(if (k == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                // As a TV's remote and as CH+/CH−: ▲ the next channel (number up), ▼ the one before.
+                if (down) step(if (k == KeyEvent.KEYCODE_DPAD_UP) 1 else -1)
                 return true
             }
             in OK_KEYS -> {
@@ -1816,7 +1816,8 @@ private fun LogoStrip(c: LeXiaLiveController) {
                 if (far > 3.2f) continue
                 val big = (1f - far.coerceAtMost(1f))
                 Box(
-                    Modifier.offset(y = (d * step).dp)
+                    // The next channels above, as ▲ goes to them.
+                    Modifier.offset(y = (-d * step).dp)
                         .graphicsLayer {
                             val sc = 0.78f + 0.32f * big
                             scaleX = sc
