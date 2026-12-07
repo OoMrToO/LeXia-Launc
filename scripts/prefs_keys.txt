@@ -193,3 +193,5 @@ liveEvenSound bool
 liveSeriesReminders text
 liveNames text
 liveNumbers text
+liveGroupOf text
+liveMyGroups text

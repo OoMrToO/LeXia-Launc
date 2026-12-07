@@ -82,6 +82,9 @@ class LiveTvActivity : Activity() {
     private var failedNow: Set<String> = emptySet()
     private var playAsked = ""
     private var typed = ""
+    /** Toplu düzenleme: OK marks channels instead of opening them; the marked ones, in the order marked. */
+    private var selecting = false
+    private val picked = LinkedHashSet<String>()
     private val typedGo = Runnable { jumpTo(typed); typed = "" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -159,7 +162,7 @@ class LiveTvActivity : Activity() {
         buttons.clipChildren = false
         buttons.clipToPadding = false
         play = HomeLook.play(ui, this, "İzle") { accent }
-        play.setOnClickListener { chosen?.let(::watch) }
+        play.setOnClickListener { if (selecting) actions() else chosen?.let(::watch) }
         buttons.addView(play, ui.ll(w, ui.u(76)))
         fav = HomeLook.round(ui, this, "Favorilere ekle", R.drawable.ic_heart_outline) { accent }
         fav.setOnClickListener { chosen?.let { toggleFavourite(it) } }
@@ -297,6 +300,8 @@ class LiveTvActivity : Activity() {
         val byKey = LiveTv.channels.associateBy { it.key }
         if (LiveTv.recent(this).any { it in byKey }) names.add(RECENT)
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
+        // The owner's own groups.
+        names.addAll(LiveTv.myGroups(this).filter { (_, k) -> k.any { it in byKey } }.map { it.first })
         if (query.isNotEmpty()) names.add(SEARCH)
         names.add(ALL)
         // What is on now, by kind ("Şimdi · Film", "Şimdi · Spor"…), from the TV guide.
@@ -304,8 +309,10 @@ class LiveTvActivity : Activity() {
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
         val all = LiveTv.shownChannels(this)
         names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
-        names.addAll(LiveTv.shownGroups(this))
-        return names
+        // A category whose channels were all moved elsewhere is left out.
+        val used = all.mapTo(HashSet()) { it.group }
+        names.addAll(LiveTv.shownGroups(this).filter { it in used })
+        return names.distinct()
     }
 
     private fun channelsOf(name: String): List<LiveTv.Channel> {
@@ -316,6 +323,7 @@ class LiveTvActivity : Activity() {
             FAVS -> LiveTv.favourites(this).mapNotNull { byKey[it] }
             ALL -> all
             SEARCH -> found(query)
+            in LiveTv.myGroupNames(this) -> LiveTv.myGroup(this, name)
             in LiveTv.sourceGroups() -> LiveTv.ofSource(name, all)
             else -> all.filter { it.group == name }
         }
@@ -379,11 +387,7 @@ class LiveTvActivity : Activity() {
         tab = name
         failedNow = LiveTv.failedKeys(this)
         shown = channelsOf(name)
-        rowTitle.text = when (name) {
-            ALL -> "Tüm kanallar  ·  ${shown.size}"
-            SEARCH -> if (shown.isEmpty()) "“$query” için kanal yok" else "“$query”  ·  ${shown.size} kanal"
-            else -> name
-        }
+        rowTitle.text = rowTitleText()
         grid.removeAllViews()
         rendered = 0
         val at = shown.indexOfFirst { it.key == focusKey }
@@ -396,6 +400,13 @@ class LiveTvActivity : Activity() {
             chosen = null
         }
         landOn = ""
+    }
+
+    private fun rowTitleText(): String = when {
+        selecting -> "Toplu düzenleme  ·  ${picked.size} kanal seçili  ·  OK seç  ·  Uzun bas: işlemler  ·  Geri: bitir"
+        tab == ALL -> "Tüm kanallar  ·  ${shown.size}"
+        tab == SEARCH -> if (shown.isEmpty()) "“$query” için kanal yok" else "“$query”  ·  ${shown.size} kanal"
+        else -> tab
     }
 
     private fun renderUntil(count: Int) {
@@ -419,7 +430,7 @@ class LiveTvActivity : Activity() {
 
     // ── Cards ───────────────────────────────────────────────────────────────────
 
-    private class Tile(val ch: LiveTv.Channel, val img: ImageView, val name: TextView, val line: TextView, val fill: View, val track: View, val card: FrameLayout) {
+    private class Tile(val ch: LiveTv.Channel, val img: ImageView, val name: TextView, val line: TextView, val fill: View, val track: View, val card: FrameLayout, val mark: View) {
         var asked = false
     }
 
@@ -460,6 +471,17 @@ class LiveTvActivity : Activity() {
         ring.background = ui.round(Color.TRANSPARENT, 20, 4, Color.WHITE)
         ring.visibility = View.GONE
         card.addView(ring, ui.fl(ui.match, ui.match))
+        // Toplu düzenleme: a white tick on the marked channels.
+        val mark = FrameLayout(this)
+        mark.background = ui.round(Color.WHITE, 22)
+        val tick = ImageView(this)
+        tick.setImageResource(R.drawable.ic_check)
+        tick.setColorFilter(C.INK, android.graphics.PorterDuff.Mode.SRC_IN)
+        mark.addView(tick, ui.fl(ui.match, ui.match).apply { setMargins(ui.u(8), ui.u(8), ui.u(8), ui.u(8)) })
+        val markLp = ui.fl(ui.u(44), ui.u(44), Gravity.TOP or Gravity.END)
+        markLp.setMargins(0, ui.u(12), ui.u(12), 0)
+        mark.visibility = if (selecting && ch.key in picked) View.VISIBLE else View.GONE
+        card.addView(mark, markLp)
         box.addView(card, ui.ll(ui.u(TILE_W), ui.u(TILE_H)))
         val name = ui.text(ch.name, 21, C.TEXT, 600)
         name.isSingleLine = true
@@ -469,7 +491,7 @@ class LiveTvActivity : Activity() {
         line.isSingleLine = true
         line.ellipsize = TextUtils.TruncateAt.END
         box.addView(line, ui.ll(ui.u(TILE_W), ui.wrap, top = 4))
-        val t = Tile(ch, img, name, line, fill, track, card)
+        val t = Tile(ch, img, name, line, fill, track, card, mark)
         box.tag = t
         bindNow(t)
         box.setOnFocusChangeListener { _, f ->
@@ -482,8 +504,8 @@ class LiveTvActivity : Activity() {
                 lookAround(index)
             }
         }
-        box.setOnClickListener { watch(ch) }
-        box.setOnLongClickListener { menu(ch); true }
+        box.setOnClickListener { if (selecting) pick(t) else watch(ch) }
+        box.setOnLongClickListener { if (selecting) actions() else menu(ch); true }
         // Up from the first row goes to the tabs; the buttons above stay reachable from there.
         box.setOnKeyListener { _, code, e ->
             if (code == android.view.KeyEvent.KEYCODE_DPAD_UP && e.action == android.view.KeyEvent.ACTION_DOWN && index < COLUMNS) {
@@ -624,6 +646,10 @@ class LiveTvActivity : Activity() {
         val at = favs.indexOf(ch.key)
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("İzle" to { watch(ch) })
+        items.add("Toplu düzenle (birden çok kanal seç)" to { startSelecting(ch) })
+        if (tab in LiveTv.myGroupNames(this)) {
+            items.add("Bu gruptan çıkar ($tab)" to { removeFromGroup(listOf(ch.key)) })
+        }
         items.add((if (isFav) "Favorilerden çıkar" else "Favorilere ekle") to { toggleFavourite(ch) })
         if (isFav && at > 0) items.add("Favorilerde yukarı taşı" to { moveFavourite(ch, -1) })
         if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
@@ -631,7 +657,10 @@ class LiveTvActivity : Activity() {
         items.add("TV Rehberinde aç" to { openGuide() })
         items.add("Adını değiştir" to { rename(ch) })
         items.add((if (LiveTv.hasOwnNumber(this, ch.key)) "Numarasını değiştir (${ch.number})" else "Numara ver") to { renumber(ch) })
+        items.add("Gruba ekle" to { toGroup(listOf(ch.key)) })
+        items.add("Kategoriye taşı" to { toCategory(listOf(ch.key)) })
         items.add("Kanalı gizle" to { hide(ch) })
+        if (tab in LiveTv.myGroupNames(this)) items.add("Grubu sil ($tab)" to { deleteGroup(tab) })
         val dead = LiveTv.failedKeys(this).size
         if (dead > 0) items.add("Açılmayan kanalları gizle ($dead)" to { hideFailed() })
         items.add("Sırala: ${LiveTv.SORT_NAMES[Prefs(this).liveSort.coerceIn(0, 2)].lowercase(java.util.Locale("tr", "TR"))}" to { chooseSort() })
@@ -772,10 +801,157 @@ class LiveTvActivity : Activity() {
                 android.view.KeyEvent.KEYCODE_PROG_YELLOW -> { jumpTab(RECENT, "Henüz izlenen kanal yok"); return true }
                 android.view.KeyEvent.KEYCODE_PROG_BLUE -> { search(); return true }
                 android.view.KeyEvent.KEYCODE_SEARCH -> { search(); return true }
-                android.view.KeyEvent.KEYCODE_MENU -> { chosen?.let(::menu); return true }
+                android.view.KeyEvent.KEYCODE_MENU -> { if (selecting) actions() else chosen?.let(::menu); return true }
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    // ── Toplu düzenleme ─────────────────────────────────────────────────────────
+
+    private fun startSelecting(first: LiveTv.Channel?) {
+        selecting = true
+        picked.clear()
+        first?.let { picked.add(it.key) }
+        play.text = "İşlemler (${picked.size})"
+        landOn = first?.key.orEmpty()
+        showTab(tab, landOn)
+        Glass.toast(this, "OK ile kanalları seç · Uzun bas ya da İşlemler: ne yapılacağı", long = true)
+    }
+
+    private fun stopSelecting(focusKey: String = chosen?.key.orEmpty()) {
+        selecting = false
+        picked.clear()
+        play.text = "İzle"
+        landOn = focusKey
+        draw(keepFocus = true)
+    }
+
+    /** OK on a card while choosing: marked, or no longer. */
+    private fun pick(t: Tile) {
+        if (!picked.remove(t.ch.key)) picked.add(t.ch.key)
+        t.mark.visibility = if (t.ch.key in picked) View.VISIBLE else View.GONE
+        play.text = "İşlemler (${picked.size})"
+        rowTitle.text = rowTitleText()
+    }
+
+    private fun repaintMarks() {
+        for (r in 0 until grid.childCount) {
+            val row = grid.getChildAt(r) as? LinearLayout ?: continue
+            for (c in 0 until row.childCount) (row.getChildAt(c).tag as? Tile)?.let { it.mark.visibility = if (it.ch.key in picked) View.VISIBLE else View.GONE }
+        }
+        play.text = "İşlemler (${picked.size})"
+        rowTitle.text = rowTitleText()
+    }
+
+    /** What to do with the marked channels. */
+    private fun actions() {
+        val keys = picked.toList()
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (keys.isNotEmpty()) {
+            val n = keys.size
+            val allFav = keys.all { LiveTv.isFavourite(this, it) }
+            items.add((if (allFav) "Favorilerden çıkar ($n)" else "Favorilere ekle ($n)") to {
+                val changed = LiveTv.favouriteAll(this, keys, on = !allFav)
+                Glass.toast(this, if (allFav) "$changed kanal favorilerden çıkarıldı" else "$changed kanal favorilere eklendi")
+                stopSelecting()
+            })
+            items.add("Gruba ekle ($n)" to { toGroup(keys) })
+            if (tab in LiveTv.myGroupNames(this)) items.add("Bu gruptan çıkar ($n)" to { removeFromGroup(keys) })
+            items.add("Kategoriye taşı ($n)" to { toCategory(keys) })
+            items.add("Numara ver ($n)" to { numberAll(keys) })
+            items.add("Gizle ($n)" to {
+                val gone = LiveTv.hideAll(this, keys)
+                Glass.toast(this, "$gone kanal gizlendi · Ayarlar › Canlı TV'den geri getirilir", long = true)
+                stopSelecting("")
+            })
+        }
+        items.add("Bu sekmedekilerin hepsini seç (${shown.size})" to { shown.forEach { picked.add(it.key) }; repaintMarks() })
+        if (keys.isNotEmpty()) items.add("Seçimi temizle" to { picked.clear(); repaintMarks() })
+        items.add("Bitir" to { stopSelecting() })
+        Dialogs.choose(this, if (keys.isEmpty()) "Henüz kanal seçilmedi" else "${keys.size} kanal seçili", items.map { it.first }) { i -> items.getOrNull(i)?.second?.invoke() }
+    }
+
+    /** Adds [keys] to one of the owner's groups, or to a new one. */
+    private fun toGroup(keys: List<String>) {
+        val names = LiveTv.myGroupNames(this)
+        val items = names + "Yeni grup…"
+        Dialogs.choose(this, "Hangi gruba?", items) { i ->
+            val name = names.getOrNull(i)
+            if (name != null) addTo(name, keys)
+            else if (i == names.size) Dialogs.input(this, "Yeni grubun adı", "", subtitle = "Örneğin Maçlar · Canlı TV'de ve oynatıcıda sekme olur", hint = "Grup adı", secret = false) { typed ->
+                val n = typed.trim().take(30)
+                when {
+                    n.isEmpty() -> Unit
+                    n in LiveTv.myGroupNames(this) -> addTo(n, keys)
+                    LiveTv.groupNameTaken(this, n) -> Glass.toast(this, "“$n” adı kullanılıyor, başka bir ad yaz", long = true)
+                    else -> addTo(n, keys)
+                }
+            }
+        }
+    }
+
+    private fun addTo(name: String, keys: List<String>) {
+        val added = LiveTv.addToGroup(this, name, keys)
+        Glass.toast(this, if (added == 0) "Hepsi zaten “$name” grubunda" else "$added kanal “$name” grubuna eklendi")
+        if (selecting) stopSelecting() else { landOn = keys.firstOrNull().orEmpty(); draw(keepFocus = true) }
+    }
+
+    private fun removeFromGroup(keys: List<String>) {
+        val name = tab
+        LiveTv.removeFromGroup(this, name, keys)
+        Glass.toast(this, "${keys.size} kanal “$name” grubundan çıkarıldı")
+        if (selecting) stopSelecting("") else draw(keepFocus = true)
+    }
+
+    private fun deleteGroup(name: String) {
+        Dialogs.confirm(this, "“$name” grubu silinsin mi?", "Kanallar silinmez, yalnızca bu grup kalkar.") {
+            LiveTv.deleteGroup(this, name)
+            Glass.toast(this, "“$name” grubu silindi")
+            tab = ALL
+            draw(keepFocus = false)
+        }
+    }
+
+    /** Moves [keys] into another category (only in LeXia), or back to the list's own. */
+    private fun toCategory(keys: List<String>) {
+        val cats = LiveTv.groups
+        if (cats.isEmpty()) {
+            Glass.toast(this, "Kategori bulunamadı")
+            return
+        }
+        val items = cats + "Listedeki kategorisine döndür"
+        Dialogs.choose(this, "Hangi kategoriye?", items) { i ->
+            if (i !in items.indices) return@choose
+            val to = cats.getOrNull(i).orEmpty()
+            LiveTv.moveToCategory(this, keys, to)
+            Glass.toast(this, if (to.isEmpty()) "${keys.size} kanal kendi kategorisine döndü" else "${keys.size} kanal “$to” kategorisine taşındı")
+            if (selecting) stopSelecting() else { landOn = keys.firstOrNull().orEmpty(); draw(keepFocus = true) }
+        }
+    }
+
+    /** Numbers in the order the channels were marked, from the number typed. */
+    private fun numberAll(keys: List<String>) {
+        Dialogs.input(this, "İlk numara", "", numeric = true,
+            subtitle = "Seçtiğin sırayla numara alırlar: örneğin 101, 102, 103…", hint = "Örneğin 101", secret = false) { typed ->
+            val start = typed.trim().toIntOrNull()?.takeIf { it in 1..9999 }
+            if (start == null) {
+                Glass.toast(this, "1 ile 9999 arasında bir numara yaz")
+                return@input
+            }
+            val last = LiveTv.numberFrom(this, keys, start)
+            Glass.toast(this, if (last == start) "Kanal artık $start" else "${keys.size} kanal $start–$last numaralarını aldı")
+            stopSelecting()
+        }
+    }
+
+    override fun onBackPressed() {
+        // Back ends choosing first; the next Back leaves Canlı TV.
+        if (selecting) {
+            stopSelecting()
+            return
+        }
+        super.onBackPressed()
     }
 
     // ── Watching ────────────────────────────────────────────────────────────────

@@ -30,15 +30,16 @@ internal object LiveTv {
     }
 
     /**
-     * [name], [number] and [logo] are as the owner sees them (their own name and number when they gave
-     * one); [real], [realNumber], [realLogo] as the list gives them (the guide is found by [real]).
+     * [name], [number], [logo] and [group] are as the owner sees them (their own name, number and
+     * category when they gave one); [real], [realNumber], [realLogo], [realGroup] as the list gives
+     * them (the guide is found by [real]).
      */
     class Channel(
         val key: String, val name: String, val number: Int, val logo: String, val group: String, val sources: List<Source>,
-        val real: String = name, val realNumber: Int = number, val realLogo: String = logo
+        val real: String = name, val realNumber: Int = number, val realLogo: String = logo, val realGroup: String = group
     ) {
         val portalId: String get() = sources.firstOrNull { it.portal }?.channelId.orEmpty()
-        fun toJson(): JSONObject = JSONObject().put("k", key).put("n", real).put("u", realNumber).put("o", realLogo).put("g", group)
+        fun toJson(): JSONObject = JSONObject().put("k", key).put("n", real).put("u", realNumber).put("o", realLogo).put("g", realGroup)
             .put("s", JSONArray().apply { sources.forEach { put(it.toJson()) } })
         companion object {
             fun from(o: JSONObject): Channel? {
@@ -398,6 +399,9 @@ internal object LiveTv {
         moveList(p.liveFailed) { p.liveFailed = it }
         moveMap(p.liveNames) { p.liveNames = it }
         moveMap(p.liveNumbers) { p.liveNumbers = it }
+        moveMap(p.liveGroupOf) { p.liveGroupOf = it }
+        val mine = myGroups(app)
+        if (mine.any { (_, k) -> k.any { to(it) != null } }) saveGroups(app, mine.map { (n, k) -> n to k.map { to(it) ?: it }.distinct() })
         moveMap(p.liveWorked) { p.liveWorked = it; readMemory(app) }
         moveMap(p.liveCounts) { p.liveCounts = it; readMemory(app) }
     }
@@ -793,11 +797,14 @@ internal object LiveTv {
         if (recent.isNotEmpty()) groups.add(LeXiaLive.Group("Son izlenenler", recent))
         val favs = favourites(ctx).filter { it in known }
         if (favs.isNotEmpty()) groups.add(LeXiaLive.Group("Favoriler", favs))
+        // The owner's own groups, after the favourites.
+        val mine = myGroups(ctx).map { (n, k) -> n to k.filter { it in known } }.filter { it.second.isNotEmpty() }
+        mine.forEach { (n, k) -> groups.add(LeXiaLive.Group(n, k)) }
         groups.add(LeXiaLive.Group("Tüm kanallar", all.map { it.key }))
         sourceGroups().forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val byGroup = all.groupBy { it.group }
         shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
-        val used = (recent + favs).mapNotNull { known[it] }
+        val used = (recent + favs + mine.flatMap { it.second }).mapNotNull { known[it] }
         return (all + used).distinctBy { it.key } to groups
     }
 
@@ -967,17 +974,21 @@ internal object LiveTv {
         val p = Prefs(ctx)
         val names = ownMap(p.liveNames)
         val numbers = ownMap(p.liveNumbers).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap()
-        if (names.isEmpty() && numbers.isEmpty()) return list.map { if (it.name == it.real && it.number == it.realNumber && it.logo == it.realLogo) it else base(it) }
+        val moved = ownMap(p.liveGroupOf)
+        if (names.isEmpty() && numbers.isEmpty() && moved.isEmpty()) return list.map {
+            if (it.name == it.real && it.number == it.realNumber && it.logo == it.realLogo && it.group == it.realGroup) it else base(it)
+        }
         val taken = numbers.values.toSet()
         return list.map { ch ->
             val name = names[ch.key]?.takeIf { it.isNotBlank() } ?: ch.real
             val number = numbers[ch.key] ?: ch.realNumber.takeIf { it !in taken } ?: 0
             val logo = if (name != ch.real) LiveLogos.of(name).ifBlank { ch.realLogo } else ch.realLogo
-            Channel(ch.key, name, number, logo, ch.group, ch.sources, ch.real, ch.realNumber, ch.realLogo)
+            val group = moved[ch.key]?.takeIf { it.isNotBlank() } ?: ch.realGroup
+            Channel(ch.key, name, number, logo, group, ch.sources, ch.real, ch.realNumber, ch.realLogo, ch.realGroup)
         }
     }
 
-    private fun base(ch: Channel) = Channel(ch.key, ch.real, ch.realNumber, ch.realLogo, ch.group, ch.sources)
+    private fun base(ch: Channel) = Channel(ch.key, ch.real, ch.realNumber, ch.realLogo, ch.realGroup, ch.sources)
 
     /** The owner's name for a channel; blank gives back the list's own. */
     fun rename(ctx: Context, key: String, name: String) {
@@ -1134,6 +1145,7 @@ internal object LiveTv {
             "Son izlenenler" -> recent(ctx).mapNotNull { byKey[it] }
             "Favoriler" -> favourites(ctx).mapNotNull { byKey[it] }
             "Tüm kanallar", "" -> all
+            in myGroupNames(ctx) -> myGroup(ctx, name)
             in sourceGroups() -> ofSource(name, all)
             else -> if (name.startsWith(NOW_PREFIX)) all.filter { NOW_PREFIX + kindNow(it) == name }.ifEmpty { all }
                 else all.filter { it.group == name }.ifEmpty { all }
@@ -1231,6 +1243,109 @@ internal object LiveTv {
                 }
             }
         )
+    }
+
+    // ── Many channels at once ───────────────────────────────────────────────────
+
+    /** Puts every one of [keys] among the favourites ([on]) or takes them out; how many changed. */
+    fun favouriteAll(ctx: Context, keys: Collection<String>, on: Boolean): Int {
+        val list = favourites(ctx).toMutableList()
+        val before = list.size
+        if (on) keys.forEach { if (it !in list) list.add(it) } else list.removeAll(keys.toSet())
+        Prefs(ctx).liveFav = JSONArray(list).toString()
+        return kotlin.math.abs(list.size - before)
+    }
+
+    /** Puts every one of [keys] out of sight; how many were not already. */
+    fun hideAll(ctx: Context, keys: Collection<String>): Int {
+        val list = keys(Prefs(ctx).liveHiddenChannels).toMutableList()
+        val add = keys.filter { it !in list }.distinct()
+        list.addAll(add)
+        Prefs(ctx).liveHiddenChannels = JSONArray(list).toString()
+        return add.size
+    }
+
+    /** Moves [keys] into category [group] (only in LeXia); "" gives each back the list's own. */
+    fun moveToCategory(ctx: Context, keys: Collection<String>, group: String) {
+        val p = Prefs(ctx)
+        val o = try { JSONObject(p.liveGroupOf.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+        val real = channels.associate { it.key to it.realGroup }
+        for (k in keys) if (group.isBlank() || group == real[k]) o.remove(k) else o.put(k, group)
+        p.liveGroupOf = o.toString()
+        channels = own(ctx, channels)
+    }
+
+    /**
+     * Gives [keys] the numbers [start], [start]+1… in their order; a channel that had one of these
+     * numbers of the owner's loses it (one number, one channel). The last number given, or 0.
+     */
+    fun numberFrom(ctx: Context, keys: List<String>, start: Int): Int {
+        if (keys.isEmpty() || start !in 1..9999) return 0
+        val p = Prefs(ctx)
+        val o = try { JSONObject(p.liveNumbers.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+        val given = keys.distinct().take(10_000 - start).mapIndexed { i, k -> k to (start + i) }
+        val numbers = given.map { it.second.toString() }.toSet()
+        o.keys().asSequence().toList().filter { k -> given.none { it.first == k } && o.optString(k) in numbers }.forEach { o.remove(it) }
+        given.forEach { (k, n) -> o.put(k, n.toString()) }
+        p.liveNumbers = o.toString()
+        channels = own(ctx, channels)
+        return given.lastOrNull()?.second ?: 0
+    }
+
+    /** The owner's groups, in order, each with its channel keys in order. */
+    fun myGroups(ctx: Context): List<Pair<String, List<String>>> = try {
+        val arr = JSONArray(Prefs(ctx).liveMyGroups.ifBlank { "[]" })
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { g ->
+            val name = g.optString("n").trim()
+            val k = g.optJSONArray("k") ?: JSONArray()
+            if (name.isEmpty()) null else name to (0 until k.length()).map { k.optString(it) }.filter { it.isNotBlank() }
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun myGroupNames(ctx: Context): List<String> = myGroups(ctx).map { it.first }
+
+    /** The channels of the owner's group [name], in the order they were added. */
+    fun myGroup(ctx: Context, name: String): List<Channel> {
+        val byKey = channels.associateBy { it.key }
+        return myGroups(ctx).firstOrNull { it.first == name }?.second.orEmpty().mapNotNull { byKey[it] }
+    }
+
+    private fun saveGroups(ctx: Context, groups: List<Pair<String, List<String>>>) {
+        Prefs(ctx).liveMyGroups = JSONArray().apply {
+            groups.forEach { (n, k) -> put(JSONObject().put("n", n).put("k", JSONArray(k.distinct()))) }
+        }.toString()
+    }
+
+    /** Names a new group cannot take: the page's own tabs and the categories. */
+    fun groupNameTaken(ctx: Context, name: String): Boolean {
+        val n = name.trim()
+        val fixed = listOf("Son izlenenler", "Favoriler", "Tüm kanallar", "Arama", SUBSCRIPTION)
+        return n.isEmpty() || n.startsWith(NOW_PREFIX.trim()) || fixed.any { it.equals(n, ignoreCase = true) } ||
+            groups.any { it.equals(n, ignoreCase = true) } || sourceGroups().any { it.equals(n, ignoreCase = true) }
+    }
+
+    /** Adds [keys] to the owner's group [name] (made when new); how many were not in it. */
+    fun addToGroup(ctx: Context, name: String, keys: Collection<String>): Int {
+        val n = name.trim()
+        val all = myGroups(ctx).toMutableList()
+        val at = all.indexOfFirst { it.first == n }
+        val had = if (at >= 0) all[at].second else emptyList()
+        val add = keys.filter { it !in had }.distinct()
+        if (at >= 0) all[at] = n to had + add else all.add(n to add)
+        saveGroups(ctx, all)
+        return add.size
+    }
+
+    /** Takes [keys] out of the owner's group [name]; a group left empty goes. */
+    fun removeFromGroup(ctx: Context, name: String, keys: Collection<String>) {
+        val drop = keys.toSet()
+        saveGroups(ctx, myGroups(ctx).map { (n, k) -> if (n == name) n to k.filter { it !in drop } else n to k }.filter { it.second.isNotEmpty() })
+    }
+
+    fun deleteGroup(ctx: Context, name: String) {
+        saveGroups(ctx, myGroups(ctx).filter { it.first != name })
     }
 
     // ── Setting up ──────────────────────────────────────────────────────────────
