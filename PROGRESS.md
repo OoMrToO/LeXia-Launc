@@ -26,3 +26,5 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 Dördü de TV'de henüz denenmedi.
 
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
+
+- **Canlı TV ve oynatıcı, 11 özellik (7 Aralık):** 17, 19, 22, 23, 24, 27, 29, 32, 34, 36, 37 yapıldı; TV'de henüz denenmedi.

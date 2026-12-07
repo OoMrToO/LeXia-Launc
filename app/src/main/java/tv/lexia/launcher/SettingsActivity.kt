@@ -681,6 +681,12 @@ class SettingsActivity : Activity() {
                 action = { LiveTv.chooseGroups(this) { refreshValues() } }
             ),
             Row(
+                "Canlı TV ses eşitleme",
+                "Kanal değişince biri bağırıp öbürü fısıldamasın: yüksek sesler kısılır, alçaklar açılır. Yalnızca Canlı TV'de.",
+                value = { if (prefs.liveEvenSound) "Açık" else "Kapalı" },
+                action = { prefs.liveEvenSound = !prefs.liveEvenSound; refreshValues() }
+            ),
+            Row(
                 "Gizlenen kanallar",
                 "Canlı TV'de uzun basıp gizlediğin kanallar. Birini ya da hepsini geri getir.",
                 value = { LiveTv.hiddenChannels(this).size.let { if (it == 0) "Yok" else "$it kanal" } },

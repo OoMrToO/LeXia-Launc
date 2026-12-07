@@ -117,6 +117,22 @@ class Prefs(ctx: Context) {
     var liveReminders: String get() = str("liveReminders"); set(v) = putStr("liveReminders", v)
     /** Channels put out of sight (JSON list of channel keys). */
     var liveHiddenChannels: String get() = str("liveHiddenChannels"); set(v) = putStr("liveHiddenChannels", v)
+    /** Channels that would not open when last tried (JSON list of channel keys). */
+    var liveFailed: String get() = str("liveFailed"); set(v) = putStr("liveFailed", v)
+    /** The source each channel last opened from (JSON: channel key → "Abonelik" or an add-on's name). */
+    var liveWorked: String get() = str("liveWorked"); set(v) = putStr("liveWorked", v)
+    /** How often each channel was watched (JSON: channel key → count). */
+    var liveCounts: String get() = str("liveCounts"); set(v) = putStr("liveCounts", v)
+    /** Canlı TV order: 0 by number, 1 by name, 2 most watched first. */
+    var liveSort: Int get() = int("liveSort", 0); set(v) = putInt("liveSort", v)
+    /** Canlı TV evens out loud and quiet channels. */
+    var liveEvenSound: Boolean get() = bool("liveEvenSound", true); set(v) = putBool("liveEvenSound", v)
+    /** Series to remind every episode of (JSON: channel key, channel name, title). */
+    var liveSeriesReminders: String get() = str("liveSeriesReminders"); set(v) = putStr("liveSeriesReminders", v)
+    /** The owner's own channel names (JSON: channel key → name). */
+    var liveNames: String get() = str("liveNames"); set(v) = putStr("liveNames", v)
+    /** The owner's own channel numbers (JSON: channel key → number). */
+    var liveNumbers: String get() = str("liveNumbers"); set(v) = putStr("liveNumbers", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */

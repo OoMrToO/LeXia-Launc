@@ -89,6 +89,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         })[PlayerViewModel::class.java]
         playerViewModel = viewModel
         val curtain = LeXiaCinema.enabled && savedInstanceState == null
+        com.nuvio.tv.ui.screens.player.LeXiaTech.shown = false
         setContent {
             // The player's windows in LeXia's colours (LeXiaTheme), Nuvio's code unchanged.
             LeXiaTheme.Wrap {
@@ -113,6 +114,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (curtain) Opening(viewModel)
                 Credits(viewModel)
                 com.nuvio.tv.ui.screens.player.LeXiaQualityCard(viewModel)
+                com.nuvio.tv.ui.screens.player.LeXiaTechCard(viewModel)
+                SoftSound(viewModel)
                 StartClock(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
@@ -124,6 +127,29 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         // "Görüntü" fits (crop, stretch, zoom) as a real size: this TV ignores a scaled video picture.
         com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
+    }
+
+    /**
+     * The sound never bursts in: when the film starts, and when it plays again after a pause or a
+     * stall, it rises from quiet to full in half a second.
+     */
+    @androidx.compose.runtime.Composable
+    private fun SoftSound(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val playing = state.isPlaying && !state.showLoadingOverlay
+        LaunchedEffect(playing) {
+            val exo = viewModel.exoPlayer ?: return@LaunchedEffect
+            if (!playing) return@LaunchedEffect
+            val steps = 10
+            for (i in 0..steps) {
+                runCatching { exo.volume = 0.15f + 0.85f * i / steps }
+                kotlinx.coroutines.delay(50)
+            }
+        }
+        // Leaving in the middle of a rise: full again.
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { runCatching { viewModel.exoPlayer?.volume = 1f } }
+        }
     }
 
     /**
@@ -291,6 +317,40 @@ class LeXiaPlayerActivity : ComponentActivity() {
             } else restoreFrameRate()
         }
         runCatching { if (live) liveBuffer() else restoreBuffer() }
+        runCatching { if (live) liveLooks() else restoreLooks() }
+    }
+
+    /**
+     * Live TV: each channel keeps its own picture fit and language ([LeXiaLive.looks]); channels
+     * without one get the owner's usual fit. Loud and quiet channels are evened out with the
+     * player's night sound. The film settings come back for the next film.
+     */
+    private fun liveLooks() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        if (!keep.contains("aspectWas")) keep.edit().putString("aspectWas", LeXiaNuvio.aspectMode(this)).commit()
+        LeXiaLive.usualAspect = keep.getString("aspectWas", "").orEmpty()
+        LeXiaLive.looks = keep
+        val app = applicationContext
+        LeXiaLive.setAspect = { name -> runCatching { LeXiaNuvio.setAspectMode(app, name) } }
+        if (LeXiaLive.evenSound && LeXiaNuvio.nightMode(this) == "off") {
+            if (!keep.contains("nightWas")) keep.edit().putString("nightWas", "off").commit()
+            LeXiaNuvio.setNightMode(this, "medium")
+        } else if (!LeXiaLive.evenSound) restoreNight(keep)
+    }
+
+    private fun restoreLooks() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        keep.getString("aspectWas", null)?.let { was ->
+            if (was.isNotBlank()) LeXiaNuvio.setAspectMode(this, was)
+            keep.edit().remove("aspectWas").commit()
+        }
+        restoreNight(keep)
+    }
+
+    private fun restoreNight(keep: android.content.SharedPreferences) {
+        val was = keep.getString("nightWas", null) ?: return
+        LeXiaNuvio.setNightMode(this, was)
+        keep.edit().remove("nightWas").commit()
     }
 
     private fun restoreFrameRate() {
@@ -300,6 +360,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             keep.edit().remove("afrWasOn").apply()
         }
         runCatching { restoreBuffer() }
+        runCatching { restoreLooks() }
     }
 
     /**
@@ -339,6 +400,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
         androidx.compose.runtime.DisposableEffect(Unit) {
             LeXiaLive.on = true
+            LeXiaLive.host = java.lang.ref.WeakReference(this@LeXiaPlayerActivity)
             LeXiaLive.remind = { key, title, channel -> control.showReminder(key, title, channel); true }
             onDispose {
                 LeXiaLive.on = false

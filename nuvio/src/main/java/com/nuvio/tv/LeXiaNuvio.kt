@@ -541,6 +541,16 @@ object LeXiaNuvio {
         )
     }
 
+    /** The player's picture fit (an AspectMode's name), kept on this device. */
+    fun aspectMode(context: Context): String = kotlinx.coroutines.runBlocking {
+        deviceLocalPlayerPreferences(context).aspectMode.first().name
+    }
+
+    fun setAspectMode(context: Context, name: String) = kotlinx.coroutines.runBlocking {
+        val mode = runCatching { com.nuvio.tv.ui.screens.player.AspectMode.valueOf(name) }.getOrNull() ?: return@runBlocking
+        deviceLocalPlayerPreferences(context).setAspectMode(mode)
+    }
+
     /** Nuvio's night sound ("off", "light", "medium", "strong"): loud scenes come down, quiet ones up. */
     fun nightMode(context: Context): String = playerSettings(context).nightMode.settingValue
 

@@ -185,3 +185,11 @@ liveRecent text
 liveHidden text
 liveReminders text
 liveHiddenChannels text
+liveFailed text
+liveWorked text
+liveCounts text
+liveSort int
+liveEvenSound bool
+liveSeriesReminders text
+liveNames text
+liveNumbers text

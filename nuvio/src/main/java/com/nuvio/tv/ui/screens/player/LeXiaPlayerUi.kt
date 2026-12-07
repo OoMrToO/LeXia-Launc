@@ -1255,7 +1255,7 @@ private fun LeXiaMoreMenu(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (page == 0) {
-            val n = if (hasScenes) 5 else 4
+            val n = if (hasScenes) 6 else 5
             val rq = List(n) { if (it == 0) first else pool[it] }
             fun up(i: Int) = rq.getOrNull(i - 1)
             fun down(i: Int) = rq.getOrNull(i + 1)
@@ -1269,6 +1269,11 @@ private fun LeXiaMoreMenu(
             }
             val info = at++
             MenuRow(icon = LeXiaIcons.info, label = "Bilgi", accent = accent, focusRequester = rq[info], up = up(info), down = down(info), onClick = onInfo, onFocused = onFocused)
+            // What really plays and how it goes (bit rate, what is loaded, dropped frames).
+            val tech = at++
+            MenuRow(icon = LeXiaIcons.info, label = "Teknik bilgi", value = if (LeXiaTech.shown) "Açık" else "Kapalı", accent = accent,
+                focusRequester = rq[tech], up = up(tech), down = down(tech),
+                onClick = { LeXiaTech.shown = !LeXiaTech.shown; onClose() }, onFocused = onFocused)
             val eng = at
             MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, focusRequester = rq[eng], up = up(eng), onClick = onEngine, onFocused = onFocused)
         } else if (page == 2) {
@@ -1672,9 +1677,16 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                 )
             }
             val left = (timeline.duration - timeline.currentPosition).coerceAtLeast(0L)
-            if (timeline.duration > 0L) {
+            // The end time moves on while paused: read again every quarter minute.
+            val minute by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+                while (true) {
+                    delay(15_000)
+                    value = System.currentTimeMillis()
+                }
+            }
+            if (timeline.duration > 0L && minute > 0L) {
                 Text(
-                    "${ambientClock(timeline.currentPosition)} izlendi  ·  ${ambientLeft(left)} kaldı",
+                    "${ambientClock(timeline.currentPosition)} izlendi  ·  ${ambientLeft(left)} kaldı  ·  bitiş ${endTimeText(left, uiState.playbackSpeed)}",
                     style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f), fontFeatureSettings = "tnum")
                 )
             }

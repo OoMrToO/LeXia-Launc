@@ -29,22 +29,32 @@ internal object LiveTv {
         }
     }
 
-    class Channel(val key: String, val name: String, val number: Int, val logo: String, val group: String, val sources: List<Source>) {
+    /**
+     * [name], [number] and [logo] are as the owner sees them (their own name and number when they gave
+     * one); [real], [realNumber], [realLogo] as the list gives them (the guide is found by [real]).
+     */
+    class Channel(
+        val key: String, val name: String, val number: Int, val logo: String, val group: String, val sources: List<Source>,
+        val real: String = name, val realNumber: Int = number, val realLogo: String = logo
+    ) {
         val portalId: String get() = sources.firstOrNull { it.portal }?.channelId.orEmpty()
-        fun toJson(): JSONObject = JSONObject().put("k", key).put("n", name).put("u", number).put("o", logo).put("g", group)
+        fun toJson(): JSONObject = JSONObject().put("k", key).put("n", real).put("u", realNumber).put("o", realLogo).put("g", group)
             .put("s", JSONArray().apply { sources.forEach { put(it.toJson()) } })
         companion object {
             fun from(o: JSONObject): Channel? {
                 val arr = o.optJSONArray("s") ?: return null
                 val sources = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Source::from) }
                 if (sources.isEmpty()) return null
-                return Channel(o.optString("k"), shownName(o.optString("n")), o.optInt("u"), o.optString("o"), o.optString("g"), sources)
+                val name = shownName(o.optString("n"))
+                return Channel(o.optString("k"), name, o.optInt("u"), o.optString("o").ifBlank { LiveLogos.of(name) }, o.optString("g"), sources)
             }
         }
     }
 
     /** What is on a channel: now, and the one after. [art] is a TMDB backdrop path, or empty. */
-    class Now(val title: String, val start: Long, val end: Long, val about: String, val next: String, val nextAt: Long, val art: String) {
+    class Now(val title: String, val start: Long, val end: Long, val about: String, val next: String, val nextAt: Long, val art: String, val pick: Pick? = null) {
+        /** What it is when known: "Dizi · 2019 · Dram". */
+        val meta: String get() = pick?.let { p -> listOf(if (p.isSeries) "Dizi" else "Film", p.year, p.genres.firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ") }.orEmpty()
         val progress: Float get() = if (end > start) ((System.currentTimeMillis() - start).toFloat() / (end - start)).coerceIn(0f, 1f) else -1f
         val current: Boolean get() = System.currentTimeMillis() in start until end
     }
@@ -92,6 +102,11 @@ internal object LiveTv {
 
     /** The list as it was last time, for an instant page; empty when there is none. */
     fun cached(ctx: Context): List<Channel> {
+        if (!memoryRead) {
+            memoryRead = true
+            readMemory(ctx)
+            LiveLogos.load(ctx)
+        }
         if (channels.isNotEmpty()) return channels
         return try {
             val o = JSONObject(file(ctx).readText())
@@ -99,8 +114,8 @@ internal object LiveTv {
             val list = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Channel::from) }
             val g = o.optJSONArray("g")
             groups = (0 until (g?.length() ?: 0)).map { g!!.optString(it) }
-            channels = list
-            list
+            channels = own(ctx, list)
+            channels
         } catch (e: Exception) {
             emptyList()
         }
@@ -109,6 +124,11 @@ internal object LiveTv {
     /** Reads every channel again (the portal and the add-ons, side by side) and keeps the list. */
     fun load(ctx: Context): List<Channel> {
         val app = ctx.applicationContext
+        if (!memoryRead) {
+            memoryRead = true
+            readMemory(app)
+        }
+        LiveLogos.load(app)
         // The TV guide comes in beside the channels.
         Thread { runCatching { LiveGuide.ensure(app) } }.start()
         val portal = stalker(app)
@@ -173,11 +193,11 @@ internal object LiveTv {
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
-            Channel(ch.key, ch.name, ch.number, ch.logo, ch.group, sources.toList())
+            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, sources.toList())
         }
         problem = if (list.isEmpty()) why.ifEmpty { if (portal == null) "" else "Abonelikte kanal görünmüyor" } else ""
         if (list.isNotEmpty() || channels.isEmpty()) {
-            channels = list
+            channels = own(app, list)
             groups = groupOrder.filter { g -> list.any { it.group == g } }
             loadedAt = System.currentTimeMillis()
             try {
@@ -274,7 +294,7 @@ internal object LiveTv {
             if (at >= 0) {
                 val p = list[at]
                 val next = list.getOrNull(at + 1)
-                val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+                val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title), pickFor(p.title))
                 now[ch.key] = n
                 return n
             }
@@ -287,12 +307,12 @@ internal object LiveTv {
     /** What is on [ch] now by the public Turkish guide (LiveGuide), if it knows the channel. */
     private fun fromGuide(ch: Channel, t: Long): Now? {
         if (!LiveGuide.ready()) return null
-        val list = LiveGuide.of(ch.name)
+        val list = LiveGuide.of(ch.real)
         val at = list.indexOfFirst { t in it.start until it.end }
         if (at < 0) return null
         val p = list[at]
         val next = list.getOrNull(at + 1)
-        val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title))
+        val n = Now(p.title, p.start, p.end, p.about, next?.title.orEmpty(), next?.start ?: 0L, artFor(p.title), pickFor(p.title))
         now[ch.key] = n
         return n
     }
@@ -302,7 +322,7 @@ internal object LiveTv {
      * the subscription's short guide. Off the main thread.
      */
     fun programmes(ctx: Context, ch: Channel, from: Long, to: Long): List<LiveGuide.Prog> {
-        val guide = LiveGuide.of(ch.name).filter { it.end > from && it.start < to }
+        val guide = LiveGuide.of(ch.real).filter { it.end > from && it.start < to }
         if (guide.isNotEmpty()) return guide
         val id = ch.portalId
         if (id.isEmpty()) return emptyList()
@@ -314,12 +334,25 @@ internal object LiveTv {
     }
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
+    fun cleanTitle(title: String) = title
+        .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+        .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
+        .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
+        .trim()
+
+    /** The film or series a programme is (its LeXia page), once [artFor] found it. */
+    fun pickFor(title: String): Pick? = picks[cleanTitle(title)]
+
+    /** Finds the film or series a programme is (off the main thread); null for news and the like. */
+    fun lookUp(title: String): Pick? {
+        artFor(title)
+        return pickFor(title)
+    }
+
+    private val picks = ConcurrentHashMap<String, Pick>()
+
     private fun artFor(title: String): String {
-        val clean = title
-            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-            .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
-            .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
-            .trim()
+        val clean = cleanTitle(title)
         if (clean.length < 2) return ""
         art[clean]?.let { return it }
         val found = try {
@@ -330,6 +363,7 @@ internal object LiveTv {
                 // Only a whole-title match: a news bulletin must not show some film's picture.
                 .filter { TmdbDiscover.searchRank(clean, it) >= 30.0 }
                 .maxByOrNull { TmdbDiscover.searchRank(clean, it) }
+                ?.also { o -> TmdbDiscover.pickOf(o, o.optString("media_type"))?.let { picks[clean] = it } }
                 ?.optString("backdrop_path").orEmpty()
         } catch (e: Exception) {
             return ""
@@ -347,7 +381,10 @@ internal object LiveTv {
     fun candidate(ctx: Context, key: String, attempt: Int): LeXiaLive.Candidate? {
         val ch = byKey(key) ?: return null
         var i = 0
-        for (s in ch.sources) {
+        // The source it last opened from is tried first.
+        val worked = worked[key]
+        val order = if (worked == null) ch.sources else ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
+        for (s in order) {
             if (s.portal) {
                 if (i >= attempt) {
                     val url = portalLink(ctx, s)
@@ -423,7 +460,10 @@ internal object LiveTv {
             until = if (n != null && n.end > 0) untilText(n.end) else "",
             next = n?.next.orEmpty(),
             art = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w300${n.art}" else "",
-            progress = n?.progress ?: -1f
+            progress = n?.progress ?: -1f,
+            meta = n?.meta.orEmpty(),
+            page = n?.pick != null,
+            bigArt = if (n != null && n.art.isNotBlank()) "https://image.tmdb.org/t/p/w780${n.art}" else ""
         )
     }
 
@@ -478,7 +518,13 @@ internal object LiveTv {
         LeXiaLive.set((withChosen + list).distinctBy { it.key }.map(::item), named, ch.key, group)
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
-        LeXiaLive.onPlaying = { key -> addRecent(app, key) }
+        LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
+        LeXiaLive.onFailed = { key -> setFailed(app, key, true) }
+        // ▶ on the card of a film or series on now: its LeXia page, over the player.
+        LeXiaLive.openPage = { host, key -> byKey(key)?.let { nowOf(it)?.pick }?.let { DetailActivity.open(host, it, full = true) } }
+        LeXiaLive.evenSound = Prefs(app).liveEvenSound
+        LeXiaLive.failed.clear()
+        failedKeys(app).forEach { LeXiaLive.failed[it] = true }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
         LeXiaLive.prefetch = { key -> prefetch(app, key) }
         // The channels either side: only add-on links (asking the subscription for another channel's
@@ -504,6 +550,7 @@ internal object LiveTv {
                     return@runOnUiThread
                 }
                 LeXiaPlayerActivity.progress = null
+                LeXiaLive.playingFrom = c.label
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
@@ -553,6 +600,146 @@ internal object LiveTv {
         return true
     }
 
+    // ── What worked, what did not, what is watched most ─────────────────────────
+
+    private fun labelOf(s: Source) = if (s.portal) SUBSCRIPTION else s.label.trim()
+
+    @Volatile private var memoryRead = false
+    @Volatile private var worked: Map<String, String> = emptyMap()
+    @Volatile private var counts: Map<String, Int> = emptyMap()
+
+    // ── The owner's own names and numbers ──────────────────────────────────────
+
+    private fun ownMap(json: String): Map<String, String> = try {
+        val o = JSONObject(json.ifBlank { "{}" })
+        o.keys().asSequence().associateWith { o.optString(it) }
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    /**
+     * The list with the owner's names and numbers: a renamed channel takes the logo of its new name
+     * when there is one; a channel whose number the owner gave to another loses it (theirs wins).
+     */
+    fun own(ctx: Context, list: List<Channel>): List<Channel> {
+        val p = Prefs(ctx)
+        val names = ownMap(p.liveNames)
+        val numbers = ownMap(p.liveNumbers).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap()
+        if (names.isEmpty() && numbers.isEmpty()) return list.map { if (it.name == it.real && it.number == it.realNumber && it.logo == it.realLogo) it else base(it) }
+        val taken = numbers.values.toSet()
+        return list.map { ch ->
+            val name = names[ch.key]?.takeIf { it.isNotBlank() } ?: ch.real
+            val number = numbers[ch.key] ?: ch.realNumber.takeIf { it !in taken } ?: 0
+            val logo = if (name != ch.real) LiveLogos.of(name).ifBlank { ch.realLogo } else ch.realLogo
+            Channel(ch.key, name, number, logo, ch.group, ch.sources, ch.real, ch.realNumber, ch.realLogo)
+        }
+    }
+
+    private fun base(ch: Channel) = Channel(ch.key, ch.real, ch.realNumber, ch.realLogo, ch.group, ch.sources)
+
+    /** The owner's name for a channel; blank gives back the list's own. */
+    fun rename(ctx: Context, key: String, name: String) {
+        val p = Prefs(ctx)
+        val o = try { JSONObject(p.liveNames.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+        if (name.isBlank()) o.remove(key) else o.put(key, name.trim())
+        p.liveNames = o.toString()
+        channels = own(ctx, channels)
+    }
+
+    /** The owner's number for a channel; 0 gives back the list's own. */
+    fun renumber(ctx: Context, key: String, number: Int) {
+        val p = Prefs(ctx)
+        val o = try { JSONObject(p.liveNumbers.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+        // One number, one channel.
+        o.keys().asSequence().toList().filter { it != key && o.optString(it) == number.toString() }.forEach { o.remove(it) }
+        if (number <= 0) o.remove(key) else o.put(key, number.toString())
+        p.liveNumbers = o.toString()
+        channels = own(ctx, channels)
+    }
+
+    fun hasOwnName(ctx: Context, key: String): Boolean = ownMap(Prefs(ctx).liveNames).containsKey(key)
+    fun hasOwnNumber(ctx: Context, key: String): Boolean = ownMap(Prefs(ctx).liveNumbers).containsKey(key)
+
+    private fun readMemory(ctx: Context) {
+        val p = Prefs(ctx)
+        worked = try { JSONObject(p.liveWorked).let { o -> o.keys().asSequence().associateWith { o.optString(it) } } } catch (e: Exception) { emptyMap() }
+        counts = try { JSONObject(p.liveCounts).let { o -> o.keys().asSequence().associateWith { o.optInt(it) } } } catch (e: Exception) { emptyMap() }
+    }
+
+    /** [key] played, from [from]: it is no longer "açılmadı", its source is tried first next time, it counts once more. */
+    private fun played(ctx: Context, key: String, from: String) {
+        setFailed(ctx, key, false)
+        val p = Prefs(ctx)
+        if (from.isNotBlank()) {
+            worked = worked + (key to from)
+            p.liveWorked = JSONObject(worked).toString()
+        }
+        counts = counts + (key to (counts[key] ?: 0) + 1)
+        // Only the most watched are kept, so the list stays small.
+        val top = counts.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value }
+        counts = top
+        p.liveCounts = JSONObject(top).toString()
+    }
+
+    fun failedKeys(ctx: Context): Set<String> = keys(Prefs(ctx).liveFailed).toSet()
+
+    fun isFailed(ctx: Context, key: String) = key in failedKeys(ctx)
+
+    private fun setFailed(ctx: Context, key: String, failed: Boolean) {
+        val list = keys(Prefs(ctx).liveFailed).toMutableList()
+        if (failed == (key in list)) return
+        if (failed) list.add(key) else list.remove(key)
+        Prefs(ctx).liveFailed = JSONArray(list.takeLast(500)).toString()
+    }
+
+    /** Every channel that would not open put out of sight; how many. */
+    fun hideFailed(ctx: Context): Int {
+        val gone = failedKeys(ctx)
+        if (gone.isEmpty()) return 0
+        val list = keys(Prefs(ctx).liveHiddenChannels).toMutableList()
+        val add = gone.filter { it !in list }
+        list.addAll(add)
+        Prefs(ctx).liveHiddenChannels = JSONArray(list).toString()
+        return add.size
+    }
+
+    const val SORT_NUMBER = 0
+    const val SORT_NAME = 1
+    const val SORT_WATCHED = 2
+    val SORT_NAMES = listOf("Numaraya göre", "Ada göre", "En çok izlenen önce")
+
+    /** The channels in the order the owner chose (number, name, most watched). */
+    fun sorted(ctx: Context, list: List<Channel>): List<Channel> = when (Prefs(ctx).liveSort) {
+        SORT_NAME -> list.sortedWith(compareBy(java.text.Collator.getInstance(Locale("tr", "TR"))) { it.name })
+        SORT_WATCHED -> list.sortedByDescending { counts[it.key] ?: 0 }
+        else -> list.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }
+    }
+
+    // ── What is on now, by kind ─────────────────────────────────────────────────
+
+    val KINDS = listOf("Film", "Dizi", "Spor", "Haber", "Çocuk", "Belgesel")
+    const val NOW_PREFIX = "Şimdi · "
+
+    /** What [ch] shows now: Film, Dizi… from the guide; a sports or news channel by its category's name. */
+    fun kindNow(ch: Channel): String {
+        LiveGuide.of(ch.real).firstOrNull { it.current }?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
+        val g = ch.group.lowercase(Locale("tr", "TR"))
+        return when {
+            "spor" in g || "sport" in g -> "Spor"
+            "haber" in g || "news" in g -> "Haber"
+            "çocuk" in g || "cocuk" in g || "kids" in g -> "Çocuk"
+            "belgesel" in g || "documentary" in g -> "Belgesel"
+            else -> ""
+        }
+    }
+
+    /** The "Şimdi · Film"… tabs that have channels now, each with its channels. */
+    fun nowTabs(ctx: Context): List<Pair<String, List<Channel>>> {
+        val all = shownChannels(ctx)
+        val by = all.groupBy { kindNow(it) }
+        return KINDS.mapNotNull { k -> by[k]?.takeIf { it.isNotEmpty() }?.let { NOW_PREFIX + k to it } }
+    }
+
     fun addRecent(ctx: Context, key: String) {
         val list = (listOf(key) + recent(ctx).filter { it != key }).take(12)
         Prefs(ctx).liveRecent = JSONArray(list).toString()
@@ -575,7 +762,7 @@ internal object LiveTv {
     fun shownChannels(ctx: Context): List<Channel> {
         val hidden = hiddenGroups(ctx)
         val gone = hiddenChannels(ctx)
-        return channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone }
+        return sorted(ctx, channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone })
     }
 
     fun hiddenChannels(ctx: Context): Set<String> = keys(Prefs(ctx).liveHiddenChannels).toSet()
@@ -603,7 +790,8 @@ internal object LiveTv {
             "Favoriler" -> favourites(ctx).mapNotNull { byKey[it] }
             "Tüm kanallar", "" -> all
             in sourceGroups() -> ofSource(name, all)
-            else -> all.filter { it.group == name }.ifEmpty { all }
+            else -> if (name.startsWith(NOW_PREFIX)) all.filter { NOW_PREFIX + kindNow(it) == name }.ifEmpty { all }
+                else all.filter { it.group == name }.ifEmpty { all }
         }
     }
 

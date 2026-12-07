@@ -23,10 +23,10 @@ object Dialogs {
     /** Asks for one line of text, on the LeXia glass window; OK on the keyboard confirms. */
     fun input(
         a: Activity, title: String, start: String, numeric: Boolean = false,
-        subtitle: String = "", hint: String = "", done: (String) -> Unit
+        subtitle: String = "", hint: String = "", secret: Boolean = numeric, done: (String) -> Unit
     ) {
         val (d, ui, card) = sheet(a, 0, title, subtitle)
-        val e = field(a, ui, start, hint, numeric, secret = numeric)
+        val e = field(a, ui, start, hint, numeric, secret = secret)
         card.addView(e, ui.ll(ui.match, ui.wrap, left = 24, right = 24, top = 30))
         val ok = {
             d.dismiss()
@@ -93,6 +93,34 @@ object Dialogs {
         buttons.add(primary to { chose = true; d.dismiss(); onPrimary() })
         if (secondary != null) buttons.add(secondary to { chose = true; d.dismiss(); onSecondary() })
         val first = bar(ui, card, *buttons.toTypedArray())
+        show(d, card, first)
+    }
+
+    /**
+     * A programme's card (the TV guide): its picture when it is a known film or series, what it is,
+     * when, what it is about, and its buttons (the first the main one). Back closes it.
+     */
+    fun programme(
+        a: Activity, title: String, subtitle: String, text: String, picture: String,
+        buttons: List<Pair<String, () -> Unit>>
+    ) {
+        val (d, ui, card) = sheet(a, 0, title, subtitle)
+        if (picture.isNotBlank()) {
+            val img = android.widget.ImageView(a)
+            img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            img.background = ui.round(Color.argb(40, 255, 255, 255), 18)
+            img.clipToOutline = true
+            card.addView(img, ui.ll(ui.match, ui.u(300), left = 24, right = 24, top = 22))
+            Img.load(a, "w780", picture, ui.u(900), img)
+        }
+        if (text.isNotBlank()) {
+            val t = ui.text(text, 21, C.TEXT2, 400)
+            t.setLineSpacing(0f, 1.25f)
+            t.maxLines = 5
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            card.addView(t, ui.ll(ui.match, ui.wrap, left = 24, right = 24, top = 20))
+        }
+        val first = bar(ui, card, *buttons.map { (label, run) -> label to { d.dismiss(); run() } }.toTypedArray())
         show(d, card, first)
     }
 

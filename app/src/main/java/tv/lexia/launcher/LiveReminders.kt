@@ -61,6 +61,81 @@ object LiveReminders {
         return !had
     }
 
+    // ── Every episode of a series ──────────────────────────────────────────────
+
+    /** A series followed on a channel: each new airing in the guide gets its reminder. */
+    class Series(val key: String, val channel: String, val title: String)
+
+    @Volatile private var seriesAt = 0L
+
+    /** The name a series keeps from episode to episode ("Kızılcık Şerbeti 85. Bölüm" → "kızılcık şerbeti"). */
+    fun seriesName(title: String): String = LiveTv.cleanTitle(title).lowercase(java.util.Locale("tr", "TR")).trim()
+
+    fun series(ctx: Context): List<Series> = try {
+        val arr = JSONArray(Prefs(ctx).liveSeriesReminders.ifBlank { "[]" })
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Series(it.optString("k"), it.optString("c"), it.optString("t")) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun isSeries(ctx: Context, key: String, title: String): Boolean {
+        val n = seriesName(title)
+        return series(ctx).any { it.key == key && it.title == n }
+    }
+
+    /** Follows or stops following a series on a channel; true when it is now followed. */
+    fun toggleSeries(ctx: Context, key: String, channel: String, title: String): Boolean {
+        val n = seriesName(title)
+        val list = series(ctx)
+        val had = list.any { it.key == key && it.title == n }
+        val now = if (had) list.filterNot { it.key == key && it.title == n } else list + Series(key, channel, n)
+        Prefs(ctx).liveSeriesReminders = JSONArray().apply {
+            now.forEach { put(JSONObject().put("k", it.key).put("c", it.channel).put("t", it.title)) }
+        }.toString()
+        if (had) {
+            // Its coming episodes are forgotten too.
+            save(ctx, all(ctx).filterNot { it.key == key && seriesName(it.title) == n })
+        } else {
+            seriesAt = 0L
+            fillSeries(ctx)
+        }
+        return !had
+    }
+
+    /**
+     * Each followed series' coming airings in the guide (the next day and a half) get a reminder.
+     * Off the main thread; at most every two hours unless a series was just followed.
+     */
+    fun fillSeries(ctx: Context) {
+        val app = ctx.applicationContext
+        if (series(app).isEmpty()) return
+        val t = System.currentTimeMillis()
+        if (t - seriesAt < 2 * 3_600_000L) return
+        seriesAt = t
+        Thread {
+            try {
+                runCatching { LiveGuide.ensure(app) }
+                val follow = series(app)
+                val channels = LiveTv.cached(app)
+                val now = System.currentTimeMillis()
+                val have = all(app)
+                val add = ArrayList<Reminder>()
+                for (s in follow) {
+                    val ch = channels.firstOrNull { it.key == s.key } ?: continue
+                    val progs = try { LiveTv.programmes(app, ch, now, now + 36 * 3_600_000L) } catch (e: Exception) { emptyList() }
+                    progs.filter { it.start > now && seriesName(it.title) == s.title }
+                        .filter { p -> have.none { it.key == s.key && it.start == p.start } && add.none { it.key == s.key && it.start == p.start } }
+                        .forEach { add.add(Reminder(s.key, s.channel, it.title, it.start)) }
+                }
+                if (add.isNotEmpty()) handler.post {
+                    val cur = all(app)
+                    save(app, cur + add.filter { a -> cur.none { it.key == a.key && it.start == a.start } })
+                }
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     /**
      * Sets the next reminder: a timer in the app hits the minute; the system alarm (which Android
      * may delay by a minute or two) covers the app having been closed.
@@ -97,6 +172,7 @@ object LiveReminders {
         if (due.isEmpty()) return schedule(app)
         save(app, list - due.toSet())
         due.forEach { r -> handler.post { say(app, r) } }
+        fillSeries(app)
     }
 
     private fun say(app: Context, r: Reminder) {

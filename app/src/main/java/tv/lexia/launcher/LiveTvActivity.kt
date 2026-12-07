@@ -79,6 +79,7 @@ class LiveTvActivity : Activity() {
     private var landOn = ""
     private var opening = false
     private var query = ""
+    private var failedNow: Set<String> = emptySet()
     private var playAsked = ""
     private var typed = ""
     private val typedGo = Runnable { jumpTo(typed); typed = "" }
@@ -293,6 +294,8 @@ class LiveTvActivity : Activity() {
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
         if (query.isNotEmpty()) names.add(SEARCH)
         names.add(ALL)
+        // What is on now, by kind ("Şimdi · Film", "Şimdi · Spor"…), from the TV guide.
+        names.addAll(LiveTv.nowTabs(this).map { it.first })
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
         val all = LiveTv.shownChannels(this)
         names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
@@ -369,6 +372,7 @@ class LiveTvActivity : Activity() {
 
     private fun showTab(name: String, focusKey: String) {
         tab = name
+        failedNow = LiveTv.failedKeys(this)
         shown = channelsOf(name)
         rowTitle.text = when (name) {
             ALL -> "Tüm kanallar  ·  ${shown.size}"
@@ -502,9 +506,13 @@ class LiveTvActivity : Activity() {
 
     private fun bindNow(t: Tile) {
         val n = LiveTv.nowOf(t.ch)
+        // Would not open when last tried: faded, said under it (still opens with OK).
+        val dead = t.ch.key in failedNow
+        t.card.alpha = if (dead) 0.45f else 1f
+        if (n == null) t.line.text = if (dead) "Son denemede açılmadı" else t.ch.group.ifBlank { " " }
         if (n != null) {
             t.name.text = n.title
-            t.line.text = "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
+            t.line.text = if (dead) "Son denemede açılmadı" else "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
             t.track.visibility = View.VISIBLE
             t.track.post {
                 t.fill.layoutParams = (t.fill.layoutParams as FrameLayout.LayoutParams).apply { width = (t.track.width * n.progress).toInt().coerceAtLeast(ui.u(4)) }
@@ -541,7 +549,7 @@ class LiveTvActivity : Activity() {
         val from = LiveTv.sourceNames(ch).joinToString(" + ")
         where.text = listOf(ch.name, if (ch.number > 0) "${ch.number}" else "", from).filter { it.isNotBlank() }.joinToString("  ·  ")
         title.text = n?.title ?: ch.name
-        about.text = n?.about?.takeIf { it.isNotBlank() } ?: if (n == null) ch.group else ""
+        about.text = listOf(n?.meta.orEmpty(), n?.about.orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ").ifBlank { if (n == null) ch.group else "" }
         about.visibility = if (about.text.isNullOrBlank()) View.GONE else View.VISIBLE
         if (n != null) {
             timeRow.visibility = View.VISIBLE
@@ -614,9 +622,62 @@ class LiveTvActivity : Activity() {
         items.add((if (isFav) "Favorilerden çıkar" else "Favorilere ekle") to { toggleFavourite(ch) })
         if (isFav && at > 0) items.add("Favorilerde yukarı taşı" to { moveFavourite(ch, -1) })
         if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
+        LiveTv.nowOf(ch)?.pick?.let { p -> items.add((if (p.isSeries) "Dizinin sayfası" else "Filmin sayfası") + ": " + p.title to { DetailActivity.open(this, p, full = true) }) }
         items.add("TV Rehberinde aç" to { openGuide() })
+        items.add("Adını değiştir" to { rename(ch) })
+        items.add((if (LiveTv.hasOwnNumber(this, ch.key)) "Numarasını değiştir (${ch.number})" else "Numara ver") to { renumber(ch) })
         items.add("Kanalı gizle" to { hide(ch) })
+        val dead = LiveTv.failedKeys(this).size
+        if (dead > 0) items.add("Açılmayan kanalları gizle ($dead)" to { hideFailed() })
+        items.add("Sırala: ${LiveTv.SORT_NAMES[Prefs(this).liveSort.coerceIn(0, 2)].lowercase(java.util.Locale("tr", "TR"))}" to { chooseSort() })
         Dialogs.choose(this, ch.name, items.map { it.first }) { i -> items.getOrNull(i)?.second?.invoke() }
+    }
+
+    /** The owner's own name (only in LeXia; the logo follows the new name when one is known). */
+    private fun rename(ch: LiveTv.Channel) {
+        val own = LiveTv.hasOwnName(this, ch.key)
+        Dialogs.input(this, "Kanalın adı", ch.name, subtitle = if (own) "Listedeki adı: ${ch.real} · Boş bırakırsan o ad geri gelir" else "Listedeki adı: ${ch.real}") { typed ->
+            val name = typed.trim()
+            LiveTv.rename(this, ch.key, if (name == ch.real) "" else name)
+            Glass.toast(this, if (name.isBlank() || name == ch.real) "Listedeki ad geri geldi: ${ch.real}" else "Kanalın adı artık $name")
+            landOn = ch.key
+            draw(keepFocus = true)
+        }
+    }
+
+    /** The owner's own number: the digits and the number order follow it. */
+    private fun renumber(ch: LiveTv.Channel) {
+        val start = if (LiveTv.hasOwnNumber(this, ch.key)) ch.number.toString() else ""
+        Dialogs.input(this, "Kanal numarası", start, numeric = true,
+            subtitle = "${ch.name} · Boş bırakırsan listedeki numara geri gelir", hint = "Örneğin 1", secret = false) { typed ->
+            val n = typed.trim().toIntOrNull()?.takeIf { it in 1..9999 } ?: 0
+            val other = LiveTv.shownChannels(this).firstOrNull { n > 0 && it.number == n && it.key != ch.key && LiveTv.hasOwnNumber(this, it.key) }
+            LiveTv.renumber(this, ch.key, n)
+            Glass.toast(this, when {
+                n == 0 -> "Listedeki numara geri geldi"
+                other != null -> "${ch.name} artık $n · ${other.name} numarasını bıraktı"
+                else -> "${ch.name} artık $n"
+            }, long = other != null)
+            landOn = ch.key
+            draw(keepFocus = true)
+        }
+    }
+
+    private fun hideFailed() {
+        val n = LiveTv.hideFailed(this)
+        Glass.toast(this, "$n kanal gizlendi · Ayarlar › Gizlenen kanallar'dan geri gelir", long = true)
+        draw(keepFocus = true)
+    }
+
+    /** Number, name, or most watched first: every list (and the player's ▲ ▼) follows. */
+    private fun chooseSort() {
+        val p = Prefs(this)
+        Dialogs.chooseOne(this, "Kanalları sırala", LiveTv.SORT_NAMES, p.liveSort.coerceIn(0, 2)) { i ->
+            if (i == p.liveSort) return@chooseOne
+            p.liveSort = i
+            landOn = chosen?.key.orEmpty()
+            draw(keepFocus = true)
+        }
     }
 
     private fun moveFavourite(ch: LiveTv.Channel, by: Int) {
@@ -662,6 +723,15 @@ class LiveTvActivity : Activity() {
         }
     }
 
+    private fun jumpTab(name: String, none: String) {
+        if (name !in tabNames()) {
+            Glass.toast(this, none)
+            return
+        }
+        tab = name
+        draw(keepFocus = false)
+    }
+
     /** Number keys on the page: the channel with that number, among every channel. */
     private fun jumpTo(number: String) {
         val n = number.toIntOrNull() ?: return
@@ -689,7 +759,11 @@ class LiveTvActivity : Activity() {
                     main.postDelayed(typedGo, 1_300L)
                     return true
                 }
-                android.view.KeyEvent.KEYCODE_GUIDE -> { openGuide(); return true }
+                android.view.KeyEvent.KEYCODE_GUIDE, android.view.KeyEvent.KEYCODE_PROG_RED -> { openGuide(); return true }
+                // The coloured keys, as on a TV box: green favourites, yellow recent, blue search.
+                android.view.KeyEvent.KEYCODE_PROG_GREEN -> { jumpTab(FAVS, "Henüz favori kanal yok · uzun bas › Favorilere ekle"); return true }
+                android.view.KeyEvent.KEYCODE_PROG_YELLOW -> { jumpTab(RECENT, "Henüz izlenen kanal yok"); return true }
+                android.view.KeyEvent.KEYCODE_PROG_BLUE -> { search(); return true }
                 android.view.KeyEvent.KEYCODE_SEARCH -> { search(); return true }
                 android.view.KeyEvent.KEYCODE_MENU -> { chosen?.let(::menu); return true }
             }

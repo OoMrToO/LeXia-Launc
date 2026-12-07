@@ -27,8 +27,8 @@ import java.util.concurrent.Executors
  * The TV guide, as a TV box shows it: the channels down the left, their programmes hour by hour
  * across, a red line at the present minute. ▲ ▼ go through the channels, ◀ ▶ through the
  * programmes (the hours follow), CH+ / CH− a page at a time, the number keys jump to a channel.
- * OK on what is on now (or already over) opens the channel; on a later programme it sets a
- * reminder (OK again takes it away). The chosen programme is told large at the top.
+ * OK on a programme opens its card: İzle (on now), Hatırlat (later), Kanalı aç (over), and its
+ * page when it is a known film or series. The chosen programme is told large at the top.
  */
 class LiveGuideActivity : Activity() {
 
@@ -57,6 +57,10 @@ class LiveGuideActivity : Activity() {
     private var group = ""
     private var fromPlayer = false
     private var channels: List<LiveTv.Channel> = emptyList()
+    private var allChannels: List<LiveTv.Channel> = emptyList()
+    private lateinit var name: TextView
+    /** Only programmes of this kind (Mavi tuş): "Film", "Spor"…; empty for all. */
+    private var kind = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,7 +89,7 @@ class LiveGuideActivity : Activity() {
         where.maxLines = 1
         where.ellipsize = TextUtils.TruncateAt.END
         top.addView(where, ui.ll(0, w, left = 16, weight = 1f))
-        val name = ui.text("TV Rehberi  ·  $group", 21, C.TEXT3, 600)
+        name = ui.text("TV Rehberi  ·  $group", 21, C.TEXT3, 600)
         top.addView(name, ui.ll(w, w, left = 24))
         clock = ui.text("", 28, C.TEXT, 400)
         top.addView(clock, ui.ll(w, w, left = 36))
@@ -109,9 +113,11 @@ class LiveGuideActivity : Activity() {
         grid.onPick = ::pick
         grid.loader = { ch, from, to -> LiveTv.programmes(applicationContext, ch, from, to) }
         grid.work = work
+        grid.onKind = ::nextKind
         box.addView(grid, ui.ll(m, 0, top = 16, weight = 1f))
 
-        val hint = ui.text("▲ ▼  Kanal     ◀ ▶  Saat     OK  İzle / Hatırlat     CH+ CH−  Sayfa     0–9  Kanal no", 17, C.TEXT3, 500)
+        val hint = ui.text("", 17, C.TEXT3, 500)
+        hint.text = hintText()
         hint.gravity = Gravity.CENTER
         box.addView(hint, ui.ll(m, w, top = 6, bottom = 22))
         frame.addView(box, ui.fl(m, m))
@@ -119,6 +125,7 @@ class LiveGuideActivity : Activity() {
         tick()
 
         channels = LiveTv.channelsOf(this, group).ifEmpty { LiveTv.cached(this) }
+        allChannels = channels
         val current = com.nuvio.tv.LeXiaLive.current.takeIf { fromPlayer }.orEmpty()
         grid.set(channels, channels.indexOfFirst { it.key == current }.coerceAtLeast(0))
         grid.requestFocus()
@@ -127,6 +134,63 @@ class LiveGuideActivity : Activity() {
             runCatching { LiveGuide.ensure(applicationContext) }
             runOnUiThread { if (!isFinishing) grid.reload() }
         }
+    }
+
+    /** The keys, and what each colour in the guide is. */
+    private fun hintText(): CharSequence {
+        val b = android.text.SpannableStringBuilder()
+        for (k in LiveTv.KINDS) {
+            val at = b.length
+            b.append("●")
+            b.setSpan(android.text.style.ForegroundColorSpan(LiveGuide.kindColor(k)), at, b.length, 0)
+            b.append(" ").append(k).append("   ")
+        }
+        b.append("     ▲ ▼  Kanal     ◀ ▶  Saat     OK  Program kartı     Mavi  Tür     CH+ CH−  Sayfa     0–9  Kanal no")
+        return b
+    }
+
+    /**
+     * Mavi: only one kind (Film → Dizi → Spor → Haber → Çocuk → Belgesel → all); the channels with
+     * none of it in the next day and a half step aside.
+     */
+    private fun nextKind() {
+        val kinds = listOf("") + LiveTv.KINDS
+        val start = kinds.indexOf(kind).coerceAtLeast(0)
+        val current = channels.getOrNull(grid.row())?.key
+        work.execute {
+            val t = System.currentTimeMillis()
+            var i = start
+            var found: List<LiveTv.Channel>? = null
+            var k = kind
+            // The next kind the guide holds at all.
+            for (step in 1..kinds.size) {
+                i = (start + step) % kinds.size
+                k = kinds[i]
+                if (k.isEmpty()) { found = allChannels; break }
+                val list = allChannels.filter { ch -> LiveGuide.of(ch.real).any { it.kind == k && it.end > t && it.start < t + 36 * 3_600_000L } }
+                if (list.isNotEmpty()) { found = list; break }
+            }
+            val list = found ?: allChannels
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                kind = if (found == null) "" else k
+                channels = list
+                grid.only = kind
+                grid.set(list, list.indexOfFirst { it.key == current }.coerceAtLeast(0))
+                name.text = if (kind.isEmpty()) "TV Rehberi  ·  $group" else "TV Rehberi  ·  Yalnızca ${kindPlural(kind)}"
+                if (kind.isNotEmpty()) Glass.toast(this, "Yalnızca ${kindPlural(kind)}  ·  ${list.size} kanal")
+            }
+        }
+    }
+
+    private fun kindPlural(k: String): String = when (k) {
+        "Film" -> "filmler"
+        "Dizi" -> "diziler"
+        "Spor" -> "spor"
+        "Haber" -> "haberler"
+        "Çocuk" -> "çocuk programları"
+        "Belgesel" -> "belgeseller"
+        else -> k.lowercase()
     }
 
     private val ticker = object : Runnable {
@@ -186,23 +250,64 @@ class LiveGuideActivity : Activity() {
         val span = "${LiveTv.clock(p.start)} – ${LiveTv.clock(p.end)}"
         val mins = ((p.end - p.start) / 60_000L).toInt()
         meta.text = when {
-            t in p.start until p.end -> "$span  ·  ${((p.end - t) / 60_000L).coerceAtLeast(1)} dk kaldı  ·  OK ile izle"
-            p.end <= t -> "$span  ·  OK ile kanalı aç"
-            reminded -> "$span  ·  $mins dk  ·  OK ile hatırlatıcıyı kaldır"
-            else -> "$span  ·  $mins dk  ·  OK ile hatırlat"
-        }
+            t in p.start until p.end -> "$span  ·  ${((p.end - t) / 60_000L).coerceAtLeast(1)} dk kaldı"
+            p.end <= t -> "$span  ·  Bitti"
+            reminded -> "$span  ·  $mins dk  ·  Hatırlatıcı kurulu"
+            else -> "$span  ·  $mins dk"
+        } + (if (p.kind.isNotBlank()) "  ·  ${p.kind}" else "") +
+            (if (LiveReminders.isSeries(this, ch.key, p.title)) "  ·  Her bölüm hatırlatılıyor" else "")
         about.text = p.about
     }
 
+    /**
+     * OK on a programme: its card first (as Apple TV shows one): picture and what it is when it is a
+     * known film or series, when, what it is about; İzle (on now) or Hatırlat (later), its page.
+     */
     private fun pick(ch: LiveTv.Channel, p: LiveGuide.Prog?) {
+        if (p == null) return watch(ch)
         val t = System.currentTimeMillis()
-        if (p != null && p.start > t) {
-            val on = LiveReminders.toggle(this, ch.key, ch.name, p.title, p.start)
-            Glass.toast(this, if (on) "Hatırlatıcı kuruldu: ${LiveReminders.whenText(p.start)} ${p.title}" else "Hatırlatıcı kaldırıldı")
+        Thread {
+            // A moment at most for the film or series it is; the card does not wait longer.
+            val task = java.util.concurrent.FutureTask { runCatching { LiveTv.lookUp(p.title) }.getOrNull() }
+            Thread(task).start()
+            val found = try { task.get(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Exception) { null }
+            runOnUiThread { if (!isFinishing) card(ch, p, found, t) }
+        }.start()
+    }
+
+    private fun card(ch: LiveTv.Channel, p: LiveGuide.Prog, found: Pick?, t: Long) {
+        val on = t in p.start until p.end
+        val later = p.start > t
+        val set = later && LiveReminders.isSet(this, ch.key, p.start)
+        val kind = found?.let { f -> listOf(if (f.isSeries) "Dizi" else "Film", f.year, f.genres.firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ") }
+            ?: p.kind
+        val whenText = if (on) "Şimdi · ${LiveTv.untilText(p.end)}" else if (later) LiveReminders.whenText(p.start) + " – " + LiveTv.clock(p.end)
+            else LiveTv.clock(p.start) + " – " + LiveTv.clock(p.end) + " · Bitti"
+        val subtitle = listOf(ch.name, whenText, kind).filter { it.isNotBlank() }.joinToString("  ·  ")
+        val buttons = ArrayList<Pair<String, () -> Unit>>()
+        if (on) buttons.add("İzle" to { watch(ch) })
+        if (later) buttons.add((if (set) "Hatırlatıcıyı kaldır" else "Hatırlat") to {
+            val now = LiveReminders.toggle(this, ch.key, ch.name, p.title, p.start)
+            Glass.toast(this, if (now) "Hatırlatıcı kuruldu: ${LiveReminders.whenText(p.start)} ${p.title}" else "Hatırlatıcı kaldırıldı")
             grid.invalidate()
             showChosen(ch, p)
-            return
+        })
+        // A series: every coming episode on this channel, not just this one.
+        if ((on || later) && (found?.isSeries == true || p.kind == "Dizi")) {
+            val following = LiveReminders.isSeries(this, ch.key, p.title)
+            buttons.add((if (following) "Bölüm hatırlatıcısını kaldır" else "Her bölümü hatırlat") to {
+                val now = LiveReminders.toggleSeries(this, ch.key, ch.name, p.title)
+                Glass.toast(this, if (now) "Her yeni bölümde haber vereceğim: ${LiveTv.cleanTitle(p.title)}" else "Bölüm hatırlatıcısı kaldırıldı")
+                main.postDelayed({ if (!isFinishing) { grid.invalidate(); showChosen(ch, p) } }, 1_500L)
+            })
         }
+        if (!on && !later) buttons.add("Kanalı aç" to { watch(ch) })
+        if (found != null) buttons.add((if (found.isSeries) "Dizinin sayfası" else "Filmin sayfası") to { DetailActivity.open(this, found, full = true) })
+        buttons.add("Kapat" to {})
+        Dialogs.programme(this, p.title, subtitle, p.about.ifBlank { found?.overview.orEmpty() }, found?.backdrop.orEmpty(), buttons)
+    }
+
+    private fun watch(ch: LiveTv.Channel) {
         if (fromPlayer) {
             com.nuvio.tv.LeXiaLive.zapRequest = ch.key
             finish()
@@ -240,6 +345,9 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
     var onPick: (LiveTv.Channel, LiveGuide.Prog?) -> Unit = { _, _ -> }
     var loader: (LiveTv.Channel, Long, Long) -> List<LiveGuide.Prog> = { _, _, _ -> emptyList() }
     var work: java.util.concurrent.ExecutorService? = null
+    var onKind: () -> Unit = {}
+    /** Only this kind stands out ("Film", "Spor"…); empty for all. */
+    var only = ""
 
     private var channels: List<LiveTv.Channel> = emptyList()
     private val progs = ConcurrentHashMap<String, List<LiveGuide.Prog>>()
@@ -297,6 +405,8 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
         winStart = halfHour(at) - 30 * 60_000L
         changed()
     }
+
+    fun row(): Int = row
 
     private fun halfHour(t: Long): Long = t - t % (30 * 60_000L)
 
@@ -367,6 +477,9 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> step(visibleRows())
             KeyEvent.KEYCODE_DPAD_LEFT -> side(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> side(1)
+            // Red (or Rehber) again: the guide closes, as it opened.
+            KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_GUIDE -> (context as? android.app.Activity)?.finish()
+            KeyEvent.KEYCODE_PROG_BLUE -> if (event.repeatCount == 0) onKind()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (event.repeatCount == 0) channels.getOrNull(row)?.let { onPick(it, chosen()) }
             }
@@ -481,22 +594,32 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
                     if (x1 - x0 < ui.uf(4)) continue
                     val chosen = mine && at in p.start until p.end
                     val live = now in p.start until p.end
-                    val past = p.end <= now
+                    // Another kind than the one asked for, or over: faint.
+                    val past = p.end <= now || (only.isNotEmpty() && p.kind != only)
+                    val tone = LiveGuide.kindColor(p.kind)
                     rect.set(x0, top, x1, bottom)
                     fill.color = when {
                         chosen -> Color.WHITE
-                        live -> Color.argb(40, 255, 255, 255)
                         past -> Color.argb(10, 255, 255, 255)
+                        tone != 0 -> Color.argb(if (live) 62 else 34, Color.red(tone), Color.green(tone), Color.blue(tone))
+                        live -> Color.argb(40, 255, 255, 255)
                         else -> Color.argb(22, 255, 255, 255)
                     }
                     canvas.drawRoundRect(rect, radius, radius, fill)
+                    // Its kind, a thin bar at the left.
+                    if (tone != 0 && x1 - x0 > ui.uf(30)) {
+                        fill.color = if (past && !chosen) Color.argb(90, Color.red(tone), Color.green(tone), Color.blue(tone)) else tone
+                        rect.set(x0 + ui.uf(7), top + ui.uf(16), x0 + ui.uf(11), bottom - ui.uf(16))
+                        canvas.drawRoundRect(rect, ui.uf(2), ui.uf(2), fill)
+                    }
                     // How far what is on now has gone, a thin line at the bottom.
                     if (live && !chosen) {
                         fill.color = Color.argb(90, 255, 255, 255)
                         canvas.drawRect(x0 + radius / 2, bottom - ui.uf(4), x0 + (x(now) - x0).coerceIn(0f, x1 - x0) , bottom - ui.uf(1.5f), fill)
                     }
                     val reminded = p.start > now && "${ch.key}|${p.start}" in reminders
-                    val room = x1 - x0 - ui.uf(28) - if (reminded) ui.uf(26) else 0f
+                    val tx = if (tone != 0 && x1 - x0 > ui.uf(30)) ui.uf(22) else ui.uf(14)
+                    val room = x1 - x0 - tx - ui.uf(14) - if (reminded) ui.uf(26) else 0f
                     if (room > ui.uf(24)) {
                         text.textSize = ui.uf(20)
                         text.color = when {
@@ -504,9 +627,9 @@ internal class GuideView(ctx: Context, private val ui: Ui) : View(ctx) {
                             past -> C.TEXT3
                             else -> Color.WHITE
                         }
-                        canvas.drawText(TextUtils.ellipsize(p.title, text, room, TextUtils.TruncateAt.END).toString(), x0 + ui.uf(14), top + ui.uf(36), text)
+                        canvas.drawText(TextUtils.ellipsize(p.title, text, room, TextUtils.TruncateAt.END).toString(), x0 + tx, top + ui.uf(36), text)
                         small.color = if (chosen) Color.parseColor("#55575E") else C.TEXT3
-                        canvas.drawText(TextUtils.ellipsize("${LiveTv.clock(p.start)} – ${LiveTv.clock(p.end)}", small, room, TextUtils.TruncateAt.END).toString(), x0 + ui.uf(14), top + ui.uf(64), small)
+                        canvas.drawText(TextUtils.ellipsize("${LiveTv.clock(p.start)} – ${LiveTv.clock(p.end)}", small, room, TextUtils.TruncateAt.END).toString(), x0 + tx, top + ui.uf(64), small)
                     }
                     if (reminded) {
                         fill.color = Color.parseColor("#FF9F0A")
