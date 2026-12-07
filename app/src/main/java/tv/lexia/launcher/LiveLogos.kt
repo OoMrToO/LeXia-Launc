@@ -27,7 +27,7 @@ object LiveLogos {
         // The wide ("-hz") logo where there is one: the cards are wide.
         for (f in files.map { it.trim() }.filter { it.endsWith(".png") }.sortedBy { if ("-hz-" in it) 0 else 1 }) {
             val name = f.removeSuffix(".png").removeSuffix("-tr").replace("-hz", "").replace('-', ' ')
-            val k = LiveTv.norm(name)
+            val k = LiveTv.normBase(name)
             if (k.isEmpty()) continue
             map.putIfAbsent(k, BASE + f)
             map.putIfAbsent(k.removeSuffix("tv"), BASE + f)
@@ -37,7 +37,7 @@ object LiveLogos {
 
     /** A logo for a channel named [name], or empty. */
     fun of(name: String): String {
-        val k = LiveTv.norm(name)
+        val k = LiveTv.normBase(name)
         if (k.isEmpty()) return ""
         return byKey[k] ?: byKey[k.removeSuffix("tv")] ?: ""
     }

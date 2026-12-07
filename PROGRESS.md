@@ -28,3 +28,4 @@ Dördü de TV'de henüz denenmedi.
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
 
 - **Canlı TV ve oynatıcı, 11 özellik (7 Aralık):** 17, 19, 22, 23, 24, 27, 29, 32, 34, 36, 37 yapıldı; TV'de henüz denenmedi.
+- **Canlı TV kalite turu (7 Aralık):** üç aşama yapıldı, `claude/lexia-live-tv-quality-audit-d1fea9` dalında; kullanıcı onayı olmadan birleştirilmez/yayınlanmaz. TV'de ve gerçek portalda henüz denenmedi.

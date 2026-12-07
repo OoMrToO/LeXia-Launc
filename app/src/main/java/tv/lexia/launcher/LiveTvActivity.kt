@@ -707,11 +707,13 @@ class LiveTvActivity : Activity() {
 
     /** Channels whose name (letters as Turkish reads them) or number has what was typed. */
     private fun found(q: String): List<LiveTv.Channel> {
-        val k = LiveTv.norm(q)
+        // The country mark counts as letters here ("uk tlc" finds "UK: TLC", "tlc" finds both).
+        fun letters(s: String) = LiveTv.norm(s).replace("~", "")
+        val k = letters(q)
         if (k.isEmpty()) return emptyList()
         val n = q.trim().toIntOrNull()
-        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || LiveTv.norm(it.name).contains(k) }
-            .sortedBy { if (LiveTv.norm(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
+        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || letters(it.name).contains(k) }
+            .sortedBy { if (letters(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
     }
 
     private fun search() {

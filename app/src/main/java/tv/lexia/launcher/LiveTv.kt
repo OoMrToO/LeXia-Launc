@@ -225,7 +225,7 @@ internal object LiveTv {
         val whole = src.portal == null || fresh != null
         val built = build(fresh ?: standIn, addonList, providerList)
         problem = when {
-            built.first.isNotEmpty() -> ""
+            built.list.isNotEmpty() -> ""
             !inTime -> "Abonelik geç cevap veriyor; kanallar gelince eklenecek"
             else -> why.get().ifEmpty { if (src.portal == null) "" else "Abonelikte kanal görünmüyor" }
         }
@@ -239,13 +239,14 @@ internal object LiveTv {
      * without them never replaces one with them; a read for a subscription no longer set up, or one
      * older than the list in place, changes nothing. True when the list changed.
      */
-    private fun commit(app: Context, id: String, built: Pair<List<Channel>, List<String>>, whole: Boolean, started: Long, stands: Boolean): Boolean = synchronized(commitLock) {
-        val (list, groupList) = built
+    private fun commit(app: Context, id: String, built: Built, whole: Boolean, started: Long, stands: Boolean): Boolean = synchronized(commitLock) {
+        val list = built.list
+        val groupList = built.groups
         if (identity(app) != id) return false
         if (started < committedFrom) return false
         if (list.isEmpty() && channels.isNotEmpty()) return false
         if (!stands && channels.any { ch -> ch.sources.any { it.portal } }) return false
-        migrateKeys(app, list)
+        migrateKeys(app, list, built.aliases)
         channels = own(app, list)
         groups = groupList
         if (whole) {
@@ -263,12 +264,22 @@ internal object LiveTv {
         true
     }
 
+    /**
+     * The channels, their categories, and [aliases]: the key each source would have as a card of
+     * its own, for the card it is part of (favourites and the owner's names follow a channel that
+     * became one with another).
+     */
+    internal class Built(val list: List<Channel>, val groups: List<String>, val aliases: Map<String, String>)
+
     /** The channels and their categories, from what each place gave; the same channel is one, with every source. */
     internal fun build(
         portalAnswer: PortalAnswer?, addonList: List<MediaAddonRepository.LiveChannel>, providerList: List<LeXiaLiveSources.Channel>
-    ): Pair<List<Channel>, List<String>> {
+    ): Built {
         val byName = LinkedHashMap<String, MutableList<Source>>()
         val info = HashMap<String, Channel>()
+        val rank = java.util.IdentityHashMap<Source, Int>()
+        val ownKeys = HashMap<String, String>()
+        fun alias(norm: String, own: String) { ownKeys[own] = norm }
         val groupOrder = ArrayList<String>()
         fun group(g: String) { if (g.isNotBlank() && g !in groupOrder) groupOrder.add(g) }
         portalAnswer?.let { answer ->
@@ -278,6 +289,8 @@ internal object LiveTv {
                 val norm = norm(c.name)
                 val g = genreName[c.genre].orEmpty()
                 val src = Source(true, c.cmd, c.id, "", "", "Abonelik")
+                rank[src] = pictureRank(c.name)
+                alias(norm, "p:${c.id}")
                 val known = byName[norm]
                 if (known != null) { known.add(src); continue }
                 byName[norm] = mutableListOf(src)
@@ -287,6 +300,7 @@ internal object LiveTv {
         for (c in addonList) {
             val norm = norm(c.name)
             val src = Source(false, c.id, "", c.addon.baseUrl, c.type, c.addon.name)
+            alias(norm, "a:${c.addon.id}:${c.id}")
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
@@ -301,6 +315,7 @@ internal object LiveTv {
         for (c in providerList) {
             val norm = norm(c.name)
             val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(Regex("(?i)^anthology\\s+"), "").ifBlank { c.providerName })
+            alias(norm, "a:${c.provider}:${c.id}")
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
@@ -313,9 +328,13 @@ internal object LiveTv {
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
-            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, sources.toList())
+            // The subscription's copies best picture first (HD, then no mark, 4K, SD); the add-ons after, as they came.
+            val ordered = sources.sortedBy { if (it.portal) rank[it] ?: 1 else 10 }
+            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, ordered)
         }
-        return list to groupOrder.filter { g -> list.any { it.group == g } }
+        val keyOf = info.mapValues { it.value.key }
+        val aliases = ownKeys.mapNotNull { (own, norm) -> keyOf[norm]?.takeIf { it != own }?.let { own to it } }.toMap()
+        return Built(list, groupOrder.filter { g -> list.any { it.group == g } }, aliases)
     }
 
     private fun portalFile(ctx: Context) = File(ctx.filesDir, "live_portal.json")
@@ -345,8 +364,43 @@ internal object LiveTv {
         null
     }
 
-    /** Stage 3 fills this in: keys of channels that became one, moved onto the one kept. */
-    private fun migrateKeys(app: Context, list: List<Channel>) {}
+    /**
+     * A channel that became part of another card (the same channel found in a second place, or
+     * written another way) keeps what the owner gave it: its favourite, recent and hidden marks,
+     * its own name and number, its source and count move onto the card it is now part of. Keys
+     * still on the list, and keys no source stands behind, are left as they are.
+     */
+    private fun migrateKeys(app: Context, list: List<Channel>, aliases: Map<String, String>) {
+        if (aliases.isEmpty()) return
+        val live = list.mapTo(HashSet()) { it.key }
+        fun to(k: String): String? = aliases[k]?.takeIf { k !in live && it in live }
+        val p = Prefs(app)
+        fun moveList(raw: String, set: (String) -> Unit) {
+            val old = keys(raw)
+            if (old.none { to(it) != null }) return
+            set(JSONArray(old.map { to(it) ?: it }.distinct()).toString())
+        }
+        fun moveMap(raw: String, set: (String) -> Unit) {
+            val o = try { JSONObject(raw.ifBlank { "{}" }) } catch (e: Exception) { return }
+            val moving = o.keys().asSequence().toList().filter { to(it) != null }
+            if (moving.isEmpty()) return
+            for (k in moving) {
+                val target = to(k) ?: continue
+                // The card's own value wins over the one it took in.
+                if (!o.has(target)) o.put(target, o.get(k))
+                o.remove(k)
+            }
+            set(o.toString())
+        }
+        moveList(p.liveFav) { p.liveFav = it }
+        moveList(p.liveRecent) { p.liveRecent = it }
+        moveList(p.liveHiddenChannels) { p.liveHiddenChannels = it }
+        moveList(p.liveFailed) { p.liveFailed = it }
+        moveMap(p.liveNames) { p.liveNames = it }
+        moveMap(p.liveNumbers) { p.liveNumbers = it }
+        moveMap(p.liveWorked) { p.liveWorked = it; readMemory(app) }
+        moveMap(p.liveCounts) { p.liveCounts = it; readMemory(app) }
+    }
 
     /** For tests: everything kept in memory forgotten. */
     internal fun forgetForTest() {
@@ -357,7 +411,7 @@ internal object LiveTv {
             committedFrom = 0L
             problem = ""
         }
-        now.clear(); nowAskedAt.clear(); links.clear(); addonStreams.clear()
+        now.clear(); nowAskedAt.clear(); links.clear(); addonStreams.clear(); portalGuide.clear()
         memoryRead = false
     }
 
@@ -393,17 +447,72 @@ internal object LiveTv {
             .filter { it.isLetterOrDigit() || it.isWhitespace() || it in "+&'.-!:/" }
             .replace(Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.ROOT) }
             .replace(Regex("\\s+"), " ").trim().trim('|', '-', ':').trim()
+        // Another country's channel keeps its mark ("[DE] Kanal D" → "DE: Kanal D"): it is not the Turkish one.
+        val c = country(raw).uppercase(Locale.ROOT)
+        if (c.isNotEmpty() && s.isNotEmpty() && !s.uppercase(Locale.ROOT).startsWith(c)) s = "$c: $s"
         return s.ifEmpty { raw.trim() }
     }
 
-    /** One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D"). */
-    fun norm(name: String): String {
-        var s = name.lowercase(Locale("tr", "TR"))
-        // A country mark in front ("TR:", "[TR]", "(DE)") is not part of the name.
-        s = s.replace(Regex("^\\s*(\\[[^]]*]|\\([^)]*\\)|(tr|türk|turk|uk|us|de|fr|nl|az|ar|en|ru|it|es|gr)\\s*[:|-])\\s*"), "")
-        s = s.replace(Regex("\\b(fhd|uhd|hd|sd|4k|hevc|h265|1080p?|720p?|tr|türkiye|turkey)\\b"), " ")
+    /**
+     * One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D" =
+     * "KANAL D ʜᴅ (720p) 50 FPS"). Picture details go; the country stays: "UK: TLC" is not the
+     * Turkish TLC ("uk~tlc"), a Turkish mark or none at all is Turkish.
+     */
+    fun norm(name: String): String = tagged(country(name), normBase(name))
+
+    /** [base] marked with its [country] ("" for Turkish). */
+    internal fun tagged(country: String, base: String): String = if (country.isEmpty()) base else "$country~$base"
+
+    private val TURKISH = setOf("tr", "türk", "turk", "türkiye", "turkiye", "turkey")
+    private val FOREIGN = setOf(
+        "uk", "gb", "us", "usa", "de", "at", "ch", "fr", "nl", "be", "az", "ar", "en", "ru", "it", "es", "gr", "eu", "bg",
+        "al", "mk", "ba", "rs", "ro", "pl", "se", "no", "dk", "fi", "pt", "ir", "iq", "sa", "ae", "ca", "au", "in", "pk",
+        "kz", "ua", "il", "hu", "cz", "ger", "fra", "ita", "esp", "kurd", "arab"
+    )
+    private val MARK = Regex("^\\s*(?:\\[([^]]{1,12})]|\\(([^)]{1,12})\\)|\\|?\\s*([\\p{L}]{2,7})\\s*[:|\\-])\\s*")
+
+    /** The country the mark in front gives ("UK: TLC", "[DE] …", "(US) …"): "uk", "de", "us"; "" for Turkish or none. */
+    fun country(name: String): String {
+        val m = MARK.find(name) ?: return ""
+        val v = markWord(m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
+        return if (v in FOREIGN) (if (v == "usa") "us" else if (v == "gb") "uk" else v) else ""
+    }
+
+    /** A mark's word as the sets write it, whatever the case ("IT", "ıt" → "it"; "TÜRK" → "türk"). */
+    private fun markWord(v: String) = v.trim().lowercase(Locale.ROOT).replace("i\u0307", "i").replace('ı', 'i')
+
+    // Small capitals some lists use ("ʜᴅ" = "HD").
+    private val SMALL = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
+    private val PICTURE_IN_BRACKETS = Regex("\\(\\s*(\\d{3,4}p?|\\d+\\s*fps|fhd|uhd|hd|sd|4k|8k|hevc|h26[45])\\s*\\)")
+    private val FPS = Regex("\\b\\d+\\s*fps\\b")
+    private val PICTURE = Regex("\\b(fhd|uhd|hd|sd|4k|8k|hevc|h26[45]|(2160|1080|720|576|480)p?|tr|türkiye|turkey)\\b")
+
+    /** [norm] without the country: for logos and search, which want the bare name. */
+    fun normBase(name: String): String {
+        var s = name.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale("tr", "TR"))
+        // A mark in front ("TR:", "[TR]", "(DE)", "UK |") is not part of the name.
+        val m = MARK.find(s)
+        if (m != null) {
+            val v = markWord(m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
+            if (m.groupValues[3].isEmpty() || v in TURKISH || v in FOREIGN) s = s.substring(m.range.last + 1)
+        }
+        s = s.replace(PICTURE_IN_BRACKETS, " ").replace(FPS, " ").replace(PICTURE, " ")
         s = s.replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
         return s.filter { it.isLetterOrDigit() }.ifEmpty { name.lowercase(Locale.ROOT) }
+    }
+
+    /**
+     * How good a subscription channel's picture is by its name, for the order its copies are tried
+     * in: HD first, then no mark, then 4K, then SD (the card, number and category stay the first one's).
+     */
+    internal fun pictureRank(raw: String): Int {
+        val s = raw.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale.ROOT)
+        return when {
+            Regex("\\b(uhd|4k|8k|2160p?)\\b").containsMatchIn(s) -> 2
+            Regex("\\b(fhd|hd|1080p?|720p?)\\b").containsMatchIn(s) -> 0
+            Regex("\\b(sd|576p?|480p?)\\b").containsMatchIn(s) -> 3
+            else -> 1
+        }
     }
 
     fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
@@ -433,17 +542,36 @@ internal object LiveTv {
 
     fun nowOf(ch: Channel): Now? = now[ch.key]?.takeIf { it.current }
 
-    /** Asks the portal's guide for [ch] (at most every 5 min) and finds the programme's picture. */
+    /** The subscription's short guide per channel, and when it was read (asked at most every 5 min). */
+    private val portalGuide = ConcurrentHashMap<String, Pair<List<Stalker.Programme>, Long>>()
+    /** Tests put the subscription's guide here. */
+    @Volatile internal var guideForTest: ((String) -> List<Stalker.Programme>)? = null
+
+    /**
+     * The subscription's programmes for [ch]: read at most every 5 minutes, the last answer kept in
+     * between; null when it has none to give (an add-on channel, or no answer yet).
+     */
+    private fun portalProgrammes(ctx: Context, ch: Channel): List<Stalker.Programme>? {
+        val id = ch.portalId
+        if (id.isEmpty()) return null
+        val t = System.currentTimeMillis()
+        val kept = portalGuide[ch.key]
+        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return kept?.first
+        nowAskedAt[ch.key] = t
+        val list = try { guideForTest?.invoke(id) ?: stalker(ctx)?.guide(id) } catch (e: Exception) { null }
+        if (list == null) return kept?.first
+        portalGuide[ch.key] = list to t
+        return list
+    }
+
+    /**
+     * What is on [ch] now: the subscription's guide first; only where it says nothing for now, the
+     * public guide (matched by name, so it may be wrong: it never stands over the subscription's).
+     */
     fun fetchNow(ctx: Context, ch: Channel): Now? {
         nowOf(ch)?.let { return it }
         val t = System.currentTimeMillis()
-        // The public guide first when it already knows the channel: no question to the portal.
-        fromGuide(ch, t)?.let { return it }
-        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return now[ch.key]?.takeIf { it.current }
-        nowAskedAt[ch.key] = t
-        val id = ch.portalId
-        if (id.isNotEmpty()) {
-            val list = try { stalker(ctx)?.guide(id).orEmpty() } catch (e: Exception) { emptyList() }
+        portalProgrammes(ctx, ch)?.let { list ->
             val at = list.indexOfFirst { t in it.start until it.end }
             if (at >= 0) {
                 val p = list[at]
@@ -453,7 +581,7 @@ internal object LiveTv {
                 return n
             }
         }
-        // Channels the subscription has no guide for, and every add-on channel: the public guide.
+        // Channels the subscription has no guide for now, and every add-on channel: the public guide.
         LiveGuide.ensure(ctx)
         return fromGuide(ch, t)
     }
@@ -472,20 +600,28 @@ internal object LiveTv {
     }
 
     /**
-     * The programmes of [ch] between [from] and [to] (the TV guide's rows): the public guide, else
-     * the subscription's short guide. Off the main thread.
+     * The programmes of [ch] between [from] and [to] (the TV guide's rows): the subscription's where
+     * it has them; the public guide only before and after them (or for all when the subscription has
+     * none). Off the main thread.
      */
     fun programmes(ctx: Context, ch: Channel, from: Long, to: Long): List<LiveGuide.Prog> {
         val guide = LiveGuide.of(ch.real).filter { it.end > from && it.start < to }
-        if (guide.isNotEmpty()) return guide
-        val id = ch.portalId
-        if (id.isEmpty()) return emptyList()
-        return try {
-            stalker(ctx)?.guide(id).orEmpty().filter { it.end > from && it.start < to }.map { LiveGuide.Prog(it.title, it.start, it.end, it.about) }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val portal = portalProgrammes(ctx, ch).orEmpty().filter { it.end > from && it.start < to }
+        if (portal.isEmpty()) return guide
+        val first = portal.minOf { it.start }
+        val last = portal.maxOf { it.end }
+        // The public guide's kind (Film, Dizi…) for the same programme at the same hour.
+        fun kind(p: Stalker.Programme) = guide.firstOrNull {
+            kotlin.math.abs(it.start - p.start) <= 10 * 60_000L && same(it.title, p.title)
+        }?.kind.orEmpty()
+        return (guide.filter { it.end <= first } +
+            portal.map { LiveGuide.Prog(it.title, it.start, it.end, it.about, kind(it)) } +
+            guide.filter { it.start >= last }).sortedBy { it.start }
     }
+
+    /** Two programme names for the same programme ("Kızılcık Şerbeti 85. Bölüm" = "Kızılcık Şerbeti"). */
+    private fun same(a: String, b: String) =
+        cleanTitle(a).lowercase(Locale("tr", "TR")).trim() == cleanTitle(b).lowercase(Locale("tr", "TR")).trim()
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
     fun cleanTitle(title: String) = title
@@ -506,6 +642,7 @@ internal object LiveTv {
     private val picks = ConcurrentHashMap<String, Pick>()
 
     private fun artFor(title: String): String {
+        if (guideForTest != null) return ""
         val clean = cleanTitle(title)
         if (clean.length < 2) return ""
         art[clean]?.let { return it }
@@ -927,7 +1064,10 @@ internal object LiveTv {
 
     /** What [ch] shows now: Film, Dizi… from the guide; a sports or news channel by its category's name. */
     fun kindNow(ch: Channel): String {
-        LiveGuide.of(ch.real).firstOrNull { it.current }?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
+        // The public guide's kind, unless the subscription says something else is on.
+        val shown = nowOf(ch)
+        LiveGuide.of(ch.real).firstOrNull { it.current }?.takeIf { shown == null || same(shown.title, it.title) }
+            ?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
         val g = ch.group.lowercase(Locale("tr", "TR"))
         return when {
             "spor" in g || "sport" in g -> "Spor"

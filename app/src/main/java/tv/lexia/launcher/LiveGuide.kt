@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream
 /**
  * The TV guide for every channel, whatever it comes from: a public Turkish guide (XMLTV, updated
  * every day, a week ahead) read once every few hours, matched to the channels by name ("TR: TRT 1
- * HD" = "TRT 1"). The subscription's own guide stays first where it has one.
+ * HD" = "TRT 1"). The subscription's own guide stays first where it has one (LiveTv.fetchNow, programmes).
  */
 object LiveGuide {
 
@@ -77,8 +77,12 @@ object LiveGuide {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "live_guide2.json")
 
-    /** One name for one channel, the guide's and the channel list's alike. */
+    /**
+     * One name for one channel, the guide's and the channel list's alike. Another country's channel
+     * ("UK: TLC", "(DE) Kanal D") keeps its country, so the Turkish guide is not given to it.
+     */
     fun key(name: String): String {
+        val country = LiveTv.country(name)
         var s = name
         // Small capitals some lists use ("ʜᴅ", "sᴅ") and marks such as ⚽️.
         val small = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
@@ -87,7 +91,7 @@ object LiveGuide {
             .replace(Regex("(?i)\\b\\d+\\s*fps\\b"), " ")
             .replace(Regex("(?i)\\b(2160|1080|720|576|480)p?\\b"), " ")
             .replace(Regex("(?i)\\.(tr|com\\.tr)$"), "")
-        return LiveTv.norm(s)
+        return LiveTv.tagged(country, LiveTv.normBase(s))
     }
 
     /** The programmes of the channel named [name] (empty when the guide does not know it). */
