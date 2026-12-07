@@ -29,6 +29,8 @@ class App : Application() {
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
         Guard.started(this)
+        // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
+        com.nuvio.tv.LeXiaDns.mode = Prefs(this).dnsMode
         com.nuvio.tv.LeXiaImages.install(this)
         Net.diskCache = File(cacheDir, "img")
         StreailerTrailers.init(this)

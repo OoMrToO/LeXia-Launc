@@ -125,6 +125,8 @@ class Prefs(ctx: Context) {
     var liveCounts: String get() = str("liveCounts"); set(v) = putStr("liveCounts", v)
     /** Canlı TV order: 0 by number, 1 by name, 2 most watched first. */
     var liveSort: Int get() = int("liveSort", 0); set(v) = putInt("liveSort", v)
+    /** Where addresses are looked up: 0 the TV's own DNS, 1 Cloudflare, 2 Google (over HTTPS). */
+    var dnsMode: Int get() = int("dnsMode", 0); set(v) = putInt("dnsMode", v)
     /** Canlı TV evens out loud and quiet channels. */
     var liveEvenSound: Boolean get() = bool("liveEvenSound", true); set(v) = putBool("liveEvenSound", v)
     /** Series to remind every episode of (JSON: channel key, channel name, title). */
@@ -137,6 +139,10 @@ class Prefs(ctx: Context) {
     var liveGroupOf: String get() = str("liveGroupOf"); set(v) = putStr("liveGroupOf", v)
     /** Canlı TV: the owner's own groups, in order, each with its channels. */
     var liveMyGroups: String get() = str("liveMyGroups"); set(v) = putStr("liveMyGroups", v)
+    /** Canlı TV: the categories that open only with the PIN (JSON list of names). */
+    var liveLocked: String get() = str("liveLocked"); set(v) = putStr("liveLocked", v)
+    /** Canlı TV: Türkiye's radio stations in their own "Radyo" category. */
+    var liveRadio: Boolean get() = bool("liveRadio", true); set(v) = putBool("liveRadio", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */

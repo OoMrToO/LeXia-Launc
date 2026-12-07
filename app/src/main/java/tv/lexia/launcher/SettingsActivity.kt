@@ -687,6 +687,12 @@ class SettingsActivity : Activity() {
                 action = { prefs.liveEvenSound = !prefs.liveEvenSound; refreshValues() }
             ),
             Row(
+                "Radyo istasyonları",
+                "Türkiye'nin radyoları Canlı TV'de ayrı bir \"Radyo\" kategorisinde. Liste üç günde bir yenilenir.",
+                value = { if (prefs.liveRadio) "Açık" else "Kapalı" },
+                action = { prefs.liveRadio = !prefs.liveRadio; LiveTv.forgetLoaded(); refreshValues() }
+            ),
+            Row(
                 "Gizlenen kanallar",
                 "Canlı TV'de uzun basıp gizlediğin kanallar. Birini ya da hepsini geri getir.",
                 value = { LiveTv.hiddenChannels(this).size.let { if (it == 0) "Yok" else "$it kanal" } },
@@ -718,7 +724,7 @@ class SettingsActivity : Activity() {
                 "Yeni sürüm çıkınca kendiliğinden iner; sana yalnızca “Yükle”ye basmak kalır.",
                 { prefs.autoUpdate }, { prefs.autoUpdate = it }
             ),
-            sub("Hız ve bakım", "Hafif mod, gece hazırlığı, önbellek, liste yedeği ve sıfırlama.", { carePage() }),
+            sub("Hız ve bakım", "Hafif mod, gece hazırlığı, engelli adresler, önbellek, liste yedeği ve sıfırlama.", { carePage() }),
             sub("Hakkında", "Sürüm ve film listesi bilgileri.", { aboutPage() })
         )
     }
@@ -808,6 +814,13 @@ class SettingsActivity : Activity() {
                 listOf(0, 1, 2), listOf("Alçak", "Normal", "Yüksek"),
                 { subLook().third.let { now -> SUB_OFFSETS.indices.minByOrNull { kotlin.math.abs(SUB_OFFSETS[it] - now) } ?: 1 } },
                 { LeXiaNuvio.setSubtitleOffset(this, SUB_OFFSETS[it]); subNow = subLook().copy(third = SUB_OFFSETS[it]) }
+            ),
+            choice(
+                "HDR filmlerde altyazı",
+                "HDR filmlerde beyaz altyazı çok parlak görünür ve göz yorar. Altyazı yalnızca HDR filmlerde biraz kısılır; rengi aynı kalır, diğer filmler etkilenmez.",
+                listOf(0, 1, 2, 3), listOf("Kapalı", "Hafif kısık", "Kısık", "Belirgin kısık"),
+                { try { LeXiaNuvio.hdrSubtitleDim(this) } catch (_: Exception) { 2 } },
+                { try { LeXiaNuvio.setHdrSubtitleDim(this, it) } catch (_: Exception) { } }
             )
         )
     }
@@ -1470,7 +1483,7 @@ class SettingsActivity : Activity() {
             Header("AYAR KİLİDİ"),
             Row(
                 "PIN",
-                "PIN koyunca ayarlara girmek ve uygulama silmek için PIN sorulur.",
+                "PIN koyunca ayarlara girmek, uygulama silmek ve kilitli Canlı TV kategorilerini açmak için PIN sorulur.",
                 value = { if (prefs.pin.isEmpty()) "Yok" else "Açık" },
                 action = {
                     if (prefs.pin.isEmpty()) {
@@ -1500,7 +1513,18 @@ class SettingsActivity : Activity() {
         )
     }
 
-    private fun carePage() = Page("Hız ve bakım", R.drawable.ic_build, keys = listOf("lite", "warmPictures")) {
+    private fun testDns() {
+        Glass.toast(this, "Deneniyor…")
+        Thread {
+            val ms = com.nuvio.tv.LeXiaDns.test()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                Glass.toast(this, if (ms == null) "Adres bulunamadı · internet bağlantını kontrol et" else "Bağlantı çalışıyor · $ms ms", long = true)
+            }
+        }.start()
+    }
+
+    private fun carePage() = Page("Hız ve bakım", R.drawable.ic_build, keys = listOf("lite", "warmPictures", "dnsMode"), reset = { com.nuvio.tv.LeXiaDns.mode = 0 }) {
         listOf(
             Header("HIZ"),
             toggle(
@@ -1512,6 +1536,19 @@ class SettingsActivity : Activity() {
                 "Gece önceden hazırlık",
                 "TV boştayken (ekran koruyucu açıkken) günün listelerinin afişleri önceden indirilir; sabah ana ekran ve Keşfet anında dolar. Günde yaklaşık 5–10 MB.",
                 { prefs.warmPictures }, { prefs.warmPictures = it }
+            ),
+            Header("BAĞLANTI"),
+            Row(
+                "Engelli adreslere eriş",
+                "İnternet sağlayıcın bazı kaynak sitelerini ya da yayın adreslerini engelliyorsa adresler Cloudflare'e ya da Google'a şifreli sorulur; engel aşılır. Yanıt gelmezse TV'nin kendi ayarı kullanılır, internet kesilmez.",
+                choices = listOf("Kapalı", "Cloudflare", "Google"),
+                selected = { prefs.dnsMode.coerceIn(0, 2) },
+                pick = { prefs.dnsMode = it; com.nuvio.tv.LeXiaDns.mode = it }
+            ),
+            Row(
+                "Bağlantıyı dene",
+                "Seçili ayarla bir adres bulunur; ne kadar sürdüğü yazılır.",
+                action = { testDns() }
             ),
             Header("LİSTELERİN"),
             Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", value = { "${prefs.watched.size} içerik" }),

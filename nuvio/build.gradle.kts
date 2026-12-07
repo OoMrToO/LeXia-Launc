@@ -68,6 +68,8 @@ dependencies {
     api("com.google.code.gson:gson:2.10.1")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     api("com.squareup.okhttp3:okhttp:4.12.0")
+    // LeXia: Ayarlar › Hız ve bakım › "Engelli adreslere eriş" (DNS over HTTPS).
+    api("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     api("com.squareup.retrofit2:retrofit:2.9.0")
     api("com.squareup.retrofit2:converter-moshi:2.9.0")
     // Nuvio's screens are written with Compose for TV.

@@ -124,7 +124,7 @@ class LiveGuideActivity : Activity() {
         setContentView(frame)
         tick()
 
-        channels = LiveTv.channelsOf(this, group).ifEmpty { LiveTv.cached(this) }
+        channels = LiveTv.channelsOf(this, group).ifEmpty { LiveTv.withoutShut(this, LiveTv.cached(this)) }
         allChannels = channels
         val current = com.nuvio.tv.LeXiaLive.current.takeIf { fromPlayer }.orEmpty()
         grid.set(channels, channels.indexOfFirst { it.key == current }.coerceAtLeast(0))

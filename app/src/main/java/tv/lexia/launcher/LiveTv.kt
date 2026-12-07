@@ -99,6 +99,11 @@ internal object LiveTv {
 
     fun fresh(): Boolean = channels.isNotEmpty() && System.currentTimeMillis() - loadedAt < 30 * 60_000L
 
+    /** The list is read again the next time Canlı TV opens (a setting changed what it holds). */
+    fun forgetLoaded() {
+        loadedAt = 0L
+    }
+
     private fun file(ctx: Context) = File(ctx.filesDir, "live_tv.json")
 
     /** The list as it was last time, for an instant page; empty when there is none. */
@@ -129,7 +134,8 @@ internal object LiveTv {
     internal class Sources(
         val portal: (() -> PortalAnswer)?,
         val addons: () -> List<MediaAddonRepository.LiveChannel>,
-        val providers: () -> List<LeXiaLiveSources.Channel>
+        val providers: () -> List<LeXiaLiveSources.Channel>,
+        val radios: () -> List<LiveRadio.Station> = { emptyList() }
     )
 
     @Volatile internal var sourcesForTest: ((Context) -> Sources)? = null
@@ -156,7 +162,8 @@ internal object LiveTv {
         return Sources(
             portal?.let { s -> { PortalAnswer(s.genres(), s.channels()) } },
             { try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() } },
-            { providerChannels(app) }
+            { providerChannels(app) },
+            { try { LiveRadio.stations(app) } catch (e: Exception) { emptyList() } }
         )
     }
 
@@ -193,6 +200,7 @@ internal object LiveTv {
         val answer = java.util.concurrent.atomic.AtomicReference<PortalAnswer?>(null)
         val why = java.util.concurrent.atomic.AtomicReference("")
         val others = java.util.concurrent.atomic.AtomicReference<Pair<List<MediaAddonRepository.LiveChannel>, List<LeXiaLiveSources.Channel>>?>(null)
+        val radioList = java.util.concurrent.atomic.AtomicReference<List<LiveRadio.Station>>(emptyList())
         // 0: waited for; 1: answered in time; 2: no longer waited for (a late answer adds itself).
         val state = java.util.concurrent.atomic.AtomicInteger(0)
         val asking = src.portal?.let { ask ->
@@ -207,7 +215,7 @@ internal object LiveTv {
                 if (!state.compareAndSet(0, 1) && got != null) {
                     val (addons, providers) = others.get() ?: return@Thread
                     savePortal(app, id, got)
-                    if (commit(app, id, build(got, addons, providers), whole = true, started = started, stands = true)) {
+                    if (commit(app, id, build(got, addons, providers, radioList.get()), whole = true, started = started, stands = true)) {
                         problem = ""
                         onChanged?.invoke()
                     }
@@ -216,6 +224,7 @@ internal object LiveTv {
         }
         val addonList = try { src.addons() } catch (e: Exception) { emptyList() }
         val providerList = try { src.providers() } catch (e: Exception) { emptyList() }
+        radioList.set(try { src.radios() } catch (e: Exception) { emptyList() })
         others.set(addonList to providerList)
         asking?.join(portalWaitMs)
         val inTime = asking == null || !state.compareAndSet(0, 2)
@@ -224,7 +233,7 @@ internal object LiveTv {
         // The subscription did not answer (late, or an error): its last answer stands in.
         val standIn = if (src.portal != null && fresh == null) savedPortal(app, id) else null
         val whole = src.portal == null || fresh != null
-        val built = build(fresh ?: standIn, addonList, providerList)
+        val built = build(fresh ?: standIn, addonList, providerList, radioList.get())
         problem = when {
             built.list.isNotEmpty() -> ""
             !inTime -> "Abonelik geç cevap veriyor; kanallar gelince eklenecek"
@@ -274,7 +283,8 @@ internal object LiveTv {
 
     /** The channels and their categories, from what each place gave; the same channel is one, with every source. */
     internal fun build(
-        portalAnswer: PortalAnswer?, addonList: List<MediaAddonRepository.LiveChannel>, providerList: List<LeXiaLiveSources.Channel>
+        portalAnswer: PortalAnswer?, addonList: List<MediaAddonRepository.LiveChannel>, providerList: List<LeXiaLiveSources.Channel>,
+        radios: List<LiveRadio.Station> = emptyList()
     ): Built {
         val byName = LinkedHashMap<String, MutableList<Source>>()
         val info = HashMap<String, Channel>()
@@ -335,7 +345,13 @@ internal object LiveTv {
         }
         val keyOf = info.mapValues { it.value.key }
         val aliases = ownKeys.mapNotNull { (own, norm) -> keyOf[norm]?.takeIf { it != own }?.let { own to it } }.toMap()
-        return Built(list, groupOrder.filter { g -> list.any { it.group == g } }, aliases)
+        // Radio stations: a category of their own, never one card with a TV channel of the same name.
+        val radio = radios.map { r ->
+            Channel(LiveRadio.KEY + r.id, r.name, 0, r.logo, LiveRadio.GROUP, listOf(Source(false, r.url, "", LiveRadio.BASE, "radio", LiveRadio.GROUP)))
+        }
+        if (radio.isNotEmpty()) group(LiveRadio.GROUP)
+        val all = list + radio
+        return Built(all, groupOrder.filter { g -> all.any { it.group == g } }, aliases)
     }
 
     private fun portalFile(ctx: Context) = File(ctx.filesDir, "live_portal.json")
@@ -534,10 +550,15 @@ internal object LiveTv {
      * than one place; a name the subscription already uses as a category is left out.
      */
     fun sourceGroups(): List<String> {
-        val names = channels.flatMap { sourceNames(it) }.distinct()
+        val names = channels.filter { !isRadio(it) }.flatMap { sourceNames(it) }.distinct()
         if (names.size < 2) return emptyList()
         return (names.filter { it == SUBSCRIPTION } + names.filter { it != SUBSCRIPTION }).filter { it !in groups }
     }
+
+    fun isRadio(ch: Channel): Boolean = ch.key.startsWith(LiveRadio.KEY)
+
+    /** The TV channels of [list] (Tüm kanallar has no radio stations; they have their own category). */
+    fun tvOnly(list: List<Channel>): List<Channel> = list.filter { !isRadio(it) }
 
     /** The channels of source category [name], among [from]. */
     fun ofSource(name: String, from: List<Channel>): List<Channel> = from.filter { name in sourceNames(it) }
@@ -592,7 +613,8 @@ internal object LiveTv {
 
     /** What is on [ch] now by the public Turkish guide (LiveGuide), if it knows the channel. */
     private fun fromGuide(ch: Channel, t: Long): Now? {
-        if (!LiveGuide.ready()) return null
+        // A radio station is not the TV channel of the same name ("TRT Haber").
+        if (!LiveGuide.ready() || isRadio(ch)) return null
         val list = LiveGuide.of(ch.real)
         val at = list.indexOfFirst { t in it.start until it.end }
         if (at < 0) return null
@@ -609,7 +631,7 @@ internal object LiveTv {
      * none). Off the main thread.
      */
     fun programmes(ctx: Context, ch: Channel, from: Long, to: Long): List<LiveGuide.Prog> {
-        val guide = LiveGuide.of(ch.real).filter { it.end > from && it.start < to }
+        val guide = (if (isRadio(ch)) emptyList() else LiveGuide.of(ch.real)).filter { it.end > from && it.start < to }
         val portal = portalProgrammes(ctx, ch).orEmpty().filter { it.end > from && it.start < to }
         if (portal.isEmpty()) return guide
         val first = portal.minOf { it.start }
@@ -728,6 +750,8 @@ internal object LiveTv {
     }
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
+        // A radio station: its stream is the address itself.
+        if (s.addonBase == LiveRadio.BASE) return listOf(MediaStream(s.label, s.label, "", s.ref, emptyMap(), emptyList()))
         streamsForTest?.let { return it(s) }
         val k = s.addonBase + "|" + s.ref
         addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
@@ -791,7 +815,9 @@ internal object LiveTv {
      */
     private fun playerGroups(ctx: Context): Pair<List<Channel>, List<LeXiaLive.Group>> {
         val all = shownChannels(ctx)
-        val known = channels.associateBy { it.key }
+        val shut = shutGroups(ctx)
+        // A shut category's channels stay out of every list of the player too.
+        val known = channels.filter { it.group !in shut }.associateBy { it.key }
         val groups = ArrayList<LeXiaLive.Group>()
         val recent = recent(ctx).filter { it in known }
         if (recent.isNotEmpty()) groups.add(LeXiaLive.Group("Son izlenenler", recent))
@@ -800,7 +826,7 @@ internal object LiveTv {
         // The owner's own groups, after the favourites.
         val mine = myGroups(ctx).map { (n, k) -> n to k.filter { it in known } }.filter { it.second.isNotEmpty() }
         mine.forEach { (n, k) -> groups.add(LeXiaLive.Group(n, k)) }
-        groups.add(LeXiaLive.Group("Tüm kanallar", all.map { it.key }))
+        groups.add(LeXiaLive.Group("Tüm kanallar", tvOnly(all).map { it.key }))
         sourceGroups().forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val byGroup = all.groupBy { it.group }
         shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
@@ -1091,7 +1117,7 @@ internal object LiveTv {
 
     /** The "Şimdi · Film"… tabs that have channels now, each with its channels. */
     fun nowTabs(ctx: Context): List<Pair<String, List<Channel>>> {
-        val all = shownChannels(ctx)
+        val all = tvOnly(shownChannels(ctx))
         val by = all.groupBy { kindNow(it) }
         return KINDS.mapNotNull { k -> by[k]?.takeIf { it.isNotEmpty() }?.let { NOW_PREFIX + k to it } }
     }
@@ -1118,7 +1144,34 @@ internal object LiveTv {
     fun shownChannels(ctx: Context): List<Channel> {
         val hidden = hiddenGroups(ctx)
         val gone = hiddenChannels(ctx)
-        return sorted(ctx, channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone })
+        val shut = shutGroups(ctx)
+        return sorted(ctx, channels.filter {
+            (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone && (shut.isEmpty() || it.group !in shut)
+        })
+    }
+
+    // ── Locked categories ───────────────────────────────────────────────────────
+
+    /** The categories that open only with the PIN (Ayarlar › Güvenlik's). */
+    fun lockedGroups(ctx: Context): Set<String> = keys(Prefs(ctx).liveLocked).toSet()
+
+    /** Opened with the PIN: the locked categories show until Canlı TV is left. */
+    @Volatile var unlocked = false
+
+    /** The locked categories still shut now (none once [unlocked]). */
+    fun shutGroups(ctx: Context): Set<String> = if (unlocked) emptySet() else lockedGroups(ctx)
+
+    /** [list] without the channels of shut categories (favourites, recent, own groups keep them out too). */
+    fun withoutShut(ctx: Context, list: List<Channel>): List<Channel> {
+        val shut = shutGroups(ctx)
+        return if (shut.isEmpty()) list else list.filter { it.group !in shut }
+    }
+
+    fun setLocked(ctx: Context, group: String, on: Boolean) {
+        val list = keys(Prefs(ctx).liveLocked).toMutableList()
+        list.remove(group)
+        if (on) list.add(group)
+        Prefs(ctx).liveLocked = JSONArray(list).toString()
     }
 
     fun hiddenChannels(ctx: Context): Set<String> = keys(Prefs(ctx).liveHiddenChannels).toSet()
@@ -1142,10 +1195,10 @@ internal object LiveTv {
         val all = shownChannels(ctx)
         val byKey = channels.associateBy { it.key }
         return when (name) {
-            "Son izlenenler" -> recent(ctx).mapNotNull { byKey[it] }
-            "Favoriler" -> favourites(ctx).mapNotNull { byKey[it] }
-            "Tüm kanallar", "" -> all
-            in myGroupNames(ctx) -> myGroup(ctx, name)
+            "Son izlenenler" -> withoutShut(ctx, recent(ctx).mapNotNull { byKey[it] })
+            "Favoriler" -> withoutShut(ctx, favourites(ctx).mapNotNull { byKey[it] })
+            "Tüm kanallar", "" -> tvOnly(all)
+            in myGroupNames(ctx) -> withoutShut(ctx, myGroup(ctx, name))
             in sourceGroups() -> ofSource(name, all)
             else -> if (name.startsWith(NOW_PREFIX)) all.filter { NOW_PREFIX + kindNow(it) == name }.ifEmpty { all }
                 else all.filter { it.group == name }.ifEmpty { all }

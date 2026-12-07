@@ -31,6 +31,7 @@ internal class Stalker(portal: String, mac: String) {
     @Volatile private var tokenAt = 0L
 
     private val http = OkHttpClient.Builder()
+        .dns(com.nuvio.tv.LeXiaDns)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(40, TimeUnit.SECONDS)
