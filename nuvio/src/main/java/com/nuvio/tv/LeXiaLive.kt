@@ -59,6 +59,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +137,8 @@ object LeXiaLive {
     @Volatile var onPlaying: ((String) -> Unit)? = null
     @Volatile var keepAlive: (() -> Unit)? = null
     @Volatile var prefetch: ((String) -> Unit)? = null
+    /** Like [prefetch], for the channels either side of the one playing: never asks the subscription (one stream at a time). */
+    @Volatile var prefetchNear: ((String) -> Unit)? = null
     @Volatile var refresh: ((String) -> Item?)? = null
     /**
      * Set by the player while live TV plays: a reminder (channel key, programme, channel name) is
@@ -234,6 +237,12 @@ class LeXiaLiveController(
     private var neighbourJob: Job? = null
     /** The channel has shown a picture since it was chosen: a later stall is mended patiently. */
     private var everPlayed = false
+    /** Every way was tried and none opened: nothing more is tried until another channel is chosen. */
+    private var gaveUp = false
+    /** When the channel playing was chosen: a channel that shows nothing for long is said to be closed. */
+    private var chosenAt = now()
+    /** Each opening's number: a late answer for an earlier one is dropped. */
+    private var gen = 0
     /** OK went down while nothing was on screen, and was held: the options came instead of the list. */
     private var okDown = false
     private var okHeld = false
@@ -305,15 +314,16 @@ class LeXiaLiveController(
         closeList()
         if (picked == PREVIOUS) return zap(previous)
         playingCat = cat
-        if (picked != current) zap(picked)
+        if (picked != current || gaveUp) zap(picked)
     }
 
     // ── Changing the channel ────────────────────────────────────────────────────
 
     /** Opens [key] in the running player. */
     fun zap(key: String) {
-        if (key.isBlank() || key == current) return
-        if (current.isNotBlank()) previous = current
+        // The same channel again after it would not open: tried afresh.
+        if (key.isBlank() || (key == current && !gaveUp)) return
+        if (current.isNotBlank() && current != key) previous = current
         current = key
         LeXiaLive.current = key
         attempt = 0
@@ -321,6 +331,8 @@ class LeXiaLiveController(
         retryAt = 0L
         note = ""
         everPlayed = false
+        gaveUp = false
+        chosenAt = now()
         neighbourJob?.cancel()
         cardUntil = now() + CARD_MS
         cardLong = false
@@ -542,16 +554,18 @@ class LeXiaLiveController(
         lastBuffered = -1L
         started = false
         opening = true
+        val mine = ++gen
         scope.launch {
-            // A source that does not answer in time is passed over, not waited for.
+            // A source that does not answer in time is passed over, not waited for. The asking runs
+            // on its own: a portal stuck in a network call cannot hold the channel (TV, 7 Aralık:
+            // "açılıyor…" stayed two minutes, the wait could not be cut short).
             var late = false
-            val found = withContext(Dispatchers.IO) {
-                kotlinx.coroutines.withTimeoutOrNull(RESOLVE_LIMIT_MS) {
-                    runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull()
-                }.also { if (it == null) late = true }
-            }
+            val asking = scope.async(Dispatchers.IO) { runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull() }
+            val found = kotlinx.coroutines.withTimeoutOrNull(RESOLVE_LIMIT_MS) { asking.await() }
+                .also { if (it == null && !asking.isCompleted) late = true }
+            if (mine != gen) return@launch
             busy = false
-            if (key != current) return@launch
+            if (key != current || gaveUp) return@launch
             if (found == null && late && att < MAX_ATTEMPTS) {
                 attempt = att + 1
                 return@launch open(key, attempt)
@@ -586,8 +600,12 @@ class LeXiaLiveController(
     }
 
     private fun giveUp() {
+        gaveUp = true
+        busy = false
+        gen++
         note = GAVE_UP
         retryAt = 0L
+        opening = true
         openList()
     }
 
@@ -612,18 +630,31 @@ class LeXiaLiveController(
                 val at = keys.indexOf(current)
                 if (keys.size > 1 && at >= 0) {
                     val near = listOf(keys[(at + 1) % keys.size], keys[(at - 1 + keys.size) % keys.size]).distinct()
-                    withContext(Dispatchers.IO) { near.forEach { k -> runCatching { LeXiaLive.prefetch?.invoke(k) } } }
+                    withContext(Dispatchers.IO) { near.forEach { k -> runCatching { LeXiaLive.prefetchNear?.invoke(k) } } }
                 }
                 delay(60_000)
             }
         }
     }
 
-    /** Called every half second while the player is open. */
+    /** Called four times a second while the player is open. */
     fun tick() {
         val t = now()
         // The list closes by itself when left alone.
-        if (open && t - touched > LIST_IDLE_MS) closeList()
+        if (open && t - touched > LIST_IDLE_MS && !gaveUp) closeList()
+        // A picture that came after all: the channel plays (the code below takes it as started).
+        val st = vm.uiState.value
+        val showing = st.isPlaying && !st.showLoadingOverlay && !st.isBuffering && st.error == null
+        if (gaveUp && !showing) return
+        if (gaveUp) {
+            gaveUp = false
+            note = ""
+        }
+        // However the ways go, a channel that never showed a picture is said to be closed in time.
+        if (!showing && !everPlayed && t - chosenAt > GIVE_UP_MS) {
+            giveUp()
+            return
+        }
         if (busy) return
         if (retryAt > 0L) {
             if (t >= retryAt) {
@@ -661,8 +692,9 @@ class LeXiaLiveController(
             }
             return
         }
-        // Paused on purpose: nothing to mend.
-        if (exo != null && !exo.playWhenReady && s.error == null) {
+        // Paused on purpose: nothing to mend. (Before the first picture the player itself holds
+        // playback back, which is not a pause: TV, 7 Aralık, a channel waited two minutes so.)
+        if (started && exo != null && !exo.playWhenReady && s.error == null) {
             lastGood = t
             return
         }
@@ -687,7 +719,7 @@ class LeXiaLiveController(
         private const val CARD_MS = 4_000L
         private const val CARD_LONG_MS = 8_000L
         /** ▲ ▼ wait this long for the next press before the channel opens. */
-        private const val STEP_REST_MS = 420L
+        private const val STEP_REST_MS = 300L
         private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
         private const val LIST_IDLE_MS = 8_000L
         private const val PAGE = 8
@@ -695,6 +727,8 @@ class LeXiaLiveController(
         private const val START_WAIT_MS = 10_000L
         /** However it is loading, a channel that shows nothing after this long is reopened. */
         private const val START_LIMIT_MS = 20_000L
+        /** A chosen channel that has shown nothing for this long is said to be closed. */
+        private const val GIVE_UP_MS = 30_000L
         /** Stalled this long while playing: reconnected. */
         private const val STALL_MS = 9_000L
         /** This far behind live: back to live. */
@@ -1047,9 +1081,11 @@ private fun Info(key: String) {
 private fun Opening(c: LeXiaLiveController) {
     val ui by c.playerState.collectAsState()
     // Also under the list and over the player's own error screen: live TV never shows those.
-    val want = c.opening || ui.showLoadingOverlay || ui.error != null
+    // The picture is there: the cover goes at once, not at the controller's next look.
+    val showing = ui.isPlaying && !ui.showLoadingOverlay && !ui.isBuffering && ui.error == null && c.note != LeXiaLiveController.GAVE_UP
+    val want = (c.opening && !showing) || ui.showLoadingOverlay || ui.error != null
     androidx.compose.runtime.SideEffect { c.coverShown = want }
-    val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 380), label = "opening")
+    val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 220), label = "opening")
     if (alpha <= 0.001f) return
     val item = LeXiaLive.get(c.cardKey) ?: return
     val shape = RoundedCornerShape(26.dp)

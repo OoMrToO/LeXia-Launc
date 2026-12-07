@@ -63,6 +63,8 @@ internal object LiveTv {
     private val nowAskedAt = ConcurrentHashMap<String, Long>()
     private val art = ConcurrentHashMap<String, String>()
     private val links = ConcurrentHashMap<String, Pair<String, Long>>()
+    /** A subscription link being asked for right now: a second ask for it waits for that one instead. */
+    private val asking = ConcurrentHashMap<String, java.util.concurrent.FutureTask<String?>>()
     private val addonStreams = ConcurrentHashMap<String, Pair<List<MediaStream>, Long>>()
 
     @Volatile private var stalker: Stalker? = null
@@ -345,7 +347,19 @@ internal object LiveTv {
 
     private fun portalLink(ctx: Context, s: Source): String? {
         links.remove(s.ref)?.let { (url, at) -> if (System.currentTimeMillis() - at < 20_000L) return url }
-        return try { stalker(ctx)?.link(s.ref)?.takeIf { it.startsWith("http") } } catch (e: Exception) { null }
+        // ▲ ▼ already asked for it (the remote rested before the answer): that answer, not a second ask.
+        return askLink(ctx, s.ref).also { links.remove(s.ref) }?.takeIf { it.startsWith("http") }
+    }
+
+    private fun askLink(ctx: Context, ref: String): String? {
+        val mine = java.util.concurrent.FutureTask<String?> {
+            try {
+                // Kept for whoever opens it next (the opening that waits for it takes it out).
+                stalker(ctx)?.link(ref)?.also { links[ref] = it to System.currentTimeMillis() }
+            } catch (e: Exception) { null } finally { asking.remove(ref) }
+        }
+        val task = asking.putIfAbsent(ref, mine) ?: mine.also { it.run() }
+        return try { task.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
     }
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
@@ -371,8 +385,8 @@ internal object LiveTv {
         val s = ch.sources.first()
         if (s.portal) {
             if (links[s.ref]?.let { System.currentTimeMillis() - it.second < 20_000L } == true) return
-            val url = try { stalker(ctx)?.link(s.ref) } catch (e: Exception) { null } ?: return
-            links[s.ref] = url to System.currentTimeMillis()
+            if (asking.containsKey(s.ref)) return
+            askLink(ctx, s.ref)
         } else {
             streamsOf(ctx, s)
         }
@@ -448,6 +462,9 @@ internal object LiveTv {
         LeXiaLive.onPlaying = { key -> addRecent(app, key) }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
         LeXiaLive.prefetch = { key -> prefetch(app, key) }
+        // The channels either side: only add-on links (asking the subscription for another channel's
+        // link can end the one playing on a one-screen subscription).
+        LeXiaLive.prefetchNear = { key -> byKey(key)?.sources?.firstOrNull { !it.portal }?.let { streamsOf(app, it) } }
         // GUIDE / ▶ in the list: the TV guide over the player; OK on a programme on now changes channel.
         LeXiaLive.openGuide = {
             app.startActivity(
