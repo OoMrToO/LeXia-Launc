@@ -126,6 +126,34 @@ class TvMatikTest {
         assertTrue("many channels come from both ($both)", both >= 150)
     }
 
+    private fun scraper(id: String, name: String, about: String, vararg types: String) = com.nuvio.tv.domain.model.ScraperInfo(
+        id = id, name = name, description = about, version = "1", filename = "", supportedTypes = types.toList(), enabled = true,
+        manifestEnabled = true, logo = null, contentLanguage = emptyList(), repositoryId = "r", formats = null
+    )
+
+    @Test fun liveProvidersAreNotAskedForSeries() {
+        val list = listOf(
+            scraper("r:plugin.kool", "Kool Türkiye", "Kool Türk kanalları.", "tv"),
+            scraper("r:dizi", "Dizi Sitesi", "Türkçe altyazılı diziler", "tv"),
+            scraper("r:film", "Film Sitesi", "Film ve dizi kanalı", "movie", "tv"),
+            scraper("r:bigbull", "BigBull Canlı TV", "", "channel")
+        )
+        val fixed = LeXiaLiveSources.outOfSearch(list)!!
+        assertEquals(listOf("channel"), fixed[0].supportedTypes)
+        assertFalse("still asked for series no more", fixed[0].supportsType("tv"))
+        assertTrue("still live TV", LeXiaLiveSources.isLive(fixed[0].supportedTypes, fixed[0].name, fixed[0].description))
+        assertEquals(list.drop(1), fixed.drop(1))
+        // Nothing to change: nothing saved.
+        assertEquals(null, LeXiaLiveSources.outOfSearch(fixed))
+    }
+
+    @Test fun theRepositoryIsNotTakenForAStremioAddOn() {
+        val repo = MediaAddonRepository(org.robolectric.RuntimeEnvironment.getApplication())
+        assertTrue(repo.isProviderRepository(org.json.JSONObject(text("manifest.json"))))
+        val stremio = org.json.JSONObject("""{"id":"x","name":"X","resources":["stream"],"types":["movie"]}""")
+        assertFalse(repo.isProviderRepository(stremio))
+    }
+
     @Test fun safeNamesStaySeparate() {
         // A copy number goes; a channel's own number does not.
         assertEquals(LiveTv.norm("A HABER"), LiveTv.norm("A HABER (6)"))

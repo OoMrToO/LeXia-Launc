@@ -146,6 +146,9 @@ internal class MediaAddonRepository(context: Context) {
         require(id.isNotEmpty() && name.isNotEmpty()) {
             "Manifest dosyasında eklenti adı veya kimliği bulunamadı."
         }
+        // A provider repository's manifest (TVMatik's: "scrapers", no "resources") is not a Stremio
+        // add-on: refused here, it is added as a provider repository instead.
+        require(!isProviderRepository(json)) { "Bu bir sağlayıcı deposu." }
 
         // Any Stremio add-on is welcome, as in Nuvio: sources, episode lists (Cinemeta), subtitles.
         // What it can do is read from its manifest when it is asked.
@@ -169,6 +172,18 @@ internal class MediaAddonRepository(context: Context) {
         if (at >= 0) current[at] = addon.copy(enabled = current[at].enabled) else current.add(addon)
         saveInstalled(current)
         return addon
+    }
+
+    /** A provider repository's manifest: it lists "scrapers" and no Stremio "resources". */
+    fun isProviderRepository(json: JSONObject): Boolean =
+        (json.optJSONArray("scrapers")?.length() ?: 0) > 0 && (json.optJSONArray("resources")?.length() ?: 0) == 0
+
+    /**
+     * The add-ons added as Stremio ones that are provider repositories after all (added before
+     * LeXia told them apart): their addresses, to be added again as provider repositories.
+     */
+    fun misplacedRepositories(): List<InstalledMediaAddon> = installedAddons().filter { a ->
+        a.resources.isEmpty() && try { isProviderRepository(getJson(endpoint(a.baseUrl, "manifest.json"))) } catch (_: Exception) { false }
     }
 
     fun removeAddon(baseUrl: String) {

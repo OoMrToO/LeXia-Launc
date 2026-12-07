@@ -41,6 +41,7 @@ class MediaAddonsActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildUi()
         renderAddons()
+        moveMisplacedRepositories()
     }
 
     override fun onDestroy() {
@@ -355,6 +356,30 @@ class MediaAddonsActivity : Activity() {
         }
         card.addView(row, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(20) })
         return card
+    }
+
+    /**
+     * A provider repository once added as a Stremio add-on ("Verdiği: bilgi yok", its providers
+     * unused) moves to the provider repositories by itself.
+     */
+    private fun moveMisplacedRepositories() {
+        if (repository.installedAddons().none { it.resources.isEmpty() }) return
+        worker.execute {
+            val moved = repository.misplacedRepositories().mapNotNull { a ->
+                try {
+                    val repo = nuvioRepository.addRepository(a.baseUrl.substringBefore('?').trimEnd('/') + "/manifest.json")
+                    repository.removeAddon(a.baseUrl)
+                    repo.name
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (moved.isNotEmpty()) runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                status.text = "${moved.joinToString(", ")} sağlayıcı deposu olarak eklendi"
+                renderAddons()
+            }
+        }
     }
 
     private fun showAddDialog() {
