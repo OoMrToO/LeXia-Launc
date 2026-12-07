@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream
 /**
  * The TV guide for every channel, whatever it comes from: a public Turkish guide (XMLTV, updated
  * every day, a week ahead) read once every few hours, matched to the channels by name ("TR: TRT 1
- * HD" = "TRT 1"). The subscription's own guide stays first where it has one.
+ * HD" = "TRT 1"). The subscription's own guide stays first where it has one (LiveTv.fetchNow, programmes).
  */
 object LiveGuide {
 
@@ -64,11 +64,25 @@ object LiveGuide {
     @Volatile private var loadedAt = 0L
     @Volatile private var loading = false
     private val lock = Any()
+    /** Downloads that failed one after another, and when the last one did: the next waits longer. */
+    @Volatile private var failures = 0
+    @Volatile private var failedAt = 0L
+    /** Downloads tried (for tests). */
+    @Volatile internal var downloads = 0
+        private set
+    @Volatile internal var sourceUrl = SOURCE
+
+    /** How long after [n] failed downloads in a row the next is tried: 2, 4, 8… minutes, at most an hour. */
+    internal fun waitAfter(n: Int): Long = if (n <= 0) 0L else minOf(60 * 60_000L, 2 * 60_000L shl minOf(n - 1, 10))
 
     private fun file(ctx: Context) = File(ctx.filesDir, "live_guide2.json")
 
-    /** One name for one channel, the guide's and the channel list's alike. */
+    /**
+     * One name for one channel, the guide's and the channel list's alike. Another country's channel
+     * ("UK: TLC", "(DE) Kanal D") keeps its country, so the Turkish guide is not given to it.
+     */
     fun key(name: String): String {
+        val country = LiveTv.country(name)
         var s = name
         // Small capitals some lists use ("ʜᴅ", "sᴅ") and marks such as ⚽️.
         val small = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
@@ -77,7 +91,7 @@ object LiveGuide {
             .replace(Regex("(?i)\\b\\d+\\s*fps\\b"), " ")
             .replace(Regex("(?i)\\b(2160|1080|720|576|480)p?\\b"), " ")
             .replace(Regex("(?i)\\.(tr|com\\.tr)$"), "")
-        return LiveTv.norm(s)
+        return LiveTv.tagged(country, LiveTv.normBase(s))
     }
 
     /** The programmes of the channel named [name] (empty when the guide does not know it). */
@@ -99,7 +113,17 @@ object LiveGuide {
         try {
             val app = ctx.applicationContext
             if (byKey.isEmpty()) readDisk(app)
-            if (byKey.isEmpty() || t - loadedAt >= KEEP_MS) download(app)
+            // After a failed download the next waits (it is not tried again for every channel).
+            val resting = t - failedAt < waitAfter(failures)
+            if ((byKey.isEmpty() || t - loadedAt >= KEEP_MS) && !resting) {
+                downloads++
+                if (download(app)) {
+                    failures = 0
+                } else {
+                    failures++
+                    failedAt = System.currentTimeMillis()
+                }
+            }
         } finally {
             loading = false
         }
@@ -127,18 +151,35 @@ object LiveGuide {
         }
     }
 
-    private fun download(ctx: Context) {
+    /** For tests: the guide and its failures forgotten. */
+    internal fun forgetForTest() {
+        byKey = emptyMap()
+        loadedAt = 0L
+        failures = 0
+        failedAt = 0L
+        downloads = 0
+        sourceUrl = SOURCE
+    }
+
+    /** For tests: [map] as the guide. */
+    internal fun useForTest(map: Map<String, List<Prog>>) {
+        byKey = map
+        loadedAt = System.currentTimeMillis()
+    }
+
+    /** True when a guide came. */
+    private fun download(ctx: Context): Boolean {
         val parsed = try {
-            val c = URL(SOURCE).openConnection() as HttpURLConnection
+            val c = URL(sourceUrl).openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", "LeXia")
-            if (c.responseCode != HttpURLConnection.HTTP_OK) return
+            if (c.responseCode != HttpURLConnection.HTTP_OK) return false
             c.inputStream.use { raw -> GZIPInputStream(raw.buffered(64 * 1024)).use { parse(it) } }
         } catch (_: Exception) {
-            return
+            return false
         }
-        if (parsed.isEmpty()) return
+        if (parsed.isEmpty()) return false
         byKey = parsed
         loadedAt = System.currentTimeMillis()
         try {
@@ -149,6 +190,7 @@ object LiveGuide {
             file(ctx).writeText(JSONObject().put("at", loadedAt).put("c", ch).toString())
         } catch (_: Exception) {
         }
+        return true
     }
 
     /** XMLTV, read as it streams in: each channel's names, then its programmes in the window kept. */

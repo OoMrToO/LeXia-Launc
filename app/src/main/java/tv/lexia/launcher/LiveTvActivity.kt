@@ -231,9 +231,13 @@ class LiveTvActivity : Activity() {
         val kept = LiveTv.cached(this)
         if (kept.isNotEmpty()) draw(keepFocus = false)
         else showState(loading = true)
+        // The subscription's channels that came late: the page shows them.
+        LiveTv.onChanged = listChanged
         if (!LiveTv.fresh()) refresh()
         playIfAsked()
     }
+
+    private val listChanged: () -> Unit = { runOnUiThread { if (!isFinishing) { draw(keepFocus = true); playIfAsked() } } }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -281,6 +285,7 @@ class LiveTvActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (LiveTv.onChanged === listChanged) LiveTv.onChanged = null
         work.shutdownNow()
         main.removeCallbacksAndMessages(null)
     }
@@ -702,11 +707,13 @@ class LiveTvActivity : Activity() {
 
     /** Channels whose name (letters as Turkish reads them) or number has what was typed. */
     private fun found(q: String): List<LiveTv.Channel> {
-        val k = LiveTv.norm(q)
+        // The country mark counts as letters here ("uk tlc" finds "UK: TLC", "tlc" finds both).
+        fun letters(s: String) = LiveTv.norm(s).replace("~", "")
+        val k = letters(q)
         if (k.isEmpty()) return emptyList()
         val n = q.trim().toIntOrNull()
-        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || LiveTv.norm(it.name).contains(k) }
-            .sortedBy { if (LiveTv.norm(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
+        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || letters(it.name).contains(k) }
+            .sortedBy { if (letters(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
     }
 
     private fun search() {

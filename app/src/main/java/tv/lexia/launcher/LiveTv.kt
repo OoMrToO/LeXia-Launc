@@ -121,43 +121,176 @@ internal object LiveTv {
         }
     }
 
-    /** Reads every channel again (the portal and the add-ons, side by side) and keeps the list. */
+    /** What the subscription gave: its categories and its channels. */
+    class PortalAnswer(val genres: List<Stalker.Genre>, val channels: List<Stalker.Channel>)
+
+    /** Where the channels are read from (tests put their own here). */
+    internal class Sources(
+        val portal: (() -> PortalAnswer)?,
+        val addons: () -> List<MediaAddonRepository.LiveChannel>,
+        val providers: () -> List<LeXiaLiveSources.Channel>
+    )
+
+    @Volatile internal var sourcesForTest: ((Context) -> Sources)? = null
+    /** How long the list waits for the subscription; a later answer is added when it comes. */
+    @Volatile internal var portalWaitMs = 60_000L
+    /** Told when the list changed by itself (a late answer from the subscription). Any thread. */
+    @Volatile var onChanged: (() -> Unit)? = null
+
+    private val loadGate = Any()
+    private var running: Pair<String, java.util.concurrent.FutureTask<List<Channel>>>? = null
+    private val commitLock = Any()
+    /** When the read behind the list kept now started (only a whole read counts). */
+    @Volatile private var committedFrom = 0L
+
+    /** Which subscription the list belongs to ("" when none is set up). */
+    private fun identity(ctx: Context): String {
+        val p = Prefs(ctx)
+        return if (configured(ctx)) p.livePortal + "|" + p.liveMac else ""
+    }
+
+    private fun sources(app: Context): Sources {
+        sourcesForTest?.let { return it(app) }
+        val portal = stalker(app)
+        return Sources(
+            portal?.let { s -> { PortalAnswer(s.genres(), s.channels()) } },
+            { try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() } },
+            { providerChannels(app) }
+        )
+    }
+
+    /**
+     * Reads every channel again (the portal and the add-ons, side by side) and keeps the list. Two
+     * reads at once for the same subscription are one read. A subscription that answers late does
+     * not empty the list: its last answer stands in (not saved to disk), and the late answer is
+     * added when it comes ([onChanged]).
+     */
     fun load(ctx: Context): List<Channel> {
         val app = ctx.applicationContext
+        val id = identity(app)
+        var mine = false
+        val task = synchronized(loadGate) {
+            running?.takeIf { it.first == id }?.second
+                ?: java.util.concurrent.FutureTask { loadNow(app, id) }.also { running = id to it; mine = true }
+        }
+        if (mine) {
+            try { task.run() } finally { synchronized(loadGate) { if (running?.second === task) running = null } }
+        }
+        return try { task.get() } catch (e: Exception) { channels }
+    }
+
+    private fun loadNow(app: Context, id: String): List<Channel> {
         if (!memoryRead) {
             memoryRead = true
             readMemory(app)
         }
         LiveLogos.load(app)
         // The TV guide comes in beside the channels.
-        Thread { runCatching { LiveGuide.ensure(app) } }.start()
-        val portal = stalker(app)
-        var why = ""
-        // The subscription and the add-ons are asked side by side.
-        var portalAnswer: Pair<List<Stalker.Genre>, List<Stalker.Channel>>? = null
-        val asking = Thread {
-            try {
-                if (portal != null) portalAnswer = portal.genres() to portal.channels()
-            } catch (e: Exception) {
-                why = e.message?.takeIf { m -> m.isNotBlank() } ?: "Aboneliğe bağlanılamadı"
-            }
+        if (sourcesForTest == null) Thread { runCatching { LiveGuide.ensure(app) } }.start()
+        val started = System.currentTimeMillis()
+        val src = sources(app)
+        val answer = java.util.concurrent.atomic.AtomicReference<PortalAnswer?>(null)
+        val why = java.util.concurrent.atomic.AtomicReference("")
+        val others = java.util.concurrent.atomic.AtomicReference<Pair<List<MediaAddonRepository.LiveChannel>, List<LeXiaLiveSources.Channel>>?>(null)
+        // 0: waited for; 1: answered in time; 2: no longer waited for (a late answer adds itself).
+        val state = java.util.concurrent.atomic.AtomicInteger(0)
+        val asking = src.portal?.let { ask ->
+            Thread {
+                val got = try {
+                    ask().takeIf { it.channels.isNotEmpty() } ?: run { why.set("Abonelikte kanal görünmüyor"); null }
+                } catch (e: Exception) {
+                    why.set(e.message?.takeIf { m -> m.isNotBlank() } ?: "Aboneliğe bağlanılamadı")
+                    null
+                }
+                answer.set(got)
+                if (!state.compareAndSet(0, 1) && got != null) {
+                    val (addons, providers) = others.get() ?: return@Thread
+                    savePortal(app, id, got)
+                    if (commit(app, id, build(got, addons, providers), whole = true, started = started, stands = true)) {
+                        problem = ""
+                        onChanged?.invoke()
+                    }
+                }
+            }.apply { isDaemon = true; start() }
         }
-        asking.start()
-        val addonList = try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() }
-        val providerList = providerChannels(app)
-        asking.join(60_000L)
+        val addonList = try { src.addons() } catch (e: Exception) { emptyList() }
+        val providerList = try { src.providers() } catch (e: Exception) { emptyList() }
+        others.set(addonList to providerList)
+        asking?.join(portalWaitMs)
+        val inTime = asking == null || !state.compareAndSet(0, 2)
+        val fresh = if (inTime) answer.get() else null
+        if (fresh != null) savePortal(app, id, fresh)
+        // The subscription did not answer (late, or an error): its last answer stands in.
+        val standIn = if (src.portal != null && fresh == null) savedPortal(app, id) else null
+        val whole = src.portal == null || fresh != null
+        val built = build(fresh ?: standIn, addonList, providerList)
+        problem = when {
+            built.list.isNotEmpty() -> ""
+            !inTime -> "Abonelik geç cevap veriyor; kanallar gelince eklenecek"
+            else -> why.get().ifEmpty { if (src.portal == null) "" else "Abonelikte kanal görünmüyor" }
+        }
+        commit(app, id, built, whole = whole, started = started, stands = fresh != null || standIn != null || src.portal == null)
+        return channels
+    }
+
+    /**
+     * Puts a new list in place. [whole]: every place answered (only then it is saved and counts as
+     * fresh). [stands]: the subscription's channels are in it (its answer, or its last one). A list
+     * without them never replaces one with them; a read for a subscription no longer set up, or one
+     * older than the list in place, changes nothing. True when the list changed.
+     */
+    private fun commit(app: Context, id: String, built: Built, whole: Boolean, started: Long, stands: Boolean): Boolean = synchronized(commitLock) {
+        val list = built.list
+        val groupList = built.groups
+        if (identity(app) != id) return false
+        if (started < committedFrom) return false
+        if (list.isEmpty() && channels.isNotEmpty()) return false
+        if (!stands && channels.any { ch -> ch.sources.any { it.portal } }) return false
+        migrateKeys(app, list, built.aliases)
+        channels = own(app, list)
+        groups = groupList
+        if (whole) {
+            committedFrom = started
+            loadedAt = System.currentTimeMillis()
+            try {
+                val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groupList))
+                file(app).writeText(o.toString())
+            } catch (_: Exception) {
+            }
+        } else {
+            // Read again the next time the page opens.
+            loadedAt = 0L
+        }
+        true
+    }
+
+    /**
+     * The channels, their categories, and [aliases]: the key each source would have as a card of
+     * its own, for the card it is part of (favourites and the owner's names follow a channel that
+     * became one with another).
+     */
+    internal class Built(val list: List<Channel>, val groups: List<String>, val aliases: Map<String, String>)
+
+    /** The channels and their categories, from what each place gave; the same channel is one, with every source. */
+    internal fun build(
+        portalAnswer: PortalAnswer?, addonList: List<MediaAddonRepository.LiveChannel>, providerList: List<LeXiaLiveSources.Channel>
+    ): Built {
         val byName = LinkedHashMap<String, MutableList<Source>>()
         val info = HashMap<String, Channel>()
+        val rank = java.util.IdentityHashMap<Source, Int>()
+        val ownKeys = HashMap<String, String>()
+        fun alias(norm: String, own: String) { ownKeys[own] = norm }
         val groupOrder = ArrayList<String>()
         fun group(g: String) { if (g.isNotBlank() && g !in groupOrder) groupOrder.add(g) }
         portalAnswer?.let { answer ->
-            val (genres, list) = answer
-            val genreName = genres.associate { it.id to it.title }
-            genres.forEach { group(it.title) }
-            for (c in list.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }) {
+            val genreName = answer.genres.associate { it.id to it.title }
+            answer.genres.forEach { group(it.title) }
+            for (c in answer.channels.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }) {
                 val norm = norm(c.name)
                 val g = genreName[c.genre].orEmpty()
                 val src = Source(true, c.cmd, c.id, "", "", "Abonelik")
+                rank[src] = pictureRank(c.name)
+                alias(norm, "p:${c.id}")
                 val known = byName[norm]
                 if (known != null) { known.add(src); continue }
                 byName[norm] = mutableListOf(src)
@@ -167,6 +300,7 @@ internal object LiveTv {
         for (c in addonList) {
             val norm = norm(c.name)
             val src = Source(false, c.id, "", c.addon.baseUrl, c.type, c.addon.name)
+            alias(norm, "a:${c.addon.id}:${c.id}")
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
@@ -181,6 +315,7 @@ internal object LiveTv {
         for (c in providerList) {
             val norm = norm(c.name)
             val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(Regex("(?i)^anthology\\s+"), "").ifBlank { c.providerName })
+            alias(norm, "a:${c.provider}:${c.id}")
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
@@ -193,20 +328,91 @@ internal object LiveTv {
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
-            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, sources.toList())
+            // The subscription's copies best picture first (HD, then no mark, 4K, SD); the add-ons after, as they came.
+            val ordered = sources.sortedBy { if (it.portal) rank[it] ?: 1 else 10 }
+            Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, ordered)
         }
-        problem = if (list.isEmpty()) why.ifEmpty { if (portal == null) "" else "Abonelikte kanal görünmüyor" } else ""
-        if (list.isNotEmpty() || channels.isEmpty()) {
-            channels = own(app, list)
-            groups = groupOrder.filter { g -> list.any { it.group == g } }
-            loadedAt = System.currentTimeMillis()
-            try {
-                val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groups))
-                file(app).writeText(o.toString())
-            } catch (_: Exception) {
+        val keyOf = info.mapValues { it.value.key }
+        val aliases = ownKeys.mapNotNull { (own, norm) -> keyOf[norm]?.takeIf { it != own }?.let { own to it } }.toMap()
+        return Built(list, groupOrder.filter { g -> list.any { it.group == g } }, aliases)
+    }
+
+    private fun portalFile(ctx: Context) = File(ctx.filesDir, "live_portal.json")
+
+    /** The subscription's last whole answer, kept to stand in when it answers late. */
+    private fun savePortal(ctx: Context, id: String, a: PortalAnswer) {
+        try {
+            val o = JSONObject().put("of", id.hashCode())
+                .put("g", JSONArray().apply { a.genres.forEach { put(JSONArray().put(it.id).put(it.title)) } })
+                .put("c", JSONArray().apply { a.channels.forEach { put(JSONArray().put(it.id).put(it.name).put(it.number).put(it.cmd).put(it.logo).put(it.genre)) } })
+            synchronized(commitLock) { portalFile(ctx).writeText(o.toString()) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun savedPortal(ctx: Context, id: String): PortalAnswer? = try {
+        val o = JSONObject(synchronized(commitLock) { portalFile(ctx).readText() })
+        if (o.optInt("of") != id.hashCode()) null else {
+            val g = o.optJSONArray("g") ?: JSONArray()
+            val c = o.optJSONArray("c") ?: JSONArray()
+            val genres = (0 until g.length()).mapNotNull { g.optJSONArray(it) }.map { Stalker.Genre(it.optString(0), it.optString(1)) }
+            val list = (0 until c.length()).mapNotNull { c.optJSONArray(it) }
+                .map { Stalker.Channel(it.optString(0), it.optString(1), it.optInt(2), it.optString(3), it.optString(4), it.optString(5)) }
+            if (list.isEmpty()) null else PortalAnswer(genres, list)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * A channel that became part of another card (the same channel found in a second place, or
+     * written another way) keeps what the owner gave it: its favourite, recent and hidden marks,
+     * its own name and number, its source and count move onto the card it is now part of. Keys
+     * still on the list, and keys no source stands behind, are left as they are.
+     */
+    private fun migrateKeys(app: Context, list: List<Channel>, aliases: Map<String, String>) {
+        if (aliases.isEmpty()) return
+        val live = list.mapTo(HashSet()) { it.key }
+        fun to(k: String): String? = aliases[k]?.takeIf { k !in live && it in live }
+        val p = Prefs(app)
+        fun moveList(raw: String, set: (String) -> Unit) {
+            val old = keys(raw)
+            if (old.none { to(it) != null }) return
+            set(JSONArray(old.map { to(it) ?: it }.distinct()).toString())
+        }
+        fun moveMap(raw: String, set: (String) -> Unit) {
+            val o = try { JSONObject(raw.ifBlank { "{}" }) } catch (e: Exception) { return }
+            val moving = o.keys().asSequence().toList().filter { to(it) != null }
+            if (moving.isEmpty()) return
+            for (k in moving) {
+                val target = to(k) ?: continue
+                // The card's own value wins over the one it took in.
+                if (!o.has(target)) o.put(target, o.get(k))
+                o.remove(k)
             }
+            set(o.toString())
         }
-        return channels
+        moveList(p.liveFav) { p.liveFav = it }
+        moveList(p.liveRecent) { p.liveRecent = it }
+        moveList(p.liveHiddenChannels) { p.liveHiddenChannels = it }
+        moveList(p.liveFailed) { p.liveFailed = it }
+        moveMap(p.liveNames) { p.liveNames = it }
+        moveMap(p.liveNumbers) { p.liveNumbers = it }
+        moveMap(p.liveWorked) { p.liveWorked = it; readMemory(app) }
+        moveMap(p.liveCounts) { p.liveCounts = it; readMemory(app) }
+    }
+
+    /** For tests: everything kept in memory forgotten. */
+    internal fun forgetForTest() {
+        synchronized(commitLock) {
+            channels = emptyList()
+            groups = emptyList()
+            loadedAt = 0L
+            committedFrom = 0L
+            problem = ""
+        }
+        now.clear(); nowAskedAt.clear(); links.clear(); addonStreams.clear(); portalGuide.clear()
+        memoryRead = false
     }
 
     private const val PLUGIN = "plugin:"
@@ -219,7 +425,9 @@ internal object LiveTv {
         val threads = providers.map { p ->
             Thread { found[p.id] = try { LeXiaLiveSources.channels(ctx, p) } catch (e: Exception) { emptyList() } }.also { it.start() }
         }
-        threads.forEach { it.join(75_000L) }
+        // One time limit for them all (not one each, one after another).
+        val until = System.currentTimeMillis() + 75_000L
+        threads.forEach { it.join((until - System.currentTimeMillis()).coerceAtLeast(1L)) }
         return providers.flatMap { found[it.id].orEmpty() }
     }
 
@@ -239,17 +447,72 @@ internal object LiveTv {
             .filter { it.isLetterOrDigit() || it.isWhitespace() || it in "+&'.-!:/" }
             .replace(Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.ROOT) }
             .replace(Regex("\\s+"), " ").trim().trim('|', '-', ':').trim()
+        // Another country's channel keeps its mark ("[DE] Kanal D" → "DE: Kanal D"): it is not the Turkish one.
+        val c = country(raw).uppercase(Locale.ROOT)
+        if (c.isNotEmpty() && s.isNotEmpty() && !s.uppercase(Locale.ROOT).startsWith(c)) s = "$c: $s"
         return s.ifEmpty { raw.trim() }
     }
 
-    /** One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D"). */
-    fun norm(name: String): String {
-        var s = name.lowercase(Locale("tr", "TR"))
-        // A country mark in front ("TR:", "[TR]", "(DE)") is not part of the name.
-        s = s.replace(Regex("^\\s*(\\[[^]]*]|\\([^)]*\\)|(tr|türk|turk|uk|us|de|fr|nl|az|ar|en|ru|it|es|gr)\\s*[:|-])\\s*"), "")
-        s = s.replace(Regex("\\b(fhd|uhd|hd|sd|4k|hevc|h265|1080p?|720p?|tr|türkiye|turkey)\\b"), " ")
+    /**
+     * One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D" =
+     * "KANAL D ʜᴅ (720p) 50 FPS"). Picture details go; the country stays: "UK: TLC" is not the
+     * Turkish TLC ("uk~tlc"), a Turkish mark or none at all is Turkish.
+     */
+    fun norm(name: String): String = tagged(country(name), normBase(name))
+
+    /** [base] marked with its [country] ("" for Turkish). */
+    internal fun tagged(country: String, base: String): String = if (country.isEmpty()) base else "$country~$base"
+
+    private val TURKISH = setOf("tr", "türk", "turk", "türkiye", "turkiye", "turkey")
+    private val FOREIGN = setOf(
+        "uk", "gb", "us", "usa", "de", "at", "ch", "fr", "nl", "be", "az", "ar", "en", "ru", "it", "es", "gr", "eu", "bg",
+        "al", "mk", "ba", "rs", "ro", "pl", "se", "no", "dk", "fi", "pt", "ir", "iq", "sa", "ae", "ca", "au", "in", "pk",
+        "kz", "ua", "il", "hu", "cz", "ger", "fra", "ita", "esp", "kurd", "arab"
+    )
+    private val MARK = Regex("^\\s*(?:\\[([^]]{1,12})]|\\(([^)]{1,12})\\)|\\|?\\s*([\\p{L}]{2,7})\\s*[:|\\-])\\s*")
+
+    /** The country the mark in front gives ("UK: TLC", "[DE] …", "(US) …"): "uk", "de", "us"; "" for Turkish or none. */
+    fun country(name: String): String {
+        val m = MARK.find(name) ?: return ""
+        val v = markWord(m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
+        return if (v in FOREIGN) (if (v == "usa") "us" else if (v == "gb") "uk" else v) else ""
+    }
+
+    /** A mark's word as the sets write it, whatever the case ("IT", "ıt" → "it"; "TÜRK" → "türk"). */
+    private fun markWord(v: String) = v.trim().lowercase(Locale.ROOT).replace("i\u0307", "i").replace('ı', 'i')
+
+    // Small capitals some lists use ("ʜᴅ" = "HD").
+    private val SMALL = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
+    private val PICTURE_IN_BRACKETS = Regex("\\(\\s*(\\d{3,4}p?|\\d+\\s*fps|fhd|uhd|hd|sd|4k|8k|hevc|h26[45])\\s*\\)")
+    private val FPS = Regex("\\b\\d+\\s*fps\\b")
+    private val PICTURE = Regex("\\b(fhd|uhd|hd|sd|4k|8k|hevc|h26[45]|(2160|1080|720|576|480)p?|tr|türkiye|turkey)\\b")
+
+    /** [norm] without the country: for logos and search, which want the bare name. */
+    fun normBase(name: String): String {
+        var s = name.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale("tr", "TR"))
+        // A mark in front ("TR:", "[TR]", "(DE)", "UK |") is not part of the name.
+        val m = MARK.find(s)
+        if (m != null) {
+            val v = markWord(m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
+            if (m.groupValues[3].isEmpty() || v in TURKISH || v in FOREIGN) s = s.substring(m.range.last + 1)
+        }
+        s = s.replace(PICTURE_IN_BRACKETS, " ").replace(FPS, " ").replace(PICTURE, " ")
         s = s.replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
         return s.filter { it.isLetterOrDigit() }.ifEmpty { name.lowercase(Locale.ROOT) }
+    }
+
+    /**
+     * How good a subscription channel's picture is by its name, for the order its copies are tried
+     * in: HD first, then no mark, then 4K, then SD (the card, number and category stay the first one's).
+     */
+    internal fun pictureRank(raw: String): Int {
+        val s = raw.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale.ROOT)
+        return when {
+            Regex("\\b(uhd|4k|8k|2160p?)\\b").containsMatchIn(s) -> 2
+            Regex("\\b(fhd|hd|1080p?|720p?)\\b").containsMatchIn(s) -> 0
+            Regex("\\b(sd|576p?|480p?)\\b").containsMatchIn(s) -> 3
+            else -> 1
+        }
     }
 
     fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
@@ -279,17 +542,36 @@ internal object LiveTv {
 
     fun nowOf(ch: Channel): Now? = now[ch.key]?.takeIf { it.current }
 
-    /** Asks the portal's guide for [ch] (at most every 5 min) and finds the programme's picture. */
+    /** The subscription's short guide per channel, and when it was read (asked at most every 5 min). */
+    private val portalGuide = ConcurrentHashMap<String, Pair<List<Stalker.Programme>, Long>>()
+    /** Tests put the subscription's guide here. */
+    @Volatile internal var guideForTest: ((String) -> List<Stalker.Programme>)? = null
+
+    /**
+     * The subscription's programmes for [ch]: read at most every 5 minutes, the last answer kept in
+     * between; null when it has none to give (an add-on channel, or no answer yet).
+     */
+    private fun portalProgrammes(ctx: Context, ch: Channel): List<Stalker.Programme>? {
+        val id = ch.portalId
+        if (id.isEmpty()) return null
+        val t = System.currentTimeMillis()
+        val kept = portalGuide[ch.key]
+        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return kept?.first
+        nowAskedAt[ch.key] = t
+        val list = try { guideForTest?.invoke(id) ?: stalker(ctx)?.guide(id) } catch (e: Exception) { null }
+        if (list == null) return kept?.first
+        portalGuide[ch.key] = list to t
+        return list
+    }
+
+    /**
+     * What is on [ch] now: the subscription's guide first; only where it says nothing for now, the
+     * public guide (matched by name, so it may be wrong: it never stands over the subscription's).
+     */
     fun fetchNow(ctx: Context, ch: Channel): Now? {
         nowOf(ch)?.let { return it }
         val t = System.currentTimeMillis()
-        // The public guide first when it already knows the channel: no question to the portal.
-        fromGuide(ch, t)?.let { return it }
-        if (t - (nowAskedAt[ch.key] ?: 0L) < 5 * 60_000L) return now[ch.key]?.takeIf { it.current }
-        nowAskedAt[ch.key] = t
-        val id = ch.portalId
-        if (id.isNotEmpty()) {
-            val list = try { stalker(ctx)?.guide(id).orEmpty() } catch (e: Exception) { emptyList() }
+        portalProgrammes(ctx, ch)?.let { list ->
             val at = list.indexOfFirst { t in it.start until it.end }
             if (at >= 0) {
                 val p = list[at]
@@ -299,7 +581,7 @@ internal object LiveTv {
                 return n
             }
         }
-        // Channels the subscription has no guide for, and every add-on channel: the public guide.
+        // Channels the subscription has no guide for now, and every add-on channel: the public guide.
         LiveGuide.ensure(ctx)
         return fromGuide(ch, t)
     }
@@ -318,20 +600,28 @@ internal object LiveTv {
     }
 
     /**
-     * The programmes of [ch] between [from] and [to] (the TV guide's rows): the public guide, else
-     * the subscription's short guide. Off the main thread.
+     * The programmes of [ch] between [from] and [to] (the TV guide's rows): the subscription's where
+     * it has them; the public guide only before and after them (or for all when the subscription has
+     * none). Off the main thread.
      */
     fun programmes(ctx: Context, ch: Channel, from: Long, to: Long): List<LiveGuide.Prog> {
         val guide = LiveGuide.of(ch.real).filter { it.end > from && it.start < to }
-        if (guide.isNotEmpty()) return guide
-        val id = ch.portalId
-        if (id.isEmpty()) return emptyList()
-        return try {
-            stalker(ctx)?.guide(id).orEmpty().filter { it.end > from && it.start < to }.map { LiveGuide.Prog(it.title, it.start, it.end, it.about) }
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val portal = portalProgrammes(ctx, ch).orEmpty().filter { it.end > from && it.start < to }
+        if (portal.isEmpty()) return guide
+        val first = portal.minOf { it.start }
+        val last = portal.maxOf { it.end }
+        // The public guide's kind (Film, Dizi…) for the same programme at the same hour.
+        fun kind(p: Stalker.Programme) = guide.firstOrNull {
+            kotlin.math.abs(it.start - p.start) <= 10 * 60_000L && same(it.title, p.title)
+        }?.kind.orEmpty()
+        return (guide.filter { it.end <= first } +
+            portal.map { LiveGuide.Prog(it.title, it.start, it.end, it.about, kind(it)) } +
+            guide.filter { it.start >= last }).sortedBy { it.start }
     }
+
+    /** Two programme names for the same programme ("Kızılcık Şerbeti 85. Bölüm" = "Kızılcık Şerbeti"). */
+    private fun same(a: String, b: String) =
+        cleanTitle(a).lowercase(Locale("tr", "TR")).trim() == cleanTitle(b).lowercase(Locale("tr", "TR")).trim()
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
     fun cleanTitle(title: String) = title
@@ -352,6 +642,7 @@ internal object LiveTv {
     private val picks = ConcurrentHashMap<String, Pick>()
 
     private fun artFor(title: String): String {
+        if (guideForTest != null) return ""
         val clean = cleanTitle(title)
         if (clean.length < 2) return ""
         art[clean]?.let { return it }
@@ -381,19 +672,20 @@ internal object LiveTv {
     fun candidate(ctx: Context, key: String, attempt: Int): LeXiaLive.Candidate? {
         val ch = byKey(key) ?: return null
         var i = 0
-        // The source it last opened from is tried first.
-        val worked = worked[key]
-        val order = if (worked == null) ch.sources else ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
-        for (s in order) {
+        // One address given by two add-ons is one way, tried once.
+        val seen = HashSet<String>()
+        for (s in ordered(ch)) {
             if (s.portal) {
                 if (i >= attempt) {
                     val url = portalLink(ctx, s)
-                    if (url != null) return LeXiaLive.Candidate(url, stalker(ctx)?.playHeaders.orEmpty(), "Abonelik")
+                    // [i] says which way this is: the next attempt starts after it, not after [attempt].
+                    if (url != null) return LeXiaLive.Candidate(url, playHeaders(ctx), "Abonelik", i)
                 }
                 i++
             } else {
                 for (st in streamsOf(ctx, s)) {
-                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label)
+                    if (!seen.add(st.url)) continue
+                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label, i)
                     i++
                 }
             }
@@ -401,7 +693,20 @@ internal object LiveTv {
         return null
     }
 
+    /** [ch]'s sources in the order they are tried: the one it last opened from first. */
+    internal fun ordered(ch: Channel): List<Source> {
+        val worked = worked[ch.key] ?: return ch.sources
+        return ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
+    }
+
+    // Tests put their own subscription links and add-on addresses here.
+    @Volatile internal var linkForTest: ((String) -> String?)? = null
+    @Volatile internal var streamsForTest: ((Source) -> List<MediaStream>)? = null
+
+    private fun playHeaders(ctx: Context): Map<String, String> = if (linkForTest != null) emptyMap() else stalker(ctx)?.playHeaders.orEmpty()
+
     private fun portalLink(ctx: Context, s: Source): String? {
+        linkForTest?.let { return it(s.ref) }
         links.remove(s.ref)?.let { (url, at) -> if (System.currentTimeMillis() - at < 20_000L) return url }
         // ▲ ▼ already asked for it (the remote rested before the answer): that answer, not a second ask.
         return askLink(ctx, s.ref).also { links.remove(s.ref) }?.takeIf { it.startsWith("http") }
@@ -419,6 +724,7 @@ internal object LiveTv {
     }
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
+        streamsForTest?.let { return it(s) }
         val k = s.addonBase + "|" + s.ref
         addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
         val plugin = s.addonBase.startsWith(PLUGIN)
@@ -430,16 +736,24 @@ internal object LiveTv {
         } catch (e: Exception) {
             emptyList()
         }
-        // A provider's links are short-lived: kept one minute, an add-on's three.
-        addonStreams[k] = list to System.currentTimeMillis() - if (plugin) 2 * 60_000L else 0L
+        // A provider's links are short-lived: kept one minute, an add-on's three. Nothing found
+        // (often a passing network error) is asked again after half a minute.
+        val age = when {
+            list.isEmpty() -> 3 * 60_000L - 30_000L
+            plugin -> 2 * 60_000L
+            else -> 0L
+        }
+        addonStreams[k] = list to System.currentTimeMillis() - age
         return list
     }
 
     /** Gets [key]'s first way ready while it is only chosen, so OK opens it at once. */
     fun prefetch(ctx: Context, key: String) {
         val ch = byKey(key) ?: return
-        val s = ch.sources.first()
+        // The way OK will try first (the source it last opened from, when there is one).
+        val s = ordered(ch).firstOrNull() ?: return
         if (s.portal) {
+            if (linkForTest != null) return
             if (links[s.ref]?.let { System.currentTimeMillis() - it.second < 20_000L } == true) return
             if (asking.containsKey(s.ref)) return
             askLink(ctx, s.ref)
@@ -519,7 +833,8 @@ internal object LiveTv {
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
         LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
-        LeXiaLive.onFailed = { key -> setFailed(app, key, true) }
+        // Only a failure that is not a passing one (late answers, no link at all) is remembered.
+        LeXiaLive.onFailed = { key, lasting -> if (lasting) setFailed(app, key, true) }
         // ▶ on the card of a film or series on now: its LeXia page, over the player.
         LeXiaLive.openPage = { host, key -> byKey(key)?.let { nowOf(it)?.pick }?.let { DetailActivity.open(host, it, full = true) } }
         LeXiaLive.evenSound = Prefs(app).liveEvenSound
@@ -539,10 +854,16 @@ internal object LiveTv {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
+        // OK again while a channel is on its way: no second player.
+        if (!OpenGate.tryStart()) {
+            Glass.toast(a, "Kanal açılıyor…")
+            return
+        }
         opening()
         Thread {
             val first = try { candidate(app, ch.key, 0) } catch (e: Exception) { null }
             a.runOnUiThread {
+                OpenGate.done()
                 if (a.isFinishing) return@runOnUiThread
                 val c = first
                 if (c == null) {
@@ -551,6 +872,8 @@ internal object LiveTv {
                 }
                 LeXiaPlayerActivity.progress = null
                 LeXiaLive.playingFrom = c.label
+                // The player goes on from the way that opened, not from the first.
+                LeXiaLive.firstAttempt = c.at.coerceAtLeast(0)
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
@@ -566,6 +889,25 @@ internal object LiveTv {
                 a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }.start()
+    }
+
+    /**
+     * One channel on its way at a time: a second OK before the first one's player came is let go.
+     * A way that never answered frees the gate after [LIMIT_MS].
+     */
+    internal object OpenGate {
+        private const val LIMIT_MS = 45_000L
+        private var since = 0L
+
+        @Synchronized fun tryStart(now: Long = System.currentTimeMillis()): Boolean {
+            if (since != 0L && now - since < LIMIT_MS) return false
+            since = now
+            return true
+        }
+
+        @Synchronized fun done() {
+            since = 0L
+        }
     }
 
     // ── Favourites and recent ───────────────────────────────────────────────────
@@ -722,7 +1064,10 @@ internal object LiveTv {
 
     /** What [ch] shows now: Film, Dizi… from the guide; a sports or news channel by its category's name. */
     fun kindNow(ch: Channel): String {
-        LiveGuide.of(ch.real).firstOrNull { it.current }?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
+        // The public guide's kind, unless the subscription says something else is on.
+        val shown = nowOf(ch)
+        LiveGuide.of(ch.real).firstOrNull { it.current }?.takeIf { shown == null || same(shown.title, it.title) }
+            ?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
         val g = ch.group.lowercase(Locale("tr", "TR"))
         return when {
             "spor" in g || "sport" in g -> "Spor"
