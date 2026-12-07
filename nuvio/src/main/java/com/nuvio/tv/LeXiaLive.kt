@@ -47,6 +47,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -117,7 +120,7 @@ object LeXiaLive {
     /** Channels that would not open when last tried: the list shows them faded, "açılmadı". */
     val failed = mutableStateMapOf<String, Boolean>()
     /** The source the channel playing came from ("Abonelik" or an add-on's name), for [onPlaying]. */
-    @Volatile var playingFrom: String = ""
+    var playingFrom: String by mutableStateOf("")
     /**
      * Told when a channel would not open (every way tried). [lasting]: false when it may well be a
      * passing failure (a way that answered late, or no way gave an address at all).
@@ -231,7 +234,14 @@ object LeXiaLive {
     }
 
     /** One way to open a channel: an address and the headers it wants; [at] is which way it is (0, 1…). */
-    class Candidate(val url: String, val headers: Map<String, String>, val label: String, val at: Int = -1)
+    /**
+     * A way to open a channel. [origin]: the streaming network it comes from
+     * ([LeXiaFailover.origin]); two ways of one origin fail together.
+     */
+    class Candidate(
+        val url: String, val headers: Map<String, String>, val label: String, val at: Int = -1,
+        val origin: String = LeXiaFailover.origin(url)
+    )
 
     /** What happens when no way opened a channel, before or after it showed a picture. */
     enum class NoWay { GIVE_UP, AGAIN_SOON, AGAIN_LATER }
@@ -261,6 +271,21 @@ object LeXiaLive {
      * [refresh] reads what is on a channel again (off the main thread).
      */
     @Volatile var resolver: ((key: String, attempt: Int) -> Candidate?)? = null
+    /**
+     * Another way to [key] than the one playing, checked and ready (off the main thread): ways of
+     * another streaming network first, none of [avoided]; null when there is none.
+     */
+    @Volatile var standby: ((key: String, playing: Candidate?, avoided: Set<String>) -> Candidate?)? = null
+    /**
+     * What happened to a way of a channel, for its source's record: "opened" (ms: how long it
+     * took), "failed", "stopped" (stopped while playing), "rebuffer" (ms: the stall), "swap_ok",
+     * "swap_fail".
+     */
+    @Volatile var report: ((key: String, way: Candidate?, event: String, ms: Long) -> Unit)? = null
+    /** The TV has a network now (a fault with no network is nobody's). */
+    @Volatile var netUp: (() -> Boolean)? = null
+    /** The way the channel playing was opened with (set by LeXia for the first, then by the player). */
+    @Volatile var playingWay: Candidate? = null
     @Volatile var onPlaying: ((String) -> Unit)? = null
     @Volatile var keepAlive: (() -> Unit)? = null
     @Volatile var prefetch: ((String) -> Unit)? = null
@@ -482,6 +507,7 @@ class LeXiaLiveController(
         gaveUp = false
         chosenAt = now()
         neighbourJob?.cancel()
+        resetSwitching()
         cardUntil = now() + CARD_MS
         cardLong = false
         // The sound goes down softly rather than cutting off; it comes up with the new picture.
@@ -751,6 +777,7 @@ class LeXiaLiveController(
 
     private fun open(key: String, att: Int) {
         sound.reset()
+        watch.reset()
         busy = true
         switchedAt = now()
         lastLoad = now()
@@ -810,8 +837,17 @@ class LeXiaLiveController(
             gotAddress = true
             // A retry goes on after this way (not to the same address again).
             attempt = LeXiaLive.nextAttempt(att, found) - 1
-            switchedAt = now()
-            LeXiaLive.playingFrom = found.label
+            play(found)
+        }
+    }
+
+    /** The player is given [found] (in place: the player stays, the stream changes). */
+    private fun play(found: LeXiaLive.Candidate) {
+        switchedAt = now()
+        way = found
+        LeXiaLive.playingWay = found
+        LeXiaLive.playingFrom = found.label
+        run {
             vm.onEvent(
                 com.nuvio.tv.ui.screens.player.PlayerEvent.OnSourceStreamSelected(
                     com.nuvio.tv.domain.model.Stream(
@@ -826,6 +862,152 @@ class LeXiaLiveController(
                 )
             )
         }
+    }
+
+    // ── Another way, when the one playing stalls ────────────────────────────────
+
+    /** What the player says of the stream (stalls, load errors), on the player playing now. */
+    private val watch = LiveStreamWatch()
+    private var watchOn: androidx.media3.exoplayer.ExoPlayer? = null
+    private val guard = LeXiaFailover.Guard()
+    /** The way playing (or being opened). */
+    private var way: LeXiaLive.Candidate? = LeXiaLive.playingWay
+    /** Another way to the channel, checked and ready, and when it was readied. */
+    private var standbyWay: LeXiaLive.Candidate? = null
+    private var standbyAt = 0L
+    private var standbyAskedAt = 0L
+    private var standbyJob: Job? = null
+    /** Switched to another way, its first picture not yet there. */
+    private var swapping = false
+    /** That way failed: the next ready one is switched to at once (the last picture stays). */
+    private var swapChain = false
+    private var netAt = 0L
+    private var netWas = true
+    /**
+     * The last picture of the way left, shown where the player's picture was until the new way's
+     * first frame: the player clears its picture when its stream changes.
+     */
+    var frozen by mutableStateOf<LeXiaFailover.Frame?>(null)
+        private set
+    private var frozenUntil = 0L
+
+    /** The stream watch follows the player (it is built again at times). */
+    private fun followPlayer(t: Long) {
+        val exo = vm.exoPlayer
+        if (exo !== watchOn) {
+            runCatching { watchOn?.removeAnalyticsListener(watch) }
+            watch.reset()
+            watchOn = exo
+            runCatching { exo?.addAnalyticsListener(watch) }
+        }
+        // Each stall that ended goes to the source's record (the shortest are no stalls).
+        for (ms in watch.takeEnded()) if (ms >= 500L) LeXiaLive.report?.invoke(current, way, "rebuffer", ms)
+        if (frozen != null && t > frozenUntil) frozen = null
+    }
+
+    /** The TV has a network (asked at most every two seconds). */
+    private fun netUp(t: Long): Boolean {
+        if (t - netAt > 2_000L) {
+            netAt = t
+            netWas = runCatching { LeXiaLive.netUp?.invoke() }.getOrNull() ?: true
+        }
+        return netWas
+    }
+
+    private fun readyStandby(t: Long): LeXiaLive.Candidate? = standbyWay?.takeIf {
+        t - standbyAt < if (it.label == "Abonelik") STANDBY_PORTAL_MS else STANDBY_MS
+    }
+
+    /** Another way to the channel is found and checked, off the main thread (once at a time). */
+    private fun prepareStandby(t: Long, force: Boolean = false) {
+        if (standbyJob?.isActive == true) return
+        if (!force && (readyStandby(t) != null || t - standbyAskedAt < STANDBY_EVERY_MS)) return
+        val ask = LeXiaLive.standby ?: return
+        standbyAskedAt = t
+        val key = current
+        val playing = way
+        val avoided = guard.avoided(t)
+        standbyJob = scope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { ask(key, playing, avoided) }.getOrNull() }
+            if (key != current) return@launch
+            standbyWay = found
+            standbyAt = now()
+        }
+    }
+
+    /**
+     * The player is switched to [next]: the last picture is copied first and stays on screen, the
+     * sound eases out; the same player opens the other way (no second player).
+     */
+    private fun swap(next: LeXiaLive.Candidate, t: Long) {
+        guard.switched(t, way?.origin.orEmpty())
+        if (!swapChain) LeXiaLive.report?.invoke(current, way, "stopped", 0L)
+        standbyWay = null
+        swapping = true
+        swapChain = false
+        note = SWAPPING
+        fade(0f, 200L)
+        val key = current
+        val mine = ++gen
+        busy = true
+        var went = false
+        val go: (LeXiaFailover.Frame?) -> Unit = go@{ f ->
+            if (went) return@go
+            went = true
+            if (mine != gen || key != current) return@go
+            if (f != null || frozen == null) frozen = f
+            frozenUntil = now() + SWAP_TRIAL_MS + CHAIN_WAIT_MS
+            busy = false
+            sound.reset()
+            watch.reset()
+            started = false
+            opening = false
+            lastLoad = now()
+            lastBuffered = -1L
+            attempt = LeXiaLive.nextAttempt(attempt, next) - 1
+            play(next)
+        }
+        // A frame already on screen (a chain of switches) is kept; else the picture now.
+        if (frozen != null) go(frozen)
+        else {
+            LeXiaFailover.grab(LeXiaLive.host?.get()?.window?.decorView, go)
+            scope.launch {
+                delay(400L)
+                go(null)
+            }
+        }
+    }
+
+    /** The way switched to did not show a picture in time: the next ready way, else the usual mending. */
+    private fun switchFailed(t: Long) {
+        LeXiaLive.report?.invoke(current, way, "swap_fail", 0L)
+        guard.leave(t, way?.origin.orEmpty())
+        swapping = false
+        swapChain = true
+        standbyWay = null
+        frozenUntil = t + CHAIN_WAIT_MS
+        prepareStandby(t, force = true)
+    }
+
+    /** The way switched to plays: the copy goes, its source is noted. */
+    private fun switchedOk() {
+        LeXiaLive.report?.invoke(current, way, "swap_ok", 0L)
+        swapping = false
+        swapChain = false
+        frozen = null
+        way?.label?.takeIf { it.isNotBlank() }?.let { say("Yedek kaynak  ·  $it") }
+    }
+
+    /** Another channel: nothing of the last one's switching is kept. */
+    private fun resetSwitching() {
+        standbyJob?.cancel()
+        standbyJob = null
+        standbyWay = null
+        standbyAskedAt = 0L
+        swapping = false
+        swapChain = false
+        frozen = null
+        guard.reset()
     }
 
     private var fadeJob: Job? = null
@@ -862,6 +1044,8 @@ class LeXiaLiveController(
     /** The next way to open the channel playing: a fresh link, or another source. */
     fun recover() {
         if (busy || current.isBlank()) return
+        // The way playing stopped (or never opened): its source's record says so.
+        LeXiaLive.report?.invoke(current, way, if (started) "stopped" else "failed", 0L)
         note = if (everPlayed) RECONNECTING else TRYING
         attempt++
         open(current, attempt)
@@ -947,6 +1131,7 @@ class LeXiaLiveController(
     /** Called four times a second while the player is open. */
     fun tick() {
         val t = now()
+        followPlayer(t)
         // The list closes by itself when left alone.
         if (open && t - touched > LIST_IDLE_MS && !gaveUp) closeList()
         // A picture that came after all: the channel plays (the code below takes it as started).
@@ -984,6 +1169,8 @@ class LeXiaLiveController(
             checkSound(t, exo)
             if (started) {
                 keepLooks(t)
+                // Stalls that keep coming, or load errors: the other way is made ready meanwhile.
+                if (everPlayed && !swapping && LeXiaFailover.signal(t, 0L, watch.rebufferTimes(), watch.errorTimes(), true) != LeXiaFailover.Signal.FINE && netUp(t)) prepareStandby(t)
                 // What the channel really sends, once it has settled.
                 if (exo != null && t - switchedAt > 3_000L) {
                     val f = runCatching { exo.videoFormat }.getOrNull()
@@ -998,8 +1185,10 @@ class LeXiaLiveController(
                 if (opening) cardUntil = maxOf(cardUntil, now() + CARD_MS)
                 opening = false
                 rounds = 0
-                if (note == RECONNECTING || note == TRYING || note == GAVE_UP) note = ""
+                if (note == RECONNECTING || note == TRYING || note == GAVE_UP || note == SWAPPING) note = ""
                 fade(1f, 550L)
+                LeXiaLive.report?.invoke(current, way, "opened", t - switchedAt)
+                if (swapping || swapChain) switchedOk()
                 LeXiaLive.failed.remove(current)
                 LeXiaLive.onPlaying?.invoke(current)
                 looksFor(current)
@@ -1017,6 +1206,34 @@ class LeXiaLiveController(
             lastGood = t
             return
         }
+        // A way switched to: its first picture is waited for a short while, no longer.
+        if (swapping && !started) {
+            if (s.error != null || t - switchedAt > SWAP_TRIAL_MS) switchFailed(t)
+            return
+        }
+        if (swapChain) {
+            val next = readyStandby(t)
+            if (next != null && guard.allowChain(t)) return swap(next, t)
+            if (standbyJob?.isActive != true || t > frozenUntil) {
+                // No other way after all: the usual mending, from the way after this one.
+                swapChain = false
+                frozen = null
+                note = RECONNECTING
+                recover()
+            }
+            return
+        }
+        // The channel had played and stalls: the other way, when ready, takes over before the
+        // usual mending would (a short dip is left alone; nothing is switched with no network).
+        if (started && everPlayed) {
+            val sig = if (s.error != null) LeXiaFailover.Signal.SWITCH
+            else LeXiaFailover.signal(t, t - lastGood, watch.rebufferTimes(), watch.errorTimes(), netUp(t))
+            if (sig != LeXiaFailover.Signal.FINE) prepareStandby(t)
+            if (sig == LeXiaFailover.Signal.SWITCH && netUp(t) && guard.allow(t)) {
+                val next = readyStandby(t)
+                if (next != null) return swap(next, t)
+            }
+        }
         when {
             s.error != null -> recover()
             // Not playing yet: given time while nothing arrives, and a longer limit in all.
@@ -1030,6 +1247,16 @@ class LeXiaLiveController(
         /** The "Önceki kanal" line of the list. */
         const val PREVIOUS = "\u0001previous"
         private const val SOUND_FIX = "Ses düzeltiliyor…"
+        const val SWAPPING = "Yedek kaynağa geçiliyor…"
+        /** A way switched to has this long to show its first picture. */
+        private const val SWAP_TRIAL_MS = 7_000L
+        /** After a switched-to way failed, the next one is waited for this long (the last picture stays). */
+        private const val CHAIN_WAIT_MS = 6_000L
+        /** A ready way of the subscription is good this long (its links are short-lived); an add-on's longer. */
+        private const val STANDBY_PORTAL_MS = 15_000L
+        private const val STANDBY_MS = 60_000L
+        /** A way is not made ready again sooner than this. */
+        private const val STANDBY_EVERY_MS = 20_000L
         private const val RECONNECTING = "Yeniden bağlanıyor…"
         private const val TRYING = "Başka kaynak deneniyor…"
         const val GAVE_UP = "Bu kanal şu an açılmıyor"
@@ -1458,6 +1685,13 @@ private fun Opening(c: LeXiaLiveController) {
     val showing = ui.isPlaying && !ui.showLoadingOverlay && !ui.isBuffering && ui.error == null && c.note != LeXiaLiveController.GAVE_UP
     // A radio station has no picture: its face (logo, name) stays while it plays.
     val radio = c.cardKey.startsWith(RADIO_KEY)
+    // Switching to another way of the same channel: the last picture stays, not the opening screen.
+    val frame = c.frozen
+    if (frame != null && !showing) {
+        androidx.compose.runtime.SideEffect { c.coverShown = true }
+        FrozenFrame(frame, c.note)
+        return
+    }
     val want = (c.opening && !showing) || ui.showLoadingOverlay || ui.error != null || radio
     androidx.compose.runtime.SideEffect { c.coverShown = want }
     val alpha by animateFloatAsState(if (want) 1f else 0f, tween(if (want) 120 else 220), label = "opening")
@@ -1598,6 +1832,38 @@ private fun LogoStrip(c: LeXiaLiveController) {
     }
 }
 
+/**
+ * The last picture of the way left, where the player's picture was (the player's own picture and
+ * loading screen are under it), with a small note at the top while the other way opens.
+ */
+@Composable
+private fun FrozenFrame(frame: LeXiaFailover.Frame, note: String) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val image = remember(frame) { frame.bitmap.asImageBitmap() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onGloballyPositioned { origin = it.positionInWindow() }
+    ) {
+        androidx.compose.foundation.Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(frame.left - origin.x.toInt(), frame.top - origin.y.toInt()) }
+                .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
+        )
+        if (note.isNotBlank()) Text(
+            note,
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
+                .clip(RoundedCornerShape(20.dp)).background(Glass)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+        )
+    }
+}
+
 /** Radio stations' keys in the channel list (LeXia's own list adds them). */
 private const val RADIO_KEY = "r:"
 
@@ -1714,6 +1980,8 @@ private fun LiveHeader(item: LeXiaLive.Item, moving: Boolean = false) {
                     modifier = Modifier.padding(start = if (item.number > 0) 8.dp else 10.dp).weight(1f, fill = false)
                 )
                 LeXiaLive.qualityOf(item.key).takeIf { it.isNotEmpty() }?.let { QualityChip(it, false, Modifier.padding(start = 9.dp)) }
+                // Where the channel playing comes from now ("Abonelik", "Kool Türkiye"): it changes when a stall moves it to another way.
+                if (!moving && item.key == LeXiaLive.current) LeXiaLive.playingFrom.takeIf { it.isNotBlank() }?.let { QualityChip(it, false, Modifier.padding(start = 9.dp)) }
                 if (moving) Text(
                     "açılıyor…",
                     style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f)),

@@ -252,7 +252,7 @@ class MediaAddonsActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         // "tv" is a series to most providers, but a live provider ("channel", "Canlı TV") gives channels.
-        val kinds = if (com.nuvio.tv.LeXiaLiveSources.isLive(scraper.supportedTypes, scraper.name)) "Canlı TV"
+        val kinds = if (com.nuvio.tv.LeXiaLiveSources.isLiveScraper(scraper.id, scraper.supportedTypes, scraper.name, scraper.description)) "Canlı TV"
         else scraper.supportedTypes.map { if (it.equals("movie", true)) "Film" else "Dizi" }.distinct().joinToString(", ")
         val langs = scraper.contentLanguage.joinToString(", ") { Lang.name(Lang.code(it)).ifBlank { it.uppercase() } }
         // Many repositories describe a scraper only as "Film • Dizi", which repeats the kinds.

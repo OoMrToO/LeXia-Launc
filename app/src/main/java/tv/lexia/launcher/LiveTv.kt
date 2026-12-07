@@ -316,12 +316,14 @@ internal object LiveTv {
             if (known != null) {
                 known.add(src)
                 // A channel the subscription lists without a logo takes the add-on's.
-                info[norm]?.let { ch -> if (ch.logo.isBlank() && c.logo.isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
+                info[norm]?.let { ch -> if (ch.logo.isBlank() && LeXiaLiveSources.realLogo(c.logo).isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
                 continue
             }
-            group(c.group)
+            // English categories in Turkish ("Sport" → "Spor"), as the providers' are.
+            val g = LeXiaLiveSources.turkishCategory(c.group)
+            group(g)
             byName[norm] = mutableListOf(src)
-            info[norm] = Channel("a:${c.addon.id}:${c.id}", shownName(c.name), 0, c.logo, c.group, emptyList())
+            info[norm] = Channel("a:${c.addon.id}:${c.id}", shownName(c.name), 0, LeXiaLiveSources.realLogo(c.logo), g, emptyList())
         }
         for (c in providerList) {
             val norm = norm(c.name)
@@ -433,6 +435,10 @@ internal object LiveTv {
         }
         now.clear(); nowAskedAt.clear(); links.clear(); addonStreams.clear(); portalGuide.clear()
         memoryRead = false
+        failing.clear()
+        prefer = ""
+        health.read("{}")
+        healthRead = false
     }
 
     private const val PLUGIN = "plugin:"
@@ -505,7 +511,9 @@ internal object LiveTv {
     private val SMALL = mapOf('ʜ' to 'h', 'ᴅ' to 'd', 'ғ' to 'f', 'ᴜ' to 'u', 'ᴋ' to 'k', 'ɴ' to 'n', 'ʀ' to 'r', 'ᴛ' to 't', 'ᴠ' to 'v', 'ɪ' to 'i', 'ᴇ' to 'e', 'ᴀ' to 'a', 'ʙ' to 'b', 'ᴍ' to 'm', 'ᴘ' to 'p', 'ᴏ' to 'o', 'ꜱ' to 's', 'ʟ' to 'l', 'ᴄ' to 'c', 'ɢ' to 'g')
     private val PICTURE_IN_BRACKETS = Regex("\\(\\s*(\\d{3,4}p?|\\d+\\s*fps|fhd|uhd|hd|sd|4k|8k|hevc|h26[45])\\s*\\)")
     private val FPS = Regex("\\b\\d+\\s*fps\\b")
-    private val PICTURE = Regex("\\b(fhd|uhd|hd|sd|4k|8k|hevc|h26[45]|(2160|1080|720|576|480)p?|tr|türkiye|turkey)\\b")
+    /** A copy's number some lists put after the name ("A HABER (6)", Kool): not part of the name. */
+    private val COPY_NUMBER = Regex("\\(\\s*\\d{1,2}\\s*\\)")
+    private val PICTURE = Regex("\\b(fhd|uhd|hd|sd|4k|8k|hevc|h26[45]|raw|(2160|1080|720|576|480)p?|tr|türkiye|turkey)\\b")
 
     /** [norm] without the country: for logos and search, which want the bare name. */
     fun normBase(name: String): String {
@@ -516,7 +524,7 @@ internal object LiveTv {
             val v = markWord(m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
             if (m.groupValues[3].isEmpty() || v in TURKISH || v in FOREIGN) s = s.substring(m.range.last + 1)
         }
-        s = s.replace(PICTURE_IN_BRACKETS, " ").replace(FPS, " ").replace(PICTURE, " ")
+        s = s.replace(PICTURE_IN_BRACKETS, " ").replace(COPY_NUMBER, " ").replace(FPS, " ").replace(PICTURE, " ")
         s = s.replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
         return s.filter { it.isLetterOrDigit() }.ifEmpty { name.lowercase(Locale.ROOT) }
     }
@@ -559,6 +567,54 @@ internal object LiveTv {
 
     /** The TV channels of [list] (Tüm kanallar has no radio stations; they have their own category). */
     fun tvOnly(list: List<Channel>): List<Channel> = list.filter { !isRadio(it) }
+
+    // ── The page's two sections: the subscription, and the add-ons ──────────────
+
+    /** The add-ons' section (the providers and add-ons that give channels). */
+    const val ADDONS = "Eklentiler"
+
+    /**
+     * The section the channels are watched from ("Abonelik" or "Eklentiler"; empty when the page
+     * has no sections): the source of that section is tried first, the others stay behind it as
+     * other ways to the same channel.
+     */
+    @Volatile var prefer: String = ""
+
+    /** "Abonelik" and "Eklentiler", when channels come from both; else none (the page is as before). */
+    fun sections(): List<String> {
+        val tv = channels.filter { !isRadio(it) }
+        return if (tv.any { c -> c.sources.any { it.portal } } && tv.any { c -> c.sources.any { !it.portal } }) listOf(SUBSCRIPTION, ADDONS) else emptyList()
+    }
+
+    /** [ch] is in [section]: it has a source of that kind (a channel both have is in both). Radio is in both. */
+    fun inSection(ch: Channel, section: String): Boolean = when (section) {
+        SUBSCRIPTION -> isRadio(ch) || ch.sources.any { it.portal }
+        ADDONS -> isRadio(ch) || ch.sources.any { !it.portal }
+        else -> true
+    }
+
+    /** The channels of [list] in [section]. */
+    fun ofSection(list: List<Channel>, section: String): List<Channel> = if (section.isBlank()) list else list.filter { inSection(it, section) }
+
+    /** The source categories a section shows: none in the subscription's; the add-ons' own when there are several. */
+    fun sourceGroupsOf(section: String): List<String> = when (section) {
+        SUBSCRIPTION -> emptyList()
+        ADDONS -> channels.filter { !isRadio(it) }.flatMap { sourceNames(it) }.distinct().filter { it != SUBSCRIPTION && it !in groups }.takeIf { it.size > 1 }.orEmpty()
+        else -> sourceGroups()
+    }
+
+    /**
+     * Where [ch] comes from, short, for its card: "Abonelik", "Kool Türkiye", "Abonelik +2" (the
+     * other ways stay behind it and take over when it stalls).
+     */
+    fun sourceLabel(ch: Channel): String {
+        val names = sourceNames(ch)
+        return when (names.size) {
+            0 -> ""
+            1 -> names[0]
+            else -> "${names[0]} +${names.size - 1}"
+        }
+    }
 
     /** The channels of source category [name], among [from]. */
     fun ofSource(name: String, from: List<Channel>): List<Channel> = from.filter { name in sourceNames(it) }
@@ -700,19 +756,28 @@ internal object LiveTv {
         var i = 0
         // One address given by two add-ons is one way, tried once.
         val seen = HashSet<String>()
-        for (s in ordered(ch)) {
-            if (s.portal) {
-                if (i >= attempt) {
-                    val url = portalLink(ctx, s)
-                    // [i] says which way this is: the next attempt starts after it, not after [attempt].
-                    if (url != null) return LeXiaLive.Candidate(url, playHeaders(ctx), "Abonelik", i)
-                }
-                i++
-            } else {
-                for (st in streamsOf(ctx, s)) {
-                    if (!seen.add(st.url)) continue
-                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label, i)
+        // Ways of a streaming network that just failed for this channel come last: its other
+        // addresses (another provider of the same network) would fail alike.
+        val bad = failingOf(key)
+        for (late in listOf(false, true)) {
+            if (late && bad.isEmpty()) break
+            for (s in ordered(ch)) {
+                if (s.portal) {
+                    if ((PORTAL_ORIGIN in bad) != late) continue
+                    if (i >= attempt) {
+                        val url = portalLink(ctx, s)
+                        // [i] says which way this is: the next attempt starts after it, not after [attempt].
+                        if (url != null) return LeXiaLive.Candidate(url, playHeaders(ctx), SUBSCRIPTION, i, PORTAL_ORIGIN)
+                    }
                     i++
+                } else {
+                    for (st in streamsOf(ctx, s)) {
+                        val origin = com.nuvio.tv.LeXiaFailover.origin(st.url)
+                        if ((origin in bad) != late) continue
+                        if (!seen.add(st.url)) continue
+                        if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label, i, origin)
+                        i++
+                    }
                 }
             }
         }
@@ -721,9 +786,137 @@ internal object LiveTv {
 
     /** [ch]'s sources in the order they are tried: the one it last opened from first. */
     internal fun ordered(ch: Channel): List<Source> {
-        val worked = worked[ch.key] ?: return ch.sources
-        return ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
+        val worked = worked[ch.key]
+        val pref = prefer
+        return ch.sources.withIndex().sortedWith(
+            compareBy<IndexedValue<Source>>(
+                // A source that failed again and again rests behind the others for a while.
+                { if (health.resting(ch.key, labelOf(it.value))) 1 else 0 },
+                // The section the channel was opened from: its source first.
+                {
+                    when (pref) {
+                        SUBSCRIPTION -> if (it.value.portal) 0 else 1
+                        ADDONS -> if (it.value.portal) 1 else 0
+                        else -> 0
+                    }
+                },
+                { if (worked != null && labelOf(it.value) == worked) 0 else 1 },
+                // Then the most reliable (in steps, so a small difference does not reorder).
+                { -(health.score(ch.key, labelOf(it.value)) / 10.0).toInt() },
+                { it.index }
+            )
+        ).map { it.value }
     }
+
+    // ── Each source's record; switching to another way when one stalls ────────
+
+    internal val health = LiveHealth()
+    @Volatile private var healthRead = false
+    private val healthSaver = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun readHealth(ctx: Context) {
+        if (healthRead) return
+        synchronized(health) {
+            if (healthRead) return
+            health.read(Prefs(ctx).liveHealth)
+            healthRead = true
+        }
+    }
+
+    private fun saveHealth(ctx: Context) {
+        if (!health.changed) return
+        val app = ctx.applicationContext
+        healthSaver.execute { runCatching { Prefs(app).liveHealth = health.toJson() } }
+    }
+
+    /** The streaming network a way belongs to ([LeXiaFailover.origin]); the subscription is one. */
+    private const val PORTAL_ORIGIN = "abonelik"
+
+    /** Origins of [key]'s ways that failed lately: tried after the others ([candidate]). */
+    private val failing = ConcurrentHashMap<String, Map<String, Long>>()
+    private const val FAILING_MS = 60_000L
+
+    private fun failingOf(key: String): Set<String> {
+        val t = System.currentTimeMillis()
+        return failing[key]?.filterValues { t - it < FAILING_MS }?.keys.orEmpty()
+    }
+
+    /** The TV has a network (no network: no source is blamed). */
+    fun netUp(ctx: Context): Boolean = try {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val n = cm.activeNetwork
+        n != null && cm.getNetworkCapabilities(n)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) {
+        true
+    }
+
+    /** What the player saw of a way of [key]: noted in the source's record. */
+    internal fun report(ctx: Context, key: String, way: LeXiaLive.Candidate?, event: String, ms: Long, netUp: Boolean = netUp(ctx)) {
+        val label = way?.label.orEmpty()
+        val e = when (event) {
+            "opened" -> LiveHealth.Event.OPENED
+            "failed" -> LiveHealth.Event.FAILED
+            "stopped" -> LiveHealth.Event.STOPPED
+            "rebuffer" -> LiveHealth.Event.REBUFFER
+            "swap_ok" -> LiveHealth.Event.SWAP_OK
+            "swap_fail" -> LiveHealth.Event.SWAP_FAIL
+            else -> return
+        }
+        readHealth(ctx)
+        health.note(key, label, e, ms, netUp)
+        if (way != null && netUp && (e == LiveHealth.Event.FAILED || e == LiveHealth.Event.STOPPED || e == LiveHealth.Event.SWAP_FAIL)) {
+            failing[key] = failing[key].orEmpty() + (way.origin to System.currentTimeMillis())
+        }
+        if (e == LiveHealth.Event.OPENED || e == LiveHealth.Event.SWAP_OK) failing.remove(key)
+        saveHealth(ctx)
+    }
+
+    // Tests put their own check of a way here.
+    @Volatile internal var probeForTest: ((String) -> LiveProbe.Verdict)? = null
+
+    private fun probe(url: String, headers: Map<String, String>): LiveProbe.Verdict =
+        probeForTest?.invoke(url) ?: LiveProbe.check(url, headers, LiveProbe::httpFetch, LiveProbe::tvDecodes)
+
+    private class Way(val source: Source, val url: String, val headers: Map<String, String>, val origin: String)
+
+    /**
+     * Another way to [key] than [playing], made ready before it is needed: first those of another
+     * streaming network (and not [avoided]: just failed or just left), then the rest. An add-on's
+     * way is checked ([LiveProbe]: playlist, picture kind, a piece of it); at most three are
+     * checked. The subscription's way is not asked for while the subscription plays (one stream at
+     * a time) and its link is not opened beforehand (a link may be good for one opening only).
+     * Null when there is none. Off the main thread.
+     */
+    fun standby(ctx: Context, key: String, playing: LeXiaLive.Candidate?, avoided: Set<String>): LeXiaLive.Candidate? {
+        val ch = byKey(key) ?: return null
+        val playingPortal = playing?.origin == PORTAL_ORIGIN
+        val ways = ArrayList<Way>()
+        val seen = HashSet<String>()
+        playing?.url?.let { seen.add(it) }
+        for (s in ordered(ch)) {
+            if (s.portal) {
+                if (!playingPortal && ways.none { it.source.portal }) ways.add(Way(s, "", emptyMap(), PORTAL_ORIGIN))
+                continue
+            }
+            for (st in streamsOf(ctx, s)) if (seen.add(st.url)) ways.add(Way(s, st.url, st.headers, com.nuvio.tv.LeXiaFailover.origin(st.url)))
+        }
+        val order = com.nuvio.tv.LeXiaFailover.standbyOrder(ways, { it.origin }, playing?.origin.orEmpty(), avoided)
+        var checked = 0
+        val until = System.currentTimeMillis() + STANDBY_LIMIT_MS
+        for (w in order) {
+            if (System.currentTimeMillis() > until) break
+            if (w.source.portal) {
+                val url = portalLink(ctx, w.source) ?: continue
+                return LeXiaLive.Candidate(url, playHeaders(ctx), SUBSCRIPTION, -1, PORTAL_ORIGIN)
+            }
+            if (checked >= 3) break
+            checked++
+            if (probe(w.url, w.headers).ok) return LeXiaLive.Candidate(w.url, w.headers, w.source.label, -1, w.origin)
+        }
+        return null
+    }
+
+    private const val STANDBY_LIMIT_MS = 12_000L
 
     // Tests put their own subscription links and add-on addresses here.
     @Volatile internal var linkForTest: ((String) -> String?)? = null
@@ -814,10 +1007,12 @@ internal object LiveTv {
      * Tüm kanallar, one per source (Abonelik, each add-on), then the categories the owner keeps.
      */
     private fun playerGroups(ctx: Context): Pair<List<Channel>, List<LeXiaLive.Group>> {
-        val all = shownChannels(ctx)
+        // The section the page shows (Abonelik or Eklentiler): the player's list is that section's.
+        val section = prefer
+        val all = ofSection(shownChannels(ctx), section)
         val shut = shutGroups(ctx)
         // A shut category's channels stay out of every list of the player too.
-        val known = channels.filter { it.group !in shut }.associateBy { it.key }
+        val known = ofSection(channels.filter { it.group !in shut }, section).associateBy { it.key }
         val groups = ArrayList<LeXiaLive.Group>()
         val recent = recent(ctx).filter { it in known }
         if (recent.isNotEmpty()) groups.add(LeXiaLive.Group("Son izlenenler", recent))
@@ -827,7 +1022,7 @@ internal object LiveTv {
         val mine = myGroups(ctx).map { (n, k) -> n to k.filter { it in known } }.filter { it.second.isNotEmpty() }
         mine.forEach { (n, k) -> groups.add(LeXiaLive.Group(n, k)) }
         groups.add(LeXiaLive.Group("Tüm kanallar", tvOnly(all).map { it.key }))
-        sourceGroups().forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
+        sourceGroupsOf(section).forEach { g -> ofSource(g, all).takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val byGroup = all.groupBy { it.group }
         shownGroups(ctx).forEach { g -> byGroup[g]?.takeIf { it.isNotEmpty() }?.let { list -> groups.add(LeXiaLive.Group(g, list.map { it.key })) } }
         val used = (recent + favs + mine.flatMap { it.second }).mapNotNull { known[it] }
@@ -865,6 +1060,10 @@ internal object LiveTv {
         LeXiaLive.set((withChosen + list).distinctBy { it.key }.map(::item), named, ch.key, group)
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
+        readHealth(app)
+        LeXiaLive.standby = { key, playing, avoided -> standby(app, key, playing, avoided) }
+        LeXiaLive.report = { key, way, event, ms -> report(app, key, way, event, ms) }
+        LeXiaLive.netUp = { netUp(app) }
         LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
         // Only a failure that is not a passing one (late answers, no link at all) is remembered.
         LeXiaLive.onFailed = { key, lasting -> if (lasting) setFailed(app, key, true) }
@@ -905,6 +1104,7 @@ internal object LiveTv {
                 }
                 LeXiaPlayerActivity.progress = null
                 LeXiaLive.playingFrom = c.label
+                LeXiaLive.playingWay = c
                 // The player goes on from the way that opened, not from the first.
                 LeXiaLive.firstAttempt = c.at.coerceAtLeast(0)
                 val intent = LeXiaPlayerActivity.intent(

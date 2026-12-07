@@ -187,6 +187,8 @@ liveReminders text
 liveHiddenChannels text
 liveFailed text
 liveWorked text
+liveHealth text
+liveSection text
 liveCounts text
 liveSort int
 liveEvenSound bool
