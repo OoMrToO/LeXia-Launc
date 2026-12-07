@@ -1399,9 +1399,10 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Fragman sesi",
-                "Ses tuşuyla: fragmanlar sessiz başlar; kumandada sesi açınca ekran koruyucu kapanmadan o sahnenin sesi yavaşça gelir, " +
-                    "kısınca gider. Bir kez açtıysan sonraki fragmanlar da sesli; koruyucu bitince yine sessiz. " +
-                    "Açık: fragmanlar hep sesli, kısık başlar. Ses tuşları koruyucuyu kapatmaz, TV'nin sesi her zamanki gibi değişir.",
+                "Ses tuşuyla: fragmanlar sessiz başlar. Ses+ fragmanın sesini getirir, Ses− götürür; TV'nin sesi değişmez. " +
+                    "Bir kez açtıysan sonraki fragmanlar da sesli; koruyucu bitince yine sessiz. Fragmanın sesi açıkken Ses+ " +
+                    "ve sessizken Ses− TV'nin sesini her zamanki gibi değiştirir. Açık: fragmanlar hep sesli, kısık başlar. " +
+                    "Ses tuşları koruyucuyu kapatmaz; kapatmak için OK ya da Geri.",
                 listOf(1, 0, 2), listOf("Ses tuşuyla", "Kapalı", "Açık"),
                 { prefs.saverSound }, { prefs.saverSound = it }
             ),
