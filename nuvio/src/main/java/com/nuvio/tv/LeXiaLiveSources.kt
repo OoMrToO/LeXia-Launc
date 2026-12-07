@@ -93,11 +93,11 @@ object LeXiaLiveSources {
             runBlocking {
                 val store = LeXiaNuvio.pluginDataStore(context)
                 val all = store.scrapers.first()
-                // The manifests' kinds (TvVoo's "livetv"), read at most every 6 h, kept on disk.
-                if (all.any { it.type == RepositoryType.NUVIO_JS }) store.repositories.first().filter { it.enabled }.forEach { readManifest(context, it) }
+                // The manifests' kinds (TvVoo's "livetv"): the copy on disk only, a search waits for no download.
+                if (all.any { it.type == RepositoryType.NUVIO_JS }) store.repositories.first().filter { it.enabled }.forEach { readManifest(context, it, network = false) }
                 outOfSearch(all)?.let { store.saveScrapers(it) }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -106,7 +106,59 @@ object LeXiaLiveSources {
         val repos = store.repositories.first().filter { it.enabled }
         repos.forEach { readManifest(context, it) }
         val ids = repos.map { it.id }.toSet()
-        store.scrapers.first().filter { it.enabled && it.type == RepositoryType.NUVIO_JS && it.repositoryId in ids && isLive(it) }
+        val crashed = crashedIds(context)
+        store.scrapers.first().filter { it.enabled && it.type == RepositoryType.NUVIO_JS && it.repositoryId in ids && isLive(it) && it.id !in crashed }
+    }
+
+    // ── A provider whose code brought LeXia down is left out for a day ────────
+
+    private const val RUN_MARK = "lexia_live_run_"
+    private const val CRASHED_FILE = "lexia_live_crashed.txt"
+    private const val CRASH_REST_MS = 24 * 60 * 60_000L
+    @Volatile private var crashedRead: Set<String>? = null
+
+    /** How LeXia ended last time, as Android saw it (its time, and whether it was a crash); null when Android cannot say. Set by LeXia at start. */
+    @Volatile var lastExit: Pair<Long, Boolean>? = null
+
+    /**
+     * Providers that were running when LeXia last ended without warning (their code made it
+     * crash, out of LeXia's hands): left out for a day, so Canlı TV opens again.
+     */
+    fun crashedIds(context: Context): Set<String> {
+        crashedRead?.let { return it }
+        synchronized(this) {
+            crashedRead?.let { return it }
+            val now = System.currentTimeMillis()
+            val list = File(context.filesDir, CRASHED_FILE)
+            val known = runCatching { list.takeIf { it.exists() }?.readLines() }.getOrNull().orEmpty()
+                .mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toLongOrNull() ?: 0L) } }
+                .toMap(LinkedHashMap())
+            // A mark left behind: that provider was running when the process ended.
+            // A mark left behind: the provider was running when LeXia ended. Only a crash counts (Android
+            // also ends a LeXia left in the background, mid-load); where Android cannot say, it counts.
+            val exit = lastExit
+            context.filesDir.listFiles { f -> f.name.startsWith(RUN_MARK) }?.forEach { f ->
+                val crashed = exit == null || (exit.second && exit.first >= f.lastModified() - 1_000L)
+                if (crashed) runCatching { f.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { known[it] = now }
+                f.delete()
+            }
+            val kept = known.filterValues { now - it < CRASH_REST_MS }
+            runCatching { list.writeText(kept.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+            return kept.keys.also { crashedRead = it }
+        }
+    }
+
+    /** [block] with a mark on disk naming [id] while it runs (see [crashedIds]). */
+    private inline fun <T> marked(context: Context, id: String, block: () -> T): T {
+        // The marks of the last run are read before this run leaves any.
+        crashedIds(context)
+        val mark = File(context.filesDir, RUN_MARK + id.hashCode().toUInt() + "_" + Thread.currentThread().id)
+        runCatching { mark.writeText(id) }
+        try {
+            return block()
+        } finally {
+            mark.delete()
+        }
     }
 
     /** [id] when it is a live provider, switched on or not ("Dene" on the add-ons page). */
@@ -123,9 +175,11 @@ object LeXiaLiveSources {
         val code = store.getScraperCode(scraper.id)?.takeIf { it.isNotBlank() } ?: return@runBlocking emptyList()
         val settings = store.getScraperSettings(scraper.id)
         val ask = catalogCall(described[scraper.id]?.catalogs.orEmpty())
-        val found = withTimeoutOrNull(70_000L) {
-            runCatching { runtime.executePlugin(code + CATALOG_SHIM, ask, "tv", null, null, scraper.id, settings) }.getOrNull()
-        }.orEmpty()
+        val found = marked(context, scraper.id) {
+            withTimeoutOrNull(70_000L) {
+                runCatching { runtime.executePlugin(code + CATALOG_SHIM, ask, "tv", null, null, scraper.id, settings) }.getOrNull()
+            }.orEmpty()
+        }
         found.mapNotNull { r -> fromRow(scraper.id, scraper.name, r.url, r.title, r.name.orEmpty(), r.provider.orEmpty()) }.distinctBy { it.id }
     }
 
@@ -143,12 +197,15 @@ object LeXiaLiveSources {
     /** The ways [providerId] gives to open channel [id], best first. */
     fun streams(context: Context, providerId: String, id: String): List<Way> = runBlocking {
         val store = LeXiaNuvio.pluginDataStore(context)
+        if (providerId in crashedIds(context)) return@runBlocking emptyList()
         val scraper = store.scrapers.first().firstOrNull { it.id == providerId } ?: return@runBlocking emptyList()
         val code = store.getScraperCode(providerId)?.takeIf { it.isNotBlank() } ?: return@runBlocking emptyList()
         val settings = store.getScraperSettings(providerId)
-        val found = withTimeoutOrNull(45_000L) {
-            runCatching { runtime.executePlugin(code, id, "tv", null, null, providerId, settings) }.getOrNull()
-        }.orEmpty()
+        val found = marked(context, providerId) {
+            withTimeoutOrNull(45_000L) {
+                runCatching { runtime.executePlugin(code, id, "tv", null, null, providerId, settings) }.getOrNull()
+            }.orEmpty()
+        }
         found.filter { it.url.startsWith("http") }.map { Way(it.url, it.headers.orEmpty(), scraper.name) }
     }
 
@@ -179,11 +236,18 @@ object LeXiaLiveSources {
     @Volatile var manifestForTest: ((String) -> String?)? = null
 
     /** The manifest of [repo], at most every few hours; the last copy kept on disk stands in when it cannot be read. */
-    private fun readManifest(context: Context, repo: PluginRepository) {
+    private fun readManifest(context: Context, repo: PluginRepository, network: Boolean = true) {
+        val file = File(context.cacheDir, "lexia_live_manifest_${repo.id.hashCode().toUInt()}.json")
+        if (!network) {
+            // Only what is known already: the disk copy when this run has not read it.
+            if (readAt.containsKey(repo.id) || manifestForTest != null) return
+            val text = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() ?: return
+            parseManifest(text).forEach { (own, d) -> described.putIfAbsent("${repo.id}:$own", d) }
+            return
+        }
         val at = readAt[repo.id] ?: 0L
         if (System.currentTimeMillis() - at < MANIFEST_AGE_MS && manifestForTest == null) return
         readAt[repo.id] = System.currentTimeMillis()
-        val file = File(context.cacheDir, "lexia_live_manifest_${repo.id.hashCode().toUInt()}.json")
         val fresh = manifestForTest?.invoke(repo.url) ?: runCatching { download(repo.url) }.getOrNull()
         if (fresh != null && manifestForTest == null) runCatching { file.writeText(fresh) }
         val text = fresh ?: runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull() ?: return

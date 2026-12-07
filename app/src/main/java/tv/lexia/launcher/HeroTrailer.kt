@@ -76,6 +76,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** The trailer can be heard now. */
     val heard: Boolean get() = withSound && (player?.volume ?: 0f) > 0.02f
+
+    /** A trailer is playing with its sound track ready ([setHeard] can bring it in). */
+    val soundReady: Boolean get() = withSound && player != null
     private var volumeRise: android.animation.ValueAnimator? = null
     private val soundUp = Runnable {
         val p = player ?: return@Runnable

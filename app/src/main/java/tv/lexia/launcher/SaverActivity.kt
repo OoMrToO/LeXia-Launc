@@ -38,6 +38,8 @@ class SaverActivity : Activity() {
     private var films: List<Pick> = emptyList()
     private var index = 0
     private var trailersUntil = 0L
+    /** Fragman sesi "Ses tuşuyla": the volume keys are the trailer's, not the TV's. */
+    private val soundKeys = SaverSoundKeys()
     private val tr = Locale("tr", "TR")
 
     private val next = Runnable { show(index + 1) }
@@ -62,7 +64,8 @@ class SaverActivity : Activity() {
         trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, stage).also { t ->
             t.height = 720
             t.sound = prefs.saverSound == 2
-            t.soundOnKey = false
+            // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
+            t.soundOnKey = prefs.saverSound == 1
             t.onShowing = { on -> words.animate().alpha(if (on) 0f else 1f).setDuration(500).start() }
             t.onFinished = { main.removeCallbacks(next); main.postDelayed(next, 1_200) }
         } else null
@@ -152,7 +155,13 @@ class SaverActivity : Activity() {
         val sec = prefs.saverSec.coerceAtLeast(8)
         val t = trailer
         if (t != null && System.currentTimeMillis() < trailersUntil && p.homeTrailer.isNotBlank()) {
-            main.postDelayed({ if (!isFinishing && films.getOrNull(index) === p) t.start(p.homeTrailer) }, 2_500)
+            main.postDelayed({
+                if (!isFinishing && films.getOrNull(index) === p) {
+                    t.sound = prefs.saverSound == 2 || soundKeys.heard
+                    t.soundOnKey = prefs.saverSound == 1 && !soundKeys.heard
+                    t.start(p.homeTrailer)
+                }
+            }, 2_500)
             // A trailer that never comes leaves its picture for the usual while.
             main.postDelayed(next, sec * 1000L + 60_000L)
         } else {
@@ -187,7 +196,11 @@ class SaverActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                // The trailer's sound in or out, the TV's volume as it is; else the TV's volume.
+                if (prefs.saverSound == 1 && soundKeys.onKey(event, trailer)) return true
+                return super.dispatchKeyEvent(event)
+            }
         }
         // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.
         if (event.action == KeyEvent.ACTION_DOWN && !isFinishing) {

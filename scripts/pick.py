@@ -48,6 +48,7 @@ def info(m, kind):
         "release_date": date,
         "popularity": m.get("popularity") or 0,
         "genre_ids": m.get("genre_ids") or [],
+        "lang": m.get("original_language") or "",
     }
 
 
@@ -120,6 +121,9 @@ def logo_of(c):
     except Exception:
         return ""
     logos = [x for x in logos if x.get("file_path", "").endswith(".png")]
+    # A Turkish film or series never shows its English title artwork: Turkish, or none (its name is written).
+    if c.get("lang") == "tr":
+        logos = [x for x in logos if x.get("iso_639_1") in ("tr", None)]
     rank = {"tr": 0, "en": 1}
     logos.sort(key=lambda x: (rank.get(x.get("iso_639_1"), 2), -(x.get("vote_average") or 0)))
     return logos[0]["file_path"] if logos else ""

@@ -129,7 +129,8 @@ internal object LiveTv {
             addonGroups = readAddonGroups(o.optJSONObject("ag"))
             channels = own(ctx, list)
             channels
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Not only a broken file: a list too big for memory must not close LeXia either.
             emptyList()
         }
     }
@@ -330,30 +331,35 @@ internal object LiveTv {
             if (known != null) {
                 known.add(src)
                 addonGroupOf(norm, LeXiaLiveSources.turkishCategory(c.group))
+                // The first place gave no category, this one does.
+                info[norm]?.let { ch -> if (ch.group.isBlank() && known.none { it.portal }) LeXiaLiveSources.turkishCategory(c.group).takeIf { it.isNotBlank() }?.let { g -> group(g); info[norm] = Channel(ch.key, ch.name, ch.number, ch.logo, g, emptyList()) } }
                 // A channel the subscription lists without a logo takes the add-on's.
                 info[norm]?.let { ch -> if (ch.logo.isBlank() && LeXiaLiveSources.realLogo(c.logo).isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
                 continue
             }
-            // English categories in Turkish ("Sport" → "Spor"), as the providers' are.
-            val g = LeXiaLiveSources.turkishCategory(c.group)
+            // English categories in Turkish ("Sport" → "Spor"), as the providers' are; none given, from the name.
+            val g = LeXiaLiveSources.turkishCategory(c.group).ifBlank { categoryByName(c.name) }
             group(g)
             byName[norm] = mutableListOf(src)
             info[norm] = Channel("a:${c.addon.id}:${c.id}", shownName(c.name), 0, LeXiaLiveSources.realLogo(c.logo), g, emptyList())
         }
         for (c in providerList) {
             val norm = norm(c.name)
-            val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(Regex("(?i)^anthology\\s+"), "").ifBlank { c.providerName })
+            val src = Source(false, c.id, "", PLUGIN + c.provider, "tv", c.providerName.replace(ANTHOLOGY, "").ifBlank { c.providerName })
             alias(norm, "a:${c.provider}:${c.id}")
             val known = byName[norm]
             if (known != null) {
                 known.add(src)
                 addonGroupOf(norm, LeXiaLiveSources.turkishCategory(c.group))
+                // The first place gave no category, this one does.
+                info[norm]?.let { ch -> if (ch.group.isBlank() && known.none { it.portal }) LeXiaLiveSources.turkishCategory(c.group).takeIf { it.isNotBlank() }?.let { g -> group(g); info[norm] = Channel(ch.key, ch.name, ch.number, ch.logo, g, emptyList()) } }
                 info[norm]?.let { ch -> if (ch.logo.isBlank() && c.logo.isNotBlank()) info[norm] = Channel(ch.key, ch.name, ch.number, c.logo, ch.group, emptyList()) }
                 continue
             }
-            group(c.group)
+            val g = LeXiaLiveSources.turkishCategory(c.group).ifBlank { categoryByName(c.name) }
+            group(g)
             byName[norm] = mutableListOf(src)
-            info[norm] = Channel("a:${c.provider}:${c.id}", shownName(c.name), 0, c.logo, c.group, emptyList())
+            info[norm] = Channel("a:${c.provider}:${c.id}", shownName(c.name), 0, c.logo, g, emptyList())
         }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
@@ -465,11 +471,12 @@ internal object LiveTv {
     /** The live channels of the repositories' live providers (Canlı TV, Canlı Spor…), asked side by side. */
     private fun providerChannels(ctx: Context): List<LeXiaLiveSources.Channel> {
         LeXiaLiveSources.keepOutOfSearch(ctx)
-        val providers = try { LeXiaLiveSources.providers(ctx) } catch (e: Exception) { emptyList() }
+        val providers = try { LeXiaLiveSources.providers(ctx) } catch (e: Throwable) { emptyList() }
         if (providers.isEmpty()) return emptyList()
         val found = java.util.Collections.synchronizedMap(LinkedHashMap<String, List<LeXiaLiveSources.Channel>>())
         val threads = providers.map { p ->
-            Thread { found[p.id] = try { LeXiaLiveSources.channels(ctx, p) } catch (e: Exception) { emptyList() } }.also { it.start() }
+            // Anything going wrong in a provider's code stays here (never brings LeXia down).
+            Thread { found[p.id] = try { LeXiaLiveSources.channels(ctx, p) } catch (e: Throwable) { emptyList() } }.also { it.start() }
         }
         // One time limit for them all (not one each, one after another).
         val until = System.currentTimeMillis() + 75_000L
@@ -481,23 +488,99 @@ internal object LiveTv {
      * The name as the screen shows it: the country mark the lists put in front ("TR: NOW TV 4K",
      * "[TR] TRT 1", "TR | Show TV") goes, the rest stays as written (TV, 7 Aralık).
      */
+    // Made once: shownName runs for every channel each time the list is read.
+    private val SMALL_CAPS = mapOf('ʜ' to 'H', 'ᴅ' to 'D', 'ғ' to 'F', 'ᴜ' to 'U', 'ᴋ' to 'K', 'ɴ' to 'N', 'ʀ' to 'R', 'ᴛ' to 'T', 'ᴠ' to 'V', 'ɪ' to 'I', 'ᴇ' to 'E', 'ᴀ' to 'A', 'ʙ' to 'B', 'ᴍ' to 'M', 'ᴘ' to 'P', 'ᴏ' to 'O', 'ꜱ' to 'S', 'ʟ' to 'L', 'ᴄ' to 'C', 'ɢ' to 'G')
+    private val SHOWN_0 = Regex("^\\s*(4k|8k|uhd|fhd|hd|sd)\\s+(?=\\p{L}{2,5}\\s*[:|])", RegexOption.IGNORE_CASE)
+    private val SHOWN_1 = Regex("\\(\\s*\\d{1,2}\\s*\\)")
+    private val SHOWN_2 = Regex("\\(\\s*\\d{3,4}p?\\s*feed\\s*\\)", RegexOption.IGNORE_CASE)
+    private val SHOWN_3 = Regex("\\b(raw|hevc|h26[45]|feed)\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_4 = Regex("\\b(hd|fhd|uhd)\\+\\s*sd\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_5 = Regex("^\\s*(\\[[^]]{1,6}]|\\([^)]{1,6}\\)|\\|?\\s*(TR|TÜRK|TURK|Tr|tr)\\s*[:|\\-])\\s*")
+    private val SHOWN_6 = Regex("\\((\\d{3,4}p?|\\d+\\s*fps)\\)", RegexOption.IGNORE_CASE)
+    private val SHOWN_7 = Regex("\\b\\d+\\s*fps\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_8 = Regex("\\s(2160|1080|720|576|480)p?(?=\\s|$)", RegexOption.IGNORE_CASE)
+    private val SHOWN_9 = Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)
+    private val SHOWN_10 = Regex("\\s+")
+
     fun shownName(raw: String): String {
         // Small capitals some lists use ("ʜᴅ" = "HD").
-        val small = mapOf('ʜ' to 'H', 'ᴅ' to 'D', 'ғ' to 'F', 'ᴜ' to 'U', 'ᴋ' to 'K', 'ɴ' to 'N', 'ʀ' to 'R', 'ᴛ' to 'T', 'ᴠ' to 'V', 'ɪ' to 'I', 'ᴇ' to 'E', 'ᴀ' to 'A', 'ʙ' to 'B', 'ᴍ' to 'M', 'ᴘ' to 'P', 'ᴏ' to 'O', 'ꜱ' to 'S', 'ʟ' to 'L', 'ᴄ' to 'C', 'ɢ' to 'G')
-        var s = raw.map { small[it] ?: it }.joinToString("")
+        var s = raw.map { SMALL_CAPS[it] ?: it }.joinToString("")
+        // A picture mark before the country ("4K TR: A HABER"), copy numbers ("(1)"), feed marks ("RAW", "HEVC", "(720PFEED)").
+        s = s.replace(SHOWN_0, "")
+            .replace(SHOWN_1, " ")
+            .replace(SHOWN_2, " ")
+            .replace(SHOWN_3, " ")
+            .replace(SHOWN_4, "HD")
         // The country mark in front, picture details behind ("(720p)", "1080 50 FPS"), marks such as ⚽️.
-        s = s.replace(Regex("^\\s*(\\[[^]]{1,6}]|\\([^)]{1,6}\\)|\\|?\\s*(TR|TÜRK|TURK|Tr|tr)\\s*[:|\\-])\\s*"), "")
-            .replace(Regex("\\((\\d{3,4}p?|\\d+\\s*fps)\\)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b\\d+\\s*fps\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\s(2160|1080|720|576|480)p?(?=\\s|$)", RegexOption.IGNORE_CASE), " ")
+        s = s.replace(SHOWN_5, "")
+            .replace(SHOWN_6, " ")
+            .replace(SHOWN_7, " ")
+            .replace(SHOWN_8, " ")
             .filter { it.isLetterOrDigit() || it.isWhitespace() || it in "+&'.-!:/" }
-            .replace(Regex("\\b(sd|hd|fhd|uhd|4k|8k)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.ROOT) }
-            .replace(Regex("\\s+"), " ").trim().trim('|', '-', ':').trim()
+            .replace(SHOWN_9) { it.value.uppercase(Locale.ROOT) }
+            .replace(SHOWN_10, " ").trim().trim('|', '-', ':').trim()
         // Another country's channel keeps its mark ("[DE] Kanal D" → "DE: Kanal D"): it is not the Turkish one.
         val c = country(raw).uppercase(Locale.ROOT)
+        s = readable(s)
         if (c.isNotEmpty() && s.isNotEmpty() && !s.uppercase(Locale.ROOT).startsWith(c)) s = "$c: $s"
         return s.ifEmpty { raw.trim() }
     }
+
+    /** Names some lists write in capitals: the brand's short marks stay ("TRT", "TV8"), words are written as words. */
+    private val KEEP_CAPS = setOf(
+        "TRT", "TV", "ATV", "NTV", "CNN", "BBC", "TLC", "HBO", "MTV", "FOX", "NOW", "TGRT", "DMAX", "TBMM", "CNBC", "KRT",
+        "TVNET", "AXN", "AMC", "TNT", "CBS", "ABC", "NBC", "ESPN", "UEFA", "NBA", "NFL", "BRT", "TJK", "HD", "SD", "FHD",
+        "UHD", "4K", "8K", "TMB", "TV8", "TV2", "TV4", "BJK", "FB", "GS", "TS", "DW", "RT", "TRT1", "UK", "US", "DE", "FR"
+    )
+    private val TURKISH_WORDS = mapOf(
+        "COCUK" to "Çocuk", "YILDIZ" to "Yıldız", "MUZIK" to "Müzik", "DUNYA" to "Dünya", "TURK" to "Türk", "TURKIYE" to "Türkiye",
+        "ULKE" to "Ülke", "SOZCU" to "Sözcü", "YASAM" to "Yaşam", "SAGLIK" to "Sağlık", "ISTANBUL" to "İstanbul", "IZMIR" to "İzmir",
+        "GENC" to "Genç", "CIFTCI" to "Çiftçi", "TURKCE" to "Türkçe", "ARAPCA" to "Arapça", "OZEL" to "Özel", "GUNES" to "Güneş",
+        "GUNEY" to "Güney", "DOGU" to "Doğu", "BOLGE" to "Bölge", "KULTUR" to "Kültür", "BEIN" to "beIN", "TURKMEN" to "Türkmen",
+        "SINEMA" to "Sinema", "CIZGI" to "Çizgi", "KUCUK" to "Küçük", "GUZEL" to "Güzel", "OKYANUS" to "Okyanus", "ISLAM" to "İslam",
+        "IKI" to "İki", "AKILLI" to "Akıllı", "YOL" to "Yol", "SIFIR" to "Sıfır", "BIR" to "Bir"
+    )
+
+    internal fun readable(name: String): String {
+        if (name.none { it.isLetter() } || name.any { it.isLowerCase() }) return name
+        return name.split(' ').joinToString(" ") { word -> word.split('-').joinToString("-") { readableWord(it) } }
+    }
+
+    private fun readableWord(w: String): String {
+        if (w.isEmpty() || w.none { it.isLetter() }) return w
+        TURKISH_WORDS[w]?.let { return it }
+        if (w in KEEP_CAPS) return w
+        val letters = w.count { it.isLetter() }
+        // "A", "D", "A2", "S"; a mark with numbers ("TV8") stays.
+        if (letters <= 2 || (w.any { it.isDigit() } && letters <= 3)) return w
+        // A mark with no vowel ("SZC", "HLTV") is read letter by letter.
+        if (w.none { it in "AEIOUİÖÜ" }) return w
+        // "HABERTURK" → "Habertürk".
+        if (w.endsWith("TURK") && w.length > 4) return readableWord(w.dropLast(4)) + "türk"
+        val tr = w.any { it in "İŞĞÜÖÇ" }
+        val low = if (tr) w.lowercase(Locale("tr", "TR")) else w.lowercase(Locale.ROOT)
+        return low.replaceFirstChar { if (tr) it.titlecase(Locale("tr", "TR")) else it.titlecase(Locale.ROOT) }
+    }
+
+    /** A category from the name, for a channel its list gave none ("BEIN SPORTS 1" → "Spor"). */
+    internal fun categoryByName(name: String): String {
+        val n = " " + normWords(name) + " "
+        fun has(vararg w: String) = w.any { it in n }
+        return when {
+            has(" spor", "sport", " bein", "s sport", "tivibu spor", " ssport") -> "Spor"
+            has(" haber", " news", "haberturk", " cnn ") -> "Haber"
+            has("cocuk", " kids", "cartoon", "minika", "disney", "nick", " baby", "trt cocuk", " cizgi") -> "Çocuk"
+            has("belgesel", "documentary", "discovery", " nat geo", "national geographic", " history", " animal", "dmax", " tlc ") -> "Belgesel"
+            has(" muzik", " music", " kral", "power turk", "number1", " dream turk", " mtv ") -> "Müzik"
+            has(" sinema", " movie", " film", " cine", "yesilcam") -> "Film"
+            else -> ""
+        }
+    }
+
+    private fun normWords(name: String) = name.lowercase(Locale("tr", "TR"))
+        .replace("ı", "i").replace("ş", "s").replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")
+        .replace(NOT_WORD, " ").trim()
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     /**
      * One name for one channel, however each place writes it ("TR: Kanal D HD" = "Kanal D" =
@@ -556,12 +639,16 @@ internal object LiveTv {
     internal fun pictureRank(raw: String): Int {
         val s = raw.map { SMALL[it] ?: it }.joinToString("").lowercase(Locale.ROOT)
         return when {
-            Regex("\\b(uhd|4k|8k|2160p?)\\b").containsMatchIn(s) -> 2
-            Regex("\\b(fhd|hd|1080p?|720p?)\\b").containsMatchIn(s) -> 0
-            Regex("\\b(sd|576p?|480p?)\\b").containsMatchIn(s) -> 3
+            RANK_4K.containsMatchIn(s) -> 2
+            RANK_HD.containsMatchIn(s) -> 0
+            RANK_SD.containsMatchIn(s) -> 3
             else -> 1
         }
     }
+    private val ANTHOLOGY = Regex("(?i)^anthology\\s+")
+    private val RANK_4K = Regex("\\b(uhd|4k|8k|2160p?)\\b")
+    private val RANK_HD = Regex("\\b(fhd|hd|1080p?|720p?)\\b")
+    private val RANK_SD = Regex("\\b(sd|576p?|480p?)\\b")
 
     fun byKey(key: String): Channel? = channels.firstOrNull { it.key == key }
 
@@ -743,11 +830,10 @@ internal object LiveTv {
         cleanTitle(a).lowercase(Locale("tr", "TR")).trim() == cleanTitle(b).lowercase(Locale("tr", "TR")).trim()
 
     /** A film's or series' backdrop on TMDB for a programme's name; empty for news, matches and the like. */
-    fun cleanTitle(title: String) = title
-        .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-        .replace(Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$"), "")
-        .replace(Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$"), "")
-        .trim()
+    fun cleanTitle(title: String) = title.replace(TITLE_BRACKETS, " ").replace(TITLE_EPISODE, "").replace(TITLE_EPISODE2, "").trim()
+    private val TITLE_BRACKETS = Regex("\\([^)]*\\)|\\[[^]]*]")
+    private val TITLE_EPISODE = Regex("(?i)\\s+[-–:|]\\s*(\\d+\\.?\\s*)?(bölüm|sezon|ep\\.?|episode|s\\d+).*$")
+    private val TITLE_EPISODE2 = Regex("(?i)\\s+(s\\d+\\s*e\\d+|\\d+\\.?\\s*bölüm).*$")
 
     /** The film or series a programme is (its LeXia page), once [artFor] found it. */
     fun pickFor(title: String): Pick? = picks[cleanTitle(title)]
