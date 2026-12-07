@@ -231,9 +231,13 @@ class LiveTvActivity : Activity() {
         val kept = LiveTv.cached(this)
         if (kept.isNotEmpty()) draw(keepFocus = false)
         else showState(loading = true)
+        // The subscription's channels that came late: the page shows them.
+        LiveTv.onChanged = listChanged
         if (!LiveTv.fresh()) refresh()
         playIfAsked()
     }
+
+    private val listChanged: () -> Unit = { runOnUiThread { if (!isFinishing) { draw(keepFocus = true); playIfAsked() } } }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -281,6 +285,7 @@ class LiveTvActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (LiveTv.onChanged === listChanged) LiveTv.onChanged = null
         work.shutdownNow()
         main.removeCallbacksAndMessages(null)
     }
