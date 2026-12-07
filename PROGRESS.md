@@ -34,3 +34,5 @@ Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de dene
 - 23. Kendi kanal numaraları (rakam tuşları ve sıralama bunlarla).
 - 24. Rehberde tür süzgeci (yalnızca filmler / spor / diziler).
 - 27. Görüntü kalitesi rozeti (kanal kartında gerçek kalite: 4K, FHD, HD).
+- 29. Kanal rengi (logodan renk; kart, açılış ve seçili satır bu renkte parlar).
+- 32. Logo şeridi (▲▼ ile kanal değişirken logolar kenarda kayar).
