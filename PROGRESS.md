@@ -26,3 +26,10 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 Dördü de TV'de henüz denenmedi.
 
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
+
+## Canlı TV: kabul edildi, kullanıcı "okey" deyince yapılacak (7 Aralık)
+- 17. Rehberde tür renkleri (film, dizi, spor, haber, çocuk, belgesel).
+- 19. Dizinin her bölümünü hatırlat.
+- 22. Kanala kendi adını ve logosunu verme (yalnızca LeXia'da).
+- 23. Kendi kanal numaraları (rakam tuşları ve sıralama bunlarla).
+- 24. Rehberde tür süzgeci (yalnızca filmler / spor / diziler).
