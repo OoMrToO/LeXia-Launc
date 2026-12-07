@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1095,18 +1097,28 @@ private fun Opening(c: LeXiaLiveController) {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
+            // The logo alone, large (TV, 7 Aralık: a logo with its own white square sat in a grey
+            // box, a box in a box). Only a channel without a logo gets the glass tile and its initials.
+            // Its corners rounded on the picture itself, whatever its shape.
+            var ratio by remember(item.logo) { mutableStateOf(0f) }
+            val logoH = if (ratio > 0f) minOf(140f, 260f / ratio).dp else 140.dp
+            if (item.logo.isNotBlank()) AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(item.logo).crossfade(true).build(),
+                contentDescription = item.name,
+                contentScale = ContentScale.Fit,
+                onSuccess = { st ->
+                    val d = st.painter.intrinsicSize
+                    if (d.width > 0f && d.height > 0f) ratio = (d.width / d.height).coerceIn(0.4f, 4f)
+                },
+                modifier = if (ratio > 0f) Modifier.height(logoH).aspectRatio(ratio).clip(RoundedCornerShape(18.dp))
+                else Modifier.size(width = 260.dp, height = 140.dp)
+            ) else Box(
                 Modifier.size(width = 236.dp, height = 132.dp).shadow(30.dp, shape).clip(shape)
                     .background(Color.White.copy(alpha = 0.07f))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
                 contentAlignment = Alignment.Center
             ) {
-                if (item.logo.isNotBlank()) AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(item.logo).crossfade(true).build(),
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 22.dp)
-                ) else Text(initials(item.name), style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f)))
+                Text(initials(item.name), style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f)))
             }
             Row(Modifier.padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item.number > 0) Text(
@@ -1130,8 +1142,8 @@ private fun Opening(c: LeXiaLiveController) {
             if (failed) Spacer(Modifier.height(28.5.dp)) else OpeningLine(Modifier.padding(top = 26.dp).width(180.dp))
             Text(
                 if (failed) "Bu kanal şu an açılmıyor  ·  OK ile başka kanal seç" else c.note.ifBlank { "açılıyor…" },
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.5f), letterSpacing = 0.3.sp),
-                modifier = Modifier.padding(top = 12.dp)
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.3.sp),
+                modifier = Modifier.padding(top = 14.dp)
             )
         }
     }
