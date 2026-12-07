@@ -118,8 +118,13 @@ object LeXiaLive {
     val failed = mutableStateMapOf<String, Boolean>()
     /** The source the channel playing came from ("Abonelik" or an add-on's name), for [onPlaying]. */
     @Volatile var playingFrom: String = ""
-    /** Told when a channel would not open (every way tried). */
-    @Volatile var onFailed: ((String) -> Unit)? = null
+    /**
+     * Told when a channel would not open (every way tried). [lasting]: false when it may well be a
+     * passing failure (a way that answered late, or no way gave an address at all).
+     */
+    @Volatile var onFailed: ((key: String, lasting: Boolean) -> Unit)? = null
+    /** The way the player was started with (its [Candidate.at]): a retry goes on after it. */
+    @Volatile var firstAttempt: Int = 0
     /** Opens the LeXia page of what is on [key] now (a film or series), over [host]. */
     @Volatile var openPage: ((host: android.app.Activity, key: String) -> Unit)? = null
     /** The player showing live TV, for what opens over it. */
@@ -215,8 +220,28 @@ object LeXiaLive {
         return index.values.firstOrNull { it.number == n }?.let { get(it.key) }
     }
 
-    /** One way to open a channel: an address and the headers it wants. */
-    class Candidate(val url: String, val headers: Map<String, String>, val label: String)
+    /** One way to open a channel: an address and the headers it wants; [at] is which way it is (0, 1…). */
+    class Candidate(val url: String, val headers: Map<String, String>, val label: String, val at: Int = -1)
+
+    /** What happens when no way opened a channel, before or after it showed a picture. */
+    enum class NoWay { GIVE_UP, AGAIN_SOON, AGAIN_LATER }
+
+    /**
+     * No (more) way for the channel: one that never showed a picture is tried once more from the
+     * first way (a passing error is not "closed"); one that played is mended patiently, a few
+     * rounds with growing pauses.
+     */
+    fun afterNoWay(everPlayed: Boolean, rounds: Int, maxRounds: Int): NoWay = when {
+        !everPlayed -> if (rounds >= 1) NoWay.GIVE_UP else NoWay.AGAIN_SOON
+        rounds + 1 > maxRounds -> NoWay.GIVE_UP
+        else -> NoWay.AGAIN_LATER
+    }
+
+    /** A failure is remembered only when some way gave an address and none was cut short for being late. */
+    fun lastingFailure(gotAddress: Boolean, wasLate: Boolean): Boolean = gotAddress && !wasLate
+
+    /** The next attempt after [found] was asked for as attempt [asked]: after the way it really is. */
+    fun nextAttempt(asked: Int, found: Candidate): Int = maxOf(asked, found.at) + 1
 
     /**
      * LeXia's side, set before the player starts. [resolver] runs off the main thread and gives the
@@ -318,8 +343,16 @@ class LeXiaLiveController(
     /** The category CH+ / CH− move in. */
     private var playingCat = startCategory()
 
-    private var attempt = 0
+    private var attempt = LeXiaLive.firstAttempt.also { LeXiaLive.firstAttempt = 0 }
     private var rounds = 0
+    /** Some way gave an address since the channel was chosen (else a failure may be a passing one). */
+    private var gotAddress = true
+    /** A way was passed over for answering late since the channel was chosen. */
+    private var wasLate = false
+    /** That late answer, still coming: used when no other way opens. */
+    private var lateAsk: kotlinx.coroutines.Deferred<LeXiaLive.Candidate?>? = null
+    private var lateKey = ""
+    private var infoJob: Job? = null
     private var busy = false
     private var started = false
     private var switchedAt = now()
@@ -398,12 +431,14 @@ class LeXiaLiveController(
         val list = rows()
         if (list.isEmpty()) return
         row = (row + by).coerceIn(0, list.lastIndex)
-        // The chosen channel is made ready once the list rests on it, so OK opens it at once.
+        // The chosen channel is made ready once the list rests on it, so OK opens it at once: only
+        // add-on addresses (asking the subscription for another channel's link while one plays can
+        // end the one playing on a one-screen subscription).
         val key = list[row].let { if (it == PREVIOUS) previous else it }
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
             delay(450)
-            withContext(Dispatchers.IO) { runCatching { LeXiaLive.prefetch?.invoke(key) } }
+            withContext(Dispatchers.IO) { runCatching { LeXiaLive.prefetchNear?.invoke(key) } }
         }
     }
 
@@ -427,6 +462,10 @@ class LeXiaLiveController(
         LeXiaLive.current = key
         attempt = 0
         rounds = 0
+        gotAddress = false
+        wasLate = false
+        lateAsk = null
+        lateKey = ""
         retryAt = 0L
         note = ""
         everPlayed = false
@@ -458,17 +497,17 @@ class LeXiaLiveController(
         cardLong = false
         cardUntil = now() + CARD_MS
         stripUntil = now() + STRIP_MS
-        // Its link is fetched while the remote is still moving, so it opens the moment it rests.
-        prefetchJob?.cancel()
-        prefetchJob = scope.launch(Dispatchers.IO) { runCatching { LeXiaLive.prefetch?.invoke(target) } }
+        // Nothing is asked of the subscription for channels only walked past (CH+ held): the link
+        // comes when the remote rests, and what is on only for a channel it stops on a moment.
         stepJob?.cancel()
         stepJob = scope.launch {
             delay(STEP_REST_MS)
             pending = ""
             if (target != current) zap(target)
         }
-        scope.launch {
-            if (LeXiaLive.fresh.containsKey(target)) return@launch
+        infoJob?.cancel()
+        if (!LeXiaLive.fresh.containsKey(target)) infoJob = scope.launch {
+            delay(INFO_REST_MS)
             val item = withContext(Dispatchers.IO) { runCatching { LeXiaLive.refresh?.invoke(target) }.getOrNull() }
             if (item != null) LeXiaLive.fresh[target] = item
         }
@@ -688,27 +727,52 @@ class LeXiaLiveController(
             // "açılıyor…" stayed two minutes, the wait could not be cut short).
             var late = false
             val asking = scope.async(Dispatchers.IO) { runCatching { LeXiaLive.resolver?.invoke(key, att) }.getOrNull() }
-            val found = kotlinx.coroutines.withTimeoutOrNull(RESOLVE_LIMIT_MS) { asking.await() }
+            var found: LeXiaLive.Candidate? = kotlinx.coroutines.withTimeoutOrNull(RESOLVE_LIMIT_MS) { asking.await() }
                 .also { if (it == null && !asking.isCompleted) late = true }
             if (mine != gen) return@launch
             busy = false
             if (key != current || gaveUp) return@launch
             if (found == null && late && att < MAX_ATTEMPTS) {
+                // The next way is tried, and the late one is kept, not dropped: it may still come.
+                wasLate = true
+                lateAsk = asking
+                lateKey = key
                 attempt = att + 1
                 return@launch open(key, attempt)
             }
             if (found == null) {
-                if (att == 0 && rounds == 0) return@launch giveUp()
-                // A channel that never showed a picture is said to be closed at once (every way
-                // was tried); one that played is mended patiently.
-                if (!everPlayed) return@launch giveUp()
-                // Every way tried once: start again from the first, after a pause that grows.
-                attempt = 0
-                rounds++
-                if (rounds > MAX_ROUNDS) return@launch giveUp()
-                retryAt = now() + rounds * 3_000L
+                // No other way: the late answer is waited for a while longer.
+                val waiting = lateAsk?.takeIf { lateKey == key }
+                lateAsk = null
+                if (waiting != null) {
+                    busy = true
+                    found = kotlinx.coroutines.withTimeoutOrNull(LATE_WAIT_MS) { waiting.await() }
+                    if (mine != gen) return@launch
+                    busy = false
+                    if (key != current || gaveUp) return@launch
+                }
+            }
+            if (found == null) {
+                when (LeXiaLive.afterNoWay(everPlayed, rounds, MAX_ROUNDS)) {
+                    LeXiaLive.NoWay.GIVE_UP -> return@launch giveUp()
+                    // Never showed a picture: once more from the first way, soon.
+                    LeXiaLive.NoWay.AGAIN_SOON -> {
+                        attempt = 0
+                        rounds++
+                        retryAt = now() + 1_500L
+                    }
+                    // Every way tried once: start again from the first, after a pause that grows.
+                    LeXiaLive.NoWay.AGAIN_LATER -> {
+                        attempt = 0
+                        rounds++
+                        retryAt = now() + rounds * 3_000L
+                    }
+                }
                 return@launch
             }
+            gotAddress = true
+            // A retry goes on after this way (not to the same address again).
+            attempt = LeXiaLive.nextAttempt(att, found) - 1
             switchedAt = now()
             LeXiaLive.playingFrom = found.label
             vm.onEvent(
@@ -747,7 +811,7 @@ class LeXiaLiveController(
         fade(1f, 1L)
         if (current.isNotBlank()) {
             LeXiaLive.failed[current] = true
-            LeXiaLive.onFailed?.invoke(current)
+            LeXiaLive.onFailed?.invoke(current, LeXiaLive.lastingFailure(gotAddress, wasLate))
         }
         gaveUp = true
         busy = false
@@ -932,6 +996,10 @@ class LeXiaLiveController(
         const val GAVE_UP = "Bu kanal şu an açılmıyor"
         /** A source's link that takes longer than this is passed over. */
         private const val RESOLVE_LIMIT_MS = 8_000L
+        /** With no other way, a late answer is waited for this much longer (within [GIVE_UP_MS]). */
+        private const val LATE_WAIT_MS = 20_000L
+        /** What is on a channel walked past with ▲ ▼ is read only when the remote rests this long. */
+        private const val INFO_REST_MS = 250L
         private const val MAX_ATTEMPTS = 12
         private const val CARD_MS = 4_000L
         private const val CARD_LONG_MS = 8_000L

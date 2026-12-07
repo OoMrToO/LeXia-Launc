@@ -535,19 +535,20 @@ internal object LiveTv {
     fun candidate(ctx: Context, key: String, attempt: Int): LeXiaLive.Candidate? {
         val ch = byKey(key) ?: return null
         var i = 0
-        // The source it last opened from is tried first.
-        val worked = worked[key]
-        val order = if (worked == null) ch.sources else ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
-        for (s in order) {
+        // One address given by two add-ons is one way, tried once.
+        val seen = HashSet<String>()
+        for (s in ordered(ch)) {
             if (s.portal) {
                 if (i >= attempt) {
                     val url = portalLink(ctx, s)
-                    if (url != null) return LeXiaLive.Candidate(url, stalker(ctx)?.playHeaders.orEmpty(), "Abonelik")
+                    // [i] says which way this is: the next attempt starts after it, not after [attempt].
+                    if (url != null) return LeXiaLive.Candidate(url, playHeaders(ctx), "Abonelik", i)
                 }
                 i++
             } else {
                 for (st in streamsOf(ctx, s)) {
-                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label)
+                    if (!seen.add(st.url)) continue
+                    if (i >= attempt) return LeXiaLive.Candidate(st.url, st.headers, s.label, i)
                     i++
                 }
             }
@@ -555,7 +556,20 @@ internal object LiveTv {
         return null
     }
 
+    /** [ch]'s sources in the order they are tried: the one it last opened from first. */
+    internal fun ordered(ch: Channel): List<Source> {
+        val worked = worked[ch.key] ?: return ch.sources
+        return ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
+    }
+
+    // Tests put their own subscription links and add-on addresses here.
+    @Volatile internal var linkForTest: ((String) -> String?)? = null
+    @Volatile internal var streamsForTest: ((Source) -> List<MediaStream>)? = null
+
+    private fun playHeaders(ctx: Context): Map<String, String> = if (linkForTest != null) emptyMap() else stalker(ctx)?.playHeaders.orEmpty()
+
     private fun portalLink(ctx: Context, s: Source): String? {
+        linkForTest?.let { return it(s.ref) }
         links.remove(s.ref)?.let { (url, at) -> if (System.currentTimeMillis() - at < 20_000L) return url }
         // ▲ ▼ already asked for it (the remote rested before the answer): that answer, not a second ask.
         return askLink(ctx, s.ref).also { links.remove(s.ref) }?.takeIf { it.startsWith("http") }
@@ -573,6 +587,7 @@ internal object LiveTv {
     }
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
+        streamsForTest?.let { return it(s) }
         val k = s.addonBase + "|" + s.ref
         addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
         val plugin = s.addonBase.startsWith(PLUGIN)
@@ -584,16 +599,24 @@ internal object LiveTv {
         } catch (e: Exception) {
             emptyList()
         }
-        // A provider's links are short-lived: kept one minute, an add-on's three.
-        addonStreams[k] = list to System.currentTimeMillis() - if (plugin) 2 * 60_000L else 0L
+        // A provider's links are short-lived: kept one minute, an add-on's three. Nothing found
+        // (often a passing network error) is asked again after half a minute.
+        val age = when {
+            list.isEmpty() -> 3 * 60_000L - 30_000L
+            plugin -> 2 * 60_000L
+            else -> 0L
+        }
+        addonStreams[k] = list to System.currentTimeMillis() - age
         return list
     }
 
     /** Gets [key]'s first way ready while it is only chosen, so OK opens it at once. */
     fun prefetch(ctx: Context, key: String) {
         val ch = byKey(key) ?: return
-        val s = ch.sources.first()
+        // The way OK will try first (the source it last opened from, when there is one).
+        val s = ordered(ch).firstOrNull() ?: return
         if (s.portal) {
+            if (linkForTest != null) return
             if (links[s.ref]?.let { System.currentTimeMillis() - it.second < 20_000L } == true) return
             if (asking.containsKey(s.ref)) return
             askLink(ctx, s.ref)
@@ -673,7 +696,8 @@ internal object LiveTv {
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
         LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
-        LeXiaLive.onFailed = { key -> setFailed(app, key, true) }
+        // Only a failure that is not a passing one (late answers, no link at all) is remembered.
+        LeXiaLive.onFailed = { key, lasting -> if (lasting) setFailed(app, key, true) }
         // ▶ on the card of a film or series on now: its LeXia page, over the player.
         LeXiaLive.openPage = { host, key -> byKey(key)?.let { nowOf(it)?.pick }?.let { DetailActivity.open(host, it, full = true) } }
         LeXiaLive.evenSound = Prefs(app).liveEvenSound
@@ -693,10 +717,16 @@ internal object LiveTv {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
+        // OK again while a channel is on its way: no second player.
+        if (!OpenGate.tryStart()) {
+            Glass.toast(a, "Kanal açılıyor…")
+            return
+        }
         opening()
         Thread {
             val first = try { candidate(app, ch.key, 0) } catch (e: Exception) { null }
             a.runOnUiThread {
+                OpenGate.done()
                 if (a.isFinishing) return@runOnUiThread
                 val c = first
                 if (c == null) {
@@ -705,6 +735,8 @@ internal object LiveTv {
                 }
                 LeXiaPlayerActivity.progress = null
                 LeXiaLive.playingFrom = c.label
+                // The player goes on from the way that opened, not from the first.
+                LeXiaLive.firstAttempt = c.at.coerceAtLeast(0)
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
@@ -720,6 +752,25 @@ internal object LiveTv {
                 a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }.start()
+    }
+
+    /**
+     * One channel on its way at a time: a second OK before the first one's player came is let go.
+     * A way that never answered frees the gate after [LIMIT_MS].
+     */
+    internal object OpenGate {
+        private const val LIMIT_MS = 45_000L
+        private var since = 0L
+
+        @Synchronized fun tryStart(now: Long = System.currentTimeMillis()): Boolean {
+            if (since != 0L && now - since < LIMIT_MS) return false
+            since = now
+            return true
+        }
+
+        @Synchronized fun done() {
+            since = 0L
+        }
     }
 
     // ── Favourites and recent ───────────────────────────────────────────────────
