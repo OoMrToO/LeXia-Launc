@@ -291,6 +291,40 @@ class LeXiaPlayerActivity : ComponentActivity() {
             } else restoreFrameRate()
         }
         runCatching { if (live) liveBuffer() else restoreBuffer() }
+        runCatching { if (live) liveLooks() else restoreLooks() }
+    }
+
+    /**
+     * Live TV: each channel keeps its own picture fit and language ([LeXiaLive.looks]); channels
+     * without one get the owner's usual fit. Loud and quiet channels are evened out with the
+     * player's night sound. The film settings come back for the next film.
+     */
+    private fun liveLooks() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        if (!keep.contains("aspectWas")) keep.edit().putString("aspectWas", LeXiaNuvio.aspectMode(this)).commit()
+        LeXiaLive.usualAspect = keep.getString("aspectWas", "").orEmpty()
+        LeXiaLive.looks = keep
+        val app = applicationContext
+        LeXiaLive.setAspect = { name -> runCatching { LeXiaNuvio.setAspectMode(app, name) } }
+        if (LeXiaLive.evenSound && LeXiaNuvio.nightMode(this) == "off") {
+            if (!keep.contains("nightWas")) keep.edit().putString("nightWas", "off").commit()
+            LeXiaNuvio.setNightMode(this, "medium")
+        } else if (!LeXiaLive.evenSound) restoreNight(keep)
+    }
+
+    private fun restoreLooks() {
+        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        keep.getString("aspectWas", null)?.let { was ->
+            if (was.isNotBlank()) LeXiaNuvio.setAspectMode(this, was)
+            keep.edit().remove("aspectWas").commit()
+        }
+        restoreNight(keep)
+    }
+
+    private fun restoreNight(keep: android.content.SharedPreferences) {
+        val was = keep.getString("nightWas", null) ?: return
+        LeXiaNuvio.setNightMode(this, was)
+        keep.edit().remove("nightWas").commit()
     }
 
     private fun restoreFrameRate() {
@@ -300,6 +334,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             keep.edit().remove("afrWasOn").apply()
         }
         runCatching { restoreBuffer() }
+        runCatching { restoreLooks() }
     }
 
     /**

@@ -92,6 +92,10 @@ internal object LiveTv {
 
     /** The list as it was last time, for an instant page; empty when there is none. */
     fun cached(ctx: Context): List<Channel> {
+        if (!memoryRead) {
+            memoryRead = true
+            readMemory(ctx)
+        }
         if (channels.isNotEmpty()) return channels
         return try {
             val o = JSONObject(file(ctx).readText())
@@ -109,6 +113,10 @@ internal object LiveTv {
     /** Reads every channel again (the portal and the add-ons, side by side) and keeps the list. */
     fun load(ctx: Context): List<Channel> {
         val app = ctx.applicationContext
+        if (!memoryRead) {
+            memoryRead = true
+            readMemory(app)
+        }
         // The TV guide comes in beside the channels.
         Thread { runCatching { LiveGuide.ensure(app) } }.start()
         val portal = stalker(app)
@@ -347,7 +355,10 @@ internal object LiveTv {
     fun candidate(ctx: Context, key: String, attempt: Int): LeXiaLive.Candidate? {
         val ch = byKey(key) ?: return null
         var i = 0
-        for (s in ch.sources) {
+        // The source it last opened from is tried first.
+        val worked = worked[key]
+        val order = if (worked == null) ch.sources else ch.sources.sortedBy { if (labelOf(it) == worked) 0 else 1 }
+        for (s in order) {
             if (s.portal) {
                 if (i >= attempt) {
                     val url = portalLink(ctx, s)
@@ -478,7 +489,11 @@ internal object LiveTv {
         LeXiaLive.set((withChosen + list).distinctBy { it.key }.map(::item), named, ch.key, group)
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
-        LeXiaLive.onPlaying = { key -> addRecent(app, key) }
+        LeXiaLive.onPlaying = { key -> addRecent(app, key); played(app, key, LeXiaLive.playingFrom) }
+        LeXiaLive.onFailed = { key -> setFailed(app, key, true) }
+        LeXiaLive.evenSound = Prefs(app).liveEvenSound
+        LeXiaLive.failed.clear()
+        failedKeys(app).forEach { LeXiaLive.failed[it] = true }
         LeXiaLive.keepAlive = { stalker(app)?.keepAlive() }
         LeXiaLive.prefetch = { key -> prefetch(app, key) }
         // The channels either side: only add-on links (asking the subscription for another channel's
@@ -504,6 +519,7 @@ internal object LiveTv {
                     return@runOnUiThread
                 }
                 LeXiaPlayerActivity.progress = null
+                LeXiaLive.playingFrom = c.label
                 val intent = LeXiaPlayerActivity.intent(
                     a,
                     streamUrl = c.url,
@@ -553,6 +569,94 @@ internal object LiveTv {
         return true
     }
 
+    // ── What worked, what did not, what is watched most ─────────────────────────
+
+    private fun labelOf(s: Source) = if (s.portal) SUBSCRIPTION else s.label.trim()
+
+    @Volatile private var memoryRead = false
+    @Volatile private var worked: Map<String, String> = emptyMap()
+    @Volatile private var counts: Map<String, Int> = emptyMap()
+
+    private fun readMemory(ctx: Context) {
+        val p = Prefs(ctx)
+        worked = try { JSONObject(p.liveWorked).let { o -> o.keys().asSequence().associateWith { o.optString(it) } } } catch (e: Exception) { emptyMap() }
+        counts = try { JSONObject(p.liveCounts).let { o -> o.keys().asSequence().associateWith { o.optInt(it) } } } catch (e: Exception) { emptyMap() }
+    }
+
+    /** [key] played, from [from]: it is no longer "açılmadı", its source is tried first next time, it counts once more. */
+    private fun played(ctx: Context, key: String, from: String) {
+        setFailed(ctx, key, false)
+        val p = Prefs(ctx)
+        if (from.isNotBlank()) {
+            worked = worked + (key to from)
+            p.liveWorked = JSONObject(worked).toString()
+        }
+        counts = counts + (key to (counts[key] ?: 0) + 1)
+        // Only the most watched are kept, so the list stays small.
+        val top = counts.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value }
+        counts = top
+        p.liveCounts = JSONObject(top).toString()
+    }
+
+    fun failedKeys(ctx: Context): Set<String> = keys(Prefs(ctx).liveFailed).toSet()
+
+    fun isFailed(ctx: Context, key: String) = key in failedKeys(ctx)
+
+    private fun setFailed(ctx: Context, key: String, failed: Boolean) {
+        val list = keys(Prefs(ctx).liveFailed).toMutableList()
+        if (failed == (key in list)) return
+        if (failed) list.add(key) else list.remove(key)
+        Prefs(ctx).liveFailed = JSONArray(list.takeLast(500)).toString()
+    }
+
+    /** Every channel that would not open put out of sight; how many. */
+    fun hideFailed(ctx: Context): Int {
+        val gone = failedKeys(ctx)
+        if (gone.isEmpty()) return 0
+        val list = keys(Prefs(ctx).liveHiddenChannels).toMutableList()
+        val add = gone.filter { it !in list }
+        list.addAll(add)
+        Prefs(ctx).liveHiddenChannels = JSONArray(list).toString()
+        return add.size
+    }
+
+    const val SORT_NUMBER = 0
+    const val SORT_NAME = 1
+    const val SORT_WATCHED = 2
+    val SORT_NAMES = listOf("Numaraya göre", "Ada göre", "En çok izlenen önce")
+
+    /** The channels in the order the owner chose (number, name, most watched). */
+    fun sorted(ctx: Context, list: List<Channel>): List<Channel> = when (Prefs(ctx).liveSort) {
+        SORT_NAME -> list.sortedWith(compareBy(java.text.Collator.getInstance(Locale("tr", "TR"))) { it.name })
+        SORT_WATCHED -> list.sortedByDescending { counts[it.key] ?: 0 }
+        else -> list.sortedBy { if (it.number > 0) it.number else Int.MAX_VALUE }
+    }
+
+    // ── What is on now, by kind ─────────────────────────────────────────────────
+
+    val KINDS = listOf("Film", "Dizi", "Spor", "Haber", "Çocuk", "Belgesel")
+    const val NOW_PREFIX = "Şimdi · "
+
+    /** What [ch] shows now: Film, Dizi… from the guide; a sports or news channel by its category's name. */
+    fun kindNow(ch: Channel): String {
+        LiveGuide.of(ch.name).firstOrNull { it.current }?.kind?.takeIf { it.isNotEmpty() }?.let { return it }
+        val g = ch.group.lowercase(Locale("tr", "TR"))
+        return when {
+            "spor" in g || "sport" in g -> "Spor"
+            "haber" in g || "news" in g -> "Haber"
+            "çocuk" in g || "cocuk" in g || "kids" in g -> "Çocuk"
+            "belgesel" in g || "documentary" in g -> "Belgesel"
+            else -> ""
+        }
+    }
+
+    /** The "Şimdi · Film"… tabs that have channels now, each with its channels. */
+    fun nowTabs(ctx: Context): List<Pair<String, List<Channel>>> {
+        val all = shownChannels(ctx)
+        val by = all.groupBy { kindNow(it) }
+        return KINDS.mapNotNull { k -> by[k]?.takeIf { it.isNotEmpty() }?.let { NOW_PREFIX + k to it } }
+    }
+
     fun addRecent(ctx: Context, key: String) {
         val list = (listOf(key) + recent(ctx).filter { it != key }).take(12)
         Prefs(ctx).liveRecent = JSONArray(list).toString()
@@ -575,7 +679,7 @@ internal object LiveTv {
     fun shownChannels(ctx: Context): List<Channel> {
         val hidden = hiddenGroups(ctx)
         val gone = hiddenChannels(ctx)
-        return channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone }
+        return sorted(ctx, channels.filter { (hidden.isEmpty() || it.group.isBlank() || it.group !in hidden) && it.key !in gone })
     }
 
     fun hiddenChannels(ctx: Context): Set<String> = keys(Prefs(ctx).liveHiddenChannels).toSet()
@@ -603,7 +707,8 @@ internal object LiveTv {
             "Favoriler" -> favourites(ctx).mapNotNull { byKey[it] }
             "Tüm kanallar", "" -> all
             in sourceGroups() -> ofSource(name, all)
-            else -> all.filter { it.group == name }.ifEmpty { all }
+            else -> if (name.startsWith(NOW_PREFIX)) all.filter { NOW_PREFIX + kindNow(it) == name }.ifEmpty { all }
+                else all.filter { it.group == name }.ifEmpty { all }
         }
     }
 

@@ -106,6 +106,20 @@ object LeXiaLive {
 
     /** Programme lines read while the list is open, newer than those handed over. */
     val fresh = mutableStateMapOf<String, Item>()
+    /** Channels that would not open when last tried: the list shows them faded, "açılmadı". */
+    val failed = mutableStateMapOf<String, Boolean>()
+    /** The source the channel playing came from ("Abonelik" or an add-on's name), for [onPlaying]. */
+    @Volatile var playingFrom: String = ""
+    /** Told when a channel would not open (every way tried). */
+    @Volatile var onFailed: ((String) -> Unit)? = null
+    /** Loud and quiet channels evened out (the player's night sound, while live TV plays). */
+    @Volatile var evenSound: Boolean = true
+    /** Where each channel's own picture fit and sound language are kept (set by the player). */
+    @Volatile var looks: android.content.SharedPreferences? = null
+    /** Gives the player a picture fit by its name (set by the player). */
+    @Volatile var setAspect: ((String) -> Unit)? = null
+    /** The fit live TV uses for a channel with none of its own (the owner's usual). */
+    @Volatile var usualAspect: String = ""
 
     /** Hands over every channel, the categories, the one to play and the category it is in. */
     fun set(items: List<Item>, groups: List<Group>, current: String, group: String) {
@@ -585,6 +599,7 @@ class LeXiaLiveController(
                 return@launch
             }
             switchedAt = now()
+            LeXiaLive.playingFrom = found.label
             vm.onEvent(
                 com.nuvio.tv.ui.screens.player.PlayerEvent.OnSourceStreamSelected(
                     com.nuvio.tv.domain.model.Stream(
@@ -602,6 +617,10 @@ class LeXiaLiveController(
     }
 
     private fun giveUp() {
+        if (current.isNotBlank()) {
+            LeXiaLive.failed[current] = true
+            LeXiaLive.onFailed?.invoke(current)
+        }
         gaveUp = true
         busy = false
         gen++
@@ -636,6 +655,63 @@ class LeXiaLiveController(
                 }
                 delay(60_000)
             }
+        }
+    }
+
+    // ── Each channel's own picture fit and sound language ───────────────────────
+
+    private var looksKey = ""
+    private var looksAt = 0L
+    private var aspectSeen = ""
+    private var audioSeen = ""
+    private var audioDone = false
+
+    /** The channel just started: its own fit (or the usual one), and its language once tracks are known. */
+    private fun looksFor(key: String) {
+        val store = LeXiaLive.looks ?: return
+        looksKey = key
+        looksAt = now()
+        audioDone = false
+        audioSeen = ""
+        val want = store.getString("aspect:$key", null) ?: LeXiaLive.usualAspect
+        val has = vm.uiState.value.aspectMode.name
+        if (want.isNotBlank() && want != has) LeXiaLive.setAspect?.invoke(want)
+        aspectSeen = want.ifBlank { has }
+    }
+
+    /** While a channel plays: the language it wants is chosen; a fit or language the owner picks is kept for it. */
+    private fun keepLooks(t: Long) {
+        val store = LeXiaLive.looks ?: return
+        if (looksKey != current) return
+        val s = vm.uiState.value
+        // A fit chosen by the owner (not the one just given): this channel's from now on.
+        val fit = s.aspectMode.name
+        if (fit != aspectSeen && t - looksAt > 2_000L) {
+            aspectSeen = fit
+            store.edit().putString("aspect:$current", fit).apply()
+        }
+        val tracks = s.audioTracks
+        if (tracks.size < 2) return
+        val chosen = tracks.firstOrNull { it.index == s.selectedAudioTrackIndex } ?: tracks.firstOrNull { it.isSelected }
+        val lang = chosen?.let { (it.language ?: it.name).trim() }.orEmpty()
+        if (!audioDone) {
+            audioDone = true
+            looksAt = t
+            val want = store.getString("audio:$current", null)
+            if (want != null && want != lang) {
+                val pick = tracks.firstOrNull { (it.language ?: it.name).trim() == want }
+                if (pick != null) {
+                    vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSelectAudioTrack(pick.index))
+                    audioSeen = want
+                    return
+                }
+            }
+            audioSeen = lang
+            return
+        }
+        if (lang.isNotEmpty() && lang != audioSeen && t - looksAt > 2_000L) {
+            audioSeen = lang
+            store.edit().putString("audio:$current", lang).apply()
         }
     }
 
@@ -676,6 +752,7 @@ class LeXiaLiveController(
         val playing = s.isPlaying && !s.showLoadingOverlay && !s.isBuffering && s.error == null
         if (playing) {
             lastGood = t
+            if (started) keepLooks(t)
             if (!started) {
                 started = true
                 everPlayed = true
@@ -685,7 +762,9 @@ class LeXiaLiveController(
                 opening = false
                 rounds = 0
                 if (note == RECONNECTING || note == TRYING || note == GAVE_UP) note = ""
+                LeXiaLive.failed.remove(current)
                 LeXiaLive.onPlaying?.invoke(current)
+                looksFor(current)
                 // Opened in place of another channel, the player may start where that one was: live is wanted.
                 if (exo != null && exo.isCurrentMediaItemLive && exo.currentLiveOffset > BEHIND_MS / 3) exo.seekToDefaultPosition()
             } else if (exo != null && exo.isCurrentMediaItemLive && exo.currentLiveOffset > BEHIND_MS) {
@@ -958,8 +1037,10 @@ private fun Plate(chosen: Boolean, content: @Composable () -> Unit) {
 private fun ChannelRow(key: String, chosen: Boolean, playing: Boolean) {
     Fresh(key)
     val item = LeXiaLive.get(key) ?: return
+    // Would not open when last tried: faded, "açılmadı" in place of what is on (still OK to try).
+    val dead = LeXiaLive.failed[key] == true && !playing
     Plate(chosen) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp).alpha(if (dead && !chosen) 0.45f else 1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (item.number > 0) "${item.number}" else "",
                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.45f), textAlign = TextAlign.End),
@@ -976,12 +1057,16 @@ private fun ChannelRow(key: String, chosen: Boolean, playing: Boolean) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (item.title.isNotBlank()) Text(
+                if (dead) Text(
+                    "Son denemede açılmadı",
+                    style = TextStyle(fontSize = 11.5.sp, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.55f)),
+                    maxLines = 1
+                ) else if (item.title.isNotBlank()) Text(
                     item.title,
                     style = TextStyle(fontSize = 11.5.sp, color = if (chosen) InkSoft else Color.White.copy(alpha = 0.55f)),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                if (item.progress >= 0f) Progress(item.progress, chosen, Modifier.padding(top = 3.dp).fillMaxWidth(0.62f))
+                if (!dead && item.progress >= 0f) Progress(item.progress, chosen, Modifier.padding(top = 3.dp).fillMaxWidth(0.62f))
             }
         }
     }

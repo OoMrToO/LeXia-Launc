@@ -26,7 +26,27 @@ object LiveGuide {
     private const val BEFORE_MS = 4 * 60 * 60_000L
     private const val AHEAD_MS = 36 * 60 * 60_000L
 
-    class Prog(val title: String, val start: Long, val end: Long, val about: String)
+    class Prog(val title: String, val start: Long, val end: Long, val about: String, val kind: String = "") {
+        val current: Boolean get() = System.currentTimeMillis().let { it in start until end }
+    }
+
+    /**
+     * What a programme is, from the guide's category, as the "Şimdi" tabs name it: Film, Dizi,
+     * Spor, Haber, Çocuk, Belgesel; empty for the rest.
+     */
+    fun kindOf(category: String): String {
+        val c = category.trim().lowercase(Locale("tr", "TR"))
+        return when {
+            c.isEmpty() -> ""
+            c == "film" || c.startsWith("sinema") -> "Film"
+            c == "dizi" -> "Dizi"
+            c.startsWith("spor") || c.startsWith("sport") -> "Spor"
+            c == "haber" || c.startsWith("hava") || c == "finans" || c == "tartışma" || c == "politika" -> "Haber"
+            c == "çocuk" || c.startsWith("animasyon") -> "Çocuk"
+            c == "belgesel" || c.startsWith("gezi") || c.startsWith("kültür") -> "Belgesel"
+            else -> ""
+        }
+    }
 
     /** Programmes by channel name (as [key] writes it), in time order. */
     @Volatile private var byKey: Map<String, List<Prog>> = emptyMap()
@@ -34,7 +54,7 @@ object LiveGuide {
     @Volatile private var loading = false
     private val lock = Any()
 
-    private fun file(ctx: Context) = File(ctx.filesDir, "live_guide.json")
+    private fun file(ctx: Context) = File(ctx.filesDir, "live_guide2.json")
 
     /** One name for one channel, the guide's and the channel list's alike. */
     fun key(name: String): String {
@@ -86,7 +106,7 @@ object LiveGuide {
             ch.keys().forEach { k ->
                 val arr = ch.optJSONArray(k) ?: return@forEach
                 val list = (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONArray(i)?.let { p -> Prog(p.optString(0), p.optLong(1), p.optLong(2), p.optString(3)) }
+                    arr.optJSONArray(i)?.let { p -> Prog(p.optString(0), p.optLong(1), p.optLong(2), p.optString(3), p.optString(4)) }
                 }.filter { it.end > cut }
                 if (list.isNotEmpty()) map[k] = list
             }
@@ -113,7 +133,7 @@ object LiveGuide {
         try {
             val ch = JSONObject()
             parsed.forEach { (k, list) ->
-                ch.put(k, JSONArray().apply { list.forEach { p -> put(JSONArray().put(p.title).put(p.start).put(p.end).put(p.about)) } })
+                ch.put(k, JSONArray().apply { list.forEach { p -> put(JSONArray().put(p.title).put(p.start).put(p.end).put(p.about).put(p.kind)) } })
             }
             file(ctx).writeText(JSONObject().put("at", loadedAt).put("c", ch).toString())
         } catch (_: Exception) {
@@ -137,6 +157,7 @@ object LiveGuide {
         var end = 0L
         var title = ""
         var about = ""
+        var kind = ""
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
@@ -155,9 +176,11 @@ object LiveGuide {
                         end = stamp(time, parser.getAttributeValue(null, "stop"))
                         title = ""
                         about = ""
+                        kind = ""
                     }
                     "title" -> if (progChannel != null && title.isEmpty()) title = parser.nextText().trim()
                     "desc" -> if (progChannel != null && about.isEmpty()) about = parser.nextText().trim()
+                    "category" -> if (progChannel != null && kind.isEmpty()) kind = kindOf(parser.nextText())
                 }
             } else if (event == XmlPullParser.END_TAG) {
                 when (parser.name) {
@@ -165,7 +188,7 @@ object LiveGuide {
                     "programme" -> {
                         val id = progChannel
                         if (id != null && title.isNotEmpty() && end > start && end > from && start < to) {
-                            progs.getOrPut(id) { ArrayList() }.add(Prog(title, start, end, about.take(400)))
+                            progs.getOrPut(id) { ArrayList() }.add(Prog(title, start, end, about.take(400), kind))
                         }
                         progChannel = null
                     }

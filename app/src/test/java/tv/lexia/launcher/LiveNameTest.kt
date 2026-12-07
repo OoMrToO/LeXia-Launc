@@ -15,4 +15,14 @@ class LiveNameTest {
         assertEquals("Kanal D", LiveTv.shownName("Kanal D"))
         assertEquals("TRT Spor", LiveTv.shownName("TR- TRT Spor"))
     }
+
+    @Test fun guideKinds() {
+        assertEquals("Film", LiveGuide.kindOf("Film"))
+        assertEquals("Spor", LiveGuide.kindOf("Sports"))
+        assertEquals("Spor", LiveGuide.kindOf("Spor Programı"))
+        assertEquals("Haber", LiveGuide.kindOf("Hava Durumu"))
+        assertEquals("Çocuk", LiveGuide.kindOf("Animasyon"))
+        assertEquals("Belgesel", LiveGuide.kindOf("Gezi & Seyahat"))
+        assertEquals("", LiveGuide.kindOf("Magazin"))
+    }
 }

@@ -79,6 +79,7 @@ class LiveTvActivity : Activity() {
     private var landOn = ""
     private var opening = false
     private var query = ""
+    private var failedNow: Set<String> = emptySet()
     private var playAsked = ""
     private var typed = ""
     private val typedGo = Runnable { jumpTo(typed); typed = "" }
@@ -293,6 +294,8 @@ class LiveTvActivity : Activity() {
         if (LiveTv.favourites(this).any { it in byKey }) names.add(FAVS)
         if (query.isNotEmpty()) names.add(SEARCH)
         names.add(ALL)
+        // What is on now, by kind ("Şimdi · Film", "Şimdi · Spor"…), from the TV guide.
+        names.addAll(LiveTv.nowTabs(this).map { it.first })
         // Where they come from: "Abonelik", "BigBullApp"… (only when there is more than one place).
         val all = LiveTv.shownChannels(this)
         names.addAll(LiveTv.sourceGroups().filter { LiveTv.ofSource(it, all).isNotEmpty() })
@@ -369,6 +372,7 @@ class LiveTvActivity : Activity() {
 
     private fun showTab(name: String, focusKey: String) {
         tab = name
+        failedNow = LiveTv.failedKeys(this)
         shown = channelsOf(name)
         rowTitle.text = when (name) {
             ALL -> "Tüm kanallar  ·  ${shown.size}"
@@ -502,9 +506,13 @@ class LiveTvActivity : Activity() {
 
     private fun bindNow(t: Tile) {
         val n = LiveTv.nowOf(t.ch)
+        // Would not open when last tried: faded, said under it (still opens with OK).
+        val dead = t.ch.key in failedNow
+        t.card.alpha = if (dead) 0.45f else 1f
+        if (n == null) t.line.text = if (dead) "Son denemede açılmadı" else t.ch.group.ifBlank { " " }
         if (n != null) {
             t.name.text = n.title
-            t.line.text = "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
+            t.line.text = if (dead) "Son denemede açılmadı" else "${t.ch.name}  ·  ${LiveTv.untilText(n.end)}"
             t.track.visibility = View.VISIBLE
             t.track.post {
                 t.fill.layoutParams = (t.fill.layoutParams as FrameLayout.LayoutParams).apply { width = (t.track.width * n.progress).toInt().coerceAtLeast(ui.u(4)) }
@@ -616,7 +624,27 @@ class LiveTvActivity : Activity() {
         if (isFav && at in 0 until favs.size - 1) items.add("Favorilerde aşağı taşı" to { moveFavourite(ch, +1) })
         items.add("TV Rehberinde aç" to { openGuide() })
         items.add("Kanalı gizle" to { hide(ch) })
+        val dead = LiveTv.failedKeys(this).size
+        if (dead > 0) items.add("Açılmayan kanalları gizle ($dead)" to { hideFailed() })
+        items.add("Sırala: ${LiveTv.SORT_NAMES[Prefs(this).liveSort.coerceIn(0, 2)].lowercase(java.util.Locale("tr", "TR"))}" to { chooseSort() })
         Dialogs.choose(this, ch.name, items.map { it.first }) { i -> items.getOrNull(i)?.second?.invoke() }
+    }
+
+    private fun hideFailed() {
+        val n = LiveTv.hideFailed(this)
+        Glass.toast(this, "$n kanal gizlendi · Ayarlar › Gizlenen kanallar'dan geri gelir", long = true)
+        draw(keepFocus = true)
+    }
+
+    /** Number, name, or most watched first: every list (and the player's ▲ ▼) follows. */
+    private fun chooseSort() {
+        val p = Prefs(this)
+        Dialogs.chooseOne(this, "Kanalları sırala", LiveTv.SORT_NAMES, p.liveSort.coerceIn(0, 2)) { i ->
+            if (i == p.liveSort) return@chooseOne
+            p.liveSort = i
+            landOn = chosen?.key.orEmpty()
+            draw(keepFocus = true)
+        }
     }
 
     private fun moveFavourite(ch: LiveTv.Channel, by: Int) {
