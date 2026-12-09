@@ -1765,10 +1765,13 @@ class DetailActivity : Activity() {
             if (episode.isEmpty() || episode == sourcesReadiedFor) return@Runnable
             sourcesReadiedFor = episode
             Thread { try { Housekeeping.findEpisodeSources(app, p, episode) } catch (_: Exception) {} }.start()
+            // Its subtitles too, so the episode starts with them (SubtitleCache).
+            SubtitleCache.warm(app, "series", episode)
         } else {
             if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
             sourcesReadiedFor = p.key
             Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+            SubtitleCache.warm(app, "movie", p.imdbId.ifBlank { "tmdb:${p.id}" })
         }
     }
 

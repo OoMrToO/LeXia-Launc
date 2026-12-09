@@ -55,7 +55,7 @@ class App : Application() {
         // none has Turkish): a film without subtitles gets them without searching.
         val app = this
         com.nuvio.tv.LeXiaNuvio.subtitleSource = { type, videoId ->
-            MediaAddonRepository(app).fetchSubtitles(type, videoId).mapIndexed { i, s ->
+            SubtitleCache.get(MediaAddonRepository(app), type, videoId).mapIndexed { i, s ->
                 com.nuvio.tv.domain.model.Subtitle(
                     id = "lexia-addon-$i",
                     url = s.url,

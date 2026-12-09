@@ -46,6 +46,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val REQUEST_PLAY = 41
         /** Source tiles in a row. */
         private const val GRID_COLUMNS = 6
+        /** İki kaynak yarışı: how long the two sources get to answer before the better one is played anyway. */
+        private const val RACE_MS = 2_500L
         /** Once the first sources are in, how long the rest get before the best so far is played. */
         private const val AUTO_WAIT_MS = 4_000L
         private const val MEMORY_SIZE = 60
@@ -511,7 +513,7 @@ class MediaSourcePickerActivity : Activity() {
             // With a favourite provider the film starts without a list, as the viewer asked.
             auto = if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO,
             sources = { update -> nuvioSearch("movie", stremioId, null, null, update = update) },
-            subtitles = { repository.fetchSubtitles("movie", stremioId) }
+            subtitles = { SubtitleCache.get(repository, "movie", stremioId) }
         )
     }
 
@@ -895,7 +897,7 @@ class MediaSourcePickerActivity : Activity() {
             sources = { update ->
                 nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, update = update)
             },
-            subtitles = { repository.fetchSubtitles("series", videoId) }
+            subtitles = { SubtitleCache.get(repository, "series", videoId) }
         )
     }
 
@@ -1217,7 +1219,10 @@ class MediaSourcePickerActivity : Activity() {
      * The source to start without asking: what the viewer picked for this title last time (so a
      * series stays on one source), otherwise the best picture this TV can show.
      */
-    private fun best(): MediaStream? {
+    private fun best(): MediaStream? = ranked().firstOrNull()
+
+    /** The sources in the order LeXia would start them by itself ([best] first). */
+    private fun ranked(): List<MediaStream> {
         val wanted = remembered("choices")
         val pool = streams.filter { it.url !in failed }
         val favorite = pool.filter { isFavorite(it) }
@@ -1245,7 +1250,7 @@ class MediaSourcePickerActivity : Activity() {
                     .thenByDescending { score(it.value) }
                     .thenBy { it.index }
             )
-            .firstOrNull()?.value
+            .map { it.value }
     }
 
     private fun playBestNow() {
@@ -1253,14 +1258,70 @@ class MediaSourcePickerActivity : Activity() {
         if (resumeSite.isNotEmpty()) return
         if (auto == Auto.NO) return
         auto = Auto.NO
-        val choice = best()
+        val order = ranked()
+        val choice = order.firstOrNull()
         updateStatus()
         if (choice == null && favoriteName.isNotBlank() && streams.isNotEmpty()) {
             status.text = "$favoriteName bu yapımı bulamadı  ·  ${streams.size} kaynak başka sağlayıcılardan, birini seç."
         }
         if (choice != null && !isFinishing) {
-            play(choice)
+            val rival = order.getOrNull(1)?.takeIf { raceable(choice, it) }
+            if (rival != null) race(choice, rival)
+            else {
+                play(choice)
+                autoChosen = true
+            }
+        }
+    }
+
+    /** Incremented by every [play]: a race that has not ended yet starts nothing once a source was chosen. */
+    private var raceId = 0
+
+    /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
+    private fun raceable(a: MediaStream, b: MediaStream): Boolean =
+        a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
+            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b)
+
+    /**
+     * İki kaynak yarışı: the two sources LeXia would start are asked for their first bytes at the
+     * same moment; the one that answers first is played (the better one when neither answers in
+     * [RACE_MS], or both fail). A slow site no longer holds the film up.
+     */
+    private fun race(first: MediaStream, second: MediaStream) {
+        val id = ++raceId
+        val mine = generation
+        status.text = "En hızlı kaynak seçiliyor…"
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        fun start(s: MediaStream) = runOnUiThread {
+            if (id != raceId || mine != generation || isFinishing || playing != null) return@runOnUiThread
+            play(s)
             autoChosen = true
+        }
+        for (s in listOf(first, second)) Thread {
+            val ok = answers(s)
+            if (ok && settled.compareAndSet(false, true)) start(s)
+            else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
+        }.start()
+        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(first) }, RACE_MS)
+    }
+
+    /** Whether the source gives its first byte of video (not a web page) within [RACE_MS]. */
+    private fun answers(stream: MediaStream): Boolean {
+        var c: java.net.HttpURLConnection? = null
+        return try {
+            c = java.net.URL(stream.url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = RACE_MS.toInt()
+            c.readTimeout = RACE_MS.toInt()
+            c.instanceFollowRedirects = true
+            stream.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Range", "bytes=0-0")
+            val code = c.responseCode
+            code in 200..299 && !c.contentType.orEmpty().startsWith("text/html", ignoreCase = true)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { c?.disconnect() } catch (_: Throwable) {}
         }
     }
 
@@ -1285,6 +1346,7 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     private fun play(stream: MediaStream) {
+        raceId++
         handler.removeCallbacks(autoDeadline)
         resumeSite = ""
         handler.removeCallbacks(tryNext)
