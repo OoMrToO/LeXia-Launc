@@ -21,11 +21,8 @@ internal class MediaPlaybackStore(context: Context) {
         val key = prefix(mediaKey)
         val updatedAt = preferences.getLong("${key}_updated", 0L)
         // Nothing kept: only a read (writing here made every poster read look like a change).
+        // However long ago it was: a place is never let go by itself ("Eskiler" is the owner's).
         if (updatedAt <= 0L) return 0L
-        if (System.currentTimeMillis() - updatedAt > MAX_AGE_MS) {
-            clear(mediaKey)
-            return 0L
-        }
         return preferences.getLong("${key}_position", 0L).coerceAtLeast(0L)
     }
 
@@ -285,6 +282,5 @@ internal class MediaPlaybackStore(context: Context) {
         const val COMPLETION_MARGIN_MS = 15_000L
         /** The last part of a film is its credits; leaving there (92 % and on) is having watched it. */
         const val CREDITS_PERCENT = 8L
-        val MAX_AGE_MS = TimeUnit.DAYS.toMillis(30)
     }
 }

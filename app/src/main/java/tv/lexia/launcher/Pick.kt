@@ -75,7 +75,18 @@ class Pick(
     }
 
     /** The key everything about this title is kept under: its picture's, or the one it was first kept under ([TitleIds]). */
-    val key: String get() = TitleIds.key(this)
+    val key: String get() {
+        val v = TitleIds.version
+        if (keyVersion != v || keyKept == null) {
+            keyKept = TitleIds.key(this)
+            keyVersion = v
+        }
+        return keyKept!!
+    }
+    // Worked out once per change of TitleIds (a title kept somewhere for the first time): the key is
+    // read many times per poster, in sorts and filters.
+    @Volatile private var keyKept: String? = null
+    @Volatile private var keyVersion = -1
 
     /** "2026 · 2 sa 25 dk · Dram, Aksiyon", or the stored line for older data. */
     fun details(maxGenres: Int = 3): String {

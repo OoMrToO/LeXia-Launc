@@ -205,3 +205,4 @@ liveRadio bool
 sitesOff set
 ids text
 titleSeed int
+seedLists text

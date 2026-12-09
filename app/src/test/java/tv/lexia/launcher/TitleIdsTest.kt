@@ -124,4 +124,102 @@ class TitleIdsTest {
         assertEquals("/d1.jpg", all[0].pick.key)
         assertNotEquals(0L, all[0].playedAt)
     }
+
+    /** The older LeXia's records for [theFirstStart…]: a film kept under two pictures. */
+    private fun olderLexia(): Pair<Pick, MediaPlaybackStore> {
+        val prefs = Prefs(app)
+        val old = pick("Dune", "/old.jpg", id = 438631)
+        val new = pick("Dune", "/new.jpg", id = 438631)
+        WatchHistory(app).played(old)
+        val store = MediaPlaybackStore(app)
+        store.save("tt1160419", 60 * 60_000L, 150 * 60_000L)
+        store.saveLast("/old.jpg", "tt1160419")
+        prefs.watchlist = listOf(new, pick("Başka", "/x.jpg", id = 9))
+        prefs.listAdded = mapOf("/new.jpg" to 1000L, "/x.jpg" to 2000L)
+        prefs.liked = mapOf("/new.jpg" to listOf("Bilim-Kurgu"))
+        prefs.watched = setOf("/new.jpg")
+        return new to store
+    }
+
+    private fun everything(): String {
+        val files = listOf("launcher", MediaPlaybackStore.FILE_NAME, WatchHistory.FILE)
+        return files.joinToString("\n") { f -> app.getSharedPreferences(f, Context.MODE_PRIVATE).all.toSortedMap().toString() }
+    }
+
+    @Test
+    fun cutOffHalfWayItRunsAgainAndCopiesNothingTwice() {
+        val (new, store) = olderLexia()
+        TitleIds.init(app)
+        val once = everything()
+        // As if the TV turned off before "done" was written: it runs again at the next start.
+        app.getSharedPreferences("title_ids", Context.MODE_PRIVATE).edit().remove("titleSeed").commit()
+        TitleIds.forget()
+        TitleIds.init(app)
+        assertEquals(once, everything())
+        // And a third time with the file gone entirely: still the same.
+        app.getSharedPreferences("title_ids", Context.MODE_PRIVATE).edit().clear().commit()
+        TitleIds.forget()
+        TitleIds.init(app)
+        assertEquals(once, everything())
+        assertEquals("tt1160419", store.last(new.key))
+        assertEquals(listOf("Bilim-Kurgu"), Prefs(app).liked[new.key])
+        // Done and on the disk.
+        assertEquals(1, app.getSharedPreferences("title_ids", Context.MODE_PRIVATE).getInt("titleSeed", 0))
+    }
+
+    @Test
+    fun theListsAsTheyWereAreKeptAside() {
+        olderLexia()
+        val before = app.getSharedPreferences("launcher", Context.MODE_PRIVATE).getString("watch", "")
+        TitleIds.init(app)
+        val aside = org.json.JSONObject(app.getSharedPreferences("title_ids", Context.MODE_PRIVATE).getString("seedLists", "{}")!!)
+        assertEquals(before, aside.getString("watch"))
+    }
+
+    @Test
+    fun aKeyMadeFromANameIsNeverJoined() {
+        val prefs = Prefs(app)
+        // A film with no picture is kept under its name; another film of that name, with no number, too.
+        prefs.watched = setOf("Ev")
+        prefs.watchlist = listOf(pick("Ev", "", id = 300))
+        TitleIds.init(app)
+        // The numbered "Ev" with a picture today: its own key, the other film's mark is not taken.
+        val today = pick("Ev", "/ev.jpg", id = 300)
+        assertEquals("/ev.jpg", today.key)
+        assertTrue(today.key !in prefs.watched)
+        assertEquals(setOf("Ev"), prefs.watched)
+    }
+
+    @Test
+    fun aPictureTwoTitlesShareJoinsNothing() {
+        val prefs = Prefs(app)
+        prefs.watched = setOf("/shared.jpg")
+        prefs.watchlist = listOf(pick("A", "/a.jpg", id = 1), pick("B", "/b.jpg", id = 2))
+        prefs.recent = listOf(pick("A", "/shared.jpg", id = 1), pick("B", "/shared.jpg", id = 2))
+        TitleIds.init(app)
+        assertEquals(setOf("/shared.jpg"), prefs.watched)
+    }
+
+    @Test
+    fun theKeyIsWorkedOutOncePerChange() {
+        TitleIds.init(app)
+        val prefs = Prefs(app)
+        prefs.watchlist = (1..300).map { pick("F$it", "/f$it.jpg", id = it, imdbId = "tt" + (1000000 + it)) }
+        val shown = (1..300).map { pick("F$it", "/new$it.jpg", id = it) }
+        fun time(block: () -> Unit): Long {
+            val t = System.nanoTime()
+            block()
+            return System.nanoTime() - t
+        }
+        val reads = 1_000_000
+        repeat(3) { shown.forEach { it.key } }
+        val kept = time { for (i in 0 until reads) shown[i % 300].key }
+        val raw = time { for (i in 0 until reads) TitleIds.raw(shown[i % 300]) }
+        val lookup = time { for (i in 0 until reads) TitleIds.key(shown[i % 300]) }
+        println("Pick.key ${reads} okuma: kayıtlı ${kept / 1_000_000} ms, eskisi (resim adı) ${raw / 1_000_000} ms, önbelleksiz arama ${lookup / 1_000_000} ms")
+        assertEquals("/f7.jpg", shown[6].key)
+        // A new title kept: the keys are worked out again.
+        prefs.recent = listOf(pick("Yeni", "/y.jpg", id = 999))
+        assertEquals("/y.jpg", pick("Yeni", "/y2.jpg", id = 999).key)
+    }
 }

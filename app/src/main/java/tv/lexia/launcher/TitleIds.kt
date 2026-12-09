@@ -41,6 +41,16 @@ internal object TitleIds {
     /** The picture's key, as before ([Pick.key] without this file). */
     fun raw(p: Pick): String = p.backdrop.ifEmpty { p.title }
 
+    /**
+     * A key made from a picture ("/abc.jpg"): one title's own. A key made from a name ("Ev", a title
+     * with no picture) may be another film's too, so it is never remembered nor joined.
+     */
+    private fun pictureKey(k: String) = k.startsWith("/")
+
+    /** Goes up whenever a title gets a key: [Pick] keeps its key until then. */
+    @Volatile var version = 0
+        private set
+
     /** [Pick.key]: the key this title is kept under, or its picture's key when it is kept nowhere yet. */
     fun key(p: Pick): String {
         if (keys.isEmpty()) return raw(p)
@@ -69,6 +79,7 @@ internal object TitleIds {
         synchronized(LOCK) {
             for (p in picks) {
                 val k = key(p)
+                if (!pictureKey(k)) continue
                 val t = tmdb(p.kind, p.id)
                 val i = imdb(p.imdbId)
                 if (t == null && i == null) continue
@@ -80,7 +91,10 @@ internal object TitleIds {
                 }
                 if (i != null && (t == null || keys[t] == k) && keys.putIfAbsent(i, k) == null) added = true
             }
-            if (added) save()
+            if (added) {
+                version++
+                save()
+            }
         }
         return added
     }
@@ -98,6 +112,7 @@ internal object TitleIds {
         keys.clear()
         tmdbOf.clear()
         prefs = null
+        version++
     }
 
     /** At start (App), before any page: the kept titles are read, and on the first start brought together. */
@@ -115,22 +130,31 @@ internal object TitleIds {
                 }
             } catch (_: Exception) {
             }
+            version++
         }
         if (store.getInt("titleSeed", 0) < SEED_VERSION) {
-            try {
+            // Marked done only once everything it wrote is on the disk: cut off half way (the TV
+            // turned off), it runs again at the next start, and running again copies nothing twice.
+            val done = try {
                 seed(ctx)
+                true
             } catch (_: Exception) {
+                false
             }
-            store.edit().putInt("titleSeed", SEED_VERSION).apply()
+            if (done) store.edit().putInt("titleSeed", SEED_VERSION).commit()
         }
     }
 
     /**
      * The first start with this file: every kept title is remembered, the ones with a record of where
      * they were left first (their key is the one the player's record uses). A title kept under two
-     * keys (its backdrop changed) gets the older records copied to the key it now has: where it was
-     * left, the "İzledim", "Beğendim" or "İlgimi çekmiyor" mark, when it came into Listem. Nothing is
-     * deleted; Listem and the history no longer show the title twice.
+     * keys (its backdrop changed) gets the records of the other key copied to the key it keeps:
+     * where it was left (if more recent), the "İzledim", "Beğendim" or "İlgimi çekmiyor" mark, when
+     * it came into Listem. No record is deleted. The same title twice in Listem, the reminders or
+     * "Son baktıkların" stays once; the lists as they were are kept aside first ("seedLists").
+     *
+     * Every step only adds what is missing, so running it again (after it was cut off) changes
+     * nothing that was already done.
      */
     private fun seed(ctx: Context) {
         val prefs = Prefs(ctx)
@@ -141,29 +165,50 @@ internal object TitleIds {
         val recent = prefs.recent
         // History first, newest play first: its key is the one with the record of where it was left.
         val all = entries.sortedByDescending { it.playedAt }.map { it.pick } + watchlist + reminders + recent
-        val aliases = ArrayList<Pair<String, String>>()
+        val aliases = HashSet<Pair<String, String>>()
         synchronized(LOCK) {
             for (p in all) {
                 remember(listOf(p))
-                val now = key(p)
-                if (raw(p) != now) aliases.add(raw(p) to now)
+                val from = raw(p)
+                val to = key(p)
+                if (from != to && pictureKey(from) && pictureKey(to)) aliases.add(from to to)
             }
         }
-        val joined = aliases.distinct().filter { it.first != it.second }
+        // A picture two titles share (TMDB does that now and then): it says nothing certain, not joined.
+        val joined = aliases.groupBy { it.first }.filterValues { it.size == 1 }.map { it.value[0] }
         if (joined.isEmpty()) return
-        val store = MediaPlaybackStore(ctx)
-        for ((from, to) in joined) store.adoptTitle(from, to)
+        val store = this.prefs
+        if (store != null && !store.contains("seedLists")) {
+            val o = JSONObject()
+                .put("watch", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("watch", "[]"))
+                .put("remind", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("remind", "[]"))
+                .put("recentFilms", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("recentFilms", "[]"))
+            store.edit().putString("seedLists", o.toString()).commit()
+        }
+        val playback = MediaPlaybackStore(ctx)
+        for ((from, to) in joined) playback.adoptTitle(from, to)
         val watched = prefs.watched
-        if (joined.any { it.first in watched && it.second !in watched }) prefs.watched = watched + joined.filter { it.first in watched }.map { it.second }
+        val newWatched = joined.filter { it.first in watched && it.second !in watched }.map { it.second }
+        if (newWatched.isNotEmpty()) prefs.watched = watched + newWatched
         val liked = prefs.liked
-        if (joined.any { it.first in liked && it.second !in liked }) prefs.liked = liked + joined.filter { it.first in liked && it.second !in liked }.associate { it.second to liked.getValue(it.first) }
+        val newLiked = joined.filter { it.first in liked && it.second !in liked }.associate { it.second to liked.getValue(it.first) }
+        if (newLiked.isNotEmpty()) prefs.liked = liked + newLiked
         val disliked = prefs.disliked
-        if (joined.any { it.first in disliked && it.second !in disliked }) prefs.disliked = disliked + joined.filter { it.first in disliked && it.second !in disliked }.associate { it.second to disliked.getValue(it.first) }
+        val newDisliked = joined.filter { it.first in disliked && it.second !in disliked }.associate { it.second to disliked.getValue(it.first) }
+        if (newDisliked.isNotEmpty()) prefs.disliked = disliked + newDisliked
         val added = prefs.listAdded
-        val moved = joined.filter { it.first in added }.associate { (from, to) -> to to minOf(added.getValue(from), added[to] ?: Long.MAX_VALUE) }
+        val moved = joined.filter { it.first in added }
+            .associate { (from, to) -> to to minOf(added.getValue(from), added[to] ?: Long.MAX_VALUE) }
+            .filter { (k, v) -> added[k] != v }
         if (moved.isNotEmpty()) prefs.listAdded = added + moved
+        // (Listem's own setter keeps each title's date, the one just moved to its key.)
         if (watchlist.distinctBy { it.key }.size != watchlist.size) prefs.watchlist = watchlist.distinctBy { it.key }
         if (recent.distinctBy { it.key }.size != recent.size) prefs.recent = recent.distinctBy { it.key }
         if (reminders.distinctBy { it.key }.size != reminders.size) prefs.reminders = reminders.distinctBy { it.key }
+        // Everything above was written in the background (apply): put on the disk now, before
+        // [init] marks it done.
+        for (file in listOf(LAUNCHER, MediaPlaybackStore.FILE_NAME, FILE)) ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit().commit()
     }
+
+    private const val LAUNCHER = "launcher"
 }
