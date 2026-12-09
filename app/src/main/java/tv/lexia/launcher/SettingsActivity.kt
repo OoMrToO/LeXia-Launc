@@ -1300,8 +1300,8 @@ class SettingsActivity : Activity() {
             )
         )
         // The remote's colour keys (they had a page of their own).
-        val keyActions = listOf("night", "bell", "history", "explore", "search", "apps", "calendar", "none")
-        val keyNames = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
+        val keyActions = listOf("night", "bell", "history", "resume", "explore", "search", "apps", "calendar", "none")
+        val keyNames = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Yarım kalanlar", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
         items.add(Header("RENKLİ TUŞLAR"))
         items.add(Note("Ana ekranda kumandanın renkli tuşlarına basınca seçtiğin yer hemen açılır."))
         for ((color, name) in listOf("red" to "Kırmızı tuş", "green" to "Yeşil tuş", "yellow" to "Sarı tuş", "blue" to "Mavi tuş")) {

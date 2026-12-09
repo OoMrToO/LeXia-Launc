@@ -149,7 +149,7 @@ class Prefs(ctx: Context) {
      */
     fun colorKey(color: String): String = when (color) {
         "red" -> str("keyRed").ifEmpty { "night" }
-        "green" -> str("keyGreen").ifEmpty { "bell" }
+        "green" -> str("keyGreen").ifEmpty { "resume" }
         "yellow" -> str("keyYellow").ifEmpty { "history" }
         else -> str("keyBlue").ifEmpty { "explore" }
     }

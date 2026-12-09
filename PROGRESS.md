@@ -4,6 +4,8 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 
 ## Bekleyenler (1 Aralık 2026)
 
+- **Kabul edildi (9 Aralık), sırayla yapılıyor:** (1) hazır derleme profili; (2) APK küçültme; (10) film sayfasında "Netflix'te var" rozeti + tek tuşla o uygulamada aç; (11) afişte "TR Dublaj / TR Altyazı" cam rozeti; (13) canlı afiş (odakta hafif eğilme + ışık yansıması); (15) cam bildirim kapsülü (üstten kayar, 3 sn); (16) yaylı hareket; (26) kaynak kartında "Bu siteyi önerme" (Ayarlar'dan geri); (28) sonraki bölüme oynatıcı kapanmadan geçiş; (29) Türkçe altyazı kaynak sayfasında önceden hazır; (30) iki kaynak yarışı (ilk ikisi birlikte açılır, önce görüntü veren kalır). Ayrıca 5 Aralık'tan (a) ve (b). "Film 3,5 sn'de başlasın" gerekmedi: oynatıcı zaten 3 sn tamponla başlıyor. Renkli tuşlar zaten vardı; Yeşil = Yarım kalanlar yapıldı.
+
 - **Kabul edildi, başlanmadı (5 Aralık):** (a) Listem'de elle sıralama; en üstteki "Sıradaki" olur, ana ekranda filmin renginde ayrı kartla durur. (b) Afiş kurdeleleri: sağ üst köşede küçük cam kurdele ("Yeni sezon", "Son bölüm", "Bugün çıktı", "Yarın kalkıyor"). Kullanıcı "başla" deyince yapılacak.
 
 - **İmza anahtarı depodan çıkarıldı:** Bitti (#131 birleşti, sonraki derlemeler imzalı geçti). Anahtarı yenileme kararı kullanıcıda.
@@ -24,5 +26,5 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 
 Dördü de TV'de henüz denenmedi.
 
-Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
+Film başlama süresi: oynatıcı zaten 3 sn tamponla başlıyor, değişiklik gerekmedi (9 Aralık).
 - **Canlı TV kaldırıldı (9 Aralık, kullanıcı istedi):** bütün kodu silindi; LeXia film/dizi üzerine. Geri istenirse git geçmişinde (#174, #176, kapatılan #182).
