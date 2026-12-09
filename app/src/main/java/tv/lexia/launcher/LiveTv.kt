@@ -143,7 +143,8 @@ internal object LiveTv {
         val portal: (() -> PortalAnswer)?,
         val addons: () -> List<MediaAddonRepository.LiveChannel>,
         val providers: () -> List<LeXiaLiveSources.Channel>,
-        val radios: () -> List<LiveRadio.Station> = { emptyList() }
+        val radios: () -> List<LiveRadio.Station> = { emptyList() },
+        val free: () -> List<LiveFree.Stream> = { emptyList() }
     )
 
     @Volatile internal var sourcesForTest: ((Context) -> Sources)? = null
@@ -171,7 +172,8 @@ internal object LiveTv {
             portal?.let { s -> { PortalAnswer(s.genres(), s.channels()) } },
             { try { MediaAddonRepository(app).liveChannels() } catch (e: Exception) { emptyList() } },
             { providerChannels(app) },
-            { try { LiveRadio.stations(app) } catch (e: Exception) { emptyList() } }
+            { try { LiveRadio.stations(app) } catch (e: Exception) { emptyList() } },
+            { LiveFree.streams(app) }
         )
     }
 
@@ -209,6 +211,7 @@ internal object LiveTv {
         val why = java.util.concurrent.atomic.AtomicReference("")
         val others = java.util.concurrent.atomic.AtomicReference<Pair<List<MediaAddonRepository.LiveChannel>, List<LeXiaLiveSources.Channel>>?>(null)
         val radioList = java.util.concurrent.atomic.AtomicReference<List<LiveRadio.Station>>(emptyList())
+        val freeList = java.util.concurrent.atomic.AtomicReference<List<LiveFree.Stream>>(emptyList())
         // 0: waited for; 1: answered in time; 2: no longer waited for (a late answer adds itself).
         val state = java.util.concurrent.atomic.AtomicInteger(0)
         val asking = src.portal?.let { ask ->
@@ -224,7 +227,7 @@ internal object LiveTv {
                 if (!state.compareAndSet(0, 1) && got != null) try {
                     val (addons, providers) = others.get() ?: return@Thread
                     savePortal(app, id, got)
-                    if (commit(app, id, build(got, addons, providers, radioList.get()), whole = true, started = started, stands = true)) {
+                    if (commit(app, id, build(got, addons, providers, radioList.get(), freeList.get()), whole = true, started = started, stands = true)) {
                         problem = ""
                         onChanged?.invoke()
                     }
@@ -235,6 +238,7 @@ internal object LiveTv {
         val addonList = try { src.addons() } catch (e: Exception) { emptyList() }
         val providerList = try { src.providers() } catch (e: Exception) { emptyList() }
         radioList.set(try { src.radios() } catch (e: Exception) { emptyList() })
+        freeList.set(try { src.free() } catch (_: Throwable) { emptyList() })
         others.set(addonList to providerList)
         asking?.join(portalWaitMs)
         val inTime = asking == null || !state.compareAndSet(0, 2)
@@ -243,7 +247,7 @@ internal object LiveTv {
         // The subscription did not answer (late, or an error): its last answer stands in.
         val standIn = if (src.portal != null && fresh == null) savedPortal(app, id) else null
         val whole = src.portal == null || fresh != null
-        val built = build(fresh ?: standIn, addonList, providerList, radioList.get())
+        val built = build(fresh ?: standIn, addonList, providerList, radioList.get(), freeList.get())
         problem = when {
             built.list.isNotEmpty() -> ""
             !inTime -> "Abonelik geç cevap veriyor; kanallar gelince eklenecek"
@@ -302,7 +306,7 @@ internal object LiveTv {
     /** The channels and their categories, from what each place gave; the same channel is one, with every source. */
     internal fun build(
         portalAnswer: PortalAnswer?, addonList: List<MediaAddonRepository.LiveChannel>, providerList: List<LeXiaLiveSources.Channel>,
-        radios: List<LiveRadio.Station> = emptyList()
+        radios: List<LiveRadio.Station> = emptyList(), free: List<LiveFree.Stream> = emptyList()
     ): Built {
         val byName = LinkedHashMap<String, MutableList<Source>>()
         val info = HashMap<String, Channel>()
@@ -367,10 +371,21 @@ internal object LiveTv {
             byName[norm] = mutableListOf(src)
             info[norm] = Channel("a:${c.provider}:${c.id}", shownName(c.name), 0, c.logo, g, emptyList())
         }
+        // Free-to-air streams: the last way of a channel already here, never a card of their own.
+        if (free.isNotEmpty()) {
+            val byLoose = HashMap<String, String>()
+            byName.keys.forEach { byLoose.putIfAbsent(loose(it), it) }
+            for (f in free) {
+                val n = norm(f.name)
+                val target = (if (n in byName) n else byLoose[loose(n)]) ?: continue
+                val list = byName[target] ?: continue
+                if (list.none { it.ref == f.url }) list.add(Source(false, f.url, "", LiveFree.BASE, "free", LiveFree.LABEL))
+            }
+        }
         val list = byName.mapNotNull { (norm, sources) ->
             val ch = info[norm] ?: return@mapNotNull null
-            // The subscription's copies best picture first (HD, then no mark, 4K, SD); the add-ons after, as they came.
-            val ordered = sources.sortedBy { if (it.portal) rank[it] ?: 1 else 10 }
+            // The subscription's copies best picture first (HD, then no mark, 4K, SD); the add-ons after, as they came; free ones last.
+            val ordered = sources.sortedBy { if (it.portal) rank[it] ?: 1 else if (isFree(it)) 20 else 10 }
             Channel(ch.key, ch.name, ch.number, ch.logo.ifBlank { LiveLogos.of(ch.name) }, ch.group, ordered)
         }
         val keyOf = info.mapValues { it.value.key }
@@ -453,6 +468,12 @@ internal object LiveTv {
         moveMap(p.liveWorked) { p.liveWorked = it; readMemory(app) }
         moveMap(p.liveCounts) { p.liveCounts = it; readMemory(app) }
     }
+
+    /** [norm] without a closing "tv" ("nowtv" = "now", "startv" = "star"), to find a free stream's channel. */
+    private fun loose(norm: String) = if (norm.length > 4 && norm.endsWith("tv")) norm.dropLast(2) else norm
+
+    /** A free-to-air stream ([LiveFree]): a quiet last way, never a source shown on its own. */
+    fun isFree(s: Source) = s.addonBase == LiveFree.BASE
 
     /** For tests: everything kept in memory forgotten. */
     internal fun forgetForTest() {
@@ -664,7 +685,7 @@ internal object LiveTv {
 
     /** Where [ch] can be opened from: "Abonelik", then each add-on's or provider's name. */
     fun sourceNames(ch: Channel): List<String> =
-        ch.sources.map { if (it.portal) SUBSCRIPTION else it.label.trim() }.filter { it.isNotBlank() }.distinct()
+        ch.sources.filter { !isFree(it) }.map { if (it.portal) SUBSCRIPTION else it.label.trim() }.filter { it.isNotBlank() }.distinct()
 
     /**
      * A category per source ("Abonelik", "BigBullApp"…), shown only when channels come from more
@@ -696,13 +717,13 @@ internal object LiveTv {
     /** "Abonelik" and "Eklentiler", when channels come from both; else none (the page is as before). */
     fun sections(): List<String> {
         val tv = channels.filter { !isRadio(it) }
-        return if (tv.any { c -> c.sources.any { it.portal } } && tv.any { c -> c.sources.any { !it.portal } }) listOf(SUBSCRIPTION, ADDONS) else emptyList()
+        return if (tv.any { c -> c.sources.any { it.portal } } && tv.any { c -> c.sources.any { !it.portal && !isFree(it) } }) listOf(SUBSCRIPTION, ADDONS) else emptyList()
     }
 
     /** [ch] is in [section]: it has a source of that kind (a channel both have is in both). Radio is in both. */
     fun inSection(ch: Channel, section: String): Boolean = when (section) {
         SUBSCRIPTION -> isRadio(ch) || ch.sources.any { it.portal }
-        ADDONS -> isRadio(ch) || ch.sources.any { !it.portal }
+        ADDONS -> isRadio(ch) || ch.sources.any { !it.portal && !isFree(it) }
         else -> true
     }
 
@@ -921,6 +942,8 @@ internal object LiveTv {
             compareBy<IndexedValue<Source>>(
                 // A source that failed again and again rests behind the others for a while.
                 { if (health.resting(ch.key, labelOf(it.value))) 1 else 0 },
+                // A free-to-air stream is the last way, unless it is what opened last time.
+                { if (isFree(it.value) && worked != LiveFree.LABEL) 1 else 0 },
                 // The section the channel was opened from: its source first.
                 {
                     when (pref) {
@@ -1073,7 +1096,7 @@ internal object LiveTv {
 
     private fun streamsOf(ctx: Context, s: Source): List<MediaStream> {
         // A radio station: its stream is the address itself.
-        if (s.addonBase == LiveRadio.BASE) return listOf(MediaStream(s.label, s.label, "", s.ref, emptyMap(), emptyList()))
+        if (s.addonBase == LiveRadio.BASE || isFree(s)) return listOf(MediaStream(s.label, s.label, "", s.ref, emptyMap(), emptyList()))
         streamsForTest?.let { return it(s) }
         val k = s.addonBase + "|" + s.ref
         addonStreams[k]?.let { (list, at) -> if (System.currentTimeMillis() - at < 3 * 60_000L) return list }
