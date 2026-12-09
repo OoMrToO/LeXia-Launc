@@ -27,10 +27,10 @@ class LiveSpeedTest {
 
     private val portal = LiveTv.PortalAnswer(
         (1..40).map { Stalker.Genre("$it", "Kategori $it") },
-        (1..5000).map { Stalker.Channel("$it", "TR: Kanal $it HD", it, "ffrt http://x/ch/$it", "", "${it % 40 + 1}") }
+        (1..5000).map { Stalker.Channel("$it", "TR: Kanal K$it HD", it, "ffrt http://x/ch/$it", "", "${it % 40 + 1}") }
     )
-    private val addons = (1..2000).map { LeXiaLiveSources.Channel("p", "ProvA", "k$it", "Kanal ${it * 2}", "", "Spor") }
-    private val free = (1..224).map { LiveFree.Stream("Kanal ${it * 3}", "http://free/$it.m3u8") }
+    private val addons = (1..2000).map { LeXiaLiveSources.Channel("p", "ProvA", "k$it", "Kanal K${it * 2}", "", "Spor") }
+    private val free = (1..224).map { LiveFree.Stream("Kanal K${it * 3}", "http://free/$it.m3u8") }
 
     @Before fun setUp() {
         LiveTv.forgetForTest()
