@@ -669,40 +669,6 @@ class SettingsActivity : Activity() {
                 value = { "${MediaAddonRepository(this).installedAddons().size + NuvioJsRepository(this).installedRepositories().size} kurulu" },
                 action = { startActivity(Intent(this, MediaAddonsActivity::class.java)) }
             ),
-            Row(
-                "Canlı TV",
-                "IPTV aboneliğin (portal adresi ve MAC adresi). Eklentilerdeki TV kanalları da Canlı TV'de görünür.",
-                value = { if (LiveTv.configured(this)) "Bağlı" else "Kurulmadı" },
-                action = { LiveTv.setup(this) { refreshValues() } }
-            ),
-            Row(
-                "Canlı TV kategorileri",
-                "Abonelikteki ve eklentilerdeki kategorilerden hangileri görünsün.",
-                value = {
-                    LiveTv.cached(this)
-                    val all = LiveTv.groups.size
-                    if (all == 0) "" else "${LiveTv.shownGroups(this).size} / $all açık"
-                },
-                action = { LiveTv.chooseGroups(this) { refreshValues() } }
-            ),
-            Row(
-                "Canlı TV ses eşitleme",
-                "Kanal değişince biri bağırıp öbürü fısıldamasın: yüksek sesler kısılır, alçaklar açılır. Yalnızca Canlı TV'de.",
-                value = { if (prefs.liveEvenSound) "Açık" else "Kapalı" },
-                action = { prefs.liveEvenSound = !prefs.liveEvenSound; refreshValues() }
-            ),
-            Row(
-                "Radyo istasyonları",
-                "Türkiye'nin radyoları Canlı TV'de ayrı bir \"Radyo\" kategorisinde. Liste üç günde bir yenilenir.",
-                value = { if (prefs.liveRadio) "Açık" else "Kapalı" },
-                action = { prefs.liveRadio = !prefs.liveRadio; LiveTv.forgetLoaded(); refreshValues() }
-            ),
-            Row(
-                "Gizlenen kanallar",
-                "Canlı TV'de uzun basıp gizlediğin kanallar. Birini ya da hepsini geri getir.",
-                value = { LiveTv.hiddenChannels(this).size.let { if (it == 0) "Yok" else "$it kanal" } },
-                action = { hiddenChannels() }
-            ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
                 value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),
             sub("Uygulamalar ve kumanda", "Ana ekrandaki uygulamalar, yerleri ve sırası; kumandanın renkli tuşları.", { appsPage() }),
@@ -1148,23 +1114,6 @@ class SettingsActivity : Activity() {
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
     private val FIXED_PLATFORMS = listOf("Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD", "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV")
 
-    /** The channels put out of sight in Canlı TV: OK on one brings it back; "Hepsini geri getir" on top. */
-    private fun hiddenChannels() {
-        val gone = LiveTv.hiddenChannels(this).toList()
-        if (gone.isEmpty()) {
-            Glass.toast(this, "Gizlenen kanal yok")
-            return
-        }
-        LiveTv.cached(this)
-        val byKey = LiveTv.channels.associateBy { it.key }
-        val names = gone.map { byKey[it]?.name ?: it.substringAfter(':') }
-        Dialogs.choose(this, "Gizlenen kanallar", listOf("Hepsini geri getir") + names) { i ->
-            if (i == 0) LiveTv.showAllChannels(this) else gone.getOrNull(i - 1)?.let { LiveTv.toggleHidden(this, it) }
-            Glass.toast(this, if (i == 0) "Bütün kanallar geri geldi" else "${names.getOrNull(i - 1).orEmpty()} geri geldi")
-            refreshValues()
-        }
-    }
-
     private fun noticesPage() = Page("Bildirimler", R.drawable.ic_bell, keys = listOf("noticeOff", "noticeOnlyMine", "noticeHidden", "noticePlatOff", "noticeShortcutsOff")) {
         val items = ArrayList<Item>()
         items.add(Note("Zildeki bildirimlerden istemediğini kapat. Kapalı türler zilde ve kırmızı noktada görünmez."))
@@ -1489,7 +1438,7 @@ class SettingsActivity : Activity() {
             Header("AYAR KİLİDİ"),
             Row(
                 "PIN",
-                "PIN koyunca ayarlara girmek, uygulama silmek ve kilitli Canlı TV kategorilerini açmak için PIN sorulur.",
+                "PIN koyunca ayarlara girmek ve uygulama silmek için PIN sorulur.",
                 value = { if (prefs.pin.isEmpty()) "Yok" else "Açık" },
                 action = {
                     if (prefs.pin.isEmpty()) {

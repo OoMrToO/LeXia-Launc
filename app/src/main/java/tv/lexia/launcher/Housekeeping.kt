@@ -33,8 +33,10 @@ internal object Housekeeping {
         val now = System.currentTimeMillis()
         if (now - tidiedAt < 6 * 60 * 60 * 1000L) return
         tidiedAt = now
-        val dir = ctx.applicationContext.cacheDir
+        val app = ctx.applicationContext
+        val dir = app.cacheDir
         Thread {
+            forgetLiveTv(app)
             try {
                 val files = dir.walkBottomUp().filter { it.isFile && it.name != "update.apk" }.toList()
                 var size = files.sumOf { it.length() }
@@ -47,6 +49,20 @@ internal object Housekeeping {
             } catch (e: Throwable) {
             }
         }.start()
+    }
+
+    /** What Canlı TV (removed, 9 Aralık) left on the TV: its lists and its settings. */
+    private fun forgetLiveTv(app: Context) {
+        try {
+            for (n in listOf("live_tv.json", "live_tv.json.tmp", "live_portal.json", "live_guide2.json", "live_radio.json", "lexia_live_crashed.txt")) {
+                java.io.File(app.filesDir, n).takeIf { it.exists() }?.delete()
+            }
+            app.filesDir.listFiles { f -> f.name.startsWith("lexia_live_run_") }?.forEach { it.delete() }
+            val p = app.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            val gone = p.all.keys.filter { it.startsWith("live") }
+            if (gone.isNotEmpty()) p.edit().apply { gone.forEach { remove(it) } }.apply()
+        } catch (_: Throwable) {
+        }
     }
 
     /** Refreshes every Nuvio repository when the last refresh is older than a day. Off the main thread. */

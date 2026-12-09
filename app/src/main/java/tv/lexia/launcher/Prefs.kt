@@ -106,47 +106,8 @@ class Prefs(ctx: Context) {
     var greet: Boolean get() = bool("greet", true); set(v) = putBool("greet", v)
     var name: String get() = str("name"); set(v) = putStr("name", v)
 
-    // Canlı TV: the owner's subscription (a MAG portal and the box's MAC address), favourite and recent channels (JSON lists of keys).
-    var livePortal: String get() = str("livePortal"); set(v) = putStr("livePortal", v)
-    var liveMac: String get() = str("liveMac"); set(v) = putStr("liveMac", v)
-    var liveFav: String get() = str("liveFav"); set(v) = putStr("liveFav", v)
-    var liveRecent: String get() = str("liveRecent"); set(v) = putStr("liveRecent", v)
-    /** Canlı TV categories the owner switched off (JSON list of names); new ones come on. */
-    var liveHidden: String get() = str("liveHidden"); set(v) = putStr("liveHidden", v)
-    /** Canlı TV reminders (JSON: channel, name, programme, start). */
-    var liveReminders: String get() = str("liveReminders"); set(v) = putStr("liveReminders", v)
-    /** Channels put out of sight (JSON list of channel keys). */
-    var liveHiddenChannels: String get() = str("liveHiddenChannels"); set(v) = putStr("liveHiddenChannels", v)
-    /** Channels that would not open when last tried (JSON list of channel keys). */
-    var liveFailed: String get() = str("liveFailed"); set(v) = putStr("liveFailed", v)
-    /** The source each channel last opened from (JSON: channel key → "Abonelik" or an add-on's name). */
-    var liveWorked: String get() = str("liveWorked"); set(v) = putStr("liveWorked", v)
-    /** Each source's record for each channel (JSON, `LiveHealth`): opening time, failures, stalls, last success, switches. */
-    var liveHealth: String get() = str("liveHealth"); set(v) = putStr("liveHealth", v)
-    /** The Canlı TV page's section: "Abonelik" or "Eklentiler" (empty: the first there is). */
-    var liveSection: String get() = str("liveSection"); set(v) = putStr("liveSection", v)
-    /** How often each channel was watched (JSON: channel key → count). */
-    var liveCounts: String get() = str("liveCounts"); set(v) = putStr("liveCounts", v)
-    /** Canlı TV order: 0 by number, 1 by name, 2 most watched first. */
-    var liveSort: Int get() = int("liveSort", 0); set(v) = putInt("liveSort", v)
     /** Where addresses are looked up: 0 the TV's own DNS, 1 Cloudflare, 2 Google (over HTTPS). */
     var dnsMode: Int get() = int("dnsMode", 0); set(v) = putInt("dnsMode", v)
-    /** Canlı TV evens out loud and quiet channels. */
-    var liveEvenSound: Boolean get() = bool("liveEvenSound", true); set(v) = putBool("liveEvenSound", v)
-    /** Series to remind every episode of (JSON: channel key, channel name, title). */
-    var liveSeriesReminders: String get() = str("liveSeriesReminders"); set(v) = putStr("liveSeriesReminders", v)
-    /** The owner's own channel names (JSON: channel key → name). */
-    var liveNames: String get() = str("liveNames"); set(v) = putStr("liveNames", v)
-    /** The owner's own channel numbers (JSON: channel key → number). */
-    var liveNumbers: String get() = str("liveNumbers"); set(v) = putStr("liveNumbers", v)
-    /** Canlı TV: a channel moved to another category by the owner (key → category). */
-    var liveGroupOf: String get() = str("liveGroupOf"); set(v) = putStr("liveGroupOf", v)
-    /** Canlı TV: the owner's own groups, in order, each with its channels. */
-    var liveMyGroups: String get() = str("liveMyGroups"); set(v) = putStr("liveMyGroups", v)
-    /** Canlı TV: the categories that open only with the PIN (JSON list of names). */
-    var liveLocked: String get() = str("liveLocked"); set(v) = putStr("liveLocked", v)
-    /** Canlı TV: Türkiye's radio stations in their own "Radyo" category. */
-    var liveRadio: Boolean get() = bool("liveRadio", true); set(v) = putBool("liveRadio", v)
     var clock24: Boolean get() = bool("clock24", true); set(v) = putBool("clock24", v)
     var weather: Boolean get() = bool("weather", true); set(v) = putBool("weather", v)
     /** Faint rain or snow over the picture when it rains or snows outside. */

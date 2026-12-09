@@ -252,8 +252,8 @@ class MediaAddonsActivity : Activity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        // "tv" is a series to most providers, but a live provider ("channel", "Canlı TV") gives channels.
-        val kinds = if (com.nuvio.tv.LeXiaLiveSources.isLiveScraper(scraper.id, scraper.supportedTypes, scraper.name, scraper.description)) "Canlı TV"
+        // "tv" is a series to most providers, but a live provider ("channel", "Canlı TV") gives channels, which LeXia does not use.
+        val kinds = if (com.nuvio.tv.LeXiaLiveSources.isLiveScraper(scraper.id, scraper.supportedTypes, scraper.name, scraper.description)) "Canlı kanallar (LeXia'da kullanılmaz)"
         else scraper.supportedTypes.map { if (it.equals("movie", true)) "Film" else "Dizi" }.distinct().joinToString(", ")
         val langs = scraper.contentLanguage.joinToString(", ") { Lang.name(Lang.code(it)).ifBlank { it.uppercase() } }
         // Many repositories describe a scraper only as "Film • Dizi", which repeats the kinds.
@@ -500,19 +500,16 @@ class MediaAddonsActivity : Activity() {
                 val name = known[next].orEmpty()
                 runOnUiThread { status.text = "$name deneniyor…" }
                 val started = System.currentTimeMillis()
-                // Throwable, and the channel count inside it: leaving the page mid-try (or a provider's
-                // script breaking) must not close LeXia.
-                var live: Int? = null
+                // Throwable: leaving the page mid-try (or a provider's script breaking) must not close LeXia.
                 val (count, error) = try {
-                    live = nuvioRepository.liveChannelCount(next)
-                    live?.let { it to "" } ?: nuvioRepository.testScraper(next)
+                    nuvioRepository.testScraper(next)
                 } catch (e: Throwable) {
                     if (isDestroyed || e is InterruptedException) { testing.clear(); break }
                     0 to (e.message ?: "")
                 }
                 val secs = (System.currentTimeMillis() - started) / 100 / 10.0
                 val time = String.format(java.util.Locale.forLanguageTag("tr-TR"), "%.1f sn", secs)
-                val result = if (count > 0) true to "✓ Çalışıyor  ·  $count ${if (live != null) "kanal" else "kaynak"} buldu  ·  $time"
+                val result = if (count > 0) true to "✓ Çalışıyor  ·  $count kaynak buldu  ·  $time"
                 else false to ("✕ Sonuç yok  ·  $time" + error.takeIf { it.isNotBlank() }?.let { "  ·  ${it.take(80)}" }.orEmpty())
                 synchronized(tested) { tested[next] = result }
                 testing.remove(next)

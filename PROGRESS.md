@@ -14,7 +14,6 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 - **Diğer ekranlar yeni görünüm (1 Aralık):** fragman, hafta sonu, arama, kütüphane, kaynak listesi, afiş duvarı, düello, platformlar, takvim, ayarlar HomeLook diline geçti. **TV'de henüz denenmedi.**
 - **Diğer ekranlar ikinci tur ve cila (1 Aralık):** kaynak süzgeci ve kartları taslağa birebir, Kütüphanem yatay kartlar, film gecesi, film sayfası sekmeleri; hizalama ve renk hataları düzeldi. **TV'de henüz denenmedi.**
 
-- **Canlı TV rehberi + hatırlatıcı + arama + kanal düzeni (6 Aralık gece):** yapıldı, ayrı PR ile yayında; TV'de henüz denenmedi.
 
 ## 4 güncelleme (6 Aralık, kullanıcı kabul etti; bu sırayla)
 
@@ -26,8 +25,4 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 Dördü de TV'de henüz denenmedi.
 
 Bekleyen karar: film 5 sn yerine 3,5 sn'de başlasın (1. güncelleme TV'de denendikten sonra).
-
-- **Canlı TV ve oynatıcı, 11 özellik (7 Aralık):** 17, 19, 22, 23, 24, 27, 29, 32, 34, 36, 37 yapıldı; TV'de henüz denenmedi.
-- **Canlı TV kalite turu (7 Aralık):** üç aşama yapıldı, `claude/lexia-live-tv-quality-audit-d1fea9` dalında; kullanıcı onayı olmadan birleştirilmez/yayınlanmaz. TV'de ve gerçek portalda henüz denenmedi.
-
-- **Canlı TV yedek kaynak + Abonelik/Eklentiler + TVMatik (7 Aralık):** yapıldı, `claude/lexia-tv-source-failover-288ckn` dalında; PR açılmadı, yayınlanmadı. TV'de ve gerçek portalda henüz denenmedi.
+- **Canlı TV kaldırıldı (9 Aralık, kullanıcı istedi):** bütün kodu silindi; LeXia film/dizi üzerine. Geri istenirse git geçmişinde (#174, #176, kapatılan #182).
