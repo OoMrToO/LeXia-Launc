@@ -1110,7 +1110,10 @@ class MainActivity : Activity() {
         poster.addView(img, ui.fl(ui.match, ui.match))
         val strip = episodeBadge(p)
         strip?.let { addBadge(poster, it, episode = true) }
-        WatchMarks.add(ui, poster, WatchMarks.of(playback, p), aboveStrip = strip != null)
+        val marks = WatchMarks.of(playback, p)
+        WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
+        // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         Img.load(this, "w500", p.poster, ui.u(180), img)
@@ -2084,10 +2087,24 @@ class MainActivity : Activity() {
     private fun updateBell() {
         if (!::bellDot.isInitialized) return
         val read = prefs.noticesRead
-        val count = notices().count { it.id !in read }
+        val list = notices()
+        val count = list.count { it.id !in read }
+        announce(list.filter { it.id !in read })
         bellDot.text = if (count > 9) "9+" else count.toString()
         bellDot.visibility = if (count > 0) View.VISIBLE else View.GONE
         if (::newDot.isInitialized) newDot.visibility = bellDot.visibility
+    }
+
+    /**
+     * Cam bildirim kapsülü: an unread notice not announced before slides down once at the top
+     * ("Türkçe dublajı çıktı: …"); one at a time, never again for the same notice.
+     */
+    private fun announce(unread: List<Notice>) {
+        if (unread.isEmpty() || menu != null || !hasWindowFocus()) return
+        val told = prefs.noticesTold
+        val fresh = unread.firstOrNull { it.id !in told && it.id.substringBefore(':') != "home" } ?: return
+        prefs.noticesTold = told.filterTo(HashSet()) { id -> unread.any { it.id == id } } + fresh.id
+        Glass.capsule(this, fresh.icon, fresh.title)
     }
 
     private fun openNotices() {

@@ -554,6 +554,10 @@ class Prefs(ctx: Context) {
         get() = HashSet(p.getStringSet("noticeOff", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticeOff", HashSet(v)).apply()
 
+    /** Bell notices already announced in the top capsule (each is said once). */
+    var noticesTold: Set<String>
+        get() = HashSet(p.getStringSet("noticesTold", emptySet()) ?: emptySet())
+        set(v) = p.edit().putStringSet("noticesTold", HashSet(v)).apply()
     var noticesRead: Set<String>
         get() = HashSet(p.getStringSet("noticesRead", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticesRead", HashSet(v)).apply()

@@ -1562,7 +1562,9 @@ class ExploreActivity : Activity() {
             val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
-        WatchMarks.add(ui, poster, WatchMarks.of(playback, p))
+        val marks = WatchMarks.of(playback, p)
+        WatchMarks.add(ui, poster, marks)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 19, C.TEXT2, 500)
         title.maxLines = 1
