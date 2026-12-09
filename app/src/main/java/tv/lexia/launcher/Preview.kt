@@ -207,9 +207,10 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
     /** The home screen in small, with the background, greeting, clock, weather and card size. */
     /**
      * Ayarlar › Altyazı görünümü: a film still with two subtitle lines in the chosen [look]
-     * (0 Klasik, 1 Kutulu, 2 Kalın, 3 Sarı), [size] (Nuvio's percent) and [offset] (percent above the bottom).
+     * (0 Klasik, 1 Kutulu, 2 Kalın, 3 Sarı), [size] (Nuvio's percent), [offset] (percent above the
+     * bottom), the box's darkness [shade] (percent) and the letters' [edge] (0 none, 2 thin, 3 thick).
      */
-    fun subtitle(look: Int, size: Int, offset: Int): View {
+    fun subtitle(look: Int, size: Int, offset: Int, shade: Int, edge: Int): View {
         stop()
         val box = frame()
         val film = films.firstOrNull() ?: cinema.firstOrNull()
@@ -229,10 +230,10 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         line.setLineSpacing(0f, 1.1f)
         when (look) {
             1 -> {
-                line.background = ui.round(Color.argb(180, 0, 0, 0), 4)
+                line.background = ui.round(Color.argb(shade * 255 / 100, 0, 0, 0), 4)
                 line.setPadding(ui.u(8), ui.u(3), ui.u(8), ui.u(3))
             }
-            else -> line.setShadowLayer(ui.uf(if (look == 2) 3f else 2f), 0f, 0f, Color.BLACK)
+            else -> if (edge > 0) line.setShadowLayer(ui.uf(if (look == 2) edge + 1f else edge.toFloat()), 0f, 0f, Color.BLACK)
         }
         if (look == 3) line.setTextColor(Color.parseColor("#FFD54A"))
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)

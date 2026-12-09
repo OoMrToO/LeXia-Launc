@@ -10,7 +10,7 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 4. Devam Et: "Eskiler" bölümü (yalnızca elle; otomatik temizleme yok), geçmişi silmeden listeden kaldırma, yeni sezon, süre farkı denetimi, yedekte kayıt kayıt birleştirme.
 5. Keşif: oyuncu/yönetmen/konu sinyalleri, öneri gerekçesi, tercih sıfırlama, "Senin için" satırı, Wish.kt ile cümleyle arama (ücretli yapay zekâ yok).
 6. İçerik merkezi: Ülke/Oyuncu/Yönetmen/Dil süzgeçleri, tekrar ayıklama, "hangi sağlayıcılarda aranır"; kendi listeler.
-7. Detay: senarist/ekip, film serisi, bölüm durumu; oyuncu ve yönetmen takibi.
+7. Detay: senarist/ekip, film serisi, bölüm durumu; oyuncu ve yönetmen takibi. Takip edilen film ya da dizinin yeni fragmanı çıkınca bildirim (Ayarlar'dan açılıp kapanır).
 8. Ana ekran: yeni satırlar (yeni sezonlar, takip edilen kişiler…), kendi satırın, varsayılana dön, dizi/film ağırlığına göre sıra.
 
 ## Bekleyenler (1 Aralık 2026)

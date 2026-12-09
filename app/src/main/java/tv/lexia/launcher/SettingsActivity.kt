@@ -348,7 +348,9 @@ class SettingsActivity : Activity() {
         previewBox.removeAllViews()
         previewBox.addView(when (kind) {
             "saver" -> preview.saver()
-            "subtitle" -> subLook().let { (look, size, offset) -> preview.subtitle(look, size, offset) }
+            "subtitle" -> subLook().let { (look, size, offset) ->
+                preview.subtitle(look, size, offset, subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it }, subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it })
+            }
             else -> preview.home()
         }, ui.fl(ui.match, ui.match))
     }
@@ -756,13 +758,15 @@ class SettingsActivity : Activity() {
 
     /** Altyazı görünümü's style, size and place, read once (the player's store is slow to ask on every row). */
     private var subNow: Triple<Int, Int, Int>? = null
+    private var subBox: Int? = null
+    private var subEdge: Int? = null
 
     private fun subLook(): Triple<Int, Int, Int> =
         subNow ?: (try { LeXiaNuvio.subtitleLookNow(this) } catch (_: Exception) { Triple(0, 120, 5) }).also { subNow = it }
 
     private fun subtitleLookPage() = Page(
         "Altyazı görünümü", R.drawable.ic_eye, keys = listOf("playSubSize"), preview = "subtitle",
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null }
+        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
     ) {
         listOf(
             Note("Film oynarken altyazılar böyle görünür. Seçtikçe soldaki resimde hemen görürsün."),
@@ -771,6 +775,20 @@ class SettingsActivity : Activity() {
                 "Klasik: beyaz, ince siyah kenarlı. Kutulu: koyu yarı saydam zemin üstünde. Kalın: kalın harf, belirgin kenar. Sarı: eski sinema altyazısı gibi.",
                 listOf(0, 1, 2, 3), SUB_LOOKS,
                 { subLook().first }, { LeXiaNuvio.setSubtitleLook(this, it); subNow = subLook().copy(first = it) }
+            ),
+            choice(
+                "Kutu koyuluğu",
+                "Kutulu stilde yazının arkasındaki zeminin ne kadar koyu olacağı. Açık, görüntüyü daha az kapatır; Koyu, parlak sahnelerde bile okunur.",
+                listOf(45, 70, 90), listOf("Açık", "Orta", "Koyu"),
+                { subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it } },
+                { LeXiaNuvio.setSubtitleBox(this, it); subBox = it }
+            ),
+            choice(
+                "Yazı kenarı",
+                "Klasik, Kalın ve Sarı stillerde harflerin çevresindeki siyah çizgi. Kalın kenar açık renkli sahnelerde okumayı kolaylaştırır.",
+                listOf(0, 2, 3), listOf("Yok", "İnce", "Kalın"),
+                { subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it } },
+                { LeXiaNuvio.setSubtitleEdge(this, it); subEdge = it }
             ),
             choice(
                 "Boyut",
@@ -799,7 +817,7 @@ class SettingsActivity : Activity() {
     private fun playbackTrackingPage() = Page(
         "Oynatma", R.drawable.ic_tv,
         keys = listOf("favSource", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null }
+        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
     ) {
         listOf(
             Header("KAYNAK"),
@@ -846,6 +864,22 @@ class SettingsActivity : Activity() {
                 "LeXia'nın önceki oynatıcısında da videolar yeni oynatıcının koduyla açılır, TV'nin çözemediği sesler (AC3, DTS, TrueHD) onun çözücüsüyle çalınır. " +
                     "Bir videoda sorun olursa kapatıp eski yolla deneyebilirsin.",
                 { prefs.nuvioEngine }, { prefs.nuvioEngine = it }
+            ),
+            Header("SONRAKİ BÖLÜM"),
+            choice(
+                "Sonraki bölüme geçiş",
+                "Bölüm biterken sonraki bölümün kartı çıkar. “Kendiliğinden”de kısa bir geri sayımdan sonra başlar; " +
+                    "“Ben seçince”de sonraki bölüm ancak karttan seçersen başlar. Yeni oynatıcıda çalışır.",
+                listOf(true, false), listOf("Kendiliğinden", "Ben seçince"),
+                { LeXiaNuvio.nextEpisodeAuto(this) }, { LeXiaNuvio.setNextEpisodeAuto(this, it) }
+            ),
+            choice(
+                "Kart ne zaman çıksın",
+                "“Jenerikle” bölümün son birkaç dakikasında, jenerik başlarken çıkar. “Son 2 dakika” her bölümde bitişten iki dakika önce, " +
+                    "“En sonda” ise ancak son saniyelerde çıkar.",
+                listOf(97, -2, 99), listOf("Jenerikle", "Son 2 dakika", "En sonda"),
+                { LeXiaNuvio.nextEpisodeCard(this).let { if (it < 0) -2 else if (it >= 99) 99 else 97 } },
+                { LeXiaNuvio.setNextEpisodeCard(this, it) }
             ),
             Header("SİNEMA SESİ"),
             choice(
