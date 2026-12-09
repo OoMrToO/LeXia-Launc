@@ -49,6 +49,7 @@ class SaverActivity : Activity() {
         super.onCreate(savedInstanceState)
         films = PageSaver.films.filter { it.backdrop.isNotEmpty() }
         if (films.isEmpty()) return finish()
+        soundKeys.watch(this, { prefs.saverSound == 1 }) { trailer }
         // 0 is "leave it to the TV": its own sleep setting decides, the screen is not held on.
         if (prefs.saverHoldMin != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // As the home screen: after the chosen while the TV's own sleep setting has its say again.
@@ -227,6 +228,7 @@ class SaverActivity : Activity() {
     }
 
     override fun onDestroy() {
+        soundKeys.unwatch(this)
         main.removeCallbacksAndMessages(null)
         trailer?.release()
         super.onDestroy()

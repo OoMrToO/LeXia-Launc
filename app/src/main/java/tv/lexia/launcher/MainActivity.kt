@@ -631,6 +631,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         // Nothing waiting on the main thread keeps this closed screen (and its pictures) in memory.
         handler.removeCallbacksAndMessages(null)
+        saverKeys.unwatch(this)
         if (::heroTrailer.isInitialized) heroTrailer.release()
         if (::peek.isInitialized) peek.release()
         if (::heroStage.isInitialized) heroStage.release()
@@ -4484,6 +4485,7 @@ class MainActivity : Activity() {
         stopHeroTrailer()
         if (::peek.isInitialized) peek.pause()
         idle = true
+        saverKeys.watch(this, { idle && prefs.saverSound == 1 }) { if (::heroTrailer.isInitialized) heroTrailer else null }
         styleAmbient()
         // Screensaver plays films in cinemas and coming soon, one of each in turn; it starts on the
         // film that was on the screen, so the picture does not jump to another one.
@@ -4575,6 +4577,7 @@ class MainActivity : Activity() {
     private fun exitIdle() {
         idle = false
         saverKeys.heard = false
+        saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
         if (::heroTrailer.isInitialized) {

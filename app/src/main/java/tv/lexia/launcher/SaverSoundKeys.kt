@@ -1,5 +1,9 @@
 package tv.lexia.launcher
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.view.KeyEvent
 
 /**
@@ -47,5 +51,45 @@ internal class SaverSoundKeys {
             }
         }
         return false
+    }
+
+    private var receiver: BroadcastReceiver? = null
+
+    /**
+     * For TVs that keep the volume keys to themselves (the page never sees them): the TV's own
+     * volume moving is taken as the key. Up brings a silent trailer's sound in, down takes it away;
+     * the TV's volume changes as it did. [trailer] is asked each time (null: none playing).
+     */
+    fun watch(context: Context, on: () -> Boolean, trailer: () -> HeroTrailer?) {
+        if (receiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != android.media.AudioManager.STREAM_MUSIC) return
+                val now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+                val before = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
+                if (now < 0 || before < 0 || now == before || !on()) return
+                val t = trailer() ?: return
+                if (now > before && t.soundReady && !t.heard) {
+                    heard = true
+                    t.setHeard(true)
+                } else if (now < before && t.heard) {
+                    heard = false
+                    t.setHeard(false)
+                }
+            }
+        }
+        receiver = r
+        try {
+            val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else context.registerReceiver(r, f)
+        } catch (_: Exception) {
+            receiver = null
+        }
+    }
+
+    fun unwatch(context: Context) {
+        val r = receiver ?: return
+        receiver = null
+        try { context.unregisterReceiver(r) } catch (_: Exception) {}
     }
 }
