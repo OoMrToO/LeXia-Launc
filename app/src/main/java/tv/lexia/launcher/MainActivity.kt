@@ -2691,7 +2691,7 @@ class MainActivity : Activity() {
     /** "Yarım kalanlar": films and series left half way (İzlediklerim's first tab), last played first. */
     private fun refreshContinue() {
         val left = WatchHistory(this).entries()
-            .filter { e -> WatchMarks.of(playback, e.pick)?.let { it.fraction != null || it.episode != null } == true }
+            .filter { e -> WatchState.of(playback, e, e.pick).continues }
             .map { it.pick }
             .filter { !Remote.isHidden(it) && it.poster.isNotEmpty() }
         // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).

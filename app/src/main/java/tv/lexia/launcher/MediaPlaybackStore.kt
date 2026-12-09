@@ -229,6 +229,42 @@ internal class MediaPlaybackStore(context: Context) {
             .apply()
     }
 
+    /**
+     * The title once kept under [from] is now kept under [to] ([TitleIds]): what was kept under
+     * [from] is copied (where it was left, if more recent; the season sizes and the notices, if
+     * [to] has none). [from]'s own records stay.
+     */
+    fun adoptTitle(from: String, to: String) {
+        if (from.isBlank() || to.isBlank() || from == to) return
+        val old = titleRecords(from)
+        val now = titleRecords(to)
+        val last = old.last.takeIf { it.isNotEmpty() && (now.last.isEmpty() || updatedAt(it) > updatedAt(now.last)) }
+        val key = prefix(to)
+        val e = preferences.edit()
+        last?.let { e.putString("${key}_last", it) }
+        if (now.seasons.isEmpty() && old.seasons.isNotEmpty()) e.putString("${key}_seasons", old.seasons)
+        if (now.found == 0L && old.found > 0L) e.putLong("${key}_found", old.found)
+        if (now.ready == 0L && old.ready > 0L) e.putLong("${key}_ready", old.ready)
+        if (now.noDub == 0L && old.noDub > 0L) e.putLong("${key}_nodub", old.noDub)
+        if (now.dub == 0L && old.dub > 0L) e.putLong("${key}_dub", old.dub)
+        e.apply()
+        changes++
+    }
+
+    private class TitleRecords(val last: String, val seasons: String, val found: Long, val ready: Long, val noDub: Long, val dub: Long)
+
+    private fun titleRecords(watchKey: String): TitleRecords {
+        val key = prefix(watchKey)
+        return TitleRecords(
+            preferences.getString("${key}_last", null).orEmpty(),
+            preferences.getString("${key}_seasons", null).orEmpty(),
+            preferences.getLong("${key}_found", 0L),
+            preferences.getLong("${key}_ready", 0L),
+            preferences.getLong("${key}_nodub", 0L),
+            preferences.getLong("${key}_dub", 0L)
+        )
+    }
+
     private fun prefix(mediaKey: String): String = prefixes.getOrPut(mediaKey) {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(mediaKey.toByteArray(Charsets.UTF_8))

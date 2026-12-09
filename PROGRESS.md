@@ -2,6 +2,17 @@
 
 Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinmez, "Bitti" olarak işaretlenir ve kısa tutulur.
 
+## Büyük geliştirme (9 Aralık, kullanıcı onayladı; sırayla, her adım ayrı güncelleme, her adımdan sonra kullanıcı onayı)
+
+1. **Sağlam içerik kimliği + izleme durumu** (`TitleIds`, `WatchState`): yapılıyor.
+2. Kaynak seçimi: süreli ceza, takılma hafızası (geçici ağ sorunu ≠ sürekli bozuk site), seçim nedeni.
+3. Oynatıcı ve fragman (Nuvio motoru ve çalışan özellikler yeniden yazılmaz): sonraki bölüm geri sayımı ayarı (aç/kapa, süre); fragman ekranı tuş/odak/geri/oynat/sarma davranışı ana oynatıcıyla aynı; fragman açılırken resim korunur; hafif çizim modu (cihaza ve ölçülen çizim hızına göre, iki mod arasında güvenli geçiş); altyazı kutusu koyuluğu ve kenar kalınlığı. **Asla:** resimli zaman çizelgesi, küçük resimli sarma, video kareleri; klasik çubuk kalır.
+4. Devam Et: "Eskiler" bölümü (yalnızca elle; otomatik temizleme yok), geçmişi silmeden listeden kaldırma, yeni sezon, süre farkı denetimi, yedekte kayıt kayıt birleştirme.
+5. Keşif: oyuncu/yönetmen/konu sinyalleri, öneri gerekçesi, tercih sıfırlama, "Senin için" satırı, Wish.kt ile cümleyle arama (ücretli yapay zekâ yok).
+6. İçerik merkezi: Ülke/Oyuncu/Yönetmen/Dil süzgeçleri, tekrar ayıklama, "hangi sağlayıcılarda aranır"; kendi listeler.
+7. Detay: senarist/ekip, film serisi, bölüm durumu; oyuncu ve yönetmen takibi.
+8. Ana ekran: yeni satırlar (yeni sezonlar, takip edilen kişiler…), kendi satırın, varsayılana dön, dizi/film ağırlığına göre sıra.
+
 ## Bekleyenler (1 Aralık 2026)
 
 - **Kabul edildi (9 Aralık), sırayla yapılıyor (1, 2, 26, 28, 29, 30 bitti; kalan 10, 11, 13, 15, 16, (a), (b)):** (1) hazır derleme profili; (2) APK küçültme; (10) film sayfasında "Netflix'te var" rozeti + tek tuşla o uygulamada aç; (11) afişte "TR Dublaj / TR Altyazı" cam rozeti; (13) canlı afiş (odakta hafif eğilme + ışık yansıması); (15) cam bildirim kapsülü (üstten kayar, 3 sn); (16) yaylı hareket; (26) kaynak kartında "Bu siteyi önerme" (Ayarlar'dan geri); (28) sonraki bölüme oynatıcı kapanmadan geçiş; (29) Türkçe altyazı kaynak sayfasında önceden hazır; (30) iki kaynak yarışı (ilk ikisi birlikte açılır, önce görüntü veren kalır). Ayrıca 5 Aralık'tan (a) ve (b). "Film 3,5 sn'de başlasın" gerekmedi: oynatıcı zaten 3 sn tamponla başlıyor. Renkli tuşlar zaten vardı; Yeşil = Yarım kalanlar yapıldı.

@@ -74,7 +74,8 @@ class Pick(
         }?.key ?: trailer
     }
 
-    val key: String get() = backdrop.ifEmpty { title }
+    /** The key everything about this title is kept under: its picture's, or the one it was first kept under ([TitleIds]). */
+    val key: String get() = TitleIds.key(this)
 
     /** "2026 · 2 sa 25 dk · Dram, Aksiyon", or the stored line for older data. */
     fun details(maxGenres: Int = 3): String {

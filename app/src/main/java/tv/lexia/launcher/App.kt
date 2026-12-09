@@ -29,6 +29,8 @@ class App : Application() {
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
         Guard.started(this)
+        // Before any page reads a title's key: the kept titles, under one lasting key each.
+        TitleIds.init(this)
         // An app installed or removed: the app list is read again (it is kept for 30 s otherwise).
         try {
             val f = android.content.IntentFilter().apply {

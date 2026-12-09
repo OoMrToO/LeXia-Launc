@@ -453,6 +453,7 @@ class Prefs(ctx: Context) {
     var watchlist: List<Pick>
         get() = picks("watch", p.getString("watch", "[]"))
         set(v) {
+            TitleIds.remember(v)
             putStr("watch", JSONArray(v.map { it.toJson() }).toString())
             // Remember when each film came in, for "Listende 3 haftadır bekliyor".
             val old = listAdded
@@ -473,7 +474,10 @@ class Prefs(ctx: Context) {
         } catch (e: Exception) {
             emptyList()
         }
-        set(v) = putStr("recentFilms", JSONArray(v.take(12).map { it.toJson() }).toString())
+        set(v) {
+            TitleIds.remember(v.take(12))
+            putStr("recentFilms", JSONArray(v.take(12).map { it.toJson() }).toString())
+        }
 
     fun addRecent(film: Pick) {
         recent = listOf(film) + recent.filter { it.key != film.key }
@@ -482,7 +486,10 @@ class Prefs(ctx: Context) {
     /** Films to remind about on their Turkish release day. */
     var reminders: List<Pick>
         get() = picks("remind", p.getString("remind", "[]"))
-        set(v) = putStr("remind", JSONArray(v.map { it.toJson() }).toString())
+        set(v) {
+            TitleIds.remember(v)
+            putStr("remind", JSONArray(v.map { it.toJson() }).toString())
+        }
 
     /** First-run guide: started once (skips the welcome), done when finished. */
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
