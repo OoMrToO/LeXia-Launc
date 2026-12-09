@@ -688,6 +688,15 @@ class SettingsActivity : Activity() {
                 action = { LiveTv.chooseGroups(this) { refreshValues() } }
             ),
             Row(
+                "Kendiliğinden kapatılanlar",
+                "LeXia'yı çökerten bir kanal eklentisi bir günlüğüne kendiliğinden kapanır, geri kalan her şey çalışır; ertesi gün yeniden denenir. Burada hemen geri açabilirsin.",
+                value = {
+                    val n = try { com.nuvio.tv.LeXiaLiveSources.crashedIds(this).size } catch (_: Throwable) { 0 }
+                    if (n == 0) "Yok" else "$n eklenti"
+                },
+                action = { closedProviders() }
+            ),
+            Row(
                 "Canlı TV ses eşitleme",
                 "Kanal değişince biri bağırıp öbürü fısıldamasın: yüksek sesler kısılır, alçaklar açılır. Yalnızca Canlı TV'de.",
                 value = { if (prefs.liveEvenSound) "Açık" else "Kapalı" },
@@ -1150,6 +1159,22 @@ class SettingsActivity : Activity() {
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
     private val FIXED_PLATFORMS = listOf("Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD", "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV")
 
+    /** The live providers LeXia left out after they crashed it: OK on one takes it back. */
+    private fun closedProviders() {
+        val closed = try { com.nuvio.tv.LeXiaLiveSources.crashedNamed(this) } catch (_: Throwable) { emptyList() }
+        if (closed.isEmpty()) {
+            Glass.toast(this, "Kapatılan eklenti yok")
+            return
+        }
+        Dialogs.choose(this, "Tekrar açılsın", closed.map { it.second }) { i ->
+            val (id, name) = closed.getOrNull(i) ?: return@choose
+            try { com.nuvio.tv.LeXiaLiveSources.forgive(this, id) } catch (_: Throwable) {}
+            LiveTv.forgetLoaded()
+            Glass.toast(this, "$name tekrar açıldı")
+            refreshValues()
+        }
+    }
+
     /** The channels put out of sight in Canlı TV: OK on one brings it back; "Hepsini geri getir" on top. */
     private fun hiddenChannels() {
         val gone = LiveTv.hiddenChannels(this).toList()
@@ -1585,15 +1610,24 @@ class SettingsActivity : Activity() {
                 "Önbelleği temizle",
                 "İndirilen film görsellerini ve geçici dosyaları siler; ana ekran onları yeniden indirir.",
                 action = {
-                    var freed = 0L
-                    cacheDir.walkBottomUp().forEach {
-                        if (it != cacheDir) {
-                            if (it.isFile) freed += it.length()
-                            it.delete()
+                    // Thousands of pictures: deleted off the main thread (the page must not freeze).
+                    val dir = cacheDir
+                    Thread {
+                        var freed = 0L
+                        try {
+                            dir.walkBottomUp().forEach {
+                                if (it != dir) {
+                                    if (it.isFile) freed += it.length()
+                                    it.delete()
+                                }
+                            }
+                        } catch (_: Throwable) {
                         }
-                    }
-                    Cache.clearRequested = true
-                    Glass.toast(this, "Temizlendi (${freed / 1024} KB)")
+                        runOnUiThread {
+                            Cache.clearRequested = true
+                            if (!isFinishing && !isDestroyed) Glass.toast(this, "Temizlendi (${freed / 1024} KB)")
+                        }
+                    }.start()
                 }
             ),
             Row(

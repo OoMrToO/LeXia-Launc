@@ -148,6 +148,27 @@ object LeXiaLiveSources {
         }
     }
 
+    /** The providers left out now ([crashedIds]), with their names, for Ayarlar. */
+    fun crashedNamed(context: Context): List<Pair<String, String>> {
+        val ids = crashedIds(context)
+        if (ids.isEmpty()) return emptyList()
+        val names = runCatching { runBlocking { LeXiaNuvio.pluginDataStore(context).scrapers.first().associate { it.id to it.name } } }.getOrNull().orEmpty()
+        return ids.map { it to (names[it] ?: it) }
+    }
+
+    /** The owner takes [id] back ("Tekrar aç"): it is no longer left out. */
+    fun forgive(context: Context, id: String) {
+        synchronized(this) {
+            val list = File(context.filesDir, CRASHED_FILE)
+            runCatching {
+                val kept = list.takeIf { it.exists() }?.readLines().orEmpty().filter { it.substringBefore('\t') != id }
+                list.writeText(kept.joinToString("\n"))
+            }
+            // Not read again from the marks: a provider running now has one, and is no crash.
+            crashedRead = (crashedRead ?: crashedIds(context)) - id
+        }
+    }
+
     /** [block] with a mark on disk naming [id] while it runs (see [crashedIds]). */
     private inline fun <T> marked(context: Context, id: String, block: () -> T): T {
         // The marks of the last run are read before this run leaves any.

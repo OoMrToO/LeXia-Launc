@@ -1237,11 +1237,6 @@ internal object LiveTv {
      */
     fun watch(a: Activity, ch: Channel, list: List<Channel>, group: String, request: Int, opening: () -> Unit, failed: () -> Unit) {
         val app = a.applicationContext
-        val (every, groups) = playerGroups(app)
-        val withChosen = if (every.any { it.key == ch.key }) every else every + ch
-        // A category the player does not know (opened from elsewhere): the page's own list.
-        val named = if (groups.any { it.name == group }) groups else groups + LeXiaLive.Group(group, list.map { it.key })
-        LeXiaLive.set((withChosen + list).distinctBy { it.key }.map(::item), named, ch.key, group)
         LeXiaLive.refresh = { key -> byKey(key)?.let { c -> fetchNow(app, c); item(c) } }
         LeXiaLive.resolver = { key, attempt -> candidate(app, key, attempt) }
         readHealth(app)
@@ -1277,10 +1272,21 @@ internal object LiveTv {
         }
         opening()
         Thread {
+            // The player's channel list is made here, not on the main thread (thousands of channels).
+            val made = try {
+                val (every, groups) = playerGroups(app)
+                val withChosen = if (every.any { it.key == ch.key }) every else every + ch
+                // A category the player does not know (opened from elsewhere): the page's own list.
+                val named = if (groups.any { it.name == group }) groups else groups + LeXiaLive.Group(group, list.map { it.key })
+                (withChosen + list).distinctBy { it.key }.map(::item) to named
+            } catch (_: Throwable) {
+                listOf(item(ch)) to listOf(LeXiaLive.Group(group, listOf(ch.key)))
+            }
             val first = try { candidate(app, ch.key, 0) } catch (e: Throwable) { null }
             a.runOnUiThread {
                 OpenGate.done()
                 if (a.isFinishing) return@runOnUiThread
+                LeXiaLive.set(made.first, made.second, ch.key, group)
                 val c = first
                 if (c == null) {
                     failed()
@@ -1691,7 +1697,8 @@ internal object LiveTv {
     fun favouriteAll(ctx: Context, keys: Collection<String>, on: Boolean): Int {
         val list = favourites(ctx).toMutableList()
         val before = list.size
-        if (on) keys.forEach { if (it !in list) list.add(it) } else list.removeAll(keys.toSet())
+        // Sets, not lists: "all 5,000 channels" must not take seconds.
+        if (on) { val have = list.toHashSet(); keys.forEach { if (have.add(it)) list.add(it) } } else list.removeAll(keys.toSet())
         Prefs(ctx).liveFav = JSONArray(list).toString()
         return kotlin.math.abs(list.size - before)
     }
@@ -1699,7 +1706,8 @@ internal object LiveTv {
     /** Puts every one of [keys] out of sight; how many were not already. */
     fun hideAll(ctx: Context, keys: Collection<String>): Int {
         val list = keys(Prefs(ctx).liveHiddenChannels).toMutableList()
-        val add = keys.filter { it !in list }.distinct()
+        val have = list.toHashSet()
+        val add = keys.filter { it !in have }.distinct()
         list.addAll(add)
         Prefs(ctx).liveHiddenChannels = JSONArray(list).toString()
         return add.size
@@ -1725,7 +1733,8 @@ internal object LiveTv {
         val o = try { JSONObject(p.liveNumbers.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
         val given = keys.distinct().take(10_000 - start).mapIndexed { i, k -> k to (start + i) }
         val numbers = given.map { it.second.toString() }.toSet()
-        o.keys().asSequence().toList().filter { k -> given.none { it.first == k } && o.optString(k) in numbers }.forEach { o.remove(it) }
+        val givenKeys = given.mapTo(HashSet()) { it.first }
+        o.keys().asSequence().toList().filter { k -> k !in givenKeys && o.optString(k) in numbers }.forEach { o.remove(it) }
         given.forEach { (k, n) -> o.put(k, n.toString()) }
         p.liveNumbers = o.toString()
         channels = own(ctx, channels)
@@ -1772,7 +1781,8 @@ internal object LiveTv {
         val all = myGroups(ctx).toMutableList()
         val at = all.indexOfFirst { it.first == n }
         val had = if (at >= 0) all[at].second else emptyList()
-        val add = keys.filter { it !in had }.distinct()
+        val hadSet = had.toHashSet()
+        val add = keys.filter { it !in hadSet }.distinct()
         if (at >= 0) all[at] = n to had + add else all.add(n to add)
         saveGroups(ctx, all)
         return add.size

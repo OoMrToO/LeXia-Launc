@@ -894,8 +894,11 @@ class LiveTvActivity : Activity() {
         val k = letters(q)
         if (k.isEmpty()) return emptyList()
         val n = q.trim().toIntOrNull()
-        return LiveTv.shownChannels(this).filter { (n != null && it.number == n) || letters(it.name).contains(k) }
-            .sortedBy { if (letters(it.name).startsWith(k) || (n != null && it.number == n)) 0 else 1 }
+        // Each name made into letters once (thousands of channels: not twice per channel).
+        return LiveTv.shownChannels(this).asSequence().map { it to letters(it.name) }
+            .filter { (ch, l) -> (n != null && ch.number == n) || l.contains(k) }
+            .sortedBy { (ch, l) -> if (l.startsWith(k) || (n != null && ch.number == n)) 0 else 1 }
+            .map { it.first }.toList()
     }
 
     private fun search() {
