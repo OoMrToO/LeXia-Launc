@@ -1237,6 +1237,10 @@ class MediaSourcePickerActivity : Activity() {
                     // So does one that keeps failing here (marked at the end of the list too): a
                     // "1080p" label must not spend a try on a site that has stopped opening.
                     .thenBy { memory.unreliable(sourceName(it.value)) }
+                    // A site sitting out a time out (it failed twice in a row lately), then one that
+                    // keeps stopping while the others play: after the rest, still tried when nothing else is left.
+                    .thenBy { memory.penalized(sourceName(it.value)) }
+                    .thenBy { memory.shaky(sourceName(it.value)) }
                     .thenByDescending { likeness(it.value, wanted) }
                     // Turkish dubbed copies before the others, as in the list (TV, 30 Kasım / 1 Aralık).
                     .thenByDescending { it.value.tags.turkish == "Dublaj" }
@@ -1244,7 +1248,9 @@ class MediaSourcePickerActivity : Activity() {
                     .thenByDescending { honestTier(it.value) }
                     // Within it, sites that played before come before ones that would not open,
                     .thenByDescending { memory.trust(sourceName(it.value)) }
-                    // then the ones that played lately, then the ones that start within a few seconds.
+                    // then the ones that play without stopping, the ones that played lately, then
+                    // the ones that start within a few seconds.
+                    .thenByDescending { memory.steady(sourceName(it.value)) }
                     .thenByDescending { memory.playedLately(sourceName(it.value)) }
                     .thenByDescending { memory.fast(sourceName(it.value)) }
                     .thenByDescending { score(it.value) }
@@ -1576,8 +1582,15 @@ class MediaSourcePickerActivity : Activity() {
                     }
                 }
             } else if (opened?.seen == true || opened?.finished == true) {
-                // Its picture came this time (not a place or an "İzlendi" kept from before).
-                memory.played(site)
+                // Its picture came this time (not a place or an "İzlendi" kept from before). How
+                // steadily it played (takılma hafızası): one that kept stopping is not forgiven.
+                val playedMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_PLAYED_MS, 0L) ?: 0L
+                val shook = playedMs > 0 && PlayFailure.online(this) && memory.playback(
+                    site, playedMs,
+                    data?.getIntExtra(LeXiaPlayerActivity.RESULT_STALLS, 0) ?: 0,
+                    data?.getLongExtra(LeXiaPlayerActivity.RESULT_STALL_MS, 0L) ?: 0L
+                )
+                memory.played(site, heal = !shook)
             }
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
             if (startMs > 0 && !failedNow) memory.started(site, startMs)
@@ -1618,7 +1631,7 @@ class MediaSourcePickerActivity : Activity() {
                     autoRetries++
                     nextTry = next
                     status.text = "${why.text}  ·  Sonraki kaynak açılıyor: ${sourceName(next)}" +
-                        if (memory.proven(sourceName(next))) " (daha önce sorunsuz çalıştı)" else ""
+                        whyChosen(next).takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                     handler.postDelayed(tryNext, RETRY_PAUSE_MS)
                 } else if (wasAuto && stream != null && (stream.url != resumed?.url)) {
                     // LeXia stops trying by itself: said plainly, with what to do, not a silent list.
@@ -2225,9 +2238,28 @@ class MediaSourcePickerActivity : Activity() {
             stream.url == bestUrl -> "★ Senin için"
             memory.proven(name) && memory.fast(name) -> "✓ Sorunsuz  ·  Hızlı"
             memory.proven(name) -> "✓ Sorunsuz"
+            memory.steady(name) -> "✓ Takılmadan"
             memory.fast(name) -> "⚡ Hızlı"
             else -> null
         }
+    }
+
+    /**
+     * Why LeXia would start [stream] by itself, in at most two plain reasons, what this TV saw first
+     * ("Daha önce sorunsuz oynadı · Takılmadan oynuyor"); empty when nothing speaks for it.
+     */
+    private fun whyChosen(stream: MediaStream): String {
+        val name = sourceName(stream)
+        val turkishSub = stream.tags.turkish == "Altyazılı" ||
+            stream.subtitles.any { Lang.code(it.language).ifBlank { Lang.code(it.label) } == "tr" }
+        return listOfNotNull(
+            "Daha önce sorunsuz oynadı".takeIf { memory.proven(name) },
+            "Takılmadan oynuyor".takeIf { memory.steady(name) },
+            "Hızlı açılıyor".takeIf { memory.fast(name) },
+            "Türkçe dublaj".takeIf { stream.tags.turkish == "Dublaj" },
+            "Türkçe altyazı".takeIf { stream.tags.turkish != "Dublaj" && turkishSub },
+            "Yüksek kalite".takeIf { honestTier(stream) >= 3 }
+        ).take(2).joinToString("  ·  ")
     }
 
     /** The same site's copies: OK lets one choose among them. */
@@ -2323,6 +2355,8 @@ class MediaSourcePickerActivity : Activity() {
             broken -> failed[stream.url] ?: "Oynatılamadı"
             trouble.isNotEmpty() -> trouble
             memory.unreliable(site) -> "Sık açılmıyor"
+            memory.penalized(site) -> "Bir süre denenmiyor"
+            memory.shaky(site) -> "Sık takılıyor"
             else -> ""
         }
         val line = TextView(this).apply {
@@ -2457,7 +2491,9 @@ class MediaSourcePickerActivity : Activity() {
             setPadding(0, dp(4), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = listOfNotNull(memoryBadge(stream), sourceName(stream), sizeText(stream).takeIf { it.isNotBlank() }).joinToString("  ·  ")
+            // Why this one (the reasons LeXia chose it), then the site and the size.
+            val why = whyChosen(stream).takeIf { it.isNotBlank() }?.let { "★ $it" }
+            text = listOfNotNull(why ?: memoryBadge(stream), sourceName(stream), sizeText(stream).takeIf { it.isNotBlank() }).joinToString("  ·  ")
             textSize = 16f
             setTextColor(Color.argb(195, 255, 255, 255))
             typeface = ui.font(500)
