@@ -160,8 +160,6 @@ class MediaSourcePickerActivity : Activity() {
     private var streams: List<MediaStream> = emptyList()
     /** Sources left out for a picture below the lowest wanted (their addresses, counted once). */
     private val lowHidden = HashSet<String>()
-    /** Sources of sites the owner asked not to be offered ("Bu siteyi önerme"; Ayarlar › Oynatma brings them back). */
-    private val siteHidden = HashSet<String>()
     /** Sources whose file says it is another episode or film (WrongFile): off the list unless nothing else came. */
     private val wrongHidden = ArrayList<MediaStream>()
     /** Subtitles from subtitle add-ons (OpenSubtitles and the like); they go with whichever source is played. */
@@ -248,6 +246,11 @@ class MediaSourcePickerActivity : Activity() {
             handler.removeCallbacks(tryNext)
             nextTry = null
             updateStatus()
+        }
+        // Menü: Sırala, Grupla, Bitince uyu (no buttons on the page).
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && likedScreen == null) {
+            if (event.action == KeyEvent.ACTION_UP) showOptions()
+            return true
         }
         // ◀ ▶ held down stays in its row of sources (as on every LeXia page).
         if (Press.heldOutOfRow(this, event)) return true
@@ -339,16 +342,8 @@ class MediaSourcePickerActivity : Activity() {
             heading.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         }
         top.addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val manage = action("Kaynakları yönet").apply {
-            setOnClickListener {
-                startActivity(Intent(this@MediaSourcePickerActivity, MediaAddonsActivity::class.java))
-            }
-        }
-        // Sırala, Grupla and Bitince uyu in one sheet: the page starts with the sources, not with
-        // a row of switches (TV, 29 Kasım).
-        val options = action("Seçenekler").apply { setOnClickListener { showOptions() } }
-        top.addView(options, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
-        top.addView(manage)
+        // No buttons up here (TV, 9 Aralık: "sadelik istiyorum"): Sırala, Grupla, Bitince uyu are on
+        // the remote's Menü key ([showOptions]); the sources are managed in Ayarlar › Medya kaynakları.
         root.addView(top)
 
         status = TextView(this).apply {
@@ -414,8 +409,6 @@ class MediaSourcePickerActivity : Activity() {
         scroll.addView(content)
         root.addView(ui.clipBox(scroll), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(withBackdrop(root))
-        // The remote starts on a button; a focused container would swallow every D-pad press.
-        manage.requestFocus()
     }
 
     private fun updateSourceControls() {
@@ -1006,7 +999,6 @@ class MediaSourcePickerActivity : Activity() {
         val mine = ++generation
         streams = emptyList()
         lowHidden.clear()
-        siteHidden.clear()
         wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
@@ -1105,10 +1097,9 @@ class MediaSourcePickerActivity : Activity() {
         // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
         val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
         wrongHidden.addAll(wrong)
-        // "Bu siteyi önerme": the owner's left-out sites never come (counted, as the low ones).
+        // "Bu siteyi önerme": the owner's left-out sites never come.
         val sitesOff = prefs.sitesOff.mapTo(HashSet()) { it.trim().lowercase(Locale.forLanguageTag("tr-TR")) }
         val off = if (sitesOff.isEmpty()) emptyList() else (kept - wrong.toSet()).filter { siteKey(it) in sitesOff }
-        siteHidden.addAll(off.map { it.url })
         val fresh = kept - wrong.toSet() - off.toSet()
         if (fresh.isEmpty()) return
         val first = streams.isEmpty()
@@ -1616,17 +1607,27 @@ class MediaSourcePickerActivity : Activity() {
                     failed[stream.url] = why.text
                     if (remembered("choices") == signature(stream)) remember("choices", "")
                 }
-                if (stream != null && resumed != null && stream.url == resumed.url) {
-                    // The last source no longer opens (its address expired, or it was too slow): the
-                    // list opens, and whichever source is chosen goes on from the same minute (it is
-                    // forgotten above, unless only the connection dropped).
-                    auto = Auto.NO
-                    status.text = "Son kaynak açılmadı  ·  ${why.text}" + if (searching) "  ·  Bir kaynak seç (aranıyor…)" else "  ·  Bir kaynak seç"
+                val resumedFailed = stream != null && resumed != null && stream.url == resumed.url
+                if (resumedFailed) {
+                    // "Devam et": the last source no longer opens (its address expired, or it was too
+                    // slow). Not the list (TV, 9 Aralık: "açar gibi yapıp kaynak sayfasına attı"): the
+                    // best other source opens by itself from the same minute; still searching, the
+                    // best one when the search ends. Only with the connection down, the list.
+                    resumeSite = ""
+                    auto = if (why.tryAnother) Auto.BEST else Auto.NO
+                    status.text = "Son kaynak açılmadı  ·  " + if (why.tryAnother) "en iyi kaynak açılıyor…" else "${why.text}  ·  Bir kaynak seç"
                 }
                 if (streams.isNotEmpty()) renderStreams()
-                // LeXia chose that one: the next best is tried by itself, after a moment to read why.
-                // A few tries at most; when the connection is down, none.
-                val next = if (wasAuto && why.tryAnother && autoRetries < MAX_AUTO_RETRIES) best() else null
+                // LeXia chose that one (or "Devam et" did): the next best is tried by itself, after a
+                // moment to read why. A few tries at most; when the connection is down, none.
+                val next = if ((wasAuto || resumedFailed) && why.tryAnother && autoRetries < MAX_AUTO_RETRIES) best() else null
+                // Nothing else found yet: the search's end opens the best ([searchDone], auto stays BEST);
+                // nothing at all: the list, said plainly.
+                if (resumedFailed && next == null && !searching) {
+                    auto = Auto.NO
+                    status.text = "Son kaynak açılmadı  ·  ${why.text}  ·  Bir kaynak seç"
+                }
+                if (next != null) auto = Auto.NO
                 if (next != null) {
                     autoRetries++
                     nextTry = next
@@ -1815,7 +1816,7 @@ class MediaSourcePickerActivity : Activity() {
      * Hepsi · Dublaj · Altyazılı · 4K as one glass capsule (as the other screens' tabs), each with
      * its count; only the kinds there are. Nothing when it would not narrow anything.
      */
-    private fun addSourceFilter(usable: List<MediaStream>, notes: String): Boolean {
+    private fun addSourceFilter(usable: List<MediaStream>): Boolean {
         val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K")
             .map { (k, name) -> Triple(k, name, usable.count { passesFilter(it, k) }) }
             .filter { it.first == "" || it.third > 0 }
@@ -1871,12 +1872,6 @@ class MediaSourcePickerActivity : Activity() {
             typeface = ui.font(700)
         }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(24) })
         line.addView(bar, LinearLayout.LayoutParams(-2, -2))
-        if (notes.isNotEmpty()) line.addView(TextView(this).apply {
-            text = notes
-            textSize = 14f
-            setTextColor(Color.argb(150, 255, 255, 255))
-            typeface = ui.font(600)
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(24) })
         content.addView(line, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(20) })
         return true
     }
@@ -1925,15 +1920,10 @@ class MediaSourcePickerActivity : Activity() {
         // only when nothing else is left do they stay, to be tried again.
         val allFailed = streams.all { it.url in failed }
         val gone = if (allFailed) 0 else streams.count { it.url in failed }
-        // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K (as the approved drawing).
-        val notes = listOfNotNull(
-            "$gone açılmadı, çıkarıldı".takeIf { gone > 0 },
-            "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() },
-            "${siteHidden.size} önerilmeyen siteden".takeIf { siteHidden.isNotEmpty() },
-            "${wrongHidden.size} yanlış dosya ayıklandı".takeIf { wrongHidden.isNotEmpty() }
-        ).joinToString("  ·  ")
-        if (!addSourceFilter(streams.filter { allFailed || it.url !in failed }, notes)) {
-            addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}" + (if (notes.isNotEmpty()) "  ·  $notes" else ""))
+        // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K. What was left out is
+        // not counted on the page (TV, 9 Aralık: too much writing).
+        if (!addSourceFilter(streams.filter { allFailed || it.url !in failed })) {
+            addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}")
             addSourceSummary()
         }
 
@@ -2170,7 +2160,6 @@ class MediaSourcePickerActivity : Activity() {
             val key = siteKey(stream)
             prefs.sitesOff = prefs.sitesOff + name
             val gone = streams.filter { siteKey(it) == key }
-            siteHidden.addAll(gone.map { it.url })
             streams = streams - gone.toSet()
             if (bestUrl != null && gone.any { it.url == bestUrl }) bestUrl = null
             Glass.toast(this, "$name artık önerilmeyecek")
@@ -2206,7 +2195,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(96), 1f).apply {
+                val params = LinearLayout.LayoutParams(0, dp(104), 1f).apply {
                     if (i > 0) leftMargin = dp(12)
                 }
                 if (stream == null) {
@@ -2291,22 +2280,16 @@ class MediaSourcePickerActivity : Activity() {
             res >= 1080 -> 1
             else -> 0
         }
-        val radius = dp(16).toFloat()
-        fun look(focused: Boolean) = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            when (tier) {
-                2 -> intArrayOf(Color.parseColor("#7A5E14"), Color.parseColor("#3D2F0B"))
-                1 -> intArrayOf(Color.parseColor("#5A3EC8"), Color.parseColor("#34247F"))
-                else -> intArrayOf(Color.argb(200, 46, 46, 54), Color.argb(200, 30, 30, 36))
-            }
-        ).apply {
+        val radius = dp(18).toFloat()
+        // Dark glass for every source (TV, 9 Aralık: the purple and yellow plates looked cheap); the
+        // picture class is in the words. Chosen: the white plate with dark text, as everywhere.
+        fun look(focused: Boolean) = GradientDrawable().apply {
             cornerRadius = radius
-            if (focused) setStroke(dp(3), Color.WHITE)
-            else setStroke(dp(1), when (tier) {
-                2 -> Color.argb(90, 242, 201, 76)
-                1 -> Color.argb(70, 190, 170, 255)
-                else -> Color.argb(38, 255, 255, 255)
-            })
+            if (focused) setColor(Color.WHITE)
+            else {
+                setColor(Color.argb(150, 20, 20, 26))
+                setStroke(dp(1), if (tier == 2) Color.argb(110, 242, 201, 76) else Color.argb(40, 255, 255, 255))
+            }
         }
         val tile = FrameLayout(this).apply {
             background = look(false)
@@ -2319,31 +2302,27 @@ class MediaSourcePickerActivity : Activity() {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(12), dp(10))
+            setPadding(dp(16), dp(10), dp(14), dp(10))
         }
         val site = sourceName(stream).ifBlank { "Kaynak $number" }
         val trouble = stream.tags.troubleOn(tv)
-        val qualityText = stream.tags.resolutionName.ifBlank { "Kalite ?" }
+        // Unknown picture class: nothing written (no "Kalite ?"), the site's name leads.
         val quality = TextView(this).apply {
-            text = qualityText
-            textSize = if (stream.tags.resolutionName.isBlank()) 17f else 22f
-            setTextColor(when (tier) {
-                2 -> Color.parseColor("#F5CF5A")
-                1 -> Color.parseColor("#D9CEFF")
-                else -> Color.argb(200, 255, 255, 255)
-            })
+            text = stream.tags.resolutionName
+            textSize = 20f
+            setTextColor(if (tier == 2) Color.parseColor("#F5CF5A") else Color.WHITE)
             typeface = ui.font(800)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         val name = TextView(this).apply {
             text = site
-            textSize = 15f
-            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTextColor(Color.argb(225, 255, 255, 255))
             typeface = ui.font(700)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         }
         val sound = when {
             stream.tags.turkish == "Dublaj" -> "Dublaj"
@@ -2362,11 +2341,11 @@ class MediaSourcePickerActivity : Activity() {
         val line = TextView(this).apply {
             text = warn.ifEmpty { listOf(sound, sizeText(stream), more).filter { it.isNotBlank() }.joinToString("  ·  ") }
             textSize = 12f
-            setTextColor(if (warn.isNotEmpty()) Color.parseColor("#FFB4A0") else Color.argb(170, 255, 255, 255))
+            setTextColor(if (warn.isNotEmpty()) Color.parseColor("#FFB4A0") else Color.argb(160, 255, 255, 255))
             typeface = ui.font(500)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, dp(3), 0, dp(2))
         }
         // The quality and, on its right, the small marks: they share the line, never cover each other.
         val top = LinearLayout(this).apply {
@@ -2374,6 +2353,7 @@ class MediaSourcePickerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         top.addView(quality, LinearLayout.LayoutParams(0, -2, 1f))
+        if (stream.tags.resolutionName.isBlank()) quality.visibility = View.GONE
         column.addView(top, LinearLayout.LayoutParams(-1, -2))
         column.addView(name)
         column.addView(line)
@@ -2419,6 +2399,10 @@ class MediaSourcePickerActivity : Activity() {
         }
         tile.setOnFocusChangeListener { view, focused ->
             view.background = look(focused)
+            ink(view, focused)
+            // On white, the 4K gold and the warning red are too pale: dark, like the rest.
+            quality.setTextColor(if (focused) C.INK else if (tier == 2) Color.parseColor("#F5CF5A") else Color.WHITE)
+            if (warn.isNotEmpty()) line.setTextColor(if (focused) Color.parseColor("#B3261E") else Color.parseColor("#FFB4A0"))
             grow(view, focused, 1.06f)
             if (focused) focusedUrl = stream.url
         }

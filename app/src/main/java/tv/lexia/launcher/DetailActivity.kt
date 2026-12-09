@@ -381,6 +381,7 @@ class DetailActivity : Activity() {
         meta.addView(facts)
         if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, left = 20))
         val quality = ui.hbox()
+        quality.gravity = Gravity.CENTER_VERTICAL
         quality.visibility = View.GONE
         meta.addView(quality, ui.ll(w, w, left = 20))
         top.addView(meta, ui.ll(w, w, top = 20))
@@ -546,11 +547,18 @@ class DetailActivity : Activity() {
         // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
         val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
         if (platforms.isNotEmpty()) {
-            val line = ui.text("İzlenebileceği yer:  " + platforms.joinToString("  ·  "), 18, C.TEXT2, 500)
-            line.maxLines = 1
-            line.ellipsize = TextUtils.TruncateAt.END
-            line.maxWidth = ui.u(1100)
-            top.addView(line, ui.ll(w, w, top = 8))
+            // Platform rozeti: each platform in its own colour ("NETFLIX" on red); only telling where
+            // it is, LeXia still plays it from its own sources.
+            val line = ui.hbox()
+            line.gravity = Gravity.CENTER_VERTICAL
+            line.addView(ui.text("Platformda var", 18, C.TEXT2, 500), ui.ll(w, w, right = 14))
+            for (name in platforms.take(4)) {
+                val b = ui.whereBadge()
+                ui.setWhere(b, name)
+                b.text = name.uppercase(Locale("tr", "TR"))
+                line.addView(b, ui.ll(w, w, right = 10))
+            }
+            top.addView(line, ui.ll(w, w, top = 10))
         }
         top.addView(voices, ui.ll(w, w, top = 8))
         // "Hangi sağlayıcılarda aranır": the add-ons and providers a source is looked for in, for this kind.
@@ -1825,6 +1833,10 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 row.removeAllViews()
+                // "En iyi kopya": the best copy found that this TV can play as it is.
+                val head = ui.text("EN İYİ KOPYA", 14, C.TEXT2, 800)
+                head.letterSpacing = 0.14f
+                row.addView(head, ui.ll(ui.wrap, ui.wrap, right = 12))
                 for (b in bits) {
                     val v = ui.text(b, 16, C.TEXT, 700)
                     v.letterSpacing = 0.06f
