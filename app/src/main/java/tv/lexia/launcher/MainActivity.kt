@@ -420,10 +420,7 @@ class MainActivity : Activity() {
             t.onFinished = { if (idle && saverShown) next() else schedule() }
             // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
             t.height = if (prefs.heroTrailerHd && !Fx.lite) 1080 else 720
-            t.onStutter = {
-                prefs.heroTrailerHd = false
-                t.height = 720
-            }
+            t.onStutter = { t.stepDown(prefs) }
             t.onShowing = { on ->
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
                 if (idle) saverTrailerShowing(on) else trailerLight(on)
@@ -4496,7 +4493,8 @@ class MainActivity : Activity() {
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
         heroTrailer.soundOnKey = mode == 1 && !saverKeys.heard
-        heroTrailer.height = 720
+        // Full screen in the screensaver: 2K on a 4K screen (720p looked blurry, 9 Aralık).
+        heroTrailer.height = HeroTrailer.fullScreen(this)
         heroTrailer.start(p.homeTrailer)
     }
 
