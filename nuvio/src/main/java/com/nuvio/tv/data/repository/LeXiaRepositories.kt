@@ -2,6 +2,7 @@
 // have (accounts, sync, profiles, CloudStream extensions, Hilt). Not Nuvio code: keep it minimal.
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.LeXiaResume
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Subtitle
@@ -34,7 +35,10 @@ class LeXiaWatchProgressRepository(private val progress: LeXiaProgress? = null) 
     private fun saved(contentId: String, season: Int?, episode: Int?): WatchProgress? {
         val store = progress ?: return null
         val key = key(contentId, season, episode)
-        val position = store.positionMs(key).takeIf { it > 0L } ?: return null
+        val position = store.positionMs(key)
+        // Noted even when there is none, so an earlier film's place never stays behind.
+        LeXiaResume.offered(position.coerceAtLeast(0L), if (position > 0L) store.durationMs(key) else 0L)
+        if (position <= 0L) return null
         return WatchProgress(
             contentId = contentId,
             contentType = if (season != null) "series" else "movie",

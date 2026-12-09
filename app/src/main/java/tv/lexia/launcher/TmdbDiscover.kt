@@ -202,13 +202,54 @@ internal object TmdbDiscover {
         val production = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it)?.optString("iso_3166_1")?.takeIf { it.isNotBlank() } }
         val origin = detail.optJSONArray("origin_country")
         val values = (production + (0 until (origin?.length() ?: 0)).mapNotNull { origin?.optString(it)?.takeIf { it.isNotBlank() } }).map { it.uppercase(java.util.Locale.US) }.distinct()
+        detail.optString("original_language").takeIf { it.isNotBlank() }?.let { langCache[key] = it }
         countryCache[key] = values
         return values
     }
 
+    /** Original language codes ("ko", "tr") filled with [countries]; per title. */
+    private val langCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The title's original language, once [countries] has read its page; null before. */
+    fun language(kind: String, id: Int): String? = langCache[(if (kind == "tv") "tv" else "movie") + ":" + id]
+
     fun hasCountry(kind: String, id: Int, code: String): Boolean {
         val key = (if (kind == "tv") "tv" else "movie") + ":" + id
         return code in (countryCache[key] ?: emptyList())
+    }
+
+    /** A title's crew by job in Turkish ("Senaryo" to names) and, for a film, its series ("Yüzüklerin Efendisi") with every film in it. */
+    class Extras(val crew: List<Pair<String, String>>, val collection: String, val parts: List<Pick>)
+
+    /** Who wrote, shot, scored and produced it; and the film series it belongs to, in order. Null without an answer. */
+    fun extras(kind: String, id: Int): Extras? {
+        if (id <= 0) return null
+        val k = if (kind == "tv") "tv" else "movie"
+        val o = get("$k/$id", mapOf("append_to_response" to "credits")) ?: return null
+        val crew = o.optJSONObject("credits")?.optJSONArray("crew")
+        val people = (0 until (crew?.length() ?: 0)).mapNotNull { crew!!.optJSONObject(it) }
+        fun names(vararg jobs: String) = people.filter { it.optString("job") in jobs }.map { it.optString("name") }
+            .filter { it.isNotBlank() }.distinct().take(3).joinToString(", ")
+        val out = listOf(
+            "Senaryo" to names("Screenplay", "Writer", "Story", "Teleplay"),
+            "Uyarlandığı eser" to names("Novel", "Author", "Characters", "Comic Book"),
+            "Görüntü yönetmeni" to names("Director of Photography"),
+            "Müzik" to names("Original Music Composer", "Music"),
+            "Kurgu" to names("Editor"),
+            "Yapımcı" to names("Producer")
+        ).filter { it.second.isNotEmpty() }
+        val set = o.optJSONObject("belongs_to_collection")
+        var name = ""
+        var parts = emptyList<Pick>()
+        if (k == "movie" && set != null && set.optInt("id") > 0) {
+            val c = get("collection/${set.optInt("id")}", emptyMap())
+            val a = c?.optJSONArray("parts")
+            parts = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }
+                .sortedBy { it.optString("release_date").ifBlank { "9999" } }
+                .mapNotNull { pickOf(it, "movie") }
+            name = c?.optString("name").orEmpty().ifBlank { set.optString("name") }
+        }
+        return Extras(out, name, if (parts.size >= 2) parts else emptyList())
     }
 
     /** A TMDB result (discover, a person's credits) as a page LeXia can open; null without a poster. */
@@ -485,6 +526,27 @@ internal object TmdbDiscover {
             .mapNotNull { it.optString("file_path").takeIf { f -> f.startsWith("/") && f != p.backdrop } }
             .distinct()
             .take(max)
+    }
+
+    /** What they made (as an actor, or as a director), each title once, best known first, 42 at most. */
+    fun works(o: org.json.JSONObject, directing: Boolean): List<Pick> {
+        val credits = o.optJSONObject("combined_credits") ?: return emptyList()
+        val list = ArrayList<Pair<Pick, Double>>()
+        fun take(name: String, keep: (org.json.JSONObject) -> Boolean) {
+            val a = credits.optJSONArray(name) ?: return
+            for (i in 0 until a.length()) {
+                val c = a.optJSONObject(i) ?: continue
+                if (!keep(c)) continue
+                // Talk shows and award nights are not what anyone means by their work.
+                val ids = c.optJSONArray("genre_ids")
+                if (ids != null && (0 until ids.length()).any { ids.optInt(it) in setOf(10763, 10767) }) continue
+                val p = pickOf(c, c.optString("media_type")) ?: continue
+                list.add(p to c.optDouble("popularity", 0.0) * (1 + c.optInt("vote_count") / 1000.0))
+            }
+        }
+        if (directing) take("crew") { it.optString("job") == "Director" || it.optString("job") == "Creator" }
+        take("cast") { true }
+        return list.sortedByDescending { it.second }.map { it.first }.distinctBy { "${it.kind}:${it.id}" }.take(42)
     }
 
     /** A person (actor, director) by name: TMDB's page, with every film and series they made. */

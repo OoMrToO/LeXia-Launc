@@ -306,7 +306,7 @@ class CinemaNightActivity : Activity() {
     }
 
     /** [allPool] for a mood: its genres, none it avoids, the asked length. */
-    private fun narrowed(w: Wish): List<Pick> = Wish.rank(w, allPool, null, emptySet()) { 1.0 }
+    private fun narrowed(w: Wish): List<Pick> = Wish.rank(w, allPool, null, emptySet(), fit = { 1.0 })
 
     /**
      * One short line that makes you want it: the film's slogan, else the first sentence of its

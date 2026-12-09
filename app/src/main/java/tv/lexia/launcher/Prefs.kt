@@ -27,6 +27,8 @@ class Prefs(ctx: Context) {
 
         /** Rows below the apps: id to name, in their default order. */
         val ROWS = linkedMapOf(
+            "foryou" to "Senin için",
+            "follow" to "Takip ettiklerin",
             "top" to "Top 10 film",
             "tv" to "Top 10 dizi",
             "cinema" to "Şu an sinemalarda",
@@ -37,8 +39,10 @@ class Prefs(ctx: Context) {
             "local" to "Yerli yapımlar",
             "like" to "Beğendiklerine benzer",
             "cont" to "Yarım kalanlar",
+            "season" to "Yeni sezonlar",
             "plat" to "Platformlar",
             "recent" to "Son baktıkların",
+            "mylists" to "Kendi listelerin",
             "list" to "Listem"
         )
     }
@@ -219,9 +223,22 @@ class Prefs(ctx: Context) {
                 val after = all.drop(i + 1).firstOrNull { it in list }
                 if (after == null) list.add(id) else list.add(list.indexOf(after), id)
             }
+            // Mostly series lately (seriesHabit): "Top 10 dizi" goes above "Top 10 film", until rows are set by hand.
+            val top = list.indexOf("top")
+            val tv = list.indexOf("tv")
+            if (!bool("rowsByHand", false) && bool("seriesHabit", false) && top in 0 until tv) {
+                list[top] = "tv"
+                list[tv] = "top"
+            }
             return list
         }
-        set(v) = putStr("rowOrder", v.joinToString(","))
+        set(v) {
+            putStr("rowOrder", v.joinToString(","))
+            putBool("rowsByHand", true)
+        }
+
+    /** Of the last titles played, most were series: the home leads with series (see [rowOrder]). */
+    var seriesHabit: Boolean get() = bool("seriesHabit", false); set(v) = putBool("seriesHabit", v)
 
     var hiddenRows: Set<String>
         get() {
@@ -245,7 +262,8 @@ class Prefs(ctx: Context) {
         hidden.remove("cont")
         hiddenRows = hidden
         val order = rowOrder.filter { it != "cont" && it != "plat" }
-        rowOrder = listOf("cont", "plat") + order
+        // Not by hand: the home's own first order.
+        putStr("rowOrder", (listOf("cont", "plat") + order).joinToString(","))
         putBool("homeV2", true)
     }
 
@@ -482,6 +500,27 @@ class Prefs(ctx: Context) {
             val old = listAdded
             val now = System.currentTimeMillis()
             listAdded = v.associate { it.key to (old[it.key] ?: now) }
+        }
+
+    /** Kendi listeler ("Cuma geceleri", "Annemle"): each a name and its titles, in the order made. */
+    var myLists: List<Pair<String, List<Pick>>>
+        get() = Parsed.of("myLists", p.getString("myLists", "[]") ?: "[]") { text ->
+            try {
+                val a = JSONArray(text)
+                (0 until a.length()).map { i ->
+                    val o = a.getJSONObject(i)
+                    val items = o.optJSONArray("items") ?: JSONArray()
+                    o.optString("name") to (0 until items.length()).map { Pick.from(items.getJSONObject(it)) }
+                }.filter { it.first.isNotBlank() }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        set(v) {
+            TitleIds.remember(v.flatMap { it.second })
+            putStr("myLists", JSONArray(v.map { (name, items) ->
+                JSONObject().put("name", name).put("items", JSONArray(items.map { it.toJson() }))
+            }).toString())
         }
 
     /** Film pages opened lately, newest first (at most 12), for "Son baktıkların". */

@@ -1040,6 +1040,18 @@ class SettingsActivity : Activity() {
         items.add(Header("İÇERİK"))
         items.add(sub("Sevdiğin türler", "Günün filmleri ve öneriler bu türlerden gelir.", { genresPage() },
             value = { prefs.genres.size.let { if (it == 0) "Hepsi" else "$it seçili" } }))
+        items.add(Row(
+            "Zevkimi sıfırla",
+            "LeXia'nın izlediklerinden öğrendiği zevk baştan başlar: \"Senin için\" ve öneriler bundan sonra izlediklerinle yeniden kurulur. " +
+                "Beğendim / İlgimi çekmiyor dediklerin, izleme geçmişin ve kaldığın yerler silinmez.",
+            action = {
+                Dialogs.confirm(this, "Zevkin sıfırlansın mı?", "Öğrenilen türler, son baktıkların ve düzelttiğin türler unutulur. Listelerin ve geçmişin kalır.") {
+                    Taste.reset(this)
+                    Glass.toast(this, "Zevkin sıfırlandı; öneriler bundan sonra izlediklerinle yeniden kurulur.", long = true)
+                    render(focusedRow(), false)
+                }
+            }
+        ))
         items.add(sub("Platformlar", "Netflix, Disney+ gibi hangi platformların yeni yapımları gelsin.", { platformsPage() },
             value = { prefs.platforms.size.let { if (it == 0) "Hepsi" else "$it seçili" } }))
         items.add(sub("Satırlar", "Top 10, sinema ve Listem satırlarının sırası; istemediğini gizle.", { rowsPage() }))
@@ -1187,6 +1199,8 @@ class SettingsActivity : Activity() {
         val kinds = listOf(
             Triple("new", "Yeni bölüm çıktı", "İzlediğin dizilerin bu hafta çıkan bölümleri."),
             Triple("ep", "Yaklaşan bölümler", "Listem'deki dizilerin yeni bölüm günleri."),
+            Triple("season", "Yeni sezon geliyor", "İzlediğin bir dizinin yeni sezonu iki hafta içinde başlayacaksa."),
+            Triple("trailer", "Yeni fragman çıktı", "Listem'deki bir film ya da diziye yeni fragman gelince."),
             Triple("rel", "Hatırlattığın filmler", "Hatırlat dediğin film vizyona girince."),
             Triple("soon", "Yakında vizyonda", "Önümüzdeki günlerde vizyona girecek filmler."),
             Triple("plat", "Platformlara gelenler", "Seçtiğin platformların yeni yapımları."),
@@ -1242,11 +1256,12 @@ class SettingsActivity : Activity() {
         items
     }
 
-    private fun rowsPage() = Page("Satırlar", R.drawable.ic_list, keys = listOf("rowOrder", "hiddenRows")) {
+    private fun rowsPage() = Page("Satırlar", R.drawable.ic_list, keys = listOf("rowOrder", "hiddenRows", "rowsByHand")) {
         val items = ArrayList<Item>()
         items.add(Header("SIRALAMA"))
         items.add(Note("İlk satır uygulamaların hemen altında durur. Ana ekranda bir afişe basılı tutup “Satırı taşı” ile de yerini değiştirebilirsin. " +
-            "Üç “Sana göre” satırının türleri Ayarlar › Ana ekran › Sevdiğin türler'den gelir; seçmezsen en çok beğendiğin türlerden ve her gün değişen türlerden seçilir."))
+            "Üç “Sana göre” satırının türleri Ayarlar › Ana ekran › Sevdiğin türler'den gelir; seçmezsen en çok beğendiğin türlerden ve her gün değişen türlerden seçilir. " +
+            "Sırayı elle değiştirmediysen, son izlediklerinin çoğu diziyse “Top 10 dizi” “Top 10 film”in üstüne geçer."))
         val order = prefs.rowOrder
         // What the owner really opens from each row (last 30 days); the order changes only here, on request.
         val use = Taste.rowUse(this)

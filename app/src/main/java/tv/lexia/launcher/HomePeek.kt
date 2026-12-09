@@ -135,9 +135,10 @@ internal class HomePeek(
     }
 
     /** The poster under the remote, from the row called [row]. */
-    fun film(p: Pick, row: String) = run { Preload.soon(activity, p); filmNow(p, row) }
+    /** [why]: the reason it is offered ("Senin için"), said in place of the tagline. */
+    fun film(p: Pick, row: String, why: String = "") = run { Preload.soon(activity, p); filmNow(p, row, why) }
 
-    private fun filmNow(p: Pick, row: String) = later(p.key) {
+    private fun filmNow(p: Pick, row: String, why: String) = later(p.key) {
         kicker.text = row.uppercase(tr)
         kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
         title.text = p.title
@@ -149,8 +150,8 @@ internal class HomePeek(
         score.removeAllViews()
         if (p.imdb > 0) score.addView(HomeLook.imdb(ui, p.imdb))
         score.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
-        story.text = p.tagline
-        story.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
+        story.text = why.ifBlank { p.tagline }
+        story.visibility = if (story.text.isNullOrBlank()) View.GONE else View.VISIBLE
         strip.visibility = View.GONE
         loadLogo(p)
         picture(p.backdrop, p.key)

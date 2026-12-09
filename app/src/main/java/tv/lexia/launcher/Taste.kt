@@ -339,6 +339,23 @@ internal object Taste {
         changed()
     }
 
+    /**
+     * Ayarlar › Zevkimi sıfırla: what LeXia learned starts again. Plays, pages looked at, the
+     * corrections and what was offered are forgotten; finished and left titles from before now
+     * no longer count ([since]). What the owner said by hand (Beğendim, İlgimi çekmiyor), the
+     * history and the places in films stay.
+     */
+    fun reset(ctx: Context) = synchronized(LOCK) {
+        prefs(ctx).edit()
+            .remove("tastePlays").remove("tasteOpens").remove("tasteFix").remove("tasteOffers").remove("tasteExplore")
+            .putLong("tasteSince", System.currentTimeMillis())
+            .commit()
+        changed()
+    }
+
+    /** When the taste was last reset (0: never); history from before it is not learned from. */
+    fun since(ctx: Context): Long = prefs(ctx).getLong("tasteSince", 0L)
+
     // ---------- Not the same suggestion again and again ----------
 
     /** [key] was offered as a suggestion now (Sinema Gecesi, "Kararsız", hava filmi, "Başka öner"). */
@@ -510,7 +527,8 @@ internal object Taste {
     /** The owner's profile now (reads history and marks; call off the main thread when it can wait). */
     fun profile(ctx: Context, prefs: Prefs = Prefs(ctx)): Profile {
         val store = MediaPlaybackStore(ctx)
-        val history = WatchHistory(ctx).entries()
+        val from = since(ctx)
+        val history = WatchHistory(ctx).entries().filter { it.playedAt >= from }
         val now = System.currentTimeMillis()
         val done = history.filter { it.finishedAt > 0 }
         val abandoned = history.filter { e ->

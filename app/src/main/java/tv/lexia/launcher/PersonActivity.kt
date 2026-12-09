@@ -44,6 +44,8 @@ class PersonActivity : Activity() {
     /** Titles watched to the end (İzlediklerim and the "İzledim" mark on a film's page). */
     private var watched: Set<String> = emptySet()
 
+    private lateinit var followBtn: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
@@ -139,6 +141,10 @@ class PersonActivity : Activity() {
             bio.ellipsize = if (open) TextUtils.TruncateAt.END else null
         }
         info.addView(bio, ui.ll(w, w, left = -20, top = 22 - 12))
+        // Takip et: their new work comes to the home screen ("Takip ettiklerin"); shown once TMDB knows who it is.
+        followBtn = ui.iconPill("Takip et", R.drawable.ic_plus, 54, 20)
+        followBtn.visibility = View.GONE
+        info.addView(followBtn, ui.ll(w, ui.u(54), top = 18))
         head.addView(info, ui.ll(0, w, weight = 1f, right = 60))
         val photo = FrameLayout(this)
         photo.background = ui.round(C.CARD, D.CARD)
@@ -170,7 +176,7 @@ class PersonActivity : Activity() {
         bio.text = "Hazırlanıyor…"
         Thread {
             val person = try { TmdbDiscover.person(name, directing) } catch (e: Exception) { null }
-            val works = person?.let { worksOf(it, directing) }.orEmpty()
+            val works = person?.let { TmdbDiscover.works(it, directing) }.orEmpty()
             val seen = try {
                 WatchHistory(applicationContext).entries().filter { it.finishedAt > 0 }.mapTo(HashSet()) { it.pick.key } + Prefs(applicationContext).watched
             } catch (e: Exception) { emptySet() }
@@ -186,6 +192,21 @@ class PersonActivity : Activity() {
                 }
                 person.optString("profile_path").takeIf { it.startsWith("/") }?.let { Img.load(this, "w500", it, ui.u(240), img) }
                 facts.text = factsOf(person, directing)
+                val who = Follow.Person(person.optInt("id"), person.optString("name").ifBlank { name }, directing)
+                if (who.id > 0) {
+                    fun mark(on: Boolean) {
+                        followBtn.text = if (on) "Takipte" else "Takip et"
+                        ui.setPillIcon(followBtn, if (on) R.drawable.ic_check else R.drawable.ic_plus)
+                    }
+                    mark(Follow.follows(this, who.id))
+                    followBtn.setOnClickListener {
+                        val on = Follow.toggle(this, who)
+                        mark(on)
+                        if (on) Sound.event(Sound.ADD)
+                        Glass.toast(this, if (on) "Yeni yapımları ana ekrana gelecek" else "Takipten çıkarıldı")
+                    }
+                    followBtn.visibility = View.VISIBLE
+                }
                 bio.text = person.optString("biography").ifBlank { "Hakkında bir yazı yok." }
                 watched = seen
                 showBehind(works)
@@ -247,27 +268,6 @@ class PersonActivity : Activity() {
             n / 10 % 10 != 0 -> tens[n / 10 % 10]
             else -> "'de"
         }
-    }
-
-    /** What they made (as an actor, or as a director), each title once, best known first, 42 at most. */
-    private fun worksOf(o: JSONObject, directing: Boolean): List<Pick> {
-        val credits = o.optJSONObject("combined_credits") ?: return emptyList()
-        val list = ArrayList<Pair<Pick, Double>>()
-        fun take(name: String, keep: (JSONObject) -> Boolean) {
-            val a = credits.optJSONArray(name) ?: return
-            for (i in 0 until a.length()) {
-                val c = a.optJSONObject(i) ?: continue
-                if (!keep(c)) continue
-                // Talk shows and award nights are not what anyone means by their work.
-                val ids = c.optJSONArray("genre_ids")
-                if (ids != null && (0 until ids.length()).any { ids.optInt(it) in setOf(10763, 10767) }) continue
-                val p = TmdbDiscover.pickOf(c, c.optString("media_type")) ?: continue
-                list.add(p to c.optDouble("popularity", 0.0) * (1 + c.optInt("vote_count") / 1000.0))
-            }
-        }
-        if (directing) take("crew") { it.optString("job") == "Director" || it.optString("job") == "Creator" }
-        take("cast") { true }
-        return list.sortedByDescending { it.second }.map { it.first }.distinctBy { "${it.kind}:${it.id}" }.take(42)
     }
 
     private fun show(works: List<Pick>) {

@@ -46,6 +46,11 @@ class ExploreActivity : Activity() {
     private var searchTerm = ""
     private var origin = ""
     private var country = ""
+    /** An actor's or director's name from the list's own titles; "" any. */
+    private var actor = ""
+    private var director = ""
+    /** Original language code ("ko"); "" any. */
+    private var language = ""
     /** A platform's name ("Netflix"); "" anywhere. */
     private var where = ""
     /** "short" under 90 min, "mid" 90–150, "long" over 150; "" any. */
@@ -73,6 +78,11 @@ class ExploreActivity : Activity() {
         private const val MOOD = "mood:"
         private const val PLAT = "plat:"
         private const val EXTRA_SERIES = "series"
+        /** "Dil" choices: original language codes and their names. */
+        private val LANGS = listOf(
+            "tr" to "Türkçe", "en" to "İngilizce", "ko" to "Korece", "ja" to "Japonca", "es" to "İspanyolca",
+            "fr" to "Fransızca", "de" to "Almanca", "it" to "İtalyanca", "hi" to "Hintçe", "zh" to "Çince"
+        )
 
         /** pick.json read and turned into films, with the lists each came from; kept until the file changes. */
         @Volatile private var cache: Triple<Long, List<Pick>, Map<String, Set<String>>>? = null
@@ -340,6 +350,8 @@ class ExploreActivity : Activity() {
         return out.filter { it.title.isNotEmpty() && it.poster.isNotEmpty() && !Remote.isHidden(it) && it.key !in down }
             .sortedBy { if (it.provider.isNotEmpty()) 0 else 1 }
             .distinctBy { it.key }
+            // Tekrar ayıklama: the same IMDb title under two TMDB entries shows once (only when sure).
+            .distinctBy { it.imdbId.ifBlank { it.key } }
             .sortedByDescending { it.imdb }
     }
 
@@ -382,7 +394,8 @@ class ExploreActivity : Activity() {
 
     /** Anything chosen under "Süz": the page is a grid then, not rows. */
     private fun filtering() = genre.isNotEmpty() || minScore > 0 || years.isNotEmpty() || sort.isNotEmpty() ||
-        where.isNotEmpty() || length.isNotEmpty() || state.isNotEmpty() || smart != null
+        where.isNotEmpty() || length.isNotEmpty() || state.isNotEmpty() || smart != null ||
+        actor.isNotEmpty() || director.isNotEmpty() || language.isNotEmpty()
 
     private fun ofKind(p: Pick) = (kind == "tv") == p.isSeries
 
@@ -401,6 +414,9 @@ class ExploreActivity : Activity() {
             (origin.isEmpty() || (origin == "local") == from(p, "local")) &&
             (country.isEmpty() || country in p.countries || TmdbDiscover.hasCountry(kind, p.id, country)) &&
             (where.isEmpty() || where in platformsOf(p)) &&
+            (actor.isEmpty() || p.cast.any { it.name == actor }) &&
+            (director.isEmpty() || p.director.split(",").any { it.trim() == director }) &&
+            (language.isEmpty() || TmdbDiscover.language(kind, p.id) == language) &&
             matchesLength(p) &&
             matchesState(p)
 
@@ -424,6 +440,8 @@ class ExploreActivity : Activity() {
     }
 
     /** The tabs, "Süz" (with what is chosen) and the marathon. */
+    private fun languageName(code: String) = LANGS.firstOrNull { it.first == code }?.second ?: code
+
     private fun countryName(code: String) = when (code) {
         "TR" -> "Türkiye"; "US" -> "ABD"; "GB" -> "Birleşik Krallık"; "FR" -> "Fransa"; "DE" -> "Almanya"
         "IT" -> "İtalya"; "ES" -> "İspanya"; "JP" -> "Japonya"; "KR" -> "Güney Kore"; "IN" -> "Hindistan"
@@ -525,6 +543,15 @@ class ExploreActivity : Activity() {
         if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
         action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
         action("Rastgele", R.drawable.ic_dice) { randomPick() }
+        // Kendi listeler: one opens here as a grid, like a ready-made search.
+        action("Listelerim", R.drawable.ic_check) {
+            MyLists.browse(this) { name, items ->
+                smart = name to items
+                buildFilters()
+                show()
+                FocusKeep.first(grid)
+            }
+        }
         // Afiş duvarı: the same list as large posters, on its own page.
         action("Duvar", R.drawable.ic_apps) { PosterWallActivity.open(this, kind == "tv") }
         // Trailers of what is shown, one after another, in LeXia's own player.
@@ -559,6 +586,9 @@ class ExploreActivity : Activity() {
         // Platform and length are in "Tüm süzgeçler" (TV, 25 Kasım: too many buttons); shown only when set.
         if (where.isNotEmpty()) chip("Nerede", where, 1)
         if (length.isNotEmpty()) chip("Süre", lengthName(), 2)
+        if (actor.isNotEmpty()) chip("Oyuncu", actor, 9)
+        if (director.isNotEmpty()) chip("Yönetmen", director, 10)
+        if (language.isNotEmpty()) chip("Dil", languageName(language), 11)
         val all = ui.iconPill("Tüm süzgeçler", R.drawable.ic_search, 54, 20)
         all.tag = "chip:all"
         all.setOnClickListener { openFilters() }
@@ -572,6 +602,7 @@ class ExploreActivity : Activity() {
             val clear = ui.pill("Temizle", 54, 20)
             clear.setOnClickListener {
                 genre = ""; minScore = 0.0; years = ""; sort = ""; where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
+                actor = ""; director = ""; language = ""
                 buildFilters()
                 show()
                 chips?.findViewWithTag<View>("chip:0")?.requestFocus()
@@ -643,6 +674,9 @@ class ExploreActivity : Activity() {
             "Sırala" to sortName(),
             "Yerli / yabancı" to when (origin) { "local" -> "Yerli listesi"; "foreign" -> "Yerli listesi dışında"; else -> "Tümü" },
             "Yapım ülkesi" to (country.takeIf { it.isNotEmpty() }?.let { countryName(it) } ?: "Tüm ülkeler"),
+            "Oyuncu" to actor.ifEmpty { "Bütün oyuncular" },
+            "Yönetmen" to director.ifEmpty { "Bütün yönetmenler" },
+            "Dil" to (language.takeIf { it.isNotEmpty() }?.let { languageName(it) } ?: "Bütün diller"),
             // What "Akıllı bul" was: ready-made searches, now inside Süz (one button less on the page).
             "Hazır seçimler" to (smart?.first ?: "Bu akşam kısa, 8+ bilim kurgu…")
         )
@@ -653,7 +687,7 @@ class ExploreActivity : Activity() {
 
     /**
      * One filter's choice ([i]: 0 Tür, 1 Nerede, 2 Süre, 3 Yıl, 4 Puan, 5 Durum, 6 Sırala,
-     * 7 Yerli/yabancı, 8 Yapım ülkesi). [reopen]: back to the Süz list after (from there), else
+     * 7 Yerli/yabancı, 8 Yapım ülkesi, 9 Oyuncu, 10 Yönetmen, 11 Dil). [reopen]: back to the Süz list after (from there), else
      * the remote stays on the chip.
      */
     private fun openFilter(i: Int, reopen: Boolean) {
@@ -716,6 +750,34 @@ class ExploreActivity : Activity() {
                         country = codes[selected]
                         if (country.isEmpty()) apply() else Thread {
                             all.filter { ofKind(it) && it.id > 0 }.forEach { item -> runCatching { TmdbDiscover.countries(kind, item.id) } }
+                            runOnUiThread { if (!isFinishing && !isDestroyed) apply() }
+                        }.start()
+                    }
+                }
+                9, 10 -> {
+                    // The names that come most often in this tab's titles, the chosen one first.
+                    val names = all.filter { ofKind(it) }.flatMap { p ->
+                        if (i == 9) p.cast.take(6).map { it.name } else p.director.split(",").map { it.trim() }
+                    }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+                        .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase(tr) })
+                        .take(40).map { it.key }
+                    val now = if (i == 9) actor else director
+                    val shown = (listOfNotNull(now.takeIf { it.isNotEmpty() }) + names).distinct()
+                    Dialogs.chooseOne(this, if (i == 9) "Oyuncu" else "Yönetmen", listOf(if (i == 9) "Bütün oyuncular" else "Bütün yönetmenler") + shown,
+                        (shown.indexOf(now) + 1).coerceAtLeast(0)) {
+                        val v = if (it == 0) "" else shown[it - 1]
+                        if (i == 9) actor = v else director = v
+                        apply()
+                    }
+                }
+                11 -> {
+                    val codes = LANGS.map { it.first }
+                    Dialogs.chooseOne(this, "Dil (özgün)", listOf("Bütün diller") + LANGS.map { it.second }, codes.indexOf(language) + 1) { selected ->
+                        language = if (selected == 0) "" else codes[selected - 1]
+                        if (language.isEmpty()) apply() else Thread {
+                            // The language is on each title's TMDB page, read once (as for the country).
+                            all.filter { ofKind(it) && it.id > 0 && TmdbDiscover.language(kind, it.id) == null }
+                                .forEach { item -> runCatching { TmdbDiscover.countries(kind, item.id) } }
                             runOnUiThread { if (!isFinishing && !isDestroyed) apply() }
                         }.start()
                     }

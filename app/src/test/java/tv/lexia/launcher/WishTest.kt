@@ -46,4 +46,37 @@ class WishTest {
         val other = film("Başka", listOf("Western"), imdb = 8.0)
         assertEquals(near, Wish.rank(Wish.parse("buna benzer")!!, listOf(other), last, emptySet()) { 1.0 }.first())
     }
+
+    @Test
+    fun newSentencesAreUnderstood() {
+        val twist = Wish.parse("sonu şaşırtıcı, karanlık olmayan, kısa ve komik bir film")!!
+        assertTrue(twist.twist && "Gizem" in twist.want && "Komedi" in twist.want)
+        assertTrue("Korku" in twist.avoid)
+        assertEquals(100, twist.maxMin)
+        assertEquals("movie", twist.kind)
+        val brisk = Wish.parse("ağır ilerlemeyen, aksiyonu bol diziler")!!
+        assertTrue(brisk.brisk && "Aksiyon" in brisk.want)
+        assertEquals("tv", brisk.kind)
+        assertEquals("interstellar", Wish.parse("Interstellar tarzında")!!.likeTitle)
+        assertEquals("matrix", Wish.parse("Matrix'e benzer bir şey")!!.likeTitle)
+        assertEquals("", Wish.parse("dün izlediğim gibi bir film")!!.likeTitle)
+        assertEquals(100, Wish.parse("bu akşam kısa film")!!.maxMin)
+    }
+
+    @Test
+    fun briskLeavesSlowDramaOutAndKindIsKept() {
+        val drama = film("Ağır", listOf("Dram", "Aksiyon"))
+        val action = film("Hızlı", listOf("Aksiyon"))
+        val w = Wish.parse("aksiyonu bol bir film")!!
+        assertEquals(listOf(action), Wish.rank(w, listOf(drama, action), null, emptySet()) { 1.0 })
+    }
+
+    @Test
+    fun likeATitleUsesItsSimilarList() {
+        val near = film("Yakın", listOf("Dram"))
+        val other = film("Uzak", listOf("Komedi"))
+        val space = film("Interstellar", listOf("Bilim-Kurgu", "Dram"), similar = listOf(near))
+        val w = Wish.parse("Interstellar tarzında")!!
+        assertEquals(near, Wish.rank(w, listOf(other, near), null, emptySet(), space) { 1.0 }.first())
+    }
 }
