@@ -112,6 +112,19 @@ internal object LiveTv {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "live_tv.json")
 
+    /**
+     * Reads the kept list into memory off the main thread, once, so a page that opens next has
+     * it at once ([then] on the main thread when it is in). Nothing when it is already in.
+     */
+    fun warm(ctx: Context, then: (() -> Unit)? = null) {
+        if (channels.isNotEmpty() || !file(ctx).exists()) return
+        val app = ctx.applicationContext
+        Thread {
+            try { cached(app) } catch (_: Throwable) {}
+            then?.let { android.os.Handler(android.os.Looper.getMainLooper()).post(it) }
+        }.apply { isDaemon = true; start() }
+    }
+
     /** The list as it was last time, for an instant page; empty when there is none. */
     fun cached(ctx: Context): List<Channel> {
         if (!memoryRead) {
@@ -235,10 +248,15 @@ internal object LiveTv {
                 }
             }.apply { isDaemon = true; start() }
         }
-        val addonList = try { src.addons() } catch (e: Exception) { emptyList() }
-        val providerList = try { src.providers() } catch (e: Exception) { emptyList() }
-        radioList.set(try { src.radios() } catch (e: Exception) { emptyList() })
-        freeList.set(try { src.free() } catch (_: Throwable) { emptyList() })
+        // Each place in a box of its own, side by side: one that breaks or hangs gives nothing,
+        // the others and LeXia go on. One time limit for them all.
+        val boxes = listOf(boxed(src.addons), boxed(src.providers), boxed(src.radios), boxed(src.free))
+        val until = System.currentTimeMillis() + sourceWaitMs
+        boxes.forEach { it.second.join((until - System.currentTimeMillis()).coerceAtLeast(1L)) }
+        val addonList = boxes[0].first.get().orEmpty()
+        val providerList = boxes[1].first.get().orEmpty()
+        radioList.set(boxes[2].first.get().orEmpty())
+        freeList.set(boxes[3].first.get().orEmpty())
         others.set(addonList to providerList)
         asking?.join(portalWaitMs)
         val inTime = asking == null || !state.compareAndSet(0, 2)
@@ -467,6 +485,16 @@ internal object LiveTv {
         if (mine.any { (_, k) -> k.any { to(it) != null } }) saveGroups(app, mine.map { (n, k) -> n to k.map { to(it) ?: it }.distinct() })
         moveMap(p.liveWorked) { p.liveWorked = it; readMemory(app) }
         moveMap(p.liveCounts) { p.liveCounts = it; readMemory(app) }
+    }
+
+    /** How long the list waits for the add-ons, providers, radio and free streams (each in its own box). */
+    @Volatile internal var sourceWaitMs = 90_000L
+
+    /** [read] on a thread of its own; a Throwable gives nothing. Its answer stays null until it comes. */
+    private fun <T> boxed(read: () -> List<T>): Pair<java.util.concurrent.atomic.AtomicReference<List<T>?>, Thread> {
+        val got = java.util.concurrent.atomic.AtomicReference<List<T>?>(null)
+        val t = Thread { got.set(try { read() } catch (_: Throwable) { emptyList() }) }.apply { isDaemon = true; start() }
+        return got to t
     }
 
     /** [norm] without a closing "tv" ("nowtv" = "now", "startv" = "star"), to find a free stream's channel. */

@@ -250,6 +250,8 @@ class SettingsActivity : Activity() {
         }
         group = null
         refreshValues()
+        // Canlı TV's rows read the channel list from memory: it is read in off the main thread.
+        LiveTv.warm(this) { if (!isFinishing && !isDestroyed) refreshValues() }
         val target = rows.getOrNull(focus.coerceIn(0, maxOf(0, rows.size - 1)))
         target?.requestFocus()
         if (animate) {
@@ -679,7 +681,7 @@ class SettingsActivity : Activity() {
                 "Canlı TV kategorileri",
                 "Abonelikteki ve eklentilerdeki kategorilerden hangileri görünsün.",
                 value = {
-                    LiveTv.cached(this)
+                    // From memory only ([LiveTv.warm] reads the kept list off the main thread).
                     val all = LiveTv.groups.size
                     if (all == 0) "" else "${LiveTv.shownGroups(this).size} / $all açık"
                 },
@@ -1155,7 +1157,6 @@ class SettingsActivity : Activity() {
             Glass.toast(this, "Gizlenen kanal yok")
             return
         }
-        LiveTv.cached(this)
         val byKey = LiveTv.channels.associateBy { it.key }
         val names = gone.map { byKey[it]?.name ?: it.substringAfter(':') }
         Dialogs.choose(this, "Gizlenen kanallar", listOf("Hepsini geri getir") + names) { i ->
