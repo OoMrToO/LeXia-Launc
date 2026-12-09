@@ -310,8 +310,13 @@ class SearchActivity : Activity() {
                 val tired = Taste.fatigue(this)
                 val skip = prefs.watched + prefs.disliked.keys
                 val last = WatchHistory(this).entries().firstOrNull()?.pick
+                // "Interstellar tarzında": that title, from today's list or else from TMDB.
+                val like = wish.likeTitle.takeIf { it.isNotEmpty() }?.let { t ->
+                    local.firstOrNull { Wish.norm(it.title) == t || Wish.norm(it.originalTitle) == t }
+                        ?: try { TmdbDiscover.search(t).firstNotNullOfOrNull { it.pick } } catch (e: Exception) { null }
+                }
                 Wish.rank(wish, local.filter { !store.isFinished(it.key) && !Remote.isHidden(it) && it.genres.none { g -> g in taste.disliked } },
-                    last, skip) { taste.fit(it) * tired(it.key) }.take(20)
+                    last, skip, like) { taste.fit(it) * tired(it.key) }.take(20)
             } catch (e: Exception) { emptyList() }
             val found: List<TmdbDiscover.Found>? = if (BuildConfig.TMDB_API_KEY.isBlank()) {
                 // No TMDB key in this build: today's list only.

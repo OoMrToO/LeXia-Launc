@@ -23,7 +23,15 @@ internal class Wish(
     /** Hold me: good scores and tense genres. */
     val gripping: Boolean = false,
     /** "Bilmiyorum": LeXia decides. */
-    val decide: Boolean = false
+    val decide: Boolean = false,
+    /** "film" or "dizi" asked for: "movie", "tv"; "" either. */
+    val kind: String = "",
+    /** "Sonu şaşırtıcı": well-liked mysteries and thrillers first. */
+    val twist: Boolean = false,
+    /** "Ağır ilerlemeyen", "aksiyonu bol": no slow drama. */
+    val brisk: Boolean = false,
+    /** "Interstellar tarzında": the title (normalized) the results should be like; found by the caller. */
+    val likeTitle: String = ""
 ) {
     val label: String get() = said.joinToString(" · ")
 
@@ -92,12 +100,32 @@ internal class Wish(
             if (likeLast) said.add(0, "son izlediğine benzer")
             val unseen = Regex("(gormedigim|izlemedigim|yeni bir sey|bilmedigim)").containsMatchIn(n)
             if (unseen) said.add("izlemediğin")
-            val decide = Regex("(ne izlesem|ne izleyelim|bilmiyorum|kararsiz|sen sec|bir sey oner|bir sey sec|surpriz)").containsMatchIn(n)
+            val decide = Regex("(ne izlesem|ne izleyelim|bilmiyorum|kararsiz|sen sec|bir sey oner|bir sey sec|surpriz)").containsMatchIn(n) &&
+                !Regex("surpriz son").containsMatchIn(n)
             if (decide && said.isEmpty()) said.add("LeXia seçsin")
+            // "Sonu şaşırtıcı", "ters köşe", "sürpriz sonlu": a turn at the end.
+            val twist = Regex("(sonu sasirt|sasirtici son|ters kose|surpriz son|sonu tahmin edilemez|sonunu tahmin)").containsMatchIn(n)
+            if (twist) { said.add("sonu şaşırtıcı"); want.addAll(listOf("Gizem", "Gerilim")) }
+            // "Ağır ilerlemeyen", "temposu yüksek", "aksiyonu bol": moving, not a slow drama.
+            val brisk = Regex("(agir ilerlemeyen|agir akmayan|yavas olmayan|yavas ilerlemeyen|sikmayan|temposu yuksek|tempolu|aksiyonu bol|bol aksiyon|hizli giden)").containsMatchIn(n)
+            if (brisk) { said.add("tempolu"); want.addAll(listOf("Aksiyon", "Gerilim", "Macera")) }
+            // Film or series asked for by name ("bir film", "diziler").
+            val series = Regex(" (dizi|diziler|dizisi) ").containsMatchIn(n)
+            val film = Regex(" (film|filmler|filmi) ").containsMatchIn(n)
+            val kind = if (series && !film) "tv" else if (film && !series) "movie" else ""
+            // "Interstellar tarzında", "Breaking Bad gibi", "Matrix'e benzer": like that title.
+            val likeTitle = Regex("^\\s*(.+?)\\s+(tarzinda|tarzi|tadinda|ayarinda|gibi|benzeri|e benzer|a benzer|ye benzer|ya benzer|benzer)\\b")
+                .find(n)?.groupValues?.get(1)?.trim()
+                ?.removePrefix("bana ")?.removePrefix("bir ")?.trim()
+                ?.takeIf { t -> t.length >= 2 && !likeLast && !Regex("(izledigim|baktigim|buna|ona|bir sey|seyler|sey)$").containsMatchIn(t) && RULES.none { r -> r.words.any { it.trim() == t } } }
+                .orEmpty()
+            if (likeTitle.isNotEmpty()) said.add(0, "$likeTitle tarzında")
+            if (said.isEmpty() && kind.isNotEmpty() && Regex(" (bu aksam|bu gece|simdi) ").containsMatchIn(n)) said.add(if (kind == "tv") "bu akşam bir dizi" else "bu akşam bir film")
             // "Bu akşam / bu gece" alone is no wish; with nothing else it is a title search.
             if (said.isEmpty()) return null
             want.removeAll(avoid)
-            return Wish(said.distinct(), want, avoid, maxMin, minMin, likeLast, gripping, decide)
+            if (kind == "tv") said.add("dizi") else if (kind == "movie" && said.none { "film" in it }) said.add("film")
+            return Wish(said.distinct(), want, avoid, maxMin, minMin, likeLast, gripping, decide, kind, twist, brisk, likeTitle)
         }
 
         /**
@@ -105,7 +133,9 @@ internal class Wish(
          * not turned down, in the asked length; ranked by how well the genres answer, the score, and
          * what LeXia learned ([fit], less when offered lately and not played).
          */
-        fun rank(w: Wish, pool: List<Pick>, last: Pick?, skip: Set<String>, fit: (Pick) -> Double): List<Pick> {
+        fun rank(w: Wish, pool: List<Pick>, last: Pick?, skip: Set<String>, like: Pick? = null, fit: (Pick) -> Double): List<Pick> {
+            // "X tarzında": X stands where "the last one" would.
+            if (like != null) return rank(Wish(w.said, w.want, w.avoid, w.maxMin, w.minMin, true, w.gripping, w.decide, w.kind, w.twist, w.brisk), pool, like, skip, fit = fit)
             val base = (if (w.likeLast && last != null) last.similar + pool else pool)
                 .filter { it.poster.isNotBlank() && it.key !in skip && (last == null || it.key != last.key) }
                 .distinctBy { it.key }
@@ -115,6 +145,8 @@ internal class Wish(
                 (w.minMin == 0 || (!p.isSeries && p.runtime >= w.minMin))
             val out = base.filter { p ->
                 lengthOk(p) && p.genres.none { it in w.avoid } &&
+                    (w.kind.isEmpty() || p.kind == w.kind) &&
+                    !(w.brisk && p.genres.firstOrNull() == "Dram") &&
                     (w.want.isEmpty() || p.genres.any { it in w.want }) &&
                     (lastGenres.isEmpty() || p.key in similar || p.genres.any { it in lastGenres })
             }
@@ -122,7 +154,7 @@ internal class Wish(
                 val score = (if (p.imdb > 0) p.imdb else 6.5) - 5.0
                 val match = if (w.want.isEmpty()) 1.0 else 1.0 + 0.35 * p.genres.count { it in w.want }.coerceAtMost(2)
                 val near = if (p.key in similar) 1.6 else 1.0
-                val grip = if (w.gripping && p.imdb >= 7.5) 1.3 else 1.0
+                val grip = if ((w.gripping || w.twist) && p.imdb >= 7.5) 1.3 else 1.0
                 score.coerceAtLeast(0.5) * match * near * grip * fit(p)
             }
         }

@@ -177,6 +177,18 @@ class MainActivity : Activity() {
     /** "Beğendiklerine benzer": films like the ones marked "Beğendim". */
     private lateinit var likeShelf: LinearLayout
     private lateinit var likeRow: LinearLayout
+    private lateinit var forYouShelf: LinearLayout
+    /** "Yeni sezonlar", "Takip ettiklerin", "Kendi listelerin": filled by [refreshNewRows]. */
+    private lateinit var seasonShelf: LinearLayout
+    private lateinit var seasonRow: LinearLayout
+    private lateinit var followShelf: LinearLayout
+    private lateinit var followRow: LinearLayout
+    private lateinit var mineShelf: LinearLayout
+    private lateinit var mineRow: LinearLayout
+    /** Each new row's reason per title, for the peek ("Christopher Nolan'ın yeni filmi"). */
+    private var rowWhy: Map<String, Map<String, String>> = emptyMap()
+    private var newRowsSig = ""
+    private lateinit var forYouRow: LinearLayout
     /** Platforms whose app is on this TV (by the names in today's lists), for "SENDE VAR". */
     private var mine: Set<String> = emptySet()
     /** Placeholders of the first start; gone once the film list is here. */
@@ -318,6 +330,9 @@ class MainActivity : Activity() {
     private val updateCheck = object : Runnable {
         override fun run() {
             Housekeeping.refreshRepos(this@MainActivity)
+            SeasonWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
+            TrailerWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
+            Follow.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
             Updater.check(this@MainActivity) {
                 remoteChanged()
                 showUpdatePill()
@@ -553,6 +568,19 @@ class MainActivity : Activity() {
         localShelf = local.first
         localRow = local.second
         root.addView(localShelf, ui.ll(m, ui.u(POSTER_H)))
+        val forYou = topBlock("SENİN İÇİN")
+        forYouShelf = forYou.first
+        forYouRow = forYou.second
+        root.addView(forYouShelf, ui.ll(m, ui.u(POSTER_H)))
+        for ((title, set) in listOf<Pair<String, (Pair<LinearLayout, LinearLayout>) -> Unit>>(
+            "YENİ SEZONLAR" to { b -> seasonShelf = b.first; seasonRow = b.second },
+            "TAKİP ETTİKLERİN" to { b -> followShelf = b.first; followRow = b.second },
+            "KENDİ LİSTELERİN" to { b -> mineShelf = b.first; mineRow = b.second }
+        )) {
+            val b = topBlock(title)
+            set(b)
+            root.addView(b.first, ui.ll(m, ui.u(POSTER_H)))
+        }
         val like = topBlock("BEĞENDİKLERİNE BENZER")
         likeShelf = like.first
         likeRow = like.second
@@ -1122,7 +1150,7 @@ class MainActivity : Activity() {
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
-                peek.film(p, rowTitle(rowId).orEmpty())
+                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "foryou") forYouWhy[p.key].orEmpty() else rowWhy[rowId]?.get(p.key).orEmpty())
             }
         }
         poster.setTag(R.id.lexia_pick, p)
@@ -1150,6 +1178,8 @@ class MainActivity : Activity() {
         localRow.removeAllViews()
         for (p in localList.filter { it.key !in skipNow }) localRow.addView(posterCard(p, "local", "", scoreLine(p)))
         refreshLike()
+        refreshForYou()
+        refreshNewRows()
         showTopRows()
     }
 
@@ -1167,6 +1197,10 @@ class MainActivity : Activity() {
         shelf.visibility = vis("list", prefs.watchlist.isNotEmpty() || (on && top10.isNotEmpty()))
         localShelf.visibility = vis("local", localList.isNotEmpty() && on)
         likeShelf.visibility = vis("like", likeList.size >= 4 && on)
+        forYouShelf.visibility = vis("foryou", forYou.size >= 4 && on)
+        seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
+        followShelf.visibility = vis("follow", followRow.childCount > 0)
+        mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
         platShelf.visibility = vis("plat", platRow.childCount > 0 && on)
         recentShelf.visibility = vis("recent", recentRow.childCount > 0)
@@ -1334,7 +1368,7 @@ class MainActivity : Activity() {
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
-                peek.film(p, rowTitle(rowId).orEmpty())
+                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "foryou") forYouWhy[p.key].orEmpty() else rowWhy[rowId]?.get(p.key).orEmpty())
             }
         }
         box.setTag(R.id.lexia_pick, p)
@@ -1380,6 +1414,10 @@ class MainActivity : Activity() {
         "g3" -> genreShelves[2] to ui.u(POSTER_H)
         "local" -> localShelf to ui.u(POSTER_H)
         "like" -> likeShelf to ui.u(POSTER_H)
+        "foryou" -> forYouShelf to ui.u(POSTER_H)
+        "season" -> seasonShelf to ui.u(POSTER_H)
+        "follow" -> followShelf to ui.u(POSTER_H)
+        "mylists" -> mineShelf to ui.u(POSTER_H)
         "cont" -> contShelf to ui.u(POSTER_H)
         "plat" -> platShelf to ui.u(PLAT_H)
         "recent" -> recentShelf to ui.u(POSTER_H)
@@ -1461,7 +1499,7 @@ class MainActivity : Activity() {
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
-                peek.film(p, rowTitle(rowId).orEmpty())
+                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "foryou") forYouWhy[p.key].orEmpty() else rowWhy[rowId]?.get(p.key).orEmpty())
             }
         }
         poster.setTag(R.id.lexia_pick, p)
@@ -1595,7 +1633,7 @@ class MainActivity : Activity() {
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
         "soon" to "Yakında vizyonda", "plat" to "Platformlara gelenler", "now" to "Artık platformda",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
-        "paused" to "Ara verdiğin diziler"
+        "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı"
     )
 
     /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
@@ -1672,10 +1710,29 @@ class MainActivity : Activity() {
             if (id.isEmpty() || r.season <= 0 || r.episode <= 0) continue
             val episode = "$id:${r.season}:${r.episode}"
             if (playback.isFinished(episode)) continue
-            out.add(Notice("new:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, "Yeni bölüm çıktı: ${p.title}",
+            val premiere = r.episode == 1 && r.season > 1
+            out.add(Notice("new:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, (if (premiere) "Yeni sezon çıktı: " else "Yeni bölüm çıktı: ") + p.title,
                 "${r.season}. sezon ${r.episode}. bölüm  ·  İzlemek için OK'e bas", pick = p) {
                 MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)
             })
+        }
+        // A new season of a series you watched (not in Listem: those have their own countdown) is on its way.
+        for (e in WatchHistory(this).entries().filter { it.pick.isSeries }) {
+            val p = today[e.pick.key] ?: e.pick
+            if (p.key in listed) continue
+            val n = Episodes.of(p) ?: continue
+            if (n.kind != "premiere" || n.season <= 1) continue
+            val d = Episodes.daysUntil(n.date) ?: continue
+            if (d > 14) continue
+            out.add(Notice("season:${p.key}:${n.season}:${stage(d)}", R.drawable.ic_tv, daysAhead(d, "yeni sezon") + p.title,
+                "${n.season}. sezon  ·  ${releaseLabel(n.date)}", days = d, pick = p, tag = "YENİ SEZON") { openDetail(p, null, null) })
+        }
+        // A new trailer of a title in Listem (TrailerWatch): it plays from the bell.
+        val inList = prefs.watchlist.associateBy { it.key }
+        for (t in TrailerWatch.fresh(this)) {
+            val p = inList[t.key] ?: continue
+            out.add(Notice("trailer:${t.video}", R.drawable.ic_film, "Yeni fragman çıktı: ${p.title}",
+                t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.open(this, t.video, p.title) })
         }
         for (p in prefs.reminders) {
             val d = daysUntil(p.release) ?: continue
@@ -2242,8 +2299,8 @@ class MainActivity : Activity() {
         // Coming soon from what you follow first, nearest on top; then related notices together
         // under TV-friendly headings.
         fun groupOf(n: Notice): String = if (n.days != null) "YAKLAŞANLAR" else when (n.id.substringBefore(':')) {
-            "ep", "new" -> "DİZİLER"
-            "rel", "soon", "night" -> "FİLMLER"
+            "ep", "new", "season" -> "DİZİLER"
+            "rel", "soon", "night", "trailer" -> "FİLMLER"
             "plat", "now" -> "PLATFORMLAR"
             else -> "DİĞER"
         }
@@ -4800,6 +4857,7 @@ class MainActivity : Activity() {
                     for (i in 0 until (a?.length() ?: 0)) Pick.from(a!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { dst.add(it) }
                 }
                 Episodes.load(o)
+                SeasonWatch.load(this)
                 val ha = o.optJSONArray("history")
                 for (i in 0 until (ha?.length() ?: 0)) Pick.from(ha!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { past.add(it) }
                 val ga = o.optJSONArray("genres")
@@ -5035,6 +5093,110 @@ class MainActivity : Activity() {
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         if (p.year.isNotEmpty()) bits.add(p.year)
         return bits.joinToString("  ·  ")
+    }
+
+    /** "Senin için", with each title's reason (long, for the screen above the rows). */
+    private var forYou: List<ForYou.Offer> = emptyList()
+    private var forYouWhy: Map<String, String> = emptyMap()
+    private var forYouSig = "-"
+    /** What the favourite people made, fetched once a day (name to titles). */
+    private var forYouWorks: Map<String, List<Pick>> = emptyMap()
+    private var forYouWorksAt = 0L
+    @Volatile private var forYouFetching = false
+
+    /**
+     * "Senin için": from what was finished and liked (people behind them, titles like them, the
+     * genres kept), never only what is popular ([ForYou]). Played, Listem'd and turned-down titles are out.
+     */
+    private fun refreshForYou() {
+        val entries = WatchHistory(this).entries()
+        val liked = prefs.liked.keys
+        val disliked = prefs.disliked.keys
+        val loved = entries.filter { it.pick.key in liked }.map { it.pick }
+        val since = Taste.since(this)
+        val finished = entries.filter { it.finishedAt > 0 && it.playedAt >= since }.take(40).map { it.pick }
+        val favorites = ForYou.favorites(loved + finished, entries.filter { it.pick.key in disliked }.map { it.pick })
+        // The favourite people's other work, from TMDB once a day (the first three).
+        val now = System.currentTimeMillis()
+        if (favorites.isNotEmpty() && !forYouFetching && now - forYouWorksAt > 20 * 3600_000L) {
+            forYouFetching = true
+            val wanted = favorites.take(3)
+            Thread {
+                val got = HashMap<String, List<Pick>>()
+                for (f in wanted) {
+                    val page = try { TmdbDiscover.person(f.name, f.directing) } catch (e: Exception) { null } ?: continue
+                    got[f.name] = TmdbDiscover.works(page, f.directing).filter { (daysUntil(it.release) ?: 0) <= 0 }.take(20)
+                }
+                runOnUiThread {
+                    forYouFetching = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (got.isNotEmpty()) { forYouWorks = got; forYouWorksAt = System.currentTimeMillis() }
+                    forYouSig = "-"
+                    refreshForYou()
+                    showTopRows()
+                }
+            }.start()
+        }
+        val skip = skipNow + entries.map { it.pick.key } + prefs.watchlist.map { it.key }
+        val pool = (allPicks + top10 + top10tv + cinema + genrePools.flatMap { it.second } + platformList + localList)
+            .filter { !Remote.isHidden(it) && (daysUntil(it.release) ?: 0) <= 0 }
+        val list = ForYou.rank(
+            pool, Taste.cached(this), favorites, loved, finished, forYouWorks, skip,
+            rating = { p -> p.imdb.takeIf { it > 0 } ?: TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0 },
+            fatigue = Taste.fatigue(this),
+            rising = Taste.rising(this)
+        ).filter { !Remote.isHidden(it.pick) }
+        val sig = list.joinToString("|") { it.pick.key + it.short }
+        if (sig == forYouSig) return
+        forYouSig = sig
+        forYou = list
+        forYouWhy = list.associate { it.pick.key to it.long }
+        forYouRow.removeAllViews()
+        for (o in list) forYouRow.addView(posterCard(o.pick, "foryou", "", o.short))
+    }
+
+    /**
+     * The newer rows: "Yeni sezonlar" (a watched series' new season, just out or within a month),
+     * "Takip ettiklerin" (the followed people's new work, [Follow]) and "Kendi listelerin" ([MyLists]).
+     * Also notes whether series lead lately ([Prefs.seriesHabit]). An empty row stays hidden.
+     */
+    private fun refreshNewRows() {
+        val entries = WatchHistory(this).entries()
+        val lately = entries.take(20)
+        val habit = lately.size >= 6 && lately.count { it.pick.isSeries } * 10 >= lately.size * 6
+        if (habit != prefs.seriesHabit) {
+            prefs.seriesHabit = habit
+            arrangeRows()
+        }
+        val seasons = ArrayList<Pair<Pick, String>>()
+        for (p in entries.map { it.pick }.filter { it.isSeries }.distinctBy { it.key }) {
+            if (Remote.isHidden(p)) continue
+            val out = Episodes.recent(p, 30)?.takeIf { it.kind == "premiere" && it.season > 1 }
+            val next = Episodes.of(p)?.takeIf { it.kind == "premiere" && it.season > 1 && (daysUntil(it.date) ?: 99) in 0..30 }
+            when {
+                out != null -> seasons.add(p to "${out.season}. sezon çıktı")
+                next != null -> seasons.add(p to "${next.season}. sezon " + releaseLabel(next.date))
+            }
+        }
+        val follow = Follow.works(this).filter { !Remote.isHidden(it.pick) && it.pick.key !in prefs.disliked.keys }.distinctBy { it.pick.key }.take(20)
+        val mine = prefs.myLists.flatMap { (name, items) -> items.map { it to name } }.distinctBy { it.first.key }
+            .filter { !Remote.isHidden(it.first) }.take(30)
+        val sig = (seasons.map { it.first.key + it.second } + follow.map { it.pick.key + it.by } + mine.map { it.first.key + it.second }).joinToString("|")
+        if (sig == newRowsSig) return
+        newRowsSig = sig
+        seasonRow.removeAllViews()
+        for ((p, line) in seasons.take(20)) seasonRow.addView(posterCard(p, "season", "", line))
+        followRow.removeAllViews()
+        for (w in follow) followRow.addView(posterCard(w.pick, "follow", "", w.by))
+        mineRow.removeAllViews()
+        for ((p, name) in mine) mineRow.addView(posterCard(p, "mylists", "", name))
+        rowWhy = mapOf(
+            "follow" to follow.associate { w ->
+                w.pick.key to (if ((daysUntil(w.date) ?: 0) > 0) "${w.by}: yakında, ${releaseLabel(w.date)}" else "${w.by} takip ettiğin için")
+            },
+            "mylists" to mine.associate { it.first.key to "“${it.second}” listende" },
+            "season" to seasons.associate { it.first.key to it.second }
+        )
     }
 
     /** Films like the liked ones (their own "similar" lists), not watched, turned down or liked already. */

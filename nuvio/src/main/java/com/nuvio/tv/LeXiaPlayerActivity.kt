@@ -207,6 +207,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
         lastSubtitleDelay = if (subtitleOn) state.subtitleDelayMs else null
         LaunchedEffect(started) {
             if (!started) return@LaunchedEffect
+            // Another cut of the film (another length): the kept place moves by share, not by time.
+            val (place, kept) = LeXiaResume.take()
+            val first = viewModel.playbackTimeline.value
+            LeXiaResume.moved(place, kept, first.duration, first.currentPosition)?.let {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(it))
+            }
             val expect = intent.getStringExtra(EXTRA_EXPECT_MIN)?.toIntOrNull() ?: 0
             repeat(10) {
                 kotlinx.coroutines.delay(1500)

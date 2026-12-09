@@ -109,10 +109,21 @@ object Episodes {
         version++
     }
 
+    /** Series the owner watched, asked of TMDB by [SeasonWatch]: their last and next episode; kept through [load]. */
+    private val ownLast = HashMap<Int, Next>()
+    private val ownNext = HashMap<Int, Next>()
+
+    fun own(id: Int, last: Next?, next: Next?) = synchronized(this) {
+        if (id <= 0) return@synchronized
+        if (last != null) ownLast[id] = last else ownLast.remove(id)
+        if (next != null) ownNext[id] = next else ownNext.remove(id)
+        version++
+    }
+
     /** The episode of [p] that came out in the last [days] days, or null. */
     fun recent(p: Pick, days: Int = 7): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) lastById[p.id] ?: extraLast[p.id] else null) ?: lastByBackdrop[p.backdrop] } ?: return null
+        val n = synchronized(this) { (if (p.id > 0) lastById[p.id] ?: extraLast[p.id] ?: ownLast[p.id] else null) ?: lastByBackdrop[p.backdrop] } ?: return null
         val d = daysUntil(n.date) ?: return null
         return if (d in -days..0) n else null
     }
@@ -120,7 +131,7 @@ object Episodes {
     /** The coming episode of [p], or null if none is announced or it is already out. */
     fun of(p: Pick): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) byId[p.id] ?: extraNext[p.id] else null) ?: byBackdrop[p.backdrop] } ?: return null
+        val n = synchronized(this) { (if (p.id > 0) byId[p.id] ?: extraNext[p.id] ?: ownNext[p.id] else null) ?: byBackdrop[p.backdrop] } ?: return null
         val d = daysUntil(n.date) ?: return null
         return if (d >= 0) n else null
     }

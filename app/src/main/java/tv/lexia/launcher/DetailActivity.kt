@@ -495,6 +495,8 @@ class DetailActivity : Activity() {
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
         if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite)) && film.id > 0) completeFromTmdb()
         listBtn = act("", R.drawable.ic_plus) { toggleList() }
+        // Held: kendi listeler ("Cuma geceleri"), apart from Listem.
+        listBtn.setOnLongClickListener { MyLists.addTo(this, film); true }
         updateListBtn()
         watchedBtn = act("İzledim", R.drawable.ic_eye) { toggleWatched() }
         likeBtn = act("Beğendim", R.drawable.ic_heart_outline) { toggleLike() }
@@ -551,6 +553,24 @@ class DetailActivity : Activity() {
             top.addView(line, ui.ll(w, w, top = 8))
         }
         top.addView(voices, ui.ll(w, w, top = 8))
+        // "Hangi sağlayıcılarda aranır": the add-ons and providers a source is looked for in, for this kind.
+        if (!upcoming) {
+            val searched = ui.text("", 16, C.TEXT3, 500)
+            searched.maxLines = 1
+            searched.ellipsize = TextUtils.TruncateAt.END
+            searched.maxWidth = ui.u(1100)
+            searched.visibility = View.GONE
+            top.addView(searched, ui.ll(w, w, top = 6))
+            Thread {
+                val names = try { searchedIn(applicationContext, film.isSeries) } catch (e: Exception) { emptyList() }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || names.isEmpty()) return@runOnUiThread
+                    searched.text = "Kaynak aranacak yerler:  " + names.take(5).joinToString("  ·  ") +
+                        (if (names.size > 5) "  +${names.size - 5}" else "")
+                    searched.visibility = View.VISIBLE
+                }
+            }.start()
+        }
         // Free / ad-supported services are shown separately so subscription availability isn't confused with free viewing.
         val freePlatforms = film.free.distinct()
         if (freePlatforms.isNotEmpty()) {
@@ -626,9 +646,14 @@ class DetailActivity : Activity() {
             for (s in film.similar) row.addView(similarCard(s))
             col.addView(rowOf(row), rowParams())
         }
+        // Film serisi ("Yüzüklerin Efendisi"): filled when TMDB answers (loadExtras).
+        seriesBox = ui.vbox()
+        seriesBox.visibility = View.GONE
+        col.addView(seriesBox, ui.ll(m, w))
         val about = aboutBlock()
         parts.add("Hakkında" to about)
         col.addView(about, ui.ll(m, w, top = 46))
+        loadExtras()
         for ((name, target) in parts) {
             val chip = HomeLook.segment(ui, name, false, 18)
             chip.setOnClickListener {
@@ -1038,6 +1063,37 @@ class DetailActivity : Activity() {
         return bar
     }
 
+    private lateinit var seriesBox: LinearLayout
+    private lateinit var aboutFacts: LinearLayout
+
+    /** Senarist and the rest of the crew under "Hakkında"; the film series as a row of its own. */
+    private fun loadExtras() {
+        if (film.id <= 0) return
+        val asked = film
+        Thread {
+            val x = try { TmdbDiscover.extras(asked.kind, asked.id) } catch (e: Exception) { null } ?: return@Thread
+            runOnUiThread {
+                if (isFinishing || isDestroyed || film.key != asked.key) return@runOnUiThread
+                for ((job, names) in x.crew) {
+                    aboutFacts.addView(ui.text(job.uppercase(Locale("tr", "TR")), 15, C.TEXT3, 700).also { it.letterSpacing = 0.14f }, ui.ll(ui.wrap, ui.wrap, top = 18))
+                    aboutFacts.addView(ui.text(names, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
+                }
+                if (x.parts.isNotEmpty()) {
+                    seriesBox.addView(label("SERİNİN FİLMLERİ" + if (x.collection.isNotBlank()) "  ·  " + x.collection.uppercase(Locale("tr", "TR")) else ""), ui.ll(ui.wrap, ui.wrap, top = 40))
+                    val row = ui.hbox()
+                    for (p in x.parts) {
+                        val card = similarCard(p)
+                        // This film among them: shown where it stands, a little quieter.
+                        if (p.id == film.id) card.alpha = 0.5f
+                        row.addView(card)
+                    }
+                    seriesBox.addView(rowOf(row), rowParams())
+                    seriesBox.visibility = View.VISIBLE
+                }
+            }
+        }.start()
+    }
+
     /** "Hakkında": the whole story and the facts, in two columns, as on Apple TV's film page. */
     private fun aboutBlock(): View {
         val box = ui.vbox()
@@ -1047,6 +1103,7 @@ class DetailActivity : Activity() {
         story.setLineSpacing(0f, 1.3f)
         body.addView(story, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
         val facts = ui.vbox()
+        aboutFacts = facts
         fun fact(name: String, value: String) {
             if (value.isBlank()) return
             facts.addView(ui.text(name.uppercase(Locale("tr", "TR")), 15, C.TEXT3, 700).also { it.letterSpacing = 0.14f }, ui.ll(ui.wrap, ui.wrap, top = if (facts.childCount == 0) 0 else 18))
@@ -1390,11 +1447,31 @@ class DetailActivity : Activity() {
             if (f) onRowFocus(v)
         }
         card.setOnClickListener { MediaSourcePickerActivity.open(this, film, resumeEpisode = e.id) }
+        // Held: the episode's state by hand (izlendi / izlenmedi / buraya kadar izlendi).
+        card.setOnLongClickListener { episodeMenu(e); true }
         col.addView(card, ui.ll(ui.u(360), ui.u(203)))
         col.addView(title, ui.ll(ui.u(360), ui.wrap, top = 14))
         if (when_.isNotBlank()) col.addView(sub, ui.ll(ui.u(360), ui.wrap, top = 4))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
         return col
+    }
+
+    /** "Bölüm durumu": mark one episode, or the season up to it, watched; or take the mark back. */
+    private fun episodeMenu(e: MediaEpisode) {
+        val done = playback.isFinished(e.id)
+        val before = episodeList.filter { it.season == e.season && it.episode in 1 until e.episode && !isUnaired(it) }
+        val rows = ArrayList<Pair<String, () -> Unit>>()
+        if (done) rows.add("İzlenmedi yap" to { playback.unmarkFinished(e.id) })
+        else rows.add("İzlendi olarak işaretle" to { playback.markFinished(e.id); playback.clear(e.id) })
+        if (before.isNotEmpty()) rows.add("${e.season}. sezonda buraya kadar izlendi" to {
+            for (x in before + e) { playback.markFinished(x.id); playback.clear(x.id) }
+        })
+        Dialogs.list(this, if (e.episode > 0) "${e.season}. sezon ${e.episode}. bölüm" else e.title, rows.map { it.first to "" }) { i ->
+            rows[i].second()
+            renderEpisodes()
+            if (episodeList.isNotEmpty()) showEpisodeSummary()
+            updatePlayBtn()
+        }
     }
 
     private fun similarCard(p: Pick): View {
@@ -1605,13 +1682,30 @@ class DetailActivity : Activity() {
         updateMarks()
     }
 
+    /** The switched-on add-ons with sources and the switched-on providers for a film or series, by name. */
+    private fun searchedIn(ctx: android.content.Context, series: Boolean): List<String> {
+        val type = if (series) "series" else "movie"
+        val addons = MediaAddonRepository(ctx).installedAddons()
+            .filter { it.enabled && "stream" in it.resources && (it.types.isEmpty() || type in it.types) }.map { it.name }
+        val js = NuvioJsRepository(ctx)
+        val providers = if (!js.pluginsEnabled()) emptyList() else js.installedRepositories().filter { it.enabled }
+            .flatMap { it.scrapers }
+            .filter { it.enabled && (it.supportedTypes.isEmpty() || type in it.supportedTypes || (series && "tv" in it.supportedTypes)) }
+            .map { it.name }
+        // Never the borrowed engine's name on screen.
+        return (addons + providers).map { it.replace(Regex("(?i)nuvio\\s*"), "").trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
     private fun inList() = prefs.watchlist.any { it.key == film.key }
 
     private fun toggleList() {
         val list = prefs.watchlist
         val adding = !inList()
         prefs.watchlist = if (!adding) list.filter { it.key != film.key } else listOf(film) + list
-        if (adding) Sound.event(Sound.ADD)
+        if (adding) {
+            Sound.event(Sound.ADD)
+            if (prefs.myLists.isEmpty()) Glass.toast(this, "Listeme eklendi. Basılı tutarsan kendi listene de eklersin.")
+        }
         updateListBtn()
     }
 

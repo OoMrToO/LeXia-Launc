@@ -1,0 +1,92 @@
+package tv.lexia.launcher
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * "Yeni fragman çıktı": the films and series in Listem, asked of TMDB once a day for their trailers.
+ * The first answer for a title is only remembered; a trailer that comes after it is told in the bell
+ * for [SHOW_DAYS] days (Ayarlar › Bildirimler › "Yeni fragman çıktı"). At most [MAX] titles.
+ */
+internal object TrailerWatch {
+    private const val FILE = "trailer_watch"
+    private const val DAY_MS = 20 * 60 * 60 * 1000L
+    private const val SHOW_DAYS = 7
+    private const val MAX = 30
+    @Volatile private var busy = false
+
+    /** A new trailer: the title's key, its name, the YouTube id, what it is ("Fragman 2") and when it was found. */
+    class Fresh(val key: String, val title: String, val video: String, val name: String, val at: Long)
+
+    private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    private fun read(ctx: Context): JSONObject = try {
+        JSONObject(store(ctx).getString("seen", "{}") ?: "{}")
+    } catch (e: Exception) {
+        JSONObject()
+    }
+
+    /** The trailers found in the last [SHOW_DAYS] days, newest first. */
+    fun fresh(ctx: Context, now: Long = System.currentTimeMillis()): List<Fresh> {
+        val a = read(ctx).optJSONArray("fresh") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            .map { Fresh(it.optString("key"), it.optString("title"), it.optString("video"), it.optString("name"), it.optLong("at")) }
+            .filter { it.video.isNotEmpty() && now - it.at < SHOW_DAYS * 24 * 60 * 60 * 1000L }
+            .sortedByDescending { it.at }
+    }
+
+    /** The YouTube trailers and teasers in a TMDB "videos" answer, by id with their names. */
+    internal fun trailers(o: JSONObject?): Map<String, String> {
+        val a = o?.optJSONArray("results") ?: return emptyMap()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotBlank() }
+            .associate { it.optString("key") to it.optString("name") }
+    }
+
+    /** Of [now], the trailers not in [known]; nothing the first time ([known] null: only remembered). */
+    internal fun added(known: Set<String>?, now: Map<String, String>): Map<String, String> =
+        if (known == null) emptyMap() else now.filterKeys { it !in known }
+
+    /** Asks TMDB again when the last answer is a day old and the notice is on; [done] runs after (on its thread). */
+    fun refresh(ctx: Context, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        if (busy || "trailer" in Prefs(app).noticeOff) return
+        val old = read(app)
+        if (System.currentTimeMillis() - old.optLong("at") < DAY_MS) return
+        busy = true
+        Thread {
+            try {
+                val titles = Prefs(app).watchlist.filter { it.id > 0 }.take(MAX)
+                val ids = old.optJSONObject("ids") ?: JSONObject()
+                val fresh = old.optJSONArray("fresh") ?: JSONArray()
+                val now = System.currentTimeMillis()
+                var asked = 0
+                for (p in titles) {
+                    val kind = if (p.isSeries) "tv" else "movie"
+                    val o = TmdbDiscover.json("$kind/${p.id}/videos", mapOf("include_video_language" to "tr,en,null")) ?: continue
+                    asked++
+                    val got = trailers(o)
+                    val keep = ids.optJSONArray(p.key)
+                    val known = keep?.let { k -> (0 until k.length()).map { k.optString(it) }.toSet() }
+                    for ((video, name) in added(known, got)) {
+                        fresh.put(JSONObject().put("key", p.key).put("title", p.title).put("video", video).put("name", name).put("at", now))
+                    }
+                    ids.put(p.key, JSONArray(((known ?: emptySet()) + got.keys).toList()))
+                }
+                // Nothing came (no internet): asked again next time, not in a day.
+                if (titles.isNotEmpty() && asked == 0) return@Thread
+                // Old notices go; the remembered trailers of titles no longer in Listem too.
+                val live = (0 until fresh.length()).mapNotNull { fresh.optJSONObject(it) }.filter { now - it.optLong("at") < SHOW_DAYS * 24 * 60 * 60 * 1000L }
+                val inList = titles.map { it.key }.toSet()
+                val kept = JSONObject()
+                for (k in ids.keys()) if (k in inList) kept.put(k, ids.get(k))
+                store(app).edit().putString("seen", JSONObject().put("at", now).put("ids", kept).put("fresh", JSONArray(live)).toString()).apply()
+                done()
+            } catch (_: Exception) {
+            } finally {
+                busy = false
+            }
+        }.start()
+    }
+}

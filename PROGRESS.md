@@ -7,11 +7,11 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 1. **Sağlam içerik kimliği + izleme durumu** (`TitleIds`, `WatchState`): bitti (#186).
 2. Kaynak seçimi: süreli ceza, takılma hafızası, seçim nedeni: bitti (#186).
 3. **Bitti (#187):** oynatıcı ve fragman (Nuvio motoru ve çalışan özellikler yeniden yazılmaz): sonraki bölüm geri sayımı ayarı (aç/kapa, süre); fragman ekranı tuş/odak/geri/oynat/sarma davranışı ana oynatıcıyla aynı; fragman açılırken resim korunur; hafif çizim modu (cihaza ve ölçülen çizim hızına göre, iki mod arasında güvenli geçiş); altyazı kutusu koyuluğu ve kenar kalınlığı. **Asla:** resimli zaman çizelgesi, küçük resimli sarma, video kareleri; klasik çubuk kalır.
-4. Devam Et: "Eskiler" bölümü, geçmişi silmeden listeden kaldırma ve yedekte kayıt kayıt birleştirme **bitti (#187)**; kalan: yeni sezon bildirimi (izlenen diziler için TMDB'den günde bir), süre farkı denetimi.
-5. Keşif: oyuncu/yönetmen/konu sinyalleri, öneri gerekçesi, tercih sıfırlama, "Senin için" satırı, Wish.kt ile cümleyle arama (ücretli yapay zekâ yok).
-6. İçerik merkezi: Ülke/Oyuncu/Yönetmen/Dil süzgeçleri, tekrar ayıklama, "hangi sağlayıcılarda aranır"; kendi listeler.
-7. Detay: senarist/ekip, film serisi, bölüm durumu; oyuncu ve yönetmen takibi. Takip edilen film ya da dizinin yeni fragmanı çıkınca bildirim (Ayarlar'dan açılıp kapanır).
-8. Ana ekran: yeni satırlar (yeni sezonlar, takip edilen kişiler…), kendi satırın, varsayılana dön, dizi/film ağırlığına göre sıra.
+4. **Bitti (#188):** Devam Et: "Eskiler" bölümü, geçmişi silmeden listeden kaldırma, yedekte kayıt kayıt birleştirme (#187); yeni sezon bildirimi (`SeasonWatch`, izlenen 25 dizi günde bir), başka kurgu/süre farkında kalınan yer orantılı kayar (`LeXiaResume`).
+5. **Bitti (#188):** Keşif: oyuncu/yönetmen/benzer sinyalleri ve gerekçesi (`ForYou`), "Senin için" satırı, "Zevkimi sıfırla", cümleyle arama yeni cümleler ("X tarzında", "sonu şaşırtan", "temposu yüksek", film/dizi).
+6. **Bitti (#188):** Keşfet › Süz'e Oyuncu/Yönetmen/Dil (ülke vardı); aynı IMDb kimlikli tekrarlar ayıklanır; film sayfasında "Kaynak aranacak yerler"; kendi listeler (`MyLists`: film sayfasında "Listeme ekle" basılı tut, Keşfet › Listelerim).
+7. **Bitti (#188):** film sayfasında senaryo/görüntü/müzik/kurgu/yapımcı ve film serisi satırı; bölüme basılı tut: izlendi/izlenmedi/buraya kadar; kişi sayfasında "Takip et" (`Follow`, TMDB kimliğiyle); "Yeni fragman çıktı" bildirimi (`TrailerWatch`, Listem, Ayarlar › Bildirimler).
+8. **Bitti (#188):** yeni satırlar "Yeni sezonlar", "Takip ettiklerin", "Kendi listelerin" (boşken gizli); elle sıralanmadıysa son izlenenlerin çoğu diziyse Top 10 dizi üste (`seriesHabit`); varsayılana dön "rowsByHand"ı da siler. Sekiz adım TV'de henüz denenmedi.
 
 ## Bekleyenler (1 Aralık 2026)
 

@@ -209,3 +209,11 @@ seedLists text
 noticesTold set
 listNext text
 contOff text
+shows text
+tasteSince long
+myLists text
+seen text
+people text
+works text
+rowsByHand bool
+seriesHabit bool
