@@ -280,7 +280,7 @@ class MediaSourcePickerActivity : Activity() {
         // The name as on the film page: large, bold, in the film's own light once its picture is in.
         val titleText = TextView(this).apply {
             text = film.title
-            textSize = 38f
+            textSize = 32f
             setTextColor(Color.WHITE)
             typeface = ui.font(800)
             letterSpacing = -0.02f
@@ -293,8 +293,8 @@ class MediaSourcePickerActivity : Activity() {
         if (film.logo.isNotBlank()) {
             val logo = ImageView(this).apply {
                 adjustViewBounds = true
-                maxHeight = dp(84)
-                maxWidth = dp(440)
+                maxHeight = dp(64)
+                maxWidth = dp(360)
                 scaleType = ImageView.ScaleType.FIT_START
                 visibility = View.GONE
             }
@@ -1912,7 +1912,7 @@ class MediaSourcePickerActivity : Activity() {
                 .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
         if (hero != null) {
             val card = recommendedCard(hero)
-            content.addView(card, fullWidthParams(top = 4, bottom = 26))
+            content.addView(card, fullWidthParams(top = 4, bottom = 20))
             firstCard = card
             if (hero.url == focusedUrl) focus = card
         }
@@ -2431,7 +2431,7 @@ class MediaSourcePickerActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(18), dp(24), dp(18))
+            setPadding(dp(14), dp(12), dp(20), dp(12))
             background = look(false)
             isFocusable = true
             isClickable = true
@@ -2444,7 +2444,7 @@ class MediaSourcePickerActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.argb(50, 255, 255, 255)) }
             clipToOutline = true
         }
-        card.addView(thumb, LinearLayout.LayoutParams(dp(176), dp(99)))
+        card.addView(thumb, LinearLayout.LayoutParams(dp(128), dp(72)))
         // The page's own picture behind it, the very one already decoded (nothing downloaded again);
         // a film without one shows its poster, small (w300: a big poster for a small card is waste).
         val back = film.backdrop
@@ -2467,7 +2467,7 @@ class MediaSourcePickerActivity : Activity() {
         })
         col.addView(TextView(this).apply {
             text = sourceLine(stream)
-            textSize = 26f
+            textSize = 22f
             setTextColor(Color.WHITE)
             typeface = ui.font(800)
             maxLines = 1
@@ -2492,7 +2492,7 @@ class MediaSourcePickerActivity : Activity() {
             isClickable = false
             onFocusChangeListener = null
         }
-        card.addView(play, LinearLayout.LayoutParams(-2, ui.u(76)))
+        card.addView(play, LinearLayout.LayoutParams(-2, ui.u(62)))
         card.setOnLongClickListener { askSiteOff(stream); true }
         card.setOnClickListener {
             remember("choices", signature(stream))
