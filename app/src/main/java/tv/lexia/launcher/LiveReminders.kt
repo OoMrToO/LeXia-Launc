@@ -122,7 +122,7 @@ object LiveReminders {
                 val add = ArrayList<Reminder>()
                 for (s in follow) {
                     val ch = channels.firstOrNull { it.key == s.key } ?: continue
-                    val progs = try { LiveTv.programmes(app, ch, now, now + 36 * 3_600_000L) } catch (e: Exception) { emptyList() }
+                    val progs = try { LiveTv.programmes(app, ch, now, now + 36 * 3_600_000L) } catch (e: Throwable) { emptyList() }
                     progs.filter { it.start > now && seriesName(it.title) == s.title }
                         .filter { p -> have.none { it.key == s.key && it.start == p.start } && add.none { it.key == s.key && it.start == p.start } }
                         .forEach { add.add(Reminder(s.key, s.channel, it.title, it.start)) }
@@ -131,7 +131,7 @@ object LiveReminders {
                     val cur = all(app)
                     save(app, cur + add.filter { a -> cur.none { it.key == a.key && it.start == a.start } })
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
             }
         }.start()
     }

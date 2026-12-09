@@ -218,7 +218,11 @@ object LeXiaLive {
     /** Hands over every channel, the categories, the one to play and the category it is in. */
     fun set(items: List<Item>, groups: List<Group>, current: String, group: String) {
         index = items.associateBy { it.key }
-        this.groups = groups.filter { g -> g.keys.any { it in index } }.map { g -> Group(g.name, g.keys.filter { it in index }) }
+        // The lists are keyed by group name and channel key: the same one twice would close the player.
+        // Groups of one name become one; a channel is once in a group.
+        val merged = LinkedHashMap<String, LinkedHashSet<String>>()
+        groups.forEach { g -> merged.getOrPut(g.name) { LinkedHashSet() }.addAll(g.keys.filter { it in index }) }
+        this.groups = merged.filterValues { it.isNotEmpty() }.map { (name, keys) -> Group(name, keys.toList()) }
         this.current = current
         this.group = group
         fresh.clear()
@@ -1406,7 +1410,7 @@ private fun LiveList(c: LeXiaLiveController) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
-                    itemsIndexed(rows, key = { _, k -> k }) { i, k ->
+                    itemsIndexed(rows, key = { i, k -> "$i|$k" }) { i, k ->
                         val chosen = i == c.row && !c.inCategories
                         if (k == LeXiaLiveController.PREVIOUS) PreviousRow(c.previous, chosen)
                         else ChannelRow(k, chosen, k == c.current)
@@ -1452,7 +1456,7 @@ private fun Categories(c: LeXiaLiveController, groups: List<LeXiaLive.Group>, mo
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            itemsIndexed(groups, key = { _, g -> g.name }) { i, g ->
+            itemsIndexed(groups, key = { i, g -> "$i|${g.name}" }) { i, g ->
                 val focused = c.inCategories && i == c.cat
                 val active = i == c.cat
                 val shape = RoundedCornerShape(10.dp)
@@ -1893,11 +1897,13 @@ private fun OpeningLine(modifier: Modifier) {
 @androidx.media3.common.util.UnstableApi
 @Composable
 private fun ChannelCard(c: LeXiaLiveController) {
+    // Ticks only while the card is up (it ran four times a second for the whole viewing).
     val now = produceState(SystemClock.elapsedRealtime(), c.cardUntil) {
-        while (true) {
+        while (SystemClock.elapsedRealtime() < c.cardUntil) {
             value = SystemClock.elapsedRealtime()
             delay(250)
         }
+        value = SystemClock.elapsedRealtime()
     }
     val ui by c.playerState.collectAsState()
     val item = LeXiaLive.get(c.cardKey)

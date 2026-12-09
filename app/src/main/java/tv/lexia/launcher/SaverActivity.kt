@@ -49,7 +49,8 @@ class SaverActivity : Activity() {
         super.onCreate(savedInstanceState)
         films = PageSaver.films.filter { it.backdrop.isNotEmpty() }
         if (films.isEmpty()) return finish()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 0 is "leave it to the TV": its own sleep setting decides, the screen is not held on.
+        if (prefs.saverHoldMin != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // As the home screen: after the chosen while the TV's own sleep setting has its say again.
         if (prefs.saverHoldMin > 0) main.postDelayed(release, prefs.saverHoldMin * 60_000L)
         stage = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -66,8 +67,13 @@ class SaverActivity : Activity() {
             t.sound = prefs.saverSound == 2
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1
-            t.onShowing = { on -> words.animate().alpha(if (on) 0f else 1f).setDuration(500).start() }
-            t.onFinished = { main.removeCallbacks(next); main.postDelayed(next, 1_200) }
+            t.onShowing = { on ->
+                if (on) trailerShown = true
+                words.animate().alpha(if (on) 0f else 1f).setDuration(500).start()
+            }
+            // A trailer that never showed (it would not open) leaves the picture its usual while,
+            // not 1 s: the films do not flash past when trailers cannot be played.
+            t.onFinished = { main.removeCallbacks(next); main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L) }
         } else null
         trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
         words = wordsBlock()
@@ -131,8 +137,12 @@ class SaverActivity : Activity() {
     }
 
     /** Film [i]: its picture fades in and drifts slowly; its trailer follows when the marathon is on. */
+    /** The trailer of the film shown came on screen. */
+    private var trailerShown = false
+
     private fun show(i: Int) {
         if (isFinishing) return
+        trailerShown = false
         main.removeCallbacks(next)
         trailer?.stop()
         index = ((i % films.size) + films.size) % films.size

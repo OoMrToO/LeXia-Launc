@@ -98,8 +98,11 @@ class MediaSourcePickerActivity : Activity() {
         s.watched = true
         val app = applicationContext
         Thread {
-            WatchHistory(app).played(s.film)
-            Taste.sound(app, s.film, s.stream.tags.turkish)
+            try {
+                WatchHistory(app).played(s.film)
+                Taste.sound(app, s.film, s.stream.tags.turkish)
+            } catch (_: Throwable) {
+            }
         }.start()
     }
 
@@ -664,8 +667,8 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     /** "Bölüm 3", "Episode 3", "3. Bölüm": no name of its own. */
-    private fun isGenericTitle(title: String) =
-        Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE).matches(title.trim())
+    private fun isGenericTitle(title: String) = genericTitle.matches(title.trim())
+    private val genericTitle = Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
 
     private fun releaseDay(e: MediaEpisode): String {
         val day = e.released.take(10)
@@ -2051,9 +2054,16 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
-    private fun sourceName(stream: MediaStream): String {
+    /** Worked out once per source (the list sorts and draws asks it many times per source). */
+    private val sourceNames = java.util.IdentityHashMap<MediaStream, String>()
+    private val sourceQuality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
+
+    private fun sourceName(stream: MediaStream): String =
+        synchronized(sourceNames) { sourceNames[stream] } ?: workOutSourceName(stream).also { synchronized(sourceNames) { sourceNames[stream] = it } }
+
+    private fun workOutSourceName(stream: MediaStream): String {
         val tr = Locale.forLanguageTag("tr-TR")
-        val quality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
+        val quality = sourceQuality
         val raw = stream.name.replace('\n', ' ').trim()
         val base = raw.substringBefore(" - ").trim().replace(quality, "").trim().ifBlank { raw }
         val filmName = film.title.trim().lowercase(tr)

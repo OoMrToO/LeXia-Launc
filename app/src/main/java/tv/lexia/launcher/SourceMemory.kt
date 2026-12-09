@@ -18,16 +18,12 @@ internal class SourceMemory(context: Context) {
 
     // ---------- Which sites play ----------
 
-    private fun stats(): JSONObject = try {
-        JSONObject(preferences.getString(KEY_STATS, "{}") ?: "{}")
-    } catch (e: Exception) {
-        JSONObject()
-    }
+    private fun stats(): JSONObject = obj(KEY_STATS)
 
     private fun count(site: String, played: Boolean) = synchronized(LOCK) {
         val name = site.trim().lowercase()
         if (name.isEmpty()) return
-        val all = stats()
+        val all = fresh(KEY_STATS)
         // [played, failed, when it last played] (older records have only the first two).
         val row = all.optJSONArray(name) ?: JSONArray().put(0).put(0)
         val i = if (played) 0 else 1
@@ -63,11 +59,7 @@ internal class SourceMemory(context: Context) {
 
     // ---------- How fast a site starts ----------
 
-    private fun speeds(): JSONObject = try {
-        JSONObject(preferences.getString(KEY_SPEED, "{}") ?: "{}")
-    } catch (e: Exception) {
-        JSONObject()
-    }
+    private fun speeds(): JSONObject = obj(KEY_SPEED)
 
     /**
      * How long the site took to show its picture this time. Kept as a running average that leans
@@ -76,7 +68,7 @@ internal class SourceMemory(context: Context) {
     fun started(site: String, ms: Long) = synchronized(LOCK) {
         val name = site.trim().lowercase()
         if (name.isEmpty() || ms <= 0 || ms > 120_000) return
-        val all = speeds()
+        val all = fresh(KEY_SPEED)
         val old = all.optLong(name, 0L)
         all.put(name, if (old <= 0) ms else (old * 2 + ms) / 3)
         preferences.edit().putString(KEY_SPEED, all.toString()).apply()
@@ -87,7 +79,20 @@ internal class SourceMemory(context: Context) {
 
     // ---------- Does the site tell the truth ----------
 
-    private fun obj(key: String): JSONObject = try {
+    /**
+     * The record [key] for reading: parsed once while it stays the same (the source list sorts
+     * dozens of sources, asking each site's record many times). Never changed in place.
+     */
+    private fun obj(key: String): JSONObject {
+        val raw = preferences.getString(key, "{}") ?: "{}"
+        parsed[key]?.let { (r, o) -> if (r == raw) return o }
+        val o = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        parsed[key] = raw to o
+        return o
+    }
+
+    /** The record [key] to change and write back: a copy of its own. */
+    private fun fresh(key: String): JSONObject = try {
         JSONObject(preferences.getString(key, "{}") ?: "{}")
     } catch (e: Exception) {
         JSONObject()
@@ -100,7 +105,7 @@ internal class SourceMemory(context: Context) {
     fun realHeight(site: String, claimed: Int, height: Int) = synchronized(LOCK) {
         val name = site.trim().lowercase()
         if (name.isEmpty() || claimed < 1000 || height <= 0) return
-        val all = obj(KEY_HONESTY)
+        val all = fresh(KEY_HONESTY)
         val row = all.optJSONArray(name) ?: org.json.JSONArray().put(0).put(0)
         val i = if (height < 900) 0 else 1
         row.put(i, row.optInt(i) + 1)
@@ -120,7 +125,7 @@ internal class SourceMemory(context: Context) {
     fun subtitleDelay(site: String, ms: Int) = synchronized(LOCK) {
         val name = site.trim().lowercase()
         if (name.isEmpty() || kotlin.math.abs(ms) > 20_000) return
-        val all = obj(KEY_SUBDELAY)
+        val all = fresh(KEY_SUBDELAY)
         val row = all.optJSONArray(name)
         val n = row?.optInt(1) ?: 0
         val avg = row?.optInt(0) ?: 0
@@ -324,5 +329,6 @@ internal class SourceMemory(context: Context) {
         private const val LAST_MS = 30L * 24 * 60 * 60 * 1000
         private const val RECENT_OK_MS = 14L * 24 * 60 * 60 * 1000
         private val LOCK = Any()
+        private val parsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, JSONObject>>()
     }
 }

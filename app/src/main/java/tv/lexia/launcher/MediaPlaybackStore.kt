@@ -20,7 +20,9 @@ internal class MediaPlaybackStore(context: Context) {
         if (mediaKey.isBlank()) return 0L
         val key = prefix(mediaKey)
         val updatedAt = preferences.getLong("${key}_updated", 0L)
-        if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > MAX_AGE_MS) {
+        // Nothing kept: only a read (writing here made every poster read look like a change).
+        if (updatedAt <= 0L) return 0L
+        if (System.currentTimeMillis() - updatedAt > MAX_AGE_MS) {
             clear(mediaKey)
             return 0L
         }
@@ -216,8 +218,10 @@ internal class MediaPlaybackStore(context: Context) {
 
     fun clear(mediaKey: String) {
         if (mediaKey.isBlank()) return
-        changes++
         val key = prefix(mediaKey)
+        // Already nothing there: no change, so the home screen is not built again for it.
+        if (!preferences.contains("${key}_updated") && !preferences.contains("${key}_position")) return
+        changes++
         preferences.edit()
             .remove("${key}_position")
             .remove("${key}_duration")
@@ -225,13 +229,16 @@ internal class MediaPlaybackStore(context: Context) {
             .apply()
     }
 
-    private fun prefix(mediaKey: String): String {
+    private fun prefix(mediaKey: String): String = prefixes.getOrPut(mediaKey) {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(mediaKey.toByteArray(Charsets.UTF_8))
-        return "item_" + digest.take(12).joinToString("") { "%02x".format(it) }
+        "item_" + digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
     companion object {
+        /** A key's stored name, worked out once (a hash per poster read otherwise). */
+        private val prefixes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         /** Goes up whenever a place or a finish is written: posters showing progress redraw then. */
         @Volatile
         var changes = 0

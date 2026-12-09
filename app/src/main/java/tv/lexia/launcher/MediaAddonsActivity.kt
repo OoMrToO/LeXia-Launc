@@ -500,10 +500,14 @@ class MediaAddonsActivity : Activity() {
                 val name = known[next].orEmpty()
                 runOnUiThread { status.text = "$name deneniyor…" }
                 val started = System.currentTimeMillis()
-                val live = nuvioRepository.liveChannelCount(next)
-                val (count, error) = if (live != null) live to "" else try {
-                    nuvioRepository.testScraper(next)
-                } catch (e: Exception) {
+                // Throwable, and the channel count inside it: leaving the page mid-try (or a provider's
+                // script breaking) must not close LeXia.
+                var live: Int? = null
+                val (count, error) = try {
+                    live = nuvioRepository.liveChannelCount(next)
+                    live?.let { it to "" } ?: nuvioRepository.testScraper(next)
+                } catch (e: Throwable) {
+                    if (isDestroyed || e is InterruptedException) { testing.clear(); break }
                     0 to (e.message ?: "")
                 }
                 val secs = (System.currentTimeMillis() - started) / 100 / 10.0
