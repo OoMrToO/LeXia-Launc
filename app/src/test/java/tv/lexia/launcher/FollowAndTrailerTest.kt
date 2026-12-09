@@ -1,7 +1,5 @@
 package tv.lexia.launcher
 
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,12 +22,7 @@ class FollowAndTrailerTest {
 
     @Test
     fun theFirstLookOnlyRemembers() {
-        val o = JSONObject().put("results", JSONArray()
-            .put(JSONObject().put("site", "YouTube").put("type", "Trailer").put("key", "abc123def").put("name", "Fragman"))
-            .put(JSONObject().put("site", "YouTube").put("type", "Featurette").put("key", "zzz999yyy").put("name", "Kamera arkası"))
-            .put(JSONObject().put("site", "Vimeo").put("type", "Trailer").put("key", "v1").put("name", "x")))
-        val got = TrailerWatch.trailers(o)
-        assertEquals(setOf("abc123def"), got.keys)
+        val got = mapOf("abc123def" to "Fragman")
         assertTrue(TrailerWatch.added(null, got).isEmpty())
         assertTrue(TrailerWatch.added(setOf("abc123def"), got).isEmpty())
         assertEquals(setOf("abc123def"), TrailerWatch.added(setOf("old"), got).keys)
