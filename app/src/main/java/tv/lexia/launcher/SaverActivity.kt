@@ -64,7 +64,9 @@ class SaverActivity : Activity() {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT))
         }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
         trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, stage).also { t ->
-            t.height = 720
+            // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
+            t.height = HeroTrailer.fullScreen(this)
+            t.onStutter = { t.stepDown(prefs) }
             t.sound = prefs.saverSound == 2
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1

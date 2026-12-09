@@ -419,11 +419,8 @@ class MainActivity : Activity() {
             // trailer that could not play leaves its picture for the usual while.
             t.onFinished = { if (idle && saverShown) next() else schedule() }
             // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
-            t.height = if (prefs.heroTrailerHd && !Fx.lite) 1080 else 720
-            t.onStutter = {
-                prefs.heroTrailerHd = false
-                t.height = 720
-            }
+            t.height = HeroTrailer.fullScreen(this)
+            t.onStutter = { t.stepDown(prefs) }
             t.onShowing = { on ->
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
                 if (idle) saverTrailerShowing(on) else trailerLight(on)
@@ -2709,7 +2706,7 @@ class MainActivity : Activity() {
     /** "Yarım kalanlar": films and series left half way (İzlediklerim's first tab), last played first. */
     private fun refreshContinue() {
         val left = WatchHistory(this).entries()
-            .filter { e -> WatchMarks.of(playback, e.pick)?.let { it.fraction != null || it.episode != null } == true }
+            .filter { e -> WatchState.of(playback, e, e.pick).continues }
             .map { it.pick }
             .filter { !Remote.isHidden(it) && it.poster.isNotEmpty() }
         // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).
@@ -4538,7 +4535,8 @@ class MainActivity : Activity() {
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
         heroTrailer.soundOnKey = mode == 1 && !saverKeys.heard
-        heroTrailer.height = 720
+        // Full screen in the screensaver: 2K on a 4K screen (720p looked blurry, 9 Aralık).
+        heroTrailer.height = HeroTrailer.fullScreen(this)
         heroTrailer.start(p.homeTrailer)
     }
 
@@ -4582,7 +4580,7 @@ class MainActivity : Activity() {
         saverTrailersUntil = 0L
         if (::heroTrailer.isInitialized) {
             heroTrailer.stop()
-            heroTrailer.height = if (prefs.heroTrailerHd && !Fx.lite) 1080 else 720
+            heroTrailer.height = HeroTrailer.fullScreen(this)
         }
         Housekeeping.stopPrefetch()
         holdScreen()

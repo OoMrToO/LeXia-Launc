@@ -135,4 +135,25 @@ class WatchProgressTest {
         assertEquals(1, history.finishes().count { it.mediaKey == "tt2" })
         assertTrue(history.entries().single { it.pick.key == film.key }.finishedAt > 0)
     }
+
+    @Test
+    fun aPlaceLeftLongAgoIsNeverLetGoByItself() {
+        val store = MediaPlaybackStore(app)
+        val hour = 60 * 60_000L
+        store.save("tt9", hour, 2 * hour)
+        // Ninety days ago.
+        val prefs = app.getSharedPreferences(MediaPlaybackStore.FILE_NAME, android.content.Context.MODE_PRIVATE)
+        val updated = prefs.all.keys.single { it.endsWith("_updated") }
+        prefs.edit().putLong(updated, System.currentTimeMillis() - 90L * 24 * hour).commit()
+        assertEquals(hour, store.resumePositionMs("tt9"))
+        assertEquals(hour, store.resumePositionMs("tt9"))
+        val p = pick("Eski", "movie")
+        store.saveLast(p.key, "tt9")
+        val history = WatchHistory(app)
+        history.played(p)
+        val state = WatchState.of(store, history.entries().single(), p, System.currentTimeMillis() + 100L * 24 * hour)
+        assertEquals(WatchState.ABANDONED, state)
+        assertTrue(state.continues)
+        assertEquals(1, history.entries().size)
+    }
 }

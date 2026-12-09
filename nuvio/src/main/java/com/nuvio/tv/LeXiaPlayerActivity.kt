@@ -115,6 +115,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 com.nuvio.tv.ui.screens.player.LeXiaTechCard(viewModel)
                 SoftSound(viewModel)
                 StartClock(viewModel)
+                StallWatch(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
@@ -293,6 +294,32 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val state by viewModel.uiState.collectAsState()
         if (startMs < 0 && state.isPlaying && !state.showLoadingOverlay) {
             startMs = android.os.SystemClock.elapsedRealtime() - openedAt
+        }
+    }
+
+    /** Takılma hafızası: how steadily the source this player was opened with plays ([LeXiaStalls]). */
+    private val stalls = LeXiaStalls()
+
+    @androidx.compose.runtime.Composable
+    private fun StallWatch(viewModel: PlayerViewModel) {
+        LaunchedEffect(Unit) {
+            viewModel.uiState.collect { st ->
+                val seeking = st.showSeekOverlay || st.pendingSeekPosition != null || st.pendingPreviewSeekPosition != null
+                stalls.on(st.currentStreamUrl, st.isPlaying, st.isBuffering, seeking)
+            }
+        }
+        LaunchedEffect(Unit) {
+            // A jump in the position (a seek, "Devam et", the next part of a film) is not a stall.
+            var lastPos = -1L
+            var lastAt = 0L
+            viewModel.playbackTimeline.collect { t ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                // Forward further than the clock, or back: a jump. Standing still (paused, loading) is not.
+                val moved = t.currentPosition - lastPos
+                if (lastPos >= 0 && (moved > (now - lastAt) + SEEK_JUMP_MS || moved < -SEEK_JUMP_MS)) stalls.seeked()
+                lastPos = t.currentPosition
+                lastAt = now
+            }
         }
     }
 
@@ -658,6 +685,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
             episode?.let { putExtra(RESULT_EPISODE, it) }
             if (startMs > 0) putExtra(RESULT_START_MS, startMs)
             if (realHeight > 0) putExtra(RESULT_HEIGHT, realHeight)
+            stalls.close()
+            if (stalls.playedMs > 0) {
+                putExtra(RESULT_PLAYED_MS, stalls.playedMs)
+                putExtra(RESULT_STALLS, stalls.stalls)
+                putExtra(RESULT_STALL_MS, stalls.stallMs)
+            }
             lastSubtitleDelay?.let { putExtra(RESULT_SUB_DELAY, it) }
         })
         finish()
@@ -685,6 +718,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val REASON_WRONG = "lexia:wrong"
         /** The picture's real height in lines. */
         const val RESULT_HEIGHT = "lexia.player.height"
+        /** How long the source opened with really played (ms), how often and how long it stopped to load. */
+        const val RESULT_PLAYED_MS = "lexia.player.playedMs"
+        const val RESULT_STALLS = "lexia.player.stalls"
+        const val RESULT_STALL_MS = "lexia.player.stallMs"
+        /** A position moving this much further than the clock (or back) is a jump, not playing. */
+        private const val SEEK_JUMP_MS = 5_000L
         /** The subtitle timing (ms) when the player closed, if a subtitle was on. */
         const val RESULT_SUB_DELAY = "lexia.player.subDelay"
         /** The film's or episode's known length in minutes (text), for the wrong-file check. */

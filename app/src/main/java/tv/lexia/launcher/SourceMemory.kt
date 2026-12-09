@@ -39,7 +39,14 @@ internal class SourceMemory(context: Context) {
         preferences.edit().putString(KEY_STATS, all.toString()).apply()
     }
 
-    fun played(site: String) = count(site, true)
+    /**
+     * It played: its record goes up, and any time out it was given is over, unless [heal] is false
+     * (it played but kept stopping: [playback] counted that against it).
+     */
+    fun played(site: String, heal: Boolean = true) {
+        count(site, true)
+        if (heal) healed(site)
+    }
 
     /** When the site last played (0 = never, or before this was kept). */
     fun lastPlayedAt(site: String): Long = stats().optJSONArray(site.trim().lowercase())?.optLong(2, 0L) ?: 0L
@@ -142,7 +149,11 @@ internal class SourceMemory(context: Context) {
 
     /** Opens fast: its picture usually comes within [FAST_MS]. */
     fun fast(site: String): Boolean = startMs(site).let { it in 1..FAST_MS }
-    fun failed(site: String) = count(site, false)
+    /** It would not open, and the site is to blame (not the connection): its record goes down, and it may be given a time out. */
+    fun failed(site: String, now: Long = System.currentTimeMillis()) {
+        count(site, false)
+        strike(site, now)
+    }
 
     /**
      * How much a site can be trusted, 0..1: what share of its tries played, with one of each assumed
@@ -160,10 +171,133 @@ internal class SourceMemory(context: Context) {
      * A site that keeps not opening: three failures or more, and most of its tries failed. Its
      * sources go to the end of the list, marked, so the ones that play are what the eye meets first.
      */
-    fun unreliable(site: String): Boolean {
+    fun unreliable(site: String, now: Long = System.currentTimeMillis()): Boolean {
         val row = stats().optJSONArray(site.trim().lowercase()) ?: return false
-        return row.optInt(1) >= 3 && trust(site) <= 0.3
+        if (row.optInt(1) < 3 || trust(site) > 0.3) return false
+        // Not failed for [FORGIVE_MS]: it is tried again like any other (a site gets fixed). A
+        // record from before failures were dated stays as it was until the next failure dates it.
+        val lastFail = penaltyRow(site)?.optLong(3, 0L) ?: 0L
+        return lastFail == 0L || now - lastFail < FORGIVE_MS
     }
+
+    // ---------- Süreli ceza: a time out for a site that keeps failing ----------
+
+    private fun penaltyRow(site: String): JSONArray? = obj(KEY_PENALTY).optJSONArray(site.trim().lowercase())
+
+    /**
+     * One more failure the site is to blame for ([failed], or a play that kept stopping while other
+     * sites played well, [playback]). Two in a row: the site sits out [PENALTY_MS], and each time
+     * again twice as long (up to [MAX_PENALTY_MS]); once that is over it is tried again. Kept as
+     * [failures in a row, out until, how many time outs, last failure].
+     */
+    private fun strike(site: String, now: Long) = synchronized(LOCK) {
+        val name = site.trim().lowercase()
+        if (name.isEmpty()) return
+        val all = fresh(KEY_PENALTY)
+        val row = all.optJSONArray(name) ?: JSONArray().put(0).put(0L).put(0).put(0L)
+        val streak = row.optInt(0) + 1
+        row.put(3, now)
+        if (streak >= STRIKES) {
+            val level = (row.optInt(2) + 1).coerceAtMost(MAX_LEVEL)
+            row.put(2, level)
+            row.put(1, now + penaltyFor(level))
+            row.put(0, 0)
+        } else row.put(0, streak)
+        all.put(name, row)
+        preferences.edit().putString(KEY_PENALTY, all.toString()).apply()
+    }
+
+    /** It played: the failures in a row and the time outs are forgiven (the last failure's date stays). */
+    private fun healed(site: String) = synchronized(LOCK) {
+        val name = site.trim().lowercase()
+        val all = fresh(KEY_PENALTY)
+        val row = all.optJSONArray(name) ?: return
+        if (row.optInt(0) == 0 && row.optInt(2) == 0 && row.optLong(1) == 0L) return
+        all.put(name, JSONArray().put(0).put(0L).put(0).put(row.optLong(3)))
+        preferences.edit().putString(KEY_PENALTY, all.toString()).apply()
+    }
+
+    /** Sitting out a time out now: it goes behind every other source (still tried when nothing else is left). */
+    fun penalized(site: String, now: Long = System.currentTimeMillis()): Boolean =
+        (penaltyRow(site)?.optLong(1, 0L) ?: 0L) > now
+
+    // ---------- Takılma hafızası: does it play without stopping ----------
+
+    /**
+     * The player closed after [playedMs] of the site's picture, which stopped to load [stalls] times
+     * for [stallMs] in all ([com.nuvio.tv.LeXiaStalls]). Kept per site (older plays halved past
+     * [STEADY_KEEP_MS] of play), and the last plays of all sites, to tell a bad site from a bad
+     * evening: when other sites stopped as much around the same time, it was the connection.
+     * A play that kept stopping while the others played well counts as a failure ([strike]);
+     * answers true then.
+     */
+    fun playback(site: String, playedMs: Long, stalls: Int, stallMs: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val name = site.trim().lowercase()
+        if (name.isEmpty() || playedMs < MIN_PLAY_MS) return false
+        var strikeNow = false
+        synchronized(LOCK) {
+            val all = fresh(KEY_STEADY)
+            val row = all.optJSONArray(name) ?: JSONArray().put(0L).put(0).put(0L).put(0L)
+            var played = row.optLong(0) + playedMs
+            var count = row.optInt(1) + stalls
+            var waited = row.optLong(2) + stallMs
+            if (played > STEADY_KEEP_MS) {
+                played /= 2; count /= 2; waited /= 2
+            }
+            all.put(name, JSONArray().put(played).put(count).put(waited).put(now))
+            val log = try { JSONArray(preferences.getString(KEY_STALL_LOG, "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
+            val others = (0 until log.length()).mapNotNull { log.optJSONArray(it) }
+                .filter { it.optString(0) != name && now - it.optLong(3) in 0..NETWORK_WINDOW_MS }
+                .map { Play(it.optLong(1), it.optInt(2)) }
+            strikeNow = severe(playedMs, stalls, stallMs) && !connection(others)
+            val out = JSONArray()
+            val keep = (0 until log.length()).mapNotNull { log.optJSONArray(it) }.takeLast(STALL_LOG - 1)
+            keep.forEach { out.put(it) }
+            out.put(JSONArray().put(name).put(playedMs).put(stalls).put(now))
+            preferences.edit().putString(KEY_STEADY, all.toString()).putString(KEY_STALL_LOG, out.toString()).apply()
+        }
+        if (strikeNow) strike(site, now)
+        return strikeNow
+    }
+
+    private fun steadyRow(site: String): JSONArray? = obj(KEY_STEADY).optJSONArray(site.trim().lowercase())
+
+    /** Stops per hour of play on this TV; null until [MIN_KNOWN_MS] of it was watched. */
+    fun stallsPerHour(site: String): Double? {
+        val row = steadyRow(site) ?: return null
+        val played = row.optLong(0)
+        return if (played < MIN_KNOWN_MS) null else rate(row.optInt(1), played)
+    }
+
+    /** "Takılmadan oynuyor": watched a good while here and hardly ever stopped. */
+    fun steady(site: String): Boolean {
+        val row = steadyRow(site) ?: return false
+        return row.optLong(0) >= STEADY_PROOF_MS && rate(row.optInt(1), row.optLong(0)) <= STEADY_RATE
+    }
+
+    /**
+     * "Sık takılıyor": it stops clearly more than the other sites do on this TV (so a slow
+     * connection, which stops them all, does not make one site shaky), or very often when there is
+     * nothing to compare with.
+     */
+    fun shaky(site: String): Boolean {
+        val mine = stallsPerHour(site) ?: return false
+        val name = site.trim().lowercase()
+        val all = obj(KEY_STEADY)
+        var played = 0L
+        var count = 0
+        for (k in all.keys()) {
+            if (k == name) continue
+            val r = all.optJSONArray(k) ?: continue
+            played += r.optLong(0)
+            count += r.optInt(1)
+        }
+        return shaky(mine, if (played >= MIN_KNOWN_MS) rate(count, played) else null)
+    }
+
+    /** Plain numbers of one play, for [connection]. */
+    internal class Play(val playedMs: Long, val stalls: Int)
+
 
     // ---------- A title's sources, for a few hours ----------
 
@@ -310,7 +444,51 @@ internal class SourceMemory(context: Context) {
     }
 
     companion object {
+        /** Stops per hour of [playedMs] (at least a minute counted, so a short play is not extreme). */
+        internal fun rate(stalls: Int, playedMs: Long): Double = stalls * 3_600_000.0 / playedMs.coerceAtLeast(60_000L)
+
+        /** A play that kept stopping: often (for five minutes at least), or a long share of it spent waiting. */
+        internal fun severe(playedMs: Long, stalls: Int, stallMs: Long): Boolean =
+            (playedMs >= 5 * 60_000L && rate(stalls, playedMs) >= SEVERE_RATE) ||
+                (stalls >= 2 && stallMs * 100 >= (playedMs + stallMs) * SEVERE_WAIT_PERCENT)
+
+        /** Other sites' plays around the same time stopped about as much: the connection, not the site. */
+        internal fun connection(others: List<Play>): Boolean {
+            val played = others.sumOf { it.playedMs }
+            if (played < 5 * 60_000L) return false
+            return rate(others.sumOf { it.stalls }, played) >= SEVERE_RATE / 2
+        }
+
+        /** [mine] stops per hour against the others' ([others], null when too little is known of them). */
+        internal fun shaky(mine: Double, others: Double?): Boolean =
+            if (others == null) mine >= SEVERE_RATE else mine >= SHAKY_RATE && mine >= others * SHAKY_TIMES
+
         private const val FILE = "source_memory"
+        private const val KEY_PENALTY = "penalty"
+        private const val KEY_STEADY = "steady"
+        private const val KEY_STALL_LOG = "stallLog"
+        /** Failures in a row (the site to blame) before a time out. */
+        const val STRIKES = 2
+        /** The first time out; each one after it is twice as long. */
+        const val PENALTY_MS = 30 * 60 * 1000L
+        const val MAX_PENALTY_MS = 24 * 60 * 60 * 1000L
+        private const val MAX_LEVEL = 8
+        internal fun penaltyFor(level: Int): Long = (PENALTY_MS shl (level - 1).coerceIn(0, 10)).coerceAtMost(MAX_PENALTY_MS)
+        /** A site that keeps failing is marked "Sık açılmıyor" until it has not failed for this long. */
+        const val FORGIVE_MS = 7L * 24 * 60 * 60 * 1000
+        /** Plays shorter than this say nothing about steadiness. */
+        private const val MIN_PLAY_MS = 60_000L
+        /** A site's steadiness is known after this much play. */
+        private const val MIN_KNOWN_MS = 20 * 60_000L
+        private const val STEADY_PROOF_MS = 30 * 60_000L
+        private const val STEADY_RATE = 0.5
+        private const val SHAKY_RATE = 4.0
+        private const val SHAKY_TIMES = 2.5
+        private const val SEVERE_RATE = 6.0
+        private const val SEVERE_WAIT_PERCENT = 15
+        private const val STEADY_KEEP_MS = 20L * 60 * 60 * 1000
+        private const val NETWORK_WINDOW_MS = 2L * 60 * 60 * 1000
+        private const val STALL_LOG = 30
         private const val KEY_STATS = "stats"
         private const val KEY_SPEED = "speed"
         private const val KEY_HONESTY = "honesty"

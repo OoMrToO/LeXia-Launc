@@ -24,8 +24,20 @@ internal class WatchHistory(context: Context) {
         JSONArray()
     }
 
-    /** Every title, last played first. */
-    fun entries(): List<Entry> {
+    /**
+     * Every title once, last played first. A title kept twice (before [TitleIds], a new backdrop
+     * made it a new title) is one: its last play, its last finish, its newest page.
+     */
+    fun entries(): List<Entry> = entriesAsKept()
+        .groupBy { it.pick.key }
+        .map { (_, same) ->
+            if (same.size == 1) same[0]
+            else Entry(same.maxByOrNull { it.playedAt }!!.pick, same.maxOf { it.playedAt }, same.maxOf { it.finishedAt })
+        }
+        .sortedByDescending { it.playedAt }
+
+    /** The records as written, a title kept twice still twice ([TitleIds] brings them together). */
+    internal fun entriesAsKept(): List<Entry> {
         val a = read(KEY_TITLES)
         return (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
@@ -43,6 +55,7 @@ internal class WatchHistory(context: Context) {
     }
 
     private fun write(entries: List<Entry>) {
+        TitleIds.remember(entries.map { it.pick })
         val a = JSONArray()
         entries.sortedByDescending { it.playedAt }.take(MAX_TITLES).forEach { e ->
             a.put(JSONObject().put("pick", e.pick.toJson()).put("played", e.playedAt).put("finished", e.finishedAt))

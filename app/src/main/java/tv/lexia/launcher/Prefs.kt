@@ -297,7 +297,8 @@ class Prefs(ctx: Context) {
     /** Trailers play in LeXia's own player, without YouTube's page; the embedded player is the fallback. */
     var trailerNative: Boolean get() = bool("trailerNative", true); set(v) = putBool("trailerNative", v)
     /** Ayarlar › Fragman kalitesi: the tallest trailer picture, 720, 1080 (default) or 2160 (4K, with HDR on an HDR screen). */
-    var trailerRes: Int get() = int("trailerRes", 1080); set(v) = putInt("trailerRes", v)
+    /** "Fragman kalitesi" for every trailer: 720, 1080, 1440 (2K, the default) or 2160 (4K, the trailer page only). */
+    var trailerRes: Int get() = int("trailerRes", 1440); set(v) = putInt("trailerRes", v)
     /** Sound to start a film with: "" the TV's language, "orig" whatever the file puts first, or a language code. */
     var playAudioLang: String get() = str("playAudioLang"); set(v) = putStr("playAudioLang", v)
     /** Subtitles to start a film with: "" the TV's language, "off" none, or a language code. */
@@ -460,6 +461,7 @@ class Prefs(ctx: Context) {
             val next = listNext
             val v = list.firstOrNull { it.key == next }?.let { n -> listOf(n) + list.filter { it.key != next } } ?: list
             if (next.isNotEmpty() && v.none { it.key == next }) listNext = ""
+            TitleIds.remember(v)
             putStr("watch", JSONArray(v.map { it.toJson() }).toString())
             // Remember when each film came in, for "Listende 3 haftadır bekliyor".
             val old = listAdded
@@ -480,7 +482,10 @@ class Prefs(ctx: Context) {
         } catch (e: Exception) {
             emptyList()
         }
-        set(v) = putStr("recentFilms", JSONArray(v.take(12).map { it.toJson() }).toString())
+        set(v) {
+            TitleIds.remember(v.take(12))
+            putStr("recentFilms", JSONArray(v.take(12).map { it.toJson() }).toString())
+        }
 
     fun addRecent(film: Pick) {
         recent = listOf(film) + recent.filter { it.key != film.key }
@@ -489,7 +494,10 @@ class Prefs(ctx: Context) {
     /** Films to remind about on their Turkish release day. */
     var reminders: List<Pick>
         get() = picks("remind", p.getString("remind", "[]"))
-        set(v) = putStr("remind", JSONArray(v.map { it.toJson() }).toString())
+        set(v) {
+            TitleIds.remember(v)
+            putStr("remind", JSONArray(v.map { it.toJson() }).toString())
+        }
 
     /** First-run guide: started once (skips the welcome), done when finished. */
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
