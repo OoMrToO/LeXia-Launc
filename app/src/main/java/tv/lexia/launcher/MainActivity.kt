@@ -76,6 +76,7 @@ class MainActivity : Activity() {
         private const val POSTER_H = 470
         /** "Yarım kalanlar" scene cards' width (16:9). */
         private const val WIDE_W = 520
+        private const val OLD_TILE = "contOld"
         private const val PLAT_H = 300
         /** After this long without a key, the quiet top bar is fully back. */
         private const val BAR_WAKE_MS = 8_000L
@@ -420,7 +421,7 @@ class MainActivity : Activity() {
             t.onFinished = { if (idle && saverShown) next() else schedule() }
             // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
             t.height = HeroTrailer.fullScreen(this)
-            t.onStutter = { t.stepDown(prefs) }
+            t.onStutter = { t.stepDown() }
             t.onShowing = { on ->
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
                 if (idle) saverTrailerShowing(on) else trailerLight(on)
@@ -2705,18 +2706,87 @@ class MainActivity : Activity() {
 
     /** "Yarım kalanlar": films and series left half way (İzlediklerim's first tab), last played first. */
     private fun refreshContinue() {
-        val left = WatchHistory(this).entries()
-            .filter { e -> WatchState.of(playback, e, e.pick).continues }
-            .map { it.pick }
-            .filter { !Remote.isHidden(it) && it.poster.isNotEmpty() }
+        val off = prefs.contOff
+        val states = WatchHistory(this).entries()
+            .filter { e -> !Remote.isHidden(e.pick) && e.pick.poster.isNotEmpty() && (off[e.pick.key] ?: -1L) < e.playedAt }
+            .map { e -> e.pick to WatchState.of(playback, e, e.pick) }
+            .filter { it.second.continues }
+        // Left untouched for a month: under "Eskiler", shown only when asked; nothing is removed by itself.
+        val fresh = states.filter { it.second != WatchState.ABANDONED }.map { it.first }
+        val old = states.filter { it.second == WatchState.ABANDONED }.map { it.first }
+        if (old.isEmpty()) contOld = false
         // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).
-        val list = Taste.byHabit(this, left).take(12)
-        val sig = list.joinToString("|") { it.key } + "#" + MediaPlaybackStore.changes
+        val list = Taste.byHabit(this, fresh).take(12)
+        val sig = list.joinToString("|") { it.key } + "#" + old.joinToString("|") { it.key } + "#" + contOld + "#" + MediaPlaybackStore.changes
         if (sig == contSig) return
         contSig = sig
+        // OK on "Eskiler" rebuilds the row: the remote stays on the tile.
+        val onTile = contRow.findFocus()?.tag == OLD_TILE
         contRow.removeAllViews()
         for (p in list) contRow.addView(wideCard(p, "cont"))
+        if (old.isNotEmpty()) {
+            val tile = oldTile(old.size)
+            contRow.addView(tile)
+            if (contOld) for (p in old) contRow.addView(wideCard(p, "cont"))
+            if (onTile) tile.findViewWithTag<View>(OLD_TILE)?.requestFocus()
+        }
         showTopRows()
+    }
+
+    /** "Eskiler" in "Yarım kalanlar" open: the titles left untouched for a month show after its tile. */
+    private var contOld = false
+
+    /**
+     * The "Eskiler" tile at the end of "Yarım kalanlar": how many titles were left untouched for a
+     * month. OK shows them (and hides them again); they stay until taken out by hand.
+     */
+    private fun oldTile(count: Int): View {
+        val col = ui.vbox()
+        val box = FrameLayout(this)
+        box.tag = OLD_TILE
+        box.isFocusable = true
+        box.isClickable = true
+        box.background = ui.round(Color.argb(46, 255, 255, 255), D.CARD, 1, Color.argb(40, 255, 255, 255))
+        val label = ui.vbox()
+        label.gravity = Gravity.CENTER
+        label.addView(ui.text("Eskiler", 30, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap))
+        label.addView(ui.text("$count yapım  ·  bir aydır açılmadı", 18, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 6))
+        label.addView(ui.text(if (contOld) "OK  ·  gizle" else "OK  ·  göster", 16, C.TEXT3, 700).also { it.letterSpacing = 0.08f }, ui.ll(ui.wrap, ui.wrap, top = 14))
+        box.addView(label, ui.fl(ui.match, ui.match, Gravity.CENTER))
+        val ring = View(this)
+        ring.background = ui.round(Color.TRANSPARENT, D.CARD, 4, Color.WHITE)
+        ring.alpha = 0f
+        box.addView(ring, ui.fl(ui.match, ui.match))
+        box.setOnFocusChangeListener { v, f ->
+            ui.lift(v, f, 1.06f, 30)
+            ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
+            if (f) {
+                shiftTo(levelOf("cont"))
+                tintTo(0)
+            }
+        }
+        box.setOnClickListener {
+            contOld = !contOld
+            refreshContinue()
+        }
+        box.isLongClickable = true
+        box.setOnLongClickListener {
+            rowMenu("cont", box)
+            true
+        }
+        col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_W * 9 / 16)))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        return col
+    }
+
+    /** Takes [p] out of "Yarım kalanlar" (its history and place stay; played again, it comes back). */
+    private fun dropFromContinue(p: Pick) {
+        prefs.contOff = prefs.contOff + (p.key to System.currentTimeMillis())
+        contSig = "-"
+        refreshContinue()
+        Glass.toast(this, "“${p.title}” Yarım kalanlar'dan çıkarıldı. İzlediğin yer silinmedi; yeniden açınca geri gelir.", long = true)
+        val c = contRow.getChildAt(0)
+        if (contShelf.visibility == View.VISIBLE && c != null) ((c as? ViewGroup)?.getChildAt(0) ?: c).requestFocus() else focusFirst()
     }
 
     /** After "İzledim"/"Beğendim" changed on a film page, redraw what depends on them. */
@@ -4004,6 +4074,11 @@ class MainActivity : Activity() {
     private fun rowMenu(id: String, owner: View) {
         val name = rowTitle(id) ?: return
         val tidy = ArrayList<Pair<String, () -> Unit>>()
+        if (id == "cont") {
+            (owner.getTag(R.id.lexia_pick) as? Pick)?.let { p ->
+                tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
+            }
+        }
         if (id == "list") {
             // Tidy Listem in one press: what you watched, and what has waited over a month.
             val watched = prefs.watchlist.filter { it.key in prefs.watched }

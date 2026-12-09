@@ -28,13 +28,7 @@ internal class WatchHistory(context: Context) {
      * Every title once, last played first. A title kept twice (before [TitleIds], a new backdrop
      * made it a new title) is one: its last play, its last finish, its newest page.
      */
-    fun entries(): List<Entry> = entriesAsKept()
-        .groupBy { it.pick.key }
-        .map { (_, same) ->
-            if (same.size == 1) same[0]
-            else Entry(same.maxByOrNull { it.playedAt }!!.pick, same.maxOf { it.playedAt }, same.maxOf { it.finishedAt })
-        }
-        .sortedByDescending { it.playedAt }
+    fun entries(): List<Entry> = joined(entriesAsKept(), emptyList()).sortedByDescending { it.playedAt }
 
     /** The records as written, a title kept twice still twice ([TitleIds] brings them together). */
     internal fun entriesAsKept(): List<Entry> {
@@ -99,14 +93,50 @@ internal class WatchHistory(context: Context) {
         if (found.isNotEmpty()) write(all + found)
     }
 
+    /**
+     * A backup's history ([titles], [finishes] as kept) added to this one record by record: a title
+     * on both sides is one, with its later play and finish; a finish is counted once.
+     */
+    fun merge(titles: String?, finishes: String?) = synchronized(LOCK) {
+        val theirs = try { JSONArray(titles ?: "[]") } catch (e: Exception) { JSONArray() }
+        val other = (0 until theirs.length()).mapNotNull { i ->
+            val o = theirs.optJSONObject(i) ?: return@mapNotNull null
+            val p = o.optJSONObject("pick")?.let { runCatching { Pick.from(it) }.getOrNull() } ?: return@mapNotNull null
+            Entry(p, o.optLong("played"), o.optLong("finished"))
+        }
+        if (other.isNotEmpty()) write(joined(entriesAsKept(), other))
+        val done = try { JSONArray(finishes ?: "[]") } catch (e: Exception) { JSONArray() }
+        if (done.length() == 0) return@synchronized
+        val list = finishes()
+        val seen = list.map { it.mediaKey to it.at }.toHashSet()
+        val added = (0 until done.length()).mapNotNull { i ->
+            val o = done.optJSONObject(i) ?: return@mapNotNull null
+            Finish(o.optString("key"), o.optString("media"), o.optLong("at")).takeIf { it.mediaKey.isNotEmpty() && seen.add(it.mediaKey to it.at) }
+        }
+        if (added.isEmpty()) return@synchronized
+        val a = JSONArray()
+        (list + added).sortedBy { it.at }.takeLast(MAX_FINISHES).forEach {
+            a.put(JSONObject().put("key", it.key).put("media", it.mediaKey).put("at", it.at))
+        }
+        preferences.edit().putString(KEY_FINISHES, a.toString()).commit()
+    }
+
     fun remove(key: String) = synchronized(LOCK) {
         write(entries().filter { it.pick.key != key })
     }
 
     companion object {
         const val FILE = "watch_history"
-        private const val KEY_TITLES = "titles"
-        private const val KEY_FINISHES = "finishes"
+        const val KEY_TITLES = "titles"
+        const val KEY_FINISHES = "finishes"
+
+        /** Two histories as one: a title on both sides once, with its later play and finish and newest page. */
+        internal fun joined(here: List<Entry>, backup: List<Entry>): List<Entry> = (here + backup)
+            .groupBy { it.pick.key }
+            .map { (_, same) ->
+                if (same.size == 1) same[0]
+                else Entry(same.maxByOrNull { it.playedAt }!!.pick, same.maxOf { it.playedAt }, same.maxOf { it.finishedAt })
+            }
         private const val MAX_TITLES = 300
         private const val MAX_FINISHES = 2000
         /** One finish counted per film or episode within a day (the player may report twice). */

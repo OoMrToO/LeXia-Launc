@@ -83,11 +83,17 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     val accent = remember { lexiaAccent() }
     val audio = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }
     val audioChosen = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex
-    val subs = uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks }
     val subChosen = if (uiState.serverSubtitleTracks.isEmpty()) uiState.selectedSubtitleTrackIndex
         else uiState.serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
-    val addon = uiState.addonSubtitles.sortedBy { if (isTurkish(it.lang)) 0 else 1 }
     val chosenAddon = uiState.selectedAddonSubtitle
+    // One row per language (and forced or not) for the film's own, one per language and add-on for
+    // the rest: repeats of the same choice only lengthen the list. The chosen one always stays.
+    val subs = onePerKind(uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks },
+        key = { Triple(lang(it.language) ?: it.name, it.isForced, 0) }, chosen = { it.index == subChosen })
+    val addon = onePerKind(uiState.addonSubtitles,
+        key = { Triple(lang(it.lang), it.addonName.trim().lowercase(Locale.ROOT), 1) },
+        chosen = { chosenAddon != null && chosenAddon.id == it.id && chosenAddon.url == it.url })
+        .sortedBy { if (isTurkish(it.lang)) 0 else 1 }
     val off = subChosen < 0 && chosenAddon == null
 
     // Into the chosen sound (or, with none, the chosen subtitle) as soon as the panel is there.
@@ -156,7 +162,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                     compact = true,
                     first = true,
                     onLeft = toAudio,
-                    onClick = { onEvent(PlayerEvent.OnDisableSubtitles) },
+                    onClick = { onEvent(PlayerEvent.OnDisableSubtitles); onEvent(PlayerEvent.OnDismissTransientOverlay) },
                     onFocused = {}
                 )
                 subs.forEach { t ->
@@ -169,7 +175,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                         focusRequester = if (chosen) subsFirst else null,
                         compact = true,
                         onLeft = toAudio,
-                        onClick = { onEvent(PlayerEvent.OnSelectSubtitleTrack(t.index)) },
+                        onClick = { onEvent(PlayerEvent.OnSelectSubtitleTrack(t.index)); onEvent(PlayerEvent.OnDismissTransientOverlay) },
                         onFocused = {}
                     )
                 }
@@ -177,13 +183,13 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                     val chosen = chosenAddon != null && chosenAddon.id == sub.id && chosenAddon.url == sub.url
                     MenuRow(
                         label = lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage(),
-                        value = sub.addonName.takeIf { it.isNotBlank() },
+                        value = sub.addonName.takeIf { it.isNotBlank() && !it.equals(lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage(), ignoreCase = true) },
                         selected = chosen,
                         accent = accent,
                         focusRequester = if (chosen) subsFirst else null,
                         compact = true,
                         onLeft = toAudio,
-                        onClick = { onEvent(PlayerEvent.OnSelectAddonSubtitle(sub)) },
+                        onClick = { onEvent(PlayerEvent.OnSelectAddonSubtitle(sub)); onEvent(PlayerEvent.OnDismissTransientOverlay) },
                         onFocused = {}
                     )
                 }
@@ -231,6 +237,17 @@ private fun Line() {
             .background(Color.White.copy(alpha = 0.10f))
     )
 }
+
+/** The list with one item per [key], in the first one's place: the [chosen] one if a kind has it, else the first. */
+private fun <T> onePerKind(items: List<T>, key: (T) -> Any?, chosen: (T) -> Boolean): List<T> {
+    val kept = LinkedHashMap<Any?, T>()
+    items.forEach { item -> val k = key(item); if (k !in kept || chosen(item)) kept[k] = item }
+    return items.filter { item -> kept[key(item)] === item }
+}
+
+/** A language code made comparable: "tur", "tr", "tr-TR" are one. */
+private fun lang(code: String?): String? =
+    code?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }?.let { lexiaLanguage(it) ?: it.substringBefore('-') }
 
 private fun isTurkish(code: String?): Boolean = code?.trim()?.lowercase(Locale.ROOT)?.let { it == "tr" || it == "tur" || it.startsWith("tr-") || it == "turkish" } == true
 

@@ -10,8 +10,11 @@ import org.json.JSONObject
  * its own drawing), the gaps between frames are measured for twenty seconds. A page where more
  * than one frame in twelve comes late (over 50 ms) on two visits is heavy on this TV: from then
  * on it opens in light mode (no tilt, light sweep, blur, soft edges), the others keep their looks.
- * Kept two weeks in the crash shield's file, so a new build measures again. Players are not
- * measured (video has its own pace).
+ * Light mode is not for good: three days after the last heavy visit the page opens with its looks
+ * once more and is measured again. Heavy again: three more days light. Smooth: one step back, and
+ * after enough smooth visits the page keeps its looks. So the switch goes both ways, slowly, and
+ * a single bad evening (a download in the background) never decides it. Kept in the crash
+ * shield's file. Players are not measured (video has its own pace).
  */
 internal object Smooth {
     private const val FILE = "lexia_guard"
@@ -19,7 +22,7 @@ internal object Smooth {
     private const val WARMUP_MS = 1_500L
     private const val MEASURE_MS = 20_000L
     private const val LATE_NS = 50_000_000L
-    private const val KEEP_MS = 14L * 24 * 60 * 60 * 1000
+    private const val TRIAL_MS = 3L * 24 * 60 * 60 * 1000
 
     @Volatile private var page = ""
     private var startedAt = 0L
@@ -86,9 +89,11 @@ internal object Smooth {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
     }
 
-    /** [name] was heavy on two visits within two weeks. */
+    /** [name] was heavy on two visits, the last of them within three days (after that it is tried again). */
     fun slow(ctx: Context, name: String): Boolean {
         val row = read(ctx).optJSONObject(name) ?: return false
-        return row.optInt("n") >= 2 && System.currentTimeMillis() - row.optLong("at") < KEEP_MS
+        return slow(row.optInt("n"), row.optLong("at"), System.currentTimeMillis())
     }
+
+    internal fun slow(heavyVisits: Int, lastAt: Long, now: Long): Boolean = heavyVisits >= 2 && now - lastAt < TRIAL_MS
 }

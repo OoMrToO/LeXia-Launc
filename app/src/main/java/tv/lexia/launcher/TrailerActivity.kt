@@ -61,6 +61,8 @@ class TrailerActivity : Activity() {
         private const val SUBTITLE_LOW = 0.09f
         /** How strongly the film's colours glow around a wide trailer. */
         private const val GLOW_ALPHA = 0.45f
+        /** How bright the film's picture stays while its trailer loads (the words over it stay readable). */
+        private const val STILL_ALPHA = 0.7f
         private const val EXTRA_ID = "id"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_LIST = "list"
@@ -99,19 +101,11 @@ class TrailerActivity : Activity() {
 
         /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
         fun size(a: Activity): Pair<Int, Boolean> {
-            if (Fx.lite) return 720 to false
             val wanted = Prefs(a).trailerRes
-            // 2K and 4K only on a 4K screen (on a 1080p one they are only more work).
-            if (wanted <= 1080 || !can4k(a)) return wanted.coerceIn(720, 1080) to false
+            // As chosen in Ayarlar, on any screen (2K and 4K look sharper even on a 1080p one); never under 1080p.
+            if (wanted <= 1080) return 1080 to false
             if (wanted < 2160) return 1440 to false
             return 2160 to TrailerDecoders.screenHdr(a)
-        }
-
-        /** The screen shows 4K. */
-        fun can4k(a: Activity): Boolean {
-            @Suppress("DEPRECATION")
-            val tallest = a.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
-            return tallest >= 2000
         }
 
         /**
@@ -384,6 +378,10 @@ class TrailerActivity : Activity() {
             if (nativeMode && playbackState == Player.STATE_ENDED) showEnd()
         }
 
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            if (nativeMode && ::hint.isInitialized) fillHint()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             if (nativeMode) giveUpOnNative()
         }
@@ -410,6 +408,34 @@ class TrailerActivity : Activity() {
             placeSubtitles()
             handler.postDelayed(this, 500)
         }
+    }
+
+    /** The film's picture while its trailer loads: never a black screen in between; it fades as the trailer plays. */
+    private lateinit var still: ImageView
+    private var stillGeneration = 0
+
+    private fun showStill() {
+        val path = film()?.backdrop?.takeIf { it.isNotEmpty() } ?: return
+        val mine = ++stillGeneration
+        val wpx = resources.displayMetrics.widthPixels
+        Thread {
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", wpx / 2, true) { mine == stillGeneration }
+            runOnUiThread {
+                if (b == null || isFinishing || isDestroyed || mine != stillGeneration || playing) return@runOnUiThread
+                still.setImageBitmap(b)
+                still.animate().cancel()
+                still.animate().alpha(STILL_ALPHA).setDuration(D.MED).start()
+                // Nothing to read on the first card: the curtain parts onto the picture at once.
+                if (!card.showing) openCurtain()
+            }
+        }.start()
+    }
+
+    private fun hideStill() {
+        stillGeneration++
+        if (still.alpha == 0f) return
+        still.animate().cancel()
+        still.animate().alpha(0f).setDuration(D.SLOW).withEndAction { if (still.alpha == 0f) still.setImageDrawable(null) }.start()
     }
 
     private fun shieldTo(a: Float) {
@@ -451,6 +477,10 @@ class TrailerActivity : Activity() {
         shield = View(this)
         shield.setBackgroundColor(Color.BLACK)
         frame.addView(shield, ui.fl(ui.match, ui.match))
+        still = ImageView(this)
+        still.scaleType = ImageView.ScaleType.CENTER_CROP
+        still.alpha = 0f
+        frame.addView(still, ui.fl(ui.match, ui.match))
         val half = resources.displayMetrics.heightPixels / 2 + 2
         curtainTop = View(this)
         curtainTop.setBackgroundColor(Color.BLACK)
@@ -533,6 +563,7 @@ class TrailerActivity : Activity() {
             volumeFade?.cancel()
             exo?.stop()
         }
+        if (!playing) showStill()
         if (!nativeAllowed()) {
             playInWeb(startSec)
             return
@@ -1130,7 +1161,14 @@ class TrailerActivity : Activity() {
         } else {
             nextCard.visibility = View.GONE
         }
+        fillHint()
+    }
+
+    /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
+    private fun fillHint() {
+        val f = if (nativeMode) exo?.videoFormat else null
         hint.text = listOfNotNull(
+            f?.let { TrailerDecoders.label(it.width, it.height) }?.takeIf { it.isNotEmpty() },
             "◀ ▶  sar",
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
             "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }
@@ -1156,6 +1194,7 @@ class TrailerActivity : Activity() {
     private fun onPlaying() {
         playing = true
         paused = false
+        hideStill()
         if (card.showing) {
             // The card stays long enough to be read, then goes, and the curtain parts.
             handler.postDelayed({
@@ -1352,12 +1391,20 @@ class TrailerActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN) {
             return event.keyCode != KeyEvent.KEYCODE_BACK || super.dispatchKeyEvent(event)
         }
-        // Held arrows skip faster: 10 seconds a press, 30 once the key has been held a moment.
-        val step = if (event.repeatCount >= 6) 30 else 10
+        // Held arrows skip faster, in the film player's own steps: 10, 20, 30, then 60 seconds a press.
+        val step = (com.nuvio.tv.ui.screens.player.PlayerScrubRates.stepMsForKeyRepeat(event.repeatCount) / 1000L).toInt()
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_SPACE ->
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
+                // A held OK does not flicker between play and pause (as in the film player).
+                if (event.repeatCount > 0) return true
                 if (nativeMode) exo?.let { it.playWhenReady = !it.playWhenReady } else web?.evaluateJavascript("toggle()", null)
+            }
+            // Play and Pause keys only play or only pause, as in the film player.
+            KeyEvent.KEYCODE_MEDIA_PLAY ->
+                if (nativeMode) exo?.playWhenReady = true else web?.evaluateJavascript("if(player&&player.getPlayerState()!==1)player.playVideo();", null)
+            KeyEvent.KEYCODE_MEDIA_PAUSE ->
+                if (nativeMode) exo?.playWhenReady = false else web?.evaluateJavascript("if(player&&player.getPlayerState()===1)player.pauseVideo();", null)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> skip(-step)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> skip(step)
             KeyEvent.KEYCODE_DPAD_UP -> if (buttons.childCount > 0) { enterButtons(); return true }

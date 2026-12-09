@@ -115,8 +115,6 @@ class Prefs(ctx: Context) {
     var heroTrailer: Boolean get() = bool("heroTrailer", true); set(v) = putBool("heroTrailer", v)
     /** The home screen's trailer: its sound comes up softly once the film has stayed a few seconds. */
     var heroTrailerSound: Boolean get() = bool("heroTrailerSound", true); set(v) = putBool("heroTrailerSound", v)
-    /** The home screen's trailer in 1080p; turned off by itself if this TV drops frames at that size. */
-    var heroTrailerHd: Boolean get() = bool("heroTrailerHd", true); set(v) = putBool("heroTrailerHd", v)
     var ambience: Boolean get() = bool("ambience", true); set(v) = putBool("ambience", v)
     /** "Şu an sinemalarda" and "Yakında vizyonda" rows. */
     var cinema: Boolean get() = bool("cinema", true); set(v) = putBool("cinema", v)
@@ -390,6 +388,23 @@ class Prefs(ctx: Context) {
     var platformSeen: Set<String>
         get() = HashSet(p.getStringSet("platformSeen", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("platformSeen", HashSet(v)).apply()
+    /**
+     * Titles taken out of "Yarım kalanlar" by hand (key to when): the history and the place in the
+     * film stay; played again after that, the title comes back.
+     */
+    var contOff: Map<String, Long>
+        get() = try {
+            val o = JSONObject(p.getString("contOff", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(v) {
+            val o = JSONObject()
+            for ((k, t) in v) o.put(k, t)
+            putStr("contOff", o.toString())
+        }
+
     /** When each Listem film was added (key to time); films added by older versions have none. */
     var listAdded: Map<String, Long>
         get() = try {

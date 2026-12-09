@@ -501,12 +501,36 @@ object LeXiaNuvio {
         store.setSubtitleTextColor(if (look == 3) SUB_YELLOW else android.graphics.Color.WHITE)
         // HDR films keep the same colour, only dimmer.
         store.setSubtitleHdrTextColor(if (look == 3) SUB_YELLOW else android.graphics.Color.WHITE)
-        store.setSubtitleBackgroundColor(if (look == 1) SUB_BOX else android.graphics.Color.TRANSPARENT)
+        store.setSubtitleBackgroundColor(if (look == 1) subtitleBoxColor(context) else android.graphics.Color.TRANSPARENT)
         store.setSubtitleBackgroundRadius(if (look == 1) 6 else 0)
-        store.setSubtitleOutlineEnabled(look != 1)
+        val edge = subtitleEdge(context)
+        store.setSubtitleOutlineEnabled(look != 1 && edge > 0)
         store.setSubtitleOutlineColor(android.graphics.Color.BLACK)
-        store.setSubtitleOutlineWidth(if (look == 2) 3 else 2)
+        store.setSubtitleOutlineWidth(if (look == 2) edge + 1 else edge.coerceAtLeast(1))
         store.setSubtitleBold(look == 2)
+    }
+
+    private fun marks(context: Context) = context.applicationContext.getSharedPreferences("lexia_nuvio", Context.MODE_PRIVATE)
+
+    /** Ayarlar › Altyazı görünümü › Kutu koyuluğu: the box's darkness in percent (45, 70, 90); Kutulu only. */
+    fun subtitleBox(context: Context): Int = marks(context).getInt("subBox", 70)
+
+    private fun subtitleBoxColor(context: Context): Int =
+        android.graphics.Color.argb(subtitleBox(context) * 255 / 100, 0, 0, 0)
+
+    fun setSubtitleBox(context: Context, percent: Int) {
+        marks(context).edit().putInt("subBox", percent).commit()
+        if (subtitleLook(context) == 1) kotlinx.coroutines.runBlocking {
+            playerSettingsStore(context).setSubtitleBackgroundColor(subtitleBoxColor(context))
+        }
+    }
+
+    /** Ayarlar › Altyazı görünümü › Yazı kenarı: 0 none, 2 thin, 3 thick (Klasik, Kalın and Sarı). */
+    fun subtitleEdge(context: Context): Int = marks(context).getInt("subEdge", 2)
+
+    fun setSubtitleEdge(context: Context, edge: Int) {
+        marks(context).edit().putInt("subEdge", edge).commit()
+        setSubtitleLook(context, subtitleLook(context))
     }
 
     /** How far above the bottom the subtitles sit, percent (Nuvio: -20…50, default 5). */
@@ -520,6 +544,7 @@ object LeXiaNuvio {
 
     /** Ayarlar › Altyazı görünümü back to its first state: Klasik, Normal size, Normal place, Kısık on HDR. */
     fun resetSubtitleLook(context: Context) {
+        marks(context).edit().remove("subBox").remove("subEdge").commit()
         setSubtitleLook(context, 0)
         setSubtitleSize(context, 120)
         setSubtitleOffset(context, 5)
@@ -544,7 +569,6 @@ object LeXiaNuvio {
     }
 
     const val SUB_YELLOW = 0xFFFFD54A.toInt()
-    const val SUB_BOX = 0xB4000000.toInt()
 
     private fun playerSettingsStore(context: Context) =
         single { PlayerSettingsDataStore(dataStoreFactory(context.applicationContext), profileManager, context.applicationContext) }
@@ -568,6 +592,35 @@ object LeXiaNuvio {
     }
 
     /** Nuvio's frame rate matching: the TV takes the film's own rate while it plays. */
+    /** Ayarlar › Sonraki bölüm: the next episode starts by itself after the card's count (true) or only when chosen. */
+    fun nextEpisodeAuto(context: Context): Boolean = playerSettings(context).streamAutoPlayNextEpisodeEnabled
+
+    fun setNextEpisodeAuto(context: Context, on: Boolean) = kotlinx.coroutines.runBlocking {
+        playerSettingsStore(context).setStreamAutoPlayNextEpisodeEnabled(on)
+    }
+
+    /**
+     * When the next episode's card comes: a share of the episode played (97, 99) or, negative,
+     * minutes before the end (-2 = the last two minutes).
+     */
+    fun nextEpisodeCard(context: Context): Int {
+        val s = playerSettings(context)
+        return if (s.nextEpisodeThresholdMode == com.nuvio.tv.data.local.NextEpisodeThresholdMode.MINUTES_BEFORE_END)
+            -s.nextEpisodeThresholdMinutesBeforeEnd.toInt().coerceAtLeast(1)
+        else s.nextEpisodeThresholdPercent.toInt()
+    }
+
+    fun setNextEpisodeCard(context: Context, at: Int) = kotlinx.coroutines.runBlocking {
+        val store = playerSettingsStore(context)
+        if (at < 0) {
+            store.setNextEpisodeThresholdMode(com.nuvio.tv.data.local.NextEpisodeThresholdMode.MINUTES_BEFORE_END)
+            store.setNextEpisodeThresholdMinutesBeforeEnd(-at.toFloat())
+        } else {
+            store.setNextEpisodeThresholdMode(com.nuvio.tv.data.local.NextEpisodeThresholdMode.PERCENTAGE)
+            store.setNextEpisodeThresholdPercent(at.toFloat())
+        }
+    }
+
     fun frameRateMatching(context: Context): Boolean =
         playerSettings(context).frameRateMatchingMode != com.nuvio.tv.data.local.FrameRateMatchingMode.OFF
 

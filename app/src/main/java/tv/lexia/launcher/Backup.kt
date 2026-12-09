@@ -103,12 +103,25 @@ object Backup {
         return o
     }
 
-    /** Puts back what [dump] wrote; keys already on this TV are overwritten by the backup's. */
-    private fun load(ctx: Context, file: String, o: JSONObject?) {
+    /**
+     * Puts back what [dump] wrote, record by record, never one side over the other wholesale: a
+     * record missing here comes from the backup; one on both sides stays as it is here, except a
+     * place in a film ([placeWins]), where the later one wins.
+     */
+    private fun merge(ctx: Context, file: String, o: JSONObject?) {
         if (o == null) return
-        val e = ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit()
+        val sp = ctx.getSharedPreferences(file, Context.MODE_PRIVATE)
+        val here = sp.all
+        fun backupLong(k: String) = o.optJSONObject(k)?.optLong("v") ?: 0L
+        val e = sp.edit()
         for (k in o.keys()) {
             val item = o.optJSONObject(k) ?: continue
+            val place = PLACE.find(k)
+            val take = if (place == null) k !in here else {
+                val id = place.groupValues[1]
+                placeWins((here["${id}_updated"] as? Long) ?: 0L, backupLong("${id}_updated"), here["${id}_done"] == true)
+            }
+            if (!take) continue
             when (item.optString("t")) {
                 "l" -> e.putLong(k, item.optLong("v"))
                 "i" -> e.putInt(k, item.optInt("v"))
@@ -118,7 +131,23 @@ object Backup {
                 "S" -> item.optJSONArray("v")?.let { a -> e.putStringSet(k, (0 until a.length()).map { a.optString(it) }.toSet()) }
             }
         }
-        e.apply()
+        e.commit()
+    }
+
+    /** A place in a film (position, length, when) is one record: its three keys. */
+    private val PLACE = Regex("^(.+)_(position|duration|updated)$")
+
+    /**
+     * The backup's place in a film is taken when it was left later than the one here; never over a
+     * film finished here since (its place was cleared on purpose).
+     */
+    internal fun placeWins(hereAt: Long, backupAt: Long, finishedHere: Boolean): Boolean =
+        backupAt > hereAt && !(finishedHere && hereAt == 0L)
+
+    /** Two lists of titles as one: this TV's first, in its order, then the backup's others. */
+    internal fun union(here: List<Pick>, backup: List<Pick>): List<Pick> {
+        val keys = here.map { it.key }.toHashSet()
+        return here + backup.filter { keys.add(it.key) }
     }
 
     /**
@@ -156,13 +185,18 @@ object Backup {
             m.keys().asSequence().associateWith { k -> m.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } } }
         } ?: emptyMap()
         val added = o.optJSONObject("added")?.let { m -> m.keys().asSequence().associateWith { m.getLong(it) } } ?: emptyMap()
-        p.watchlist = picks("watch")
-        p.listAdded = added + p.listAdded.filterKeys { it !in added }
-        p.reminders = picks("remind")
-        p.watched = o.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
-        p.liked = genres("liked")
-        p.disliked = genres("disliked")
-        p.recent = picks("recent")
+        // Record by record: what is on this TV stays, what only the backup has is added.
+        p.watchlist = union(p.watchlist, picks("watch"))
+        val addedHere = p.listAdded
+        p.listAdded = addedHere + added.filter { (k, at) -> addedHere[k]?.let { at < it } ?: true }
+        p.reminders = union(p.reminders, picks("remind"))
+        p.watched = p.watched + (o.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet())
+        // A title liked here and turned down in the backup (or the other way) keeps this TV's word.
+        val likedHere = p.liked
+        val dislikedHere = p.disliked
+        p.liked = likedHere + genres("liked").filterKeys { it !in likedHere && it !in dislikedHere }
+        p.disliked = dislikedHere + genres("disliked").filterKeys { it !in likedHere && it !in dislikedHere }
+        p.recent = union(p.recent, picks("recent"))
         applyMedia(ctx, p, o)
         true
     } catch (e: Exception) {
@@ -171,8 +205,11 @@ object Backup {
 
     /** The v2 part: nothing here is lost when one piece fails (a repository that no longer answers). */
     private fun applyMedia(ctx: Context, p: Prefs, o: JSONObject) {
-        load(ctx, MediaPlaybackStore.FILE_NAME, o.optJSONObject("play"))
-        load(ctx, WatchHistory.FILE, o.optJSONObject("hist"))
+        merge(ctx, MediaPlaybackStore.FILE_NAME, o.optJSONObject("play"))
+        o.optJSONObject("hist")?.let { h ->
+            fun text(k: String) = h.optJSONObject(k)?.optString("v")
+            WatchHistory(ctx).merge(text(WatchHistory.KEY_TITLES), text(WatchHistory.KEY_FINISHES))
+        }
         applySources(ctx, p, o)
     }
 
@@ -248,7 +285,7 @@ object Backup {
         }.start()
     }
 
-    /** Brings the lists of [code] to this TV; they replace what is here. Off the main thread. */
+    /** Brings the lists of [code] to this TV, added to what is here record by record. Off the main thread. */
     fun restoreNow(ctx: Context, code: String): Boolean {
         val blob = Net.get("$ENDPOINT?id=${id(code)}") ?: return false
         val text = unlock(code, blob) ?: return false

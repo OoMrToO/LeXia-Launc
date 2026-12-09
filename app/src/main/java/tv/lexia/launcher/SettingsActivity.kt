@@ -348,7 +348,9 @@ class SettingsActivity : Activity() {
         previewBox.removeAllViews()
         previewBox.addView(when (kind) {
             "saver" -> preview.saver()
-            "subtitle" -> subLook().let { (look, size, offset) -> preview.subtitle(look, size, offset) }
+            "subtitle" -> subLook().let { (look, size, offset) ->
+                preview.subtitle(look, size, offset, subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it }, subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it })
+            }
             else -> preview.home()
         }, ui.fl(ui.match, ui.match))
     }
@@ -756,13 +758,15 @@ class SettingsActivity : Activity() {
 
     /** Altyazı görünümü's style, size and place, read once (the player's store is slow to ask on every row). */
     private var subNow: Triple<Int, Int, Int>? = null
+    private var subBox: Int? = null
+    private var subEdge: Int? = null
 
     private fun subLook(): Triple<Int, Int, Int> =
         subNow ?: (try { LeXiaNuvio.subtitleLookNow(this) } catch (_: Exception) { Triple(0, 120, 5) }).also { subNow = it }
 
     private fun subtitleLookPage() = Page(
         "Altyazı görünümü", R.drawable.ic_eye, keys = listOf("playSubSize"), preview = "subtitle",
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null }
+        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
     ) {
         listOf(
             Note("Film oynarken altyazılar böyle görünür. Seçtikçe soldaki resimde hemen görürsün."),
@@ -771,6 +775,20 @@ class SettingsActivity : Activity() {
                 "Klasik: beyaz, ince siyah kenarlı. Kutulu: koyu yarı saydam zemin üstünde. Kalın: kalın harf, belirgin kenar. Sarı: eski sinema altyazısı gibi.",
                 listOf(0, 1, 2, 3), SUB_LOOKS,
                 { subLook().first }, { LeXiaNuvio.setSubtitleLook(this, it); subNow = subLook().copy(first = it) }
+            ),
+            choice(
+                "Kutu koyuluğu",
+                "Kutulu stilde yazının arkasındaki zeminin ne kadar koyu olacağı. Açık, görüntüyü daha az kapatır; Koyu, parlak sahnelerde bile okunur.",
+                listOf(45, 70, 90), listOf("Açık", "Orta", "Koyu"),
+                { subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it } },
+                { LeXiaNuvio.setSubtitleBox(this, it); subBox = it }
+            ),
+            choice(
+                "Yazı kenarı",
+                "Klasik, Kalın ve Sarı stillerde harflerin çevresindeki siyah çizgi. Kalın kenar açık renkli sahnelerde okumayı kolaylaştırır.",
+                listOf(0, 2, 3), listOf("Yok", "İnce", "Kalın"),
+                { subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it } },
+                { LeXiaNuvio.setSubtitleEdge(this, it); subEdge = it }
             ),
             choice(
                 "Boyut",
@@ -799,7 +817,7 @@ class SettingsActivity : Activity() {
     private fun playbackTrackingPage() = Page(
         "Oynatma", R.drawable.ic_tv,
         keys = listOf("favSource", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null }
+        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
     ) {
         listOf(
             Header("KAYNAK"),
@@ -846,6 +864,22 @@ class SettingsActivity : Activity() {
                 "LeXia'nın önceki oynatıcısında da videolar yeni oynatıcının koduyla açılır, TV'nin çözemediği sesler (AC3, DTS, TrueHD) onun çözücüsüyle çalınır. " +
                     "Bir videoda sorun olursa kapatıp eski yolla deneyebilirsin.",
                 { prefs.nuvioEngine }, { prefs.nuvioEngine = it }
+            ),
+            Header("SONRAKİ BÖLÜM"),
+            choice(
+                "Sonraki bölüme geçiş",
+                "Bölüm biterken sonraki bölümün kartı çıkar. “Kendiliğinden”de kısa bir geri sayımdan sonra başlar; " +
+                    "“Ben seçince”de sonraki bölüm ancak karttan seçersen başlar. Yeni oynatıcıda çalışır.",
+                listOf(true, false), listOf("Kendiliğinden", "Ben seçince"),
+                { LeXiaNuvio.nextEpisodeAuto(this) }, { LeXiaNuvio.setNextEpisodeAuto(this, it) }
+            ),
+            choice(
+                "Kart ne zaman çıksın",
+                "“Jenerikle” bölümün son birkaç dakikasında, jenerik başlarken çıkar. “Son 2 dakika” her bölümde bitişten iki dakika önce, " +
+                    "“En sonda” ise ancak son saniyelerde çıkar.",
+                listOf(97, -2, 99), listOf("Jenerikle", "Son 2 dakika", "En sonda"),
+                { LeXiaNuvio.nextEpisodeCard(this).let { if (it < 0) -2 else if (it >= 99) 99 else 97 } },
+                { LeXiaNuvio.setNextEpisodeCard(this, it) }
             ),
             Header("SİNEMA SESİ"),
             choice(
@@ -1091,17 +1125,12 @@ class SettingsActivity : Activity() {
                     "Fragmanlarda sorun görürsen kapat.",
                 { prefs.trailerNative }, { prefs.trailerNative = it }
             ),
-            if (TrailerActivity.can4k(this)) choice(
+            choice(
                 "Fragman kalitesi",
                 "Bütün fragmanlar: ana ekran, ekran koruyucu ve fragman sayfası. 2K önerilir; 4K daha net ama TV'yi ve interneti yorar (fragman sayfasında HDR ekranda HDR de açılır). " +
-                    "İnternet yavaşsa ya da fragman takılırsa 1080p veya 720p seç. TV takılırsa kalite kendiliğinden bir basamak iner. Filmleri etkilemez.",
-                listOf(720, 1080, 1440, 2160), listOf("720p", "1080p", "2K", "4K"),
-                { prefs.trailerRes }, { prefs.trailerRes = it; prefs.heroTrailerHd = true }
-            ) else choice(
-                "Fragman kalitesi",
-                "Bütün fragmanlar: ana ekran, ekran koruyucu ve fragman sayfası. 720p daha hafiftir; internet yavaşsa ya da fragman takılırsa seç. Filmleri etkilemez.",
-                listOf(720, 1080), listOf("720p", "1080p"),
-                { prefs.trailerRes.coerceAtMost(1080) }, { prefs.trailerRes = it; prefs.heroTrailerHd = true }
+                    "İnternet yavaşsa ya da fragman takılırsa 1080p seç. TV takılırsa kalite kendiliğinden bir basamak iner, 1080p'nin altına inmez. Filmleri etkilemez.",
+                listOf(1080, 1440, 2160), listOf("1080p", "2K", "4K"),
+                { prefs.trailerRes.coerceIn(1080, 2160).let { if (it in 1081..1440) 1440 else it } }, { prefs.trailerRes = it }
             ),
             Header("ARKADA FRAGMAN"),
             toggle(
