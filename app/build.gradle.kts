@@ -66,9 +66,16 @@ android {
         // Shrunk and with scrambled names, so the code is hard to read if someone unpacks the APK.
         getByName("release") {
             isMinifyEnabled = true
+            // Pictures, texts and layouts no code uses are left out of the APK (smaller update to download).
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (!keystorePassword.isNullOrEmpty()) signingConfig = signingConfigs.getByName("own")
         }
+    }
+
+    // Only Turkish and English texts from the libraries (they bring some eighty languages).
+    androidResources {
+        localeFilters += listOf("tr", "en")
     }
 
     lint {

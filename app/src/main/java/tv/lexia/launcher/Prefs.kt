@@ -176,6 +176,11 @@ class Prefs(ctx: Context) {
     /** The light-mode suggestion for TVs with little memory was shown (once). */
     var liteAsked: Boolean get() = bool("liteAsked", false); set(v) = putBool("liteAsked", v)
 
+    /** Sites the owner asked not to be offered on the source page (their names as it shows them; compared without case). */
+    var sitesOff: Set<String>
+        get() = HashSet(p.getStringSet("sitesOff", emptySet()) ?: emptySet())
+        set(v) = p.edit().putStringSet("sitesOff", HashSet(v)).apply()
+
     // Apps
     var hidden: Set<String>
         get() = HashSet(p.getStringSet("hidden", emptySet()) ?: emptySet())

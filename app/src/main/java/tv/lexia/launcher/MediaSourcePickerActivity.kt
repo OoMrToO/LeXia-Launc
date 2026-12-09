@@ -158,6 +158,8 @@ class MediaSourcePickerActivity : Activity() {
     private var streams: List<MediaStream> = emptyList()
     /** Sources left out for a picture below the lowest wanted (their addresses, counted once). */
     private val lowHidden = HashSet<String>()
+    /** Sources of sites the owner asked not to be offered ("Bu siteyi önerme"; Ayarlar › Oynatma brings them back). */
+    private val siteHidden = HashSet<String>()
     /** Sources whose file says it is another episode or film (WrongFile): off the list unless nothing else came. */
     private val wrongHidden = ArrayList<MediaStream>()
     /** Subtitles from subtitle add-ons (OpenSubtitles and the like); they go with whichever source is played. */
@@ -1002,6 +1004,7 @@ class MediaSourcePickerActivity : Activity() {
         val mine = ++generation
         streams = emptyList()
         lowHidden.clear()
+        siteHidden.clear()
         wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
@@ -1100,7 +1103,11 @@ class MediaSourcePickerActivity : Activity() {
         // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
         val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
         wrongHidden.addAll(wrong)
-        val fresh = kept - wrong.toSet()
+        // "Bu siteyi önerme": the owner's left-out sites never come (counted, as the low ones).
+        val sitesOff = prefs.sitesOff.mapTo(HashSet()) { it.trim().lowercase(Locale.forLanguageTag("tr-TR")) }
+        val off = if (sitesOff.isEmpty()) emptyList() else (kept - wrong.toSet()).filter { siteKey(it) in sitesOff }
+        siteHidden.addAll(off.map { it.url })
+        val fresh = kept - wrong.toSet() - off.toSet()
         if (fresh.isEmpty()) return
         val first = streams.isEmpty()
         // The home screen marks this title as playable.
@@ -1847,6 +1854,7 @@ class MediaSourcePickerActivity : Activity() {
         val notes = listOfNotNull(
             "$gone açılmadı, çıkarıldı".takeIf { gone > 0 },
             "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() },
+            "${siteHidden.size} önerilmeyen siteden".takeIf { siteHidden.isNotEmpty() },
             "${wrongHidden.size} yanlış dosya ayıklandı".takeIf { wrongHidden.isNotEmpty() }
         ).joinToString("  ·  ")
         if (!addSourceFilter(streams.filter { allFailed || it.url !in failed }, notes)) {
@@ -2071,6 +2079,33 @@ class MediaSourcePickerActivity : Activity() {
         return if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base
     }
 
+    /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
+    private fun siteKey(stream: MediaStream): String = sourceName(stream).trim().lowercase(Locale.forLanguageTag("tr-TR"))
+
+    /**
+     * OK held on a source: "Bu siteyi önerme". The site's sources leave the list now and are not
+     * offered again, on any film (LeXia does not start them by itself either); Ayarlar › Oynatma ›
+     * Önerilmeyen siteler brings it back.
+     */
+    private fun askSiteOff(stream: MediaStream) {
+        val name = sourceName(stream).trim()
+        if (name.isEmpty()) return
+        Dialogs.confirm(this, "Bu siteyi önerme",
+            "$name bir daha kaynak olarak önerilmez, kendiliğinden de açılmaz. Ayarlar › Oynatma › Önerilmeyen siteler'den geri getirebilirsin.") {
+            val key = siteKey(stream)
+            prefs.sitesOff = prefs.sitesOff + name
+            val gone = streams.filter { siteKey(it) == key }
+            siteHidden.addAll(gone.map { it.url })
+            streams = streams - gone.toSet()
+            if (bestUrl != null && gone.any { it.url == bestUrl }) bestUrl = null
+            Glass.toast(this, "$name artık önerilmeyecek")
+            if (streams.isEmpty()) {
+                clearContent()
+                status.text = "Önerilen kaynak kalmadı  ·  Ayarlar › Oynatma'dan siteleri geri getirebilirsin"
+            } else renderStreams()
+        }
+    }
+
     /** "Türkçe Dublaj", "Orijinal + Altyazı", "Orijinal": what one hears. */
     private fun soundOf(stream: MediaStream): String = when {
         stream.tags.turkish == "Dublaj" -> "Türkçe Dublaj"
@@ -2277,6 +2312,7 @@ class MediaSourcePickerActivity : Activity() {
             top.addView(row, LinearLayout.LayoutParams(-2, -2))
         }
 
+        tile.setOnLongClickListener { askSiteOff(stream); true }
         tile.setOnClickListener {
             if (bundle.size > 1) {
                 chooseCopy(bundle)
@@ -2375,6 +2411,7 @@ class MediaSourcePickerActivity : Activity() {
             onFocusChangeListener = null
         }
         card.addView(play, LinearLayout.LayoutParams(-2, ui.u(76)))
+        card.setOnLongClickListener { askSiteOff(stream); true }
         card.setOnClickListener {
             remember("choices", signature(stream))
             play(stream)

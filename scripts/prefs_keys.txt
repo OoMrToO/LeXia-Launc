@@ -202,3 +202,4 @@ liveMyGroups text
 dnsMode int
 liveLocked text
 liveRadio bool
+sitesOff set
