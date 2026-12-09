@@ -28,7 +28,9 @@ class TitleIdsTest {
     )
 
     @After
-    fun reset() = TitleIds.forget()
+    fun reset() {
+        TitleIds.forget()
+    }
 
     @Test
     fun withoutTheFileTheKeyIsThePicturesAsBefore() {

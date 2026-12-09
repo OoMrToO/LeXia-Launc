@@ -108,11 +108,12 @@ internal object TitleIds {
     }
 
     /** Tests: back to knowing nothing (as on a TV before [init]). */
-    internal fun forget() = synchronized(LOCK) {
+    internal fun forget(): Unit = synchronized(LOCK) {
         keys.clear()
         tmdbOf.clear()
         prefs = null
         version++
+        Unit
     }
 
     /** At start (App), before any page: the kept titles are read, and on the first start brought together. */
