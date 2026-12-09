@@ -31,6 +31,8 @@ object CityPicker {
                     } catch (e: Exception) {
                     }
                     a.runOnUiThread {
+                        // The page was left while the city was looked for.
+                        if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                         if (found.isEmpty()) {
                             Glass.toast(a, "Şehir bulunamadı")
                         } else {

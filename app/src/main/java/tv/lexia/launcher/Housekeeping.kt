@@ -44,7 +44,7 @@ internal object Housekeeping {
                     val n = f.length()
                     if (f.delete()) size -= n
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
             }
         }.start()
     }
@@ -66,12 +66,12 @@ internal object Housekeeping {
                     try {
                         repo.refreshRepository(r.id)
                         ok = true
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         Log.w("LeXiaHousekeeping", "Repository not refreshed: ${e.message}")
                     }
                 }
                 if (ok) prefs.reposRefreshedAt = System.currentTimeMillis()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("LeXiaHousekeeping", "Repositories not refreshed: ${e.message}")
             } finally {
                 refreshing.set(false)
@@ -109,7 +109,7 @@ internal object Housekeeping {
                     Net.keep("https://image.tmdb.org/t/p/w342$p")
                 }
                 if (done) prefs.picturesWarmed = today
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("LeXiaHousekeeping", "Pictures not readied: ${e.message}")
             } finally {
                 warming.set(false)
@@ -139,7 +139,7 @@ internal object Housekeeping {
                     if (found.isNotEmpty() && first) store.markReady(film.key)
                     if (found.isNotEmpty()) store.noteDub(film.key, found.any { it.tags.turkish == "Dublaj" })
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w("LeXiaHousekeeping", "Sources not looked up: ${e.message}")
             } finally {
                 prefetching.set(false)

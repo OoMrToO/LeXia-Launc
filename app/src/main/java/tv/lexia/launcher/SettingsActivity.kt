@@ -215,7 +215,8 @@ class SettingsActivity : Activity() {
         list.removeAllViews()
         rows.clear()
         refreshers.clear()
-        val items = page.items().toMutableList()
+        // A page whose facts cannot be read says so instead of closing LeXia.
+        val items = try { page.items().toMutableList() } catch (_: Throwable) { mutableListOf() }
         if (page.keys.isNotEmpty()) {
             items.add(Header("SIFIRLA"))
             items.add(
@@ -341,6 +342,9 @@ class SettingsActivity : Activity() {
             previewBox.removeAllViews()
             return
         }
+        // The films are read in the background the first time; drawn again when they are there.
+        preview.onReady = { if (!isFinishing && !isDestroyed) showPreview() }
+        preview.load()
         previewBox.removeAllViews()
         previewBox.addView(when (kind) {
             "saver" -> preview.saver()
@@ -351,7 +355,7 @@ class SettingsActivity : Activity() {
 
     /** Settings that take effect outside this screen right away. */
     private fun afterChange() {
-        Fx.lite = prefs.lite
+        Fx.lite = prefs.lite || Guard.fragile(this, Guard.page) || Smooth.slow(this, Guard.page)
         NightSleep.schedule(this)
     }
 
@@ -400,7 +404,7 @@ class SettingsActivity : Activity() {
         fun buildSeg() {
             seg.removeAllViews()
             val c = r.choices ?: return
-            val on = r.selected()
+            val on = sel(r)
             for ((i, n) in c.withIndex()) {
                 val t = ui.text(n, 22, if (i == on) Color.WHITE else Color.argb(115, 11, 11, 13), 600)
                 t.setPadding(ui.u(20), ui.u(8), ui.u(20), ui.u(8))
@@ -451,7 +455,7 @@ class SettingsActivity : Activity() {
         }
         val choices = r.choices
         fun choose(i: Int) {
-            if (choices == null || i == r.selected()) return
+            if (choices == null || i == sel(r)) return
             r.pick(i)
             afterChange()
             refreshValues()
@@ -465,9 +469,9 @@ class SettingsActivity : Activity() {
         v.setOnClickListener {
             if (choices != null) {
                 if (choices.size == 2) {
-                    choose(1 - r.selected().coerceIn(0, 1))
+                    choose(1 - sel(r).coerceIn(0, 1))
                 } else {
-                    Dialogs.chooseOne(this, r.title, choices, r.selected()) { choose(it) }
+                    Dialogs.chooseOne(this, r.title, choices, sel(r)) { choose(it) }
                 }
             } else {
                 r.action?.invoke()
@@ -483,7 +487,7 @@ class SettingsActivity : Activity() {
                     android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
                     else -> return@setOnKeyListener false
                 }
-                val next = r.selected() + d
+                val next = sel(r) + d
                 if (next in choices.indices) {
                     choose(next)
                     Sound.play()
@@ -1621,6 +1625,7 @@ class SettingsActivity : Activity() {
             Glass.toast(this, "Yedek hazırlanıyor…")
             Backup.start(this) { ok ->
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     render(focusedRow(), false)
                     if (ok) showBackupCode() else Glass.toast(this, "Yedeklenemedi; internet bağlantısını kontrol edip yeniden dene", long = true)
                 }
@@ -1663,6 +1668,7 @@ class SettingsActivity : Activity() {
                 Thread {
                     val ok = if (which == 0) Backup.restoreSources(this, code) else Backup.restoreNow(this, code)
                     runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                         val done = if (which == 0) "Kaynaklar geldi" else "Listelerin geri geldi"
                         Glass.toast(this, if (ok) done else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
                         render(focusedRow(), false)
@@ -1678,6 +1684,7 @@ class SettingsActivity : Activity() {
             Thread {
                 val ok = Backup.delete(this)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     Glass.toast(this, if (ok) "Yedek silindi" else "Silinemedi; internet bağlantısını kontrol et")
                     render(focusedRow(), false)
                 }
@@ -1909,7 +1916,7 @@ class SettingsActivity : Activity() {
             }
         }
         Glass.toast(this, "Bu cihaz izin vermiyor. Kurulum adımlarını izle.", long = true)
-        if (stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
+        if (stack.isNotEmpty() && stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
     }
 
     @Deprecated("Deprecated in Java")
@@ -1919,9 +1926,12 @@ class SettingsActivity : Activity() {
         refreshValues()
         if (requestCode == 7 && !isDefault()) {
             Glass.toast(this, "Ayarlanamadı. Kurulum adımlarını izle.", long = true)
-            if (stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
+            if (stack.isNotEmpty() && stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
         }
     }
+
+    /** The row's chosen value; 0 when it cannot be read (the player's settings store failing). */
+    private fun sel(r: Row): Int = try { r.selected() } catch (_: Throwable) { 0 }
 
     override fun onDestroy() {
         preview.stop()
