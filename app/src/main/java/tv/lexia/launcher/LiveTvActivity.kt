@@ -246,13 +246,26 @@ class LiveTvActivity : Activity() {
         tickClock()
         playAsked = intent.getStringExtra(EXTRA_PLAY).orEmpty()
 
-        val kept = LiveTv.cached(this)
-        if (kept.isNotEmpty()) draw(keepFocus = false)
-        else showState(loading = true)
         // The subscription's channels that came late: the page shows them.
         LiveTv.onChanged = listChanged
-        if (!LiveTv.fresh()) refresh()
-        playIfAsked()
+        if (LiveTv.channels.isNotEmpty()) {
+            // Already in memory: the page is drawn at once.
+            draw(keepFocus = false)
+            if (!LiveTv.fresh()) refresh()
+            playIfAsked()
+        } else {
+            // The kept list is read off the main thread (thousands of channels must not hold the page).
+            showState(loading = true)
+            work.execute {
+                val kept = try { LiveTv.cached(applicationContext) } catch (_: Throwable) { emptyList() }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (kept.isNotEmpty()) draw(keepFocus = false)
+                    if (!LiveTv.fresh()) refresh()
+                    playIfAsked()
+                }
+            }
+        }
     }
 
     private val listChanged: () -> Unit = { runOnUiThread { if (!isFinishing) { draw(keepFocus = true); playIfAsked() } } }
