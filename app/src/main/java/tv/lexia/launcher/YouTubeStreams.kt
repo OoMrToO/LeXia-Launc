@@ -100,7 +100,14 @@ internal object YouTubeStreams {
      * [maxHeight] is the tallest picture worth fetching; [canDecode] says whether the TV plays a
      * codec ("avc1", "vp9", "av01").
      */
-    fun find(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean = false): TrailerSource? {
+    fun find(
+        id: String,
+        maxHeight: Int,
+        canDecode: (String) -> Boolean,
+        hdr: Boolean = false,
+        /** The TV's chip plays this codec at this width and height ([TrailerDecoders.fits]). */
+        fits: (String, Int, Int) -> Boolean = TrailerDecoders::fits
+    ): TrailerSource? {
         if (!ID.matches(id)) return null
         // The same trailer can be wanted at another size (home screen, trailer page) or in HDR.
         val slot = "$id|$maxHeight|$hdr"
@@ -109,11 +116,11 @@ internal object YouTubeStreams {
         }
         return try {
             refreshVisitor(force = false)
-            var source = askClients(id, maxHeight, canDecode, hdr)
+            var source = askClients(id, maxHeight, canDecode, hdr, fits)
             if (source == null && visitor.isNotEmpty()) {
                 // "Sign in" from every app usually means the visitor id went stale.
                 refreshVisitor(force = true)
-                source = askClients(id, maxHeight, canDecode, hdr)
+                source = askClients(id, maxHeight, canDecode, hdr, fits)
             }
             if (source != null) synchronized(cache) {
                 cache[slot] = System.currentTimeMillis() to source
@@ -130,7 +137,7 @@ internal object YouTubeStreams {
         synchronized(cache) { cache.keys.filter { it.startsWith("$id|") }.forEach { cache.remove(it) } }
     }
 
-    private fun askClients(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean): TrailerSource? {
+    private fun askClients(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean, fits: (String, Int, Int) -> Boolean): TrailerSource? {
         for (client in clients) {
             if (Thread.currentThread().isInterrupted) return null
             val answer = try {
@@ -138,7 +145,7 @@ internal object YouTubeStreams {
             } catch (_: Exception) {
                 continue
             }
-            pick(answer, client.userAgent, maxHeight, canDecode, hdr)?.let { return it }
+            pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits)?.let { return it }
         }
         return null
     }
@@ -230,7 +237,9 @@ internal object YouTubeStreams {
         maxHeight: Int,
         canDecode: (String) -> Boolean,
         /** The screen shows HDR (and the picture goes to a surface that can): HDR pictures first. */
-        hdr: Boolean = false
+        hdr: Boolean = false,
+        /** The TV's chip plays this codec at this size: a bigger picture it cannot decode is passed over. */
+        fits: (String, Int, Int) -> Boolean = { _, _, _ -> true }
     ): TrailerSource? {
         val status = answer.optJSONObject("playabilityStatus")?.let { text(it, "status") }.orEmpty()
         if (status.isNotEmpty() && status != "OK") return null
@@ -252,7 +261,10 @@ internal object YouTubeStreams {
             allSounds.filter { it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true }
         }
         if (pictures.isNotEmpty() && sounds.isNotEmpty()) {
-            val fitting = pictures.filter { it.optInt("height") <= maxHeight && it.optInt("width") <= maxHeight * 16 / 9 }
+            val fitting = pictures.filter {
+                it.optInt("height") <= maxHeight && it.optInt("width") <= maxHeight * 16 / 9 &&
+                    fits(codecOf(text(it, "mimeType")), it.optInt("width"), it.optInt("height"))
+            }
             val picture = (fitting.ifEmpty { pictures.filter { it.optInt("height") == pictures.minOf { p -> p.optInt("height") } } })
                 .sortedWith(
                     compareByDescending<JSONObject> { if (hdr && isHdr(it)) 1 else 0 }

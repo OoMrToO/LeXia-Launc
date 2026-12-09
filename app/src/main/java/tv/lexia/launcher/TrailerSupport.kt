@@ -134,6 +134,39 @@ internal object TrailerDecoders {
         }
     }
 
+    /**
+     * The TV's chip plays a [codec] picture of [width]×[height] (2K, 4K): a size its decoder does not
+     * take is never asked for, so "4K" in Ayarlar is 4K wherever the TV can play it, else the
+     * sharpest it can. A decoder that does not say what it takes is believed.
+     */
+    fun fits(codec: String, width: Int, height: Int): Boolean = synchronized(answers) {
+        val mime = when (codec) { "avc1" -> "video/avc"; "vp9" -> "video/x-vnd.on2.vp9"; "av01" -> "video/av01"; else -> return@synchronized false }
+        answers.getOrPut("$codec:${width}x$height") {
+            try {
+                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                    !info.isEncoder && info.supportedTypes.any { it.equals(mime, true) } &&
+                        (codec == "avc1" || if (Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
+                        else !info.name.startsWith("OMX.google.", true) && !info.name.startsWith("c2.android.", true)) &&
+                        (info.getCapabilitiesForType(mime).videoCapabilities?.let { c ->
+                            c.isSizeSupported(width, height) || c.isSizeSupported(height, width)
+                        } ?: true)
+                }
+            } catch (_: Exception) {
+                true
+            }
+        }
+    }
+
+    /** "4K", "2K", "1080p", "720p" for a picture [width] wide (a wide film's 4K is 3840×1608: the width tells). */
+    fun label(width: Int, height: Int): String = when {
+        width >= 3400 || height >= 2000 -> "4K"
+        width >= 2400 || height >= 1400 -> "2K"
+        width >= 1800 || height >= 1000 -> "1080p"
+        width >= 1200 || height >= 700 -> "720p"
+        height > 0 -> "${height}p"
+        else -> ""
+    }
+
     fun hasHardwareDecoder(mime: String): Boolean = try {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
             !info.isEncoder && info.supportedTypes.any { it.equals(mime, true) } &&

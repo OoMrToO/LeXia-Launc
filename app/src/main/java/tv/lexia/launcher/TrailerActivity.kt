@@ -101,19 +101,11 @@ class TrailerActivity : Activity() {
 
         /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
         fun size(a: Activity): Pair<Int, Boolean> {
-            if (Fx.lite) return 720 to false
             val wanted = Prefs(a).trailerRes
-            // 2K and 4K only on a 4K screen (on a 1080p one they are only more work).
-            if (wanted <= 1080 || !can4k(a)) return wanted.coerceIn(720, 1080) to false
+            // As chosen in Ayarlar, on any screen (2K and 4K look sharper even on a 1080p one); never under 1080p.
+            if (wanted <= 1080) return 1080 to false
             if (wanted < 2160) return 1440 to false
             return 2160 to TrailerDecoders.screenHdr(a)
-        }
-
-        /** The screen shows 4K. */
-        fun can4k(a: Activity): Boolean {
-            @Suppress("DEPRECATION")
-            val tallest = a.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.physicalHeight } ?: 1080
-            return tallest >= 2000
         }
 
         /**
@@ -384,6 +376,10 @@ class TrailerActivity : Activity() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (nativeMode && playbackState == Player.STATE_ENDED) showEnd()
+        }
+
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            if (nativeMode && ::hint.isInitialized) fillHint()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -1165,7 +1161,14 @@ class TrailerActivity : Activity() {
         } else {
             nextCard.visibility = View.GONE
         }
+        fillHint()
+    }
+
+    /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
+    private fun fillHint() {
+        val f = if (nativeMode) exo?.videoFormat else null
         hint.text = listOfNotNull(
+            f?.let { TrailerDecoders.label(it.width, it.height) }?.takeIf { it.isNotEmpty() },
             "◀ ▶  sar",
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
             "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }

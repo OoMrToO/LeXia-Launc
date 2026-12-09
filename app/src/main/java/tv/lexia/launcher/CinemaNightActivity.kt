@@ -480,7 +480,7 @@ class CinemaNightActivity : Activity() {
 
         trailer = HeroTrailer(this, stage).also { t ->
             t.height = HeroTrailer.fullScreen(this)
-            t.onStutter = { t.stepDown(prefs) }
+            t.onStutter = { t.stepDown() }
             t.onShowing = { on ->
                 if (::cinema.isInitialized) cinema.trailerShowing(on)
                 trailerLight(on)

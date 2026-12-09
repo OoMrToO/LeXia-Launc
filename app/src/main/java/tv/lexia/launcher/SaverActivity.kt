@@ -66,7 +66,7 @@ class SaverActivity : Activity() {
         trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, stage).also { t ->
             // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
             t.height = HeroTrailer.fullScreen(this)
-            t.onStutter = { t.stepDown(prefs) }
+            t.onStutter = { t.stepDown() }
             t.sound = prefs.saverSound == 2
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1

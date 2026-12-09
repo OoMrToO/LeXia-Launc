@@ -141,7 +141,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 dropped += droppedFrames
-                if (height > 720 && dropped >= STUTTER_FRAMES && !stutterSaid && mine == token) {
+                if (height > 1080 && dropped >= STUTTER_FRAMES && !stutterSaid && mine == token) {
                     stutterSaid = true
                     onStutter?.invoke()
                 }
@@ -286,35 +286,22 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private var withSound = false
 
     /**
-     * The TV stuttered at this size: a size down. 4K to 2K and 2K to 1080p for this run; 1080p to
-     * 720p for good (the home screen's own rule, [Prefs.heroTrailerHd]).
+     * The TV stuttered at this size: a size down for this run, 4K to 2K and 2K to 1080p; never
+     * under 1080p.
      */
-    fun stepDown(prefs: Prefs) {
+    fun stepDown() {
         // The next stutter at the new size is heard too.
         stutterSaid = false
-        height = when {
-            height > 1440 -> 1440
-            height > 1080 -> 1080
-            else -> {
-                prefs.heroTrailerHd = false
-                720
-            }
-        }
+        height = if (height > 1440) 1440 else 1080
     }
 
     companion object {
         /**
          * How sharp a trailer playing by itself is asked for (the home screen, the screensaver, Sinema
-         * Gecesi): "Fragman kalitesi" ([Prefs.trailerRes], 2K by default; 4K when chosen). 2K and 4K
-         * only on a 4K screen (YouTube has them in VP9/AV1: a TV without their hardware decoder gets
-         * 1080p by itself); 720p in light mode or once the TV stuttered at 1080p ([Prefs.heroTrailerHd]).
+         * Gecesi): "Fragman kalitesi" ([Prefs.trailerRes]: 1080p, 2K by default, or 4K), on any
+         * screen. YouTube has 2K and 4K in VP9/AV1: a TV without their decoder gets 1080p by itself.
          */
-        fun fullScreen(a: Activity): Int {
-            val prefs = Prefs(a)
-            if (Fx.lite || !prefs.heroTrailerHd) return 720
-            val wanted = prefs.trailerRes.coerceIn(720, 2160)
-            return if (wanted > 1080 && !TrailerActivity.can4k(a)) 1080 else wanted
-        }
+        fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 
         private const val SOUND_AFTER_MS = 4_000L
         /** How long before the trailer's end its picture starts melting into the film's still. */
