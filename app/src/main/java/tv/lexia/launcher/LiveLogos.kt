@@ -12,14 +12,15 @@ object LiveLogos {
     @Volatile private var byKey: Map<String, String> = emptyMap()
     @Volatile private var read = false
 
-    fun load(ctx: Context) {
+    // Built before it is marked read: a second caller waits instead of seeing no logos.
+    @Synchronized fun load(ctx: Context) {
         if (read) return
-        read = true
         byKey = try {
             build(ctx.assets.open("tr_logos.txt").bufferedReader().readLines())
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             emptyMap()
         }
+        read = true
     }
 
     internal fun build(files: List<String>): Map<String, String> {

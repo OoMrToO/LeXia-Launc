@@ -29,9 +29,24 @@ class App : Application() {
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
         Guard.started(this)
+        // An app installed or removed: the app list is read again (it is kept for 30 s otherwise).
+        try {
+            val f = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+                addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+                addAction(android.content.Intent.ACTION_PACKAGE_CHANGED)
+                addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }
+            val r = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context, i: android.content.Intent) = Apps.forget()
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
+        } catch (_: Throwable) {
+        }
         // Why LeXia closed last time (a native crash or a frozen page never reaches the handler below).
         ExitReason.read(this)
-        ExitReason.last?.let { com.nuvio.tv.LeXiaLiveSources.lastExit = it.at to it.crashed }
+        ExitReason.last?.let { com.nuvio.tv.LeXiaLiveSources.lastExit = it.at to it.codeCrash }
         // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
         com.nuvio.tv.LeXiaDns.mode = Prefs(this).dnsMode
         com.nuvio.tv.LeXiaImages.install(this)

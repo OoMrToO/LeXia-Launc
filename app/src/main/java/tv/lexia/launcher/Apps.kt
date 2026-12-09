@@ -151,6 +151,21 @@ object Apps {
      * the satellite receiver's own apps...). One entry per app, the TV entry when it has both.
      */
     fun all(ctx: Context): List<AppEntry> {
+        // The home screen asks many times on each return: the TV's app list is read at most every 30 s
+        // (an app installed or removed reads it again at once, [forget]).
+        val t = android.os.SystemClock.elapsedRealtime()
+        val kept = scanned
+        val apps = if (kept != null && t - kept.first < SCAN_MS) kept.second else scan(ctx).also { scanned = t to it }
+        return sorted(apps, Prefs(ctx).order)
+    }
+
+    @Volatile private var scanned: Pair<Long, List<AppEntry>>? = null
+    private const val SCAN_MS = 30_000L
+
+    /** An app came or went: the next [all] reads the list again. */
+    fun forget() { scanned = null }
+
+    private fun scan(ctx: Context): List<AppEntry> {
         val pm = ctx.packageManager
         val seen = LinkedHashMap<String, AppEntry>()
         for ((category, tv) in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER to true, Intent.CATEGORY_LAUNCHER to false)) {
@@ -166,7 +181,7 @@ object Apps {
                 seen[ai.packageName] = AppEntry("${ai.packageName}/${ai.name}", ai.packageName, label, ai, tv)
             }
         }
-        return sorted(seen.values.toList(), Prefs(ctx).order)
+        return seen.values.toList()
     }
 
     /**

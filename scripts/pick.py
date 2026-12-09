@@ -132,7 +132,12 @@ def logo_of(c):
 def candidates():
     out = []
     for page in (1, 2, 3):
-        for m in tmdb("trending/movie/week", language="tr-TR", page=page)["results"]:
+        # One page that fails does not cost the whole day's list.
+        try:
+            results = tmdb("trending/movie/week", language="tr-TR", page=page)["results"]
+        except Exception:
+            continue
+        for m in results:
             if m.get("backdrop_path") and m.get("overview"):
                 out.append(info(m, "movie"))
     seen = set()

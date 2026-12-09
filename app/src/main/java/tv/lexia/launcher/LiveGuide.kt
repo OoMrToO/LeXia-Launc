@@ -151,7 +151,7 @@ object LiveGuide {
             }
             byKey = map
             loadedAt = at
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -180,7 +180,7 @@ object LiveGuide {
             c.setRequestProperty("User-Agent", "LeXia")
             if (c.responseCode != HttpURLConnection.HTTP_OK) return false
             c.inputStream.use { raw -> GZIPInputStream(raw.buffered(64 * 1024)).use { parse(it) } }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return false
         }
         if (parsed.isEmpty()) return false
@@ -192,7 +192,7 @@ object LiveGuide {
                 ch.put(k, JSONArray().apply { list.forEach { p -> put(JSONArray().put(p.title).put(p.start).put(p.end).put(p.about).put(p.kind)) } })
             }
             file(ctx).writeText(JSONObject().put("at", loadedAt).put("c", ch).toString())
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         return true
     }
@@ -270,7 +270,7 @@ object LiveGuide {
 
     private fun stamp(f: SimpleDateFormat, v: String?): Long = try {
         if (v.isNullOrBlank()) 0L else f.parse(v.trim())?.time ?: 0L
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         0L
     }
 }

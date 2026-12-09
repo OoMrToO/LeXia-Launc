@@ -215,18 +215,20 @@ internal object LiveTv {
             Thread {
                 val got = try {
                     ask().takeIf { it.channels.isNotEmpty() } ?: run { why.set("Abonelikte kanal görünmüyor"); null }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // Throwable: a list too big for memory must not close LeXia.
                     why.set(e.message?.takeIf { m -> m.isNotBlank() } ?: "Aboneliğe bağlanılamadı")
                     null
                 }
                 answer.set(got)
-                if (!state.compareAndSet(0, 1) && got != null) {
+                if (!state.compareAndSet(0, 1) && got != null) try {
                     val (addons, providers) = others.get() ?: return@Thread
                     savePortal(app, id, got)
                     if (commit(app, id, build(got, addons, providers, radioList.get()), whole = true, started = started, stands = true)) {
                         problem = ""
                         onChanged?.invoke()
                     }
+                } catch (_: Throwable) {
                 }
             }.apply { isDaemon = true; start() }
         }
@@ -273,8 +275,12 @@ internal object LiveTv {
             loadedAt = System.currentTimeMillis()
             try {
                 val o = JSONObject().put("c", JSONArray().apply { list.forEach { put(it.toJson()) } }).put("g", JSONArray(groupList)).put("ag", JSONObject(built.addonGroups))
-                file(app).writeText(o.toString())
-            } catch (_: Exception) {
+                // Whole or not at all: a half-written list would be read as broken next time.
+                val f = file(app)
+                val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+                tmp.writeText(o.toString())
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            } catch (_: Throwable) {
             }
         } else {
             // Read again the next time the page opens.
@@ -389,7 +395,7 @@ internal object LiveTv {
                 .put("g", JSONArray().apply { a.genres.forEach { put(JSONArray().put(it.id).put(it.title)) } })
                 .put("c", JSONArray().apply { a.channels.forEach { put(JSONArray().put(it.id).put(it.name).put(it.number).put(it.cmd).put(it.logo).put(it.genre)) } })
             synchronized(commitLock) { portalFile(ctx).writeText(o.toString()) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -1216,7 +1222,7 @@ internal object LiveTv {
         }
         opening()
         Thread {
-            val first = try { candidate(app, ch.key, 0) } catch (e: Exception) { null }
+            val first = try { candidate(app, ch.key, 0) } catch (e: Throwable) { null }
             a.runOnUiThread {
                 OpenGate.done()
                 if (a.isFinishing) return@runOnUiThread

@@ -103,6 +103,8 @@ class Pick(
         .put("ended", ended)
 
     companion object {
+        private val dayPattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        private val countryPattern = Regex("^[A-Z]{2}$")
         private val trailerKey = Regex("^[A-Za-z0-9_-]{6,20}$")
         private val certText = Regex("^(Genel|\\d{1,2}\\+)$")
         private val providerName = Regex("^[\\p{L}0-9 +.&'-]{2,40}$")
@@ -133,13 +135,13 @@ class Pick(
                 if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).map { from(s!!.getJSONObject(it), depth + 1) },
                 if (x.optString("type") == "tv") "tv" else "movie",
                 x.optInt("seasons", 0),
-                x.optString("release").takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(it) } ?: "",
+                x.optString("release").takeIf { dayPattern.matches(it) } ?: "",
                 x.optInt("id", 0),
                 safe(x.optString("cert"), certText),
                 x.optInt("years", 0).coerceIn(0, 150),
                 x.optString("provider").take(40).takeIf { providerName.matches(it) } ?: "",
                 strings(x.optJSONArray("where")).map { it.take(40) }.filter { providerName.matches(it) }.take(4),
-                x.optString("digital").takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(it) } ?: "",
+                x.optString("digital").takeIf { dayPattern.matches(it) } ?: "",
                 x.optJSONArray("trailers").let { v ->
                     (0 until (v?.length() ?: 0)).mapNotNull {
                         val o = v!!.optJSONObject(it) ?: return@mapNotNull null
@@ -151,7 +153,7 @@ class Pick(
                 strings(x.optJSONArray("free")).map { it.take(40) }.filter { providerName.matches(it) }.take(3),
                 safe(x.optString("imdb_id"), imdbIdPattern),
                 x.optString("original_title"),
-                strings(x.optJSONArray("countries")).map { it.uppercase() }.filter { Regex("^[A-Z]{2}$").matches(it) }.distinct(),
+                strings(x.optJSONArray("countries")).map { it.uppercase() }.filter { countryPattern.matches(it) }.distinct(),
                 x.optBoolean("ended", false)
             )
         }

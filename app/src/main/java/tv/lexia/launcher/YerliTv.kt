@@ -118,6 +118,8 @@ object YerliTv {
         pool.awaitTermination(40, TimeUnit.SECONDS)
         val arr = JSONArray()
         synchronized(out) { out.sortedBy { it.first }.forEach { arr.put(it.second) } }
+        // The series could not be read this time (no connection, too many asks): the kept list stays.
+        if (arr.length() == 0 || arr.length() < shows.size / 2) return null
         val now = System.currentTimeMillis()
         set(parse(arr), now)
         try {

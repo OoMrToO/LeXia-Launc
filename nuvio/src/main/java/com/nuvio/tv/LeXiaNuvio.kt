@@ -117,6 +117,15 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
  * view models are built from them.
  */
 object LeXiaNuvio {
+    /**
+     * One of each settings store for the whole app, as NuvioTV has them (@Singleton): each new one
+     * started its own never-ending watch, so every film opened left a few more running.
+     */
+    private val singles = java.util.concurrent.ConcurrentHashMap<Class<*>, Any>()
+    @Suppress("UNCHECKED_CAST")
+    private inline fun <reified T : Any> single(make: () -> T): T =
+        singles[T::class.java] as T? ?: synchronized(singles) { singles[T::class.java] as T? ?: make().also { singles[T::class.java] = it } }
+
     /** LeXia's subtitle add-ons for the player: (type, video id) → subtitles. Blocks; set by the app. */
     @Volatile
     var subtitleSource: ((String, String) -> List<com.nuvio.tv.domain.model.Subtitle>)? = null
@@ -304,7 +313,7 @@ object LeXiaNuvio {
             addonRepository(context),
             pluginManager(context),
             profileManager,
-            DebridSettingsDataStore(dataStoreFactory(context), profileManager),
+            single { DebridSettingsDataStore(dataStoreFactory(context), profileManager) },
             tmdbService,
             debridPresentation,
             LocalDebridAvailabilityService(),
@@ -328,7 +337,7 @@ object LeXiaNuvio {
             playerRetrofit("https://api.aniskip.com/v2/").create(AniSkipApi::class.java),
             playerRetrofit("https://api.anime-skip.com/").create(AnimeSkipApi::class.java),
             SimklIdResolver(playerClient, defaultSimklApiConfiguration()),
-            AnimeSkipSettingsDataStore(dataStoreFactory(context), profileManager),
+            single { AnimeSkipSettingsDataStore(dataStoreFactory(context), profileManager) },
             tmdbService
         )
     }
@@ -353,7 +362,7 @@ object LeXiaNuvio {
         val marks = app.getSharedPreferences("lexia_nuvio", Context.MODE_PRIVATE)
         val done = marks.getInt("player_defaults", 0)
         if (done >= PLAYER_DEFAULTS) return
-        val settings = PlayerSettingsDataStore(dataStoreFactory(app), profileManager, app)
+        val settings = single { PlayerSettingsDataStore(dataStoreFactory(app), profileManager, app) }
         kotlinx.coroutines.runBlocking {
             if (done < 2) {
                 // A video that will not start in ExoPlayer is tried once more in MPV (Nuvio's setting, off by default there).
@@ -361,7 +370,7 @@ object LeXiaNuvio {
             }
             if (done < 3) {
                 // Nuvio's own TMDB lookups (the pause overlay's synopsis, localized titles) in Turkish.
-                try { com.nuvio.tv.data.local.TmdbSettingsDataStore(dataStoreFactory(app), profileManager).setLanguage("tr") } catch (_: Exception) {}
+                try { single { com.nuvio.tv.data.local.TmdbSettingsDataStore(dataStoreFactory(app), profileManager) }.setLanguage("tr") } catch (_: Exception) {}
             }
             if (done < 4) {
                 // Films move as in the cinema: the TV switches to the film's frame rate (24 Hz) and back after.
@@ -538,7 +547,7 @@ object LeXiaNuvio {
     const val SUB_BOX = 0xB4000000.toInt()
 
     private fun playerSettingsStore(context: Context) =
-        PlayerSettingsDataStore(dataStoreFactory(context.applicationContext), profileManager, context.applicationContext)
+        single { PlayerSettingsDataStore(dataStoreFactory(context.applicationContext), profileManager, context.applicationContext) }
 
     private fun playerSettings(context: Context): com.nuvio.tv.data.local.PlayerSettings =
         kotlinx.coroutines.runBlocking { playerSettingsStore(context).playerSettings.first() }
@@ -632,9 +641,9 @@ object LeXiaNuvio {
     fun playerViewModel(context: Context, arguments: Map<String, String?>, progress: LeXiaProgress?): PlayerViewModel {
         val app = context.applicationContext
         val stores = dataStoreFactory(app)
-        val badgeSettings = StreamBadgeSettingsDataStore(stores, profileManager)
+        val badgeSettings = single { StreamBadgeSettingsDataStore(stores, profileManager) }
         val watchProgress = LeXiaWatchProgressRepository(progress)
-        val watchedItems = WatchedItemsPreferences(stores, profileManager)
+        val watchedItems = single { WatchedItemsPreferences(stores, profileManager) }
         val layout = LayoutPreferenceDataStore()
         return PlayerViewModel(
             context = app,
@@ -650,11 +659,11 @@ object LeXiaNuvio {
             trackingScrobbleCoordinator = TrackingScrobbleCoordinator(TrackingProviderRegistry(emptyList<TrackingProvider>())),
             traktEpisodeMappingService = TraktEpisodeMappingService(),
             skipIntroRepository = skipIntroRepository(app),
-            playerSettingsDataStore = PlayerSettingsDataStore(stores, profileManager, app),
+            playerSettingsDataStore = single { PlayerSettingsDataStore(stores, profileManager, app) },
             deviceLocalPlayerPreferences = deviceLocalPlayerPreferences(app),
-            streamLinkCacheDataStore = StreamLinkCacheDataStore(stores, profileManager),
+            streamLinkCacheDataStore = single { StreamLinkCacheDataStore(stores, profileManager) },
             streamBadgeSettingsDataStore = badgeSettings,
-            bingeGroupCacheDataStore = BingeGroupCacheDataStore(stores, profileManager),
+            bingeGroupCacheDataStore = single { BingeGroupCacheDataStore(stores, profileManager) },
             layoutPreferenceDataStore = layout,
             episodeShufflePlayback = EpisodeShufflePlayback(
                 EpisodeShuffleStore(stores, profileManager, layout),
@@ -664,22 +673,22 @@ object LeXiaNuvio {
                 profileManager
             ),
             watchedItemsPreferences = watchedItems,
-            watchedSeriesStateHolder = WatchedSeriesStateHolder(stores, profileManager),
-            trackPreferenceDataStore = TrackPreferenceDataStore(stores, profileManager),
-            audioDelayRouteDataStore = AudioDelayRouteDataStore(stores, profileManager),
+            watchedSeriesStateHolder = single { WatchedSeriesStateHolder(stores, profileManager) },
+            trackPreferenceDataStore = single { TrackPreferenceDataStore(stores, profileManager) },
+            audioDelayRouteDataStore = single { AudioDelayRouteDataStore(stores, profileManager) },
             torrentService = TorrentService(),
-            torrentSettings = TorrentSettings(app),
+            torrentSettings = single { TorrentSettings(app) },
             tmdbService = tmdbService,
             tmdbMetadataService = TmdbMetadataService(tmdbApi, Dispatchers.IO),
-            tmdbSettingsDataStore = TmdbSettingsDataStore(stores, profileManager),
+            tmdbSettingsDataStore = single { TmdbSettingsDataStore(stores, profileManager) },
             mdbListRepository = MDBListRepository(),
-            mdbListSettingsDataStore = MDBListSettingsDataStore(stores, profileManager),
+            mdbListSettingsDataStore = single { MDBListSettingsDataStore(stores, profileManager) },
             trailerPlayerPool = TrailerPlayerPool(),
             trailerService = TrailerService(),
-            trailerSettingsDataStore = TrailerSettingsDataStore(app, stores, profileManager),
+            trailerSettingsDataStore = single { TrailerSettingsDataStore(app, stores, profileManager) },
             traktRelatedService = TraktRelatedService(),
             traktAuthDataStore = TraktAuthDataStore(),
-            traktSettingsDataStore = TraktSettingsDataStore(stores, profileManager),
+            traktSettingsDataStore = single { TraktSettingsDataStore(stores, profileManager) },
             simklRelatedService = SimklRelatedService(),
             simklAuthRepository = SimklAuthRepository(),
             directDebridResolver = DirectDebridResolver(),

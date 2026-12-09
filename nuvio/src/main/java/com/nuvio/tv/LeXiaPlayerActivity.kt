@@ -523,7 +523,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LaunchedEffect(started, state.showControls, state.showPauseOverlay) {
             if (started && (state.showControls || state.showPauseOverlay)) shown.snapTo(0f)
         }
-        if (started && shown.value <= 0f) return
+        // The source would not open, or a panel was opened before the picture: the curtain goes, so
+        // the error and its buttons (or the panel) are seen instead of a logo stuck at 95 %.
+        val under = state.error != null || state.showSourcesPanel || state.showEpisodesPanel || state.showAudioOverlay ||
+            state.showSubtitleOverlay || state.showMoreDialog || state.showSpeedDialog
+        LaunchedEffect(under) { if (under) shown.snapTo(0f) }
+        if ((started || under) && shown.value <= 0f) return
 
         fun extra(name: String) = intent.getStringExtra(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
         val logo = extra("logo")

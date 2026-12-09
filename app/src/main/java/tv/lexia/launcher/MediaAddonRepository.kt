@@ -99,14 +99,8 @@ internal class MediaAddonRepository(context: Context) {
         Context.MODE_PRIVATE
     )
 
-    private val http = OkHttpClient.Builder()
-        .dns(com.nuvio.tv.LeXiaDns)
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .callTimeout(22, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(false)
-        .build()
+    // One client for every page: each page made its own (a new connection pool and threads every time).
+    private val http = sharedHttp
 
     fun installedAddons(): List<InstalledMediaAddon> {
         val raw = prefs.getString(KEY_INSTALLED, "[]") ?: "[]"
@@ -676,6 +670,17 @@ internal class MediaAddonRepository(context: Context) {
     }
 
     companion object {
+        private val sharedHttp: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .dns(com.nuvio.tv.LeXiaDns)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(18, TimeUnit.SECONDS)
+                .callTimeout(22, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(false)
+                .build()
+        }
+
         /** Stremio's live TV types. */
         private val LIVE_TYPES = setOf("tv", "channel")
         private const val MAX_LIVE_PER_CATALOG = 1500

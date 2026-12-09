@@ -119,15 +119,20 @@ internal object TmdbDiscover {
         return band
     }
 
-    private fun genreIds(kind: String): Map<String, Int> = synchronized(genres) {
-        genres[kind]?.let { return it }
-        val list = get("genre/$kind/list", emptyMap())?.optJSONArray("genres") ?: return emptyMap()
-        val map = (0 until list.length()).mapNotNull { i ->
-            list.optJSONObject(i)?.let { it.optString("name") to it.optInt("id") }
+    private fun genreIds(kind: String): Map<String, Int> {
+        synchronized(genres) { genres[kind]?.let { return it } }
+        // Asked outside the lock, and not again for 5 minutes after a failure: every list waited on
+        // a failing genre request, one result after another.
+        val failedAt = genresFailed[kind] ?: 0L
+        if (System.currentTimeMillis() - failedAt < 5 * 60_000L) return emptyMap()
+        val list = get("genre/$kind/list", emptyMap())?.optJSONArray("genres")
+        val map = (0 until (list?.length() ?: 0)).mapNotNull { i ->
+            list!!.optJSONObject(i)?.let { it.optString("name") to it.optInt("id") }
         }.toMap()
-        if (map.isNotEmpty()) genres[kind] = map
-        map
+        if (map.isNotEmpty()) synchronized(genres) { genres[kind] = map } else genresFailed[kind] = System.currentTimeMillis()
+        return map
     }
+    private val genresFailed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
      * Page [page] of what came out on streaming in Turkey in the last week: films released

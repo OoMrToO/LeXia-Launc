@@ -211,12 +211,16 @@ internal class NuvioJsRepository(context: Context) {
                 return@synchronized
             }
             migration = Thread {
-                runBlocking {
-                    urls.forEach { url ->
-                        nuvio(context).addRepository(url).onFailure { Log.w(TAG, "Old repository not added again: ${it.message}") }
+                try {
+                    runBlocking {
+                        urls.forEach { url ->
+                            nuvio(context).addRepository(url).onFailure { Log.w(TAG, "Old repository not added again: ${it.message}") }
+                        }
                     }
+                    old.edit().remove(OLD_KEY).apply()
+                } catch (_: Throwable) {
+                    // Tried again next time; LeXia stays open.
                 }
-                old.edit().remove(OLD_KEY).apply()
             }.also { it.start() }
         }
 

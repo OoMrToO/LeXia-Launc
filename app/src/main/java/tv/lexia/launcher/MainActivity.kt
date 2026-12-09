@@ -1790,7 +1790,12 @@ class MainActivity : Activity() {
         return out
     }
 
-    private fun todayStr() = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+    private fun todayStr() = dayFormat.get()!!.format(java.util.Date())
+
+    /** One date reader per thread, made once: it was made anew for every film in the date checks. */
+    private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     /** Every film in today's lists, by key, with today's facts (where it streams now). */
     private fun todayIndex(): Map<String, Pick> {
@@ -2742,7 +2747,7 @@ class MainActivity : Activity() {
 
     private fun parseDay(d: String): Calendar? = try {
         val c = Calendar.getInstance()
-        c.time = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(d)!!
+        c.time = dayFormat.get()!!.parse(d)!!
         c
     } catch (e: Exception) {
         null
@@ -5896,7 +5901,8 @@ class MainActivity : Activity() {
         // "Yükselişte" badges for Keşfet and the search page.
         handler.removeCallbacks(risingWarm)
         handler.postDelayed(risingWarm, 8_000L)
-        Fx.lite = prefs.lite
+        // As App sets it for every page: also light where this TV draws the home screen slowly.
+        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
         NightSleep.schedule(this)
         LiveReminders.schedule(this)
         LiveReminders.fillSeries(this)
@@ -5945,11 +5951,14 @@ class MainActivity : Activity() {
         hero.visibility = if (prefs.showPicks) View.VISIBLE else View.GONE
         stage.visibility = if (prefs.showPicks && prefs.background == "film") View.VISIBLE else View.GONE
         ambience.visibility = stage.visibility
+        // The card the remote was on stays chosen while the rows are drawn again (Listem changed on a film page).
+        val spot = FocusKeep.save(this)
         refreshDock()
         arrangeRows()
         refreshShelf()
         showTopRows()
         applyGenres()
+        FocusKeep.restore(this, spot)
         val now = System.currentTimeMillis()
         if (prefs.showPicks && (allPicks.isEmpty() || now - lastPicks > 3 * 60 * 60 * 1000L)) startPicks()
         val wsig = "${prefs.weather}|${prefs.city}|${prefs.ambience}|${prefs.lite}"
@@ -5971,6 +5980,8 @@ class MainActivity : Activity() {
             handler.postDelayed(updateCheck, 30 * 60 * 1000L)
         } else {
             showUpdatePill()
+            // Stopped while LeXia was away (onPause); breathing again unless the pill has the focus.
+            if (!updatePill.isFocused) updatePulse?.resume()
             handler.post(updateCheck)
         }
         handler.removeCallbacks(remoteTick)
@@ -6039,6 +6050,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // Nothing breathes while another app is on screen (it ran on at 60 fps behind Netflix).
+        updatePulse?.pause()
         // Another LeXia page left alone shows these films too (PageSaver).
         try {
             PageSaver.films = (listOfNotNull(picks.getOrNull(pickIndex)) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }

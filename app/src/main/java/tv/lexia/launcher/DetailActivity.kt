@@ -26,6 +26,8 @@ import java.util.Locale
 class DetailActivity : Activity() {
 
     companion object {
+        /** "Bölüm 3", "Episode 3", "3. Bölüm": no name of its own. */
+        private val GENERIC_EPISODE = Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
         /** The page is drawn first; then its sources are looked for. */
         private const val READY_SOURCES_MS = 1_200L
         /** A scene stays this long; the next one comes in over [SCENE_FADE]. */
@@ -124,7 +126,8 @@ class DetailActivity : Activity() {
 
         /** [full]: straight to the full page, no opening card (opened from a "Detaylar" button). */
         fun open(ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false) {
-            if (row != null) siblings = row
+            // Opened outside a row (history, calendar…): no ◀ ▶ through an old row.
+            siblings = row ?: emptyList()
             ctx.startActivity(
                 Intent(ctx, DetailActivity::class.java)
                     // The fuller copy readied while the remote stayed on its poster (Preload), if any.
@@ -1282,7 +1285,7 @@ class DetailActivity : Activity() {
                 episodeList = episodeList.map { e ->
                     val tr = turkish[e.episode]
                     if (e.season != number || tr == null) e else e.copy(
-                        title = tr.title.takeIf { it.isNotBlank() && !Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE).matches(it.trim()) } ?: e.title,
+                        title = tr.title.takeIf { it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) } ?: e.title,
                         overview = tr.overview.ifBlank { e.overview },
                         thumbnail = e.thumbnail.ifBlank { tr.thumbnail },
                         released = e.released.ifBlank { tr.released },
@@ -1506,7 +1509,7 @@ class DetailActivity : Activity() {
         val next = list.getOrNull(at + step) ?: return false
         stopPageTrailer()
         Sound.event(Sound.OPEN)
-        open(this, next)
+        open(this, next, row = list)
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         super.finish()
         return true

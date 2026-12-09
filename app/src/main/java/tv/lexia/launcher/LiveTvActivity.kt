@@ -661,7 +661,7 @@ class LiveTvActivity : Activity() {
             if (t.asked) continue
             t.asked = true
             work.execute {
-                val n = try { LiveTv.fetchNow(applicationContext, t.ch) } catch (_: Exception) { null }
+                val n = try { LiveTv.fetchNow(applicationContext, t.ch) } catch (_: Throwable) { null }
                 if (n != null) runOnUiThread { if (!isFinishing) bindNow(t) }
             }
         }
@@ -732,7 +732,7 @@ class LiveTvActivity : Activity() {
         hero(n?.art.orEmpty())
         if (fetch) {
             work.execute {
-                val got = try { LiveTv.fetchNow(applicationContext, ch) } catch (_: Exception) { null }
+                val got = try { LiveTv.fetchNow(applicationContext, ch) } catch (_: Throwable) { null }
                 runOnUiThread { if (!isFinishing && chosen?.key == ch.key && got != null && got !== n) showChosen(ch, fetch = false) }
             }
             // Its link made ready while it is only chosen: OK then opens it at once.

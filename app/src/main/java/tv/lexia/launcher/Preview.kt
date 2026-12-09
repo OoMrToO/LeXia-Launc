@@ -39,14 +39,28 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
     /** Film the screensaver preview is on; kept across rebuilds. */
     private var saverAt = 0
 
-    init {
+    /** Called on the main thread once the films are read (the preview shown meanwhile is drawn again). */
+    var onReady: (() -> Unit)? = null
+    @Volatile private var loading = false
+
+    /**
+     * The films are read only when a page with a preview opens, off the main thread: the list file
+     * is large, and reading it as Settings opened could close LeXia on a TV short of memory.
+     */
+    fun load() {
+        if (loading) return
+        loading = true
+        Thread { read(); handler.post { onReady?.invoke() } }.start()
+    }
+
+    private fun read() {
         try {
             val f = java.io.File(a.filesDir, "pick.json")
             if (f.exists()) {
                 val o = JSONObject(f.readText())
                 fun list(k: String): List<Pick> {
                     val arr = o.optJSONArray(k) ?: return emptyList()
-                    return (0 until arr.length()).map { Pick.from(arr.getJSONObject(it)) }.filter { it.backdrop.isNotEmpty() }
+                    return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { runCatching { Pick.from(it) }.getOrNull() } }.filter { it.backdrop.isNotEmpty() }
                 }
                 films = list("picks")
                 val now = list("cinema")
@@ -60,7 +74,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
                 history = list("history")
                 streaming = list("platforms")
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
     }
 

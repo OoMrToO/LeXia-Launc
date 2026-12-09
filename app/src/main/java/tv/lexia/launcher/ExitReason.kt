@@ -19,7 +19,8 @@ object ExitReason {
     @Volatile var last: Last? = null
         private set
 
-    class Last(val at: Long, val crashed: Boolean)
+    /** [codeCrash]: the code itself broke (a provider's script can cause it); a freeze or no memory is not that. */
+    class Last(val at: Long, val crashed: Boolean, val codeCrash: Boolean = false)
 
     fun read(ctx: Context) {
         if (Build.VERSION.SDK_INT < 30) return
@@ -32,7 +33,7 @@ object ExitReason {
                 ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> shown
                 else -> false
             }
-            last = Last(e.timestamp, crashed)
+            last = Last(e.timestamp, crashed, e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == ApplicationExitInfo.REASON_CRASH)
             // A plain crash the app's own handler wrote already.
             if (!crashed || e.reason == ApplicationExitInfo.REASON_CRASH) return
             val p = Prefs(ctx)

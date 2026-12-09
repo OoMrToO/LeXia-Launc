@@ -19,6 +19,7 @@ import kotlin.math.tanh
  * a [Profile] that scores how well a title fits ([Profile.fit]) and orders genres ([Profile.genres]).
  */
 internal object Taste {
+    private val EPISODE_MARK = Regex("S(\\d+) · B(\\d+)")
     private const val FILE = "taste"
     private const val MAX_PLAYS = 400
     private const val MAX_OPENS = 40
@@ -526,7 +527,7 @@ internal object Taste {
 
     /** A series stopped in its first season's first two episodes. */
     private fun isEarlyStop(episode: String?): Boolean {
-        val m = Regex("S(\\d+) · B(\\d+)").find(episode ?: return false) ?: return false
+        val m = EPISODE_MARK.find(episode ?: return false) ?: return false
         return m.groupValues[1].toInt() == 1 && m.groupValues[2].toInt() <= 2
     }
 

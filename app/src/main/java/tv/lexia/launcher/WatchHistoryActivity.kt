@@ -187,7 +187,7 @@ class WatchHistoryActivity : Activity() {
                     for (i in 0 until a.length()) picks.add(Pick.from(a.getJSONObject(i)))
                 }
                 history.adopt(picks + prefs.recent + prefs.watchlist, store)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             val list = history.entries()
             runOnUiThread {

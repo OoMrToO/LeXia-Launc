@@ -28,6 +28,8 @@ internal object WatchMarks {
     const val NEARLY_DONE = 0.92f
 
     private val EPISODE = Regex(":(\\d+):(\\d+)$")
+    private val GENERIC1 = Regex("""(?i)^(episode|bölüm)\s*\d+$""")
+    private val GENERIC2 = Regex("""(?i)^\d+\.\s*bölüm$""")
 
     /** Where [p] was left, or null if it was never played in LeXia. */
     fun of(store: MediaPlaybackStore, p: Pick): State? {
@@ -50,7 +52,7 @@ internal object WatchMarks {
     fun placeholderName(title: String): Boolean {
         val t = title.trim()
         return t.isEmpty() || t.equals("TBA", true) || t.equals("TBD", true) ||
-            Regex("""(?i)^(episode|bölüm)\s*\d+$""").matches(t) || Regex("""(?i)^\d+\.\s*bölüm$""").matches(t)
+            GENERIC1.matches(t) || GENERIC2.matches(t)
     }
 
     /**
