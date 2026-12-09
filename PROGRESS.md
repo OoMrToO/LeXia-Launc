@@ -6,8 +6,8 @@ Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinm
 
 1. **Sağlam içerik kimliği + izleme durumu** (`TitleIds`, `WatchState`): bitti (#186).
 2. Kaynak seçimi: süreli ceza, takılma hafızası, seçim nedeni: bitti (#186).
-3. Oynatıcı ve fragman (Nuvio motoru ve çalışan özellikler yeniden yazılmaz): sonraki bölüm geri sayımı ayarı (aç/kapa, süre); fragman ekranı tuş/odak/geri/oynat/sarma davranışı ana oynatıcıyla aynı; fragman açılırken resim korunur; hafif çizim modu (cihaza ve ölçülen çizim hızına göre, iki mod arasında güvenli geçiş); altyazı kutusu koyuluğu ve kenar kalınlığı. **Asla:** resimli zaman çizelgesi, küçük resimli sarma, video kareleri; klasik çubuk kalır.
-4. Devam Et: "Eskiler" bölümü (yalnızca elle; otomatik temizleme yok), geçmişi silmeden listeden kaldırma, yeni sezon, süre farkı denetimi, yedekte kayıt kayıt birleştirme.
+3. **Bitti (#187):** oynatıcı ve fragman (Nuvio motoru ve çalışan özellikler yeniden yazılmaz): sonraki bölüm geri sayımı ayarı (aç/kapa, süre); fragman ekranı tuş/odak/geri/oynat/sarma davranışı ana oynatıcıyla aynı; fragman açılırken resim korunur; hafif çizim modu (cihaza ve ölçülen çizim hızına göre, iki mod arasında güvenli geçiş); altyazı kutusu koyuluğu ve kenar kalınlığı. **Asla:** resimli zaman çizelgesi, küçük resimli sarma, video kareleri; klasik çubuk kalır.
+4. Devam Et: "Eskiler" bölümü, geçmişi silmeden listeden kaldırma ve yedekte kayıt kayıt birleştirme **bitti (#187)**; kalan: yeni sezon bildirimi (izlenen diziler için TMDB'den günde bir), süre farkı denetimi.
 5. Keşif: oyuncu/yönetmen/konu sinyalleri, öneri gerekçesi, tercih sıfırlama, "Senin için" satırı, Wish.kt ile cümleyle arama (ücretli yapay zekâ yok).
 6. İçerik merkezi: Ülke/Oyuncu/Yönetmen/Dil süzgeçleri, tekrar ayıklama, "hangi sağlayıcılarda aranır"; kendi listeler.
 7. Detay: senarist/ekip, film serisi, bölüm durumu; oyuncu ve yönetmen takibi. Takip edilen film ya da dizinin yeni fragmanı çıkınca bildirim (Ayarlar'dan açılıp kapanır).
