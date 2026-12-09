@@ -10,7 +10,7 @@ import java.util.Locale
 
 /**
  * Why LeXia closed last time, as Android itself saw it (Android 11 and later). A crash in native
- * code (a channel provider's script engine, the video decoder), a page that stopped answering, or
+ * code (a provider's script engine, the video decoder), a page that stopped answering, or
  * memory running out while LeXia was on screen does not reach the app's own crash handler: it is
  * written to the crash file from here, so the owner's photo of it says what to fix.
  */
@@ -49,12 +49,7 @@ object ExitReason {
             val about = e.description.orEmpty()
             val mb = if (e.pss > 0) "Bellek: ${e.pss / 1024} MB" else ""
             val trace = if (e.reason == ApplicationExitInfo.REASON_ANR) anrMain(e) else ""
-            // A channel provider whose script was running then (its id).
-            val page = runCatching {
-                ctx.filesDir.listFiles { f -> f.name.startsWith("lexia_live_run_") }?.mapNotNull { f -> f.readText().trim().takeIf { it.isNotEmpty() } }
-                    ?.distinct()?.takeIf { it.isNotEmpty() }?.joinToString(", ", "Çalışan kanal eklentisi: ")
-            }.getOrNull().orEmpty()
-            val text = listOf("$time  ·  #${BuildConfig.BUILD_NO}", what, page, about, mb, trace).filter { it.isNotBlank() }.joinToString("\n\n")
+            val text = listOf("$time  ·  #${BuildConfig.BUILD_NO}", what, about, mb, trace).filter { it.isNotBlank() }.joinToString("\n\n")
             App.crashFile(ctx).writeText(text)
         } catch (_: Throwable) {
         }

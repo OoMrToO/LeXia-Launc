@@ -802,13 +802,6 @@ class MainActivity : Activity() {
         explore.setOnClickListener { openExplore() }
         tools.addView(explore)
 
-        // Canlı TV: the subscription's channels and the add-ons' live ones.
-        val liveTv = ui.iconButton(R.drawable.ic_tv, 60)
-        liveTv.contentDescription = "Canlı TV"
-        (liveTv.layoutParams as LinearLayout.LayoutParams).leftMargin = ui.u(14)
-        liveTv.setOnClickListener { LiveTvActivity.open(this) }
-        tools.addView(liveTv)
-
         // İzlediklerim: what was left half way, the series and where they are, what was finished.
         val watched = ui.iconButton(R.drawable.ic_library, 60)
         watched.contentDescription = "Kütüphanem"
@@ -823,7 +816,7 @@ class MainActivity : Activity() {
         gear = g
         // Chosen, a top-bar button takes the film's colour as a thin ring and glow (as the film's buttons),
         // and its name shows under it (a mark alone did not say what it does; TV, 1 Aralık).
-        val names = mapOf<View, String>(ask to "Ne izlesem?", bell to "Bildirimler", explore to "Keşfet", liveTv to "Canlı TV", watched to "Kütüphanem", g to "Ayarlar")
+        val names = mapOf<View, String>(ask to "Ne izlesem?", bell to "Bildirimler", explore to "Keşfet", watched to "Kütüphanem", g to "Ayarlar")
         bar.clipChildren = false
         bar.clipToPadding = false
         for (i in 0 until tools.childCount) {
@@ -5904,8 +5897,6 @@ class MainActivity : Activity() {
         // As App sets it for every page: also light where this TV draws the home screen slowly.
         Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
         NightSleep.schedule(this)
-        LiveReminders.schedule(this)
-        LiveReminders.fillSeries(this)
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).

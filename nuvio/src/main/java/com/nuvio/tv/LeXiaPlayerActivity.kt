@@ -80,7 +80,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
-        liveFrameRate()
+        // Settings an old live TV session changed (removed, 9 Aralık) come back for films.
+        runCatching { restoreFrameRate() }
         val keep = progress
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -108,9 +109,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
                         }
                     }
                 )
-                if (live) {
-                    LiveLayer(viewModel)
-                } else {
                 if (curtain) Opening(viewModel)
                 Credits(viewModel)
                 com.nuvio.tv.ui.screens.player.LeXiaQualityCard(viewModel)
@@ -121,7 +119,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
                 NextSoon(viewModel)
-                }
                 }
             }
         }
@@ -299,68 +296,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Live TV plays without matching the TV's refresh rate to the stream: the check reads the
-     * stream for up to 18 s before the picture (a live channel never ends, so it waits that long;
-     * TV, 6 Aralık: "Yayın biçimi algılanıyor" stayed) and every channel change would black the
-     * screen. Switched off for live, back on for the next film; kept on the device so it comes back
-     * even if the app was closed while watching.
+    /*
+     * Canlı TV (removed, 9 Aralık) changed film settings while it played and kept what they were
+     * in "lexia_live": they are put back here, once, on a TV that still has them.
      */
-    private fun liveFrameRate() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
-        LeXiaLive.building = live
-        runCatching {
-            if (live) {
-                if (LeXiaNuvio.frameRateMatching(this)) {
-                    keep.edit().putBoolean("afrWasOn", true).commit()
-                    LeXiaNuvio.setFrameRateMatching(this, false)
-                }
-            } else restoreFrameRate()
-        }
-        runCatching { if (live) liveBuffer() else restoreBuffer() }
-        runCatching { if (live) liveLooks() else restoreLooks() }
-    }
-
-    /**
-     * Live TV: each channel keeps its own picture fit and language ([LeXiaLive.looks]); channels
-     * without one get the owner's usual fit. Loud and quiet channels are evened out with the
-     * player's night sound. The film settings come back for the next film.
-     */
-    private fun liveLooks() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
-        if (!keep.contains("aspectWas")) keep.edit().putString("aspectWas", LeXiaNuvio.aspectMode(this)).commit()
-        LeXiaLive.usualAspect = keep.getString("aspectWas", "").orEmpty()
-        LeXiaLive.looks = keep
-        val app = applicationContext
-        LeXiaLive.setAspect = { name -> runCatching { LeXiaNuvio.setAspectMode(app, name) } }
-        // This TV once played a channel's Dolby sound as silence: live TV is decoded here as plain
-        // stereo from then on (films keep their own sound setting).
-        if (keep.getBoolean("stereo", false)) plainStereo(keep)
-        LeXiaLive.onSilent = {
-            runCatching {
-                if (LeXiaNuvio.plainStereo(app)) false
-                else {
-                    keep.edit().putBoolean("stereo", true).commit()
-                    plainStereo(keep)
-                    true
-                }
-            }.getOrDefault(false)
-        }
-        if (LeXiaLive.evenSound && LeXiaNuvio.nightMode(this) == "off") {
-            if (!keep.contains("nightWas")) keep.edit().putString("nightWas", "off").commit()
-            LeXiaNuvio.setNightMode(this, "medium")
-        } else if (!LeXiaLive.evenSound) restoreNight(keep)
-    }
-
-    private fun plainStereo(keep: android.content.SharedPreferences) {
-        if (LeXiaNuvio.plainStereo(applicationContext)) return
-        if (!keep.contains("soundWas")) keep.edit().putString("soundWas", LeXiaNuvio.soundPath(applicationContext)).commit()
-        LeXiaNuvio.setPlainStereo(applicationContext)
-    }
-
     private fun restoreLooks() {
         val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
-        LeXiaLive.onSilent = null
         keep.getString("soundWas", null)?.let { was ->
             LeXiaNuvio.setSoundPath(applicationContext, was)
             keep.edit().remove("soundWas").commit()
@@ -388,89 +329,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
         runCatching { restoreLooks() }
     }
 
-    /**
-     * Live TV starts after one second of picture held instead of three to five (a channel opens
-     * like a TV's), and waits a little longer after a stall so a weak stream does not stutter. The
-     * film settings are kept on the device and come back for the next film.
-     */
-    private fun liveBuffer() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
-        if (!keep.contains("bufWas")) {
-            val (engine, start, after) = LeXiaNuvio.startBuffer(this)
-            keep.edit().putString("bufWas", "$engine|$start|$after").commit()
-        }
-        LeXiaNuvio.setStartBuffer(this, true, LIVE_START_MS, LIVE_AFTER_STALL_MS)
-    }
-
     private fun restoreBuffer() {
         val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
         val was = keep.getString("bufWas", null) ?: return
         val p = was.split('|')
         if (p.size == 3) LeXiaNuvio.setStartBuffer(this, p[0].toBoolean(), p[1].toIntOrNull() ?: 5_000, p[2].toIntOrNull() ?: 3_000)
         keep.edit().remove("bufWas").apply()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (live && isFinishing) restoreFrameRate()
-    }
-
-    /** Live TV ([EXTRA_LIVE]): channels change in place and a stall never ends playback (LeXiaLive). */
-    private val live: Boolean get() = intent.getStringExtra(EXTRA_LIVE) == "1"
-    private var liveControl: LeXiaLiveController? = null
-
-    @Composable
-    private fun LiveLayer(viewModel: PlayerViewModel) {
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val control = remember { LeXiaLiveController(viewModel, scope).also { liveControl = it } }
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            LeXiaLive.on = true
-            LeXiaLive.host = java.lang.ref.WeakReference(this@LeXiaPlayerActivity)
-            LeXiaLive.remind = { key, title, channel -> control.showReminder(key, title, channel); true }
-            onDispose {
-                LeXiaLive.on = false
-                LeXiaLive.remind = null
-            }
-        }
-        LaunchedEffect(Unit) {
-            while (true) {
-                kotlinx.coroutines.delay(250)
-                control.tick()
-            }
-        }
-        LaunchedEffect(Unit) {
-            while (true) {
-                kotlinx.coroutines.delay(60_000L)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { LeXiaLive.keepAlive?.invoke() } }
-            }
-        }
-        // A channel chosen in the TV guide opened over the player.
-        val asked = LeXiaLive.zapRequest
-        LaunchedEffect(asked) {
-            if (asked.isNotBlank()) {
-                LeXiaLive.zapRequest = ""
-                control.closeList()
-                control.zap(asked)
-            }
-        }
-        LeXiaLiveLayer(control)
-    }
-
-    /**
-     * Live TV keys, before the player sees them (LeXiaLiveController.onKey), as on a TV: ▲ ▼,
-     * CH+ / CH− and the number keys change the channel, OK opens the channel list, ◀ the
-     * categories, ▶ / Info the channel card; OK held or Menu bring the player's own controls.
-     */
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        val control = liveControl
-        if (!live || control == null) return super.dispatchKeyEvent(event)
-        val s = playerViewModel?.uiState?.value
-        val controlsShown = s == null || s.showControls || s.showPauseOverlay ||
-            s.showEpisodesPanel || s.showSourcesPanel || s.showPartyPanel || s.showChaptersPanel ||
-            s.showAudioOverlay || s.showSubtitleOverlay || s.showSubtitleStylePanel || s.showSpeedDialog ||
-            s.showSubtitleDelayOverlay || s.showSubtitleTimingDialog || s.showMoreDialog
-        if (control.onKey(event, controlsShown)) return true
-        return super.dispatchKeyEvent(event)
     }
 
     private var playerViewModel: PlayerViewModel? = null
@@ -795,7 +659,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
             if (startMs > 0) putExtra(RESULT_START_MS, startMs)
             if (realHeight > 0) putExtra(RESULT_HEIGHT, realHeight)
             lastSubtitleDelay?.let { putExtra(RESULT_SUB_DELAY, it) }
-            if (live) putExtra(RESULT_LIVE_KEY, liveControl?.current ?: LeXiaLive.current)
         })
         finish()
     }
@@ -828,13 +691,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_EXPECT_MIN = "lexia.player.expectMin"
         /** The site's usual subtitle timing in ms (text), used when this video has none saved. */
         const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
-        /** "1": a live channel (LeXiaLive): channels change in place, a stall is mended, not ended. */
-        /** Live TV: the picture starts with this much held, and after a stall with this much. */
-        private const val LIVE_START_MS = 1_000
-        private const val LIVE_AFTER_STALL_MS = 2_500
-        const val EXTRA_LIVE = "lexia.player.live"
-        /** With live TV: the channel playing when the player closed. */
-        const val RESULT_LIVE_KEY = "lexia.player.liveKey"
         /** Milliseconds to wait for the picture before giving up on a remembered source. */
         const val EXTRA_QUICK_FAIL = "lexia.player.quickFail"
 

@@ -46,7 +46,6 @@ class App : Application() {
         }
         // Why LeXia closed last time (a native crash or a frozen page never reaches the handler below).
         ExitReason.read(this)
-        ExitReason.last?.let { com.nuvio.tv.LeXiaLiveSources.lastExit = it.at to it.codeCrash }
         // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
         com.nuvio.tv.LeXiaDns.mode = Prefs(this).dnsMode
         com.nuvio.tv.LeXiaImages.install(this)

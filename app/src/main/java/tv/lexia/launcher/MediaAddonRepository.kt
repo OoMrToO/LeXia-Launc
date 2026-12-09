@@ -431,103 +431,11 @@ internal class MediaAddonRepository(context: Context) {
     private fun supports(addon: InstalledMediaAddon, type: String): Boolean =
         addon.types.isEmpty() || type in addon.types
 
-    /** A live channel from an add-on's "tv" catalogue. */
-    class LiveChannel(val addon: InstalledMediaAddon, val type: String, val id: String, val name: String, val logo: String, val group: String)
-
-    /**
-     * Every live channel the switched-on add-ons offer: their "tv" (or "channel") catalogues, read
-     * from each manifest, page by page. An add-on that cannot be reached is left out.
-     */
-    fun liveChannels(): List<LiveChannel> {
-        val result = ArrayList<LiveChannel>()
-        // Every switched-on add-on's manifest is read: one may list TV catalogues without saying
-        // "tv" among its own types (TV, 6 Aralık: nothing came from the add-ons).
-        for (addon in activeAddons()) {
-            val manifest = runCatching { getJson(endpoint(addon.baseUrl, "manifest.json")) }.getOrNull() ?: continue
-            val catalogs = manifest.optJSONArray("catalogs") ?: continue
-            for (i in 0 until catalogs.length()) {
-                val cat = catalogs.optJSONObject(i) ?: continue
-                val type = cat.optString("type").trim()
-                val id = cat.optString("id")
-                if (type.lowercase() !in LIVE_TYPES || id.isBlank()) continue
-                val name = cat.optString("name").trim()
-                val extra = cat.optJSONArray("extra")
-                val extras = (0 until (extra?.length() ?: 0)).mapNotNull { extra!!.optJSONObject(it) }
-                val required = extras.filter { it.optBoolean("isRequired") }.map { it.optString("name") }.toMutableSet()
-                cat.optJSONArray("extraRequired")?.let { r -> (0 until r.length()).forEach { required.add(r.optString(it)) } }
-                required.remove("skip")
-                when {
-                    required.isEmpty() -> readLive(addon, type, id, null, name, result)
-                    // A catalogue that wants a genre (often a country or a kind of channel): each of its genres.
-                    required == setOf("genre") -> {
-                        val options = extras.firstOrNull { it.optString("name") == "genre" }?.optJSONArray("options")
-                        for (k in 0 until minOf(options?.length() ?: 0, MAX_LIVE_GENRES)) {
-                            val g = options!!.optString(k).trim()
-                            if (g.isNotEmpty()) readLive(addon, type, id, g, g, result)
-                        }
-                    }
-                    // Search-only catalogues cannot be listed.
-                    else -> continue
-                }
-            }
-        }
-        return result.distinctBy { it.addon.baseUrl + "|" + it.id }
-    }
-
-    /** One catalogue (or one of its genres), page by page. */
-    private fun readLive(addon: InstalledMediaAddon, type: String, id: String, genre: String?, group: String, into: MutableList<LiveChannel>) {
-        var skip = 0
-        while (skip < MAX_LIVE_PER_CATALOG) {
-            val extras = buildList {
-                if (genre != null) add("genre=" + java.net.URLEncoder.encode(genre, "UTF-8").replace("+", "%20"))
-                if (skip > 0) add("skip=$skip")
-            }.joinToString("&")
-            val url = if (extras.isEmpty()) endpoint(addon.baseUrl, "catalog", type, id)
-            else endpointRaw(addon.baseUrl, "catalog/$type/$id/$extras.json")
-            val metas = runCatching { getJson(url).optJSONArray("metas") }.getOrNull() ?: return
-            if (metas.length() == 0) return
-            for (j in 0 until metas.length()) {
-                val m = metas.optJSONObject(j) ?: continue
-                val mid = m.optString("id")
-                val name = m.optString("name").trim()
-                if (mid.isBlank() || name.isBlank()) continue
-                val logo = listOf("logo", "poster", "background").map { m.optString(it) }.firstOrNull { isDirectHttpUrl(it) }.orEmpty()
-                val g = m.optJSONArray("genres")?.optString(0)?.trim().orEmpty()
-                    .ifEmpty { m.optJSONArray("genre")?.optString(0)?.trim().orEmpty() }
-                into.add(LiveChannel(addon, m.optString("type").ifBlank { type }, mid, name, logo, genre ?: g.ifEmpty { group }))
-            }
-            if (metas.length() < 50) return
-            skip += metas.length()
-        }
-    }
-
-    /** "<base>/<path>" with the path already encoded ("genre=T%C3%BCrkiye&skip=100"), settings kept. */
     private fun endpointRaw(base: String, path: String): HttpUrl {
         val q = base.indexOf('?')
         val root = (if (q < 0) base else base.substring(0, q)).trimEnd('/')
         val query = if (q < 0) "" else base.substring(q)
         return ("$root/$path$query").toHttpUrlOrNull() ?: throw IllegalArgumentException("Geçerli bir eklenti adresi gir.")
-    }
-
-    /** The playable addresses an add-on gives for one of its live channels, best first as it lists them. */
-    fun liveStreams(baseUrl: String, type: String, id: String): List<MediaStream> {
-        val addon = installedAddons().firstOrNull { same(it.baseUrl, baseUrl) } ?: return emptyList()
-        val json = getJson(endpoint(addon.baseUrl, "stream", type, id))
-        val streams = json.optJSONArray("streams") ?: return emptyList()
-        return (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }.mapNotNull { st ->
-            val url = st.optString("url")
-            if (!isDirectHttpUrl(url)) return@mapNotNull null
-            val hints = st.optJSONObject("behaviorHints")
-            val headers = sanitizeHeaders(hints?.optJSONObject("proxyHeaders")?.optJSONObject("request") ?: st.optJSONObject("headers"))
-            MediaStream(
-                addonName = addon.name,
-                name = st.optString("name").ifBlank { addon.name },
-                description = st.optString("description").ifBlank { st.optString("title") },
-                url = url,
-                headers = headers,
-                subtitles = emptyList()
-            )
-        }
     }
 
     private fun supportsId(addon: InstalledMediaAddon, videoId: String): Boolean {
@@ -681,10 +589,6 @@ internal class MediaAddonRepository(context: Context) {
                 .build()
         }
 
-        /** Stremio's live TV types. */
-        private val LIVE_TYPES = setOf("tv", "channel")
-        private const val MAX_LIVE_PER_CATALOG = 1500
-        private const val MAX_LIVE_GENRES = 40
         private val seasonStories = java.util.concurrent.ConcurrentHashMap<String, String>()
         const val CINEMETA = "https://v3-cinemeta.strem.io"
         const val TMDB = "https://api.themoviedb.org/3"
