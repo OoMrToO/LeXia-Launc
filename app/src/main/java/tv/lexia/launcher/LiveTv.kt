@@ -250,13 +250,17 @@ internal object LiveTv {
         }
         // Each place in a box of its own, side by side: one that breaks or hangs gives nothing,
         // the others and LeXia go on. One time limit for them all.
-        val boxes = listOf(boxed(src.addons), boxed(src.providers), boxed(src.radios), boxed(src.free))
+        val addonBox = boxed(src.addons)
+        val providerBox = boxed(src.providers)
+        val radioBox = boxed(src.radios)
+        val freeBox = boxed(src.free)
         val until = System.currentTimeMillis() + sourceWaitMs
-        boxes.forEach { it.second.join((until - System.currentTimeMillis()).coerceAtLeast(1L)) }
-        val addonList = boxes[0].first.get().orEmpty()
-        val providerList = boxes[1].first.get().orEmpty()
-        radioList.set(boxes[2].first.get().orEmpty())
-        freeList.set(boxes[3].first.get().orEmpty())
+        listOf(addonBox.second, providerBox.second, radioBox.second, freeBox.second)
+            .forEach { it.join((until - System.currentTimeMillis()).coerceAtLeast(1L)) }
+        val addonList: List<MediaAddonRepository.LiveChannel> = addonBox.first.get().orEmpty()
+        val providerList: List<LeXiaLiveSources.Channel> = providerBox.first.get().orEmpty()
+        radioList.set(radioBox.first.get().orEmpty())
+        freeList.set(freeBox.first.get().orEmpty())
         others.set(addonList to providerList)
         asking?.join(portalWaitMs)
         val inTime = asking == null || !state.compareAndSet(0, 2)
