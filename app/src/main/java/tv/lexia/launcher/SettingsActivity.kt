@@ -798,7 +798,7 @@ class SettingsActivity : Activity() {
 
     private fun playbackTrackingPage() = Page(
         "Oynatma", R.drawable.ic_tv,
-        keys = listOf("favSource", "playAutoSource", "playMinRes", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
+        keys = listOf("favSource", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
         reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null }
     ) {
         listOf(
@@ -815,6 +815,12 @@ class SettingsActivity : Activity() {
                 "Bunun altındaki kaynaklar listede görünmez ve kendiliğinden açılmaz; sinema kopyaları da. Çözünürlüğünü söylemeyen kaynaklar kalır.",
                 listOf(1080, 720, 0), listOf("1080p", "720p", "Hepsi"),
                 { prefs.playMinRes }, { prefs.playMinRes = it }
+            ),
+            Row(
+                "Önerilmeyen siteler",
+                "Kaynak sayfasında bir kaynağa uzun basıp \"Bu siteyi önerme\" dediğin siteler. Birini ya da hepsini geri getir.",
+                value = { prefs.sitesOff.size.let { if (it == 0) "Yok" else "$it site" } },
+                action = { sitesOffList() }
             ),
             toggle(
                 "Sinema modu",
@@ -1114,6 +1120,22 @@ class SettingsActivity : Activity() {
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
     private val FIXED_PLATFORMS = listOf("Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD", "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV")
 
+    /** The sites left out with "Bu siteyi önerme": OK on one brings it back; "Hepsini geri getir" on top. */
+    private fun sitesOffList() {
+        val tr = java.util.Locale.forLanguageTag("tr-TR")
+        val off = prefs.sitesOff.sortedBy { it.lowercase(tr) }
+        if (off.isEmpty()) {
+            Glass.toast(this, "Önerilmeyen site yok")
+            return
+        }
+        val names = off
+        Dialogs.choose(this, "Önerilmeyen siteler", listOf("Hepsini geri getir") + names) { i ->
+            prefs.sitesOff = if (i == 0) emptySet() else prefs.sitesOff - off.getOrNull(i - 1).orEmpty()
+            Glass.toast(this, if (i == 0) "Bütün siteler yeniden önerilecek" else "${names.getOrNull(i - 1).orEmpty()} yeniden önerilecek")
+            refreshValues()
+        }
+    }
+
     private fun noticesPage() = Page("Bildirimler", R.drawable.ic_bell, keys = listOf("noticeOff", "noticeOnlyMine", "noticeHidden", "noticePlatOff", "noticeShortcutsOff")) {
         val items = ArrayList<Item>()
         items.add(Note("Zildeki bildirimlerden istemediğini kapat. Kapalı türler zilde ve kırmızı noktada görünmez."))
@@ -1300,8 +1322,8 @@ class SettingsActivity : Activity() {
             )
         )
         // The remote's colour keys (they had a page of their own).
-        val keyActions = listOf("night", "bell", "history", "explore", "search", "apps", "calendar", "none")
-        val keyNames = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
+        val keyActions = listOf("night", "bell", "history", "resume", "explore", "search", "apps", "calendar", "none")
+        val keyNames = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Yarım kalanlar", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
         items.add(Header("RENKLİ TUŞLAR"))
         items.add(Note("Ana ekranda kumandanın renkli tuşlarına basınca seçtiğin yer hemen açılır."))
         for ((color, name) in listOf("red" to "Kırmızı tuş", "green" to "Yeşil tuş", "yellow" to "Sarı tuş", "blue" to "Mavi tuş")) {

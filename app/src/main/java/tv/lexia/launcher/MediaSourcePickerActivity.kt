@@ -46,6 +46,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val REQUEST_PLAY = 41
         /** Source tiles in a row. */
         private const val GRID_COLUMNS = 6
+        /** İki kaynak yarışı: how long the two sources get to answer before the better one is played anyway. */
+        private const val RACE_MS = 2_500L
         /** Once the first sources are in, how long the rest get before the best so far is played. */
         private const val AUTO_WAIT_MS = 4_000L
         private const val MEMORY_SIZE = 60
@@ -158,6 +160,8 @@ class MediaSourcePickerActivity : Activity() {
     private var streams: List<MediaStream> = emptyList()
     /** Sources left out for a picture below the lowest wanted (their addresses, counted once). */
     private val lowHidden = HashSet<String>()
+    /** Sources of sites the owner asked not to be offered ("Bu siteyi önerme"; Ayarlar › Oynatma brings them back). */
+    private val siteHidden = HashSet<String>()
     /** Sources whose file says it is another episode or film (WrongFile): off the list unless nothing else came. */
     private val wrongHidden = ArrayList<MediaStream>()
     /** Subtitles from subtitle add-ons (OpenSubtitles and the like); they go with whichever source is played. */
@@ -509,7 +513,7 @@ class MediaSourcePickerActivity : Activity() {
             // With a favourite provider the film starts without a list, as the viewer asked.
             auto = if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO,
             sources = { update -> nuvioSearch("movie", stremioId, null, null, update = update) },
-            subtitles = { repository.fetchSubtitles("movie", stremioId) }
+            subtitles = { SubtitleCache.get(repository, "movie", stremioId) }
         )
     }
 
@@ -893,7 +897,7 @@ class MediaSourcePickerActivity : Activity() {
             sources = { update ->
                 nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, update = update)
             },
-            subtitles = { repository.fetchSubtitles("series", videoId) }
+            subtitles = { SubtitleCache.get(repository, "series", videoId) }
         )
     }
 
@@ -1002,6 +1006,7 @@ class MediaSourcePickerActivity : Activity() {
         val mine = ++generation
         streams = emptyList()
         lowHidden.clear()
+        siteHidden.clear()
         wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
@@ -1100,7 +1105,11 @@ class MediaSourcePickerActivity : Activity() {
         // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
         val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
         wrongHidden.addAll(wrong)
-        val fresh = kept - wrong.toSet()
+        // "Bu siteyi önerme": the owner's left-out sites never come (counted, as the low ones).
+        val sitesOff = prefs.sitesOff.mapTo(HashSet()) { it.trim().lowercase(Locale.forLanguageTag("tr-TR")) }
+        val off = if (sitesOff.isEmpty()) emptyList() else (kept - wrong.toSet()).filter { siteKey(it) in sitesOff }
+        siteHidden.addAll(off.map { it.url })
+        val fresh = kept - wrong.toSet() - off.toSet()
         if (fresh.isEmpty()) return
         val first = streams.isEmpty()
         // The home screen marks this title as playable.
@@ -1210,7 +1219,10 @@ class MediaSourcePickerActivity : Activity() {
      * The source to start without asking: what the viewer picked for this title last time (so a
      * series stays on one source), otherwise the best picture this TV can show.
      */
-    private fun best(): MediaStream? {
+    private fun best(): MediaStream? = ranked().firstOrNull()
+
+    /** The sources in the order LeXia would start them by itself ([best] first). */
+    private fun ranked(): List<MediaStream> {
         val wanted = remembered("choices")
         val pool = streams.filter { it.url !in failed }
         val favorite = pool.filter { isFavorite(it) }
@@ -1238,7 +1250,7 @@ class MediaSourcePickerActivity : Activity() {
                     .thenByDescending { score(it.value) }
                     .thenBy { it.index }
             )
-            .firstOrNull()?.value
+            .map { it.value }
     }
 
     private fun playBestNow() {
@@ -1246,14 +1258,70 @@ class MediaSourcePickerActivity : Activity() {
         if (resumeSite.isNotEmpty()) return
         if (auto == Auto.NO) return
         auto = Auto.NO
-        val choice = best()
+        val order = ranked()
+        val choice = order.firstOrNull()
         updateStatus()
         if (choice == null && favoriteName.isNotBlank() && streams.isNotEmpty()) {
             status.text = "$favoriteName bu yapımı bulamadı  ·  ${streams.size} kaynak başka sağlayıcılardan, birini seç."
         }
         if (choice != null && !isFinishing) {
-            play(choice)
+            val rival = order.getOrNull(1)?.takeIf { raceable(choice, it) }
+            if (rival != null) race(choice, rival)
+            else {
+                play(choice)
+                autoChosen = true
+            }
+        }
+    }
+
+    /** Incremented by every [play]: a race that has not ended yet starts nothing once a source was chosen. */
+    private var raceId = 0
+
+    /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
+    private fun raceable(a: MediaStream, b: MediaStream): Boolean =
+        a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
+            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b)
+
+    /**
+     * İki kaynak yarışı: the two sources LeXia would start are asked for their first bytes at the
+     * same moment; the one that answers first is played (the better one when neither answers in
+     * [RACE_MS], or both fail). A slow site no longer holds the film up.
+     */
+    private fun race(first: MediaStream, second: MediaStream) {
+        val id = ++raceId
+        val mine = generation
+        status.text = "En hızlı kaynak seçiliyor…"
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        fun start(s: MediaStream) = runOnUiThread {
+            if (id != raceId || mine != generation || isFinishing || playing != null) return@runOnUiThread
+            play(s)
             autoChosen = true
+        }
+        for (s in listOf(first, second)) Thread {
+            val ok = answers(s)
+            if (ok && settled.compareAndSet(false, true)) start(s)
+            else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
+        }.start()
+        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(first) }, RACE_MS)
+    }
+
+    /** Whether the source gives its first byte of video (not a web page) within [RACE_MS]. */
+    private fun answers(stream: MediaStream): Boolean {
+        var c: java.net.HttpURLConnection? = null
+        return try {
+            c = java.net.URL(stream.url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = RACE_MS.toInt()
+            c.readTimeout = RACE_MS.toInt()
+            c.instanceFollowRedirects = true
+            stream.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Range", "bytes=0-0")
+            val code = c.responseCode
+            code in 200..299 && !c.contentType.orEmpty().startsWith("text/html", ignoreCase = true)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { c?.disconnect() } catch (_: Throwable) {}
         }
     }
 
@@ -1278,6 +1346,7 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     private fun play(stream: MediaStream) {
+        raceId++
         handler.removeCallbacks(autoDeadline)
         resumeSite = ""
         handler.removeCallbacks(tryNext)
@@ -1847,6 +1916,7 @@ class MediaSourcePickerActivity : Activity() {
         val notes = listOfNotNull(
             "$gone açılmadı, çıkarıldı".takeIf { gone > 0 },
             "${lowHidden.size} düşük kaliteli gizlendi".takeIf { lowHidden.isNotEmpty() },
+            "${siteHidden.size} önerilmeyen siteden".takeIf { siteHidden.isNotEmpty() },
             "${wrongHidden.size} yanlış dosya ayıklandı".takeIf { wrongHidden.isNotEmpty() }
         ).joinToString("  ·  ")
         if (!addSourceFilter(streams.filter { allFailed || it.url !in failed }, notes)) {
@@ -2071,6 +2141,33 @@ class MediaSourcePickerActivity : Activity() {
         return if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base
     }
 
+    /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
+    private fun siteKey(stream: MediaStream): String = sourceName(stream).trim().lowercase(Locale.forLanguageTag("tr-TR"))
+
+    /**
+     * OK held on a source: "Bu siteyi önerme". The site's sources leave the list now and are not
+     * offered again, on any film (LeXia does not start them by itself either); Ayarlar › Oynatma ›
+     * Önerilmeyen siteler brings it back.
+     */
+    private fun askSiteOff(stream: MediaStream) {
+        val name = sourceName(stream).trim()
+        if (name.isEmpty()) return
+        Dialogs.confirm(this, "Bu siteyi önerme",
+            "$name bir daha kaynak olarak önerilmez, kendiliğinden de açılmaz. Ayarlar › Oynatma › Önerilmeyen siteler'den geri getirebilirsin.") {
+            val key = siteKey(stream)
+            prefs.sitesOff = prefs.sitesOff + name
+            val gone = streams.filter { siteKey(it) == key }
+            siteHidden.addAll(gone.map { it.url })
+            streams = streams - gone.toSet()
+            if (bestUrl != null && gone.any { it.url == bestUrl }) bestUrl = null
+            Glass.toast(this, "$name artık önerilmeyecek")
+            if (streams.isEmpty()) {
+                clearContent()
+                status.text = "Önerilen kaynak kalmadı  ·  Ayarlar › Oynatma'dan siteleri geri getirebilirsin"
+            } else renderStreams()
+        }
+    }
+
     /** "Türkçe Dublaj", "Orijinal + Altyazı", "Orijinal": what one hears. */
     private fun soundOf(stream: MediaStream): String = when {
         stream.tags.turkish == "Dublaj" -> "Türkçe Dublaj"
@@ -2277,6 +2374,7 @@ class MediaSourcePickerActivity : Activity() {
             top.addView(row, LinearLayout.LayoutParams(-2, -2))
         }
 
+        tile.setOnLongClickListener { askSiteOff(stream); true }
         tile.setOnClickListener {
             if (bundle.size > 1) {
                 chooseCopy(bundle)
@@ -2375,6 +2473,7 @@ class MediaSourcePickerActivity : Activity() {
             onFocusChangeListener = null
         }
         card.addView(play, LinearLayout.LayoutParams(-2, ui.u(76)))
+        card.setOnLongClickListener { askSiteOff(stream); true }
         card.setOnClickListener {
             remember("choices", signature(stream))
             play(stream)

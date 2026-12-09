@@ -1,0 +1,4 @@
+# LeXia's own pages, compiled ahead of time when the APK is installed (profileinstaller), so the
+# first opening and the first scroll of each page do not wait for the TV's JIT.
+HSPLtv/lexia/launcher/**;->**(**)**
+Ltv/lexia/launcher/**;

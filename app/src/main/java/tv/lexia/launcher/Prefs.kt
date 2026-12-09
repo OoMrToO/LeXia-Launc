@@ -149,7 +149,7 @@ class Prefs(ctx: Context) {
      */
     fun colorKey(color: String): String = when (color) {
         "red" -> str("keyRed").ifEmpty { "night" }
-        "green" -> str("keyGreen").ifEmpty { "bell" }
+        "green" -> str("keyGreen").ifEmpty { "resume" }
         "yellow" -> str("keyYellow").ifEmpty { "history" }
         else -> str("keyBlue").ifEmpty { "explore" }
     }
@@ -175,6 +175,11 @@ class Prefs(ctx: Context) {
     var lite: Boolean get() = bool("lite", false); set(v) = putBool("lite", v)
     /** The light-mode suggestion for TVs with little memory was shown (once). */
     var liteAsked: Boolean get() = bool("liteAsked", false); set(v) = putBool("liteAsked", v)
+
+    /** Sites the owner asked not to be offered on the source page (their names as it shows them; compared without case). */
+    var sitesOff: Set<String>
+        get() = HashSet(p.getStringSet("sitesOff", emptySet()) ?: emptySet())
+        set(v) = p.edit().putStringSet("sitesOff", HashSet(v)).apply()
 
     // Apps
     var hidden: Set<String>

@@ -3166,6 +3166,7 @@ class MainActivity : Activity() {
             "night" -> askWhatToWatch()
             "bell" -> openNotices()
             "history" -> openHistory()
+            "resume" -> openHistory("left")
             "explore" -> openExplore()
             "search" -> openSearch()
             "apps" -> if (appsSide()) openSideApps(currentFocus) else openAllApps()
@@ -3189,11 +3190,11 @@ class MainActivity : Activity() {
             ?: Fx.snapshotBlur(frame, scale = 28, passes = 4)
     }
 
-    private fun openHistory() {
+    private fun openHistory(tab: String = "") {
         closeMenu(false)
         idleOff()
         Fx.backdrop = pageBackdrop()
-        WatchHistoryActivity.open(this)
+        WatchHistoryActivity.open(this, tab)
     }
 
     private fun openExplore() {

@@ -27,11 +27,13 @@ import java.util.Locale
 class WatchHistoryActivity : Activity() {
 
     companion object {
-        fun open(context: Activity) {
-            context.startActivity(Intent(context, WatchHistoryActivity::class.java))
+        /** [tab]: open on that tab ("left": Yarım kalanlar, for the green key); empty for the first one with something in it. */
+        fun open(context: Activity, tab: String = "") {
+            context.startActivity(Intent(context, WatchHistoryActivity::class.java).putExtra(EXTRA_TAB, tab))
             context.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
+        private const val EXTRA_TAB = "tab"
         private val EPISODE = Regex(":(\\d+):(\\d+)$")
     }
 
@@ -65,6 +67,7 @@ class WatchHistoryActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
+        tab = intent.getStringExtra(EXTRA_TAB).orEmpty()
         val m = ui.match
         val w = ui.wrap
         val frame = FrameLayout(this)
