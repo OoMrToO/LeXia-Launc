@@ -628,6 +628,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         // Nothing waiting on the main thread keeps this closed screen (and its pictures) in memory.
         handler.removeCallbacksAndMessages(null)
+        saverKeys.unwatch(this)
         if (::heroTrailer.isInitialized) heroTrailer.release()
         if (::peek.isInitialized) peek.release()
         if (::heroStage.isInitialized) heroStage.release()
@@ -1107,7 +1108,10 @@ class MainActivity : Activity() {
         poster.addView(img, ui.fl(ui.match, ui.match))
         val strip = episodeBadge(p)
         strip?.let { addBadge(poster, it, episode = true) }
-        WatchMarks.add(ui, poster, WatchMarks.of(playback, p), aboveStrip = strip != null)
+        val marks = WatchMarks.of(playback, p)
+        WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
+        // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         Img.load(this, "w500", p.poster, ui.u(180), img)
@@ -2081,10 +2085,24 @@ class MainActivity : Activity() {
     private fun updateBell() {
         if (!::bellDot.isInitialized) return
         val read = prefs.noticesRead
-        val count = notices().count { it.id !in read }
+        val list = notices()
+        val count = list.count { it.id !in read }
+        announce(list.filter { it.id !in read })
         bellDot.text = if (count > 9) "9+" else count.toString()
         bellDot.visibility = if (count > 0) View.VISIBLE else View.GONE
         if (::newDot.isInitialized) newDot.visibility = bellDot.visibility
+    }
+
+    /**
+     * Cam bildirim kapsülü: an unread notice not announced before slides down once at the top
+     * ("Türkçe dublajı çıktı: …"); one at a time, never again for the same notice.
+     */
+    private fun announce(unread: List<Notice>) {
+        if (unread.isEmpty() || menu != null || !hasWindowFocus()) return
+        val told = prefs.noticesTold
+        val fresh = unread.firstOrNull { it.id !in told && it.id.substringBefore(':') != "home" } ?: return
+        prefs.noticesTold = told.filterTo(HashSet()) { id -> unread.any { it.id == id } } + fresh.id
+        Glass.capsule(this, fresh.icon, fresh.title)
     }
 
     private fun openNotices() {
@@ -3733,7 +3751,7 @@ class MainActivity : Activity() {
         if (sig == shelfSig) return
         shelfSig = sig
         shelfRow.removeAllViews()
-        for (p in list) shelfRow.addView(shelfCard(p))
+        list.forEachIndexed { i, p -> shelfRow.addView(shelfCard(p, next = i == 0 && p.key == prefs.listNext)) }
         if (list.isEmpty()) shelfRow.addView(emptyListCard())
         shelfRow.addView(libraryCard())
         showTopRows()
@@ -3776,8 +3794,8 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun shelfCard(p: Pick): View {
-        return shelfCardInner(p).also { col ->
+    private fun shelfCard(p: Pick, next: Boolean = false): View {
+        return shelfCardInner(p, next).also { col ->
             val card = (col as ViewGroup).getChildAt(0)
             card.isLongClickable = true
             card.setOnLongClickListener {
@@ -3829,7 +3847,7 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun shelfCardInner(p: Pick): View {
+    private fun shelfCardInner(p: Pick, next: Boolean = false): View {
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
@@ -3843,7 +3861,20 @@ class MainActivity : Activity() {
         card.addView(img, ui.fl(ui.match, ui.match))
         episodeBadge(p)?.let { addBadge(card, it, episode = true) }
         val fx = Fx.decorate(ui, card, D.CARD)
-        loadThumb(p.backdrop, img)
+        // Sıradaki: the film chosen to watch next, wider, with a "SIRADAKİ" tag and a frame in the film's colour.
+        val tag = if (next) ui.text("SIRADAKİ", 14, Color.WHITE, 800).also {
+            it.letterSpacing = 0.12f
+            it.setPadding(ui.u(12), ui.u(5), ui.u(12), ui.u(5))
+            it.background = ui.round(Color.argb(200, 20, 20, 24), 20)
+            card.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { leftMargin = ui.u(14); topMargin = ui.u(14) })
+        } else null
+        loadThumb(p.backdrop, img) { b ->
+            if (tag == null) return@loadThumb
+            val c = Fx.accent(b).takeIf { it != 0 } ?: Color.WHITE
+            tag.background = ui.round(c, 20)
+            tag.setTextColor(if (Color.luminance(c) > 0.55) C.INK else Color.WHITE)
+            card.foreground = ui.round(Color.TRANSPARENT, D.CARD, 3, c)
+        }
 
         val label = ui.text(p.title, 20, C.TEXT, 500)
         label.maxLines = 1
@@ -3868,6 +3899,13 @@ class MainActivity : Activity() {
                 listOf(
                     "Detaylar" to { closeMenu(false); openDetail(p, card, img, full = true) },
                     "Öne çıkar" to { closeMenu(false); feature(p) },
+                    (if (next) "Sıradakinden çıkar" else "Sıradaki yap") to {
+                        closeMenu(false)
+                        prefs.listNext = if (next) "" else p.key
+                        prefs.watchlist = prefs.watchlist
+                        refreshShelf()
+                        (shelfRow.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus()
+                    },
                     "Fragmanı izle" to { closeMenu(); trailer(p) },
                     "Listeden çıkar" to {
                         closeMenu(false)
@@ -3886,16 +3924,18 @@ class MainActivity : Activity() {
                 card
             )
         })
-        col.addView(card, ui.ll(ui.u(300), ui.u(169)))
-        col.addView(label, ui.ll(ui.u(300), ui.wrap, top = 16))
+        val w = if (next) 420 else 300
+        col.addView(card, ui.ll(ui.u(w), ui.u(if (next) 236 else 169)))
+        col.addView(label, ui.ll(ui.u(w), ui.wrap, top = 16))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
         return col
     }
 
-    private fun loadThumb(path: String, into: ImageView) {
+    private fun loadThumb(path: String, into: ImageView, done: ((Bitmap) -> Unit)? = null) {
         if (path.isEmpty()) return
         thumbs[path]?.let {
             into.setImageBitmap(it)
+            done?.invoke(it)
             return
         }
         val width = ui.u(300)
@@ -3907,6 +3947,7 @@ class MainActivity : Activity() {
                 if (bmp != null) {
                     thumbs[path] = bmp
                     Fx.fadeIn(into, bmp)
+                    done?.invoke(bmp)
                 }
             }
         }
@@ -4441,6 +4482,7 @@ class MainActivity : Activity() {
         stopHeroTrailer()
         if (::peek.isInitialized) peek.pause()
         idle = true
+        saverKeys.watch(this, { idle && prefs.saverSound == 1 }) { if (::heroTrailer.isInitialized) heroTrailer else null }
         styleAmbient()
         // Screensaver plays films in cinemas and coming soon, one of each in turn; it starts on the
         // film that was on the screen, so the picture does not jump to another one.
@@ -4533,6 +4575,7 @@ class MainActivity : Activity() {
     private fun exitIdle() {
         idle = false
         saverKeys.heard = false
+        saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
         if (::heroTrailer.isInitialized) {

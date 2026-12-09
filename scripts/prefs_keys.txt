@@ -206,3 +206,5 @@ sitesOff set
 ids text
 titleSeed int
 seedLists text
+noticesTold set
+listNext text

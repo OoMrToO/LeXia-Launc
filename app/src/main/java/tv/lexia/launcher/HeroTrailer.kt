@@ -190,7 +190,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         val sources = DefaultMediaSourceFactory(SubtitleFixDataSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent), hints))
         // Without sound only the picture is loaded; with it, YouTube's separate sound track too.
         val picture = sources.createMediaSource(item.build())
-        withSound = (sound || soundOnKey) && (source.audio != null || source.hls)
+        // A single file and an HLS list carry their sound in the picture; else YouTube's separate track
+        // (TV, 9 Aralık: single-file trailers stayed silent on the volume key).
+        withSound = sound || soundOnKey
         exo.setMediaSource(
             if (withSound && source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
             else picture

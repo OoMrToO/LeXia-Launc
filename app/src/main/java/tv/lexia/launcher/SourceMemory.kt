@@ -335,6 +335,7 @@ internal class SourceMemory(context: Context) {
 
     fun keep(key: String, streams: List<MediaStream>) {
         if (key.isBlank() || streams.isEmpty()) return
+        TrMarks.note(app, key, streams)
         val list = JSONArray()
         streams.take(MAX_KEPT).forEach { list.put(toJson(it)) }
         try {
