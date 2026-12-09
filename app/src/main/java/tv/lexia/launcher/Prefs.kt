@@ -450,9 +450,16 @@ class Prefs(ctx: Context) {
     // Info
     var pickDate: String get() = str("pickDate"); set(v) = putStr("pickDate", v)
 
+    /** Listem's "Sıradaki": the key put first by hand, kept first; empty when none. */
+    var listNext: String get() = str("listNext"); set(v) = putStr("listNext", v)
+
     var watchlist: List<Pick>
         get() = picks("watch", p.getString("watch", "[]"))
-        set(v) {
+        set(list) {
+            // "Sıradaki" (chosen by hand) stays first whatever is added after it.
+            val next = listNext
+            val v = list.firstOrNull { it.key == next }?.let { n -> listOf(n) + list.filter { it.key != next } } ?: list
+            if (next.isNotEmpty() && v.none { it.key == next }) listNext = ""
             putStr("watch", JSONArray(v.map { it.toJson() }).toString())
             // Remember when each film came in, for "Listende 3 haftadır bekliyor".
             val old = listAdded

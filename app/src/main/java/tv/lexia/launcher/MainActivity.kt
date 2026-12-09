@@ -3753,7 +3753,7 @@ class MainActivity : Activity() {
         if (sig == shelfSig) return
         shelfSig = sig
         shelfRow.removeAllViews()
-        for (p in list) shelfRow.addView(shelfCard(p))
+        list.forEachIndexed { i, p -> shelfRow.addView(shelfCard(p, next = i == 0 && p.key == prefs.listNext)) }
         if (list.isEmpty()) shelfRow.addView(emptyListCard())
         shelfRow.addView(libraryCard())
         showTopRows()
@@ -3796,8 +3796,8 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun shelfCard(p: Pick): View {
-        return shelfCardInner(p).also { col ->
+    private fun shelfCard(p: Pick, next: Boolean = false): View {
+        return shelfCardInner(p, next).also { col ->
             val card = (col as ViewGroup).getChildAt(0)
             card.isLongClickable = true
             card.setOnLongClickListener {
@@ -3849,7 +3849,7 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun shelfCardInner(p: Pick): View {
+    private fun shelfCardInner(p: Pick, next: Boolean = false): View {
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
@@ -3863,7 +3863,20 @@ class MainActivity : Activity() {
         card.addView(img, ui.fl(ui.match, ui.match))
         episodeBadge(p)?.let { addBadge(card, it, episode = true) }
         val fx = Fx.decorate(ui, card, D.CARD)
-        loadThumb(p.backdrop, img)
+        // Sıradaki: the film chosen to watch next, wider, with a "SIRADAKİ" tag and a frame in the film's colour.
+        val tag = if (next) ui.text("SIRADAKİ", 14, Color.WHITE, 800).also {
+            it.letterSpacing = 0.12f
+            it.setPadding(ui.u(12), ui.u(5), ui.u(12), ui.u(5))
+            it.background = ui.round(Color.argb(200, 20, 20, 24), 20)
+            card.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { leftMargin = ui.u(14); topMargin = ui.u(14) })
+        } else null
+        loadThumb(p.backdrop, img) { b ->
+            if (tag == null) return@loadThumb
+            val c = Fx.accent(b).takeIf { it != 0 } ?: Color.WHITE
+            tag.background = ui.round(c, 20)
+            tag.setTextColor(if (Color.luminance(c) > 0.55) C.INK else Color.WHITE)
+            card.foreground = ui.round(Color.TRANSPARENT, D.CARD, 3, c)
+        }
 
         val label = ui.text(p.title, 20, C.TEXT, 500)
         label.maxLines = 1
@@ -3888,6 +3901,13 @@ class MainActivity : Activity() {
                 listOf(
                     "Detaylar" to { closeMenu(false); openDetail(p, card, img, full = true) },
                     "Öne çıkar" to { closeMenu(false); feature(p) },
+                    (if (next) "Sıradakinden çıkar" else "Sıradaki yap") to {
+                        closeMenu(false)
+                        prefs.listNext = if (next) "" else p.key
+                        prefs.watchlist = prefs.watchlist
+                        refreshShelf()
+                        (shelfRow.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus()
+                    },
                     "Fragmanı izle" to { closeMenu(); trailer(p) },
                     "Listeden çıkar" to {
                         closeMenu(false)
@@ -3906,16 +3926,18 @@ class MainActivity : Activity() {
                 card
             )
         })
-        col.addView(card, ui.ll(ui.u(300), ui.u(169)))
-        col.addView(label, ui.ll(ui.u(300), ui.wrap, top = 16))
+        val w = if (next) 420 else 300
+        col.addView(card, ui.ll(ui.u(w), ui.u(if (next) 236 else 169)))
+        col.addView(label, ui.ll(ui.u(w), ui.wrap, top = 16))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
         return col
     }
 
-    private fun loadThumb(path: String, into: ImageView) {
+    private fun loadThumb(path: String, into: ImageView, done: ((Bitmap) -> Unit)? = null) {
         if (path.isEmpty()) return
         thumbs[path]?.let {
             into.setImageBitmap(it)
+            done?.invoke(it)
             return
         }
         val width = ui.u(300)
@@ -3927,6 +3949,7 @@ class MainActivity : Activity() {
                 if (bmp != null) {
                     thumbs[path] = bmp
                     Fx.fadeIn(into, bmp)
+                    done?.invoke(bmp)
                 }
             }
         }
