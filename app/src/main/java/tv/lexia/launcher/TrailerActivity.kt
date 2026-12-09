@@ -101,8 +101,9 @@ class TrailerActivity : Activity() {
         fun size(a: Activity): Pair<Int, Boolean> {
             if (Fx.lite) return 720 to false
             val wanted = Prefs(a).trailerRes
-            if (wanted < 2160) return wanted.coerceIn(720, 1080) to false
-            if (!can4k(a)) return 1080 to false
+            // 2K and 4K only on a 4K screen (on a 1080p one they are only more work).
+            if (wanted <= 1080 || !can4k(a)) return wanted.coerceIn(720, 1080) to false
+            if (wanted < 2160) return 1440 to false
             return 2160 to TrailerDecoders.screenHdr(a)
         }
 

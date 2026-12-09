@@ -1093,14 +1093,15 @@ class SettingsActivity : Activity() {
             ),
             if (TrailerActivity.can4k(this)) choice(
                 "Fragman kalitesi",
-                "Fragmanların en yüksek görüntü kalitesi. 1080p önerilir; 4K daha net ama TV'yi yorar, takılabilir (HDR ekranda HDR de açılır). Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
-                listOf(720, 1080, 2160), listOf("720p", "1080p", "4K"),
-                { prefs.trailerRes }, { prefs.trailerRes = it }
+                "Bütün fragmanlar: ana ekran, ekran koruyucu ve fragman sayfası. 2K önerilir; 4K daha net ama TV'yi ve interneti yorar (fragman sayfasında HDR ekranda HDR de açılır). " +
+                    "İnternet yavaşsa ya da fragman takılırsa 1080p veya 720p seç. TV takılırsa kalite kendiliğinden bir basamak iner. Filmleri etkilemez.",
+                listOf(720, 1080, 1440, 2160), listOf("720p", "1080p", "2K", "4K"),
+                { prefs.trailerRes }, { prefs.trailerRes = it; prefs.heroTrailerHd = true }
             ) else choice(
                 "Fragman kalitesi",
-                "Fragmanların en yüksek görüntü kalitesi. 720p daha hafiftir, internet yavaşsa ya da fragman takılırsa seç. Filmleri ve arkada oynayan sessiz fragmanları etkilemez.",
+                "Bütün fragmanlar: ana ekran, ekran koruyucu ve fragman sayfası. 720p daha hafiftir; internet yavaşsa ya da fragman takılırsa seç. Filmleri etkilemez.",
                 listOf(720, 1080), listOf("720p", "1080p"),
-                { prefs.trailerRes.coerceAtMost(1080) }, { prefs.trailerRes = it }
+                { prefs.trailerRes.coerceAtMost(1080) }, { prefs.trailerRes = it; prefs.heroTrailerHd = true }
             ),
             Header("ARKADA FRAGMAN"),
             toggle(

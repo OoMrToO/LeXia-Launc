@@ -284,30 +284,34 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private var withSound = false
 
     /**
-     * A full-screen trailer (the screensaver) a size down after it stuttered: 2K to 1080p for this
-     * run; 1080p to 720p for good (the home screen's own rule, [Prefs.heroTrailerHd]).
+     * The TV stuttered at this size: a size down. 4K to 2K and 2K to 1080p for this run; 1080p to
+     * 720p for good (the home screen's own rule, [Prefs.heroTrailerHd]).
      */
     fun stepDown(prefs: Prefs) {
         // The next stutter at the new size is heard too.
         stutterSaid = false
-        if (height > 1080) height = 1080
-        else {
-            prefs.heroTrailerHd = false
-            height = 720
+        height = when {
+            height > 1440 -> 1440
+            height > 1080 -> 1080
+            else -> {
+                prefs.heroTrailerHd = false
+                720
+            }
         }
     }
 
     companion object {
         /**
-         * How sharp a full-screen trailer is asked for: 2K (1440p) on a 4K screen (YouTube has it in
-         * VP9/AV1 only; a TV without their hardware decoder gets 1080p by itself), 1080p otherwise;
-         * 720p in light mode or once the TV stuttered at 1080p. 4K is not asked: one after another,
-         * it keeps the TV and the connection at their limit (9 Aralık, the owner chose 2K).
+         * How sharp a trailer playing by itself is asked for (the home screen, the screensaver, Sinema
+         * Gecesi): "Fragman kalitesi" ([Prefs.trailerRes], 2K by default; 4K when chosen). 2K and 4K
+         * only on a 4K screen (YouTube has them in VP9/AV1: a TV without their hardware decoder gets
+         * 1080p by itself); 720p in light mode or once the TV stuttered at 1080p ([Prefs.heroTrailerHd]).
          */
-        fun fullScreen(a: Activity): Int = when {
-            Fx.lite || !Prefs(a).heroTrailerHd -> 720
-            TrailerActivity.can4k(a) -> 1440
-            else -> 1080
+        fun fullScreen(a: Activity): Int {
+            val prefs = Prefs(a)
+            if (Fx.lite || !prefs.heroTrailerHd) return 720
+            val wanted = prefs.trailerRes.coerceIn(720, 2160)
+            return if (wanted > 1080 && !TrailerActivity.can4k(a)) 1080 else wanted
         }
 
         private const val SOUND_AFTER_MS = 4_000L

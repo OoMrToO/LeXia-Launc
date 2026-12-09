@@ -419,7 +419,7 @@ class MainActivity : Activity() {
             // trailer that could not play leaves its picture for the usual while.
             t.onFinished = { if (idle && saverShown) next() else schedule() }
             // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
-            t.height = if (prefs.heroTrailerHd && !Fx.lite) 1080 else 720
+            t.height = HeroTrailer.fullScreen(this)
             t.onStutter = { t.stepDown(prefs) }
             t.onShowing = { on ->
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
@@ -4537,7 +4537,7 @@ class MainActivity : Activity() {
         saverTrailersUntil = 0L
         if (::heroTrailer.isInitialized) {
             heroTrailer.stop()
-            heroTrailer.height = if (prefs.heroTrailerHd && !Fx.lite) 1080 else 720
+            heroTrailer.height = HeroTrailer.fullScreen(this)
         }
         Housekeeping.stopPrefetch()
         holdScreen()
