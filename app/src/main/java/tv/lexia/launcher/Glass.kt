@@ -57,4 +57,40 @@ object Glass {
                 .withEndAction { (strip.parent as? ViewGroup)?.removeView(strip) }.start()
         }, if (long) 3600L else 2200L)
     }
+
+    /**
+     * A new bell notice, said once: a small glass capsule slides down at the top of the screen
+     * (as iPhone's island), stays three and a half seconds and goes back up. Not while a film plays.
+     */
+    fun capsule(a: Activity, icon: Int, title: String) {
+        if (com.nuvio.tv.LeXiaCinema.quiet || a.isFinishing || a.isDestroyed) return
+        val root = a.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout ?: return
+        val ui = Ui(a)
+        val pill = ui.hbox()
+        pill.gravity = Gravity.CENTER_VERTICAL
+        pill.setPadding(ui.u(18), ui.u(12), ui.u(28), ui.u(12))
+        pill.background = ui.round(Color.argb(232, 22, 22, 28), 40, 1, Color.argb(56, 255, 255, 255))
+        pill.elevation = ui.uf(30)
+        val img = android.widget.ImageView(a)
+        img.setImageResource(icon)
+        img.setColorFilter(C.TEXT, android.graphics.PorterDuff.Mode.SRC_IN)
+        pill.addView(img, ui.ll(ui.u(28), ui.u(28), right = 14))
+        val t = ui.text(title, 21, C.TEXT, 600)
+        t.maxLines = 1
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.maxWidth = ui.u(1100)
+        pill.addView(t)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        lp.topMargin = ui.u(28)
+        root.addView(pill, lp)
+        pill.alpha = 0f
+        pill.translationY = -ui.uf(90)
+        pill.scaleX = 0.92f
+        pill.animate().alpha(1f).translationY(0f).scaleX(1f).setDuration(D.SLOW)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
+        pill.postDelayed({
+            pill.animate().alpha(0f).translationY(-ui.uf(90)).setDuration(D.MED)
+                .withEndAction { (pill.parent as? ViewGroup)?.removeView(pill) }.start()
+        }, 3_500L)
+    }
 }

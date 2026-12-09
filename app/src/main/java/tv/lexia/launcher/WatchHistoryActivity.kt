@@ -488,9 +488,17 @@ class WatchHistoryActivity : Activity() {
             if (tab == "list" || tab == "remind") {
                 // In Beklediklerim a title may be there as a reminder or from Listem.
                 val mine = tab == "list" || prefs.reminders.none { it.key == p.key }
-                Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "")) { i ->
+                val first = prefs.listNext == p.key
+                val rows = listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "") +
+                    (if (mine) listOf((if (first) "Sıradakinden çıkar" else "Sıradaki yap") to "Listemin başında, ana ekranda büyük kartla durur") else emptyList())
+                Dialogs.list(this, p.title, rows) { i ->
                     if (i == 0) DetailActivity.open(this, p)
-                    else {
+                    else if (i == 2) {
+                        prefs.listNext = if (first) "" else p.key
+                        prefs.watchlist = prefs.watchlist
+                        show()
+                        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+                    } else {
                         if (mine) prefs.watchlist = prefs.watchlist.filter { it.key != p.key }
                         else prefs.reminders = prefs.reminders.filter { it.key != p.key }
                         buildTabs()

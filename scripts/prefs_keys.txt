@@ -203,3 +203,5 @@ dnsMode int
 liveLocked text
 liveRadio bool
 sitesOff set
+noticesTold set
+listNext text
