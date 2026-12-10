@@ -217,6 +217,10 @@ class MediaSourcePickerActivity : Activity() {
             finish()
             return
         }
+        // The age band for the player's opening card (TMDB, once per title and run).
+        if (film.cert.isBlank() && film.id > 0) Thread {
+            try { TmdbDiscover.cert(film.kind, film.id) } catch (_: Exception) {}
+        }.start()
         imdb = film.imdbId
         sortByQuality = sourcePrefs.getBoolean("sort_quality", true)
         groupByProvider = sourcePrefs.getBoolean("group_provider", false)
@@ -1530,6 +1534,8 @@ class MediaSourcePickerActivity : Activity() {
         if (minutes >= 20) intent.putExtra(LeXiaPlayerActivity.EXTRA_EXPECT_MIN, minutes.toString())
         val delay = memory.usualSubtitleDelay(sourceName(stream))
         if (delay != 0) intent.putExtra(LeXiaPlayerActivity.EXTRA_SITE_SUB_DELAY, delay.toString())
+        val age = film.cert.ifBlank { TmdbDiscover.knownCert(film.kind, film.id).orEmpty() }
+        if (age.endsWith("+")) intent.putExtra(LeXiaPlayerActivity.EXTRA_AGE, age)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

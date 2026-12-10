@@ -4,6 +4,12 @@
 // PlayerControlsOverlay, SeekOverlayHost and PauseOverlay (each call marked "LeXia:").
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
@@ -125,6 +131,43 @@ private val TR = Locale.forLanguageTag("tr-TR")
 private val Glass = Color.White.copy(alpha = 0.12f)
 private val GlassBorder = Color.White.copy(alpha = 0.08f)
 private val GlassHi = Color.White.copy(alpha = 0.20f)
+
+/**
+ * Sıvı cam (10 Aralık, as in Apple's tvOS 26 player): where the film's light is on the bar, as a
+ * fraction of its width. The glass buttons' edges catch it there, so the light moves with the film.
+ */
+private object LeXiaLight { var x by mutableFloatStateOf(0.5f) }
+
+/** The buttons' spring: they settle with a soft bounce instead of a straight fade. */
+private fun <T> lexiaSpring() = spring<T>(dampingRatio = 0.55f, stiffness = 520f)
+
+/**
+ * LeXia's liquid glass on a button at rest: a glass lit from above, and an edge that bends the
+ * light, brightest where [LeXiaLight] is. Under the remote the button turns white as before.
+ */
+private fun Modifier.liquidGlass(shape: Shape, focused: Boolean, rest: Color = Glass): Modifier =
+    if (focused) this else this
+        .background(Brush.verticalGradient(listOf(lerp(rest, Color.White, 0.10f), rest.copy(alpha = rest.alpha * 0.55f))), shape)
+        .drawBehind {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val x = LeXiaLight.x.coerceIn(0.05f, 0.95f)
+            // The lens: a bright rim where the light falls, fading round the edge.
+            drawOutline(
+                outline,
+                Brush.horizontalGradient(
+                    0f to Color.White.copy(alpha = 0.10f),
+                    x to Color.White.copy(alpha = 0.62f),
+                    1f to Color.White.copy(alpha = 0.10f)
+                ),
+                style = Stroke(1.2.dp.toPx())
+            )
+            // Light from above on the upper half of the glass.
+            drawOutline(
+                outline,
+                Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.5f to Color.Transparent),
+            )
+        }
+
 internal val Dim = Color.White.copy(alpha = 0.52f)
 private val Dim2 = Color.White.copy(alpha = 0.32f)
 
@@ -148,6 +191,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
     val state by viewModel.uiState.collectAsState()
     var started by remember { mutableStateOf(false) }
     if (!started && state.isPlaying && !state.showLoadingOverlay) started = true
+    val age = lexiaAge()
     var items by remember { mutableStateOf(emptyList<String>()) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(started) {
@@ -160,6 +204,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                 if (items.isEmpty()) delay(700)
             }
         }
+        if (state.parentalWarnings.isEmpty()) age?.let { items = listOf(it) + items }
         if (items.isEmpty()) return@LaunchedEffect
         shown = true
         delay(3200)
@@ -210,6 +255,7 @@ internal fun LeXiaParentalGuide(
 ) {
     if (warnings.isEmpty()) return
     val accent = remember { lexiaAccent() }
+    val age = lexiaAge()
     val shown = remember { androidx.compose.animation.core.Animatable(0f) }
     var running by remember { mutableStateOf(false) }
     LaunchedEffect(isVisible) {
@@ -248,10 +294,17 @@ internal fun LeXiaParentalGuide(
                 .background(Brush.verticalGradient(listOf(lerp(accent, Color.White, 0.3f), accent.copy(alpha = 0.4f))))
         )
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "İÇERİK",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = lerp(accent, Color.White, 0.45f))
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (age != null) {
+                    Text(age, style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    "İÇERİK",
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = lerp(accent, Color.White, 0.45f))
+                )
+            }
             warnings.forEachIndexed { i, w ->
                 // Line by line, as the card comes in.
                 val step = ((shown.value - i * 0.08f) / 0.6f).coerceIn(0f, 1f)
@@ -263,6 +316,13 @@ internal fun LeXiaParentalGuide(
             }
         }
     }
+}
+
+/** The film's age band ("16+") LeXia sent to the player; null when none. */
+@Composable
+private fun lexiaAge(): String? {
+    val context = LocalContext.current
+    return remember { (context as? android.app.Activity)?.intent?.getStringExtra(com.nuvio.tv.LeXiaPlayerActivity.EXTRA_AGE)?.takeIf { it.isNotBlank() } }
 }
 
 /** What really plays now, read from the decoder: "4K", "HDR10", "Dolby Atmos 5.1"… */
@@ -386,7 +446,7 @@ private fun PillButton(
     val bg by animateColorAsState(if (focused) Color.White else if (active) Color.White.copy(alpha = 0.28f) else Glass, tween(140), label = "pbg")
     val borderColor by animateColorAsState(if (focused) Color.White else GlassBorder, tween(140), label = "pbd")
     val fg = if (focused) Ink2 else Color.White.copy(alpha = 0.9f)
-    val grow by animateFloatAsState(if (focused) 1.08f else 1f, tween(160), label = "pgrow")
+    val grow by animateFloatAsState(if (focused) 1.08f else 1f, lexiaSpring(), label = "pgrow")
     val name by animateFloatAsState(if (focused) 1f else 0f, tween(if (focused) 180 else 120), label = "pname")
     Layout(content = {
         Box(
@@ -395,8 +455,9 @@ private fun PillButton(
                 .scale(grow)
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(bg)
-                .border(1.dp, borderColor, CircleShape)
+                .liquidGlass(CircleShape, focused || active)
+                .background(if (focused || active) bg else Color.Transparent)
+                .then(if (focused || active) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .focusProperties {
                     up?.let { this.up = it }
@@ -485,7 +546,7 @@ private fun TransportPlayButton(
     var focused by remember { mutableStateOf(false) }
     val bg by animateColorAsState(if (focused) Color.White else Glass, tween(140), label = "tpbg")
     val borderColor by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.18f), tween(140), label = "tpbd")
-    val grow by animateFloatAsState(if (focused) 1.08f else 1f, tween(160), label = "tpgrow")
+    val grow by animateFloatAsState(if (focused) 1.08f else 1f, lexiaSpring(), label = "tpgrow")
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -493,8 +554,8 @@ private fun TransportPlayButton(
             .size(56.dp)
             .then(if (focused) Modifier.shadow(18.dp, CircleShape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(CircleShape)
-            .background(bg)
-            .border(1.5.dp, borderColor, CircleShape)
+            .liquidGlass(CircleShape, focused)
+            .then(if (focused) Modifier.background(bg).border(1.5.dp, borderColor, CircleShape) else Modifier)
             .focusRequester(focusRequester)
             .focusProperties { up?.let { this.up = it } }
             .onFocusChanged {
@@ -531,15 +592,15 @@ private fun NextPill(
     var focused by remember { mutableStateOf(false) }
     val bg by animateColorAsState(if (focused) Color.White else Glass, tween(140), label = "nbg")
     val fg = if (focused) Ink2 else Color.White.copy(alpha = 0.92f)
-    val grow by animateFloatAsState(if (focused) 1.06f else 1f, tween(160), label = "ngrow")
+    val grow by animateFloatAsState(if (focused) 1.06f else 1f, lexiaSpring(), label = "ngrow")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .scale(grow)
             .height(44.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(bg)
-            .border(1.dp, if (focused) Color.White else GlassBorder, RoundedCornerShape(22.dp))
+            .liquidGlass(RoundedCornerShape(22.dp), focused)
+            .then(if (focused) Modifier.background(bg).border(1.dp, Color.White, RoundedCornerShape(22.dp)) else Modifier)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
@@ -587,7 +648,7 @@ private fun TransportButton(
     var focused by remember { mutableStateOf(false) }
     val fg by animateColorAsState(if (focused) Color(0xFF0B0B0D) else Color.White.copy(alpha = 0.85f), tween(140), label = "tbfg")
     val plate by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(140), label = "tbbg")
-    val grow by animateFloatAsState(if (focused) 1.08f else 1f, tween(160), label = "tbgrow")
+    val grow by animateFloatAsState(if (focused) 1.08f else 1f, lexiaSpring(), label = "tbgrow")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -651,6 +712,7 @@ private fun LeXiaBar(
     val buffer = if (duration > 0) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val shown by animateFloatAsState(progress, tween(100), label = "progress")
     val barH by animateDpAsState(if (focused) 6.dp else 4.dp, tween(160), label = "barH")
+    SideEffect { LeXiaLight.x = shown }
     BoxWithConstraints(modifier.fillMaxWidth().height(30.dp)) {
         val w = maxWidth
         Box(
@@ -988,7 +1050,7 @@ internal fun LeXiaPlayerControls(
             (uiState.postPlayMode as? PostPlayMode.AutoPlay)?.let { !it.searching && it.countdownSec == null } != false
         val nextFocus = remember { FocusRequester() }
         val rise = remember { androidx.compose.animation.core.Animatable(1f) }
-        LaunchedEffect(Unit) { rise.animateTo(0f, tween(360, easing = FastOutSlowInEasing)) }
+        LaunchedEffect(Unit) { rise.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
         Column(
             Modifier
                 .align(Alignment.BottomStart)

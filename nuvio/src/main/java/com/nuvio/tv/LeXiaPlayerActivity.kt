@@ -738,6 +738,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
         /** Milliseconds to wait for the picture before giving up on a remembered source. */
         const val EXTRA_QUICK_FAIL = "lexia.player.quickFail"
+        /** The film's age band ("13+", "18+"…), shown on the opening content card. */
+        const val EXTRA_AGE = "lexia.player.age"
 
         /** LeXia's record of where films stop; set before [intent] is started. */
         @Volatile
