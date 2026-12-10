@@ -49,7 +49,9 @@ class MediaSourcePickerActivity : Activity() {
         /** İki kaynak yarışı: how long the two sources get to answer before the better one is played anyway. */
         private const val RACE_MS = 2_500L
         /** Once the first sources are in, how long the rest get before the best so far is played. */
-        private const val AUTO_WAIT_MS = 4_000L
+        private const val AUTO_WAIT_MS = 7_000L
+        /** A source that shows no picture in this long is given up (slow first start of the TV included). */
+        private const val QUICK_FAIL_MS = "25000"
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
@@ -1395,7 +1397,9 @@ class MediaSourcePickerActivity : Activity() {
             return
         }
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
-        if (resumeTry?.url == stream.url) intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, "12000")
+        // No picture in time: back to the list (the next best starts by itself if LeXia chose it);
+        // never stuck on the opening picture (TV, 10 Aralık).
+        intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, if (resumeTry?.url == stream.url) "12000" else QUICK_FAIL_MS)
         watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
@@ -1495,7 +1499,9 @@ class MediaSourcePickerActivity : Activity() {
             subtitles = subtitles
         )
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
-        if (resumeTry?.url == stream.url) intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, "12000")
+        // No picture in time: back to the list (the next best starts by itself if LeXia chose it);
+        // never stuck on the opening picture (TV, 10 Aralık).
+        intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, if (resumeTry?.url == stream.url) "12000" else QUICK_FAIL_MS)
         watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
@@ -1620,7 +1626,11 @@ class MediaSourcePickerActivity : Activity() {
                 if (streams.isNotEmpty()) renderStreams()
                 // LeXia chose that one (or "Devam et" did): the next best is tried by itself, after a
                 // moment to read why. A few tries at most; when the connection is down, none.
-                val next = if ((wasAuto || resumedFailed) && why.tryAnother && autoRetries < MAX_AUTO_RETRIES) best() else null
+                // "Devam et" while the search still runs: not the first that came (TV, 10 Aralık: "rastgele
+                // seçiyor"), the best after a few more seconds of answers.
+                val waitMore = resumedFailed && why.tryAnother && searching
+                if (waitMore) handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
+                val next = if (!waitMore && (wasAuto || resumedFailed) && why.tryAnother && autoRetries < MAX_AUTO_RETRIES) best() else null
                 // Nothing else found yet: the search's end opens the best ([searchDone], auto stays BEST);
                 // nothing at all: the list, said plainly.
                 if (resumedFailed && next == null && !searching) {
