@@ -137,6 +137,23 @@ object LeXiaNuvio {
     @Volatile
     var nextEpisodeSoon: ((Int, Int) -> Unit)? = null
 
+    /**
+     * While a film plays, the add-ons' scripts (up to ten at once, one per source site) wait: on a
+     * weak TV they took the processor and network the film needs as it starts (10 Aralık, "oynatıcı
+     * donuyor"). Nuvio's own pause ([StreamRepository.setLocalPluginSearchPaused]); the player's
+     * Kaynak panel starts them again while it is open. When the player closes they go on, so what
+     * they find still comes onto the source page. [pausedAt]: when the last pause began, so an
+     * add-on's answer time that includes a pause is not counted as slowness.
+     */
+    @Volatile
+    var pausedAt = 0L
+        private set
+
+    fun pauseSearches(context: Context, paused: Boolean) {
+        if (paused) pausedAt = System.currentTimeMillis()
+        try { streamRepository(context).setLocalPluginSearchPaused(paused) } catch (_: Exception) {}
+    }
+
     @Volatile private var dataStore: PluginDataStore? = null
     @Volatile private var manager: PluginManager? = null
     @Volatile private var client: OkHttpClient? = null
