@@ -192,7 +192,7 @@ class MediaAddonsActivity : Activity() {
     private fun repoCard(repo: NuvioRepositoryInfo): View {
         val card = card()
         card.addView(ui.label("SAĞLAYICI DEPOSU", C.TEXT3))
-        card.addView(ui.text(repo.name, 36, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
+        card.addView(ui.text(Names.shown(repo.name), 36, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
         val on = repo.scrapers.count { it.enabled }
         card.addView(ui.text(
             listOfNotNull(
@@ -218,11 +218,11 @@ class MediaAddonsActivity : Activity() {
         }, gap())
         repoActions.addView(action("Depoyu güncelle").apply {
             tag = "update:${repo.id}"
-            setOnClickListener { refreshNuvioRepository(repo.id, repo.name) }
+            setOnClickListener { refreshNuvioRepository(repo.id, Names.shown(repo.name)) }
         }, gap())
         repoActions.addView(action("Depoyu kaldır").apply {
             tag = "rmrepo:${repo.id}"
-            setOnClickListener { confirmRemoveNuvio(repo.id, repo.name) }
+            setOnClickListener { confirmRemoveNuvio(repo.id, Names.shown(repo.name)) }
         }, gap())
         card.addView(repoActions)
 
@@ -248,7 +248,7 @@ class MediaAddonsActivity : Activity() {
             alpha = if (scraper.enabled) 1f else 0.62f
         }
         val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        details.addView(ui.text(scraper.name, 26, C.TEXT, 600).apply {
+        details.addView(ui.text(Names.shown(scraper.name), 26, C.TEXT, 600).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -298,7 +298,7 @@ class MediaAddonsActivity : Activity() {
         row.addView(toggle(scraper.enabled, "toggle:${repo.id}:${scraper.id}", small = true) {
             if (!scraper.enabled && nuvioRepository.needsConfirmation(scraper)) {
                 // As Nuvio's plugin screen asks (PluginSafety).
-                Dialogs.confirm(this, "${scraper.name} açılsın mı?", "Bu sağlayıcı bazı içeriklerde çökmeye yol açabiliyor.") {
+                Dialogs.confirm(this, "${Names.shown(scraper.name)} açılsın mı?", "Bu sağlayıcı bazı içeriklerde çökmeye yol açabiliyor.") {
                     nuvioRepository.setScraperEnabled(repo.id, scraper.id, true)
                     renderAddons()
                 }
@@ -396,7 +396,7 @@ class MediaAddonsActivity : Activity() {
                 try {
                     val repo = nuvioRepository.addRepository(a.baseUrl.substringBefore('?').trimEnd('/') + "/manifest.json")
                     repository.removeAddon(a.baseUrl)
-                    repo.name
+                    Names.shown(repo.name)
                 } catch (_: Exception) {
                     null
                 }
@@ -428,15 +428,15 @@ class MediaAddonsActivity : Activity() {
                         val nuvio = try {
                             nuvioRepository.addRepository(address)
                         } catch (nuvioError: Exception) {
-                            val reasons = listOf(stremioError.message, nuvioError.message)
-                                .filterNotNull().filter { it.isNotBlank() }.distinct()
+                            val reasons = listOf(Names.why(stremioError, ""), Names.why(nuvioError, ""))
+                                .filter { it.isNotBlank() }.distinct()
                             throw IllegalStateException(
                                 "Eklenti eklenemedi. " + reasons.joinToString("  ·  ").ifBlank { "Adres tanınmadı." }
                             )
                         }
                         runOnUiThread {
                             busy = false
-                            status.text = "${nuvio.name} eklendi  ·  ${nuvio.scrapers.size} sağlayıcı"
+                            status.text = "${Names.shown(nuvio.name)} eklendi  ·  ${nuvio.scrapers.size} sağlayıcı"
                             renderAddons()
                         }
                         return@execute
@@ -449,7 +449,7 @@ class MediaAddonsActivity : Activity() {
                 } catch (e: Exception) {
                     runOnUiThread {
                         busy = false
-                        status.text = e.message ?: "Eklenti eklenemedi."
+                        status.text = Names.why(e, "Eklenti eklenemedi. Adresi kontrol et.")
                     }
                 }
             }
@@ -466,7 +466,7 @@ class MediaAddonsActivity : Activity() {
                 val fresh = repository.addAddon(addon.baseUrl)
                 "${fresh.name} güncel  ·  sürüm ${fresh.version}"
             } catch (e: Exception) {
-                "${addon.name} güncellenemedi: ${e.message ?: "sunucu cevap vermedi"}"
+                "${addon.name} güncellenemedi: ${Names.why(e, "sunucu cevap vermedi.")}"
             }
             runOnUiThread {
                 busy = false
@@ -488,7 +488,7 @@ class MediaAddonsActivity : Activity() {
             var ok = 0
             val failed = ArrayList<String>()
             for (r in repos) {
-                runOnUiThread { status.text = "${r.name} güncelleniyor…" }
+                runOnUiThread { status.text = "${Names.shown(r.name)} güncelleniyor…" }
                 try { nuvioRepository.refreshRepository(r.id); ok++ } catch (e: Exception) { failed.add(r.name) }
             }
             for (a in addons) {
@@ -509,7 +509,7 @@ class MediaAddonsActivity : Activity() {
      */
     private fun test(scrapers: List<NuvioScraperInfo>) {
         val fresh = scrapers.filter { it.id !in testing }
-        known.putAll(scrapers.associate { it.id to it.name })
+        known.putAll(scrapers.associate { it.id to Names.shown(it.name) })
         if (fresh.isEmpty()) return
         val idle = testing.isEmpty()
         synchronized(testing) { fresh.forEach { testing.add(it.id) } }
@@ -532,7 +532,7 @@ class MediaAddonsActivity : Activity() {
                     nuvioRepository.testScraper(next)
                 } catch (e: Throwable) {
                     if (isDestroyed || e is InterruptedException) { testing.clear(); break }
-                    0 to (e.message ?: "")
+                    0 to Names.why(e, "")
                 }
                 val secs = (System.currentTimeMillis() - started) / 100 / 10.0
                 val time = String.format(java.util.Locale.forLanguageTag("tr-TR"), "%.1f sn", secs)
@@ -587,7 +587,7 @@ class MediaAddonsActivity : Activity() {
             rows.addView(row)
         }
         Dialogs.form(
-            this, "${scraper.name} · Ayarlar",
+            this, "${Names.shown(scraper.name)} · Ayarlar",
             "Ayarları ad ve değer olarak düzenle. Açık/kapalı (true/false) ve sayılar doğru türde saklanır.",
             "Kaydet", wide = true,
             build = { u, content ->
@@ -641,11 +641,11 @@ class MediaAddonsActivity : Activity() {
                         false
                     } else {
                         nuvioRepository.setScraperSettings(repositoryId, scraper.id, output.toString())
-                        status.text = "${scraper.name} ayarları kaydedildi."
+                        status.text = "${Names.shown(scraper.name)} ayarları kaydedildi."
                         true
                     }
                 } catch (error: Exception) {
-                    status.text = "Ayarlar kaydedilemedi: ${error.message ?: "geçersiz değer"}"
+                    status.text = "Ayarlar kaydedilemedi: ${Names.why(error, "geçersiz değer.")}"
                     Glass.toast(this, "Geçersiz değer")
                     false
                 }
@@ -662,7 +662,7 @@ class MediaAddonsActivity : Activity() {
                 val updated = nuvioRepository.refreshRepository(repositoryId)
                 runOnUiThread {
                     busy = false
-                    status.text = "${updated.name} güncellendi · ${updated.scrapers.size} sağlayıcı"
+                    status.text = "${Names.shown(updated.name)} güncellendi · ${updated.scrapers.size} sağlayıcı"
                     renderAddons()
                 }
             } catch (error: Exception) {

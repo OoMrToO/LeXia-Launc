@@ -644,7 +644,7 @@ class SettingsActivity : Activity() {
         listOf(
             Header("ANA EKRAN"),
             Row(
-                "Varsayılan launcher yap",
+                "Varsayılan ana ekran yap",
                 "TV açıldığında ve Ana Sayfa tuşuna basıldığında bu ekran gelsin.",
                 value = { if (isDefault()) "Varsayılan" else "Ayarla" },
                 action = { makeDefault() }
@@ -713,7 +713,7 @@ class SettingsActivity : Activity() {
             emptyList()
         }
         val ids = listOf("") + scrapers.map { it.id }
-        val names = listOf("Yok") + scrapers.map { it.name }
+        val names = listOf("Yok") + scrapers.map { Names.shown(it.name) }
         return choice(
             "Favori kaynak",
             "Seçince Oynat önce yalnızca bu kaynakta arar ve bulduğunu liste göstermeden açar; dizide sonraki bölümler de buradan devam eder. " +
@@ -836,7 +836,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Önerilmeyen siteler",
-                "Kaynak sayfasında bir kaynağa uzun basıp \"Bu siteyi önerme\" dediğin siteler. Birini ya da hepsini geri getir.",
+                "Kaynak sayfasında bir kaynakta OK'e basılı tutup “Bu siteyi önerme” dediğin siteler. Birini ya da hepsini geri getir.",
                 value = { prefs.sitesOff.size.let { if (it == 0) "Yok" else "$it site" } },
                 action = { sitesOffList() }
             ),
@@ -1858,7 +1858,7 @@ class SettingsActivity : Activity() {
         listOf(
             Row(
                 "Varsayılan yapmayı dene",
-                "Cihaz izin veriyorsa bu launcher hemen varsayılan olur.",
+                "Cihaz izin veriyorsa LeXia hemen varsayılan ana ekran olur.",
                 value = { if (isDefault()) "Bu launcher" else "" },
                 action = { makeDefault() }
             ),
@@ -1885,7 +1885,7 @@ class SettingsActivity : Activity() {
             ),
             Note(
                 "Kablosuz hata ayıklama kullanıyorsan, TV ekranında yazan IP ve bağlantı noktasını kullan.\n\n" +
-                    "Ana Sayfa tuşu hâlâ eski ekranı açıyorsa eski launcher'ı kapat:"
+                    "Ana Sayfa tuşu hâlâ Google TV ekranını açıyorsa onu kapat:"
             ),
             Note(
                 "adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx\n" +
@@ -1894,7 +1894,7 @@ class SettingsActivity : Activity() {
             ),
             Note(
                 "Geri almak için aynı komutlarda “disable-user --user 0” yerine “enable” yaz. " +
-                    "Eski launcher kapatılınca Google TV'nin kendi öneri ekranı da kapanır."
+                    "Eski ana ekran kapatılınca Google TV'nin kendi öneri ekranı da kapanır."
             )
         )
     }

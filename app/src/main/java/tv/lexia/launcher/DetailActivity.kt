@@ -1704,7 +1704,7 @@ class DetailActivity : Activity() {
             .filter { it.enabled && (it.supportedTypes.isEmpty() || type in it.supportedTypes || (series && "tv" in it.supportedTypes)) }
             .map { it.name }
         // Never the borrowed engine's name on screen.
-        return (addons + providers).map { it.replace(Regex("(?i)nuvio\\s*"), "").trim() }.filter { it.isNotEmpty() }.distinct()
+        return (addons + providers).map { Names.shown(it) }.filter { it.isNotEmpty() }.distinct()
     }
 
     private fun inList() = prefs.watchlist.any { it.key == film.key }

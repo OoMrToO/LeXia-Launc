@@ -113,7 +113,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
         val name = lexiaLanguage(t.language) ?: t.name.ifBlank { "Altyazı ${t.index + 1}" }
         val key = (lang(t.language) ?: t.name.lowercase(Locale.ROOT)) + if (t.isForced) "|zorunlu" else ""
         rows.getOrPut(key) { mutableListOf() }.add(SubOption(
-            name + if (t.isForced) " · Zorunlu" else "", "Filmin kendi", isTurkish(t.language),
+            name + if (t.isForced) " · Zorunlu" else "", "Filmin içinde", isTurkish(t.language),
             chosen = chosenAddon == null && t.index == subChosen,
             key = "t:${t.index}",
             pick = { onEvent(PlayerEvent.OnSelectSubtitleTrack(t.index)) }
@@ -122,7 +122,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     uiState.addonSubtitles.forEach { sub ->
         val name = lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage()
         val key = lang(sub.lang) ?: name.lowercase(Locale.ROOT)
-        val from = sub.addonName.trim().takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) } ?: "Ek altyazı"
+        val from = sub.addonName.replace(Regex("(?i)\\bnuvio\\b[\\s:·|-]*"), "").trim().takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) } ?: "Ek altyazı"
         rows.getOrPut(key) { mutableListOf() }.add(SubOption(
             name, from, isTurkish(sub.lang),
             chosen = chosenAddon != null && chosenAddon.id == sub.id && chosenAddon.url == sub.url,

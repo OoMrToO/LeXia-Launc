@@ -4357,7 +4357,7 @@ class MainActivity : Activity() {
         val div = View(this)
         div.setBackgroundColor(C.STROKE)
         panel.addView(div, ui.ll(ui.match, maxOf(1, ui.u(1)), left = 26, right = 26, top = 16, bottom = 16))
-        val own = menuRow("Launcher ayarları")
+        val own = menuRow("LeXia ayarları")
         own.setOnClickListener {
             closeMenu()
             idleOff()

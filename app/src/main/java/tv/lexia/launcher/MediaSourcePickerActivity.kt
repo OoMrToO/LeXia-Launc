@@ -1484,7 +1484,7 @@ class MediaSourcePickerActivity : Activity() {
                 filmTitle = film.title
             )
         } catch (e: Exception) {
-            status.text = e.message ?: "Oynatıcı açılamadı."
+            status.text = Names.why(e, "Oynatıcı açılamadı.")
             return
         }
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
@@ -2255,7 +2255,7 @@ class MediaSourcePickerActivity : Activity() {
         val base = raw.substringBefore(" - ").trim().replace(quality, "").trim().ifBlank { raw }
         val filmName = film.title.trim().lowercase(tr)
         val isFilm = filmName.isNotBlank() && base.lowercase(tr).let { it == filmName || it.startsWith(filmName) }
-        return if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base
+        return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
     }
 
     /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
