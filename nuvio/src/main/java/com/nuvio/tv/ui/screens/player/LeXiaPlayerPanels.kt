@@ -45,6 +45,24 @@ import java.util.Locale
 internal object LeXiaPanels {
     /** "Ses ayarları" chosen: the sound's own settings (delay, boost, night) show instead of the panel. */
     var soundSettings by mutableStateOf(false)
+
+    /**
+     * The subtitle the viewer chose in the panel, kept by the player (TV, 10 Aralık: "ne seçersem
+     * altyazı vermiyor"): the player's own automatic choice must not take it back. Null: none chosen
+     * in this play. Set anew by each player.
+     */
+    @Volatile var subtitlePin: SubtitlePin? = null
+}
+
+/** A chosen subtitle: [key] as [lexiaSubtitleNow] says it, and how to put it on again. */
+internal class SubtitlePin(val key: String, val pick: () -> Unit)
+
+/** What subtitle is on: "off", "t:<index>" (the film's own) or "a:<id>|<url>" (an add-on's). */
+internal fun lexiaSubtitleNow(state: PlayerUiState): String {
+    state.selectedAddonSubtitle?.let { return "a:${it.id}|${it.url}" }
+    val index = if (state.serverSubtitleTracks.isEmpty()) state.selectedSubtitleTrackIndex
+        else state.serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
+    return if (index >= 0) "t:$index" else "off"
 }
 
 /**
@@ -86,14 +104,34 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     val subChosen = if (uiState.serverSubtitleTracks.isEmpty()) uiState.selectedSubtitleTrackIndex
         else uiState.serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
     val chosenAddon = uiState.selectedAddonSubtitle
-    // One row per language (and forced or not) for the film's own, one per language and add-on for
-    // the rest: repeats of the same choice only lengthen the list. The chosen one always stays.
-    val subs = onePerKind(uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks },
-        key = { Triple(lang(it.language) ?: it.name, it.isForced, 0) }, chosen = { it.index == subChosen })
-    val addon = onePerKind(uiState.addonSubtitles,
-        key = { Triple(lang(it.lang), it.addonName.trim().lowercase(Locale.ROOT), 1) },
-        chosen = { chosenAddon != null && chosenAddon.id == it.id && chosenAddon.url == it.url })
-        .sortedBy { if (isTurkish(it.lang)) 0 else 1 }
+    // One row per language (TV, 10 Aralık: "birden fazla Türkçe, İngilizce"): the film's own and
+    // the add-ons' subtitles of a language are one row, the film's own first; forced ones apart.
+    // OK on the language already on gives its next subtitle ("2/3"), for one that is out of time.
+    val tracks = uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks }
+    val rows = LinkedHashMap<String, MutableList<SubOption>>()
+    tracks.forEach { t ->
+        val name = lexiaLanguage(t.language) ?: t.name.ifBlank { "Altyazı ${t.index + 1}" }
+        val key = (lang(t.language) ?: t.name.lowercase(Locale.ROOT)) + if (t.isForced) "|zorunlu" else ""
+        rows.getOrPut(key) { mutableListOf() }.add(SubOption(
+            name + if (t.isForced) " · Zorunlu" else "", "Filmin kendi", isTurkish(t.language),
+            chosen = chosenAddon == null && t.index == subChosen,
+            key = "t:${t.index}",
+            pick = { onEvent(PlayerEvent.OnSelectSubtitleTrack(t.index)) }
+        ))
+    }
+    uiState.addonSubtitles.forEach { sub ->
+        val name = lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage()
+        val key = lang(sub.lang) ?: name.lowercase(Locale.ROOT)
+        val from = sub.addonName.trim().takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) } ?: "Ek altyazı"
+        rows.getOrPut(key) { mutableListOf() }.add(SubOption(
+            name, from, isTurkish(sub.lang),
+            chosen = chosenAddon != null && chosenAddon.id == sub.id && chosenAddon.url == sub.url,
+            key = "a:${sub.id}|${sub.url}",
+            pick = { onEvent(PlayerEvent.OnSelectAddonSubtitle(sub)) }
+        ))
+    }
+    // Türkçe first, then the rest as they came.
+    val languages = rows.values.sortedBy { if (it.first().turkish) 0 else 1 }
     val off = subChosen < 0 && chosenAddon == null
 
     // Into the chosen sound (or, with none, the chosen subtitle) as soon as the panel is there.
@@ -162,34 +200,31 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                     compact = true,
                     first = true,
                     onLeft = toAudio,
-                    onClick = { onEvent(PlayerEvent.OnDisableSubtitles); onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                    onClick = {
+                        LeXiaPanels.subtitlePin = SubtitlePin("off") { onEvent(PlayerEvent.OnDisableSubtitles) }
+                        onEvent(PlayerEvent.OnDisableSubtitles); onEvent(PlayerEvent.OnDismissTransientOverlay)
+                    },
                     onFocused = {}
                 )
-                subs.forEach { t ->
-                    val chosen = chosenAddon == null && t.index == subChosen
+                languages.forEach { options ->
+                    val at = options.indexOfFirst { it.chosen }
+                    val shown = options.getOrElse(at) { options.first() }
+                    val count = if (at >= 0 && options.size > 1) "  ·  ${at + 1}/${options.size}" else ""
                     MenuRow(
-                        label = lexiaLanguage(t.language) ?: t.name.ifBlank { "Altyazı ${t.index + 1}" },
-                        value = listOfNotNull("Filmin kendi", "Zorunlu".takeIf { t.isForced }).joinToString(" · "),
-                        selected = chosen,
+                        label = shown.name,
+                        value = shown.from + count,
+                        selected = at >= 0,
                         accent = accent,
-                        focusRequester = if (chosen) subsFirst else null,
+                        focusRequester = if (at >= 0) subsFirst else null,
                         compact = true,
                         onLeft = toAudio,
-                        onClick = { onEvent(PlayerEvent.OnSelectSubtitleTrack(t.index)); onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                        onFocused = {}
-                    )
-                }
-                addon.forEach { sub ->
-                    val chosen = chosenAddon != null && chosenAddon.id == sub.id && chosenAddon.url == sub.url
-                    MenuRow(
-                        label = lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage(),
-                        value = sub.addonName.takeIf { it.isNotBlank() && !it.equals(lexiaLanguage(sub.lang) ?: sub.getDisplayLanguage(), ignoreCase = true) },
-                        selected = chosen,
-                        accent = accent,
-                        focusRequester = if (chosen) subsFirst else null,
-                        compact = true,
-                        onLeft = toAudio,
-                        onClick = { onEvent(PlayerEvent.OnSelectAddonSubtitle(sub)); onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                        onClick = {
+                            // On already: its next subtitle; otherwise the language's first (the film's own).
+                            val next = options[if (at >= 0) (at + 1) % options.size else 0]
+                            LeXiaPanels.subtitlePin = SubtitlePin(next.key, next.pick)
+                            next.pick()
+                            onEvent(PlayerEvent.OnDismissTransientOverlay)
+                        },
                         onFocused = {}
                     )
                 }
@@ -238,18 +273,14 @@ private fun Line() {
     )
 }
 
-/** The list with one item per [key], in the first one's place: the [chosen] one if a kind has it, else the first. */
-private fun <T> onePerKind(items: List<T>, key: (T) -> Any?, chosen: (T) -> Boolean): List<T> {
-    val kept = LinkedHashMap<Any?, T>()
-    items.forEach { item -> val k = key(item); if (k !in kept || chosen(item)) kept[k] = item }
-    return items.filter { item -> kept[key(item)] === item }
-}
+/** One subtitle under its language's row: where it is from, whether it is on, how to put it on. */
+private class SubOption(val name: String, val from: String, val turkish: Boolean, val chosen: Boolean, val key: String, val pick: () -> Unit)
 
 /** A language code made comparable: "tur", "tr", "tr-TR" are one. */
 private fun lang(code: String?): String? =
     code?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }?.let { lexiaLanguage(it) ?: it.substringBefore('-') }
 
-private fun isTurkish(code: String?): Boolean = code?.trim()?.lowercase(Locale.ROOT)?.let { it == "tr" || it == "tur" || it.startsWith("tr-") || it == "turkish" } == true
+internal fun isTurkish(code: String?): Boolean = code?.trim()?.lowercase(Locale.ROOT)?.let { it == "tr" || it == "tur" || it.startsWith("tr-") || it == "turkish" } == true
 
 /** "Türkçe", "İngilizce", else the track's own name. */
 private fun soundName(t: TrackInfo): String =

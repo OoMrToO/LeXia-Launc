@@ -116,6 +116,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 SoftSound(viewModel)
                 StartClock(viewModel)
                 StallWatch(viewModel)
+                SubtitleKeeper(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
@@ -300,6 +301,44 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val state by viewModel.uiState.collectAsState()
         if (startMs < 0 && state.isPlaying && !state.showLoadingOverlay) {
             startMs = android.os.SystemClock.elapsedRealtime() - openedAt
+        }
+    }
+
+    /**
+     * Altyazı koruyucu (TV, 10 Aralık): (1) the subtitle chosen in the panel stays: when the player's
+     * own automatic choice changes it (an add-on's subtitles came in later), it is put back, a few
+     * times at most. (2) A Türkçe dublaj with scenes in another language: when the sound is Türkçe
+     * and no subtitle is on, the film's own Türkçe subtitle meant for those scenes ("Forced",
+     * "Zorunlu", "Yabancı", "Foreign", "Signs" in its name, or so marked) is put on by itself.
+     */
+    @androidx.compose.runtime.Composable
+    private fun SubtitleKeeper(viewModel: PlayerViewModel) {
+        LaunchedEffect(Unit) {
+            com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin = null
+            var putBack = 0
+            var lastPutBack = 0L
+            var forcedDone = false
+            viewModel.uiState.collect { st ->
+                val now = com.nuvio.tv.ui.screens.player.lexiaSubtitleNow(st)
+                val pin = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
+                val clock = android.os.SystemClock.elapsedRealtime()
+                if (pin != null) {
+                    if (now != pin.key && putBack < 3 && clock - lastPutBack > 1500L) {
+                        putBack++
+                        lastPutBack = clock
+                        pin.pick()
+                    }
+                    return@collect
+                }
+                if (forcedDone || now != "off" || !st.subtitleStyle.useForcedSubtitles) return@collect
+                val audio = st.audioTracks.getOrNull(st.selectedAudioTrackIndex) ?: return@collect
+                if (!com.nuvio.tv.ui.screens.player.isTurkish(audio.language)) return@collect
+                val forced = st.subtitleTracks.firstOrNull { t ->
+                    com.nuvio.tv.ui.screens.player.isTurkish(t.language) && (t.isForced || FORCED_NAME.containsMatchIn(t.name))
+                } ?: return@collect
+                forcedDone = true
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSelectSubtitleTrack(forced.index))
+            }
         }
     }
 
@@ -730,6 +769,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESULT_STALL_MS = "lexia.player.stallMs"
         /** A position moving this much further than the clock (or back) is a jump, not playing. */
         private const val SEEK_JUMP_MS = 5_000L
+        /** A subtitle meant only for the scenes in another language, by its name. */
+        private val FORCED_NAME = Regex("forced|zorunlu|yabanc|foreign|signs|sadece", RegexOption.IGNORE_CASE)
         /** The subtitle timing (ms) when the player closed, if a subtitle was on. */
         const val RESULT_SUB_DELAY = "lexia.player.subDelay"
         /** The film's or episode's known length in minutes (text), for the wrong-file check. */
