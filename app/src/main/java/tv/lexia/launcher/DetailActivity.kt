@@ -451,9 +451,16 @@ class DetailActivity : Activity() {
         }
         if (!film.isSeries && isUpcoming()) cinemaState = "soon"
         playBtn.setOnClickListener {
-            // A film in cinemas can still be searched (it may already be out digitally); only a coming one waits.
-            if (cinemaState == "soon" && MediaPlaybackStore(this).last(film.key).isBlank()) {
+            val fresh = MediaPlaybackStore(this).last(film.key).isBlank()
+            if (cinemaState == "soon" && fresh) {
                 Glass.toast(this, "Henüz vizyona girmedi. Hatırlat'a basarsan o gün haber veririm", long = true)
+            } else if (cinemaState == "now" && fresh && cinemaFound != 1) {
+                // In cinemas and not found in the sources (yet): said, and looked for once more.
+                if (cinemaFound == 0) Glass.toast(this, "Kaynaklarda bakılıyor, bulunursa düğme İzle olur")
+                else {
+                    Glass.toast(this, "Henüz hiçbir kaynakta yok. Yeniden bakıyorum", long = true)
+                    checkCinema(again = true)
+                }
             } else if (film.id <= 0) {
                 Glass.toast(this, "Bu içerik için TMDB kimliği bulunamadı")
             } else {
@@ -1757,7 +1764,7 @@ class DetailActivity : Activity() {
     private fun updateTonight() {
         if (!::tonight.isInitialized) return
         val minutes = film.runtime
-        if (minutes <= 0 || isUpcoming() || cinemaState.isNotEmpty()) {
+        if (minutes <= 0 || isUpcoming() || cinemaLocked()) {
             tonight.visibility = View.GONE
             return
         }
@@ -2027,6 +2034,37 @@ class DetailActivity : Activity() {
     /** "now" while the film is in Turkish cinemas, "soon" before its release, "" otherwise. */
     private var cinemaState = ""
 
+    /** A film in cinemas in the sources: 1 found (İzle), -1 not found, 0 still being looked for. */
+    private var cinemaFound = 0
+
+    /** The play pill shows the release instead of İzle: not out yet, or in cinemas and in no source. */
+    private fun cinemaLocked(): Boolean =
+        cinemaState.isNotEmpty() && (cinemaState == "soon" || cinemaFound != 1) &&
+            MediaPlaybackStore(this).last(film.key).isBlank()
+
+    /**
+     * In cinemas: whether a source already has it is looked up quietly (10 Aralık, kullanıcı:
+     * "vizyona girdi ama var mı"). Found, the pill turns into İzle; else it stays "Vizyonda".
+     */
+    private fun checkCinema(again: Boolean = false) {
+        if (film.id <= 0) return
+        if (!again && MediaPlaybackStore(this).isAvailable(film.key)) { cinemaFound = 1; return }
+        cinemaFound = 0
+        sourcesReadiedFor = film.key
+        val app = applicationContext
+        val p = film
+        Thread {
+            val found = try { Housekeeping.findSources(app, p).isNotEmpty() } catch (_: Exception) { false }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                cinemaFound = if (found) 1 else -1
+                updatePlayBtn()
+                updateTonight()
+                if (found && again) Glass.toast(this, "Kaynak bulundu, İzle'ye basabilirsin")
+            }
+        }.start()
+    }
+
     /** Whether the film is on pick.json's "Sinemada" or "Yakında" list (read once, off the main thread). */
     private fun loadCinemaState() {
         Thread {
@@ -2040,6 +2078,7 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 cinemaState = state
+                if (state == "now") checkCinema()
                 updatePlayBtn()
                 updateTonight()
             }
@@ -2060,14 +2099,14 @@ class DetailActivity : Activity() {
 
     /** The play pill: white as usual; warm (in cinemas) or blue (coming soon) when it shows the release. */
     private fun stylePlay(focused: Boolean) {
-        val cinema = cinemaState.isNotEmpty() && MediaPlaybackStore(this).last(film.key).isBlank()
+        val cinema = cinemaLocked()
         if (!cinema) {
             // As the home screen's İzle (HomeLook): filled with the film's colour.
             if (playBtn.compoundDrawables[0] == null) playBtn.setCompoundDrawables(playIcon, null, null, null)
             HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
             return
         }
-        playBtn.setCompoundDrawables(if (cinemaState == "now") playIcon else null, null, null, null)
+        playBtn.setCompoundDrawables(null, null, null, null)
         val colors = if (cinemaState == "now") intArrayOf(Color.parseColor("#FF9A3C"), Color.parseColor("#E8364F"))
         else intArrayOf(Color.parseColor("#8F7BFF"), Color.parseColor("#3D8BFF"))
         val plate = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, *colors, radius = 38)
@@ -2082,10 +2121,10 @@ class DetailActivity : Activity() {
         val store = MediaPlaybackStore(this)
         val last = store.last(film.key)
         stylePlay(playBtn.isFocused)
-        if (cinemaState.isNotEmpty() && last.isBlank()) {
+        if (cinemaLocked()) {
             continueEpisode = ""
             playBtn.text = if (cinemaState == "now") {
-                sinceText().let { if (it.isEmpty()) "İzle  ·  Sinemada" else "İzle  ·  Vizyonda $it" }
+                sinceText().let { if (it.isEmpty()) "Şu an sinemalarda" else "Vizyonda  ·  $it" }
             } else {
                 releaseText().let { if (it.isEmpty()) "Yakında vizyonda" else "Yakında vizyonda  ·  $it" }
             }
