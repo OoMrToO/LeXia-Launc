@@ -98,7 +98,7 @@ internal fun LeXiaSoundPanel(
 
 @Composable
 private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, modifier: Modifier) {
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     val audio = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }
     val audioChosen = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex
     val subChosen = if (uiState.serverSubtitleTracks.isEmpty()) uiState.selectedSubtitleTrackIndex

@@ -80,6 +80,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
+        // The last film's logo colour does not carry over.
+        com.nuvio.tv.ui.screens.player.LeXiaTint.logo = 0
         // Settings an old live TV session changed (removed, 9 Aralık) come back for films.
         runCatching { restoreFrameRate() }
         val keep = progress
