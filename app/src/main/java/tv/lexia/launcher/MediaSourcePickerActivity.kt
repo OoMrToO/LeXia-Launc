@@ -235,6 +235,9 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaWarmUp.player()
     }
 
+    /** Sources that came while the player was up; put on the page when it closes. */
+    private var heldPart: List<MediaStream>? = null
+
     override fun onDestroy() {
         if (LeXiaNuvio.nextEpisodeSoon === nextSoon) LeXiaNuvio.nextEpisodeSoon = null
         handler.removeCallbacksAndMessages(null)
@@ -1044,6 +1047,8 @@ class MediaSourcePickerActivity : Activity() {
         var open = 2
         fun partial(part: List<MediaStream>) = runOnUiThread {
             if (mine == generation && !isFinishing) {
+                // The player is up: late answers wait here; redrawing the hidden page made the film stutter.
+                if (playing != null) { heldPart = part; return@runOnUiThread }
                 addStreams(part)
                 smartStart()
             }
@@ -1615,6 +1620,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         val stream = playing
         playing = null
+        heldPart?.let { heldPart = null; addStreams(it) }
         val wasAuto = autoChosen
         autoChosen = false
         val why = PlayFailure.of(data?.getStringExtra(LeXiaPlayerActivity.RESULT_REASON), failedNow && PlayFailure.online(this))

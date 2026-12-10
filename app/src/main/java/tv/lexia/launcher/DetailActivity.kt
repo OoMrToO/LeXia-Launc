@@ -451,13 +451,9 @@ class DetailActivity : Activity() {
         }
         if (!film.isSeries && isUpcoming()) cinemaState = "soon"
         playBtn.setOnClickListener {
-            if (cinemaState.isNotEmpty() && MediaPlaybackStore(this).last(film.key).isBlank()) {
-                Glass.toast(
-                    this,
-                    if (cinemaState == "now") "Film şu an sinemalarda. Dijitale çıkınca burada İzle görünecek"
-                    else "Henüz vizyona girmedi. Hatırlat'a basarsan o gün haber veririm",
-                    long = true
-                )
+            // A film in cinemas can still be searched (it may already be out digitally); only a coming one waits.
+            if (cinemaState == "soon" && MediaPlaybackStore(this).last(film.key).isBlank()) {
+                Glass.toast(this, "Henüz vizyona girmedi. Hatırlat'a basarsan o gün haber veririm", long = true)
             } else if (film.id <= 0) {
                 Glass.toast(this, "Bu içerik için TMDB kimliği bulunamadı")
             } else {
@@ -1875,7 +1871,7 @@ class DetailActivity : Activity() {
             // Its subtitles too, so the episode starts with them (SubtitleCache).
             SubtitleCache.warm(app, "series", episode)
         } else {
-            if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState.isNotEmpty()) return@Runnable
+            if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState == "soon") return@Runnable
             sourcesReadiedFor = p.key
             Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
             SubtitleCache.warm(app, "movie", p.imdbId.ifBlank { "tmdb:${p.id}" })
@@ -2071,7 +2067,7 @@ class DetailActivity : Activity() {
             HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
             return
         }
-        playBtn.setCompoundDrawables(null, null, null, null)
+        playBtn.setCompoundDrawables(if (cinemaState == "now") playIcon else null, null, null, null)
         val colors = if (cinemaState == "now") intArrayOf(Color.parseColor("#FF9A3C"), Color.parseColor("#E8364F"))
         else intArrayOf(Color.parseColor("#8F7BFF"), Color.parseColor("#3D8BFF"))
         val plate = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, *colors, radius = 38)
@@ -2089,7 +2085,7 @@ class DetailActivity : Activity() {
         if (cinemaState.isNotEmpty() && last.isBlank()) {
             continueEpisode = ""
             playBtn.text = if (cinemaState == "now") {
-                sinceText().let { if (it.isEmpty()) "Şu an sinemalarda" else "Vizyonda  ·  $it" }
+                sinceText().let { if (it.isEmpty()) "İzle  ·  Sinemada" else "İzle  ·  Vizyonda $it" }
             } else {
                 releaseText().let { if (it.isEmpty()) "Yakında vizyonda" else "Yakında vizyonda  ·  $it" }
             }
