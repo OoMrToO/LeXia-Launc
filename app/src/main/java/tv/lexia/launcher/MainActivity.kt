@@ -48,6 +48,9 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 
     companion object {
+        /** [readyFirst] ran in this run of LeXia. */
+        @Volatile private var readied = false
+
         private val DRIFT_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
         /**
          * Each film once, whichever list it came from: Listem's copy and the day's list's may carry
@@ -1358,7 +1361,8 @@ class MainActivity : Activity() {
         val name = ui.text(p.title, 24, C.TEXT2, 700)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        val info = ui.text(continueLine(p, state), 19, C.TEXT3, 500)
+        // What it goes on with ("Dublaj 1080p"), from the source it last played from.
+        val info = ui.text(listOf(continueLine(p, state), resumeWith(p)).filter { it.isNotBlank() }.joinToString("  ·  "), 19, C.TEXT3, 500)
         info.maxLines = 1
         info.ellipsize = TextUtils.TruncateAt.END
         box.setOnFocusChangeListener { v, f ->
@@ -1383,6 +1387,16 @@ class MainActivity : Activity() {
         col.addView(info, ui.ll(ui.u(WIDE_W), ui.wrap, top = 4))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
+    }
+
+    private val sourceMemory by lazy { SourceMemory(this) }
+
+    /** "Dublaj 1080p": how the last source of [p] sounds and looks; "" when none is known. */
+    private fun resumeWith(p: Pick): String {
+        val last = playback.last(p.key).ifBlank { return "" }
+        val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return ""
+        val voice = when (s.tags.turkish) { "Dublaj" -> "Dublaj"; "Altyazılı" -> "Altyazılı"; else -> "Orijinal" }
+        return listOf(voice, s.tags.resolutionName).filter { it.isNotBlank() }.joinToString(" ")
     }
 
     /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */
@@ -2774,6 +2788,7 @@ class MainActivity : Activity() {
         if (old.isEmpty()) contOld = false
         // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).
         val list = Taste.byHabit(this, fresh).take(12)
+        readyFirst(list.firstOrNull())
         val sig = list.joinToString("|") { it.key } + "#" + old.joinToString("|") { it.key } + "#" + contOld + "#" + MediaPlaybackStore.changes
         if (sig == contSig) return
         contSig = sig
@@ -2788,6 +2803,36 @@ class MainActivity : Activity() {
             if (onTile) tile.findViewWithTag<View>(OLD_TILE)?.requestFocus()
         }
         showTopRows()
+    }
+
+    /**
+     * Kaynak hazırlığı at the TV's start (TV, 10 Aralık: the first "Devam et" was slow): a few
+     * seconds after the home is up, the first title of "Yarım kalanlar" (its episode for a series)
+     * gets its sources and subtitles looked up, so the add-ons are awake and "Devam et" starts at
+     * once. Once per run of LeXia.
+     */
+    private fun readyFirst(p: Pick?) {
+        if (p == null || readied || p.id <= 0) return
+        readied = true
+        val app = applicationContext
+        val last = playback.last(p.key)
+        val episode = if (!p.isSeries) "" else
+            (if (playback.isFinished(last)) WatchMarks.next(playback, p.key, last) else last).orEmpty()
+        contRow.postDelayed({
+            Thread {
+                try {
+                    if (p.isSeries) {
+                        if (episode.isNotEmpty()) {
+                            Housekeeping.findEpisodeSources(app, p, episode)
+                            SubtitleCache.warm(app, "series", episode)
+                        }
+                    } else {
+                        Housekeeping.findSources(app, p)
+                        SubtitleCache.warm(app, "movie", p.imdbId.ifBlank { "tmdb:${p.id}" })
+                    }
+                } catch (_: Exception) {}
+            }.start()
+        }, 5_000L)
     }
 
     /** "Eskiler" in "Yarım kalanlar" open: the titles left untouched for a month show after its tile. */
