@@ -1001,6 +1001,7 @@ class MediaSourcePickerActivity : Activity() {
         val mine = ++generation
         streams = emptyList()
         lowHidden.clear()
+        waitedForDub = false
         wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
@@ -1227,6 +1228,8 @@ class MediaSourcePickerActivity : Activity() {
                     // A site that just would not open here goes behind the others (another link of it
                     // usually fails the same way); it is still tried when nothing else is left.
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
+                    // Türkçe dublaj first, before any site record or the last choice (TV, 10 Aralık: "TR dublaj öncelik ilk").
+                    .thenByDescending { it.value.tags.turkish == "Dublaj" }
                     // So does one that keeps failing here (marked at the end of the list too): a
                     // "1080p" label must not spend a try on a site that has stopped opening.
                     .thenBy { memory.unreliable(sourceName(it.value)) }
@@ -1235,8 +1238,6 @@ class MediaSourcePickerActivity : Activity() {
                     .thenBy { memory.penalized(sourceName(it.value)) }
                     .thenBy { memory.shaky(sourceName(it.value)) }
                     .thenByDescending { likeness(it.value, wanted) }
-                    // Turkish dubbed copies before the others, as in the list (TV, 30 Kasım / 1 Aralık).
-                    .thenByDescending { it.value.tags.turkish == "Dublaj" }
                     // The picture class first: a site's record never lifts a poor picture over a good one.
                     .thenByDescending { honestTier(it.value) }
                     // Within it, sites that played before come before ones that would not open,
@@ -1252,10 +1253,19 @@ class MediaSourcePickerActivity : Activity() {
             .map { it.value }
     }
 
+    /** Waited once more for a Türkçe dublaj copy in this search. */
+    private var waitedForDub = false
+
     private fun playBestNow() {
         handler.removeCallbacks(autoDeadline)
         if (resumeSite.isNotEmpty()) return
         if (auto == Auto.NO) return
+        // No dubbed copy yet while add-ons still answer: a little longer, once (it usually comes).
+        if (searching && !waitedForDub && streams.none { it.url !in failed && it.tags.turkish == "Dublaj" }) {
+            waitedForDub = true
+            handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
+            return
+        }
         auto = Auto.NO
         val order = ranked()
         val choice = order.firstOrNull()
