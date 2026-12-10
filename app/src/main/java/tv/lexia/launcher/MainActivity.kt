@@ -3269,6 +3269,7 @@ class MainActivity : Activity() {
         val sub = ui.text("", 16, C.TEXT3, 500)
         sub.gravity = Gravity.CENTER
         sub.maxLines = 1
+        sub.ellipsize = TextUtils.TruncateAt.END
         sub.alpha = 0f
 
         card.setOnFocusChangeListener { _, f ->
