@@ -2794,6 +2794,10 @@ class MainActivity : Activity() {
         contSig = sig
         // OK on "Eskiler" rebuilds the row: the remote stays on the tile.
         val onTile = contRow.findFocus()?.tag == OLD_TILE
+        // The remote was on this row (back from a film just finished, which leaves it): it stays on
+        // the row's first card, and the film's info above follows (TV, 10 Aralık: the finished film's
+        // name stayed over the row).
+        val inRow = contRow.findFocus() != null && !onTile
         contRow.removeAllViews()
         for (p in list) contRow.addView(wideCard(p, "cont"))
         if (old.isNotEmpty()) {
@@ -2803,6 +2807,11 @@ class MainActivity : Activity() {
             if (onTile) tile.findViewWithTag<View>(OLD_TILE)?.requestFocus()
         }
         showTopRows()
+        if (inRow) contRow.post {
+            if (isFinishing || contRow.findFocus() != null) return@post
+            val first = contRow.getChildAt(0)
+            if ((first == null || first.visibility != View.VISIBLE || !first.requestFocus()) && ::heroPlay.isInitialized) heroPlay.requestFocus()
+        }
     }
 
     /**
