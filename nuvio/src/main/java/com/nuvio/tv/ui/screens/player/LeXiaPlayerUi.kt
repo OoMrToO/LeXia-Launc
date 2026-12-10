@@ -110,6 +110,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.allowHardware
 import com.nuvio.tv.LeXiaCinema
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.MetaCastMember
@@ -123,7 +124,42 @@ import kotlin.math.abs
 
 /** The film's own colour (LeXia gives it), or LeXia's blue. */
 internal fun lexiaAccent(): Color =
-    LeXiaCinema.accent.takeIf { it != 0 }?.let { Color(it) } ?: Color(0xFF8AB4FF)
+    LeXiaTint.logo.takeIf { it != 0 }?.let { Color(it) }
+        ?: LeXiaCinema.accent.takeIf { it != 0 }?.let { Color(it) }
+        // No colour known: a soft white, never a colour of its own beside the logo (TV, 10 Aralık:
+        // a blue badge beside MobLand's red logo).
+        ?: Color(0xFFE8E8EC)
+
+/**
+ * The title logo's own colour (TV, 10 Aralık: logo red, badge blue, bar white): when the logo has
+ * a colour, the bar, the first badge and the highlights take it, so everything is one colour.
+ * 0 for a white or grey logo (the film's colour stays). Set anew by each player.
+ */
+internal object LeXiaTint { var logo by mutableIntStateOf(0) }
+
+/** The most colourful hue of a logo (transparent and grey pixels left out); 0 when it has none. */
+private fun logoHue(b: android.graphics.Bitmap): Int = try {
+    val s = android.graphics.Bitmap.createScaledBitmap(b, 48, 16, false)
+    val hsv = FloatArray(3)
+    val bins = DoubleArray(24)
+    val sats = DoubleArray(24)
+    var counted = 0
+    for (i in 0 until s.width) for (j in 0 until s.height) {
+        val px = s.getPixel(i, j)
+        if (android.graphics.Color.alpha(px) < 160) continue
+        counted++
+        android.graphics.Color.colorToHSV(px, hsv)
+        if (hsv[1] < 0.3f || hsv[2] < 0.25f) continue
+        val k = (hsv[0] / 15f).toInt().coerceIn(0, 23)
+        bins[k] += 1.0
+        sats[k] += hsv[1].toDouble()
+    }
+    if (s !== b) s.recycle()
+    val best = bins.indices.maxByOrNull { bins[it] } ?: -1
+    // A colour on at least a fifth of the logo's drawn part; otherwise it is a white logo.
+    if (best < 0 || counted == 0 || bins[best] < counted * 0.2) 0
+    else android.graphics.Color.HSVToColor(floatArrayOf(best * 15f + 7.5f, (sats[best] / bins[best]).toFloat().coerceIn(0.45f, 0.8f), 1f))
+} catch (_: Exception) { 0 }
 
 private val Ink = Color(0xFF111111)
 internal val Ink2 = Color(0xFF0B0B0D)
@@ -210,7 +246,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
         delay(3200)
         shown = false
     }
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
         AnimatedVisibility(shown, enter = fadeIn(tween(600)), exit = fadeOut(tween(700))) {
             Row(
@@ -254,7 +290,7 @@ internal fun LeXiaParentalGuide(
     modifier: Modifier = Modifier
 ) {
     if (warnings.isEmpty()) return
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     val age = lexiaAge()
     val shown = remember { androidx.compose.animation.core.Animatable(0f) }
     var running by remember { mutableStateOf(false) }
@@ -390,12 +426,17 @@ private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Al
     var failed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
     if (!failed) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey(logo).crossfade(true).build(),
+            // Read in software so its colour can be read (a hardware picture cannot be).
+            model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("$logo#soft").allowHardware(false).crossfade(true).build(),
             contentDescription = title,
             contentScale = ContentScale.Fit,
             alignment = alignment,
             modifier = Modifier.height(height.dp).widthIn(max = 420.dp),
-            onError = { failed = true }
+            onError = { failed = true },
+            onSuccess = { st ->
+                val bmp = (st.result.image as? coil3.BitmapImage)?.bitmap
+                if (bmp != null) LeXiaTint.logo = logoHue(bmp)
+            }
         )
     } else {
         Text(
@@ -404,6 +445,32 @@ private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Al
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/** A row that shows its children left to right and leaves out, from the first that would not fit whole, the rest. */
+@Composable
+private fun WholeOnly(modifier: Modifier = Modifier, gap: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(loose.copy(maxWidth = androidx.compose.ui.unit.Constraints.Infinity)) }
+        val space = gap.roundToPx()
+        val shown = ArrayList<androidx.compose.ui.layout.Placeable>()
+        var width = 0
+        for (p in placeables) {
+            val next = width + (if (shown.isEmpty()) 0 else space) + p.width
+            if (constraints.hasBoundedWidth && next > constraints.maxWidth) break
+            shown.add(p)
+            width = next
+        }
+        val height = shown.maxOfOrNull { it.height } ?: 0
+        layout(width, height) {
+            var x = 0
+            shown.forEach { p ->
+                p.placeRelative(x, (height - p.height) / 2)
+                x += p.width + space
+            }
+        }
     }
 }
 
@@ -496,15 +563,17 @@ private fun PillButton(
             label,
             style = TextStyle(
                 fontFamily = InterFamily,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
                 shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 10f)
             ),
             maxLines = 1,
+            // Always written under the button (TV, 10 Aralık: "tuşların işlevini bilemedim"),
+            // soft at rest and full under the remote.
             modifier = Modifier.graphicsLayer {
-                alpha = name
-                translationY = (1f - name) * -4.dp.toPx()
+                alpha = 0.55f + 0.45f * name
+                translationY = (1f - name) * -2.dp.toPx()
             }
         )
         if (text != null) {
@@ -625,7 +694,7 @@ private fun NextPill(
         Icon(Icons.Default.SkipNext, null, tint = fg, modifier = Modifier.size(20.dp))
         Text(
             "Sonraki bölüm",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = fg),
+            style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg),
             modifier = Modifier.padding(start = 8.dp)
         )
     }
@@ -841,7 +910,7 @@ internal fun LeXiaPlayerControls(
     onSubtitleClearanceChanged: (Float) -> Unit = {},
     onSubtitleTitleBoundsChanged: (Float, Float) -> Unit = { _, _ -> }
 ) {
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     val latestClearance by androidx.compose.runtime.rememberUpdatedState(onSubtitleClearanceChanged)
     val latestBounds by androidx.compose.runtime.rememberUpdatedState(onSubtitleTitleBoundsChanged)
     var clearance by remember { mutableStateOf(0f) }
@@ -963,9 +1032,10 @@ internal fun LeXiaPlayerControls(
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-              // At most five round buttons of one size; the rest wait under "⋯".
+              // At most five round buttons of one size; the rest wait under "⋯". Wide enough apart
+              // for their names, always written under them.
               Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(38.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .onFocusChanged { topHasFocus = it.hasFocus }
@@ -1067,7 +1137,7 @@ internal fun LeXiaPlayerControls(
                     Modifier.fillMaxWidth().padding(bottom = 18.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         LogoOrTitle(uiState.logo, if (series) uiState.contentName ?: uiState.title else uiState.title, 40, Alignment.BottomStart)
                         val meta = buildString {
                             if (series) {
@@ -1083,18 +1153,15 @@ internal fun LeXiaPlayerControls(
                             if (meta.isNotBlank()) {
                                 Text(
                                     meta,
-                                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.9f), letterSpacing = 0.1.sp),
+                                    style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.82f), letterSpacing = 0.2.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
                             if (badgeLabels.isNotEmpty()) {
-                                Row(
-                                    Modifier.padding(start = if (meta.isNotBlank()) 14.dp else 0.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                // Only the badges that fit whole (TV, 10 Aralık: one was cut at the edge).
+                                WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 14.dp else 0.dp), gap = 6.dp) {
                                     badgeLabels.forEachIndexed { i, label -> Badge(label, isAccent = i == 0) }
                                 }
                             }
@@ -1185,12 +1252,12 @@ internal fun LeXiaPlayerControls(
                     )
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(timeline.currentPosition), style = TimeStyle.copy(color = Color.White.copy(alpha = 0.82f)))
+                    Text(formatTime(timeline.currentPosition), style = TimeStyle.copy(color = Color.White.copy(alpha = 0.7f)))
                     if (timeline.duration > 0) {
                         val left = (timeline.duration - timeline.currentPosition).coerceAtLeast(0)
                         Text(
                             "${lexiaSpan(left)} kaldı · bitiş ${endTimeText(left, uiState.playbackSpeed)}",
-                            style = TimeStyle.copy(color = lerp(accent, Color.White, 0.6f))
+                            style = TimeStyle.copy(color = Color.White.copy(alpha = 0.7f))
                         )
                     }
                 }
@@ -1230,7 +1297,8 @@ internal fun LeXiaPlayerControls(
 }
 
 /** Times under the bar: readable from the sofa, figures of one width so they do not jitter. */
-private val TimeStyle = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+// Quiet, as on Apple TV (TV, 10 Aralık: the times were the heaviest words on screen).
+private val TimeStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum")
 
 private fun formatSpeed(rate: Float): String =
     if (rate % 1f == 0f) "${rate.toInt()}×" else "${"%.2f".format(Locale.US, rate).trimEnd('0').trimEnd('.').replace('.', ',')}×"
@@ -1512,7 +1580,7 @@ internal fun LeXiaAspectChip(text: String) {
 /** While seeking with the controls hidden: radial glow + bar at the bottom. */
 @Composable
 internal fun LeXiaSeekOverlay(viewModel: PlayerViewModel, chapters: List<PlayerChapter>, playbackSpeed: Float) {
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     val timeline by viewModel.playbackTimeline.collectAsState()
     Box(
         Modifier
@@ -1524,7 +1592,7 @@ internal fun LeXiaSeekOverlay(viewModel: PlayerViewModel, chapters: List<PlayerC
             // As with the controls up: the knob, and where the film is over it.
             LeXiaBar(timeline.currentPosition, timeline.duration, timeline.bufferedPosition, chapters, accent, true, formatTime(timeline.currentPosition))
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(timeline.currentPosition), style = TimeStyle.copy(color = Color.White.copy(alpha = 0.82f)))
+                Text(formatTime(timeline.currentPosition), style = TimeStyle.copy(color = Color.White.copy(alpha = 0.7f)))
                 if (timeline.duration > 0) {
                     val left = (timeline.duration - timeline.currentPosition).coerceAtLeast(0)
                     Text("${lexiaSpan(left)} kaldı · bitiş ${endTimeText(left, playbackSpeed)}", style = TimeStyle.copy(color = lerp(accent, Color.White, 0.6f)))
@@ -1597,7 +1665,7 @@ internal fun LeXiaPauseOverlay(
                         }
                         .onSizeChanged { logoSize = it }
                 ) {
-                    PauseLogo(uiState.logo, filmTitle, if (p > 0.5f) TextAlign.Start else TextAlign.Center)
+                    PauseLogo(uiState.logo, filmTitle, if (p > 0.5f) TextAlign.Start else TextAlign.Center, p)
                 }
                 // The short screen's lines under the logo; they fade as the long screen comes.
                 Column(
@@ -1675,12 +1743,13 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                 model = ImageRequest.Builder(LocalContext.current).data(backdrop).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom }
+                alignment = Alignment.CenterEnd,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f) }
             )
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.35f), Color.Transparent))
+                Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.32f to Color.Black.copy(alpha = 0.78f), 0.62f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent)
             )
         )
         Box(
@@ -1693,7 +1762,7 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                 .align(Alignment.BottomStart)
                 .padding(start = 64.dp, bottom = 56.dp, end = 64.dp)
                 .offset(x = shift.dp, y = (-lift).dp)
-                .widthIn(max = 620.dp),
+                .widthIn(max = 520.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -1766,25 +1835,28 @@ private fun ambientLeft(ms: Long): String {
 
 /** The pause screen's logo: large and centred; the name in large light letters when there is no logo. */
 @Composable
-private fun PauseLogo(logo: String?, title: String, textAlign: TextAlign = TextAlign.Center) {
+private fun PauseLogo(logo: String?, title: String, textAlign: TextAlign = TextAlign.Center, small: Float = 0f) {
+    // LeXia: on the long pause screen the logo is about half size, so it stays off the faces.
+    val tall = (150f - 66f * small).dp
+    val wide = (560f - 220f * small).dp
     var failed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
     if (!failed) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey(logo).crossfade(true).build(),
             contentDescription = title,
             contentScale = ContentScale.Fit,
-            alignment = Alignment.Center,
-            modifier = Modifier.height(150.dp).widthIn(max = 560.dp),
+            alignment = if (small > 0.5f) Alignment.CenterStart else Alignment.Center,
+            modifier = Modifier.height(tall).widthIn(max = wide),
             onError = { failed = true }
         )
     } else {
         Text(
             title,
-            style = TextStyle(fontFamily = InterFamily, fontSize = 44.sp, fontWeight = FontWeight.Light, color = Color.White, letterSpacing = 0.6.sp),
+            style = TextStyle(fontFamily = InterFamily, fontSize = (44f - 12f * small).sp, fontWeight = FontWeight.Light, color = Color.White, letterSpacing = 0.6.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,
-            modifier = Modifier.widthIn(max = 560.dp)
+            modifier = Modifier.widthIn(max = wide)
         )
     }
 }
@@ -1843,7 +1915,7 @@ internal fun LeXiaPostPlayOverlay(
     modifier: Modifier = Modifier,
     onDismissAutoPlay: () -> Unit = {},
 ) {
-    val accent = remember { lexiaAccent() }
+    val accent = lexiaAccent()
     // The last card stays drawn while it slides away.
     var shown by remember { mutableStateOf(mode) }
     if (mode != null) shown = mode
