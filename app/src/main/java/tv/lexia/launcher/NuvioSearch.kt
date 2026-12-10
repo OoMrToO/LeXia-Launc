@@ -132,7 +132,10 @@ internal object NuvioSearch {
                 memory.answered(videoId, gave)
                 // An answer within a moment is a search already running (or done) being joined: it
                 // says nothing of the add-on's speed and is not counted.
-                memory.addonsAnswered(answers.filterValues { it.first >= JOINED_MS })
+                // An answer that waited through the player's pause ([LeXiaNuvio.pauseSearches]) says nothing of
+                // its speed either.
+                val paused = com.nuvio.tv.LeXiaNuvio.pausedAt - started
+                memory.addonsAnswered(answers.filterValues { it.first >= JOINED_MS && (paused < 0 || it.first < paused) })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (found.error.isBlank()) found.error = e.message.orEmpty()

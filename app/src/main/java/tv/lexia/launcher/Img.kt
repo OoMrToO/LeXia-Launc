@@ -152,6 +152,9 @@ object Img {
             }
             if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
             var bmp = fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
+            // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
+            if (bmp == null && size == "original" && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
+                bmp = fetch("https://image.tmdb.org/t/p/w1280$path", width, opaque) { !a.isFinishing && into.tag === ask }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)

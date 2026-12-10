@@ -2,6 +2,7 @@
 // have (Nuvio's navigation, Hilt). Not Nuvio code: keep it minimal.
 package com.nuvio.tv
 
+import kotlinx.coroutines.flow.first
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -169,6 +170,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LaunchedEffect(near, next?.videoId) {
             if (!near || next == null || asked == next.videoId) return@LaunchedEffect
             asked = next.videoId
+            // The next episode is looked up now: the paused search goes on for it.
+            LeXiaNuvio.pauseSearches(this@LeXiaPlayerActivity, false)
             try { LeXiaNuvio.nextEpisodeSoon?.invoke(next.season, next.episode) } catch (_: Exception) {}
         }
     }
@@ -356,6 +359,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(Unit) {
+            // The film plays: the source search left behind waits ([LeXiaNuvio.pauseSearches]).
+            viewModel.uiState.first { it.isPlaying }
+            LeXiaNuvio.pauseSearches(this@LeXiaPlayerActivity, true)
+        }
+        LaunchedEffect(Unit) {
             // A jump in the position (a seek, "Devam et", the next part of a film) is not a stall.
             var lastPos = -1L
             var lastAt = 0L
@@ -423,6 +431,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         LeXiaCinema.playing = false
+    }
+
+    override fun onDestroy() {
+        // The search goes on behind the source page again.
+        if (isFinishing) LeXiaNuvio.pauseSearches(this, false)
+        super.onDestroy()
     }
 
     /**

@@ -5707,7 +5707,10 @@ class MainActivity : Activity() {
         val width = resources.displayMetrics.widthPixels
         val size = if (width > 1280) "original" else "w1280"
         Thread {
+            // The full-size picture can be several MB and not come (busy network, weak TV): then the
+            // 1280 one, so the film is never left blurred (10 Aralık, TV fotoğrafı).
             val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true)
+                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) else null
             runOnUiThread {
                 if (bmp != null) backdrops[path] = bmp
                 done(bmp)

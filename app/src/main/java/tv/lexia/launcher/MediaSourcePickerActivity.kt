@@ -52,6 +52,10 @@ class MediaSourcePickerActivity : Activity() {
         private const val AUTO_WAIT_MS = 7_000L
         /** A source that shows no picture in this long is given up (slow first start of the TV included). */
         private const val QUICK_FAIL_MS = "25000"
+        /** The list is drawn again at most this often while add-ons answer ([renderSoon]). */
+        private const val RENDER_GAP_MS = 900L
+        /** ...and not until the remote has been still this long. */
+        private const val KEY_CALM_MS = 450L
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
@@ -235,6 +239,32 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaWarmUp.player()
     }
 
+    /**
+     * The list is drawn again as add-ons answer, but not more than every [RENDER_GAP_MS] and not under
+     * a moving remote: six add-ons answering one after another rebuilt every card each time, and the
+     * remote stuttered on a weak TV (10 Aralık, cila). The first sources show at once.
+     */
+    private var lastRender = 0L
+    private var lastKeyAt = 0L
+    private var renderHeld = false
+    private val renderLater = Runnable { renderNow() }
+
+    private fun renderSoon(now: Boolean) {
+        handler.removeCallbacks(renderLater)
+        val t = android.os.SystemClock.uptimeMillis()
+        val wait = maxOf(lastRender + RENDER_GAP_MS - t, lastKeyAt + KEY_CALM_MS - t)
+        if (now || wait <= 0) renderNow() else handler.postDelayed(renderLater, wait)
+    }
+
+    private fun renderNow() {
+        handler.removeCallbacks(renderLater)
+        if (isFinishing) return
+        // The player is up: drawn when it closes.
+        if (playing != null) { renderHeld = true; return }
+        lastRender = android.os.SystemClock.uptimeMillis()
+        renderStreams()
+    }
+
     /** Sources that came while the player was up; put on the page when it closes. */
     private var heldPart: List<MediaStream>? = null
 
@@ -246,6 +276,7 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) lastKeyAt = android.os.SystemClock.uptimeMillis()
         // "Nasıldı?" is up: Geri leaves without an answer.
         if (likedScreen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) finish()
@@ -1124,7 +1155,7 @@ class MediaSourcePickerActivity : Activity() {
         // The home screen marks this title as playable.
         if (first) playback.markAvailable(film.key)
         streams = streams + fresh
-        renderStreams()
+        renderSoon(first)
         // The site of the source most likely to play is reached now: the player takes that connection.
         best()?.let { com.nuvio.tv.LeXiaWarmUp.site(it.url, it.headers) }
         // "Devam et" waiting for its site: it starts now, from the same minute; nothing else does meanwhile.
@@ -1620,7 +1651,9 @@ class MediaSourcePickerActivity : Activity() {
         }
         val stream = playing
         playing = null
+        com.nuvio.tv.LeXiaNuvio.pauseSearches(this, false)
         heldPart?.let { heldPart = null; addStreams(it) }
+        if (renderHeld) { renderHeld = false; if (streams.isNotEmpty()) renderNow() }
         val wasAuto = autoChosen
         autoChosen = false
         val why = PlayFailure.of(data?.getStringExtra(LeXiaPlayerActivity.RESULT_REASON), failedNow && PlayFailure.online(this))
