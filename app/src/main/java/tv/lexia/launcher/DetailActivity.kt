@@ -1803,8 +1803,9 @@ class DetailActivity : Activity() {
      * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
      */
     private fun showQuality(row: LinearLayout, voices: TextView) {
-        if (film.isSeries) return
-        val key = film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
+        // A series shows what its last episode played with (10 Aralık).
+        val key = if (film.isSeries) MediaPlaybackStore(this).last(film.key)
+            else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
         if (key.isEmpty()) return
         val tv = TvAbility.of(this)
         Thread {
