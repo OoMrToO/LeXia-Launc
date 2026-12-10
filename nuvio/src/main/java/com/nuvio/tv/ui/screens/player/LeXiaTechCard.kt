@@ -56,6 +56,8 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
         var lastAt = 0L
         while (true) {
             val p = viewModel.exoPlayer
+            // The other player (mpv) answers the same questions from its own properties.
+            val m = runCatching { if (viewModel.controller.isUsingMpvEngine()) viewModel.controller.mpvView?.mpv else null }.getOrNull()
             val info = runCatching { viewModel.playerMediaInfo() }.getOrDefault(PlayerMediaInfo())
             val v = runCatching { p?.videoFormat }.getOrNull()
             val a = runCatching { p?.audioFormat }.getOrNull()
@@ -67,7 +69,7 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
                 codecName(info.videoCodec ?: v?.sampleMimeType)?.let { add(it) }
                 info.hdr.distinct().forEach { add(if (it.equals("DV", true)) "Dolby Vision" else it) }
                 info.bitDepth?.takeIf { it > 8 }?.let { add("$it bit") }
-                v?.frameRate?.takeIf { it > 0f }?.let { add(String.format(Locale.US, if (it % 1f == 0f) "%.0f fps" else "%.3f fps", it).replace(".", ",")) }
+                (v?.frameRate?.takeIf { it > 0f } ?: m?.let { runCatching { it.getPropertyDouble("container-fps") }.getOrNull()?.toFloat() }?.takeIf { it > 0f })?.let { add(String.format(Locale.US, if (it % 1f == 0f) "%.0f fps" else "%.3f fps", it).replace(".", ",")) }
             }
             if (picture.isNotEmpty()) out.add("Görüntü" to picture.joinToString("  ·  "))
             val sound = lexiaQuality(info).filterNot { it == "4K" || it.endsWith("p") || it in info.hdr || it == "Dolby Vision" }
@@ -78,20 +80,31 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
             // The data rate, as the stream gives it.
             val now = System.currentTimeMillis()
             val said = (v?.bitrate ?: -1).takeIf { it > 0 }?.plus((a?.bitrate ?: 0).coerceAtLeast(0))
+                ?: m?.let { mm ->
+                    val vb = runCatching { mm.getPropertyDouble("video-bitrate") }.getOrNull() ?: 0.0
+                    val ab = runCatching { mm.getPropertyDouble("audio-bitrate") }.getOrNull() ?: 0.0
+                    (vb + ab).toInt().takeIf { it > 0 }
+                }
             if (said != null) out.add("Bit hızı" to mbps(said.toLong()))
-            val ahead = p?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) } ?: -1L
+            val ahead = p?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) }
+                ?: m?.let { mm -> runCatching { mm.getPropertyDouble("demuxer-cache-duration") }.getOrNull()?.let { (it * 1000).toLong().coerceAtLeast(0L) } }
+                ?: -1L
             if (ahead >= 0) out.add("Hazır" to "${ahead / 1000} sn ileri yüklü")
-            val dropped = runCatching { p?.videoDecoderCounters?.droppedBufferCount }.getOrNull() ?: 0
+            val dropped = runCatching { p?.videoDecoderCounters?.droppedBufferCount }.getOrNull()
+                ?: m?.let { mm -> runCatching { (mm.getPropertyInt("frame-drop-count") ?: 0) + (mm.getPropertyInt("decoder-frame-drop-count") ?: 0) }.getOrNull() }
+                ?: 0
             out.add("Atlanan kare" to if (dropped == 0) "Yok" else "$dropped")
             val newlyDropped = if (lastDropped >= 0) dropped - lastDropped else 0
             if (lastDropped < 0 || now - lastAt > 10_000L) {
                 lastDropped = dropped
                 lastAt = now
             }
-            val playing = p?.isPlaying == true
+            val mpvWaiting = m?.let { mm -> runCatching { mm.getPropertyBoolean("paused-for-cache") }.getOrNull() } == true
+            val playing = p?.isPlaying == true ||
+                (m != null && !mpvWaiting && runCatching { m.getPropertyBoolean("pause") }.getOrNull() == false)
             verdict = when {
-                p == null -> "Bu oynatıcıda ayrıntı az" to false
-                p.playbackState == androidx.media3.common.Player.STATE_BUFFERING -> "Yükleniyor: internet ya da kaynak yavaş" to true
+                p == null && m == null -> "Bu oynatıcıda ayrıntı az" to false
+                p?.playbackState == androidx.media3.common.Player.STATE_BUFFERING || mpvWaiting -> "Yükleniyor: internet ya da kaynak yavaş" to true
                 playing && ahead in 0 until 4_000 -> "İnternet yetişmiyor: çok az ileri yüklü" to true
                 newlyDropped > 8 -> "TV zorlanıyor: kareler atlanıyor" to true
                 playing -> "Akıcı oynuyor" to false
