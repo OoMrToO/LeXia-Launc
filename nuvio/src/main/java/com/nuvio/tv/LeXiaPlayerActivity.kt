@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -423,6 +424,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     private val quickFailMs: Long get() = intent.getStringExtra(EXTRA_QUICK_FAIL)?.toLongOrNull() ?: 0L
 
+    /** While "Bunu sevdiysen" is up: its hold on the remote ([SuggestionPanel]). */
+    private var panelKeys: ((android.view.KeyEvent) -> Boolean)? = null
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        panelKeys?.invoke(event)?.takeIf { it } ?: super.dispatchKeyEvent(event)
+
     override fun onResume() {
         super.onResume()
         LeXiaCinema.playing = true
@@ -583,6 +590,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val afterScene = scene and 2 != 0
         val panel = started && films.isNotEmpty() && !panelClosed && !noteShown &&
             (!afterScene || left > 90_000L)
+        // The panel comes: the player's controls go, so they neither cover it nor take the remote.
+        LaunchedEffect(panel) {
+            if (panel && viewModel.uiState.value.showControls)
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnToggleControls)
+        }
         Box(Modifier.fillMaxSize()) {
             androidx.compose.animation.AnimatedVisibility(
                 noteShown,
@@ -634,7 +646,27 @@ class LeXiaPlayerActivity : ComponentActivity() {
         onPick: (Int) -> Unit
     ) {
         val focus = remember(films.size) { List(films.size) { androidx.compose.ui.focus.FocusRequester() } }
-        androidx.activity.compose.BackHandler { onClose() }
+        // The remote stays with the panel (TV, 10 Aralık: it slipped to the player behind and nothing
+        // could be chosen or closed): Geri always closes it; a key while no card holds the focus
+        // brings it back to the card last chosen.
+        var at by remember { mutableIntStateOf(-1) }
+        var last by remember { mutableIntStateOf(0) }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            panelKeys = { e ->
+                when {
+                    e.keyCode == android.view.KeyEvent.KEYCODE_BACK -> {
+                        if (e.action == android.view.KeyEvent.ACTION_UP) onClose()
+                        true
+                    }
+                    at < 0 -> {
+                        if (e.action == android.view.KeyEvent.ACTION_DOWN) runCatching { focus.getOrNull(last)?.requestFocus() }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            onDispose { panelKeys = null }
+        }
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(150)
             runCatching { focus.firstOrNull()?.requestFocus() }
@@ -650,7 +682,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
             Text("BUNU SEVDİYSEN", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
             films.forEachIndexed { i, f ->
                 androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
-                SuggestionCard(f, accent, focus[i], focus.getOrNull(i - 1), focus.getOrNull(i + 1)) { onPick(i) }
+                SuggestionCard(f, accent, focus[i], focus.getOrNull(i - 1), focus.getOrNull(i + 1), onFocus = { on ->
+                    if (on) { at = i; last = i } else if (at == i) at = -1
+                }) { onPick(i) }
             }
             androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
             Text(
@@ -667,6 +701,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         focus: androidx.compose.ui.focus.FocusRequester,
         above: androidx.compose.ui.focus.FocusRequester?,
         below: androidx.compose.ui.focus.FocusRequester?,
+        onFocus: (Boolean) -> Unit,
         onClick: () -> Unit
     ) {
         var focused by remember { mutableStateOf(false) }
@@ -686,7 +721,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 .clip(shape)
                 .background(Color(0xFF1C1C1E))
                 .focusRequester(focus)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
                 .onPreviewKeyEvent { e ->
                     val k = e.nativeKeyEvent
                     when (k.keyCode) {
