@@ -120,6 +120,10 @@ def logo_of(c):
         logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language="tr,en,null").get("logos", [])
     except Exception:
         return ""
+    # TMDB gives an SVG logo as PNG too under the same name ending in .png (Android cannot draw SVG).
+    for x in logos:
+        if x.get("file_path", "").lower().endswith(".svg"):
+            x["file_path"] = x["file_path"][:-4] + ".png"
     logos = [x for x in logos if x.get("file_path", "").endswith(".png")]
     # A Turkish film or series never shows its English title artwork: Turkish, or none (its name is written).
     if c.get("lang") == "tr":

@@ -120,6 +120,7 @@ internal object TrailerAmbience {
             title = ui.text("", 44, Color.WHITE, 800)
             title.gravity = Gravity.CENTER
             title.maxLines = 2
+            title.ellipsize = android.text.TextUtils.TruncateAt.END
             card.addView(title, ui.ll(ui.wrap, ui.wrap, top = 18))
             age = ui.text("", 20, Color.argb(225, 255, 255, 255), 600)
             age.letterSpacing = 0.12f

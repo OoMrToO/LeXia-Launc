@@ -117,6 +117,7 @@ object MovieNight {
         val title = ui.text(film.title, 84, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.gravity = Gravity.CENTER
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 14))
         col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400).also { it.gravity = Gravity.CENTER; it.alpha = 0.9f }, ui.ll(ui.wrap, ui.wrap, top = 16))

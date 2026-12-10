@@ -644,7 +644,7 @@ class CinemaNightActivity : Activity() {
         }
         poster.setImageDrawable(null)
         Img.load(this, "w780", p.poster, ui.u(440), poster)
-        if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(760), logo, opaque = false) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(this, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false) { ok ->
             if (ok && film?.key == p.key) {
                 logo.visibility = View.VISIBLE
                 logo.postDelayed({ Fx.shine(logo) }, 600)

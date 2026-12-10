@@ -3318,6 +3318,7 @@ class MainActivity : Activity() {
         val label = ui.text("Tüm uygulamalar", 20, C.TEXT, 500)
         label.gravity = Gravity.CENTER
         label.maxLines = 1
+        label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.alpha = 0f
         card.setOnFocusChangeListener { _, f ->
             ui.lift(card, f, 1.12f, 36)

@@ -154,7 +154,7 @@ object Img {
             var bmp = fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
             if (bmp == null && size == "original" && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
-                bmp = fetch("https://image.tmdb.org/t/p/w1280$path", width, opaque) { !a.isFinishing && into.tag === ask }
+                bmp = fetch("https://image.tmdb.org/t/p/" + (if (opaque) "w1280" else "w500") + path, width, opaque) { !a.isFinishing && into.tag === ask }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)
@@ -183,6 +183,12 @@ object Img {
             if (!a.isFinishing && wanted() && into.drawable is Fx.Shimmer) into.setImageBitmap(tiny)
         }
     }
+
+    /**
+     * The TMDB size for a title logo drawn [widthPx] wide: w500 is the largest below the original,
+     * and a logo drawn wider than that came out soft on the film page (cila, 10 Aralık).
+     */
+    fun logoSize(widthPx: Int): String = if (widthPx > 560) "original" else "w500"
 
     /** True for logos so dark they would vanish on the dark hero. */
     fun isDark(b: Bitmap): Boolean {

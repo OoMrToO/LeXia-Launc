@@ -290,6 +290,7 @@ class PlatformMonthActivity : Activity() {
         val brand = HomePeek.colors(name).second
         val word = ui.text(name, 24, Fx.blend(brand, Color.WHITE, 0.25f), 800)
         word.maxLines = 1
+        word.ellipsize = android.text.TextUtils.TruncateAt.END
         chip.addView(word)
         val logo = ImageView(this)
         logo.adjustViewBounds = true

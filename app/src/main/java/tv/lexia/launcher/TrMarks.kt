@@ -59,6 +59,7 @@ internal object TrMarks {
         if (text.isEmpty()) return
         val b = ui.text(text, 13, C.TEXT, 700)
         b.maxLines = 1
+        b.ellipsize = android.text.TextUtils.TruncateAt.END
         b.background = ui.round(android.graphics.Color.argb(205, 10, 12, 18), D.BADGE)
         b.setPadding(ui.u(8), ui.u(3), ui.u(8), ui.u(3))
         val lp = ui.fl(ui.wrap, ui.wrap, android.view.Gravity.BOTTOM or android.view.Gravity.END)
