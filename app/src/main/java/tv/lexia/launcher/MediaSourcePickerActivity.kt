@@ -170,6 +170,8 @@ class MediaSourcePickerActivity : Activity() {
     private var mediaKey = ""
     /** Sources that would not play here: address → why, in plain words. */
     private val failed = HashMap<String, String>()
+    /** The last source that would not open: the same file from another add-on is tried next. */
+    private var lastFailedFile: MediaStream? = null
     /** Why the last one would not play; shown above the list. */
     private var lastFailure = ""
     /** The source playing now was chosen by LeXia, not by the viewer: should it fail, the next is tried. */
@@ -1009,6 +1011,7 @@ class MediaSourcePickerActivity : Activity() {
         wrongHidden.clear()
         addonSubtitles = emptyList()
         failed.clear()
+        lastFailedFile = null
         lastFailure = ""
         autoRetries = 0
         focusedUrl = ""
@@ -1040,7 +1043,10 @@ class MediaSourcePickerActivity : Activity() {
 
         var open = 2
         fun partial(part: List<MediaStream>) = runOnUiThread {
-            if (mine == generation && !isFinishing) addStreams(part)
+            if (mine == generation && !isFinishing) {
+                addStreams(part)
+                smartStart()
+            }
         }
         fun finished() = runOnUiThread {
             if (mine != generation || isFinishing) return@runOnUiThread
@@ -1229,6 +1235,9 @@ class MediaSourcePickerActivity : Activity() {
             .sortedWith(
                 // What this TV cannot show well (or a cinema copy) never comes first.
                 compareByDescending<IndexedValue<MediaStream>> { it.value.tags.tier(tv) > 0 }
+                    // Sessiz yedek: the same file (its size to the byte) from another add-on, after it
+                    // failed from one; the address differs, the film, sound and picture do not.
+                    .thenByDescending { twinOfFailed(it.value) }
                     // A site that just would not open here goes behind the others (another link of it
                     // usually fails the same way); it is still tried when nothing else is left.
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
@@ -1256,6 +1265,38 @@ class MediaSourcePickerActivity : Activity() {
             )
             .map { it.value }
     }
+
+    /**
+     * Akıllı başlangıç (10 Aralık, "hız istiyorum"): from what LeXia knows of each add-on, the film
+     * starts as soon as nothing better can come, instead of on a timer. Every add-on that has ever
+     * brought a Türkçe dublaj copy (and is not slow) has answered, and either a Full HD source is
+     * here or every add-on worth waiting for has answered. Until each add-on has a record, the
+     * timers decide as before.
+     */
+    private fun smartStart() {
+        if (auto == Auto.NO || !searching || resumeSite.isNotEmpty() || favoriteName.isNotBlank() || streams.isEmpty()) return
+        val records = memory.addonRecords()
+        if (records.values.none { it.searches >= 3 }) return
+        val answered = NuvioSearch.notes.answered
+        if (memory.dubAddons().any { it !in answered }) return
+        val choice = best() ?: return
+        if (choice.tags.tier(tv) == 0) return
+        val waitFor = (memory.worthWaiting() ?: return) - memory.slowAddons()
+        if (honestTier(choice) < 3 && waitFor.any { it !in answered }) return
+        // Nothing dubbed is still on its way: no extra wait for one.
+        waitedForDub = true
+        playBestNow()
+    }
+
+    /** [stream] is the same file as the source that just failed, from another site. */
+    private fun twinOfFailed(stream: MediaStream): Boolean {
+        val gone = lastFailedFile ?: return false
+        return sameFile(stream, gone) && sourceName(stream).trim().lowercase() != sourceName(gone).trim().lowercase()
+    }
+
+    /** Two sources of one file: the same size to the byte (known) and the same picture. */
+    private fun sameFile(a: MediaStream, b: MediaStream): Boolean =
+        a.url != b.url && a.sizeBytes > 0 && a.sizeBytes == b.sizeBytes && a.tags.resolution == b.tags.resolution
 
     /** Waited once more for a Türkçe dublaj copy in this search. */
     private var waitedForDub = false
@@ -1627,6 +1668,7 @@ class MediaSourcePickerActivity : Activity() {
                 lastFailure = why.text
                 if (stream != null) {
                     failed[stream.url] = why.text
+                    lastFailedFile = stream
                     if (remembered("choices") == signature(stream)) remember("choices", "")
                 }
                 val resumedFailed = stream != null && resumed != null && stream.url == resumed.url
@@ -1955,6 +1997,11 @@ class MediaSourcePickerActivity : Activity() {
 
         val tr = Locale.forLanguageTag("tr-TR")
         var number = 1
+        // Aynı dosya tek kart (10 Aralık): the same file found by several add-ons shows once, as the
+        // best of them; the others stay behind it as silent backups ([twinOfFailed]).
+        val shownFiles = HashSet<String>()
+        fun fileKey(s: MediaStream) = if (s.sizeBytes > 0) "${s.sizeBytes}|${s.tags.resolution}" else null
+        hero?.let { h -> fileKey(h)?.let { shownFiles.add(it) } }
         groups.forEach { (provider, all) ->
             val list = all.filter { it.url != hero?.url && (allFailed || it.url !in failed) && passesFilter(it) }
             if (list.isEmpty()) return@forEach
@@ -1965,6 +2012,8 @@ class MediaSourcePickerActivity : Activity() {
                 ) else list.sortedBy { it.name.lowercase(tr) }
             )
                 .sortedBy { unreliable(it) }
+                .filter { s -> fileKey(s)?.let { shownFiles.add(it) } ?: true }
+            if (ordered.isEmpty()) return@forEach
             val note = if (ordered.all { unreliable(it) }) "  ·  SIK AÇILMIYOR" else ""
             if (groupByProvider && groups.size > 1) addSectionTitle("${provider.uppercase(tr)}  ·  ${ordered.size}$note")
             // The same site's copies in one card ("PatronDortK · 8 seçenek"); OK lists them.

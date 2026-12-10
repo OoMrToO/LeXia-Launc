@@ -3,6 +3,7 @@
 # "recent" stays bool (app order switch); the film list moved to "recentFilms" in #119.
 addonMatchMode text
 addonMatchRepository text
+addons text
 ambience bool
 answered text
 appShape text
