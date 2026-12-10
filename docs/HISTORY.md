@@ -520,3 +520,4 @@ Son güncelleme: 23 Kasım 2026 (#81: sinema akıcılığı, jenerik sahnesi not
 - **Açılışta Devam et (10 Aralık, TV: yavaş, rastgele kaynak, yükleniyorda kaldı):** otomatik seçim 4 yerine 7 sn bekler; Devam et'in kaynağı açılmazsa arama sürerken 7 sn daha bekleyip en iyiyi seçer; her kaynakta 25 sn görüntü gelmezse vazgeçilir (LeXia seçtiyse sıradaki açılır). **TV'de henüz denenmedi.**
 - **TR dublaj ilk (10 Aralık):** otomatik seçimde dublaj, site kayıtlarından ve son seçimden önce; dublaj gelmediyse 7 sn daha beklenir (bir kez). **TV'de henüz denenmedi.**
 - #192 (10 Aralık): açılışta ilk "Devam et" kaynakları arka planda hazırlanır; Devam et kartında "Dublaj 1080p" satırı; dizilerde de EN İYİ KALİTE / Dil seçenekleri.
+- #193 (10 Aralık): oynatıcıda sıvı cam düğmeler (kenar ışığı filmin ilerlemesiyle kayar, `LeXiaLight`), yaylanan düğmeler ve alt çubuk (`lexiaSpring`), içerik kartında yaş bandı (`EXTRA_AGE`; kart yoksa kalite kartının başında).

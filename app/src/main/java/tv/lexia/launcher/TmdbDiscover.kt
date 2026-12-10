@@ -92,6 +92,9 @@ internal object TmdbDiscover {
      * The age rating of a title, as pick.json has it: Turkey's if TMDB knows it, else the US one
      * mapped to a Turkish band; "" when none. Blocks (asks TMDB once per title).
      */
+    /** [cert] if it was already asked for this run; null otherwise. Does not block. */
+    fun knownCert(kind: String, id: Int): String? = certs["$kind:$id"]
+
     fun cert(kind: String, id: Int): String {
         if (id <= 0) return ""
         val k = "$kind:$id"
