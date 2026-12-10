@@ -10,4 +10,5 @@
     <item name="lexia_menu" type="id" />
     <item name="lexia_anim" type="id" />
     <item name="lexia_idle_ink" type="id" />
+    <item name="focus_guard" type="id" />
 </resources>

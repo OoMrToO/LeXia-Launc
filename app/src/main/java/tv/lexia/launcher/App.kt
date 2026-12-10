@@ -81,6 +81,7 @@ class App : Application() {
                 Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)
                 Smooth.watch(a, Guard.page)
                 PageSaver.resumed(a)
+                FocusGuard.install(a)
             }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {
                 Guard.page = a.javaClass.simpleName
