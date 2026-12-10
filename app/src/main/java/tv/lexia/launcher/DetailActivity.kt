@@ -1817,7 +1817,7 @@ class DetailActivity : Activity() {
             )
             if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                voices.text = "Bulunan kopyalar:  " + langs.joinToString("  ·  ")
+                voices.text = "Dil seçenekleri:  " + langs.joinToString("  ·  ")
                 voices.visibility = View.VISIBLE
             }
             val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
@@ -1833,8 +1833,8 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 row.removeAllViews()
-                // "En iyi kopya": the best copy found that this TV can play as it is.
-                val head = ui.text("EN İYİ KOPYA", 14, C.TEXT2, 800)
+                // "En iyi kalite": the best source found that this TV can play as it is.
+                val head = ui.text("EN İYİ KALİTE", 14, C.TEXT2, 800)
                 head.letterSpacing = 0.14f
                 row.addView(head, ui.ll(ui.wrap, ui.wrap, right = 12))
                 for (b in bits) {
