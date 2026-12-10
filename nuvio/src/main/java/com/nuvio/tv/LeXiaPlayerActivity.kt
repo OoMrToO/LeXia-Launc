@@ -68,6 +68,7 @@ import androidx.compose.animation.core.animateFloat
 import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -146,9 +147,18 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private fun SoftSound(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
         val playing = state.isPlaying && !state.showLoadingOverlay
+        // The other player (mpv) has its own volume, which the player also sets for "Ses yükseltme":
+        // that level is the top of the rise, and it is put back whatever happens (cila, 10 Aralık:
+        // the soft start worked only in the film player).
+        val mpvSound = remember { MpvSound() }
         LaunchedEffect(playing) {
-            val exo = viewModel.exoPlayer ?: return@LaunchedEffect
             if (!playing) return@LaunchedEffect
+            val mpv = runCatching { if (viewModel.controller.isUsingMpvEngine()) viewModel.controller.mpvView else null }.getOrNull()
+            if (mpv != null) {
+                mpvSound.rise(mpv)
+                return@LaunchedEffect
+            }
+            val exo = viewModel.exoPlayer ?: return@LaunchedEffect
             val steps = 10
             for (i in 0..steps) {
                 runCatching { exo.volume = 0.15f + 0.85f * i / steps }
@@ -157,7 +167,39 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         // Leaving in the middle of a rise: full again.
         androidx.compose.runtime.DisposableEffect(Unit) {
-            onDispose { runCatching { viewModel.exoPlayer?.volume = 1f } }
+            onDispose {
+                runCatching { viewModel.exoPlayer?.volume = 1f }
+                runCatching { viewModel.controller.mpvView?.let { mpvSound.full(it) } }
+            }
+        }
+    }
+
+    /** The soft start on the other player: from 15 % of its own level up to it. */
+    private class MpvSound {
+        private var target: Double? = null
+        private var lastSet: Double? = null
+
+        suspend fun rise(v: com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView) {
+            val now = runCatching { v.mpv.getPropertyDouble("volume") }.getOrNull() ?: return
+            // A level LeXia did not set is the player's own (its first, or "Ses yükseltme" changed it).
+            if (lastSet == null || kotlin.math.abs(now - (lastSet ?: now)) > 0.5) target = now
+            val top = target ?: return
+            try {
+                for (i in 0..10) {
+                    val level = top * (0.15 + 0.85 * i / 10)
+                    runCatching { v.mpv.setPropertyDouble("volume", level) }
+                    lastSet = level
+                    kotlinx.coroutines.delay(50)
+                }
+            } finally {
+                full(v)
+            }
+        }
+
+        fun full(v: com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView) {
+            val top = target ?: return
+            runCatching { v.mpv.setPropertyDouble("volume", top) }
+            lastSet = top
         }
     }
 
