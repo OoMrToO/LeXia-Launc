@@ -266,6 +266,12 @@ class MediaAddonsActivity : Activity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(4) })
+        karne(scraper.name)?.let { (text, colour) ->
+            details.addView(ui.text(text, 19, colour, 500).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(4) })
+        }
         // What "Dene" found: green when it gave sources, red-ish when it did not.
         val result = synchronized(tested) { tested[scraper.id] }
         val note = when {
@@ -304,6 +310,24 @@ class MediaAddonsActivity : Activity() {
         return row
     }
 
+    /**
+     * Eklenti karnesi (10 Aralık): from LeXia's own searches, how often [name] found something to
+     * play and how long it takes to answer ("12 aramada 9 kez buldu · ortalama 4 sn"); slow
+     * ones say that they are not waited for. Null before its first search.
+     */
+    private fun karne(name: String): Pair<String, Int>? {
+        val r = records[name.trim().lowercase()] ?: return null
+        if (r.searches <= 0) return null
+        val secs = ((r.avgMs + 500) / 1000).coerceAtLeast(1)
+        val found = if (r.found == 0) "hiç bulmadı" else "${r.found} kez buldu"
+        val dub = if (r.dubbed > 0) "  ·  Türkçe dublaj getiriyor" else ""
+        return if (r.slow) "${r.searches} aramada $found  ·  ortalama $secs sn, yavaş: beklenmiyor, arkada arıyor" to Color.parseColor("#FFB074")
+        else "${r.searches} aramada $found  ·  ortalama $secs sn$dub" to if (r.found == 0) C.TEXT3 else C.TEXT2
+    }
+
+    /** The add-ons' records, read once per page. */
+    private val records by lazy { memory.addonRecords() }
+
     private fun addonCard(addon: InstalledMediaAddon, index: Int, last: Int): View {
         val card = card()
         card.addView(ui.label("STREMIO  ·  SÜRÜM ${addon.version}".uppercase(java.util.Locale.forLanguageTag("tr-TR")), C.TEXT3))
@@ -322,6 +346,9 @@ class MediaAddonsActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setLineSpacing(0f, 1.15f)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.u(8) })
+        }
+        karne(addon.name)?.let { (text, colour) ->
+            card.addView(ui.text(text, 20, colour, 500), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
         }
         // Only the server's name: the full address can be long and carry the add-on's settings.
         val host = runCatching { java.net.URI(addon.baseUrl).host }.getOrNull().orEmpty()

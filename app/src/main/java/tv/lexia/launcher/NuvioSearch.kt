@@ -26,10 +26,15 @@ internal object NuvioSearch {
     /** What the last search ran into, for telling the viewer why nothing came. */
     class Notes {
         val providers = AtomicInteger()
+        /** The add-ons that have answered so far (lower case), found something or not. */
+        @Volatile var answered: Set<String> = emptySet()
         val torrents = AtomicInteger()
         val unplayable = AtomicInteger()
         @Volatile var error: String = ""
     }
+
+    /** Answers sooner than this came from a search already running. */
+    private const val JOINED_MS = 400L
 
     @Volatile var notes = Notes()
         private set
@@ -63,6 +68,12 @@ internal object NuvioSearch {
         if (!quiet) notes = found
         val memory = SourceMemory(context)
         val waitFor = memory.worthWaiting()?.takeIf { it.isNotEmpty() }
+        // Add-ons that usually answer late: once there is something to play they are not waited for;
+        // they go on behind and what they find still comes onto the page (10 Aralık, "hız istiyorum").
+        val slow = memory.slowAddons()
+        val started = System.currentTimeMillis()
+        // Per add-on: when it answered, how many playable sources, whether one was Türkçe dublaj.
+        val answers = java.util.concurrent.ConcurrentHashMap<String, Triple<Long, Int, Boolean>>()
         val enough = CompletableDeferred<List<MediaStream>>()
         val attached = AtomicBoolean(true)
         val flow = LeXiaNuvio.streamRepository(context)
@@ -93,16 +104,25 @@ internal object NuvioSearch {
                                 }.also { if (it.isNotEmpty()) playable.add(group.addonName) }
                             }
                             gave = playable
+                            val now = System.currentTimeMillis() - started
+                            result.data.forEach { group ->
+                                val name = group.addonName.trim().lowercase()
+                                if (name.isNotEmpty() && !answers.containsKey(name)) {
+                                    val ok = group.streams.filter { !it.isTorrent() }.mapNotNull { toMediaStream(it) }
+                                    answers[name] = Triple(now, ok.size, ok.any { it.tags.turkish == "Dublaj" })
+                                }
+                            }
+                            found.answered = answers.keys.toSet()
                             found.torrents.set(torrents)
                             found.unplayable.set(unplayable)
                             if (latest.isNotEmpty() && attached.get()) onUpdate(latest)
-                            // Every provider that found something lately has answered: the rest are not waited for.
+                            // Every provider that found something lately has answered (the slow ones too
+                            // once there is something to play): the rest are not waited for. What comes
+                            // later still reaches the page through [onUpdate].
                             if (waitFor != null) {
                                 val answered = result.data.mapTo(HashSet()) { it.addonName.trim().lowercase() }
-                                if (waitFor.all { it in answered }) {
-                                    attached.set(false)
-                                    enough.complete(latest)
-                                }
+                                val needed = if (latest.isNotEmpty()) waitFor - slow else waitFor
+                                if (needed.all { it in answered }) enough.complete(latest)
                             }
                         }
                         is NetworkResult.Error -> found.error = result.message
@@ -110,6 +130,9 @@ internal object NuvioSearch {
                     }
                 }
                 memory.answered(videoId, gave)
+                // An answer within a moment is a search already running (or done) being joined: it
+                // says nothing of the add-on's speed and is not counted.
+                memory.addonsAnswered(answers.filterValues { it.first >= JOINED_MS })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (found.error.isBlank()) found.error = e.message.orEmpty()
@@ -118,11 +141,9 @@ internal object NuvioSearch {
                 enough.complete(latest)
             }
         }
-        return try {
-            runBlocking { enough.await() }
-        } finally {
-            attached.set(false)
-        }
+        // Not detached on return: add-ons not waited for still bring their sources to the page
+        // ([onUpdate]) until the whole search is over; the page drops answers of a search it left.
+        return runBlocking { enough.await() }
     }
 
     /** A Nuvio stream as LeXia's list and player take it; null when it is no video address. */

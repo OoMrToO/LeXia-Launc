@@ -407,6 +407,54 @@ internal class SourceMemory(context: Context) {
         if (rest.isEmpty()) fileOf(key).delete() else keep(key, rest)
     }
 
+    // ---------- Each add-on's record (karne, 10 Aralık) ----------
+
+    /** One add-on's record: how many searches it answered, found something in, with Türkçe dublaj, and how fast. */
+    class AddonRecord(val searches: Int, val found: Int, val dubbed: Int, val avgMs: Long) {
+        /** It usually keeps the viewer waiting: not waited for once other sources are on the page. */
+        val slow: Boolean get() = searches >= 3 && avgMs > SLOW_ADDON_MS
+    }
+
+    /**
+     * A search is over for these add-ons: [answers] holds, per add-on, when it answered (ms from
+     * the start), how many playable sources it gave and whether one was Türkçe dublaj. Never asked
+     * add-ons are not counted. The answer time is a running average leaning to the latest.
+     */
+    fun addonsAnswered(answers: Map<String, Triple<Long, Int, Boolean>>) = synchronized(LOCK) {
+        if (answers.isEmpty()) return
+        val all = try { JSONObject(preferences.getString(KEY_ADDONS, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        answers.forEach { (raw, a) ->
+            val name = raw.trim().lowercase()
+            if (name.isEmpty()) return@forEach
+            val o = all.optJSONObject(name) ?: JSONObject()
+            val n = o.optInt("n")
+            val avg = o.optLong("ms")
+            o.put("n", n + 1)
+            o.put("found", o.optInt("found") + if (a.second > 0) 1 else 0)
+            o.put("dub", o.optInt("dub") + if (a.third) 1 else 0)
+            o.put("ms", if (n == 0) a.first else (avg * 2 + a.first) / 3)
+            all.put(name, o)
+        }
+        preferences.edit().putString(KEY_ADDONS, all.toString()).apply()
+    }
+
+    /** Every add-on's record, by its name in lower case. */
+    fun addonRecords(): Map<String, AddonRecord> {
+        val all = obj(KEY_ADDONS)
+        val out = HashMap<String, AddonRecord>()
+        all.keys().forEach { k ->
+            val o = all.optJSONObject(k) ?: return@forEach
+            out[k] = AddonRecord(o.optInt("n"), o.optInt("found"), o.optInt("dub"), o.optLong("ms"))
+        }
+        return out
+    }
+
+    /** Add-ons that usually take long: not waited for once there is something to play. */
+    fun slowAddons(): Set<String> = addonRecords().filterValues { it.slow }.keys
+
+    /** Add-ons that have brought a Türkçe dublaj copy (and are not slow): worth waiting for a dubbed copy. */
+    fun dubAddons(): Set<String> = addonRecords().filterValues { it.dubbed > 0 && !it.slow }.keys
+
     // ---------- Which providers answer at all ----------
 
     /**
@@ -494,6 +542,9 @@ internal class SourceMemory(context: Context) {
         private const val KEY_HONESTY = "honesty"
         private const val KEY_SUBDELAY = "subdelay"
         private const val KEY_ANSWERED = "answered"
+        private const val KEY_ADDONS = "addons"
+        /** An add-on that answers later than this on average keeps the viewer waiting. */
+        const val SLOW_ADDON_MS = 15_000L
         /** "Son 10 aramada sonuç vermeyen sağlayıcı beklenmez." */
         const val ANSWER_SEARCHES = 10
         private const val SAME_SEARCH_MS = 15 * 60 * 1000L
