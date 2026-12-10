@@ -411,14 +411,27 @@ private fun LeXiaClock(modifier: Modifier = Modifier, style: TextStyle) {
             delay((60_000L - now % 60_000L).coerceAtLeast(1_000L))
         }
     }
-    Text(DateFormat.getTimeFormat(context).format(Date(now)), modifier = modifier, style = style, color = Dim)
+    Text(lexiaTime(context, now), modifier = modifier, style = style, color = Dim)
 }
 
 @Composable
 private fun endTimeText(remainingMs: Long, speed: Float): String {
     val context = LocalContext.current
     val end = System.currentTimeMillis() + (remainingMs / speed.coerceAtLeast(0.25f)).toLong()
-    return DateFormat.getTimeFormat(context).format(Date(end))
+    return lexiaTime(context, end)
+}
+
+/**
+ * A time of day as LeXia writes it everywhere (Ayarlar › Saat biçimi): "21:30", or "9:30 ÖS" in
+ * 12-hour form; the TV's own format (or its English "PM") is not used.
+ */
+internal fun lexiaTime(context: android.content.Context, at: Long): String {
+    val h24 = try { context.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE).getBoolean("clock24", true) } catch (_: Exception) { true }
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val m = c.get(java.util.Calendar.MINUTE)
+    if (h24) return String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), m)
+    val h = c.get(java.util.Calendar.HOUR).let { if (it == 0) 12 else it }
+    return String.format(Locale.US, "%d:%02d ", h, m) + if (c.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM) "ÖÖ" else "ÖS"
 }
 
 @Composable
@@ -568,7 +581,7 @@ private fun PillButton(
                 color = Color.White,
                 shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 10f)
             ),
-            maxLines = 1,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
             // Always written under the button (TV, 10 Aralık: "tuşların işlevini bilemedim"),
             // soft at rest and full under the remote.
             modifier = Modifier.graphicsLayer {
@@ -580,7 +593,7 @@ private fun PillButton(
             Text(
                 text,
                 style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink2),
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .background(lerp(accent, Color.White, 0.6f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 5.dp, vertical = 1.dp)
@@ -755,7 +768,7 @@ private fun TransportButton(
             }
         }
         if (showLabel) {
-            Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (focused) Ink2 else Color.White.copy(alpha = 0.82f)), maxLines = 1)
+            Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (focused) Ink2 else Color.White.copy(alpha = 0.82f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -824,7 +837,7 @@ private fun LeXiaBar(
                     if (parts.size > 1) withStyle(SpanStyle(color = Color.White.copy(alpha = 0.62f), fontWeight = FontWeight.Medium)) { append("  ·  " + parts[1]) }
                 },
                 style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White, fontFeatureSettings = "tnum"),
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset(y = (-26).dp)
@@ -1248,7 +1261,7 @@ internal fun LeXiaPlayerControls(
                     if (i >= 0) Text(
                         uiState.chapters[i].title ?: "${i + 1}. sahne",
                         style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = Color.White.copy(alpha = 0.8f)),
-                        maxLines = 1
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {

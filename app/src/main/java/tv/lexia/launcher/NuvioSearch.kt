@@ -64,6 +64,9 @@ internal object NuvioSearch {
     ): List<MediaStream> {
         // Live TV providers saying "tv" (Kool, TvVoo) are not asked for series.
         com.nuvio.tv.LeXiaLiveSources.keepOutOfSearch(context)
+        // No film on screen: a search the player paused and left paused (player kept behind) must not
+        // hold this one ([com.nuvio.tv.LeXiaNuvio.pauseSearches]).
+        if (!com.nuvio.tv.LeXiaCinema.playing) com.nuvio.tv.LeXiaNuvio.pauseSearches(context, false)
         val found = Notes()
         if (!quiet) notes = found
         val memory = SourceMemory(context)

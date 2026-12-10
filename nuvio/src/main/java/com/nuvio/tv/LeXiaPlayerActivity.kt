@@ -61,6 +61,10 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.transformations
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlin.coroutines.resume
+import androidx.compose.animation.core.animateFloat
 import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
@@ -124,6 +128,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
+                StillFrame(viewModel)
+                SoftSubtitles()
                 NextSoon(viewModel)
                 }
             }
@@ -500,12 +506,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 .background(Color.Black)
         ) {
             if (!backdrop.isNullOrBlank()) {
+                // Soft and dim, as on Apple TV: the film's mood behind the logo, not a picture to read
+                // (cila, 10 Aralık, kullanıcı seçti). Asked small and blurred small: no work for a weak TV
+                // while the film is starting.
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(backdrop).crossfade(true).build(),
+                    model = ImageRequest.Builder(LocalContext.current).data(backdrop).size(480, 270)
+                        .transformations(com.nuvio.tv.ui.util.BlurTransformation(10)).crossfade(true).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    alpha = 0.5f
+                    alpha = 0.55f
                 )
             }
             // The sides and corners dark, the middle open.
@@ -546,6 +556,148 @@ class LeXiaPlayerActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * Son kare (cila, 10 Aralık, kullanıcı seçti): while the film plays, a small copy of the picture
+     * is taken every few seconds (192×108, GPU-scaled: nothing a weak TV feels). When the source is
+     * changed, or the film stalls for more than a moment, the screen does not go black: that last
+     * picture stays, softly blurred and dimmed, with the film's logo breathing in the middle, and the
+     * film comes back out of it. A picture that cannot be copied (protected video) leaves it out.
+     */
+    @Composable
+    private fun StillFrame(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
+        var still by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        var everPlayed by remember { mutableStateOf(false) }
+        if (playing) everPlayed = true
+        LaunchedEffect(playing) {
+            if (!playing) return@LaunchedEffect
+            kotlinx.coroutines.delay(1_500)
+            while (true) {
+                copyPicture()?.let { b ->
+                    val soft = try {
+                        com.nuvio.tv.ui.util.BlurTransformation(6).transform(b, coil3.size.Size.ORIGINAL)
+                    } catch (_: Exception) { b }
+                    still = soft.asImageBitmapSafe()
+                }
+                kotlinx.coroutines.delay(4_000)
+            }
+        }
+        // Waiting: a new source loading, or a stall longer than a moment (a short one is not covered).
+        val waiting = everPlayed && state.error == null && (state.showLoadingOverlay || state.isBuffering)
+        var show by remember { mutableStateOf(false) }
+        LaunchedEffect(waiting) {
+            if (!waiting) { show = false; return@LaunchedEffect }
+            kotlinx.coroutines.delay(if (state.showLoadingOverlay) 0L else 1_200L)
+            show = true
+        }
+        val panel = state.showSourcesPanel || state.showEpisodesPanel || state.showAudioOverlay ||
+            state.showSubtitleOverlay || state.showMoreDialog || state.showSpeedDialog || state.showPauseOverlay || state.showControls
+        val picture = still
+        val shown by androidx.compose.animation.core.animateFloatAsState(
+            if (show && !panel && picture != null) 1f else 0f, tween(if (show) 250 else 450, easing = FastOutSlowInEasing), label = "still"
+        )
+        if (shown <= 0f || picture == null) return
+        val breath = androidx.compose.animation.core.rememberInfiniteTransition(label = "breath").animateFloat(
+            0.45f, 0.9f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(1_100, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "breath"
+        )
+        fun extra(name: String) = intent.getStringExtra(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        val logo = extra("logo")
+        val title = extra("title").orEmpty()
+        Box(Modifier.fillMaxSize().alpha(shown).background(Color.Black)) {
+            androidx.compose.foundation.Image(
+                picture, contentDescription = null, contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            Box(Modifier.align(Alignment.Center).alpha(breath.value), contentAlignment = Alignment.Center) {
+                var logoFailed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
+                if (!logoFailed) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build(),
+                        contentDescription = title, contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(90.dp).widthIn(max = 400.dp), onError = { logoFailed = true }
+                    )
+                } else if (title.isNotBlank()) {
+                    Text(
+                        title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 48.dp).widthIn(max = 900.dp),
+                        style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                    )
+                }
+            }
+        }
+    }
+
+    /** Subtitles come and go softly ([LeXiaSoftSubtitles]); the player's subtitle view is looked for again now and then. */
+    @Composable
+    private fun SoftSubtitles() {
+        LaunchedEffect(Unit) {
+            val soft = LeXiaSoftSubtitles()
+            try {
+                while (true) {
+                    window?.decorView?.let { soft.follow(it) }
+                    kotlinx.coroutines.delay(1_500)
+                }
+            } finally {
+                soft.stop()
+            }
+        }
+    }
+
+    /** A small copy of what the video shows now, or null (no picture, protected, or nearly black). */
+    private suspend fun copyPicture(): android.graphics.Bitmap? {
+        val surface = findVideo(window?.decorView ?: return null) ?: return null
+        if (surface.width <= 0 || surface.height <= 0) return null
+        val out = android.graphics.Bitmap.createBitmap(192, 108, android.graphics.Bitmap.Config.ARGB_8888)
+        val ok = when (surface) {
+            is android.view.TextureView -> try { surface.getBitmap(out); true } catch (_: Exception) { false }
+            is android.view.SurfaceView -> kotlinx.coroutines.suspendCancellableCoroutine { c ->
+                try {
+                    if (!surface.holder.surface.isValid) { c.resume(false); return@suspendCancellableCoroutine }
+                    android.view.PixelCopy.request(surface, out, { r -> if (c.isActive) c.resume(r == android.view.PixelCopy.SUCCESS) },
+                        android.os.Handler(android.os.Looper.getMainLooper()))
+                } catch (_: Exception) { if (c.isActive) c.resume(false) }
+            }
+            else -> false
+        }
+        if (!ok || dark(out)) { out.recycle(); return null }
+        return out
+    }
+
+    /** The video's own surface: the first SurfaceView or TextureView that is not the subtitles' overlay. */
+    private fun findVideo(view: android.view.View): android.view.View? {
+        if ((view is android.view.SurfaceView || view is android.view.TextureView) &&
+            !view.javaClass.name.contains("Subtitle", ignoreCase = true)) return view
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) findVideo(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    /** Nearly black (a fade, a protected picture): not kept. */
+    private fun dark(b: android.graphics.Bitmap): Boolean {
+        var sum = 0L
+        var n = 0
+        var y = 4
+        while (y < b.height) {
+            var x = 4
+            while (x < b.width) {
+                val p = b.getPixel(x, y)
+                sum += (android.graphics.Color.red(p) + android.graphics.Color.green(p) + android.graphics.Color.blue(p)) / 3
+                n++
+                x += 12
+            }
+            y += 12
+        }
+        return n == 0 || sum / n < 14
+    }
+
+    private fun android.graphics.Bitmap.asImageBitmapSafe(): androidx.compose.ui.graphics.ImageBitmap? =
+        try { asImageBitmap() } catch (_: Exception) { null }
 
     /** Draws only the bottom [fill] (0..1) of the content: a level rising like sand in an hourglass. */
     private fun Modifier.risingFill(fill: Float): Modifier = this.drawWithContent {

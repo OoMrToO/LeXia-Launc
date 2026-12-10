@@ -3278,6 +3278,7 @@ class MainActivity : Activity() {
         val sub = ui.text("", 16, C.TEXT3, 500)
         sub.gravity = Gravity.CENTER
         sub.maxLines = 1
+        sub.ellipsize = TextUtils.TruncateAt.END
         sub.alpha = 0f
 
         card.setOnFocusChangeListener { _, f ->
@@ -3327,6 +3328,7 @@ class MainActivity : Activity() {
         val label = ui.text("Tüm uygulamalar", 20, C.TEXT, 500)
         label.gravity = Gravity.CENTER
         label.maxLines = 1
+        label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.alpha = 0f
         card.setOnFocusChangeListener { _, f ->
             ui.lift(card, f, 1.12f, 36)
@@ -4366,7 +4368,7 @@ class MainActivity : Activity() {
         val div = View(this)
         div.setBackgroundColor(C.STROKE)
         panel.addView(div, ui.ll(ui.match, maxOf(1, ui.u(1)), left = 26, right = 26, top = 16, bottom = 16))
-        val own = menuRow("Launcher ayarları")
+        val own = menuRow("LeXia ayarları")
         own.setOnClickListener {
             closeMenu()
             idleOff()

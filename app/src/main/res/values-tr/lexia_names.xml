@@ -56,4 +56,8 @@
     <string name="simkl_sync_info_manual">LeXia\'da yaptığın değişiklikler hemen Simkl\'a gönderilir. Uzak değişiklikleri daha erken kontrol ettirmek istediğinde Şimdi eşitle\'ye bas.</string>
     <string name="party_sign_in_required">Birlikte izlemeyi kullanmak için LeXia hesabınıza giriş yapın.</string>
     <string name="party_invite_share">Kodu da paylaşabilirsiniz. Arkadaşlarınız kodu herhangi bir LeXia uygulamasında Birlikte izleme ekranına girebilir.</string>
+    <string name="library_source_nuvio">LEXIA</string>
+    <string name="custom_server_error_official_active">Bu resmi sunucudur ve zaten seçilidir.</string>
+    <string name="custom_server_error_official_available">Bu resmi sunucudur. Geri dönmek için bu pencereyi kapatıp Resmi sunucuyu kullan seçeneğini seçin.</string>
+    <string name="collections_file_description">İndirilenler klasöründeki koleksiyon dosyasını okur.</string>
 </resources>

@@ -502,6 +502,7 @@ class TrailerActivity : Activity() {
         pauseTitle.gravity = Gravity.CENTER
         pauseTitle.maxWidth = ui.u(1300)
         pauseTitle.maxLines = 2
+        pauseTitle.ellipsize = android.text.TextUtils.TruncateAt.END
         pauseTitle.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(150, 0, 0, 0))
         pauseBox.addView(pauseTitle, ui.ll(ui.wrap, ui.wrap))
         val pauseHint = ui.text("OK: devam et   ·   ▲ seçenekler", 20, C.TEXT2, 600)

@@ -481,7 +481,7 @@ internal object TmdbDiscover {
             val turkish = o.optString("original_language") == "tr"
             val noWords = all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
             (all.firstOrNull { it.optString("iso_639_1") == "tr" } ?: if (turkish) noWords else all.firstOrNull { it.optString("iso_639_1") == "en" } ?: noWords)
-                ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", it) }
+                ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", Net.raster(it)) }
         }
         if (p.runtime <= 0) {
             val minutes = if (kind == "tv") o.optJSONArray("episode_run_time")?.optInt(0) ?: 0 else o.optInt("runtime")

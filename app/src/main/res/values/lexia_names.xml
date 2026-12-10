@@ -47,7 +47,7 @@
     <string name="trakt_disconnect_subtitle">This will disconnect your Trakt account from LeXia.</string>
     <string name="profile_custom_avatar_web_panel_note">Custom avatar URLs can be configured from the LeXia web panel.</string>
     <string name="profile_background_member_note">Custom background URLs can be configured from the LeXia web panel.</string>
-    <string name="profile_pin_overlay_forgot_hint">Forgot PIN? Reset it from your LeXia account on nuvio website.</string>
+    <string name="profile_pin_overlay_forgot_hint">Forgot PIN? Reset it from your LeXia account.</string>
     <string name="p2p_consent_body">This stream uses peer-to-peer (P2P) technology. By enabling P2P, you acknowledge and agree that:\n\n\u2022 Your IP address will be visible to other peers in the network\n\u2022 You are solely responsible for the content you access\n\u2022 You confirm you have the legal right to stream this content in your jurisdiction\n\u2022 LeXia does not host, distribute, or control any P2P content\n\u2022 LeXia bears no liability for any legal consequences arising from your use of P2P streaming\n\nYou use this feature entirely at your own risk. P2P can be disabled anytime in Settings.</string>
     <string name="layout_selection_welcome">Welcome to LeXia</string>
     <string name="account_sign_in_description">Sign in to sync your library, watch progress, addons, and plugins across devices. Library sync uses LeXia Sync when Trakt is not connected, and watch progress can use either Trakt or LeXia Sync.</string>
@@ -59,4 +59,8 @@
     <string name="simkl_sync_info_manual">Changes made in LeXia are sent to Simkl immediately. Use Sync now whenever you want LeXia to check for remote changes sooner.</string>
     <string name="party_sign_in_required">Sign in to your LeXia account to use watch parties.</string>
     <string name="party_invite_share">Or share the code. Friends can enter it in Watch party on any LeXia app.</string>
+    <string name="library_source_nuvio">LEXIA</string>
+    <string name="custom_server_error_official_active">This is the official server and is already selected.</string>
+    <string name="custom_server_error_official_available">This is the official server. Close this dialog and choose Use official server to switch back.</string>
+    <string name="collections_file_description">Reads the collections file from the Downloads folder.</string>
 </resources>

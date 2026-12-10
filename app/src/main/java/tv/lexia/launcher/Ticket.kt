@@ -55,6 +55,7 @@ internal object Ticket {
         col.addView(ui.label("SİNEMA BİLETİ", GOLD))
         val name = ui.text(film.title, 36, C.TEXT, 800)
         name.maxLines = 2
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
         name.letterSpacing = -0.01f
         col.addView(name, ui.ll(ui.u(460), ui.wrap, top = 10))
         col.addView(ui.text(MovieNight.day(at), 24, C.TEXT, 600), ui.ll(ui.wrap, ui.wrap, top = 14))

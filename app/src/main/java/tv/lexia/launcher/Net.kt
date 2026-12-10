@@ -97,10 +97,10 @@ object Net {
     private fun diskFile(dir: File, address: String) = File(dir, address.hashCode().toUInt().toString(16) + "_" + address.length)
 
     /** Puts a picture in the disk folder now (nothing is decoded); true when it is there. */
-    fun keep(address: String): Boolean = onDisk(address) || cachedBytes(address) != null
+    fun keep(address: String): Boolean = onDisk(address) || cachedBytes(raster(address)) != null
 
     /** The picture is already in the disk folder (it will show without the internet). */
-    fun onDisk(address: String): Boolean = diskCache?.let { diskFile(it, address).exists() } == true
+    fun onDisk(address: String): Boolean = diskCache?.let { diskFile(it, raster(address)).exists() } == true
 
     /** TMDB pictures never change for a path, so they are read from disk when we have them. */
     private fun cachedBytes(address: String): ByteArray? {
@@ -174,9 +174,18 @@ object Net {
         try { diskCache?.let { diskFile(it, address).delete() } } catch (e: Exception) { }
     }
 
+    /**
+     * TMDB keeps some title logos as SVG, which Android cannot draw: TMDB gives the same logo as PNG
+     * under the same name ending in .png. Without this the film's logo never came and its name was
+     * written instead (cila, 10 Aralık).
+     */
+    fun raster(address: String): String =
+        if ((address.startsWith("https://image.tmdb.org/") || address.startsWith("/")) && address.endsWith(".svg", ignoreCase = true))
+            address.dropLast(4) + ".png" else address
+
     /** Decode an image, shrunk to roughly the given width. */
     fun bitmap(address: String, maxWidth: Int, opaque: Boolean, wanted: () -> Boolean = { true }): Bitmap? {
-        val data = cachedBytes(address) ?: return null
+        val data = cachedBytes(raster(address)) ?: return null
         // No longer wanted (the remote moved on while it downloaded): kept on disk, not decoded. A
         // full-screen picture decodes to about 8 MB, which a weak TV feels when several pile up.
         if (!wanted()) return null

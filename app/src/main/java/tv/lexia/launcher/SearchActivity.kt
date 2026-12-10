@@ -458,6 +458,7 @@ class SearchActivity : Activity() {
         tile.clipToOutline = true
         val t = ui.text(name, 24, C.TEXT, 800)
         t.maxLines = 1
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
         lp.setMargins(ui.u(20), 0, ui.u(16), ui.u(16))
         tile.addView(t, lp)

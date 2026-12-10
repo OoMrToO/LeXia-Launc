@@ -691,6 +691,7 @@ class WeekendActivity : Activity() {
             col.addView(face, ui.ll(ui.u(84), ui.u(84)))
             val name = ui.text(c.name.substringBefore(' ') + " " + c.name.substringAfterLast(' ').take(1) + ".", 15, C.TEXT2, 600)
             name.maxLines = 1
+            name.ellipsize = android.text.TextUtils.TruncateAt.END
             col.addView(name, ui.ll(ui.wrap, ui.wrap, top = 8))
             cast.addView(col, ui.ll(ui.u(110), ui.wrap, right = 12))
         }

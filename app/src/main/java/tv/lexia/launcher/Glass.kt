@@ -44,6 +44,7 @@ object Glass {
         val t = ui.text(text, 23, C.TEXT, 600)
         t.maxWidth = ui.u(1300)
         t.maxLines = 2
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
         strip.addView(t)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         lp.bottomMargin = ui.u(60)

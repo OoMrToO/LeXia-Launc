@@ -213,12 +213,12 @@ object YerliTv {
     /** The best logo of a series: Turkish, then English, then one without words; "" when none. */
     private fun logoOf(d: JSONObject): String {
         val a = d.optJSONObject("images")?.optJSONArray("logos") ?: return ""
-        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("file_path").let { f -> f.startsWith("/") && (f.endsWith(".png") || f.endsWith(".jpg")) } }
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("file_path").let { f -> f.startsWith("/") && (f.endsWith(".png") || f.endsWith(".jpg") || f.endsWith(".svg")) } }
         val pick = all.firstOrNull { it.optString("iso_639_1") == "tr" }
             // A Turkish series never gets its English title artwork.
             ?: all.firstOrNull { it.optString("iso_639_1") == "en" && d.optString("original_language") != "tr" }
             ?: all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
-        return pick?.optString("file_path").orEmpty()
+        return pick?.optString("file_path").orEmpty().let { Net.raster(it) }
     }
 
         private fun channelOf(networks: JSONArray?): String? {

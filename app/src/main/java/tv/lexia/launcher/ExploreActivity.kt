@@ -635,7 +635,7 @@ class ExploreActivity : Activity() {
         "2010" -> "2010'lar"
         "2000" -> "2000'ler"
         "old" -> "2000'den önce"
-        else -> "Bütün yıllar"
+        else -> "Tüm yıllar"
     }
 
     private fun sortName() = when (sort) {
@@ -665,18 +665,18 @@ class ExploreActivity : Activity() {
         val platforms = all.filter { ofKind(it) }.flatMap { platformsOf(it) }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }
         val rows = listOf<Pair<String, String>>(
-            "Tür" to genre.ifEmpty { "Bütün türler" }.replace(",", " + "),
+            "Tür" to genre.ifEmpty { "Tüm türler" }.replace(",", " + "),
             "Nerede" to where.ifEmpty { "Her yerde" },
             "Süre" to lengthName(),
             "Yıl" to yearsName(),
-            "Puan" to if (minScore > 0) "IMDb ${minScore.toInt()} ve üstü" else "Bütün puanlar",
+            "Puan" to if (minScore > 0) "IMDb ${minScore.toInt()} ve üstü" else "Tüm puanlar",
             "Durum" to stateName(),
             "Sırala" to sortName(),
             "Yerli / yabancı" to when (origin) { "local" -> "Yerli listesi"; "foreign" -> "Yerli listesi dışında"; else -> "Tümü" },
             "Yapım ülkesi" to (country.takeIf { it.isNotEmpty() }?.let { countryName(it) } ?: "Tüm ülkeler"),
-            "Oyuncu" to actor.ifEmpty { "Bütün oyuncular" },
-            "Yönetmen" to director.ifEmpty { "Bütün yönetmenler" },
-            "Dil" to (language.takeIf { it.isNotEmpty() }?.let { languageName(it) } ?: "Bütün diller"),
+            "Oyuncu" to actor.ifEmpty { "Tüm oyuncular" },
+            "Yönetmen" to director.ifEmpty { "Tüm yönetmenler" },
+            "Dil" to (language.takeIf { it.isNotEmpty() }?.let { languageName(it) } ?: "Tüm diller"),
             // What "Akıllı bul" was: ready-made searches, now inside Süz (one button less on the page).
             "Hazır seçimler" to (smart?.first ?: "Bu akşam kısa, 8+ bilim kurgu…")
         )
@@ -703,9 +703,9 @@ class ExploreActivity : Activity() {
         run {
             when (i) {
                 0 -> {
-                    // Several genres: each pick adds or removes one; "Bütün türler" clears.
+                    // Several genres: each pick adds or removes one; "Tüm türler" clears.
                     val chosen = genre.split(',').filter { it.isNotEmpty() }
-                    val labels = listOf("Bütün türler") + genres.map { if (it in chosen) "✓  $it" else it }
+                    val labels = listOf("Tüm türler") + genres.map { if (it in chosen) "✓  $it" else it }
                     Dialogs.chooseOne(this, "Tür (birden çok seçilebilir)", labels, 0) {
                         genre = if (it == 0) "" else {
                             val g = genres[it - 1]
@@ -726,13 +726,13 @@ class ExploreActivity : Activity() {
                 3 -> {
                     val v = listOf("", "now", "last", "3y", "2020", "2010", "2000", "old")
                     val y = thisYear()
-                    Dialogs.chooseOne(this, "Yıl", listOf("Bütün yıllar", "Bu yıl ($y)", "Geçen yıl (${y - 1})", "Son 3 yıl", "2020'ler", "2010'lar", "2000'ler", "2000'den önce"), v.indexOf(years).coerceAtLeast(0)) {
+                    Dialogs.chooseOne(this, "Yıl", listOf("Tüm yıllar", "Bu yıl ($y)", "Geçen yıl (${y - 1})", "Son 3 yıl", "2020'ler", "2010'lar", "2000'ler", "2000'den önce"), v.indexOf(years).coerceAtLeast(0)) {
                         years = v[it]; apply()
                     }
                 }
                 4 -> {
                     val v = listOf(0.0, 6.0, 7.0, 8.0)
-                    Dialogs.chooseOne(this, "Puan", listOf("Bütün puanlar", "IMDb 6 ve üstü", "IMDb 7 ve üstü", "IMDb 8 ve üstü"), v.indexOf(minScore).coerceAtLeast(0)) {
+                    Dialogs.chooseOne(this, "Puan", listOf("Tüm puanlar", "IMDb 6 ve üstü", "IMDb 7 ve üstü", "IMDb 8 ve üstü"), v.indexOf(minScore).coerceAtLeast(0)) {
                         minScore = v[it]; apply()
                     }
                 }
@@ -763,7 +763,7 @@ class ExploreActivity : Activity() {
                         .take(40).map { it.key }
                     val now = if (i == 9) actor else director
                     val shown = (listOfNotNull(now.takeIf { it.isNotEmpty() }) + names).distinct()
-                    Dialogs.chooseOne(this, if (i == 9) "Oyuncu" else "Yönetmen", listOf(if (i == 9) "Bütün oyuncular" else "Bütün yönetmenler") + shown,
+                    Dialogs.chooseOne(this, if (i == 9) "Oyuncu" else "Yönetmen", listOf(if (i == 9) "Tüm oyuncular" else "Tüm yönetmenler") + shown,
                         (shown.indexOf(now) + 1).coerceAtLeast(0)) {
                         val v = if (it == 0) "" else shown[it - 1]
                         if (i == 9) actor = v else director = v
@@ -772,7 +772,7 @@ class ExploreActivity : Activity() {
                 }
                 11 -> {
                     val codes = LANGS.map { it.first }
-                    Dialogs.chooseOne(this, "Dil (özgün)", listOf("Bütün diller") + LANGS.map { it.second }, codes.indexOf(language) + 1) { selected ->
+                    Dialogs.chooseOne(this, "Dil (özgün)", listOf("Tüm diller") + LANGS.map { it.second }, codes.indexOf(language) + 1) { selected ->
                         language = if (selected == 0) "" else codes[selected - 1]
                         if (language.isEmpty()) apply() else Thread {
                             // The language is on each title's TMDB page, read once (as for the country).

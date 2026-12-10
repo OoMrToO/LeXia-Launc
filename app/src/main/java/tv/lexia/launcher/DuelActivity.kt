@@ -249,12 +249,14 @@ class DuelActivity : Activity() {
         val t = ui.text(p.title, 88, C.TEXT, 800)
         t.letterSpacing = -0.02f
         t.maxLines = 2
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
         t.gravity = Gravity.CENTER
         col.addView(t, ui.ll(ui.wrap, ui.wrap, top = 14))
         if (p.tagline.isNotBlank()) {
             val tag = ui.text(p.tagline, 28, C.TEXT, 400)
             tag.gravity = Gravity.CENTER
             tag.maxLines = 2
+            tag.ellipsize = android.text.TextUtils.TruncateAt.END
             tag.alpha = 0.9f
             col.addView(tag, ui.ll(ui.wrap, ui.wrap, top = 14))
         }
