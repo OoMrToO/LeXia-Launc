@@ -352,7 +352,7 @@ class ExploreActivity : Activity() {
             .distinctBy { it.key }
             // Tekrar ayıklama: the same IMDb title under two TMDB entries shows once (only when sure).
             .distinctBy { it.imdbId.ifBlank { it.key } }
-            .sortedByDescending { it.imdb }
+            .sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release }.thenByDescending { yearOf(it) })
     }
 
     private fun platformsOf(p: Pick) = (listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where).distinct()
@@ -884,7 +884,9 @@ class ExploreActivity : Activity() {
     private var more: View? = null
 
     /** A title's score for the order: IMDb's from LeXia's list, else TMDB's (titles asked of TMDB). */
-    private fun scoreOf(p: Pick): Double = if (p.imdb > 0) p.imdb else TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
+    private fun scoreOf(p: Pick): Double = if (p.imdb > 0) p.imdb
+        else if (p.tmdb > 0) p.tmdb
+        else TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
 
     private fun ordered(list: List<Pick>): List<Pick> = when (sort) {
         // Years chosen and no order: the newest year first (the better scored first within it).
@@ -1053,6 +1055,7 @@ class ExploreActivity : Activity() {
     }
 
     private fun showRowsNow() {
+        rowSeenKeys.clear()
         val mine = all.filter { ofKind(it) && inGenrePage(it) }
         val noun = if (kind == "tv") "dizi" else "film"
         val sub = genrePage.isNotEmpty()
@@ -1122,6 +1125,7 @@ class ExploreActivity : Activity() {
     }
 
     private enum class Style { POSTER, WIDE, RANK }
+    private val rowSeenKeys = HashSet<String>()
 
     private fun currentTab() = if (channels) "yerli" else kind
 
@@ -1345,7 +1349,8 @@ class ExploreActivity : Activity() {
     private fun addRow(title: String, items: List<Pick>, style: Style = Style.POSTER, more: ((Int) -> List<Pick>)? = null) {
         if (defer { addRow(title, items, style, more) }) return
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
-        if (items.isEmpty() && !online) return
+        val unique = items.filter { rowSeenKeys.add(seenKey(it)) }
+        if (unique.isEmpty() && !online) return
         addRowTitle(title)
         var rank = 0
         fun make(p: Pick): View = when (style) {
@@ -1365,7 +1370,7 @@ class ExploreActivity : Activity() {
         scroll.addView(line)
         grid.addView(scroll, ui.ll(ui.match, ui.wrap, bottom = 34))
         val seen = HashSet<String>()
-        val start = items.take(20)
+        val start = unique.take(20)
         start.forEach { p -> seen.add(seenKey(p)); line.addView(make(p)) }
         if (more == null) return
         var page = 1
@@ -1381,7 +1386,7 @@ class ExploreActivity : Activity() {
                         page++
                         runOnUiThread {
                             if (isFinishing || g != gen) return@runOnUiThread
-                            val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                            val fresh = next.filter { seen.add(seenKey(it)) && rowSeenKeys.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
                             line.removeView(c)
                             if (fresh.isEmpty() && next.isEmpty()) {
                                 Glass.toast(this, "Bu satırda başka yapım bulunamadı")

@@ -228,6 +228,9 @@ class MainActivity : Activity() {
     private lateinit var contShelf: LinearLayout
     /** "Platformlar": one tile per streaming platform; a tile shows what is new there. */
     private lateinit var platShelf: LinearLayout
+    private lateinit var platNewShelf: LinearLayout
+    private lateinit var platNewRow: LinearLayout
+    private var platNewSig = ""
     private lateinit var platRow: LinearLayout
     private var platSig = "-"
     /** The top half while the remote is in the rows: the poster under it, as on Apple TV. */
@@ -577,6 +580,7 @@ class MainActivity : Activity() {
         root.addView(forYouShelf, ui.ll(m, ui.u(POSTER_H)))
         for ((title, set) in listOf<Pair<String, (Pair<LinearLayout, LinearLayout>) -> Unit>>(
             "YENİ SEZONLAR" to { b -> seasonShelf = b.first; seasonRow = b.second },
+            "PLATFORMLARA YENİ GELENLER" to { b -> platNewShelf = b.first; platNewRow = b.second },
             "TAKİP ETTİKLERİN" to { b -> followShelf = b.first; followRow = b.second },
             "KENDİ LİSTELERİN" to { b -> mineShelf = b.first; mineRow = b.second }
         )) {
@@ -1206,6 +1210,7 @@ class MainActivity : Activity() {
         mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
         platShelf.visibility = vis("plat", platRow.childCount > 0 && on)
+        platNewShelf.visibility = vis("platnew", platNewRow.childCount > 0)
         recentShelf.visibility = vis("recent", recentRow.childCount > 0)
         updateRootHeight()
         fadeRows()
@@ -1239,7 +1244,37 @@ class MainActivity : Activity() {
     }
 
     /** One tile per platform with new titles today, the user's own platforms first. */
+    /**
+     * "Platformlara yeni gelenler": what came to the platforms you chose (all, if none), the latest
+     * arrival first, with the platform and the day under each poster.
+     */
+    private fun refreshPlatformNew() {
+        val list = streamingFirst().filter { !Remote.isHidden(it) }
+            .sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release })
+            .distinctBy { it.key }.take(24)
+        val sig = list.joinToString("|") { it.key + it.provider + it.added }
+        if (sig == platNewSig) return
+        platNewSig = sig
+        platNewRow.removeAllViews()
+        for (p in list) platNewRow.addView(posterCard(p, "platnew", "", arrivedLine(p)))
+        showTopRows()
+    }
+
+    /** "Netflix · bugün geldi", "Disney+ · yeni sezon", or the platform alone when the day is not known. */
+    private fun arrivedLine(p: Pick): String {
+        val d = daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
+        val day = when (d) { null -> ""; 0 -> "bugün"; 1 -> "dün"; else -> "$d gün önce" }
+        val what = when {
+            p.newSeason && day.isNotEmpty() -> "yeni sezon $day"
+            p.newSeason -> "yeni sezon"
+            day.isNotEmpty() -> "$day geldi"
+            else -> ""
+        }
+        return if (what.isEmpty()) p.provider else "${p.provider}  ·  $what"
+    }
+
     private fun refreshPlatforms() {
+        refreshPlatformNew()
         val pool = (platformList + allPicks + localList).distinctBy { it.key }
         val by = LinkedHashMap<String, MutableList<Pick>>()
         for (p in platformList) if (p.provider.isNotEmpty()) by.getOrPut(p.provider) { ArrayList() }.add(p)
@@ -1255,7 +1290,7 @@ class MainActivity : Activity() {
         platSig = sig
         platRow.removeAllViews()
         for ((name, films) in order.take(12)) {
-            val fresh = films.sortedByDescending { it.release }
+            val fresh = films.sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release })
             platRow.addView(platformTile(name, fresh))
         }
         showTopRows()
@@ -1434,6 +1469,7 @@ class MainActivity : Activity() {
         "mylists" -> mineShelf to ui.u(POSTER_H)
         "cont" -> contShelf to ui.u(POSTER_H)
         "plat" -> platShelf to ui.u(PLAT_H)
+        "platnew" -> platNewShelf to ui.u(POSTER_H)
         "recent" -> recentShelf to ui.u(POSTER_H)
         else -> shelf to ui.u(SHELF_H)
     }
@@ -2731,6 +2767,18 @@ class MainActivity : Activity() {
     )
 
     /** Name of a row for menus: genre rows by their genre once chosen. */
+    /** "Platformlarda yeni" with the day it came: "YENİ SEZON", "BUGÜN GELDİ", "3 GÜN ÖNCE GELDİ". */
+    private fun arrivedTag(p: Pick): String {
+        val d = daysUntil(p.added)?.let { -it }
+        val when_ = when {
+            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else p.provider.uppercase(tr).ifEmpty { "PLATFORMA BAĞLI" }
+            d == 0 -> "BUGÜN"
+            d == 1 -> "DÜN"
+            else -> "$d GÜN ÖNCE"
+        }
+        return if (p.newSeason) "YENİ SEZON  ·  $when_ BAŞLADI" else "PLATFORMA $when_ GELDİ"
+    }
+
     private fun rowTitle(id: String): String? {
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
@@ -5551,7 +5599,7 @@ class MainActivity : Activity() {
                 shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN -> "BU AKŞAM İÇİN KISA"
                 p.key == moodFilmKey && pickIndex != 0 -> "HAVAYA GÖRE"
                 // The platform's name is on the coloured badge under the title.
-                p.provider.isNotEmpty() -> "PLATFORMLARDA YENİ"
+                p.provider.isNotEmpty() -> arrivedTag(p)
                 p.isSeries -> "HAFTANIN DİZİLERİ"
                 "cinema" in prefs.heroKinds && cinema.any { it.key == p.key } -> "ŞU AN SİNEMADA"
                 pickIndex == 0 -> "GÜNÜN FİLMİ"

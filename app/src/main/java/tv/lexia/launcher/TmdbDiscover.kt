@@ -135,6 +135,16 @@ internal object TmdbDiscover {
         if (map.isNotEmpty()) synchronized(genres) { genres[kind] = map } else genresFailed[kind] = System.currentTimeMillis()
         return map
     }
+    private fun genreKey(name: String): String = name.lowercase(java.util.Locale("tr", "TR"))
+        .replace(Regex("[^\\p{L}\\p{N}]+"), "")
+
+    private fun genreIdsFor(kind: String, names: String): List<Int> {
+        val map = genreIds(kind)
+        val wanted = names.split(',').map { genreKey(it.trim()) }.filter { it.isNotEmpty() }
+        return wanted.mapNotNull { wantedKey ->
+            map.entries.firstOrNull { (name, _) -> genreKey(name) == wantedKey }?.value
+        }.distinct()
+    }
     private val genresFailed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
@@ -172,6 +182,7 @@ internal object TmdbDiscover {
         val params = HashMap<String, String>()
         params["page"] = page.toString()
         params["sort_by"] = if (newest) (if (kind == "tv") "first_air_date.desc" else "primary_release_date.desc") else "popularity.desc"
+        if (kind == "movie") params["region"] = "TR"
         // Films of one country (Turkey's own) have fewer votes on TMDB: a lower bar keeps the new ones.
         params["vote_count.gte"] = when {
             country.isNotEmpty() -> if (newest) "5" else "30"
@@ -185,8 +196,9 @@ internal object TmdbDiscover {
             java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         val names = genreIds(kind)
         if (genre.isNotEmpty()) {
-            val id = names[genre] ?: return emptyList()
-            params["with_genres"] = id.toString()
+            val ids = genreIdsFor(kind, genre)
+            if (ids.isEmpty()) return emptyList()
+            params["with_genres"] = ids.joinToString(",")
         }
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
@@ -264,7 +276,8 @@ internal object TmdbDiscover {
         val ids = o.optJSONArray("genre_ids")
         val byId = genreIds(kind).entries.associate { it.value to it.key }
         val tmdbId = o.optInt("id")
-        score["$kind:$tmdbId"] = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
+        val tmdbScore = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
+        score["$kind:$tmdbId"] = tmdbScore
         return Pick(
             title = title,
             meta = "",
@@ -281,6 +294,7 @@ internal object TmdbDiscover {
             poster = poster,
             kind = kind,
             id = tmdbId,
+            tmdb = tmdbScore,
             countries = (0 until (o.optJSONArray("production_countries")?.length() ?: 0)).mapNotNull { o.optJSONArray("production_countries")?.optJSONObject(it)?.optString("iso_3166_1")?.takeIf { it.isNotBlank() } } +
                 (0 until (o.optJSONArray("origin_country")?.length() ?: 0)).mapNotNull { o.optJSONArray("origin_country")?.optString(it)?.takeIf { it.isNotBlank() } }
         )
@@ -292,8 +306,7 @@ internal object TmdbDiscover {
         all["page"] = page.toString()
         all["include_adult"] = "false"
         if (genre.isNotEmpty()) {
-            val names = genreIds(kind)
-            val ids = genre.split(',').mapNotNull { names[it.trim()] }
+            val ids = genreIdsFor(kind, genre)
             if (ids.isEmpty()) return emptyList()
             all["with_genres"] = ids.joinToString(",")
         }
@@ -341,7 +354,8 @@ internal object TmdbDiscover {
         params["sort_by"] = if (newest) "$date.desc" else "popularity.desc"
         // Not out yet ones stay out; a few votes keep the unknown ones out.
         params["$date.lte"] = today()
-        params["vote_count.gte"] = if (minScore > 0) "50" else "10"
+        // A platform's own catalogue needs no vote bar: a new film there (a Turkish one, few votes yet) is shown.
+        params["vote_count.gte"] = if (minScore > 0) "50" else if (platform.isNotEmpty()) "0" else "10"
         if (from > 0) params["$date.gte"] = "$from-01-01"
         if (to > 0) params["$date.lte"] = minOf(today(), "$to-12-31")
         if (minScore > 0) params["vote_average.gte"] = minScore.toString()
@@ -479,8 +493,17 @@ internal object TmdbDiscover {
             val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
             // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
             val turkish = o.optString("original_language") == "tr"
-            val noWords = all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
-            (all.firstOrNull { it.optString("iso_639_1") == "tr" } ?: if (turkish) noWords else all.firstOrNull { it.optString("iso_639_1") == "en" } ?: noWords)
+            val candidates = all.filter {
+                val path = it.optString("file_path").lowercase(java.util.Locale.ROOT)
+                val lang = it.optString("iso_639_1")
+                path.startsWith("/") && path.endsWith(".png") &&
+                    (!turkish || lang.isEmpty() || lang == "tr")
+            }.sortedWith(compareBy(
+                { if (it.optString("iso_639_1") == "tr") 0 else if (it.optString("iso_639_1") == "en") 1 else 2 },
+                { -it.optDouble("vote_average", 0.0) },
+                { -it.optDouble("aspect_ratio", 0.0) }
+            ))
+            candidates.firstOrNull { it.optDouble("aspect_ratio", 0.0) >= 1.2 }
                 ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", Net.raster(it)) }
         }
         if (p.runtime <= 0) {
