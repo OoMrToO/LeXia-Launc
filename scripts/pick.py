@@ -122,17 +122,29 @@ def logo_of(c):
         logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language="tr,en,null").get("logos", [])
     except Exception:
         return ""
-    # TMDB gives an SVG logo as PNG too under the same name ending in .png (Android cannot draw SVG).
+    return choose_logo(logos, c.get("lang") == "tr")
+
+
+def choose_logo(logos, turkish=False):
+    """Choose a usable title mark; SVG and wrong-language wordmarks are not used."""
+    usable = []
     for x in logos:
-        if x.get("file_path", "").lower().endswith(".svg"):
-            x["file_path"] = x["file_path"][:-4] + ".png"
-    logos = [x for x in logos if x.get("file_path", "").endswith(".png")]
-    # A Turkish film or series never shows its English title artwork: Turkish, or none (its name is written).
-    if c.get("lang") == "tr":
-        logos = [x for x in logos if x.get("iso_639_1") in ("tr", None)]
-    rank = {"tr": 0, "en": 1}
-    logos.sort(key=lambda x: (rank.get(x.get("iso_639_1"), 2), -(x.get("vote_average") or 0)))
-    return logos[0]["file_path"] if logos else ""
+        path = (x.get("file_path") or "").lower()
+        lang = (x.get("iso_639_1") or "").lower()
+        if not path.startswith("/") or not path.endswith((".png", ".jpg", ".jpeg")):
+            continue
+        if turkish and lang not in ("", "tr"):
+            continue
+        aspect = float(x.get("aspect_ratio") or 0)
+        if 0 < aspect < 1.2:
+            continue
+        score = float(x.get("vote_average") or 0)
+        rank = 0 if lang == "tr" else (1 if lang == "en" else 2)
+        usable.append((rank, -score, aspect, path))
+    if not usable:
+        return ""
+    usable.sort(key=lambda x: (x[0], x[1], -x[2]))
+    return usable[0][-1]
 
 
 def candidates():

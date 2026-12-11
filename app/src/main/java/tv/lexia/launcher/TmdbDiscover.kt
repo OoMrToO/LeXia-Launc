@@ -493,8 +493,17 @@ internal object TmdbDiscover {
             val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
             // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
             val turkish = o.optString("original_language") == "tr"
-            val noWords = all.firstOrNull { it.isNull("iso_639_1") || it.optString("iso_639_1").isEmpty() }
-            (all.firstOrNull { it.optString("iso_639_1") == "tr" } ?: if (turkish) noWords else all.firstOrNull { it.optString("iso_639_1") == "en" } ?: noWords)
+            val candidates = all.filter {
+                val path = it.optString("file_path").lowercase(java.util.Locale.ROOT)
+                val lang = it.optString("iso_639_1")
+                path.startsWith("/") && path.endsWith(".png") &&
+                    (!turkish || lang.isEmpty() || lang == "tr")
+            }.sortedWith(compareBy(
+                { if (it.optString("iso_639_1") == "tr") 0 else if (it.optString("iso_639_1") == "en") 1 else 2 },
+                { -it.optDouble("vote_average", 0.0) },
+                { -it.optDouble("aspect_ratio", 0.0) }
+            ))
+            candidates.firstOrNull { it.optDouble("aspect_ratio", 0.0) >= 1.2 }
                 ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", Net.raster(it)) }
         }
         if (p.runtime <= 0) {

@@ -52,6 +52,15 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual("2026-12-11", got[0]["added"])
         self.assertTrue(got[1]["season_new"])
 
+    def test_logo_rejects_svg_wrong_language_and_tall_marks(self):
+        logos = [
+            {"file_path": "/wrong.svg", "iso_639_1": "tr", "aspect_ratio": 3.0, "vote_average": 9.0},
+            {"file_path": "/english.png", "iso_639_1": "en", "aspect_ratio": 3.0, "vote_average": 8.0},
+            {"file_path": "/turkish.png", "iso_639_1": "tr", "aspect_ratio": 2.5, "vote_average": 7.0},
+            {"file_path": "/tall.png", "iso_639_1": "tr", "aspect_ratio": 0.8, "vote_average": 10.0},
+        ]
+        self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
+
 
 if __name__ == "__main__":
     unittest.main()
