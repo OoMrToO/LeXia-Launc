@@ -2771,7 +2771,7 @@ class MainActivity : Activity() {
     private fun arrivedTag(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }
         val when_ = when {
-            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else "PLATFORMLARDA YENİ"
+            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else p.provider.uppercase(tr).ifEmpty { "PLATFORMA BAĞLI" }
             d == 0 -> "BUGÜN"
             d == 1 -> "DÜN"
             else -> "$d GÜN ÖNCE"

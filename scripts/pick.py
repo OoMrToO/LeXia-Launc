@@ -523,8 +523,8 @@ def platforms(today):
         used += 1
         for k in found:
             if k not in seen:
-                # A platform met for the first time: no "came today" for its whole catalogue.
-                seen[k] = "" if first else now
+                # First deployment only learns the catalogue. It never marks every old title as new.
+                seen[k] = now if not first else ""
         got = []
         for k, c in found.items():
             added = seen.get(k, "")
