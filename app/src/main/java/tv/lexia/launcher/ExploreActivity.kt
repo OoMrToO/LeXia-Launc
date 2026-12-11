@@ -884,7 +884,9 @@ class ExploreActivity : Activity() {
     private var more: View? = null
 
     /** A title's score for the order: IMDb's from LeXia's list, else TMDB's (titles asked of TMDB). */
-    private fun scoreOf(p: Pick): Double = if (p.imdb > 0) p.imdb else TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
+    private fun scoreOf(p: Pick): Double = if (p.imdb > 0) p.imdb
+        else if (p.tmdb > 0) p.tmdb
+        else TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
 
     private fun ordered(list: List<Pick>): List<Pick> = when (sort) {
         // Years chosen and no order: the newest year first (the better scored first within it).

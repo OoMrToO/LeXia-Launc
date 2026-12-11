@@ -276,7 +276,8 @@ internal object TmdbDiscover {
         val ids = o.optJSONArray("genre_ids")
         val byId = genreIds(kind).entries.associate { it.value to it.key }
         val tmdbId = o.optInt("id")
-        score["$kind:$tmdbId"] = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
+        val tmdbScore = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
+        score["$kind:$tmdbId"] = tmdbScore
         return Pick(
             title = title,
             meta = "",
@@ -293,6 +294,7 @@ internal object TmdbDiscover {
             poster = poster,
             kind = kind,
             id = tmdbId,
+            tmdb = tmdbScore,
             countries = (0 until (o.optJSONArray("production_countries")?.length() ?: 0)).mapNotNull { o.optJSONArray("production_countries")?.optJSONObject(it)?.optString("iso_3166_1")?.takeIf { it.isNotBlank() } } +
                 (0 until (o.optJSONArray("origin_country")?.length() ?: 0)).mapNotNull { o.optJSONArray("origin_country")?.optString(it)?.takeIf { it.isNotBlank() } }
         )

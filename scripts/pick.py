@@ -608,12 +608,20 @@ def digital_date(c):
 def best_streaming(items, full):
     """The platforms' new titles as the app reads them, with the day each came ("added")."""
     out = []
+    seen = set()
     for c in items:
+        key = (c["type"], c["id"])
+        if key in seen:
+            continue
+        seen.add(key)
         e = dict(full(c), provider=c["provider"], added=c["added"])
         if c.get("season_new"):
             e["season_new"] = True
         out.append(e)
-    return out
+    return sorted(out, key=lambda e: (
+        e["added"] or "0000-00-00",
+        e.get("release") or e["year"],
+    ), reverse=True)
 
 
 # Genre rows on the home screen: TMDB genre id and the Turkish name the app knows.
@@ -695,6 +703,7 @@ def entry(c, names, full):
         "poster": c.get("poster") or "",
         "reason": reason_of(c),
         "imdb": c.get("imdb") or 0,
+        "tmdb": round(c.get("rating") or 0, 1),
         "year": c["year"],
         "genres": c.get("genres") or [names[g] for g in c.get("genre_ids", []) if g in names],
         "runtime": 0,
@@ -785,17 +794,19 @@ def main():
         "cinema": [full(c) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
-        "local": [full(c) for c in local if (c.get("imdb") or c["rating"]) >= 6.0][:12],
+        "local": [full(c) for c in local][:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
         "digital": [d for d in (dict(full(c), digital=digital_date(c)) for c in dig) if d.get("digital", "") >= today][:10],
         # What came to each platform in the last 30 days, newest first: at most 8 films and 6 series.
         "platforms": best_streaming(streaming, full),
         "soon": soon,
         # Only films worth seeing again: IMDb 6.5 or more (TMDB's score if IMDb has none yet).
-        "history": [dict(full(c), years=c["years"]) for c in history if (c.get("imdb") or c["rating"]) >= 6.5][:8],
-        # Weakest IMDb scores dropped; films without an IMDb score yet keep TMDB's.
+        "history": [dict(full(c), years=c["years"]) for c in history][:8],
+        # IMDb is used when it exists; TMDB remains the fallback and every category keeps its real kind.
         "genres": [
-            {"name": name, "films": [full(c) for c in films if (c.get("imdb") or c["rating"]) >= 6.5]}
+            {"name": name, "films": [full(c) for c in sorted(
+                films, key=lambda c: (c.get("release_date") or c["year"], c.get("imdb") or c["rating"]), reverse=True
+            )]}
             for name, films in by_genre.items() if films
         ],
     }

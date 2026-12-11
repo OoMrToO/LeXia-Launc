@@ -58,7 +58,9 @@ class Pick(
     /** For "Platformlarda yeni": the day (yyyy-MM-dd) it came to that platform; empty if unknown. */
     val added: String = "",
     /** For "Platformlarda yeni": a series that is there for its new season. */
-    val newSeason: Boolean = false
+    val newSeason: Boolean = false,
+    /** TMDB's own score, kept alongside IMDb so titles without an IMDb rating are still scored correctly. */
+    val tmdb: Double = 0.0
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
@@ -117,6 +119,7 @@ class Pick(
         .put("free", JSONArray(free)).put("imdb_id", imdbId)
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
+        .put("tmdb", tmdb)
 
     companion object {
         private val dayPattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
@@ -172,7 +175,8 @@ class Pick(
                 strings(x.optJSONArray("countries")).map { it.uppercase() }.filter { countryPattern.matches(it) }.distinct(),
                 x.optBoolean("ended", false),
                 x.optString("added").takeIf { dayPattern.matches(it) } ?: "",
-                x.optBoolean("season_new", false)
+                x.optBoolean("season_new", false),
+                x.optDouble("tmdb", 0.0)
             )
         }
     }
