@@ -396,6 +396,28 @@ def choose(cands):
     return picks or cands[:COUNT * 2]
 
 
+def classify_cinema(candidates, now, past_start, soon_from, soon_to, resolver):
+    """Resolve exact TR theatrical dates and split films into playing/coming."""
+    playing, coming = [], []
+    seen = set()
+    for c in candidates:
+        k = key_of(c)
+        if k in seen:
+            continue
+        seen.add(k)
+        exact_day = resolver(c)
+        if not exact_day:
+            continue
+        c["release_date"] = exact_day
+        if past_start <= exact_day <= now:
+            playing.append(c)
+        elif soon_from <= exact_day <= soon_to:
+            coming.append(c)
+    playing.sort(key=lambda c: c["release_date"], reverse=True)
+    coming.sort(key=lambda c: c["release_date"])
+    return playing[:10], coming[:12]
+
+
 def cinema(today):
     """Films in Turkish cinemas now, and ones coming in the next two months (TR dates)."""
     def discover(**q):
@@ -407,14 +429,33 @@ def cinema(today):
         except Exception as e:
             print("Vizyon listesi alınamadı:", e)
         return out
+
+    def tr_release(c):
+        """The exact TR theatrical date (limited or wide): no worldwide/TMDB guess."""
+        try:
+            rows = tmdb(f'movie/{c["id"]}/release_dates')["results"]
+            dates = []
+            for r in rows:
+                if r.get("iso_3166_1") != "TR":
+                    continue
+                for x in r.get("release_dates") or []:
+                    if x.get("type") in (2, 3) and len(x.get("release_date", "")) >= 10:
+                        dates.append(x["release_date"][:10])
+            return min(dates) if dates else ""
+        except Exception:
+            return ""
+
     start = (today - datetime.timedelta(days=35)).strftime("%Y-%m-%d")
     now = today.strftime("%Y-%m-%d")
     soon_from = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     soon_to = (today + datetime.timedelta(days=60)).strftime("%Y-%m-%d")
     # Release type 2 is limited theatrical and 3 is wide theatrical; both are cinemas in Turkey.
-    playing = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": start, "release_date.lte": now})[:10]
-    coming = discover(with_release_type="2%7C3", **{"release_date.gte": soon_from, "release_date.lte": soon_to})[:12]
-    return playing, coming
+    broad_playing = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": start, "release_date.lte": now})[:40]
+    broad_coming = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": soon_from, "release_date.lte": soon_to})[:40]
+    return classify_cinema(
+        broad_playing + broad_coming,
+        now, start, soon_from, soon_to, tr_release
+    )
 
 
 # How platform names read on the TV ("YENİ · DISNEY+"); others keep TMDB's name.
