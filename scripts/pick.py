@@ -62,6 +62,8 @@ def meta_of(c):
         parts.append(", ".join(c["genres"][:2]))
     if c.get("imdb"):
         parts.append(("IMDb %.1f" % c["imdb"]).replace(".", ","))
+    elif c.get("rating"):
+        parts.append(("TMDB %.1f" % c["rating"]).replace(".", ","))
     return "  ·  ".join(p for p in parts if p)
 
 
@@ -409,7 +411,8 @@ def cinema(today):
     now = today.strftime("%Y-%m-%d")
     soon_from = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     soon_to = (today + datetime.timedelta(days=60)).strftime("%Y-%m-%d")
-    playing = discover(with_release_type="3", **{"release_date.gte": start, "release_date.lte": now})[:10]
+    # Release type 2 is limited theatrical and 3 is wide theatrical; both are cinemas in Turkey.
+    playing = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": start, "release_date.lte": now})[:10]
     coming = discover(with_release_type="2%7C3", **{"release_date.gte": soon_from, "release_date.lte": soon_to})[:12]
     return playing, coming
 
@@ -460,11 +463,20 @@ def platforms(today):
     the first time have no yesterday, so their recent films count by their release date. Series come
     in as new series or with a new season started lately. No score or vote bar: what came is shown.
     Newest arrival first."""
-    try:
-        provs = tmdb("watch/providers/movie", watch_region="TR", language="tr-TR")["results"]
-    except Exception as e:
-        print("Platform listesi alınamadı:", e)
-        return []
+    provs = []
+    for kind in ("movie", "tv"):
+        try:
+            res = tmdb(f"watch/providers/{kind}", watch_region="TR", language="tr-TR")["results"]
+            provs.extend(res)
+        except Exception as e:
+            print(f"{kind} platform listesi alınamadı:", e)
+    # The same platform can appear for films and series; keep it once with Turkish priority.
+    merged = {}
+    for p in provs:
+        pid = p.get("provider_id")
+        if pid:
+            merged.setdefault(pid, p)
+    provs = list(merged.values())
     provs.sort(key=lambda p: (p.get("display_priorities") or {}).get("TR", p.get("display_priority", 99)))
     day = lambda d: d.strftime("%Y-%m-%d")
     now = day(today)
@@ -616,12 +628,16 @@ GENRE_COUNT = 10
 def genre_candidates(today):
     """Well-liked, well-known films per genre; the page turns with the day so the rows change."""
     page = today.timetuple().tm_yday % 4 + 1
+    now = today.strftime("%Y-%m-%d")
+    recent = (today - datetime.timedelta(days=5 * 365)).strftime("%Y-%m-%d")
     out = {}
     for gid, name in GENRE_ROWS:
         films = []
         try:
             res = tmdb("discover/movie", language="tr-TR", sort_by="popularity.desc", with_genres=gid,
-                       page=page, **{"vote_average.gte": "6.8", "vote_count.gte": "800"})["results"]
+                       page=page, region="TR",
+                       **{"primary_release_date.gte": recent, "primary_release_date.lte": now,
+                          "vote_average.gte": "6.0", "vote_count.gte": "50"})["results"]
         except Exception as e:
             print("Tür listesi alınamadı:", name, e)
             continue
@@ -629,7 +645,9 @@ def genre_candidates(today):
         if len(res) < 6 and page > 1:
             try:
                 res = tmdb("discover/movie", language="tr-TR", sort_by="popularity.desc", with_genres=gid,
-                           page=1, **{"vote_average.gte": "6.8", "vote_count.gte": "800"})["results"]
+                           page=1, region="TR",
+                           **{"primary_release_date.gte": recent, "primary_release_date.lte": now,
+                              "vote_average.gte": "6.0", "vote_count.gte": "50"})["results"]
             except Exception:
                 pass
         for m in res:
