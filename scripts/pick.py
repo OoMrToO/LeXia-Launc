@@ -444,6 +444,13 @@ def cinema(today):
 
     def tr_release(c):
         """The exact TR theatrical date (limited or wide): no worldwide/TMDB guess."""
+        cache = getattr(tr_release, "_cache", None)
+        if cache is None:
+            cache = {}
+            tr_release._cache = cache
+        key = c["id"]
+        if key in cache:
+            return cache[key]
         try:
             rows = tmdb(f'movie/{c["id"]}/release_dates')["results"]
             dates = []
@@ -453,8 +460,11 @@ def cinema(today):
                 for x in r.get("release_dates") or []:
                     if x.get("type") in (2, 3) and len(x.get("release_date", "")) >= 10:
                         dates.append(x["release_date"][:10])
-            return min(dates) if dates else ""
+            day = min(dates) if dates else ""
+            cache[key] = day
+            return day
         except Exception:
+            cache[key] = ""
             return ""
 
     start = (today - datetime.timedelta(days=35)).strftime("%Y-%m-%d")
@@ -541,7 +551,7 @@ def platforms(today):
     seasons = {}
     out, used = [], 0
     for p in provs:
-        if used >= 30:
+        if used >= 12:
             break
         pid, pname = p.get("provider_id"), (p.get("provider_name") or "").strip()
         pname = PLATFORM_NAMES.get(pname, pname)
@@ -553,8 +563,8 @@ def platforms(today):
         found = {}
         for kind in ("movie", "tv"):
             date = "first_air_date" if kind == "tv" else "primary_release_date"
-            asks = [{"sort_by": f"{date}.desc", f"{date}.gte": since, f"{date}.lte": now, "page": pg} for pg in (1, 2, 3)]
-            asks += [{"sort_by": "popularity.desc", "page": pg} for pg in (1, 2)]
+            asks = [{"sort_by": f"{date}.desc", f"{date}.gte": since, f"{date}.lte": now, "page": 1}]
+            asks += [{"sort_by": "popularity.desc", "page": 1}]
             if kind == "tv":
                 asks.append({"sort_by": "popularity.desc", "air_date.gte": lately, "air_date.lte": now, "page": 1})
             for q in asks:
