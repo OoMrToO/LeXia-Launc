@@ -29,6 +29,7 @@ class Prefs(ctx: Context) {
         val ROWS = linkedMapOf(
             "foryou" to "Senin için",
             "follow" to "Takip ettiklerin",
+            "platnew" to "Platformlara yeni gelenler",
             "top" to "Top 10 film",
             "tv" to "Top 10 dizi",
             "cinema" to "Şu an sinemalarda",
