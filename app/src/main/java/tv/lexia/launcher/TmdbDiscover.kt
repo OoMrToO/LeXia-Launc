@@ -341,7 +341,8 @@ internal object TmdbDiscover {
         params["sort_by"] = if (newest) "$date.desc" else "popularity.desc"
         // Not out yet ones stay out; a few votes keep the unknown ones out.
         params["$date.lte"] = today()
-        params["vote_count.gte"] = if (minScore > 0) "50" else "10"
+        // A platform's own catalogue needs no vote bar: a new film there (a Turkish one, few votes yet) is shown.
+        params["vote_count.gte"] = if (minScore > 0) "50" else if (platform.isNotEmpty()) "0" else "10"
         if (from > 0) params["$date.gte"] = "$from-01-01"
         if (to > 0) params["$date.lte"] = minOf(today(), "$to-12-31")
         if (minScore > 0) params["vote_average.gte"] = minScore.toString()

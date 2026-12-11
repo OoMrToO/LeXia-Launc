@@ -2731,6 +2731,18 @@ class MainActivity : Activity() {
     )
 
     /** Name of a row for menus: genre rows by their genre once chosen. */
+    /** "Platformlarda yeni" with the day it came: "YENİ SEZON", "BUGÜN GELDİ", "3 GÜN ÖNCE GELDİ". */
+    private fun arrivedTag(p: Pick): String {
+        val d = daysUntil(p.added)?.let { -it }
+        val when_ = when {
+            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else "PLATFORMLARDA YENİ"
+            d == 0 -> "BUGÜN"
+            d == 1 -> "DÜN"
+            else -> "$d GÜN ÖNCE"
+        }
+        return if (p.newSeason) "YENİ SEZON  ·  $when_ BAŞLADI" else "PLATFORMA $when_ GELDİ"
+    }
+
     private fun rowTitle(id: String): String? {
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
@@ -5551,7 +5563,7 @@ class MainActivity : Activity() {
                 shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN -> "BU AKŞAM İÇİN KISA"
                 p.key == moodFilmKey && pickIndex != 0 -> "HAVAYA GÖRE"
                 // The platform's name is on the coloured badge under the title.
-                p.provider.isNotEmpty() -> "PLATFORMLARDA YENİ"
+                p.provider.isNotEmpty() -> arrivedTag(p)
                 p.isSeries -> "HAFTANIN DİZİLERİ"
                 "cinema" in prefs.heroKinds && cinema.any { it.key == p.key } -> "ŞU AN SİNEMADA"
                 pickIndex == 0 -> "GÜNÜN FİLMİ"
