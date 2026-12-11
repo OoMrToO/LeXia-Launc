@@ -1055,7 +1055,6 @@ class ExploreActivity : Activity() {
     }
 
     private fun showRowsNow() {
-        rowSeenKeys.clear()
         val mine = all.filter { ofKind(it) && inGenrePage(it) }
         val noun = if (kind == "tv") "dizi" else "film"
         val sub = genrePage.isNotEmpty()
@@ -1125,7 +1124,6 @@ class ExploreActivity : Activity() {
     }
 
     private enum class Style { POSTER, WIDE, RANK }
-    private val rowSeenKeys = HashSet<String>()
 
     private fun currentTab() = if (channels) "yerli" else kind
 
@@ -1349,7 +1347,7 @@ class ExploreActivity : Activity() {
     private fun addRow(title: String, items: List<Pick>, style: Style = Style.POSTER, more: ((Int) -> List<Pick>)? = null) {
         if (defer { addRow(title, items, style, more) }) return
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
-        val unique = items.filter { rowSeenKeys.add(seenKey(it)) }
+        val unique = items.distinctBy { seenKey(it) }
         if (unique.isEmpty() && !online) return
         addRowTitle(title)
         var rank = 0
@@ -1386,7 +1384,7 @@ class ExploreActivity : Activity() {
                         page++
                         runOnUiThread {
                             if (isFinishing || g != gen) return@runOnUiThread
-                            val fresh = next.filter { seen.add(seenKey(it)) && rowSeenKeys.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                            val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
                             line.removeView(c)
                             if (fresh.isEmpty() && next.isEmpty()) {
                                 Glass.toast(this, "Bu satırda başka yapım bulunamadı")
