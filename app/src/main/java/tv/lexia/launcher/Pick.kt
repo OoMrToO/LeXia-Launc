@@ -37,7 +37,7 @@ class Pick(
     val cert: String = "",
     /** For "Sinema tarihinde bugün": how many years ago it came out today; 0 otherwise. */
     val years: Int = 0,
-    /** For "Platformlarda yeni": the streaming platform (Netflix, Disney Plus...); empty otherwise. */
+    /** Platform name from the current TMDB provider snapshot; empty otherwise. */
     val provider: String = "",
     /** Where it streams in Turkey with a subscription ("Netflix", "Prime Video"); empty if unknown. */
     val where: List<String> = emptyList(),
@@ -55,7 +55,7 @@ class Pick(
     val countries: List<String> = emptyList(),
     /** A series that has finished (ended or cancelled on TMDB): it can be watched to the end. */
     val ended: Boolean = false,
-    /** For "Platformlarda yeni": the day (yyyy-MM-dd) it came to that platform; empty if unknown. */
+    /** First day this title appeared in the provider snapshot (not a confirmed platform-add date). */
     val added: String = "",
     /** For "Platformlarda yeni": a series that is there for its new season. */
     val newSeason: Boolean = false,
@@ -139,12 +139,13 @@ class Pick(
         fun from(x: JSONObject, depth: Int = 0): Pick {
             val c = x.optJSONArray("cast")
             val s = x.optJSONArray("similar")
+            val kind = if (x.optString("type") == "tv") "tv" else "movie"
             return Pick(
                 x.optString("title"), x.optString("meta"), x.optString("overview"),
                 safe(x.optString("backdrop"), imagePath), x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
                 safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
-                strings(x.optJSONArray("genres")), x.optInt("runtime", 0),
+                strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
                 safe(x.optString("poster"), imagePath), x.optString("tagline"), x.optString("director"),
                 (0 until (c?.length() ?: 0)).map {
                     val o = c!!.getJSONObject(it)
@@ -152,14 +153,14 @@ class Pick(
                 }.filter { it.name.isNotEmpty() },
                 // Similar films go one level deep only.
                 if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).map { from(s!!.getJSONObject(it), depth + 1) },
-                if (x.optString("type") == "tv") "tv" else "movie",
+                kind,
                 x.optInt("seasons", 0),
                 x.optString("release").takeIf { dayPattern.matches(it) } ?: "",
                 x.optInt("id", 0),
                 safe(x.optString("cert"), certText),
                 x.optInt("years", 0).coerceIn(0, 150),
-                x.optString("provider").take(40).takeIf { providerName.matches(it) } ?: "",
-                strings(x.optJSONArray("where")).map { it.take(40) }.filter { providerName.matches(it) }.take(4),
+                PlatformCatalog.canonical(x.optString("provider").take(40)).orEmpty(),
+                PlatformCatalog.validNames(strings(x.optJSONArray("where"))).take(4),
                 x.optString("digital").takeIf { dayPattern.matches(it) } ?: "",
                 x.optJSONArray("trailers").let { v ->
                     (0 until (v?.length() ?: 0)).mapNotNull {

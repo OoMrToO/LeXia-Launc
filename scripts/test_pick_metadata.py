@@ -10,6 +10,12 @@ import pick
 
 
 class PickMetadataTest(unittest.TestCase):
+    def test_platform_aliases_are_canonical_and_stores_are_excluded(self):
+        self.assertEqual("Disney+", pick.canonical_platform_name("DISNEY PLUS"))
+        self.assertEqual("Apple TV+", pick.canonical_platform_name("Apple TV Plus"))
+        self.assertEqual("", pick.canonical_platform_name("Apple TV"))
+        self.assertEqual("", pick.canonical_platform_name("Apple TV Store"))
+
     def test_exact_cinema_dates_split_now_and_soon(self):
         candidates = [
             {"id": 1, "type": "movie", "title": "Vizyon"},

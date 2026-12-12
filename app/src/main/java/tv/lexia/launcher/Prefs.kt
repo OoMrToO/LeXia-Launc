@@ -360,7 +360,7 @@ class Prefs(ctx: Context) {
             val kept = HERO_KINDS.filter { it in v }
             heroSource = if (kept.isEmpty() || kept.size == HERO_KINDS.size) "mix" else kept.joinToString(",")
         }
-    /** Streaming platforms to show under "Platformlarda yeni"; empty = all of them (installed apps first). */
+    /** Platforms to show in the recently observed catalog row; empty = all (installed apps first). */
     var platforms: Set<String>
         get() = HashSet(p.getStringSet("platforms", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("platforms", HashSet(v)).apply()

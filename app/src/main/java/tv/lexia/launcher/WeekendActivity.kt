@@ -387,8 +387,8 @@ class WeekendActivity : Activity() {
             .filter { mine.isEmpty() || it.provider in mine }
             .filter { PlatformCatalog.valid(it.provider) }
             .filter { it.key !in skip }
-            .map { Item(it, it.provider.ifEmpty { "Platformlarda yeni" }) }
-        if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))
+            .map { Item(it, it.provider.ifEmpty { "Platform listesinde yeni görüldü" }) }
+        if (streaming.isNotEmpty()) out.add(Section("PLATFORM LİSTESİNDE YENİ GÖRÜLENLER", "Platformlarda", streaming.take(10)))
 
         // New episodes from today to Sunday.
         Episodes.load(o)
