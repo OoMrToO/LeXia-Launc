@@ -29,7 +29,7 @@ class Pick(
     /** "movie" or "tv". */
     val kind: String = "movie",
     val seasons: Int = 0,
-    /** Turkish cinema release date, yyyy-MM-dd, if known. */
+    /** Turkish release or first-air date, yyyy-MM-dd, if known. */
     val release: String = "",
     /** TMDB id, 0 for entries saved by older versions. */
     val id: Int = 0,
