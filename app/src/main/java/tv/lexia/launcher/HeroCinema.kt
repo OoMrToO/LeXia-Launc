@@ -54,6 +54,8 @@ internal class HeroCinema(
     /** The trailer's Turkish lines, only while it has the whole screen: in the bottom band, as in a cinema. */
     private val subtitles = androidx.media3.ui.SubtitleView(activity)
     private var captionsOn = false
+    private var soundHeard = false
+    private var currentCues: List<androidx.media3.common.text.Cue> = emptyList()
 
     /** The trailer has the whole screen. */
     var on = false
@@ -104,7 +106,31 @@ internal class HeroCinema(
 
     /** The trailer's subtitle lines as they come. */
     fun cues(list: List<androidx.media3.common.text.Cue>) {
+        currentCues = list
         subtitles.setCues(if (on && captionsOn) list else null)
+    }
+
+    /** A volume-key sound choice also chooses whether the Turkish captions are needed. */
+    fun soundHeard(heard: Boolean) {
+        soundHeard = heard
+        if (!on) return
+        val show = !heard && captionsAllowed()
+        if (show == captionsOn) return
+        captionsOn = show
+        subtitles.animate().cancel()
+        if (show) {
+            subtitles.setCues(currentCues)
+            subtitles.alpha = 0f
+            subtitles.visibility = View.VISIBLE
+            subtitles.animate().alpha(1f).setDuration(350).start()
+        } else {
+            subtitles.animate().alpha(0f).setDuration(250).withEndAction {
+                if (on && !captionsOn) {
+                    subtitles.setCues(null)
+                    subtitles.visibility = View.GONE
+                }
+            }.start()
+        }
     }
 
     /** The trailer's picture came (true) or went (false). */
@@ -178,11 +204,11 @@ internal class HeroCinema(
             stage.animate().scaleX(ZOOM).scaleY(ZOOM).setDuration(20_000).setInterpolator(DecelerateInterpolator()).start()
         }
         // Our subtitles: inside the bottom band (as in a cinema), or low over a picture with no bands.
-        captionsOn = captionsAllowed()
+        captionsOn = !soundHeard && captionsAllowed()
         if (captionsOn) {
             val h = (subtitles.parent as? View)?.height ?: 0
             if (h > 0) subtitles.setBottomPaddingFraction((if (clear) ui.uf(56) else ui.uf(24)) / h)
-            subtitles.setCues(null)
+            subtitles.setCues(currentCues)
             subtitles.alpha = 0f
             subtitles.visibility = View.VISIBLE
             subtitles.animate().alpha(1f).setStartDelay(1400).setDuration(600).start()

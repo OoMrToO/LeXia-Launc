@@ -521,6 +521,9 @@ class MainActivity : Activity() {
             },
             captionsAllowed = { heroCaptionsAllowed(heroTrailer.where()?.first, picks.getOrNull(pickIndex)) }
         )
+        saverKeys.onHeardChanged = { heard ->
+            if (::heroStage.isInitialized) heroStage.soundHeard(heard)
+        }
 
         root = ui.vbox()
         root.clipChildren = false
@@ -4810,7 +4813,6 @@ class MainActivity : Activity() {
 
     private fun exitIdle() {
         idle = false
-        saverKeys.heard = false
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
@@ -4818,6 +4820,7 @@ class MainActivity : Activity() {
             heroTrailer.stop()
             heroTrailer.height = HeroTrailer.fullScreen(this)
         }
+        saverKeys.reset()
         Housekeeping.stopPrefetch()
         holdScreen()
         savedPicks?.let {
