@@ -583,7 +583,7 @@ class MainActivity : Activity() {
         root.addView(forYouShelf, ui.ll(m, ui.u(POSTER_H)))
         for ((title, set) in listOf<Pair<String, (Pair<LinearLayout, LinearLayout>) -> Unit>>(
             "YENİ SEZONLAR" to { b -> seasonShelf = b.first; seasonRow = b.second },
-            "PLATFORMLARA YENİ GELENLER" to { b -> platNewShelf = b.first; platNewRow = b.second },
+            "PLATFORMLARDA YENİ GÖRÜLENLER" to { b -> platNewShelf = b.first; platNewRow = b.second },
             "TAKİP ETTİKLERİN" to { b -> followShelf = b.first; followRow = b.second },
             "KENDİ LİSTELERİN" to { b -> mineShelf = b.first; mineRow = b.second }
         )) {
@@ -1252,7 +1252,9 @@ class MainActivity : Activity() {
      * arrival first, with the platform and the day under each poster.
      */
     private fun refreshPlatformNew() {
-        val list = streamingFirst().filter { !Remote.isHidden(it) }
+        val list = streamingFirst().filter {
+            !Remote.isHidden(it) && daysUntil(it.added)?.let { days -> days in -29..0 } == true
+        }
             .sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release })
             .distinctBy { it.key }.take(24)
         val sig = list.joinToString("|") { it.key + it.provider + it.added }
@@ -1263,14 +1265,14 @@ class MainActivity : Activity() {
         showTopRows()
     }
 
-    /** "Netflix · bugün geldi", "Disney+ · yeni sezon", or the platform alone when the day is not known. */
+    /** A TMDB provider-snapshot observation, not a confirmed platform addition date. */
     private fun arrivedLine(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
-        val day = when (d) { null -> ""; 0 -> "bugün"; 1 -> "dün"; else -> "$d gün önce" }
+        val day = when (d) { null -> ""; 0 -> "bugün görüldü"; 1 -> "dün görüldü"; else -> "$d gün önce görüldü" }
         val what = when {
-            p.newSeason && day.isNotEmpty() -> "yeni sezon $day"
-            p.newSeason -> "yeni sezon"
-            day.isNotEmpty() -> "$day geldi"
+            p.newSeason && day.isNotEmpty() -> "yeni sezon · $day"
+            p.newSeason -> "yeni sezon görüldü"
+            day.isNotEmpty() -> day
             else -> ""
         }
         return if (what.isEmpty()) p.provider else "${p.provider}  ·  $what"
@@ -1684,7 +1686,7 @@ class MainActivity : Activity() {
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
-        "soon" to "Yakında vizyonda", "plat" to "Platformlara gelenler", "now" to "Artık platformda",
+        "soon" to "Yakında vizyonda", "plat" to "Platform listesinde yeni görülenler", "now" to "Platform kataloğunda görüldü",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
         "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı"
     )
@@ -1803,16 +1805,15 @@ class MainActivity : Activity() {
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
                 "Listende bekliyordu.", days = d, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
         }
-        // New on the platforms you chose (or whose app is on this TV): only films the bell has not
-        // met before, for two days. The same list came back as "new" every day (TV, 30 Kasım).
+        // Newly observed in TMDB's platform snapshot; the snapshot cannot confirm the exact add date.
         for ((name, films) in platformNews()) {
             out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
-                "$name: ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
+                "$name: ${films.size} yeni görülen yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
         }
-        // A film you saved (Listem, reminders) that came to a platform since: "Artık Netflix'te".
+        // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {
-            out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Artık ${TrailerActivity.locative(name)}: ${p.title}",
-                (if (day == todayStr()) "Bugün geldi" else "Bu hafta geldi") + ". Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
+            out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platform listesinde görüldü: ${p.title}",
+                "${TrailerActivity.locative(name)} kataloğunda ${if (day == todayStr()) "bugün" else "bu hafta"} fark edildi. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
         }
         // A Listem film whose sources were found for the first time while the TV rested: three days.
         for (p in prefs.watchlist) {
@@ -1861,45 +1862,22 @@ class MainActivity : Activity() {
      * are forgotten.
      */
     private fun platformNews(): List<Pair<String, List<Pick>>> {
-        val today = todayStr()
-        val seen = runCatching { JSONObject(prefs.noticePlatSeen.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        val out = ArrayList<Pair<String, List<Pick>>>()
-        var changed = false
-        for ((name, films) in streamingFirst().groupBy { it.provider }) {
-            val known = seen.optJSONObject(name)
-            val first = known == null
-            val days = known ?: JSONObject().also { seen.put(name, it) }
-            for (p in films) if (!days.has(p.key)) {
-                days.put(p.key, if (first) "" else today)
-                changed = true
+        return streamingFirst()
+            .filter { p ->
+                p.added.isNotBlank() && daysUntil(p.added)?.let { it in -1..0 } == true &&
+                    myPlatform(p.provider) && p.provider !in prefs.noticePlatOff
             }
-            if (!myPlatform(name) || name in prefs.noticePlatOff) continue
-            val fresh = films.filter { p ->
-                val d = days.optString(p.key)
-                d.isNotEmpty() && (daysUntil(d) ?: -99) >= -1
-            }
-            if (fresh.isNotEmpty()) out.add(name to fresh)
-        }
-        // Forget what has been gone from every list for long.
-        val now = streamingFirst().map { it.key }.toSet()
-        val keys = seen.keys().asSequence().toList()
-        for (name in keys) {
-            val days = seen.optJSONObject(name) ?: continue
-            for (k in days.keys().asSequence().toList()) {
-                if (k in now) continue
-                val d = days.optString(k)
-                if (d.isEmpty() || (daysUntil(d) ?: 0) < -90) { days.remove(k); changed = true }
-            }
-        }
-        if (changed) prefs.noticePlatSeen = seen.toString()
-        return out
+            .groupBy { it.provider }
+            .map { (name, films) -> name to films.distinctBy { it.key } }
     }
 
     private fun todayStr() = dayFormat.get()!!.format(java.util.Date())
 
     /** One date reader per thread, made once: it was made anew for every film in the date checks. */
     private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+        }
     }
 
     /** Every film in today's lists, by key, with today's facts (where it streams now). */
@@ -2779,16 +2757,16 @@ class MainActivity : Activity() {
     )
 
     /** Name of a row for menus: genre rows by their genre once chosen. */
-    /** "Platformlarda yeni" with the day it came: "YENİ SEZON", "BUGÜN GELDİ", "3 GÜN ÖNCE GELDİ". */
+    /** First-seen date in the TMDB provider snapshot; not a confirmed platform addition date. */
     private fun arrivedTag(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }
         val when_ = when {
             d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else p.provider.uppercase(tr).ifEmpty { "PLATFORMA BAĞLI" }
-            d == 0 -> "BUGÜN"
-            d == 1 -> "DÜN"
-            else -> "$d GÜN ÖNCE"
+            d == 0 -> "BUGÜN GÖRÜLDÜ"
+            d == 1 -> "DÜN GÖRÜLDÜ"
+            else -> "$d GÜN ÖNCE GÖRÜLDÜ"
         }
-        return if (p.newSeason) "YENİ SEZON  ·  $when_ BAŞLADI" else "PLATFORMA $when_ GELDİ"
+        return if (p.newSeason) "YENİ SEZON  ·  $when_" else "KATALOGDA $when_"
     }
 
     private fun rowTitle(id: String): String? {
@@ -2995,7 +2973,7 @@ class MainActivity : Activity() {
     }
 
     private fun parseDay(d: String): Calendar? = try {
-        val c = Calendar.getInstance()
+        val c = Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"))
         c.time = dayFormat.get()!!.parse(d)!!
         c
     } catch (e: Exception) {
@@ -3005,13 +2983,15 @@ class MainActivity : Activity() {
     /** "14 Kasım" */
     private fun releaseLabel(d: String): String {
         val c = parseDay(d) ?: return ""
-        return SimpleDateFormat("d MMMM", tr).format(c.time)
+        return SimpleDateFormat("d MMMM", tr).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+        }.format(c.time)
     }
 
     /** Whole days from today to [d]; negative if past. */
     private fun daysUntil(d: String): Int? {
         val c = parseDay(d) ?: return null
-        val today = Calendar.getInstance()
+        val today = Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"))
         for (x in listOf(c, today)) {
             x.set(Calendar.HOUR_OF_DAY, 12); x.set(Calendar.MINUTE, 0); x.set(Calendar.SECOND, 0); x.set(Calendar.MILLISECOND, 0)
         }

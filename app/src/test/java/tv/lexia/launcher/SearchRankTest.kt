@@ -36,6 +36,23 @@ class SearchRankTest {
         assertEquals("Bilim-Kurgu", TmdbDiscover.canonicalGenreName("Bilim Kurgu"))
         assertEquals("Savaş", TmdbDiscover.canonicalGenreName("War"))
         assertEquals("Aksiyon", TmdbDiscover.canonicalGenreName("Action"))
+        assertEquals(listOf("Aksiyon", "Macera"), TmdbDiscover.canonicalGenreNames("tv", "Action & Adventure"))
+        assertEquals(listOf("Bilim-Kurgu", "Fantastik"), TmdbDiscover.canonicalGenreNames("tv", "Sci-Fi & Fantasy"))
+    }
+
+    @Test fun savedPlatformMetadataUsesTurkeyNamesAndExcludesStorefronts() {
+        val pick = Pick.from(JSONObject()
+            .put("type", "movie")
+            .put("provider", "Disney Plus")
+            .put("where", org.json.JSONArray(listOf("HBO Max", "Apple TV")))
+            .put("genres", org.json.JSONArray(listOf("Action & Adventure"))))
+
+        assertEquals("Disney+", pick.provider)
+        assertEquals(listOf("Max"), pick.where)
+        assertEquals(listOf("Aksiyon", "Macera"), pick.genres)
+        assertEquals(null, PlatformCatalog.canonical("Apple TV"))
+        assertEquals(null, PlatformCatalog.canonical("Apple TV Store"))
+        assertEquals(13, PlatformCatalog.turkeyList.size)
     }
 
     @Test fun tmdbPickKeepsValidDateAndDetailGenres() {

@@ -369,7 +369,9 @@ class ExploreActivity : Activity() {
             .sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release }.thenByDescending { yearOf(it) })
     }
 
-    private fun platformsOf(p: Pick) = (listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where).distinct()
+    private fun platformsOf(p: Pick) = PlatformCatalog.validNames(
+        listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where
+    )
 
     private fun from(p: Pick, list: String) = sources[p.key]?.contains(list) == true
     private fun isTurkish(p: Pick) = from(p, "local") || "TR" in p.countries
@@ -1089,7 +1091,7 @@ class ExploreActivity : Activity() {
             add(java.util.Calendar.DAY_OF_YEAR, -6)
         }.let { dateFormat.format(it.time) }
         addRow(
-            "Son zamanda platformlara gelenler",
+            "Son 7 günde platform listesinde görülenler",
             platformArrivals(mine, from, through),
             style = Style.ARRIVAL
         )
@@ -1138,20 +1140,18 @@ class ExploreActivity : Activity() {
         }
         addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
-        addRow("Yakında çıkacaklar", mine.filter { (days(it) ?: 0) > 0 }.sortedBy { days(it) ?: 0 }, style = Style.WIDE,
+        val upcoming = mine.filter {
+            (kind == "tv" || from(it, "soon")) && (days(it) ?: 0) > 0
+        }.sortedBy { days(it) ?: Int.MAX_VALUE }
+        addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE,
             more = if (!sub) { pg: Int -> TmdbDiscover.upcoming(kind, pg) } else null)
-        // Turkey's own: today's list first (newest first), then TMDB's newest Turkish ones at the row's end.
+        val recentlyReleased = mine.filter {
+            val date = maxOf(it.release, it.digital)
+            !from(it, "history") && (Episodes.daysUntil(date) ?: 999) in -90..0
+        }.sortedByDescending { maxOf(it.release, it.digital) }
         addRow(
-            if (kind == "tv") "Yerli diziler" else "Yerli filmler",
-            mine.filter { isTurkish(it) }.sortedByDescending { it.year },
-            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true, country = "TR") } else null
-        )
-        // Not Turkey's: the last few years only, newest first (the "on this day" classics stay out),
-        // then TMDB's newest at the row's end.
-        val thisYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).get(java.util.Calendar.YEAR)
-        addRow(
-            if (kind == "tv") "Yabancı diziler" else "Yabancı filmler",
-            newestFirst(mine.filter { !isTurkish(it) && !from(it, "history") && yearOf(it) >= thisYear - 3 }),
+            if (kind == "tv") "Yeni başlayan diziler" else "Yeni çıkan filmler",
+            recentlyReleased,
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null
         )
         val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
@@ -1793,14 +1793,15 @@ class ExploreActivity : Activity() {
     }
 
     private fun platformArrivalLine(p: Pick): String {
-        val age = -(Episodes.daysUntil(p.added) ?: 0)
-        val arrived = when (age) {
-            0 -> "bugün geldi"
-            1 -> "dün geldi"
-            else -> "$age gün önce geldi"
+        val age = Episodes.daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
+        val observed = when (age) {
+            null -> "tarih belirsiz"
+            0 -> "bugün listede görüldü"
+            1 -> "dün listede görüldü"
+            else -> "$age gün önce listede görüldü"
         }
         val season = if (p.newSeason) " · yeni sezon" else ""
-        return "${p.provider}$season · $arrived"
+        return "${p.provider}$season · $observed"
     }
 
     private fun digitalReleaseLine(p: Pick): String {

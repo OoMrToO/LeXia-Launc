@@ -497,6 +497,7 @@ PLATFORM_NAMES = {
     "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "Max", "Netflix basic with Ads": "Netflix",
     "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "BluTV",
     "tabii": "Tabii", "Exxen": "Exxen", "Gain": "Gain", "puhutv": "puhutv",
+    "Apple TV": "", "Google Play Movies": "", "YouTube": "",
 }
 
 # The complete Turkey subscription platform allowlist. Unknown providers and TMDB stores/aggregators
@@ -505,6 +506,13 @@ TURKEY_PLATFORMS = {
     "Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD",
     "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV",
 }
+
+def canonical_platform_name(raw):
+    name = raw.strip()
+    aliases = {key.casefold(): value for key, value in PLATFORM_NAMES.items()}
+    if name.casefold() in aliases:
+        return aliases[name.casefold()]
+    return next((platform for platform in TURKEY_PLATFORMS if platform.casefold() == name.casefold()), "")
 
 
 SEEN_FILE = "platform_seen.json"
@@ -538,13 +546,12 @@ def season_start(tv_id, cache):
 
 
 def platforms(today):
-    """New on streaming in Turkey, per subscription platform (Netflix, Disney+...), checked every day.
+    """Recently observed in Turkey's subscription-platform snapshots, checked every day.
 
-    Each day the newest and most watched titles of every platform are compared with what was there
-    before (platform_seen.json): a title not met before came to the platform today. Platforms met for
-    the first time have no yesterday, so their recent films count by their release date. Series come
-    in as new series or with a new season started lately. No score or vote bar: what came is shown.
-    Newest arrival first."""
+    TMDB does not provide platform-addition dates. "added" is the day this daily snapshot first
+    observed a title in the sampled catalog, not a confirmed availability date. The sample combines
+    recent releases and multiple popularity pages; new seasons are dated by their actual episode
+    schedule where known."""
     provs = []
     for kind in ("movie", "tv"):
         try:
@@ -558,37 +565,40 @@ def platforms(today):
         pid = p.get("provider_id")
         if pid:
             merged.setdefault(pid, p)
-    provs = list(merged.values())
-    provs.sort(key=lambda p: (p.get("display_priorities") or {}).get("TR", p.get("display_priority", 99)))
+    providers = {}
+    for p in merged.values():
+        pid = p.get("provider_id")
+        pname = canonical_platform_name((p.get("provider_name") or "").strip())
+        if not pid or not pname:
+            continue
+        entry = providers.setdefault(pname, {"ids": set(), "priority": 99})
+        entry["ids"].add(str(pid))
+        priority = (p.get("display_priorities") or {}).get("TR", p.get("display_priority", 99))
+        entry["priority"] = min(entry["priority"], priority)
     day = lambda d: d.strftime("%Y-%m-%d")
     now = day(today)
-    since = day(today - datetime.timedelta(days=3 * 365))
+    since = day(today - datetime.timedelta(days=5 * 365))
     lately = day(today - datetime.timedelta(days=30))
     recent = day(today - datetime.timedelta(days=120))
     window = day(today - datetime.timedelta(days=30))
     seen_all = load_seen()
     seasons = {}
-    out, used = [], 0
-    for p in provs:
-        if used >= len(TURKEY_PLATFORMS):
-            break
-        pid, pname = p.get("provider_id"), (p.get("provider_name") or "").strip()
-        pname = PLATFORM_NAMES.get(pname, pname)
-        if not pid or not pname or pname not in TURKEY_PLATFORMS:
-            continue
+    out = []
+    for pname, catalog in sorted(providers.items(), key=lambda item: (item[1]["priority"], item[0])):
         # Two TMDB names can be one platform (Netflix and its plan with ads): one memory for both.
         first = pname not in seen_all
         seen = seen_all.setdefault(pname, {})
         found = {}
+        provider_ids = "|".join(sorted(catalog["ids"]))
         for kind in ("movie", "tv"):
             date = "first_air_date" if kind == "tv" else "primary_release_date"
             asks = [{"sort_by": f"{date}.desc", f"{date}.gte": since, f"{date}.lte": now, "page": 1}]
-            asks += [{"sort_by": "popularity.desc", "page": 1}]
+            asks += [{"sort_by": "popularity.desc", "page": pg} for pg in (1, 2)]
             if kind == "tv":
                 asks.append({"sort_by": "popularity.desc", "air_date.gte": lately, "air_date.lte": now, "page": 1})
             for q in asks:
                 try:
-                    res = tmdb(f"discover/{kind}", language="tr-TR", watch_region="TR", with_watch_providers=pid,
+                    res = tmdb(f"discover/{kind}", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
                                with_watch_monetization_types="flatrate", include_adult="false", **q)["results"]
                 except Exception:
                     continue
@@ -602,12 +612,9 @@ def platforms(today):
             if first:
                 del seen_all[pname]
             continue
-        used += 1
         for k in found:
             if k not in seen:
-                # A platform met for the first time: no "came today" for its whole catalogue.
-                # On every later run, a missing key is genuinely new there, even if it has no
-                # IMDb score and even if the film or series itself is old.
+                # This is first observation in the sample, not the platform's actual add date.
                 seen[k] = now if not first else ""
         got = []
         for k, c in found.items():

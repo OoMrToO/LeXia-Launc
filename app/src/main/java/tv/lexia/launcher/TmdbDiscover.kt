@@ -24,9 +24,10 @@ internal object TmdbDiscover {
         "Gerilim" to 53, "Savaş" to 10752, "Vahşi Batı" to 37, "TV Filmi" to 10770
     )
     private val tvGenreIds = mapOf(
-        "Aksiyon" to 10759, "Animasyon" to 16, "Komedi" to 35, "Suç" to 80,
+        "Aksiyon" to 10759, "Macera" to 10759, "Animasyon" to 16, "Komedi" to 35, "Suç" to 80,
         "Belgesel" to 99, "Dram" to 18, "Aile" to 10751, "Çocuk" to 10762,
         "Gizem" to 9648, "Haber" to 10763, "Reality" to 10764, "Bilim-Kurgu" to 10765,
+        "Fantastik" to 10765,
         "Pembe Dizi" to 10766, "Talk Şovu" to 10767, "Savaş" to 10768, "Vahşi Batı" to 37
     )
 
@@ -154,40 +155,49 @@ internal object TmdbDiscover {
         return map
     }
 
-    internal fun canonicalGenreName(name: String): String {
+    internal fun canonicalGenreNames(kind: String, name: String): List<String> {
         val key = name.lowercase(java.util.Locale("tr", "TR"))
             .replace(Regex("[^\\p{L}\\p{N}]+"), "")
         return when (key) {
-            "aksiyon", "action", "aksiyonmacera", "aksiyonvemacera" -> "Aksiyon"
-            "macera", "adventure" -> "Macera"
-            "animasyon", "animation" -> "Animasyon"
-            "komedi", "comedy" -> "Komedi"
-            "suc", "suç", "crime" -> "Suç"
-            "belgesel", "documentary" -> "Belgesel"
-            "dram", "drama" -> "Dram"
-            "aile", "family" -> "Aile"
-            "cocuk", "kids" -> "Aile"
-            "fantastik", "fantasy", "bilimkurgufantastik" -> "Fantastik"
-            "tarih", "history" -> "Tarih"
-            "korku", "horror" -> "Korku"
-            "muzik", "music" -> "Müzik"
-            "gizem", "mystery" -> "Gizem"
-            "romantik", "romance" -> "Romantik"
-            "bilimkurgu", "sciencefiction", "bilimkurguvefantastik" -> "Bilim-Kurgu"
-            "gerilim", "thriller" -> "Gerilim"
-            "savas", "savaş", "war" -> "Savaş"
-            "vahsibati", "western" -> "Vahşi Batı"
-            "tvfilmi" -> "TV Filmi"
-            "reality", "pembedizi", "talksovu", "savasvepolitika", "haber" -> name.trim()
-            else -> name.trim()
+            "aksiyonmacera", "aksiyonvemacera", "actionadventure" -> listOf("Aksiyon", "Macera")
+            "bilimkurgufantazi", "bilimkurguvefantazi", "bilimkurgufantastik",
+            "bilimkurguvefantastik", "scififantasy", "sciencefictionfantasy" ->
+                listOf("Bilim-Kurgu", "Fantastik")
+            "aksiyon", "action" -> listOf("Aksiyon")
+            "macera", "adventure" -> listOf("Macera")
+            "animasyon", "animation" -> listOf("Animasyon")
+            "komedi", "comedy" -> listOf("Komedi")
+            "suc", "crime" -> listOf("Suç")
+            "belgesel", "documentary" -> listOf("Belgesel")
+            "dram", "drama" -> listOf("Dram")
+            "aile", "family" -> listOf("Aile")
+            "cocuk", "kids" -> listOf(if (kind == "tv") "Çocuk" else "Aile")
+            "fantastik", "fantasy" -> listOf("Fantastik")
+            "tarih", "history" -> listOf("Tarih")
+            "korku", "horror" -> listOf("Korku")
+            "muzik", "music" -> listOf("Müzik")
+            "gizem", "mystery" -> listOf("Gizem")
+            "romantik", "romance" -> listOf("Romantik")
+            "bilimkurgu", "sciencefiction" -> listOf("Bilim-Kurgu")
+            "gerilim", "thriller" -> listOf("Gerilim")
+            "savas", "war", "savasvepolitika", "warandpolitics", "warpolitics" -> listOf("Savaş")
+            "vahsibati", "western" -> listOf("Vahşi Batı")
+            "tvfilmi" -> listOf("TV Filmi")
+            "reality" -> listOf("Reality")
+            "pembedizi", "soap" -> listOf("Pembe Dizi")
+            "talksovu", "talk" -> listOf("Talk Şovu")
+            "haber", "news" -> listOf("Haber")
+            else -> listOf(name.trim())
         }
     }
+    internal fun canonicalGenreName(name: String): String = canonicalGenreNames("", name).first()
     private fun genreKey(name: String): String = name.lowercase(java.util.Locale("tr", "TR"))
         .replace(Regex("[^\\p{L}\\p{N}]+"), "")
 
     private fun genreIdsFor(kind: String, names: String): List<Int> {
         val map = genreIds(kind)
-        val wanted = names.split(',').map { genreKey(it.trim()) }.filter { it.isNotEmpty() }
+        val wanted = names.split(',').flatMap { canonicalGenreNames(kind, it.trim()) }
+            .map(::genreKey).filter { it.isNotEmpty() }
         return wanted.mapNotNull { wantedKey ->
             map.entries.firstOrNull { (name, _) -> genreKey(name) == wantedKey }?.value
         }.distinct()
@@ -203,14 +213,18 @@ internal object TmdbDiscover {
         val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         day.timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
         val now = java.util.Date()
-        val weekAgo = java.util.Date(now.time - 7L * 24 * 60 * 60 * 1000)
+        val weekAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul")).apply {
+            time = now
+            add(java.util.Calendar.DAY_OF_YEAR, -6)
+        }.time
         val params = hashMapOf(
             "page" to page.toString(), "sort_by" to "popularity.desc", "include_adult" to "false",
-            "watch_region" to "TR", "with_watch_monetization_types" to "flatrate"
         )
         if (kind == "tv") {
+            params["watch_region"] = "TR"
             params["air_date.gte"] = day.format(weekAgo)
             params["air_date.lte"] = day.format(now)
+            params["with_watch_monetization_types"] = "flatrate"
         } else {
             params["region"] = "TR"
             params["with_release_type"] = "4"
@@ -220,23 +234,16 @@ internal object TmdbDiscover {
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i ->
             val p = results.optJSONObject(i)?.let { pickOf(it, kind) } ?: return@mapNotNull null
-            if (kind != "movie") p
-            else {
+            if (kind == "tv") {
+                val exact = exactRecentEpisodeDate(p.id, day.format(weekAgo), day.format(now))
+                if (exact.isEmpty()) null else Pick.from(p.toJson().put("release", exact))
+            } else {
                 val exact = exactTurkeyDigitalDate(p.id)
-                if (exact.isEmpty()) p else try {
-                    val x = p.toJson().put("digital", exact)
-                    val providers = get("movie/${p.id}/watch/providers", emptyMap())
-                        ?.optJSONObject("results")?.optJSONObject("TR")?.optJSONArray("flatrate")
-                    val where = (0 until (providers?.length() ?: 0)).mapNotNull { j ->
-                        val raw = providers!!.optJSONObject(j)?.optString("provider_name").orEmpty().trim()
-                        val name = platformAlias[raw] ?: raw
-                        name.takeIf { it in PlatformCatalog.turkey }
-                    }.distinct()
-                    if (where.isNotEmpty()) x.put("where", org.json.JSONArray(where))
-                    Pick.from(x)
+                if (exact !in day.format(weekAgo)..day.format(now)) null else try {
+                    Pick.from(p.toJson().put("digital", exact))
                 } catch (_: Exception) { p }
             }
-        }.filter { kind != "movie" || it.digital.isNotEmpty() }
+        }.sortedByDescending { if (kind == "movie") it.digital else it.release }
     }
 
     /**
@@ -344,15 +351,15 @@ internal object TmdbDiscover {
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")
             .takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }.orEmpty()
         val ids = o.optJSONArray("genre_ids")
-        val byId = genreIds(kind).entries.associate { it.value to it.key }
+        val byId = genreIds(kind).entries.groupBy({ it.value }, { it.key })
         val detailGenres = o.optJSONArray("genres")?.let { a ->
             (0 until a.length()).mapNotNull { i ->
-                canonicalGenreName(a.optJSONObject(i)?.optString("name").orEmpty())
+                a.optJSONObject(i)?.optString("name").orEmpty()
                     .takeIf { it.isNotBlank() }
             }
-        }.orEmpty()
+        }?.flatMap { canonicalGenreNames(kind, it) }.orEmpty()
         val genres = detailGenres.ifEmpty {
-            (0 until (ids?.length() ?: 0)).mapNotNull { byId[ids!!.optInt(it)] }
+            (0 until (ids?.length() ?: 0)).flatMap { byId[ids!!.optInt(it)].orEmpty() }
         }.distinct()
         val tmdbId = o.optInt("id")
         val tmdbScore = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
@@ -415,14 +422,28 @@ internal object TmdbDiscover {
         return ""
     }
 
-    /** TMDB's names for the platforms in Turkey, as LeXia shows them (the same as the daily list's). */
-    private val platformAlias = mapOf(
-        "Disney Plus" to "Disney+", "Amazon Prime Video" to "Prime Video",
-        "Apple TV Plus" to "Apple TV+", "TOD TV" to "TOD", "HBO Max" to "Max", "Netflix basic with Ads" to "Netflix",
-        "MUBI Amazon Channel" to "MUBI", "Amazon Prime Video with Ads" to "Prime Video", "BluTV" to "BluTV",
-        "tabii" to "Tabii", "Exxen" to "Exxen", "Gain" to "Gain", "puhutv" to "puhutv",
-        "TV+" to "TV+", "YouTube" to "", "Google Play Movies" to "", "Apple TV" to "Apple TV+"
-    )
+    private fun exactRecentEpisodeDate(id: Int, from: String, through: String): String {
+        if (id <= 0) return ""
+        val detail = get("tv/$id", emptyMap()) ?: return ""
+        return detail.optJSONObject("last_episode_to_air")?.optString("air_date")
+            ?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && it in from..through }.orEmpty()
+    }
+
+    private fun exactTurkeyCinemaDate(id: Int, notBefore: String): String {
+        if (id <= 0) return ""
+        val rows = get("movie/$id/release_dates", emptyMap())?.optJSONArray("results") ?: return ""
+        val dates = (0 until rows.length()).flatMap { i ->
+            val row = rows.optJSONObject(i) ?: return@flatMap emptyList()
+            if (row.optString("iso_3166_1") != "TR") return@flatMap emptyList()
+            val releases = row.optJSONArray("release_dates") ?: return@flatMap emptyList()
+            (0 until releases.length()).mapNotNull { j ->
+                releases.optJSONObject(j)?.takeIf { it.optInt("type") in 2..3 }
+                    ?.optString("release_date")?.take(10)
+                    ?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && it >= notBefore }
+            }
+        }
+        return dates.minOrNull().orEmpty()
+    }
     private val platformIds = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<Int>>>()
 
     /** Platform name (as LeXia shows it) to TMDB's ids for it in Turkey; empty when TMDB cannot be reached. */
@@ -434,8 +455,9 @@ internal object TmdbDiscover {
             val o = a.optJSONObject(i) ?: continue
             val raw = o.optString("provider_name").trim()
             val id = o.optInt("provider_id")
-            if (raw.isEmpty() || id <= 0) continue
-            out.getOrPut((platformAlias[raw] ?: raw).lowercase(java.util.Locale.ROOT)) { ArrayList() }.add(id)
+            val name = PlatformCatalog.canonical(raw) ?: continue
+            if (id <= 0) continue
+            out.getOrPut(name.lowercase(java.util.Locale.ROOT)) { ArrayList() }.add(id)
         }
         return out.also { platformIds[kind] = it }
     }
@@ -467,15 +489,34 @@ internal object TmdbDiscover {
             params["watch_region"] = "TR"
             params["with_watch_providers"] = ids.joinToString("|")
         }
+        if (kind == "movie") params["region"] = "TR"
         return discover(kind, page, params, genre)
     }
 
-    /** Coming out from today on, the most awaited first. */
-    fun upcoming(kind: String, page: Int): List<Pick> = discover(kind, page, mapOf(
-        (if (kind == "tv") "first_air_date.gte" else "primary_release_date.gte") to today(),
-        "sort_by" to "popularity.desc",
-        "region" to "TR"
-    ))
+    /** Upcoming Turkish cinema releases (films) or series premieres, nearest date first. */
+    fun upcoming(kind: String, page: Int): List<Pick> {
+        val today = today()
+        val end = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+        }.format(java.util.Date(System.currentTimeMillis() + 365L * 24 * 60 * 60 * 1000))
+        val date = if (kind == "tv") "first_air_date" else "release_date"
+        val params = hashMapOf(
+            "$date.gte" to today,
+            "$date.lte" to end,
+            "sort_by" to if (kind == "tv") "first_air_date.asc" else "primary_release_date.asc"
+        )
+        if (kind == "movie") {
+            params["region"] = "TR"
+            params["with_release_type"] = "2|3"
+        }
+        val candidates = discover(kind, page, params)
+        if (kind == "tv") return candidates.sortedBy { it.release }
+        return candidates.mapNotNull { p ->
+            exactTurkeyCinemaDate(p.id, today).takeIf { it.isNotEmpty() }?.let { date ->
+                Pick.from(p.toJson().put("release", date).put("year", date.take(4)))
+            }
+        }.sortedBy { it.release }
+    }
 
     /** Series premiering this month on subscription platforms available in Turkey. */
     fun platformWindow(kind: String, page: Int, from: String, through: String): List<Pick> {
@@ -659,8 +700,7 @@ internal object TmdbDiscover {
                 ?.optJSONObject("results")?.optJSONObject("TR")?.optJSONArray("flatrate")
             val where = (0 until (providers?.length() ?: 0)).mapNotNull { i ->
                 val raw = providers!!.optJSONObject(i)?.optString("provider_name").orEmpty().trim()
-                val name = platformAlias[raw] ?: raw
-                name.takeIf { it in PlatformCatalog.turkey }
+                PlatformCatalog.canonical(raw)
             }.distinct()
             if (where.isNotEmpty()) out.put("where", org.json.JSONArray(where))
         }
