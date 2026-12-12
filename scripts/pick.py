@@ -493,9 +493,10 @@ def cinema(today):
 
 # How platform names read on the TV ("YENİ · DISNEY+"); others keep TMDB's name.
 PLATFORM_NAMES = {
-    "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video", "Apple TV Store": "Apple TV+",
+    "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video",
     "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "Max", "Netflix basic with Ads": "Netflix",
-    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "Max",
+    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "BluTV",
+    "tabii": "Tabii", "Exxen": "Exxen", "Gain": "Gain", "puhutv": "puhutv",
 }
 
 # The complete Turkey subscription platform allowlist. Unknown providers and TMDB stores/aggregators
@@ -569,7 +570,7 @@ def platforms(today):
     seasons = {}
     out, used = [], 0
     for p in provs:
-        if used >= 12:
+        if used >= len(TURKEY_PLATFORMS):
             break
         pid, pname = p.get("provider_id"), (p.get("provider_name") or "").strip()
         pname = PLATFORM_NAMES.get(pname, pname)
@@ -669,8 +670,9 @@ def digital(today):
     out = []
     try:
         candidates = tmdb(
-            "discover/movie", language="tr-TR", region="TR", sort_by="popularity.desc",
-            **{"primary_release_date.gte": now, "primary_release_date.lte": end, "vote_count.gte": "20"}
+            "discover/movie", language="tr-TR", region="TR", with_release_type="4",
+            sort_by="popularity.desc",
+            **{"release_date.gte": now, "release_date.lte": end, "vote_count.gte": "20"}
         )["results"]
         seen = set()
         for m in candidates:

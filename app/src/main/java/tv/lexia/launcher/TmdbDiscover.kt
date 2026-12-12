@@ -319,9 +319,10 @@ internal object TmdbDiscover {
 
     /** TMDB's names for the platforms in Turkey, as LeXia shows them (the same as the daily list's). */
     private val platformAlias = mapOf(
-        "Disney Plus" to "Disney+", "Amazon Prime Video" to "Prime Video", "Apple TV Store" to "Apple TV+",
+        "Disney Plus" to "Disney+", "Amazon Prime Video" to "Prime Video",
         "Apple TV Plus" to "Apple TV+", "TOD TV" to "TOD", "HBO Max" to "Max", "Netflix basic with Ads" to "Netflix",
-        "MUBI Amazon Channel" to "MUBI", "Amazon Prime Video with Ads" to "Prime Video", "BluTV" to "Max"
+        "MUBI Amazon Channel" to "MUBI", "Amazon Prime Video with Ads" to "Prime Video", "BluTV" to "BluTV",
+        "tabii" to "Tabii", "Exxen" to "Exxen", "Gain" to "Gain", "puhutv" to "puhutv"
     )
     private val platformIds = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<Int>>>()
 

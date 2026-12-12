@@ -1912,35 +1912,28 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Saved films (Listem, reminders) that had no platform when saved and have one in today's list:
-     * found once, then told for three days. Film, platform and the day it was found.
+     * Saved titles that gained a supported platform recently; tell the user for three days.
      */
     private fun nowStreaming(): List<Triple<Pick, String, String>> {
-        val today = todayStr()
         val known = prefs.nowStreaming
-        val index = todayIndex()
-        val added = ArrayList<String>()
-        val inCinema = cinema.map { it.key }.toSet()
-        for (saved in (prefs.watchlist + prefs.reminders).distinctBy { it.key }) {
-            if (saved.provider.isNotEmpty() || saved.where.isNotEmpty() || saved.isSeries) continue
-            // Films that were in cinemas lately: the ones that come to the platforms after.
-            val since = daysUntil(saved.release)?.let { -it } ?: continue
-            if (since !in 0..240) continue
-            val now = index[saved.key] ?: continue
-            if (now.key in inCinema) continue
-            val name = now.provider.ifEmpty { now.where.firstOrNull() ?: "" }
-            if (name.isEmpty() || known.any { it.startsWith("${saved.key}|$name|") }) continue
-            added.add("${saved.key}|$name|$today")
-        }
-        if (added.isNotEmpty()) prefs.nowStreaming = (known + added).toList().takeLast(60).toSet()
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val limit = System.currentTimeMillis() - 3 * 86400_000L
         val saved = (prefs.watchlist + prefs.reminders).associateBy { it.key }
-        return prefs.nowStreaming.mapNotNull { e ->
-            val (key, name, day) = e.split('|').takeIf { it.size == 3 } ?: return@mapNotNull null
-            val t = try { fmt.parse(day)?.time ?: 0L } catch (x: Exception) { 0L }
-            val p = saved[key] ?: return@mapNotNull null
-            if (t < limit) null else Triple(index[key] ?: p, name, day)
+        val events = streamingFirst().filter {
+            PlatformCatalog.valid(it.provider) && it.added.isNotBlank() && it.key in saved &&
+                myPlatform(it.provider) && daysUntil(it.added)?.let { days -> days in -3..0 } == true
+        }.mapNotNull { current ->
+            val listed = saved[current.key] ?: return@mapNotNull null
+            val previouslyKnown = PlatformCatalog.validNames(
+                listOfNotNull(listed.provider.takeIf { it.isNotBlank() }) + listed.where
+            )
+            val platform = current.provider
+            if (platform in previouslyKnown) return@mapNotNull null
+            val marker = "${current.key}|$platform|${current.added}"
+            Triple(current, platform, marker)
+        }
+        val added = events.map { it.third }.filter { it !in known }
+        if (added.isNotEmpty()) prefs.nowStreaming = (known + added).toList().takeLast(120).toSet()
+        return events.map { (pick, name, marker) ->
+            Triple(pick, name, marker.substringAfterLast('|'))
         }
     }
 
@@ -2312,6 +2305,22 @@ class MainActivity : Activity() {
             panel.addView(weekend, at, ui.ll(ui.match, ui.wrap, bottom = 4))
             if (first == null) first = weekend
             shortcuts.add(weekend)
+        }
+        if (prefs.watchlist.isNotEmpty() && "tracker" !in shortcutsOff) {
+            val tracker = noticeRow(
+                R.drawable.ic_calendar, "Yayın takipçim",
+                "${prefs.watchlist.size} yapımın Türkiye'deki yayın ve çıkış tarihleri",
+                false, focused = { tint(null) }
+            )
+            tracker.setOnClickListener {
+                closeMenu(false)
+                idleOff()
+                ReleaseTrackerActivity.open(this)
+            }
+            panel.addView(tracker, ui.ll(ui.match, ui.wrap, bottom = 4))
+            if (first == null) first = tracker
+            shortcuts.add(tracker)
+            shortcutMenu(tracker, "tracker", "Yayın takipçim")
         }
         // What is new on the platforms this month (watched in LeXia; the platform is only information).
         val fresh = PlatformMonthActivity.fresh(this)

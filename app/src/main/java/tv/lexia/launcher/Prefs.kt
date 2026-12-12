@@ -399,7 +399,7 @@ class Prefs(ctx: Context) {
     var morningSeen: String get() = str("morningSeen"); set(v) = putStr("morningSeen", v)
     /** Week ("yyyy-ww") the Listem reminder was given. */
     var listNudgeWeek: String get() = str("listNudgeWeek"); set(v) = putStr("listNudgeWeek", v)
-    /** Films already announced as "artık Netflix'te", as "key|platform". */
+    /** Listem titles announced as newly available on a platform, as "key|platform|date". */
     var nowStreaming: Set<String>
         get() = HashSet(p.getStringSet("nowStreaming", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("nowStreaming", HashSet(v)).apply()
@@ -649,7 +649,7 @@ class Prefs(ctx: Context) {
         get() = HashSet(p.getStringSet("noticePlatOff", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticePlatOff", HashSet(v)).apply()
 
-    /** The bell's top shortcuts put away ("calendar", "weekend", "month"). */
+    /** The bell's top shortcuts put away ("calendar", "weekend", "tracker", "month"). */
     var noticeShortcutsOff: Set<String>
         get() = HashSet(p.getStringSet("noticeShortcutsOff", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticeShortcutsOff", HashSet(v)).apply()
