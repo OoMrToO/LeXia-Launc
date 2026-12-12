@@ -13,8 +13,8 @@ internal object Follow {
     private const val FILE = "follow"
     private const val DAY_MS = 20 * 60 * 60 * 1000L
     /** New: out in the last [BACK_DAYS] days, or coming in the next [AHEAD_DAYS]. */
-    private const val BACK_DAYS = 180
-    private const val AHEAD_DAYS = 365
+    private const val BACK_DAYS = 120
+    private const val AHEAD_DAYS = 120
     @Volatile private var busy = false
 
     class Person(val id: Int, val name: String, val directing: Boolean)
@@ -64,9 +64,11 @@ internal object Follow {
             .sortedByDescending { it.second }
 
     private fun day(offsetDays: Int): String {
-        val c = java.util.Calendar.getInstance()
+        val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), java.util.Locale("tr", "TR"))
         c.add(java.util.Calendar.DAY_OF_YEAR, offsetDays)
-        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(c.time)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+        }.format(c.time)
     }
 
     /** Asks TMDB again when the last answer is a day old; [done] runs after (on its thread). */

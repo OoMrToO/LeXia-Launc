@@ -5294,7 +5294,12 @@ class MainActivity : Activity() {
                 next != null -> seasons.add(p to "${next.season}. sezon " + releaseLabel(next.date))
             }
         }
-        val follow = Follow.works(this).filter { !Remote.isHidden(it.pick) && it.pick.key !in prefs.disliked.keys }.distinctBy { it.pick.key }.take(20)
+        val watchLater = prefs.watchlist.mapTo(HashSet()) { it.key } + prefs.reminders.mapTo(HashSet()) { it.key }
+        val follow = Follow.works(this)
+            .filter { !Remote.isHidden(it.pick) && it.pick.key !in prefs.disliked.keys && it.pick.key !in prefs.watched }
+            .filter { it.pick.key !in watchLater }
+            .distinctBy { it.pick.key }
+            .take(20)
         val mine = prefs.myLists.flatMap { (name, items) -> items.map { it to name } }.distinctBy { it.first.key }
             .filter { !Remote.isHidden(it.first) }.take(30)
         val sig = (seasons.map { it.first.key + it.second } + follow.map { it.pick.key + it.by } + mine.map { it.first.key + it.second }).joinToString("|")

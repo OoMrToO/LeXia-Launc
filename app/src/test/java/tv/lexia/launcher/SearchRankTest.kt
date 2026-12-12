@@ -3,6 +3,7 @@ package tv.lexia.launcher
 import android.app.Application
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,5 +30,29 @@ class SearchRankTest {
 
     @Test fun matchingTitleBeatsUnrelatedPopularOne() {
         assertTrue(TmdbDiscover.searchRank("batm", o("Batman", 10, 1.0)) > TmdbDiscover.searchRank("batm", o("Joker", 25000, 100.0)))
+    }
+
+    @Test fun tmdbGenreNamesBecomeLeXiaCategories() {
+        assertEquals("Bilim-Kurgu", TmdbDiscover.canonicalGenreName("Bilim Kurgu"))
+        assertEquals("Savaş", TmdbDiscover.canonicalGenreName("War"))
+        assertEquals("Aksiyon", TmdbDiscover.canonicalGenreName("Action"))
+    }
+
+    @Test fun tmdbPickKeepsValidDateAndDetailGenres() {
+        val json = JSONObject()
+            .put("title", "Deneme")
+            .put("poster_path", "/poster.jpg")
+            .put("backdrop_path", "/backdrop.jpg")
+            .put("release_date", "2026-12-12")
+            .put("id", 42)
+            .put("genres", org.json.JSONArray().apply {
+                put(JSONObject().put("name", "Bilim Kurgu"))
+                put(JSONObject().put("name", "Dram"))
+            })
+        val pick = TmdbDiscover.pickOf(json, "movie")
+        assertTrue(pick != null)
+        assertEquals("2026", pick?.year)
+        assertEquals("2026-12-12", pick?.release)
+        assertEquals(listOf("Bilim-Kurgu", "Dram"), pick?.genres)
     }
 }
