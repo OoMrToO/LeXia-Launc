@@ -518,14 +518,6 @@ def season_start(tv_id, cache):
     return day
 
 
-def is_recent_streaming_title(c, window, now):
-    """A title is platform-new only in a believable 30-day window."""
-    release = c.get("release_date") or ""
-    if c.get("season_new"):
-        return True
-    return bool(release and window <= release <= now)
-
-
 def platforms(today):
     """New on streaming in Turkey, per subscription platform (Netflix, Disney+...), checked every day.
 
@@ -594,14 +586,10 @@ def platforms(today):
         used += 1
         for k in found:
             if k not in seen:
-                # First deployment only learns the catalogue. It never marks every old title as new.
-                c = found[k]
-                release = c.get("release_date") or ""
-                recently_released = window <= release <= now
-                if not first and recently_released:
-                    seen[k] = now
-                else:
-                    seen[k] = ""
+                # A platform met for the first time: no "came today" for its whole catalogue.
+                # On every later run, a missing key is genuinely new there, even if it has no
+                # IMDb score and even if the film or series itself is old.
+                seen[k] = now if not first else ""
         got = []
         for k, c in found.items():
             added = seen.get(k, "")
@@ -610,7 +598,7 @@ def platforms(today):
                 start = season_start(c["id"], seasons) if c["popularity"] >= 5 else ""
                 if start and window <= start <= now and c["release_date"] < start:
                     added, c["season_new"] = start, True
-            if added and window <= added <= now and is_recent_streaming_title(c, window, now):
+            if added and window <= added <= now:
                 c["added"] = added
                 got.append(c)
             elif not added and recent <= c["release_date"] <= now:

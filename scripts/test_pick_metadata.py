@@ -52,15 +52,20 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual("2026-12-11", got[0]["added"])
         self.assertTrue(got[1]["season_new"])
 
-    def test_old_series_and_movies_are_not_platform_new(self):
-        window = "2026-11-11"
-        now = "2026-12-11"
-        old_movie = {"type": "movie", "release_date": "2019-06-01", "season_new": False}
-        old_series = {"type": "tv", "release_date": "1989-12-17", "season_new": False}
-        new_series_season = {"type": "tv", "release_date": "1989-12-17", "season_new": True}
-        self.assertFalse(pick.is_recent_streaming_title(old_movie, window, now))
-        self.assertFalse(pick.is_recent_streaming_title(old_series, window, now))
-        self.assertTrue(pick.is_recent_streaming_title(new_series_season, window, now))
+    def test_platform_results_keep_old_titles_without_scores(self):
+        def full(c):
+            return {"id": c["id"], "type": c["type"], "title": c["title"],
+                    "year": c["release_date"][:4], "imdb": 0}
+
+        got = pick.best_streaming([
+            {"id": 456, "type": "tv", "title": "Simpsonlar",
+             "provider": "Disney+", "added": "2026-12-12",
+             "release_date": "1989-12-17"},
+            {"id": 300, "type": "movie", "title": "Puansız yeni yapım",
+             "provider": "MUBI", "added": "2026-12-12",
+             "release_date": "2026-12-12"},
+        ], full)
+        self.assertEqual({456, 300}, {x["id"] for x in got})
 
     def test_logo_rejects_svg_wrong_language_and_tall_marks(self):
         logos = [
