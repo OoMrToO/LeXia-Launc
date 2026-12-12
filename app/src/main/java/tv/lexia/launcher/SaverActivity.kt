@@ -34,6 +34,9 @@ class SaverActivity : Activity() {
     private lateinit var title: android.widget.TextView
     private lateinit var meta: android.widget.TextView
     private lateinit var line: android.widget.TextView
+    private lateinit var captions: androidx.media3.ui.SubtitleView
+    private var currentCues: List<androidx.media3.common.text.Cue> = emptyList()
+    private var trailerShowing = false
     private var trailer: HeroTrailer? = null
     private var films: List<Pick> = emptyList()
     private var index = 0
@@ -72,7 +75,14 @@ class SaverActivity : Activity() {
             t.soundOnKey = prefs.saverSound == 1
             t.onShowing = { on ->
                 if (on) trailerShown = true
+                trailerShowing = on
+                if (!on) currentCues = emptyList()
+                renderCaptions()
                 words.animate().alpha(if (on) 0f else 1f).setDuration(500).start()
+            }
+            t.onCues = { cues ->
+                currentCues = cues
+                renderCaptions()
             }
             // A trailer that never showed (it would not open) leaves the picture its usual while,
             // not 1 s: the films do not flash past when trailers cannot be played.
@@ -81,10 +91,23 @@ class SaverActivity : Activity() {
         trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
         words = wordsBlock()
         stage.addView(words, FrameLayout.LayoutParams(-1, -1))
+        captions = androidx.media3.ui.SubtitleView(this)
+        TrailerCaptions.style(captions, ui)
+        captions.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
+        captions.visibility = View.GONE
+        stage.addView(captions, FrameLayout.LayoutParams(-1, -1))
+        soundKeys.onHeardChanged = { renderCaptions() }
         setContentView(stage)
         stage.alpha = 0f
         stage.animate().alpha(1f).setDuration(700).start()
         show(0)
+    }
+
+    private fun renderCaptions() {
+        if (!::captions.isInitialized) return
+        val show = trailerShowing && prefs.saverSound != 2 && !soundKeys.heard && currentCues.isNotEmpty()
+        captions.setCues(if (show) currentCues else null)
+        captions.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     private fun wordsBlock(): FrameLayout {

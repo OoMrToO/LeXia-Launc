@@ -15,6 +15,17 @@ import android.view.KeyEvent
 internal class SaverSoundKeys {
     /** Turned up once: the next trailers of this screensaver come with sound too. */
     var heard = false
+        private set
+    var onHeardChanged: ((Boolean) -> Unit)? = null
+
+    private fun setHeard(value: Boolean) {
+        if (heard == value) return
+        heard = value
+        onHeardChanged?.invoke(value)
+    }
+
+    fun reset() = setHeard(false)
+
     /** The key whose press was the trailer's: its repeats and its letting go are not the TV's. */
     private var eaten = -1
 
@@ -33,20 +44,20 @@ internal class SaverSoundKeys {
         val t = trailer ?: return false
         when (code) {
             KeyEvent.KEYCODE_VOLUME_UP -> if (t.soundReady && !t.heard) {
-                heard = true
+                setHeard(true)
                 t.setHeard(true)
                 eaten = code
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> if (t.heard) {
-                heard = false
+                setHeard(false)
                 t.setHeard(false)
                 eaten = code
                 return true
             }
             // Mute is the TV's; the trailer is quiet with it.
             KeyEvent.KEYCODE_VOLUME_MUTE -> if (t.heard) {
-                heard = false
+                setHeard(false)
                 t.setHeard(false)
             }
         }
@@ -70,10 +81,10 @@ internal class SaverSoundKeys {
                 if (now < 0 || before < 0 || now == before || !on()) return
                 val t = trailer() ?: return
                 if (now > before && t.soundReady && !t.heard) {
-                    heard = true
+                    setHeard(true)
                     t.setHeard(true)
                 } else if (now < before && t.heard) {
-                    heard = false
+                    setHeard(false)
                     t.setHeard(false)
                 }
             }
