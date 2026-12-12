@@ -74,7 +74,10 @@ class SaverActivity : Activity() {
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1
             t.onShowing = { on ->
-                if (on) trailerShown = true
+                if (on) {
+                    trailerShown = true
+                    main.removeCallbacks(next)
+                }
                 trailerShowing = on
                 if (!on) currentCues = emptyList()
                 renderCaptions()
