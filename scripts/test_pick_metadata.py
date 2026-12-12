@@ -1,6 +1,8 @@
 import unittest
 import os
 import sys
+from datetime import date
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -75,6 +77,45 @@ class PickMetadataTest(unittest.TestCase):
             {"file_path": "/tall.png", "iso_639_1": "tr", "aspect_ratio": 0.8, "vote_average": 10.0},
         ]
         self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
+
+    def test_turkey_provider_aliases_keep_blutv_and_skip_storefronts(self):
+        detail = {
+            "credits": {},
+            "recommendations": {"results": []},
+            "watch/providers": {"results": {"TR": {"flatrate": [
+                {"provider_name": "Apple TV Store"},
+                {"provider_name": "BluTV"},
+                {"provider_name": "tabii"},
+            ]}}},
+        }
+        with patch.object(pick, "tmdb", return_value=detail):
+            got = pick.details_of({"id": 9, "type": "movie"})
+        self.assertEqual(["BluTV", "Tabii"], got["where"])
+
+    def test_digital_releases_use_exact_future_turkish_type_four_date(self):
+        calls = []
+
+        def fake_tmdb(path, **params):
+            calls.append((path, params))
+            if path == "discover/movie":
+                return {"results": [{
+                    "id": 42, "title": "Eski film", "release_date": "2020-04-10",
+                    "overview": "Özet", "poster_path": "/poster.jpg",
+                    "backdrop_path": "/backdrop.jpg",
+                }]}
+            if path == "movie/42/release_dates":
+                return {"results": [{"iso_3166_1": "TR", "release_dates": [
+                    {"type": 3, "release_date": "2026-01-15T00:00:00.000Z"},
+                    {"type": 4, "release_date": "2026-01-20T00:00:00.000Z"},
+                ]}]}
+            self.fail(f"Unexpected TMDB request: {path}")
+
+        with patch.object(pick, "tmdb", side_effect=fake_tmdb):
+            got = pick.digital(date(2026, 1, 1))
+
+        self.assertEqual(["2026-01-20"], [item["digital"] for item in got])
+        self.assertEqual("4", calls[0][1]["with_release_type"])
+        self.assertNotIn("primary_release_date.gte", calls[0][1])
 
 
 if __name__ == "__main__":
