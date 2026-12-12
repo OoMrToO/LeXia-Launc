@@ -16,6 +16,20 @@ import android.widget.TextView
 import org.json.JSONObject
 import java.util.Locale
 
+internal fun platformArrivals(picks: List<Pick>, from: String, through: String): List<Pick> =
+    Follow.fresh(
+        picks.filter { it.provider.isNotBlank() }.map { it to it.added },
+        from,
+        through
+    ).map { it.first }
+
+internal fun digitalReleasesThisMonth(picks: List<Pick>, from: String, through: String): List<Pick> =
+    Follow.fresh(
+        picks.filterNot { it.isSeries }.map { it to it.digital },
+        from,
+        through
+    ).map { it.first }.reversed()
+
 /**
  * Keşfet: films and series in two tabs, as rows to scroll (where you left off, new, most watched,
  * best scored, Turkish, one row per genre; a row's end brings more from TMDB). "Süz" narrows them
@@ -103,7 +117,7 @@ class ExploreActivity : Activity() {
                     from.getOrPut(p.key) { HashSet() }.add(name)
                 }
             }
-            for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history")) add(n)
+            for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history", "digital")) add(n)
             val g = o.optJSONArray("genres")
             for (i in 0 until (g?.length() ?: 0)) {
                 val f = g!!.optJSONObject(i)?.optJSONArray("films") ?: continue
@@ -1066,8 +1080,36 @@ class ExploreActivity : Activity() {
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
         stage.feature(showcaseOf(today, mine), if (sub) name.uppercase(tr) else "ÖNE ÇIKANLAR")
         addRow("Kaldığın yerden", leftOff().filter { inGenrePage(it) }, style = Style.WIDE)
-        addRow("Son 3 ayda çıkanlar", today.filter { val d = days(it); d != null && d in -90..0 }.sortedBy { -(days(it) ?: -999) }, style = Style.WIDE,
-            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null)
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val through = dateFormat.format(java.util.Date())
+        val from = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -6)
+        }.let { dateFormat.format(it.time) }
+        addRow(
+            "Son zamanda platformlara gelenler",
+            platformArrivals(mine, from, through),
+            style = Style.ARRIVAL
+        )
+        if (!sub && kind == "movie") {
+            val monthEnd = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+            }.let { dateFormat.format(it.time) }
+            addRow(
+                "Bu ay dijitalde yayınlanacaklar",
+                digitalReleasesThisMonth(mine, through, monthEnd),
+                style = Style.DIGITAL
+            )
+        } else if (!sub && kind == "tv") {
+            val monthEnd = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+            }.let { dateFormat.format(it.time) }
+            addRow(
+                "Bu ay platformlarda başlayacak diziler",
+                emptyList(),
+                style = Style.WIDE,
+                more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) }
+            )
+        }
         // New this week on the platforms in Turkey (TMDB's Turkish streaming dates); watched in LeXia.
         if (!sub) addRow(if (kind == "tv") "Bu hafta platformlarda yeni bölüm" else "Bu hafta dijitalde yeni", emptyList(),
             style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
@@ -1123,7 +1165,7 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private enum class Style { POSTER, WIDE, RANK }
+    private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK }
 
     private fun currentTab() = if (channels) "yerli" else kind
 
@@ -1353,6 +1395,8 @@ class ExploreActivity : Activity() {
         var rank = 0
         fun make(p: Pick): View = when (style) {
             Style.WIDE -> if (p.backdrop.isNotEmpty()) wideCard(p) else card(p)
+            Style.ARRIVAL -> if (p.backdrop.isNotEmpty()) wideCard(p, platformArrivalLine(p)) else card(p, platformArrivalLine(p))
+            Style.DIGITAL -> if (p.backdrop.isNotEmpty()) wideCard(p, digitalReleaseLine(p)) else card(p, digitalReleaseLine(p))
             Style.RANK -> rankCard(p, ++rank)
             Style.POSTER -> card(p)
         }
@@ -1606,7 +1650,7 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private fun card(p: Pick): View {
+    private fun card(p: Pick, subtitle: String? = null): View {
         val cw = 200
         val col = ui.vbox()
         col.clipChildren = false
@@ -1649,7 +1693,7 @@ class ExploreActivity : Activity() {
                 p.year.isNotEmpty() -> bits.add(p.year)
             }
         }
-        val sub = ui.text(tvLine[seenKey(p)] ?: bits.joinToString("  ·  "), 16, C.TEXT3, 500)
+        val sub = ui.text(subtitle ?: tvLine[seenKey(p)] ?: bits.joinToString("  ·  "), 16, C.TEXT3, 500)
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
@@ -1684,7 +1728,7 @@ class ExploreActivity : Activity() {
     }
 
     /** A scene card (16:9): the film's picture, its logo or name over the bottom, the bar where it was left. */
-    private fun wideCard(p: Pick): View {
+    private fun wideCard(p: Pick, subtitle: String? = null): View {
         val col = ui.vbox()
         col.clipChildren = false
         val box = FrameLayout(this)
@@ -1729,7 +1773,7 @@ class ExploreActivity : Activity() {
         channelBadge(box, p)
         ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
-        val sub = ui.text(subline(p), 17, C.TEXT3, 500)
+        val sub = ui.text(subtitle ?: subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         box.setOnFocusChangeListener { _, f ->
@@ -1745,6 +1789,28 @@ class ExploreActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         col.tag = box
         return col
+    }
+
+    private fun platformArrivalLine(p: Pick): String {
+        val age = -(Episodes.daysUntil(p.added) ?: 0)
+        val arrived = when (age) {
+            0 -> "bugün geldi"
+            1 -> "dün geldi"
+            else -> "$age gün önce geldi"
+        }
+        val season = if (p.newSeason) " · yeni sezon" else ""
+        return "${p.provider}$season · $arrived"
+    }
+
+    private fun digitalReleaseLine(p: Pick): String {
+        val days = Episodes.daysUntil(p.digital) ?: return "Dijital yayın tarihi"
+        val date = java.text.SimpleDateFormat("d MMMM", tr)
+            .format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(p.digital)!!)
+        return when (days) {
+            0 -> "Bugün dijitalde"
+            1 -> "Yarın dijitalde"
+            else -> "$date dijitalde"
+        }
     }
 
     /** The line under a card: the score and the year, or when it comes out. */

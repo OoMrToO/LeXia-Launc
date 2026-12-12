@@ -293,6 +293,7 @@ internal object TmdbDiscover {
             runtime = 0,
             poster = poster,
             kind = kind,
+            release = date,
             id = tmdbId,
             tmdb = tmdbScore,
             countries = (0 until (o.optJSONArray("production_countries")?.length() ?: 0)).mapNotNull { o.optJSONArray("production_countries")?.optJSONObject(it)?.optString("iso_3166_1")?.takeIf { it.isNotBlank() } } +
@@ -375,6 +376,22 @@ internal object TmdbDiscover {
         "sort_by" to "popularity.desc",
         "region" to "TR"
     ))
+
+    /** Series premiering this month on subscription platforms available in Turkey. */
+    fun platformWindow(kind: String, page: Int, from: String, through: String): List<Pick> {
+        val providers = platformIds(kind).values.flatten().distinct()
+        if (providers.isEmpty()) return emptyList()
+        val date = if (kind == "tv") "first_air_date" else "primary_release_date"
+        return discover(kind, page, mapOf(
+            "$date.gte" to from,
+            "$date.lte" to through,
+            "sort_by" to "$date.asc",
+            "watch_region" to "TR",
+            "with_watch_providers" to providers.joinToString("|"),
+            "with_watch_monetization_types" to "flatrate",
+            "vote_count.gte" to "0"
+        ))
+    }
 
     /** TMDB's "if you liked this" for a title. */
     fun similar(p: Pick, page: Int = 1): List<Pick> {
