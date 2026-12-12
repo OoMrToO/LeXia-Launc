@@ -21,7 +21,7 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * The next two weeks in one place: films coming to Turkish cinemas, coming out digitally and new
+ * The next sixty days in one place: films coming to Turkish cinemas, coming out digitally and new
  * episodes of series, day by day, with the last seven days' "Kaçırdıkların" first. On top the
  * chosen card's logo, facts, "Hatırlat" and "Fragman", its silent trailer behind; under it a strip
  * of the fourteen days and chips to narrow the list (Listem, Sinema, Dijital, a platform). The
@@ -119,7 +119,7 @@ class CalendarActivity : Activity() {
         frame.addView(page, ui.fl(m, m))
 
         // Top: the page's name on the left; the chosen card centred on the right (HomeLook).
-        page.addView(ui.label("TAKVİM  ·  ÖNÜMÜZDEKİ 14 GÜN"))
+        page.addView(ui.label("TAKVİM  ·  ÖNÜMÜZDEKİ 60 GÜN"))
         val head = ui.vbox()
         head.gravity = Gravity.CENTER_HORIZONTAL
         head.clipChildren = false
@@ -276,7 +276,7 @@ class CalendarActivity : Activity() {
             for (i in 0 until (a?.length() ?: 0)) {
                 val p = Pick.from(a!!.getJSONObject(i))
                 val d = Episodes.daysUntil(p.release) ?: continue
-                if (d !in -7..14 || p.backdrop.isEmpty() || Remote.isHidden(p) || !seen.add("c:" + p.key)) continue
+                if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || !seen.add("c:" + p.key)) continue
                 val mine = p.key in reminded || p.key in listedFilms
                 val what = if (d < 0) "Vizyona girdi" else "Vizyona giriyor"
                 out.add(Item(p, p.release, if (p.key in reminded && d >= 0) "$what  ·  Hatırlatılacak" else what, mine, "cinema", emptyList()))
@@ -287,9 +287,10 @@ class CalendarActivity : Activity() {
         for (i in 0 until (dig?.length() ?: 0)) {
             val p = Pick.from(dig!!.getJSONObject(i))
             val d = Episodes.daysUntil(p.digital) ?: continue
-            if (d !in -7..14 || p.backdrop.isEmpty() || Remote.isHidden(p)) continue
-            val where = if (p.where.isNotEmpty()) "Dijitalde  ·  " + p.where.joinToString(", ") else "Dijital çıkış"
-            out.add(Item(p, p.digital, where, p.key in reminded || p.key in listedFilms, "digital", p.where))
+            if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p)) continue
+            val whereNames = PlatformCatalog.validNames(p.where)
+            val where = if (whereNames.isNotEmpty()) "Dijitalde  ·  " + whereNames.joinToString(", ") else "Dijital çıkış"
+            out.add(Item(p, p.digital, where, p.key in reminded || p.key in listedFilms, "digital", whereNames))
         }
         // Series: the full entries we have (Top 10, Listem), else a simple one from the calendar.
         Episodes.load(o)
@@ -306,8 +307,10 @@ class CalendarActivity : Activity() {
                 else -> "Yeni bölüm"
             }
             val mine = s.backdrop in listedKeys
-            val where = listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where
-            out.add(Item(p, s.next.date, if (mine) "$which  ·  Listem'de" else which, mine, "episode", where.distinct()))
+            val where = PlatformCatalog.validNames(
+                listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where
+            )
+            out.add(Item(p, s.next.date, if (mine) "$which  ·  Listem'de" else which, mine, "episode", where))
         }
         // Your own (Listem, reminders) first within a day.
         return out.sortedWith(compareBy({ it.date }, { if (it.mine) 0 else 1 }))
@@ -383,7 +386,7 @@ class CalendarActivity : Activity() {
     /** Tümü, Listem, Sinema, Dijital, Yeni bölüm, the platforms that come up; and the month view. */
     private fun buildChips() {
         chips.removeAllViews()
-        val platforms = all.flatMap { it.where }.groupingBy { it }.eachCount().entries
+        val platforms = all.flatMap { it.where }.filter { PlatformCatalog.valid(it) }.groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }.map { it.key }.take(5)
         val options = listOf("" to "Tümü", "mine" to "Listem", "cinema" to "Sinema", "digital" to "Dijital", "episode" to "Yeni bölüm") +
             platforms.map { it to it }

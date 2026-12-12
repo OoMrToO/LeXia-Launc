@@ -241,10 +241,21 @@ def details_of(c):
     where = []
     for p in sorted(tr_watch.get("flatrate") or [], key=lambda p: p.get("display_priority", 99)):
         n = PLATFORM_NAMES.get((p.get("provider_name") or "").strip(), (p.get("provider_name") or "").strip())
-        if n and n not in where:
+        if n and n in TURKEY_PLATFORMS and n not in where:
             where.append(n)
+    tv_countries = [
+        str(code).upper()
+        for code in (d.get("origin_country") or [])
+        if isinstance(code, str) and len(code.strip()) == 2
+    ] if c["type"] == "tv" else [
+        str(x.get("iso_3166_1", "")).upper()
+        for x in (d.get("production_countries") or [])
+        if isinstance(x, dict) and len(str(x.get("iso_3166_1", "")).strip()) == 2
+    ]
     return {
         "where": where[:4],
+        "original_title": d.get("original_name") if c["type"] == "tv" else d.get("original_title", ""),
+        "countries": tv_countries,
         "cert": cert_of(d, c["type"]),
         # Stremio add-ons find films by their IMDb id.
         "imdb_id": ((d.get("external_ids") or {}).get("imdb_id") or d.get("imdb_id") or ""),
@@ -482,9 +493,16 @@ def cinema(today):
 
 # How platform names read on the TV ("YENİ · DISNEY+"); others keep TMDB's name.
 PLATFORM_NAMES = {
-    "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video", "Apple TV Store": "Apple TV",
+    "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video", "Apple TV Store": "Apple TV+",
     "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "Max", "Netflix basic with Ads": "Netflix",
     "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "Max",
+}
+
+# The complete Turkey subscription platform allowlist. Unknown providers and TMDB stores/aggregators
+# are deliberately not passed to the app.
+TURKEY_PLATFORMS = {
+    "Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD",
+    "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV",
 }
 
 
@@ -555,7 +573,7 @@ def platforms(today):
             break
         pid, pname = p.get("provider_id"), (p.get("provider_name") or "").strip()
         pname = PLATFORM_NAMES.get(pname, pname)
-        if not pid or not pname:
+        if not pid or not pname or pname not in TURKEY_PLATFORMS:
             continue
         # Two TMDB names can be one platform (Netflix and its plan with ads): one memory for both.
         first = pname not in seen_all
@@ -616,6 +634,8 @@ def platforms(today):
     for pname, seen in seen_all.items():
         for k in [k for k, v in seen.items() if v and v < year_ago]:
             del seen[k]
+    for pname in [pname for pname in seen_all if pname not in TURKEY_PLATFORMS]:
+        del seen_all[pname]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(seen_all, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return out
@@ -643,18 +663,31 @@ def local_titles(today):
 
 
 def digital(today):
-    """Films coming out digitally in Turkey in the next 45 days, for the calendar."""
+    """Exact Turkish digital-release entries for the next 45 days, resolved with TMDB."""
     now = today.strftime("%Y-%m-%d")
     end = (today + datetime.timedelta(days=45)).strftime("%Y-%m-%d")
     out = []
     try:
-        for m in tmdb("discover/movie", language="tr-TR", region="TR", with_release_type="4", sort_by="popularity.desc",
-                      **{"release_date.gte": now, "release_date.lte": end, "vote_count.gte": "20"})["results"]:
-            if m.get("poster_path") and m.get("backdrop_path") and m.get("overview"):
-                out.append(info(m, "movie"))
+        candidates = tmdb(
+            "discover/movie", language="tr-TR", region="TR", sort_by="popularity.desc",
+            **{"primary_release_date.gte": now, "primary_release_date.lte": end, "vote_count.gte": "20"}
+        )["results"]
+        seen = set()
+        for m in candidates:
+            if not (m.get("poster_path") and m.get("backdrop_path") and m.get("overview")):
+                continue
+            c = info(m, "movie")
+            if key_of(c) in seen:
+                continue
+            seen.add(key_of(c))
+            exact = digital_date(c)
+            if exact and now <= exact <= end:
+                c["digital"] = exact
+                out.append(c)
     except Exception as e:
         print("Dijital çıkışlar alınamadı:", e)
-    return out[:12]
+    out.sort(key=lambda c: c["digital"])
+    return out[:20]
 
 
 def digital_date(c):
@@ -778,6 +811,8 @@ def entry(c, names, full):
     if not full:
         return e
     d = details_of(c)
+    e["original_title"] = d.get("original_title", "")
+    e["countries"] = d.get("countries", [])
     e["imdb_id"] = e["imdb_id"] or d.get("imdb_id", "")
     e["runtime"] = d.get("runtime", 0)
     e["seasons"] = d.get("seasons", 0)

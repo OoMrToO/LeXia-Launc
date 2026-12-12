@@ -50,7 +50,11 @@ class SaverActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        films = PageSaver.films.filter { it.backdrop.isNotEmpty() }
+        films = PageSaver.films.filter { p ->
+            p.backdrop.isNotEmpty() &&
+                (p.provider.isBlank() || PlatformCatalog.valid(p.provider)) &&
+                p.where.all { name -> PlatformCatalog.valid(name) }
+        }
         if (films.isEmpty()) return finish()
         soundKeys.watch(this, { prefs.saverSound == 1 }) { trailer }
         // 0 is "leave it to the TV": its own sleep setting decides, the screen is not held on.

@@ -385,6 +385,7 @@ class WeekendActivity : Activity() {
         val mine = prefs.platforms
         val streaming = list("platforms")
             .filter { mine.isEmpty() || it.provider in mine }
+            .filter { PlatformCatalog.valid(it.provider) }
             .filter { it.key !in skip }
             .map { Item(it, it.provider.ifEmpty { "Platformlarda yeni" }) }
         if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))

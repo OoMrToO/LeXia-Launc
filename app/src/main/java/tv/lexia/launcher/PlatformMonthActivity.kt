@@ -24,6 +24,8 @@ import java.util.Locale
 class PlatformMonthActivity : Activity() {
 
     companion object {
+        internal fun validPlatform(name: String) = PlatformCatalog.valid(name)
+
         fun open(a: Activity) {
             a.startActivity(Intent(a, PlatformMonthActivity::class.java))
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
@@ -35,7 +37,7 @@ class PlatformMonthActivity : Activity() {
             val by = LinkedHashMap<String, MutableList<Pick>>()
             if (a != null) for (i in 0 until a.length()) {
                 val p = Pick.from(a.getJSONObject(i))
-                if (p.provider.isNotBlank() && p.poster.isNotBlank()) by.getOrPut(p.provider) { ArrayList() }.add(p)
+                if (validPlatform(p.provider) && p.poster.isNotBlank()) by.getOrPut(p.provider) { ArrayList() }.add(p)
             }
             by.entries.sortedWith(compareBy({ -it.value.size }, { it.key })).map { it.key to it.value.distinctBy { p -> p.key } }
         } catch (_: Exception) {

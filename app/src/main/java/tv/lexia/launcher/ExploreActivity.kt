@@ -18,7 +18,7 @@ import java.util.Locale
 
 internal fun platformArrivals(picks: List<Pick>, from: String, through: String): List<Pick> =
     Follow.fresh(
-        picks.filter { it.provider.isNotBlank() }.map { it to it.added },
+        picks.filter { PlatformMonthActivity.validPlatform(it.provider) }.map { it to it.added },
         from,
         through
     ).map { it.first }
@@ -372,6 +372,7 @@ class ExploreActivity : Activity() {
     private fun platformsOf(p: Pick) = (listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where).distinct()
 
     private fun from(p: Pick, list: String) = sources[p.key]?.contains(list) == true
+    private fun isTurkish(p: Pick) = from(p, "local") || "TR" in p.countries
 
     /** Days from today to the film's date (its Turkish release, else its digital release); null when unknown. */
     private fun days(p: Pick): Int? = Episodes.daysUntil(p.release) ?: Episodes.daysUntil(p.digital)
@@ -425,7 +426,7 @@ class ExploreActivity : Activity() {
         ofKind(p) && matchesSearch(p) &&
             (genre.isEmpty() || genre.split(',').all { it in p.genres }) &&
             (minScore <= 0 || p.imdb >= minScore) && matchesYears(p) &&
-            (origin.isEmpty() || (origin == "local") == from(p, "local")) &&
+            (origin.isEmpty() || (origin == "local") == isTurkish(p)) &&
             (country.isEmpty() || country in p.countries || TmdbDiscover.hasCountry(kind, p.id, country)) &&
             (where.isEmpty() || where in platformsOf(p)) &&
             (actor.isEmpty() || p.cast.any { it.name == actor }) &&
@@ -1140,7 +1141,7 @@ class ExploreActivity : Activity() {
         // Turkey's own: today's list first (newest first), then TMDB's newest Turkish ones at the row's end.
         addRow(
             if (kind == "tv") "Yerli diziler" else "Yerli filmler",
-            mine.filter { from(it, "local") }.sortedByDescending { it.year },
+            mine.filter { isTurkish(it) }.sortedByDescending { it.year },
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true, country = "TR") } else null
         )
         // Not Turkey's: the last few years only, newest first (the "on this day" classics stay out),
@@ -1148,7 +1149,7 @@ class ExploreActivity : Activity() {
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         addRow(
             if (kind == "tv") "Yabancı diziler" else "Yabancı filmler",
-            newestFirst(mine.filter { !from(it, "local") && !from(it, "history") && yearOf(it) >= thisYear - 3 }),
+            newestFirst(mine.filter { !isTurkish(it) && !from(it, "history") && yearOf(it) >= thisYear - 3 }),
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null
         )
         val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }

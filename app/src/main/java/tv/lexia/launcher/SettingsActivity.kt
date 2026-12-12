@@ -1160,7 +1160,7 @@ class SettingsActivity : Activity() {
     }
 
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
-    private val FIXED_PLATFORMS = listOf("Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD", "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV")
+    private val FIXED_PLATFORMS = PlatformCatalog.turkeyList
 
     /** The sites left out with "Bu siteyi önerme": OK on one brings it back; "Hepsini geri getir" on top. */
     private fun sitesOffList() {

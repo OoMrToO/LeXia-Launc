@@ -5332,7 +5332,8 @@ class MainActivity : Activity() {
         if (platformList.isEmpty()) return emptyList()
         // Only the platforms chosen in Ayarlar › Platformlar, if any are chosen (and still in the list).
         val mine = prefs.platforms
-        val chosen = if (mine.isEmpty()) platformList else platformList.filter { it.provider in mine }.ifEmpty { platformList }
+        val valid = platformList.filter { PlatformCatalog.valid(it.provider) }
+        val chosen = if (mine.isEmpty()) valid else valid.filter { it.provider in mine }.ifEmpty { valid }
         fun words(s: String) = s.lowercase(tr).split(' ', '+', '-', '.').filter { it.length >= 3 && it !in setOf("video", "plus", "the", "app") }
         val labels = Apps.all(this).map { it.label.lowercase(tr) }
         val have = chosen.map { it.provider }.distinct().filter { name -> words(name).any { w -> labels.any { it.contains(w) } } }.toSet()
