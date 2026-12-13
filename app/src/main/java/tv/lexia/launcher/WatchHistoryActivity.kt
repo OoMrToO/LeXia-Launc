@@ -183,7 +183,7 @@ class WatchHistoryActivity : Activity() {
         Thread {
             // Titles played before the history was kept, while still in the day's list.
             try {
-                val o = org.json.JSONObject(java.io.File(filesDir, "pick.json").readText())
+                val o = PickFile.json(this@WatchHistoryActivity) ?: throw IllegalStateException()
                 val picks = ArrayList<Pick>()
                 for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "local", "history")) {
                     val a = o.optJSONArray(n) ?: continue

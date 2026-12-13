@@ -49,7 +49,7 @@ class DetailActivity : Activity() {
             val file = java.io.File(ctx.filesDir, "pick.json")
             if (cinemaKeysAt != file.lastModified()) cinemaKeys = null
             return cinemaKeys ?: try {
-                val o = JSONObject(file.readText())
+                val o = PickFile.json(ctx) ?: return null
                 fun keys(name: String): Set<String> {
                     val a = o.optJSONArray(name) ?: return emptySet()
                     return (0 until a.length()).map { Pick.from(a.getJSONObject(it)).key }.toSet()

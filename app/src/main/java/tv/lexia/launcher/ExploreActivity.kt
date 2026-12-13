@@ -108,7 +108,7 @@ class ExploreActivity : Activity() {
             val file = java.io.File(ctx.filesDir, "pick.json")
             val stamp = file.lastModified()
             cache?.takeIf { it.first == stamp && stamp != 0L }?.let { return it.second to it.third }
-            val o = try { JSONObject(file.readText()) } catch (e: Exception) { return null }
+            val o = PickFile.json(ctx) ?: return null
             val out = ArrayList<Pick>()
             val from = HashMap<String, MutableSet<String>>()
             fun add(name: String) {
