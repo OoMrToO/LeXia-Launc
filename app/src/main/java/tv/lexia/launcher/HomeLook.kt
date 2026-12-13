@@ -168,11 +168,16 @@ internal object HomeLook {
             "netflix" in n -> "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" to true
             "disney" in n -> "/gJ8VX6JSu3ciXHuC2dDGAo2lvwM.png" to false
             "prime" in n || "amazon" in n -> "/ifhbNuuVnlwYy5oXA5VIb2YR8AZ.png" to false
-            "apple" in n || n == "tv+" -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
+            // Turkcell's TV+ is not Apple's: it showed Apple TV+'s logo (13 Aralık).
+            "apple" in n -> "/4KAy34EHvRM25Ih8wb82AuGU7zJ.png" to false
             n == "max" || "hbo" in n -> "/nmU0UMDJB3dRRQSTUqawzF2Od1a.png" to false
-            else -> null
+            else -> moreLogos[name]?.let { it to false }
         }
     }
+
+    /** The other platforms' logos (Exxen, TOD, Tabii, TV+…), from pick.json's "platform_logos". */
+    @Volatile
+    internal var moreLogos: Map<String, String> = emptyMap()
 
     /** The glass capsule a row of [segment]s sits in (Keşfet's top bar, the screens' tabs). */
     fun capsule(ui: Ui, row: LinearLayout) {

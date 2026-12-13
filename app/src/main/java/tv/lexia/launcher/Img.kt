@@ -123,6 +123,7 @@ object Img {
         into: ImageView,
         opaque: Boolean = true,
         skipDark: Boolean = false,
+        urgent: Boolean = false,
         done: (Boolean) -> Unit = {}
     ) {
         val ask = Ask()
@@ -167,7 +168,8 @@ object Img {
         start?.let { it(url, job); return }
         // A thread each, as before: a big picture never waits behind another one stuck on a slow
         // connection (a shared queue could hold a film page's picture for its whole timeout).
-        if (big) Thread(job).start() else run(a, job)
+        // [urgent] (a platform's logo): not behind a row of posters either.
+        if (big || urgent) Thread(job).start() else run(a, job)
     }
 
     /**
