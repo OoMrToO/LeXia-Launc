@@ -26,11 +26,13 @@ internal class AiometadataCatalogRepository(context: Context) {
     fun rows(kind: String): List<CatalogRow> {
         if (kind != "movie" && kind != "tv") return emptyList()
         val now = System.currentTimeMillis()
+        val active = addons.installedAddons().filter { it.enabled }
+        val cacheKey = kind + "|" + active.joinToString("|") { it.baseUrl }
         synchronized(cache) {
-            cache[kind]?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+            cache[cacheKey]?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
         }
         val result = ArrayList<CatalogRow>()
-        val descriptors = installedCatalogs(kind)
+        val descriptors = installedCatalogs(kind, active)
         for (catalog in descriptors.take(MAX_CATALOGS)) {
             try {
                 val items = fetch(catalog, 0)
@@ -41,14 +43,16 @@ internal class AiometadataCatalogRepository(context: Context) {
                 // A catalog that is offline or malformed must not hide other catalogs or TMDB rows.
             }
         }
-        synchronized(cache) { cache[kind] = now to result }
+        synchronized(cache) {
+            if (result.isNotEmpty()) cache[cacheKey] = now to result else cache.remove(cacheKey)
+        }
         return result
     }
 
-    private fun installedCatalogs(kind: String): List<Descriptor> {
+    private fun installedCatalogs(kind: String, activeAddons: List<InstalledMediaAddon>): List<Descriptor> {
         val stremioType = if (kind == "tv") "series" else "movie"
         val result = ArrayList<Descriptor>()
-        for (addon in addons.installedAddons().filter { it.enabled }) {
+        for (addon in activeAddons) {
             // Do not treat every installed catalog addon as AIOMetadata; other add-ons keep their
             // existing behavior and remain available to their own screens.
             if (!addon.name.contains("AIO", true) && !addon.id.contains("aio.metadata", true) &&
@@ -85,7 +89,7 @@ internal class AiometadataCatalogRepository(context: Context) {
             return if (start <= end) current in start..end else current >= start || current <= end
         }
         return when {
-            listOf("yılbaşı", "yilbasi", "noel", "christmas", "holiday season").any { it in key } ->
+            listOf("yılbaşı", "yilbasi", "yeni yıl", "new year", "newyear", "noel", "christmas", "holiday season", "year-end").any { it in key } ->
                 between(11, 15, 1, 7)
             listOf("halloween", "cadılar bayramı", "cadilar bayrami").any { it in key } ->
                 between(10, 1, 11, 2)
@@ -93,11 +97,11 @@ internal class AiometadataCatalogRepository(context: Context) {
                 between(2, 1, 2, 15)
             listOf("summer", "yaz koleksiyonu", "yaz filmleri").any { it in key } ->
                 between(6, 1, 8, 31)
-            listOf("winter", "kış koleksiyonu", "kis koleksiyonu").any { it in key } ->
+            listOf("winter", "kış koleksiyonu", "kis koleksiyonu", "kış filmleri", "kis filmleri").any { it in key } ->
                 between(12, 1, 2, 28)
-            listOf("spring", "bahar koleksiyonu").any { it in key } ->
+            listOf("spring", "bahar koleksiyonu", "bahar filmleri").any { it in key } ->
                 between(3, 1, 5, 31)
-            listOf("autumn", "fall", "sonbahar koleksiyonu").any { it in key } ->
+            listOf("autumn", "fall", "sonbahar koleksiyonu", "sonbahar filmleri").any { it in key } ->
                 between(9, 1, 11, 30)
             else -> true
         }
