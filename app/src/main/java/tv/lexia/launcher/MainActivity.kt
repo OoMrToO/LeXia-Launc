@@ -4907,6 +4907,18 @@ class MainActivity : Activity() {
             val fresh = Net.fromHosts("/pick.json" + t)?.takeIf { body ->
                 try { (JSONObject(body).optJSONArray("picks")?.length() ?: 0) > 0 } catch (e: Exception) { false }
             }
+            // Its companion: Turkish summaries, slogans and tags (scripts/enrich.py); kept when absent.
+            Net.fromHosts("/ai.json" + t)?.takeIf { body ->
+                try { JSONObject(body).optJSONObject("m") != null } catch (e: Exception) { false }
+            }?.let { body ->
+                try {
+                    val tmp = java.io.File(filesDir, "ai.json.tmp")
+                    tmp.writeText(body)
+                    tmp.renameTo(java.io.File(filesDir, "ai.json"))
+                    Smart.reload()
+                } catch (e: Exception) {
+                }
+            }
             if (fresh != null && fresh != old) {
                 try {
                     saved.writeText(fresh)

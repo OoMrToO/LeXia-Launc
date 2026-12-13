@@ -31,6 +31,8 @@ class App : Application() {
         Guard.started(this)
         // Before any page reads a title's key: the kept titles, under one lasting key each.
         TitleIds.init(this)
+        // The daily file of Turkish summaries and tags, and what this TV asked Gemini itself.
+        Smart.init(this)
         // An app installed or removed: the app list is read again (it is kept for 30 s otherwise).
         try {
             val f = android.content.IntentFilter().apply {
