@@ -48,6 +48,8 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 
     companion object {
+        /** Hero title logos waited for before the first rows; the rest load after. */
+        private const val FIRST_LOGOS = 4
         /** [readyFirst] ran in this run of LeXia. */
         @Volatile private var readied = false
 
@@ -4983,11 +4985,13 @@ class MainActivity : Activity() {
             val got = HashMap<String, Bitmap>()
             // Title logos for the films the hero will show (today's films, and the others when chosen).
             val heroFilms = (list + (if ("platform" in prefs.heroKinds) plat.take(24) else emptyList()) + (if ("cinema" in prefs.heroKinds) nowList else emptyList())) + topTv
-            for (p in heroFilms) {
-                if (p.logo.isEmpty() || logos.containsKey(p.logo)) continue
-                Net.bitmap("https://image.tmdb.org/t/p/w500" + p.logo, logoWidth, false)
+            // Only the first few are waited for: up to 60 logos one by one kept the screen empty for
+            // long at start (TV, 13 Aralık). The rest come after the rows, in the background.
+            val logoQueue = heroFilms.map { it.logo }.filter { it.isNotEmpty() && !logos.containsKey(it) }.distinct()
+            for (logo in logoQueue.take(FIRST_LOGOS)) {
+                Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)
                     ?.takeIf { !Img.isDark(it) }
-                    ?.let { got[p.logo] = it }
+                    ?.let { got[logo] = it }
             }
             val news = newsFor(plat, date)
             // Which platforms (by name) have their app on this TV: "SENDE VAR" on posters.
@@ -5029,6 +5033,11 @@ class MainActivity : Activity() {
                     applyGenres()
                     refreshPlatforms()
                 }
+            }
+            for (logo in logoQueue.drop(FIRST_LOGOS)) {
+                if (isFinishing || isDestroyed) break
+                val bmp = Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)?.takeIf { !Img.isDark(it) } ?: continue
+                runOnUiThread { if (!logos.containsKey(logo)) logos[logo] = bmp }
             }
         }
     }
