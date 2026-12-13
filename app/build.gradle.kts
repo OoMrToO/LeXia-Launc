@@ -23,6 +23,9 @@ android {
         // Nuvio scrapers use TMDB to resolve the selected title before searching providers.
         val tmdbApiKey = System.getenv("TMDB_API_KEY").orEmpty()
         buildConfigField("String", "TMDB_API_KEY", "\"${tmdbApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        // Gemini's free key (Smart): Turkish summaries and slogans TMDB lacks, family notes, tags.
+        val geminiKey = System.getenv("GEMINI_KEY").orEmpty().trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        buildConfigField("String", "GEMINI_KEY", "\"$geminiKey\"")
     }
 
     // "full" is the normal app. "setup" leaves out the Home button service, which Play Protect

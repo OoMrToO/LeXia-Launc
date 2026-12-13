@@ -38,3 +38,12 @@ Dördü de TV'de henüz denenmedi.
 
 Film başlama süresi: oynatıcı zaten 3 sn tamponla başlıyor, değişiklik gerekmedi (9 Aralık).
 - **Canlı TV kaldırıldı (9 Aralık, kullanıcı istedi):** bütün kodu silindi; LeXia film/dizi üzerine. Geri istenirse git geçmişinde (#174, #176, kapatılan #182).
+
+## Akıllı veri: Gemini (13 Aralık, kullanıcı onayladı; ücretsiz anahtar `GEMINI_KEY`, az token)
+
+Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); her yapım bir kez sorulur, işin çoğu günlük işte (GitHub), TV yalnızca açtığı ve dosyada olmayan yapımı sorar (günde en çok 25).
+
+1. **Veri (bu güncelleme):** `scripts/enrich.py` (pick.py'den sonra): TMDB'den ücretsiz düzeltmeler (başka ülkenin yaş sınırı, başka dilde fragman/logo, okunmayan alfabedeki ad, fazla boşluk) + Gemini: boş Türkçe özet/slogan (İngilizceden), Türkiye'deki ad, tür/anime, hava, konu, aile notu → `pick.json` ve `ai.json`; TV `Smart.kt` (film sayfasında "Aile için", boş bölüm adları/özetleri). **TV'de henüz denenmedi.**
+2. Kategoriler: satır temizliği, Keşfet › Süz'e "Ruh hali" ve "Konu" (ai.json'daki etiketlerle).
+3. Keşif: akıllı arama, "Senin için"de gerekçe, akıllı benzerler, doğru fragman.
+4. Platformlar (yalnızca gelenler, gelecekler değil): #212 sonucuna bakılır; TOD/Tabii/Exxen/Gain'de eksik kalırsa sitelerini okuma denemesi (önce token'sız).

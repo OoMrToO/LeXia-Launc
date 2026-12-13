@@ -497,7 +497,9 @@ class DetailActivity : Activity() {
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
-        if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite)) && film.id > 0) completeFromTmdb()
+        // Or one Gemini was not asked about yet (Smart): its Turkish summary and family note, once.
+        if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) ||
+                (Smart.enabled && Smart.get(film) == null)) && film.id > 0) completeFromTmdb()
         listBtn = act("", R.drawable.ic_plus) { toggleList() }
         // Held: kendi listeler ("Cuma geceleri"), apart from Listem.
         listBtn.setOnLongClickListener { MyLists.addTo(this, film); true }
@@ -1112,6 +1114,7 @@ class DetailActivity : Activity() {
         box.addView(label("HAKKINDA"))
         val body = ui.hbox()
         val story = ui.text(film.overview.ifBlank { "Bu yapımın Türkçe özeti yok." }, 22, Color.argb(225, 255, 255, 255), 400)
+        aboutStory = story
         story.setLineSpacing(0f, 1.3f)
         body.addView(story, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
         val facts = ui.vbox()
@@ -1128,9 +1131,24 @@ class DetailActivity : Activity() {
         if (film.imdb > 0) fact("IMDb", String.format(Locale("tr", "TR"), "%.1f", film.imdb))
         fact("Yaş sınırı", film.cert)
         fact("Başroller", film.cast.take(4).joinToString(", ") { it.name })
+        addFamilyNote()
         body.addView(facts, ui.ll(0, ui.wrap, weight = 1f))
         box.addView(body, ui.ll(ui.match, ui.wrap, top = 18))
         return box
+    }
+
+    private var aboutStory: TextView? = null
+    private var familyShown = false
+
+    /** "AİLE İÇİN · Korkutucu sahneler var": Gemini's note, when the title may not suit a family evening. */
+    private fun addFamilyNote() {
+        if (familyShown) return
+        val note = Smart.get(film)?.note.orEmpty()
+        if (note.isBlank()) return
+        familyShown = true
+        aboutFacts.addView(ui.text("AİLE İÇİN", 15, C.TEXT3, 700).also { it.letterSpacing = 0.14f },
+            ui.ll(ui.wrap, ui.wrap, top = if (aboutFacts.childCount == 0) 0 else 18))
+        aboutFacts.addView(ui.text(note, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
     }
 
     private fun label(s: String): TextView {
@@ -1348,17 +1366,29 @@ class DetailActivity : Activity() {
         if (!turkishSeasons.add(number)) return
         Thread {
             val turkish = try { MediaAddonRepository(this).tmdbSeason(film.id, number) } catch (_: Exception) { emptyMap() }
-            if (turkish.isEmpty()) return@Thread
+            // Episodes TMDB has no Turkish name or summary for: the add-on's English ones, put into
+            // Turkish by Gemini once a season (Smart; kept on the TV).
+            val english = episodeList.filter { it.season == number }.mapNotNull { e ->
+                val tr = turkish[e.episode]
+                val name = e.title.takeIf { tr?.title.let { t -> t.isNullOrBlank() || GENERIC_EPISODE.matches(t.trim()) } &&
+                    it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) }.orEmpty()
+                val story = e.overview.takeIf { tr?.overview.isNullOrBlank() }.orEmpty()
+                if (name.isBlank() && story.isBlank()) null else Triple(e.episode, name, story)
+            }
+            val translated = if (english.isEmpty()) emptyMap() else try { Smart.episodes(film.id, number, english) } catch (_: Exception) { emptyMap() }
+            if (turkish.isEmpty() && translated.isEmpty()) return@Thread
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = episodeList.map { e ->
                     val tr = turkish[e.episode]
-                    if (e.season != number || tr == null) e else e.copy(
-                        title = tr.title.takeIf { it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) } ?: e.title,
-                        overview = tr.overview.ifBlank { e.overview },
-                        thumbnail = e.thumbnail.ifBlank { tr.thumbnail },
-                        released = e.released.ifBlank { tr.released },
-                        runtime = if (e.runtime > 0) e.runtime else tr.runtime
+                    val ai = translated[e.episode]
+                    if (e.season != number || (tr == null && ai == null)) e else e.copy(
+                        title = tr?.title?.takeIf { it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) }
+                            ?: ai?.first?.takeIf { it.isNotBlank() } ?: e.title,
+                        overview = tr?.overview?.takeIf { it.isNotBlank() } ?: ai?.second?.takeIf { it.isNotBlank() } ?: e.overview,
+                        thumbnail = e.thumbnail.ifBlank { tr?.thumbnail.orEmpty() },
+                        released = e.released.ifBlank { tr?.released.orEmpty() },
+                        runtime = if (e.runtime > 0) e.runtime else tr?.runtime ?: 0
                     )
                 }
                 if (shownSeason == number) renderEpisodes()
@@ -1968,11 +1998,16 @@ class DetailActivity : Activity() {
     private fun completeFromTmdb() {
         val before = film
         Thread {
-            val full = try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: return@Thread
+            val full = (try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: before)
+                .let { try { TmdbDiscover.learn(it) } catch (e: Exception) { it } }
+            if (full === before) return@Thread
             runOnUiThread {
                 if (isFinishing || isDestroyed || film !== before) return@runOnUiThread
                 film = full
                 showOriginalName()
+                // What Gemini added: the summary under "Hakkında" and the family note beside it.
+                if (before.overview.isBlank() && full.overview.isNotBlank()) aboutStory?.text = full.overview
+                if (::aboutFacts.isInitialized) addFamilyNote()
                 if (full.trailer.isNotEmpty()) {
                     trailerBtn.visibility = View.VISIBLE
                     syncIntro()

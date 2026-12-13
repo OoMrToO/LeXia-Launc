@@ -37,6 +37,7 @@ jobs:
           set -e
           mkdir -p out/apk
           cp pick.json out/
+          if [ -f ai.json ]; then cp ai.json out/; fi
           if gh release download latest -p app.apk -p kur.apk -p version.txt -D rel 2>/dev/null; then
             cp rel/app.apk out/apk/app.apk
             cp rel/app.apk out/apk/test.apk
@@ -52,6 +53,8 @@ jobs:
             X-Robots-Tag: noindex, nofollow
             Cache-Control: no-cache
           /pick.json
+            Cache-Control: public, max-age=300
+          /ai.json
             Cache-Control: public, max-age=300
           H
           printf 'User-agent: *\nDisallow: /\n' > out/robots.txt
@@ -81,7 +84,7 @@ jobs:
           TOKEN=$(printf '%s' "$DIST_TOKEN" | tr -d '[:space:]')
           M=$(mktemp -d)
           mkdir -p $M/apk
-          for f in pick.json version.txt test.txt kur.apk apk/app.apk apk/test.apk; do
+          for f in pick.json ai.json version.txt test.txt kur.apk apk/app.apk apk/test.apk; do
             if [ -f out/$f ]; then cp out/$f $M/$f; elif [ -f big/$f ]; then cp big/$f $M/$f; fi
           done
           cd $M
