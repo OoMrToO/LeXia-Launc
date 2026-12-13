@@ -1178,12 +1178,77 @@ class ExploreActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || generation != gen || requestedKind != kind || channels ||
                     filtering() || genrePage.isNotEmpty() || rows.isEmpty()) return@runOnUiThread
+
+                // Catalog previews also enrich matching titles already in LeXia's local feed:
+                // correct artwork, synopsis, year, genres and ratings take precedence when present.
+                val metadata = rows.flatMap { it.items }
+                val enriched = all.map { current ->
+                    val match = metadata.firstOrNull { candidate -> sameMetadataTitle(current, candidate) }
+                    if (match == null) current else mergeMetadata(current, match)
+                }
+                if (enriched.indices.any { enriched[it].toJson().toString() != all[it].toJson().toString() }) {
+                    val focus = FocusKeep.save(this)
+                    all = enriched
+                    show()
+                    FocusKeep.restore(this, focus)
+                    return@runOnUiThread
+                }
+
                 for (catalog in rows) {
                     val visible = catalog.items.filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
                     addRow("AIOMetadata · ${catalog.title}", visible, style = Style.WIDE)
                 }
             }
         }.start()
+    }
+
+    private fun sameMetadataTitle(local: Pick, remote: Pick): Boolean {
+        if (local.kind != remote.kind) return false
+        if (local.imdbId.isNotBlank() && remote.imdbId.isNotBlank()) return local.imdbId == remote.imdbId
+        if (local.id > 0 && remote.id > 0) return local.id == remote.id
+        val a = local.title.trim().lowercase(tr).replace(Regex("\\s+"), " ")
+        val b = remote.title.trim().lowercase(tr).replace(Regex("\\s+"), " ")
+        return a.isNotBlank() && a == b && local.year == remote.year
+    }
+
+    private fun mergeMetadata(local: Pick, remote: Pick): Pick {
+        val genres = remote.genres.ifEmpty { local.genres }
+        return Pick(
+            title = remote.title.ifBlank { local.title },
+            meta = local.meta,
+            overview = remote.overview.ifBlank { local.overview },
+            backdrop = remote.backdrop.ifBlank { local.backdrop },
+            reason = local.reason,
+            trailer = local.trailer,
+            logo = remote.logo.ifBlank { local.logo },
+            imdb = if (remote.imdb > 0) remote.imdb else local.imdb,
+            year = remote.year.ifBlank { local.year },
+            genres = genres,
+            runtime = if (remote.runtime > 0) remote.runtime else local.runtime,
+            poster = remote.poster.ifBlank { local.poster },
+            tagline = local.tagline,
+            director = local.director,
+            cast = local.cast,
+            similar = local.similar,
+            kind = local.kind,
+            seasons = local.seasons,
+            release = remote.release.ifBlank { local.release },
+            id = if (remote.id > 0) remote.id else local.id,
+            cert = local.cert,
+            years = local.years,
+            provider = local.provider,
+            where = local.where,
+            digital = local.digital,
+            trailers = local.trailers,
+            free = local.free,
+            imdbId = remote.imdbId.ifBlank { local.imdbId },
+            originalTitle = remote.originalTitle.ifBlank { local.originalTitle },
+            countries = local.countries,
+            ended = local.ended,
+            added = local.added,
+            newSeason = local.newSeason,
+            tmdb = if (remote.tmdb > 0) remote.tmdb else local.tmdb
+        )
     }
 
     private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK }
