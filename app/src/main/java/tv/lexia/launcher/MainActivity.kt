@@ -583,7 +583,7 @@ class MainActivity : Activity() {
         root.addView(forYouShelf, ui.ll(m, ui.u(POSTER_H)))
         for ((title, set) in listOf<Pair<String, (Pair<LinearLayout, LinearLayout>) -> Unit>>(
             "YENİ SEZONLAR" to { b -> seasonShelf = b.first; seasonRow = b.second },
-            "PLATFORMLARDA YENİ GÖRÜLENLER" to { b -> platNewShelf = b.first; platNewRow = b.second },
+            "PLATFORMLARA YENİ GELENLER" to { b -> platNewShelf = b.first; platNewRow = b.second },
             "TAKİP ETTİKLERİN" to { b -> followShelf = b.first; followRow = b.second },
             "KENDİ LİSTELERİN" to { b -> mineShelf = b.first; mineRow = b.second }
         )) {
@@ -1268,10 +1268,10 @@ class MainActivity : Activity() {
     /** A TMDB provider-snapshot observation, not a confirmed platform addition date. */
     private fun arrivedLine(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
-        val day = when (d) { null -> ""; 0 -> "bugün görüldü"; 1 -> "dün görüldü"; else -> "$d gün önce görüldü" }
+        val day = when (d) { null -> ""; 0 -> "bugün geldi"; 1 -> "dün geldi"; else -> "$d gün önce geldi" }
         val what = when {
             p.newSeason && day.isNotEmpty() -> "yeni sezon · $day"
-            p.newSeason -> "yeni sezon görüldü"
+            p.newSeason -> "yeni sezon"
             day.isNotEmpty() -> day
             else -> ""
         }
@@ -1686,7 +1686,7 @@ class MainActivity : Activity() {
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
-        "soon" to "Yakında vizyonda", "plat" to "Platform listesinde yeni görülenler", "now" to "Platform kataloğunda görüldü",
+        "soon" to "Yakında vizyonda", "plat" to "Platformlara yeni gelenler", "now" to "Listendeki yapım platforma geldi",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
         "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı"
     )
@@ -1805,15 +1805,15 @@ class MainActivity : Activity() {
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
                 "Listende bekliyordu.", days = d, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
         }
-        // Newly observed in TMDB's platform snapshot; the snapshot cannot confirm the exact add date.
+        // New in a platform's catalog (pick.py reads every catalog daily; JustWatch is usually a day late).
         for ((name, films) in platformNews()) {
             out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
-                "$name: ${films.size} yeni görülen yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
+                "${TrailerActivity.locative(name)} ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
         }
         // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {
-            out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platform listesinde görüldü: ${p.title}",
-                "${TrailerActivity.locative(name)} kataloğunda ${if (day == todayStr()) "bugün" else "bu hafta"} fark edildi. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
+            out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
+                "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
         }
         // A Listem film whose sources were found for the first time while the TV rested: three days.
         for (p in prefs.watchlist) {

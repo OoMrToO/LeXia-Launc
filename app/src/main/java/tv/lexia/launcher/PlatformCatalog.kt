@@ -3,8 +3,8 @@ package tv.lexia.launcher
 /** Turkey streaming platforms used everywhere: Explore, calendar, weekend guide, alerts and saver. */
 object PlatformCatalog {
     val turkeyList = listOf(
-        "Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD",
-        "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV"
+        "Netflix", "Disney+", "Prime Video", "HBO Max", "Apple TV+", "TV+", "TOD",
+        "MUBI", "Tabii", "Exxen", "Gain", "puhutv"
     )
     val turkey = turkeyList.toSet()
 
@@ -12,7 +12,8 @@ object PlatformCatalog {
         "disney plus" to "Disney+",
         "amazon prime video" to "Prime Video",
         "amazon prime video with ads" to "Prime Video",
-        "hbo max" to "Max",
+        // BluTV became Max (15 April 2025), then HBO Max: one platform.
+        "max" to "HBO Max",
         "apple tv plus" to "Apple TV+",
         "apple tv+" to "Apple TV+",
         "tod tv" to "TOD",
@@ -21,7 +22,7 @@ object PlatformCatalog {
         "tabii" to "Tabii",
         "exxen" to "Exxen",
         "gain" to "Gain",
-        "blutv" to "BluTV",
+        "blutv" to "HBO Max",
         "puhutv" to "puhutv"
     )
 

@@ -362,7 +362,8 @@ class Prefs(ctx: Context) {
         }
     /** Platforms to show in the recently observed catalog row; empty = all (installed apps first). */
     var platforms: Set<String>
-        get() = HashSet(p.getStringSet("platforms", emptySet()) ?: emptySet())
+        // Old choices ("Max", "BluTV") read as today's name ("HBO Max").
+        get() = HashSet((p.getStringSet("platforms", emptySet()) ?: emptySet()).map { PlatformCatalog.canonical(it) ?: it })
         set(v) = p.edit().putStringSet("platforms", HashSet(v)).apply()
     /** The build whose "Yenilikler" card was already liked or disliked. */
     var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)

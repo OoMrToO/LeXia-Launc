@@ -19,12 +19,16 @@ import java.util.Locale
 /** Listem's cinema, digital and Turkish-platform release dates in one place. */
 class ReleaseTrackerActivity : Activity() {
 
+    /** One Listem title and where it stands in Turkey; it is shown in exactly one section. */
     private data class Tracked(
         val pick: Pick,
+        /** Turkish subscription platforms it is on now. */
         val platforms: List<String>,
-        val theatricalDate: String,
-        val digitalDate: String,
-        val arrival: String
+        /** The nearest announced day ahead ("" none) and what happens then. */
+        val next: String,
+        val nextWhat: String,
+        /** In Turkish cinemas since this day (last 60 days), else "". */
+        val inCinema: String
     )
 
     companion object {
@@ -34,71 +38,80 @@ class ReleaseTrackerActivity : Activity() {
         }
 
         private val dayPattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        /** TMDB's answers for 6 hours: the page opens at once the second time. */
+        private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+
+        private fun details(p: Pick): JSONObject? {
+            if (p.id <= 0) return null
+            val kind = if (p.isSeries) "tv" else "movie"
+            val key = "$kind:${p.id}"
+            cache[key]?.let { (at, o) -> if (System.currentTimeMillis() - at < 6 * 3600_000L) return o }
+            val extra = if (p.isSeries) "watch/providers" else "watch/providers,release_dates"
+            val o = TmdbDiscover.json("$kind/${p.id}", mapOf("append_to_response" to extra)) ?: return null
+            cache[key] = System.currentTimeMillis() to o
+            return o
+        }
+
+        private fun platformsOf(o: JSONObject): List<String> {
+            val tr = o.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject("TR") ?: return emptyList()
+            val a = tr.optJSONArray("flatrate") ?: return emptyList()
+            return PlatformCatalog.validNames((0 until a.length()).map { a.optJSONObject(it)?.optString("provider_name").orEmpty() })
+        }
+
+        private fun trDates(o: JSONObject, types: Set<Int>): List<String> {
+            val all = o.optJSONObject("release_dates")?.optJSONArray("results") ?: return emptyList()
+            for (i in 0 until all.length()) {
+                val c = all.optJSONObject(i) ?: continue
+                if (c.optString("iso_3166_1") != "TR") continue
+                val d = c.optJSONArray("release_dates") ?: return emptyList()
+                return (0 until d.length()).mapNotNull { d.optJSONObject(it) }
+                    .filter { it.optInt("type") in types }
+                    .map { it.optString("release_date").take(10) }.filter(dayPattern::matches).sorted()
+            }
+            return emptyList()
+        }
+
+        private fun track(saved: Pick): Tracked {
+            val o = details(saved)
+                ?: return Tracked(saved, PlatformCatalog.validNames(saved.where), "", "", "")
+            val platforms = platformsOf(o)
+            fun ahead(d: String) = (Episodes.daysUntil(d) ?: -1) >= 0
+            if (saved.isSeries) {
+                val n = o.optJSONObject("next_episode_to_air")
+                val day = n?.optString("air_date").orEmpty()
+                if (dayPattern.matches(day) && ahead(day)) {
+                    val season = n!!.optInt("season_number")
+                    val episode = n.optInt("episode_number")
+                    val what = if (episode == 1) "$season. sezon başlıyor" else "$season. sezon $episode. bölüm"
+                    return Tracked(saved, platforms, day, what, "")
+                }
+                return Tracked(saved, platforms, "", "", "")
+            }
+            val cinema = trDates(o, setOf(2, 3))
+            val digital = trDates(o, setOf(4))
+            val nextCinema = cinema.firstOrNull(::ahead)
+            val nextDigital = digital.firstOrNull(::ahead)
+            val next = listOfNotNull(nextCinema?.let { it to "Sinemada" }, nextDigital?.let { it to "Dijitalde" })
+                .minByOrNull { it.first }
+            val since = cinema.lastOrNull { !ahead(it) }?.takeIf { (Episodes.daysUntil(it) ?: -999) >= -60 }.orEmpty()
+            return Tracked(saved, platforms, next?.first.orEmpty(), next?.second.orEmpty(), since)
+        }
 
         private fun tracked(ctx: android.content.Context): List<Tracked> {
-            val saved = Prefs(ctx).watchlist
+            val saved = Prefs(ctx).watchlist.take(60)
             if (saved.isEmpty()) return emptyList()
-
-            val feed = try {
-                JSONObject(java.io.File(ctx.filesDir, "pick.json").readText())
-            } catch (_: Exception) {
-                JSONObject()
-            }
-            val details = HashMap<String, MutableList<Pick>>()
-            val cinemas = HashMap<String, Pick>()
-            val digitals = HashMap<String, Pick>()
-            for (bucket in listOf("platforms", "cinema", "soon", "digital")) {
-                val items = feed.optJSONArray(bucket) ?: continue
-                for (i in 0 until items.length()) {
-                    val p = runCatching { Pick.from(items.getJSONObject(i)) }.getOrNull() ?: continue
-                    details.getOrPut(p.key) { ArrayList() }.add(p)
-                    if (bucket == "cinema" || bucket == "soon") cinemas[p.key] = p
-                    if (bucket == "digital") digitals[p.key] = p
-                }
-            }
-
-            return saved.map { original ->
-                val current = details[original.key].orEmpty()
-                val platformItems = current.filter { PlatformCatalog.valid(it.provider) }
-                val platforms = PlatformCatalog.validNames(
-                    listOfNotNull(original.provider.takeIf { it.isNotBlank() }) +
-                        original.where + platformItems.map { it.provider } + current.flatMap { it.where }
-                )
-                val theatrical = cinemas[original.key]?.release?.takeIf(dayPattern::matches).orEmpty()
-                val digital = digitals[original.key]?.digital?.takeIf(dayPattern::matches).orEmpty()
-                val latestArrival = platformItems.map { it.provider to it.added }
-                    .filter { (_, date) -> dayPattern.matches(date) }
-                    .maxByOrNull { it.second }
-                    ?.let { (name, date) -> "$name · ${dateLabel(date)}" }.orEmpty()
-                val best = current.firstOrNull { it.provider.isNotBlank() } ?: current.firstOrNull()
-                val pick = Pick.from(JSONObject(original.toJson().toString()).apply {
-                        put(
-                            "provider",
-                            listOfNotNull(
-                                original.provider.takeIf { PlatformCatalog.valid(it) },
-                                best?.provider?.takeIf { PlatformCatalog.valid(it) }
-                            ).firstOrNull().orEmpty()
-                        )
-                        put("release", theatrical)
-                        put("digital", digital)
-                        if (best != null) {
-                            if (best.backdrop.isNotBlank()) put("backdrop", best.backdrop)
-                            if (best.poster.isNotBlank()) put("poster", best.poster)
-                        }
-                        if (best != null && PlatformCatalog.valid(best.provider)) {
-                            put("provider", best.provider)
-                            put("added", best.added)
-                        }
-                        put("where", org.json.JSONArray(platforms))
-                    })
-                Tracked(pick, platforms, theatrical, digital, latestArrival)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            return try {
+                saved.map { p -> pool.submit<Tracked> { track(p) } }.map { it.get() }
+            } finally {
+                pool.shutdown()
             }
         }
 
         private fun dateLabel(value: String): String {
             return try {
                 val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(value) ?: return value
-                SimpleDateFormat("d MMM", Locale("tr", "TR")).format(date)
+                SimpleDateFormat("d MMMM", Locale("tr", "TR")).format(date)
             } catch (_: Exception) {
                 value
             }
@@ -167,31 +180,32 @@ class ReleaseTrackerActivity : Activity() {
             return
         }
 
-        val upcoming = titles.filter { hasFuture(it.theatricalDate) || hasFuture(it.digitalDate) }
-            .sortedBy { listOf(it.theatricalDate, it.digitalDate).filter(::hasFuture).minOrNull().orEmpty() }
-        val available = titles.filter { it.platforms.isNotEmpty() }
-            .sortedWith(compareByDescending<Tracked> { it.arrival.isNotEmpty() }.thenBy { it.pick.title.lowercase(Locale("tr", "TR")) })
-        val unknown = titles.filter { it.platforms.isEmpty() && !hasFuture(it.theatricalDate) && !hasFuture(it.digitalDate) }
+        val tr = Locale("tr", "TR")
+        val upcoming = titles.filter { it.next.isNotEmpty() }.sortedBy { it.next }
+        val streaming = titles.filter { it.next.isEmpty() && it.platforms.isNotEmpty() }
+            .sortedBy { it.pick.title.lowercase(tr) }
+        val cinema = titles.filter { it.next.isEmpty() && it.platforms.isEmpty() && it.inCinema.isNotEmpty() }
+        val unknown = titles.filter { it.next.isEmpty() && it.platforms.isEmpty() && it.inCinema.isEmpty() }
 
-        section("YAKLAŞAN VİZYON VE DİJİTAL ÇIKIŞLAR", upcoming, ::upcomingLine)
-        section("TÜRKİYE'DE İZLENEBİLİR", available) { item ->
+        section("YAKINDA", upcoming) { item ->
             buildString {
-                append(item.platforms.joinToString(" · "))
-                if (item.arrival.isNotEmpty()) append("\nYeni geldi: ").append(item.arrival)
+                append(item.nextWhat).append(" · ").append(dayWord(item.next))
+                if (item.platforms.isNotEmpty()) append("\n").append(item.platforms.joinToString(" · "))
             }
         }
-        section("YAYIN BİLGİSİ BEKLENİYOR", unknown) { "Yeni yayın tarihi veya Türkiye platformu henüz bulunamadı." }
+        section("PLATFORMDA İZLENEBİLİR", streaming) { it.platforms.joinToString(" · ") }
+        section("SİNEMADA", cinema) { "${dateLabel(it.inCinema)} tarihinden beri sinemalarda" }
+        section("HENÜZ BİLGİ YOK", unknown) { "Türkiye için tarih ya da platform bilgisi yok." }
         content.findViewWithTag<View>("tracker:first")?.requestFocus()
     }
 
-    private fun hasFuture(date: String): Boolean =
-        date.isNotBlank() && dayPattern.matches(date) && Episodes.daysUntil(date)?.let { it >= 0 } == true
-
-    private fun upcomingLine(item: Tracked): String = buildList {
-        if (hasFuture(item.theatricalDate)) add("Sinema · ${dateLabel(item.theatricalDate)}")
-        if (hasFuture(item.digitalDate)) add("Dijital · ${dateLabel(item.digitalDate)}")
-        if (item.platforms.isNotEmpty()) add("Şimdi: ${item.platforms.joinToString(" · ")}")
-    }.joinToString("\n").ifBlank { "Yaklaşan tarih bulunamadı." }
+    /** "bugün", "yarın", "5 gün sonra · 18 Aralık". */
+    private fun dayWord(day: String): String = when (val d = Episodes.daysUntil(day)) {
+        0 -> "bugün"
+        1 -> "yarın"
+        null -> dateLabel(day)
+        else -> if (d <= 7) "$d gün sonra" else dateLabel(day)
+    }
 
     private fun section(title: String, items: List<Tracked>, line: (Tracked) -> String) {
         if (items.isEmpty()) return

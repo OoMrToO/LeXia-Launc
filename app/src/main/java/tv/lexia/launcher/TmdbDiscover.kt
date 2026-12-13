@@ -79,10 +79,10 @@ internal object TmdbDiscover {
     /** Any TMDB page in Turkish (null without a key or on failure), for the few callers outside this file. */
     fun json(path: String, params: Map<String, String> = emptyMap()): JSONObject? = get(path, params)
 
-    private fun get(path: String, params: Map<String, String>): JSONObject? {
+    private fun get(path: String, params: Map<String, String>, lang: String = "tr-TR"): JSONObject? {
         val key = BuildConfig.TMDB_API_KEY
         if (key.isBlank()) return null
-        val query = (params + mapOf("api_key" to key, "language" to "tr-TR"))
+        val query = (params + mapOf("api_key" to key, "language" to lang))
             .entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
         val body = Net.get("$API/$path?$query") ?: return null
         return try { JSONObject(body) } catch (e: Exception) { null }
@@ -146,9 +146,12 @@ internal object TmdbDiscover {
         val list = get("genre/$kind/list", emptyMap())?.optJSONArray("genres")
         val map = (0 until (list?.length() ?: 0)).mapNotNull { i ->
             list!!.optJSONObject(i)?.let { it.optString("name") to it.optInt("id") }
-        }.associate { (name, id) ->
-            canonicalGenreName(name) to id
-        }.filterKeys { it.isNotEmpty() }.toMutableMap()
+        }.fold(LinkedHashMap<String, Int>()) { acc, (name, id) ->
+            // Each of TMDB's names under the LeXia name(s) it stands for, for this kind: the series
+            // "Kids" is "Çocuk", never "Aile" (it used to overwrite Aile, so Aile listed children's shows).
+            canonicalGenreNames(kind, name).filter { it.isNotEmpty() }.forEach { acc.putIfAbsent(it, id) }
+            acc
+        }
         val fallback = if (kind == "tv") tvGenreIds else movieGenreIds
         fallback.forEach { (name, id) -> map.putIfAbsent(name, id) }
         if (map.isNotEmpty()) synchronized(genres) { genres[kind] = map } else genresFailed[kind] = System.currentTimeMillis()
@@ -156,8 +159,7 @@ internal object TmdbDiscover {
     }
 
     internal fun canonicalGenreNames(kind: String, name: String): List<String> {
-        val key = name.lowercase(java.util.Locale("tr", "TR"))
-            .replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val key = genreKey(name)
         return when (key) {
             "aksiyonmacera", "aksiyonvemacera", "actionadventure" -> listOf("Aksiyon", "Macera")
             "bilimkurgufantazi", "bilimkurguvefantazi", "bilimkurgufantastik",
@@ -180,7 +182,7 @@ internal object TmdbDiscover {
             "romantik", "romance" -> listOf("Romantik")
             "bilimkurgu", "sciencefiction" -> listOf("Bilim-Kurgu")
             "gerilim", "thriller" -> listOf("Gerilim")
-            "savas", "war", "savasvepolitika", "warandpolitics", "warpolitics" -> listOf("Savaş")
+            "savas", "war", "savasvepolitika", "savaspolitika", "warandpolitics", "warpolitics" -> listOf("Savaş")
             "vahsibati", "western" -> listOf("Vahşi Batı")
             "tvfilmi" -> listOf("TV Filmi")
             "reality" -> listOf("Reality")
@@ -191,7 +193,9 @@ internal object TmdbDiscover {
         }
     }
     internal fun canonicalGenreName(name: String): String = canonicalGenreNames("", name).first()
+    /** "Suç" → "suc", "Savaş & Politika" → "savaspolitika": Turkish letters folded so TMDB's Turkish names match. */
     private fun genreKey(name: String): String = name.lowercase(java.util.Locale("tr", "TR"))
+        .replace('ç', 'c').replace('ş', 's').replace('ğ', 'g').replace('ı', 'i').replace('ö', 'o').replace('ü', 'u')
         .replace(Regex("[^\\p{L}\\p{N}]+"), "")
 
     private fun genreIdsFor(kind: String, names: String): List<Int> {
@@ -671,6 +675,7 @@ internal object TmdbDiscover {
         if (p.originalTitle.isBlank()) {
             o.optString(if (kind == "tv") "original_name" else "original_title").takeIf { it.isNotBlank() }?.let { out.put("original_title", it) }
         }
+        // Turkish only (13 Aralık, user: no English summaries).
         if (p.overview.isBlank()) out.put("overview", o.optString("overview"))
         if (p.tagline.isBlank()) out.put("tagline", o.optString("tagline"))
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")
@@ -681,11 +686,11 @@ internal object TmdbDiscover {
         }
         if (p.genres.isEmpty()) {
             val genres = o.optJSONArray("genres")?.let { a ->
-                (0 until a.length()).mapNotNull { i ->
-                    canonicalGenreName(a.optJSONObject(i)?.optString("name").orEmpty())
-                        .takeIf { it.isNotBlank() }
+                (0 until a.length()).flatMap { i ->
+                    canonicalGenreNames(kind, a.optJSONObject(i)?.optString("name").orEmpty())
+                        .filter { it.isNotBlank() }
                 }
-            }.orEmpty()
+            }.orEmpty().distinct()
             if (genres.isNotEmpty()) out.put("genres", org.json.JSONArray(genres))
         }
         if (p.countries.isEmpty()) {

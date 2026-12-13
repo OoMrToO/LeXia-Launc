@@ -12,9 +12,31 @@ import pick
 class PickMetadataTest(unittest.TestCase):
     def test_platform_aliases_are_canonical_and_stores_are_excluded(self):
         self.assertEqual("Disney+", pick.canonical_platform_name("DISNEY PLUS"))
+        self.assertEqual("HBO Max", pick.canonical_platform_name("BluTV"))
+        self.assertEqual("HBO Max", pick.canonical_platform_name("Max"))
         self.assertEqual("Apple TV+", pick.canonical_platform_name("Apple TV Plus"))
         self.assertEqual("", pick.canonical_platform_name("Apple TV"))
         self.assertEqual("", pick.canonical_platform_name("Apple TV Store"))
+
+    def test_platform_memory_marks_only_real_arrivals(self):
+        seen = {}
+        pick.remember(seen, {"movie-1": 0, "movie-2": 0}, True, "2026-12-01", True)
+        self.assertEqual({"movie-1": "", "movie-2": ""}, seen)
+        # Next day: a new title arrives, one is missing for a day.
+        pick.remember(seen, {"movie-1": 0, "movie-3": 0}, True, "2026-12-02", False)
+        self.assertEqual("2026-12-02", seen["movie-3"])
+        self.assertTrue(seen["movie-2"].startswith("~2026-12-02|"))
+        # It comes back: not new, its old value returns.
+        pick.remember(seen, {"movie-1": 0, "movie-2": 0, "movie-3": 0}, True, "2026-12-03", False)
+        self.assertEqual("", seen["movie-2"])
+        # A half read catalog forgets nothing.
+        pick.remember(seen, {"movie-1": 0}, False, "2026-12-04", False)
+        self.assertEqual("2026-12-02", seen["movie-3"])
+        # Gone for more than 14 days: forgotten.
+        pick.remember(seen, {"movie-1": 0}, True, "2026-12-05", False)
+        pick.remember(seen, {"movie-1": 0}, True, "2026-12-25", False)
+        self.assertNotIn("movie-3", seen)
+
 
     def test_exact_cinema_dates_split_now_and_soon(self):
         candidates = [
@@ -84,7 +106,7 @@ class PickMetadataTest(unittest.TestCase):
         ]
         self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
 
-    def test_turkey_provider_aliases_keep_blutv_and_skip_storefronts(self):
+    def test_turkey_provider_aliases_merge_blutv_and_skip_storefronts(self):
         detail = {
             "credits": {},
             "recommendations": {"results": []},
@@ -96,7 +118,7 @@ class PickMetadataTest(unittest.TestCase):
         }
         with patch.object(pick, "tmdb", return_value=detail):
             got = pick.details_of({"id": 9, "type": "movie"})
-        self.assertEqual(["BluTV", "Tabii"], got["where"])
+        self.assertEqual(["HBO Max", "Tabii"], got["where"])
 
     def test_digital_releases_use_exact_future_turkish_type_four_date(self):
         calls = []

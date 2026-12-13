@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 import os
+import time
 import urllib.request
 
 TMDB = os.environ.get("TMDB_KEY", "")
@@ -494,8 +495,8 @@ def cinema(today):
 # How platform names read on the TV ("YENİ · DISNEY+"); others keep TMDB's name.
 PLATFORM_NAMES = {
     "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video",
-    "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "Max", "Netflix basic with Ads": "Netflix",
-    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "BluTV",
+    "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "HBO Max", "Max": "HBO Max", "Netflix basic with Ads": "Netflix",
+    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "HBO Max",
     "tabii": "Tabii", "Exxen": "Exxen", "Gain": "Gain", "puhutv": "puhutv",
     "Apple TV": "", "Google Play Movies": "", "YouTube": "",
 }
@@ -503,9 +504,43 @@ PLATFORM_NAMES = {
 # The complete Turkey subscription platform allowlist. Unknown providers and TMDB stores/aggregators
 # are deliberately not passed to the app.
 TURKEY_PLATFORMS = {
-    "Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD",
-    "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV",
+    "Netflix", "Disney+", "Prime Video", "HBO Max", "Apple TV+", "TV+", "TOD",
+    "MUBI", "Tabii", "Exxen", "Gain", "puhutv",
 }
+
+LOCAL_NETWORK_NAMES = ("exxen", "gain", "tabii", "tod", "blutv", "hbo max", "max", "puhutv", "tv+", "tivibu")
+
+
+def probe_sources():
+    """Log only (the daily job's output): every Turkish platform name TMDB gives, the ones JustWatch
+    itself lists, and TMDB's channel ids for the local platforms; to see which source can feed each."""
+    for kind in ("movie", "tv"):
+        try:
+            res = tmdb_retry(f"watch/providers/{kind}", watch_region="TR", language="tr-TR")["results"]
+            print(f"TMDB TR {kind} platformları:", "; ".join(f'{p.get("provider_name")}={p.get("provider_id")}' for p in res))
+        except Exception as e:
+            print("TMDB platform listesi alınamadı:", e)
+    try:
+        body = json.dumps({"query": "query{packages(country:TR,platform:WEB){clearName shortName packageId}}"}).encode()
+        req = urllib.request.Request("https://apis.justwatch.com/graphql", data=body,
+                                     headers={"Content-Type": "application/json", "User-Agent": "LeXia"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            d = json.loads(resp.read())
+        print("JustWatch TR:", "; ".join(f'{p["clearName"]}={p["shortName"]}' for p in d["data"]["packages"]))
+    except Exception as e:
+        print("JustWatch denenemedi:", e)
+    try:
+        day = datetime.datetime.utcnow() - datetime.timedelta(days=1)
+        raw = fetch(f"https://files.tmdb.org/p/exports/tv_network_ids_{day:%m_%d_%Y}.json.gz")
+        hits = []
+        for line in gzip.decompress(raw).decode("utf-8").splitlines():
+            n = json.loads(line)
+            name = (n.get("name") or "").strip()
+            if name.casefold() in LOCAL_NETWORK_NAMES or any(name.casefold().startswith(x + " ") for x in LOCAL_NETWORK_NAMES):
+                hits.append(f'{name}={n.get("id")}')
+        print("TMDB kanal kimlikleri:", "; ".join(hits))
+    except Exception as e:
+        print("TMDB kanal listesi alınamadı:", e)
 
 def canonical_platform_name(raw):
     name = raw.strip()
@@ -545,28 +580,87 @@ def season_start(tv_id, cache):
     return day
 
 
-def platforms(today):
-    """Recently observed in Turkey's subscription-platform snapshots, checked every day.
+CRAWL_PAGES = 250
+SEEN_VERSION = 2
 
-    TMDB does not provide platform-addition dates. "added" is the day this daily snapshot first
-    observed a title in the sampled catalog, not a confirmed availability date. The sample combines
-    recent releases and multiple popularity pages; new seasons are dated by their actual episode
-    schedule where known."""
+
+def tmdb_retry(path, **params):
+    for attempt in range(3):
+        try:
+            return tmdb(path, **params)
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
+
+
+def crawl(kind, provider_ids):
+    """Every subscription title of one platform in Turkey, as {key: TMDB result}, and whether the
+    whole catalog was read. Ordered by original title: a popularity order moves while it is read,
+    titles slipped between pages and looked "new" the next day."""
+    sort = "original_name.asc" if kind == "tv" else "original_title.asc"
+    found, page, pages = {}, 1, 1
+    while page <= min(pages, CRAWL_PAGES):
+        try:
+            r = tmdb_retry(f"discover/{kind}", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
+                           with_watch_monetization_types="flatrate", include_adult="false", sort_by=sort, page=page)
+        except Exception:
+            return found, False
+        pages = r.get("total_pages") or 1
+        for m in r.get("results") or []:
+            found[f"{kind}-{m['id']}"] = (kind, m)
+        page += 1
+    return found, pages <= CRAWL_PAGES
+
+
+def remember(seen, catalog, complete, now, first):
+    """Updates one platform's memory: key -> the day it was first in the catalog ("" = already there
+    when LeXia started watching). A title missing from a complete read is kept 14 days as
+    "~<gone day>|<added>" so one missing day does not make it "new" again."""
+    for k in catalog:
+        v = seen.get(k)
+        if v is None:
+            seen[k] = "" if first else now
+        elif v.startswith("~"):
+            seen[k] = v.split("|", 1)[1]
+    if complete:
+        cut = (datetime.date.fromisoformat(now) - datetime.timedelta(days=14)).isoformat()
+        for k, v in list(seen.items()):
+            if k in catalog:
+                continue
+            if not v.startswith("~"):
+                seen[k] = f"~{now}|{v}"
+            elif v[1:11] < cut:
+                del seen[k]
+
+
+def upcoming_season(tv_id):
+    """(day, season) of the next season's first episode when it is announced, else ("", 0)."""
+    try:
+        d = tmdb_retry(f"tv/{tv_id}", language="tr-TR")
+    except Exception:
+        return "", 0, None
+    nxt = d.get("next_episode_to_air") or {}
+    if nxt.get("episode_number") == 1 and nxt.get("air_date"):
+        return nxt["air_date"], nxt.get("season_number") or 0, d
+    return "", 0, d
+
+
+def platforms(today):
+    """What came to Turkey's subscription platforms in the last 30 days, and what is announced.
+
+    TMDB gives no addition dates, so every platform's whole catalog is read each day and a title is
+    "added" on the first day it is in it (JustWatch's data, usually a day late). Returns
+    (arrived, coming): coming are series announced to start (a new series of the platform, or a new
+    season of one on it) in the next 60 days, "added" being that day."""
     provs = []
     for kind in ("movie", "tv"):
         try:
-            res = tmdb(f"watch/providers/{kind}", watch_region="TR", language="tr-TR")["results"]
-            provs.extend(res)
+            provs.extend(tmdb_retry(f"watch/providers/{kind}", watch_region="TR", language="tr-TR")["results"])
         except Exception as e:
             print(f"{kind} platform listesi alınamadı:", e)
-    # The same platform can appear for films and series; keep it once with Turkish priority.
-    merged = {}
-    for p in provs:
-        pid = p.get("provider_id")
-        if pid:
-            merged.setdefault(pid, p)
     providers = {}
-    for p in merged.values():
+    for p in provs:
         pid = p.get("provider_id")
         pname = canonical_platform_name((p.get("provider_name") or "").strip())
         if not pid or not pname:
@@ -577,76 +671,104 @@ def platforms(today):
         entry["priority"] = min(entry["priority"], priority)
     day = lambda d: d.strftime("%Y-%m-%d")
     now = day(today)
-    since = day(today - datetime.timedelta(days=5 * 365))
-    lately = day(today - datetime.timedelta(days=30))
-    recent = day(today - datetime.timedelta(days=120))
     window = day(today - datetime.timedelta(days=30))
+    ahead = day(today + datetime.timedelta(days=60))
+    tomorrow = day(today + datetime.timedelta(days=1))
     seen_all = load_seen()
+    if seen_all.get("_v") != SEEN_VERSION:
+        # The old memory came from a small sample: started again from the whole catalogs.
+        seen_all = {"_v": SEEN_VERSION}
     seasons = {}
-    out = []
+    out, coming = [], []
+    usable = lambda m: m.get("backdrop_path") and m.get("overview") and m.get("poster_path")
     for pname, catalog in sorted(providers.items(), key=lambda item: (item[1]["priority"], item[0])):
-        # Two TMDB names can be one platform (Netflix and its plan with ads): one memory for both.
-        first = pname not in seen_all
-        seen = seen_all.setdefault(pname, {})
-        found = {}
         provider_ids = "|".join(sorted(catalog["ids"]))
+        found, complete = {}, True
         for kind in ("movie", "tv"):
-            date = "first_air_date" if kind == "tv" else "primary_release_date"
-            asks = [{"sort_by": f"{date}.desc", f"{date}.gte": since, f"{date}.lte": now, "page": 1}]
-            asks += [{"sort_by": "popularity.desc", "page": pg} for pg in (1, 2)]
-            if kind == "tv":
-                asks.append({"sort_by": "popularity.desc", "air_date.gte": lately, "air_date.lte": now, "page": 1})
-            for q in asks:
-                try:
-                    res = tmdb(f"discover/{kind}", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
-                               with_watch_monetization_types="flatrate", include_adult="false", **q)["results"]
-                except Exception:
-                    continue
-                for m in res:
-                    if not (m.get("backdrop_path") and m.get("overview") and m.get("poster_path")):
-                        continue
-                    c = info(m, kind)
-                    found.setdefault(key_of(c), c)
+            got, ok = crawl(kind, provider_ids)
+            found.update(got)
+            complete = complete and ok
+        print(f"{pname}: {len(found)} yapım{'' if complete else ' (eksik okundu)'}")
         if not found:
-            # Rent-only stores (no subscription titles) give nothing here and are skipped.
-            if first:
-                del seen_all[pname]
             continue
-        for k in found:
-            if k not in seen:
-                # This is first observation in the sample, not the platform's actual add date.
-                seen[k] = now if not first else ""
+        first = pname not in seen_all
+        if first and not complete:
+            # A half-read first catalog would make the rest look new tomorrow.
+            seen = {}
+        else:
+            seen = seen_all.setdefault(pname, {})
+            remember(seen, found, complete, now, first)
         got = []
-        for k, c in found.items():
+        for k, (kind, m) in found.items():
+            if not usable(m):
+                continue
             added = seen.get(k, "")
-            if c["type"] == "tv" and (not added or added < window):
-                # An older series with a new season started lately.
-                start = season_start(c["id"], seasons) if c["popularity"] >= 5 else ""
-                if start and window <= start <= now and c["release_date"] < start:
-                    added, c["season_new"] = start, True
-            if added and window <= added <= now:
+            c = info(m, kind)
+            if added and not added.startswith("~") and window <= added <= now:
                 c["added"] = added
                 got.append(c)
-            elif not added and recent <= c["release_date"] <= now:
-                # Its arrival was not seen (the platform's first days here): a title out in the last
-                # four months is shown without a day, after the ones seen arriving.
+            elif not added and window <= c["release_date"] <= now:
+                # Already there when LeXia began reading this catalog, and out lately: no day shown.
                 c["added"] = ""
                 got.append(c)
+        # Older series on the platform whose new season started lately.
+        try:
+            res = tmdb_retry("discover/tv", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
+                             with_watch_monetization_types="flatrate", sort_by="popularity.desc",
+                             **{"air_date.gte": window, "air_date.lte": now})["results"]
+        except Exception:
+            res = []
+        have = {(c["type"], c["id"]) for c in got}
+        for m in res[:20]:
+            if not usable(m) or ("tv", m["id"]) in have:
+                continue
+            c = info(m, "tv")
+            start = season_start(c["id"], seasons)
+            if start and window <= start <= now and c["release_date"] < start:
+                c["added"], c["season_new"] = start, True
+                got.append(c)
         got.sort(key=lambda c: (c["added"], c["release_date"], c["popularity"]), reverse=True)
-        films = [c for c in got if c["type"] == "movie"][:8]
-        shows = [c for c in got if c["type"] == "tv"][:6]
-        for c in films + shows:
-            out.append(dict(c, provider=pname))
-    # What has been gone from a platform for a year is forgotten (the file stays small).
-    year_ago = day(today - datetime.timedelta(days=365))
-    for pname, seen in seen_all.items():
-        for k in [k for k, v in seen.items() if v and v < year_ago]:
-            del seen[k]
-    for pname in [pname for pname in seen_all if pname not in TURKEY_PLATFORMS]:
+        films = [c for c in got if c["type"] == "movie"][:20]
+        shows = [c for c in got if c["type"] == "tv"][:15]
+        out.extend(dict(c, provider=pname) for c in films + shows)
+
+        # Announced: new seasons of its series, and new series of the platform's own channel.
+        soon = []
+        try:
+            res = tmdb_retry("discover/tv", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
+                             with_watch_monetization_types="flatrate", sort_by="popularity.desc",
+                             **{"air_date.gte": tomorrow, "air_date.lte": ahead})["results"]
+        except Exception:
+            res = []
+        networks = set()
+        for m in res[:15]:
+            start, number, d = upcoming_season(m["id"])
+            for n in (d or {}).get("networks") or []:
+                if canonical_platform_name(n.get("name") or "") == pname or (n.get("name") or "").casefold() == pname.casefold():
+                    networks.add(str(n.get("id")))
+            if start and tomorrow <= start <= ahead and usable(m) and number > 1:
+                c = info(m, "tv")
+                c["added"], c["season_new"], c["season"] = start, True, number
+                soon.append(c)
+        if networks:
+            try:
+                res = tmdb_retry("discover/tv", language="tr-TR", with_networks="|".join(sorted(networks)),
+                                 sort_by="popularity.desc",
+                                 **{"first_air_date.gte": tomorrow, "first_air_date.lte": ahead})["results"]
+            except Exception:
+                res = []
+            for m in res[:10]:
+                if usable(m) and m.get("first_air_date"):
+                    c = info(m, "tv")
+                    c["added"] = m["first_air_date"]
+                    soon.append(c)
+        soon.sort(key=lambda c: (c["added"], -c["popularity"]))
+        coming.extend(dict(c, provider=pname) for c in soon[:12])
+    for pname in [p for p in seen_all if p != "_v" and p not in TURKEY_PLATFORMS]:
         del seen_all[pname]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(seen_all, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-    return out
+    return out, coming
 
 
 def local_titles(today):
@@ -724,6 +846,8 @@ def best_streaming(items, full):
         e = dict(full(c), provider=c["provider"], added=c["added"])
         if c.get("season_new"):
             e["season_new"] = True
+        if c.get("season"):
+            e["season"] = c["season"]
         out.append(e)
     return sorted(out, key=lambda e: (
         e["added"] or "0000-00-00",
@@ -879,10 +1003,11 @@ def main():
     playing, coming = cinema(now)
     by_genre = genre_candidates(now)
     history = on_this_day(now)
-    streaming = platforms(now)
+    probe_sources()
+    streaming, platform_soon = platforms(now)
     local = local_titles(now)
     dig = digital(now)
-    extra = playing + coming + history + streaming + local + dig + [c for films in by_genre.values() for c in films]
+    extra = playing + coming + history + streaming + platform_soon + local + dig + [c for films in by_genre.values() for c in films]
     for c in extra:
         c["imdb_id"] = imdb_id_of(c)
     more = imdb_ratings(c["imdb_id"] for c in extra)
@@ -908,6 +1033,8 @@ def main():
         "digital": [d for d in (dict(full(c), digital=digital_date(c)) for c in dig) if d.get("digital", "") >= today][:10],
         # What came to each platform in the last 30 days, newest first: at most 8 films and 6 series.
         "platforms": best_streaming(streaming, full),
+        # Announced on the platforms in the next 60 days (new series, new seasons), soonest first.
+        "platform_soon": sorted(best_streaming(platform_soon, full), key=lambda e: e["added"]),
         "soon": soon,
         # Only films worth seeing again: IMDb 6.5 or more (TMDB's score if IMDb has none yet).
         "history": [dict(full(c), years=c["years"]) for c in history][:8],

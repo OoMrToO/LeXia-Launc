@@ -49,6 +49,8 @@ class ExploreActivity : Activity() {
     private var kind = "movie"
     /** "Yerli TV": the series on Turkey's channels, by day (kind stays "tv"). */
     private var channels = false
+    /** "Platformlar": what came to Turkey's platforms and what is coming, all platforms together. */
+    private var platformsTab = false
     /** On that tab, each card's line ("atv · Bu akşam · 48. bölüm") and channel, by [seenKey]. */
     private val tvLine = HashMap<String, String>()
     private val tvChannel = HashMap<String, String>()
@@ -511,7 +513,8 @@ class ExploreActivity : Activity() {
             b.setOnClickListener {
                 if (currentTab() == value) return@setOnClickListener
                 channels = value == "yerli"
-                kind = if (value == "movie") "movie" else "tv"
+                platformsTab = value == "plat"
+                kind = if (value == "tv" || value == "yerli") "tv" else "movie"
                 buildFilters()
                 show()
                 filterBar.findViewWithTag<View>("tab:$value")?.requestFocus()
@@ -557,6 +560,7 @@ class ExploreActivity : Activity() {
         }
         tab("Filmler", "movie")
         tab("Diziler", "tv")
+        if (genrePage.isEmpty() && where.isEmpty()) tab("Platformlar", "plat")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
         action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
         action("Rastgele", R.drawable.ic_dice) { randomPick() }
@@ -929,6 +933,10 @@ class ExploreActivity : Activity() {
             showChannels()
             return
         }
+        if (platformsTab) {
+            showPlatforms()
+            return
+        }
         addChips()
         if (!filtering()) {
             showRows()
@@ -1091,7 +1099,7 @@ class ExploreActivity : Activity() {
             add(java.util.Calendar.DAY_OF_YEAR, -6)
         }.let { dateFormat.format(it.time) }
         addRow(
-            "Son 7 günde platform listesinde görülenler",
+            "Son 7 günde platformlara gelenler",
             platformArrivals(mine, from, through),
             style = Style.ARRIVAL
         )
@@ -1168,9 +1176,51 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK }
+    private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK, SOON }
 
-    private fun currentTab() = if (channels) "yerli" else kind
+    private fun currentTab() = if (channels) "yerli" else if (platformsTab) "plat" else kind
+
+    // ---------- Platformlar ----------
+
+    /** The "Platformlar" tab: pick.json's platform lists (read off the main thread), the user's platforms first. */
+    private fun showPlatforms() {
+        val g = gen
+        countText.text = "Platformlar hazırlanıyor…"
+        val app = applicationContext
+        Thread {
+            val byPlatform = PlatformMonthActivity.fresh(app)
+            val coming = PlatformMonthActivity.soon(app)
+            runOnUiThread {
+                if (isFinishing || g != gen || !platformsTab) return@runOnUiThread
+                drawPlatforms(byPlatform, coming)
+            }
+        }.start()
+    }
+
+    private fun drawPlatforms(byPlatform: List<Pair<String, List<Pick>>>, coming: List<Pick>) {
+        val mine = prefs.platforms
+        // Chosen in Ayarlar › Platformlar: only those (all of them when none is chosen or none has news).
+        val chosen = byPlatform.filter { mine.isEmpty() || it.first in mine }.ifEmpty { byPlatform }
+        val soon = coming.filter { mine.isEmpty() || it.provider in mine }.ifEmpty { coming }
+        val hidden = { p: Pick -> Remote.isHidden(p) || p.key in prefs.disliked.keys }
+        val all = PlatformMonthActivity.newestFirst(chosen.flatMap { it.second }.distinctBy { it.key }).filterNot(hidden)
+        if (all.isEmpty() && soon.isEmpty()) {
+            countText.text = ""
+            grid.addView(ui.emptyState(R.drawable.ic_tv, "Platform listesi henüz gelmedi",
+                "Liste her gün yenilenir; biraz sonra yeniden bak."), ui.ll(ui.match, ui.wrap, top = 40))
+            return
+        }
+        countText.text = "${chosen.size} platform  ·  son 30 günde ${all.size} yapım"
+        stage.feature(all.filter { it.backdrop.isNotEmpty() }.take(6).ifEmpty { all.take(6) }, "PLATFORMLARA YENİ GELENLER")
+        val week = all.filter { (Episodes.daysUntil(it.added) ?: 1) in -6..0 }
+        addRow("Bu hafta platformlara gelenler", week, style = Style.ARRIVAL)
+        addRow("Yakında platformlarda", soon.filterNot(hidden), style = Style.SOON)
+        addRow("Yeni gelen filmler", all.filter { !it.isSeries }, style = Style.ARRIVAL)
+        addRow("Yeni diziler ve yeni sezonlar", all.filter { it.isSeries }, style = Style.ARRIVAL)
+        for ((name, list) in chosen) {
+            addRow("${TrailerActivity.locative(name)} yeni", list.filterNot(hidden), style = Style.ARRIVAL)
+        }
+    }
 
     // ---------- Yerli TV ----------
 
@@ -1400,6 +1450,7 @@ class ExploreActivity : Activity() {
             Style.WIDE -> if (p.backdrop.isNotEmpty()) wideCard(p) else card(p)
             Style.ARRIVAL -> if (p.backdrop.isNotEmpty()) wideCard(p, platformArrivalLine(p)) else card(p, platformArrivalLine(p))
             Style.DIGITAL -> if (p.backdrop.isNotEmpty()) wideCard(p, digitalReleaseLine(p)) else card(p, digitalReleaseLine(p))
+            Style.SOON -> if (p.backdrop.isNotEmpty()) wideCard(p, PlatformMonthActivity.line(p)) else card(p, PlatformMonthActivity.line(p))
             Style.RANK -> rankCard(p, ++rank)
             Style.POSTER -> card(p)
         }
@@ -1795,10 +1846,10 @@ class ExploreActivity : Activity() {
     private fun platformArrivalLine(p: Pick): String {
         val age = Episodes.daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
         val observed = when (age) {
-            null -> "tarih belirsiz"
-            0 -> "bugün listede görüldü"
-            1 -> "dün listede görüldü"
-            else -> "$age gün önce listede görüldü"
+            null -> "son 30 günde"
+            0 -> "bugün geldi"
+            1 -> "dün geldi"
+            else -> "$age gün önce geldi"
         }
         val season = if (p.newSeason) " · yeni sezon" else ""
         return "${p.provider}$season · $observed"

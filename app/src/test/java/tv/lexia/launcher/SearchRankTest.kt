@@ -38,6 +38,11 @@ class SearchRankTest {
         assertEquals("Aksiyon", TmdbDiscover.canonicalGenreName("Action"))
         assertEquals(listOf("Aksiyon", "Macera"), TmdbDiscover.canonicalGenreNames("tv", "Action & Adventure"))
         assertEquals(listOf("Bilim-Kurgu", "Fantastik"), TmdbDiscover.canonicalGenreNames("tv", "Sci-Fi & Fantasy"))
+        // Series "Kids" is Çocuk, not Aile; Turkish letters still match.
+        assertEquals(listOf("Çocuk"), TmdbDiscover.canonicalGenreNames("tv", "Kids"))
+        assertEquals(listOf("Aile"), TmdbDiscover.canonicalGenreNames("tv", "Aile"))
+        assertEquals(listOf("Savaş"), TmdbDiscover.canonicalGenreNames("tv", "Savaş & Politika"))
+        assertEquals(listOf("Vahşi Batı"), TmdbDiscover.canonicalGenreNames("tv", "VAHŞİ BATI"))
     }
 
     @Test fun savedPlatformMetadataUsesTurkeyNamesAndExcludesStorefronts() {
@@ -48,11 +53,11 @@ class SearchRankTest {
             .put("genres", org.json.JSONArray(listOf("Action & Adventure"))))
 
         assertEquals("Disney+", pick.provider)
-        assertEquals(listOf("Max"), pick.where)
+        assertEquals(listOf("HBO Max"), pick.where)
         assertEquals(listOf("Aksiyon", "Macera"), pick.genres)
         assertEquals(null, PlatformCatalog.canonical("Apple TV"))
         assertEquals(null, PlatformCatalog.canonical("Apple TV Store"))
-        assertEquals(13, PlatformCatalog.turkeyList.size)
+        assertEquals(12, PlatformCatalog.turkeyList.size)
     }
 
     @Test fun tmdbPickKeepsValidDateAndDetailGenres() {
