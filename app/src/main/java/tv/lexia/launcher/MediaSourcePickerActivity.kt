@@ -1115,6 +1115,20 @@ class MediaSourcePickerActivity : Activity() {
             status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(resumeFrom)}"
             resumeTry = resumeFrom
             play(resumeFrom)
+        } else if (last != null && resumeSite.isNotEmpty()) {
+            // Older than a few hours: many addresses still open the next day (a file, not a page).
+            // Asked once, quietly, while the search runs; if it still gives video it starts at once.
+            val old: MediaStream = last
+            worker.submit {
+                val ok = answers(old)
+                runOnUiThread {
+                    if (ok && mine == generation && !isFinishing && resumeSite.isNotEmpty() && playing == null) {
+                        status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(old)}"
+                        resumeTry = old
+                        play(old)
+                    }
+                }
+            }
         }
     }
 

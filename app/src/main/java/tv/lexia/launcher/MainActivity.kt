@@ -1689,7 +1689,8 @@ class MainActivity : Activity() {
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
-        "soon" to "Yakında vizyonda", "plat" to "Platformlara yeni gelenler", "now" to "Listendeki yapım platforma geldi",
+        "soon" to "Yakında vizyonda", "plat" to "Platformlara yeni gelenler",
+        "platsoon" to "Yarın platformda", "platrem" to "Hatırlattığın platform yapımları", "now" to "Listendeki yapım platforma geldi",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
         "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı"
     )
@@ -1812,6 +1813,26 @@ class MainActivity : Activity() {
         for ((name, films) in platformNews()) {
             out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
                 "${TrailerActivity.locative(name)} ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
+        }
+        // "Yakında" on a platform: what you asked to be reminded of, on its day (and two days after);
+        // what comes tomorrow to your platforms, the day before.
+        val platRemind = prefs.platReminders
+        val gone = platRemind.filter { (Episodes.daysUntil(it.added) ?: -9) < -2 }
+        if (gone.isNotEmpty()) prefs.platReminders = platRemind - gone.toSet()
+        for (p in platRemind - gone.toSet()) {
+            val d = Episodes.daysUntil(p.added) ?: continue
+            if (d !in -2..1) continue
+            val where = TrailerActivity.locative(p.provider)
+            val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "$where: " }
+            out.add(Notice("platrem:${p.key}:${p.added}:${stage(maxOf(d, 0))}", R.drawable.ic_tv, t + p.title,
+                (if (p.newSeason) "Yeni sezon" else "Yeni") + "  ·  Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p,
+                tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
+        }
+        val remindedPlat = platRemind.map { it.key }.toSet()
+        for (p in PlatformMonthActivity.soon(this).filter { it.key !in remindedPlat }.take(40)) {
+            if (Episodes.daysUntil(p.added) != 1 || !myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
+            out.add(Notice("platsoon:${p.key}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
+                if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {

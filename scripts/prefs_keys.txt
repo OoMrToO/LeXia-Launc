@@ -79,6 +79,7 @@ pingDay text
 pingMonth text
 pingSetup bool
 pingWeek text
+platRemind text
 platformSeen set
 platforms set
 provider:$mediaType:$tmdbId text

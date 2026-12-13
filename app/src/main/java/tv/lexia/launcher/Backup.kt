@@ -165,6 +165,7 @@ object Backup {
         .put("repos", JSONArray(repos(ctx)))
         .put("watch", JSONArray(p.watchlist.map { it.toJson() }))
         .put("remind", JSONArray(p.reminders.map { it.toJson() }))
+        .put("platRemind", JSONArray(p.platReminders.map { it.toJson() }))
         .put("watched", JSONArray(p.watched.toList()))
         .put("liked", JSONObject(p.liked.mapValues { JSONArray(it.value) }))
         .put("disliked", JSONObject(p.disliked.mapValues { JSONArray(it.value) }))
@@ -190,6 +191,7 @@ object Backup {
         val addedHere = p.listAdded
         p.listAdded = addedHere + added.filter { (k, at) -> addedHere[k]?.let { at < it } ?: true }
         p.reminders = union(p.reminders, picks("remind"))
+        p.platReminders = union(p.platReminders, picks("platRemind"))
         p.watched = p.watched + (o.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet())
         // A title liked here and turned down in the backup (or the other way) keeps this TV's word.
         val likedHere = p.liked

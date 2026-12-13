@@ -315,6 +315,17 @@ class PlatformMonthActivity : Activity() {
             prefs.watchlist = if (inList()) l.filter { it.key != shown.key } else listOf(shown) + l
             listLook()
         }
+        // Still to come ("Yakında"): the bell says so on the day it arrives.
+        fun reminded() = prefs.platReminders.any { it.key == shown.key }
+        lateinit var remind: LinearLayout
+        fun remindLook() = HomeLook.relabel(remind, if (reminded()) "Hatırlatılacak" else "Hatırlat", if (reminded()) R.drawable.ic_check else R.drawable.ic_bell)
+        remind = round("Hatırlat", R.drawable.ic_bell) {
+            val l = prefs.platReminders
+            val on = reminded()
+            prefs.platReminders = if (on) l.filter { it.key != shown.key } else l + shown
+            remindLook()
+            Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "${TrailerActivity.locative(shown.provider)} geldiği gün haber vereceğim")
+        }
         round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, shown, full = true) }
         hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 32))
         val hlp = ui.ll(ui.u(900), 0, weight = 1f)
@@ -356,6 +367,8 @@ class PlatformMonthActivity : Activity() {
             meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
             trailer.visibility = if (p.trailer.isNotEmpty()) View.VISIBLE else View.GONE
             play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
+            remind.visibility = if ((Episodes.daysUntil(p.added) ?: -1) > 0) View.VISIBLE else View.GONE
+            if (remind.visibility == View.VISIBLE) remindLook()
             listLook()
             showPicture(p)
             linkButtons()

@@ -41,13 +41,23 @@ class SetupActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER
-        root.background = ui.gradient(
+        // As the other pages: the home screen's picture, blurred and dim, when there is one already.
+        val blur = Fx.backdrop
+        root.background = if (blur != null) {
+            android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.BitmapDrawable(resources, blur),
+                android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))
+            ))
+        } else ui.gradient(
             GradientDrawable.Orientation.TL_BR,
             Color.parseColor("#1D2633"), Color.parseColor("#0B0D12"), Color.BLACK
         )
         page = ui.vbox()
         page.gravity = Gravity.CENTER_HORIZONTAL
         page.clipChildren = false
+        // One glass card a step, like the home guide's cards.
+        page.background = ui.glass(C.GLASS, D.PANEL, 2)
+        page.setPadding(ui.u(90), ui.u(56), ui.u(90), ui.u(64))
         dots = ui.hbox()
         page.addView(dots, ui.ll(ui.wrap, ui.wrap, bottom = 50))
         icon = ImageView(this)
@@ -67,7 +77,8 @@ class SetupActivity : Activity() {
         buttons.gravity = Gravity.CENTER
         buttons.clipChildren = false
         page.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 46))
-        root.addView(page, ui.ll(ui.match, ui.wrap))
+        page.minimumWidth = ui.u(1300)
+        root.addView(page, ui.ll(ui.wrap, ui.wrap))
         setContentView(root)
 
         steps = buildSteps()

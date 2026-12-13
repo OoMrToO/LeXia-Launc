@@ -555,6 +555,14 @@ class Prefs(ctx: Context) {
             putStr("remind", JSONArray(v.map { it.toJson() }).toString())
         }
 
+    /** Titles announced on a platform ("Yakında") to remind about on the day they come. */
+    var platReminders: List<Pick>
+        get() = picks("platRemind", p.getString("platRemind", "[]"))
+        set(v) {
+            TitleIds.remember(v)
+            putStr("platRemind", JSONArray(v.map { it.toJson() }).toString())
+        }
+
     /** First-run guide: started once (skips the welcome), done when finished. */
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
     var setupDone: Boolean get() = bool("setupDone", false); set(v) = putBool("setupDone", v)
