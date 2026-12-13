@@ -177,6 +177,10 @@ class MainActivity : Activity() {
     private lateinit var localShelf: LinearLayout
     private lateinit var localRow: LinearLayout
     private var localList: List<Pick> = emptyList()
+    private lateinit var periodShelf: LinearLayout
+    private lateinit var periodRow: LinearLayout
+    private lateinit var periodHeader: TextView
+    private var periodWhy: Map<String, String> = emptyMap()
     /** "Beğendiklerine benzer": films like the ones marked "Beğendim". */
     private lateinit var likeShelf: LinearLayout
     private lateinit var likeRow: LinearLayout
@@ -591,6 +595,11 @@ class MainActivity : Activity() {
             set(b)
             root.addView(b.first, ui.ll(m, ui.u(POSTER_H)))
         }
+        val period = topBlock("DÖNEMİN SEÇKİSİ")
+        periodShelf = period.first
+        periodRow = period.second
+        periodHeader = periodShelf.getChildAt(0) as TextView
+        root.addView(periodShelf, ui.ll(m, ui.u(POSTER_H)))
         val like = topBlock("BEĞENDİKLERİNE BENZER")
         likeShelf = like.first
         likeRow = like.second
@@ -1209,6 +1218,7 @@ class MainActivity : Activity() {
         likeShelf.visibility = vis("like", likeList.size >= 4 && on)
         forYouShelf.visibility = vis("foryou", forYou.size >= 4 && on)
         seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
+        periodShelf.visibility = vis("period", periodRow.childCount > 0 && on)
         followShelf.visibility = vis("follow", followRow.childCount > 0)
         mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
@@ -1465,6 +1475,7 @@ class MainActivity : Activity() {
         "g2" -> genreShelves[1] to ui.u(POSTER_H)
         "g3" -> genreShelves[2] to ui.u(POSTER_H)
         "local" -> localShelf to ui.u(POSTER_H)
+        "period" -> periodShelf to ui.u(POSTER_H)
         "like" -> likeShelf to ui.u(POSTER_H)
         "foryou" -> forYouShelf to ui.u(POSTER_H)
         "season" -> seasonShelf to ui.u(POSTER_H)
@@ -1552,7 +1563,12 @@ class MainActivity : Activity() {
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
-                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "foryou") forYouWhy[p.key].orEmpty() else rowWhy[rowId]?.get(p.key).orEmpty())
+                val why = when (rowId) {
+                    "foryou" -> forYouWhy[p.key].orEmpty()
+                    "period" -> periodWhy[p.key].orEmpty()
+                    else -> rowWhy[rowId]?.get(p.key).orEmpty()
+                }
+                peek.film(p, rowTitle(rowId).orEmpty(), why)
             }
         }
         poster.setTag(R.id.lexia_pick, p)
@@ -2785,7 +2801,11 @@ class MainActivity : Activity() {
     private fun rowTitle(id: String): String? {
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
-        return if (g != null) "Sana göre: $g" else Prefs.ROWS[id]
+        return when {
+            g != null -> "Sana göre: $g"
+            id == "period" -> periodHeader.text.toString()
+            else -> Prefs.ROWS[id]
+        }
     }
 
     /**
@@ -4956,9 +4976,17 @@ class MainActivity : Activity() {
             val genres = ArrayList<Pair<String, List<Pick>>>()
             val plat = ArrayList<Pick>()
             val localTitles = ArrayList<Pick>()
+            val periodTitles = ArrayList<Pick>()
+            var periodHeading = ""
             val past = ArrayList<Pick>()
             try {
                 val o = JSONObject(body ?: "{}")
+                val seasonal = o.optJSONObject("seasonal")
+                periodHeading = seasonal?.optString("title").orEmpty()
+                val period = seasonal?.optJSONArray("films")
+                for (i in 0 until (period?.length() ?: 0)) {
+                    Pick.from(period!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.poster.isNotEmpty() }?.let { periodTitles.add(it) }
+                }
                 for ((k, dst) in listOf("cinema" to nowList, "soon" to soonList)) {
                     val a = o.optJSONArray(k)
                     for (i in 0 until (a?.length() ?: 0)) Pick.from(a!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { dst.add(it) }
@@ -5014,6 +5042,12 @@ class MainActivity : Activity() {
                     refreshDock()
                 }
                 if (localTitles.isNotEmpty()) localList = localTitles
+                periodHeader.text = periodHeading.ifBlank { "DÖNEMİN SEÇKİSİ" }
+                periodRow.removeAllViews()
+                val periodReason = periodHeading.lowercase(tr).replaceFirstChar { it.titlecase(tr) }
+                for (p in periodTitles.take(12)) periodRow.addView(posterCard(p, "period", "", periodReason))
+                periodWhy = periodTitles.associate { it.key to "$periodReason: temaya uygun" }
+                showTopRows()
                 refreshPlatforms()
                 mine = have
                 if (top.isNotEmpty() || topTv.isNotEmpty() || nowList.isNotEmpty() || soonList.isNotEmpty()) {

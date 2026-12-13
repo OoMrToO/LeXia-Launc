@@ -38,6 +38,7 @@ class Prefs(ctx: Context) {
             "g2" to "Sana göre 2. tür",
             "g3" to "Sana göre 3. tür",
             "local" to "Yerli yapımlar",
+            "period" to "Dönemin seçkisi",
             "like" to "Beğendiklerine benzer",
             "cont" to "Yarım kalanlar",
             "season" to "Yeni sezonlar",

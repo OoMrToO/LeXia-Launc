@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 import os
+from urllib.parse import quote
 import urllib.request
 
 TMDB = os.environ.get("TMDB_KEY", "")
@@ -703,6 +704,67 @@ def digital_date(c):
     return ""
 
 
+def seasonal_context(today):
+    """The current Turkish calendar moment and matching TMDB keyword searches."""
+    month, day = today.month, today.day
+    if month == 12 and day <= 25:
+        return "YILBAŞI SEÇKİSİ", ("christmas", "holiday")
+    if (month == 12 and day >= 26) or (month == 1 and day <= 7):
+        return "YENİ YIL SEÇKİSİ", ("new year", "new year's eve")
+    if month == 2 and day <= 14:
+        return "SEVGİLİLER GÜNÜ SEÇKİSİ", ("valentine", "romance")
+    if month == 10:
+        return "CADILAR BAYRAMI SEÇKİSİ", ("halloween", "haunted")
+    if month in (6, 7, 8):
+        return "YAZ FİLMLERİ", ("summer", "vacation")
+    if month in (12, 1, 2):
+        return "KIŞ FİLMLERİ", ("winter", "snow")
+    if month in (3, 4, 5):
+        return "BAHAR FİLMLERİ", ("spring", "nature")
+    return "SONBAHAR FİLMLERİ", ("autumn", "fall")
+
+
+def seasonal_movies(today):
+    """Popular, well-rated films matching the season or the next notable date."""
+    title, terms = seasonal_context(today)
+    keyword_ids = []
+    for term in terms:
+        try:
+            results = tmdb("search/keyword", query=quote(term), page=1).get("results") or []
+        except Exception as e:
+            print("Dönem anahtar kelimesi alınamadı:", e)
+            continue
+        exact = next((x for x in results if str(x.get("name") or "").casefold() == term.casefold()), None)
+        if exact and exact.get("id"):
+            keyword_ids.append(str(exact["id"]))
+    if not keyword_ids:
+        return title, []
+
+    try:
+        candidates = tmdb(
+            "discover/movie", language="tr-TR", sort_by="popularity.desc",
+            with_keywords=quote("|".join(keyword_ids), safe=""),
+            **{"vote_count.gte": "25", "vote_average.gte": "6.0"}
+        ).get("results") or []
+    except Exception as e:
+        print("Dönem filmleri alınamadı:", e)
+        return title, []
+
+    out, seen = [], set()
+    for movie in candidates:
+        if not (movie.get("poster_path") and movie.get("backdrop_path") and movie.get("overview")):
+            continue
+        candidate = info(movie, "movie")
+        key = key_of(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(candidate)
+        if len(out) == 12:
+            break
+    return title, out
+
+
 def best_streaming(items, full):
     """The platforms' new titles as the app reads them, with the day each came ("added")."""
     out = []
@@ -873,7 +935,8 @@ def main():
     streaming = platforms(now)
     local = local_titles(now)
     dig = digital(now)
-    extra = playing + coming + history + streaming + local + dig + [c for films in by_genre.values() for c in films]
+    seasonal_title, seasonal = seasonal_movies(now.date())
+    extra = playing + coming + history + streaming + local + dig + seasonal + [c for films in by_genre.values() for c in films]
     for c in extra:
         c["imdb_id"] = imdb_id_of(c)
     more = imdb_ratings(c["imdb_id"] for c in extra)
@@ -897,6 +960,7 @@ def main():
         "local": [full(c) for c in local][:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
         "digital": [d for d in (dict(full(c), digital=digital_date(c)) for c in dig) if d.get("digital", "") >= today][:10],
+        "seasonal": {"title": seasonal_title, "films": [full(c) for c in seasonal]},
         # What came to each platform in the last 30 days, newest first: at most 8 films and 6 series.
         "platforms": best_streaming(streaming, full),
         "soon": soon,

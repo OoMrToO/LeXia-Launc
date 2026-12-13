@@ -1,6 +1,8 @@
 import unittest
 import os
 import sys
+from datetime import date
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -75,6 +77,49 @@ class PickMetadataTest(unittest.TestCase):
             {"file_path": "/tall.png", "iso_639_1": "tr", "aspect_ratio": 0.8, "vote_average": 10.0},
         ]
         self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
+
+    def test_seasonal_context_prioritizes_special_dates_and_seasons(self):
+        self.assertEqual(
+            ("YILBAŞI SEÇKİSİ", ("christmas", "holiday")),
+            pick.seasonal_context(date(2026, 12, 25)),
+        )
+        self.assertEqual(
+            ("YENİ YIL SEÇKİSİ", ("new year", "new year's eve")),
+            pick.seasonal_context(date(2026, 12, 26)),
+        )
+        self.assertEqual(
+            ("SEVGİLİLER GÜNÜ SEÇKİSİ", ("valentine", "romance")),
+            pick.seasonal_context(date(2027, 2, 14)),
+        )
+        self.assertEqual(
+            ("YAZ FİLMLERİ", ("summer", "vacation")),
+            pick.seasonal_context(date(2027, 7, 1)),
+        )
+        self.assertEqual(
+            ("CADILAR BAYRAMI SEÇKİSİ", ("halloween", "haunted")),
+            pick.seasonal_context(date(2027, 10, 1)),
+        )
+
+    def test_seasonal_movies_resolve_keywords_and_filter_incomplete_results(self):
+        def fake_tmdb(path, **params):
+            if path == "search/keyword":
+                return {"results": [{"id": 101 if params["query"] == "christmas" else 202,
+                                     "name": params["query"]}]}
+            if path == "discover/movie":
+                self.assertEqual("101%7C202", params["with_keywords"])
+                movie = {
+                    "id": 42, "title": "Yılbaşı filmi", "release_date": "2020-12-20",
+                    "overview": "Özet", "poster_path": "/poster.jpg",
+                    "backdrop_path": "/backdrop.jpg",
+                }
+                return {"results": [movie, dict(movie, id=43, poster_path=None)]}
+            self.fail(f"Unexpected TMDB request: {path}")
+
+        with patch.object(pick, "tmdb", side_effect=fake_tmdb):
+            title, got = pick.seasonal_movies(date(2026, 12, 12))
+
+        self.assertEqual("YILBAŞI SEÇKİSİ", title)
+        self.assertEqual([42], [item["id"] for item in got])
 
 
 if __name__ == "__main__":
