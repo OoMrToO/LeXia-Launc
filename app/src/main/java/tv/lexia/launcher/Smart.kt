@@ -36,15 +36,31 @@ object Smart {
 
     /**
      * Sends one question to Gemini for [model]: (HTTP code, body). The key is never in the APK
-     * (anyone could take it out of the file): without a safe way in (a small server of LeXia's
-     * own that keeps the key) this stays null and the TV asks nothing; the daily job's ai.json
-     * still brings the data.
+     * (anyone could take it out of the file): the TV asks LeXia's own door on the files site,
+     * which keeps the key ([site]). Tests put their own here.
      */
     fun interface Transport {
         fun post(model: String, body: ByteArray): Pair<Int, String>
     }
 
     @Volatile var transport: Transport? = null
+
+    /** LeXia's own door on the files site (functions/ai.js): the key stays there. */
+    private fun site(base: String) = Transport { model, body ->
+        val c = java.net.URL("$base/ai?model=$model").openConnection() as java.net.HttpURLConnection
+        try {
+            c.connectTimeout = 8000
+            c.readTimeout = 25000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body) }
+            val code = c.responseCode
+            code to if (code == 200) c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8) else ""
+        } finally {
+            c.disconnect()
+        }
+    }
 
     @Volatile private var dir: File? = null
     @Volatile private var feed: Map<String, Info> = emptyMap()
@@ -57,6 +73,7 @@ object Smart {
     /** At start, off the main thread: the daily file and what this TV asked before. */
     fun init(ctx: android.content.Context) {
         dir = ctx.filesDir
+        if (transport == null && Net.SITE.startsWith("https://") && !Net.SITE.endsWith(".invalid")) transport = site(Net.SITE)
         Thread { reload() }.start()
     }
 

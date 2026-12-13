@@ -21,6 +21,7 @@ jobs:
       PROJECT: lexia-tv
       WRANGLER: wrangler@3.99.0
       DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
+      GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       DIST_REPO: exxsss/Lxialnch
       DIST_BRANCH: qe46fjffumnk
     steps:
@@ -72,6 +73,12 @@ jobs:
       - name: Deploy
         run: |
           npx -y $WRANGLER pages project create $PROJECT --production-branch main 2>/dev/null || true
+          # The Gemini key lives only here, as the site's own secret: the TV asks /ai (functions/ai.js).
+          if [ -n "$GEMINI_KEY" ]; then
+            printf '%s' "$GEMINI_KEY" | npx -y $WRANGLER pages secret put GEMINI_KEY --project-name $PROJECT >/dev/null \
+              && echo "Gemini anahtarı sitenin sırrı olarak ayarlandı." \
+              || echo "::warning::Gemini anahtarı siteye konamadı; TV'de akıllı veri kapalı kalır."
+          fi
           npx -y $WRANGLER pages deploy out --project-name $PROJECT --branch main --commit-dirty=true
       # The same files on GitHub, for TVs that cannot open pages.dev. A separate account's public
       # repository, on its own branch (an unguessable name) (its "main" belongs to the first LeXia): one commit, replaced
