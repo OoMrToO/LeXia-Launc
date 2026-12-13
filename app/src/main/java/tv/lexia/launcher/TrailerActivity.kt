@@ -718,6 +718,7 @@ class TrailerActivity : Activity() {
                 AudioAttributes.Builder().setUsage(MediaC.USAGE_MEDIA).setContentType(MediaC.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 true
             )
+            .setLoadControl(TrailerBuffer.control())
             .build().also { p ->
                 p.addListener(nativeListener)
                 // Subtitles only in Turkish: a Turkish track if the trailer has one, otherwise none.
