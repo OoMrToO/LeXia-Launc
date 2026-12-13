@@ -1180,7 +1180,7 @@ class ExploreActivity : Activity() {
                     filtering() || genrePage.isNotEmpty() || rows.isEmpty()) return@runOnUiThread
                 for (catalog in rows) {
                     val visible = catalog.items.filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-                    addRow("AIOMetadata · \${catalog.title}", visible)
+                    addRow("AIOMetadata · ${catalog.title}", visible)
                 }
             }
         }.start()
