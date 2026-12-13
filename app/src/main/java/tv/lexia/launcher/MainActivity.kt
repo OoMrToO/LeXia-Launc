@@ -2286,22 +2286,6 @@ class MainActivity : Activity() {
             if (first == null) first = weekend
             shortcuts.add(weekend)
         }
-        if (prefs.watchlist.isNotEmpty() && "tracker" !in shortcutsOff) {
-            val tracker = noticeRow(
-                R.drawable.ic_calendar, "Yayın takipçim",
-                "${prefs.watchlist.size} yapımın Türkiye'deki yayın ve çıkış tarihleri",
-                false, focused = { tint(null) }
-            )
-            tracker.setOnClickListener {
-                closeMenu(false)
-                idleOff()
-                ReleaseTrackerActivity.open(this)
-            }
-            panel.addView(tracker, ui.ll(ui.match, ui.wrap, bottom = 4))
-            if (first == null) first = tracker
-            shortcuts.add(tracker)
-            shortcutMenu(tracker, "tracker", "Yayın takipçim")
-        }
         // What is new on the platforms this month (watched in LeXia; the platform is only information).
         val fresh = PlatformMonthActivity.fresh(this)
         if (fresh.isNotEmpty() && "month" !in shortcutsOff) {
