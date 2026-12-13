@@ -1166,6 +1166,24 @@ class ExploreActivity : Activity() {
         for (name in genres) {
             addRow(name, newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
+        // AIOMetadata contributes configured catalog rows after LeXia's own rows. Its network
+        // requests run off the UI thread and are ignored if the viewer changes tabs meanwhile.
+        loadAiometadataRows(gen, kind)
+    }
+
+    private fun loadAiometadataRows(generation: Int, requestedKind: String) {
+        val app = applicationContext
+        Thread {
+            val rows = try { AiometadataCatalogRepository(app).rows(requestedKind) } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (isFinishing || generation != gen || requestedKind != kind || channels ||
+                    filtering() || genrePage.isNotEmpty() || rows.isEmpty()) return@runOnUiThread
+                for (catalog in rows) {
+                    val visible = catalog.items.filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                    addRow("AIOMetadata · \${catalog.title}", visible)
+                }
+            }
+        }.start()
     }
 
     private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK }
