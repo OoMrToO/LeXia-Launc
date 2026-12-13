@@ -495,8 +495,8 @@ def cinema(today):
 # How platform names read on the TV ("YENİ · DISNEY+"); others keep TMDB's name.
 PLATFORM_NAMES = {
     "Disney Plus": "Disney+", "Amazon Prime Video": "Prime Video",
-    "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "Max", "Netflix basic with Ads": "Netflix",
-    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "BluTV",
+    "Apple TV Plus": "Apple TV+", "TOD TV": "TOD", "HBO Max": "HBO Max", "Max": "HBO Max", "Netflix basic with Ads": "Netflix",
+    "MUBI Amazon Channel": "MUBI", "Amazon Prime Video with Ads": "Prime Video", "BluTV": "HBO Max",
     "tabii": "Tabii", "Exxen": "Exxen", "Gain": "Gain", "puhutv": "puhutv",
     "Apple TV": "", "Google Play Movies": "", "YouTube": "",
 }
@@ -504,9 +504,43 @@ PLATFORM_NAMES = {
 # The complete Turkey subscription platform allowlist. Unknown providers and TMDB stores/aggregators
 # are deliberately not passed to the app.
 TURKEY_PLATFORMS = {
-    "Netflix", "Disney+", "Prime Video", "Max", "Apple TV+", "TV+", "TOD",
-    "MUBI", "Tabii", "Exxen", "Gain", "puhutv", "BluTV",
+    "Netflix", "Disney+", "Prime Video", "HBO Max", "Apple TV+", "TV+", "TOD",
+    "MUBI", "Tabii", "Exxen", "Gain", "puhutv",
 }
+
+LOCAL_NETWORK_NAMES = ("exxen", "gain", "tabii", "tod", "blutv", "hbo max", "max", "puhutv", "tv+", "tivibu")
+
+
+def probe_sources():
+    """Log only (the daily job's output): every Turkish platform name TMDB gives, the ones JustWatch
+    itself lists, and TMDB's channel ids for the local platforms; to see which source can feed each."""
+    for kind in ("movie", "tv"):
+        try:
+            res = tmdb_retry(f"watch/providers/{kind}", watch_region="TR", language="tr-TR")["results"]
+            print(f"TMDB TR {kind} platformları:", "; ".join(f'{p.get("provider_name")}={p.get("provider_id")}' for p in res))
+        except Exception as e:
+            print("TMDB platform listesi alınamadı:", e)
+    try:
+        body = json.dumps({"query": "query{packages(country:TR,platform:WEB){clearName shortName packageId}}"}).encode()
+        req = urllib.request.Request("https://apis.justwatch.com/graphql", data=body,
+                                     headers={"Content-Type": "application/json", "User-Agent": "LeXia"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            d = json.loads(resp.read())
+        print("JustWatch TR:", "; ".join(f'{p["clearName"]}={p["shortName"]}' for p in d["data"]["packages"]))
+    except Exception as e:
+        print("JustWatch denenemedi:", e)
+    try:
+        day = datetime.datetime.utcnow() - datetime.timedelta(days=1)
+        raw = fetch(f"https://files.tmdb.org/p/exports/tv_network_ids_{day:%m_%d_%Y}.json.gz")
+        hits = []
+        for line in gzip.decompress(raw).decode("utf-8").splitlines():
+            n = json.loads(line)
+            name = (n.get("name") or "").strip()
+            if name.casefold() in LOCAL_NETWORK_NAMES or any(name.casefold().startswith(x + " ") for x in LOCAL_NETWORK_NAMES):
+                hits.append(f'{name}={n.get("id")}')
+        print("TMDB kanal kimlikleri:", "; ".join(hits))
+    except Exception as e:
+        print("TMDB kanal listesi alınamadı:", e)
 
 def canonical_platform_name(raw):
     name = raw.strip()
@@ -969,6 +1003,7 @@ def main():
     playing, coming = cinema(now)
     by_genre = genre_candidates(now)
     history = on_this_day(now)
+    probe_sources()
     streaming, platform_soon = platforms(now)
     local = local_titles(now)
     dig = digital(now)
