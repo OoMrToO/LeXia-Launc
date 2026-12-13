@@ -1430,9 +1430,10 @@ class ExploreActivity : Activity() {
     }
 
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
-    private fun addRowTitle(title: String) {
+    private fun addRowTitle(title: String): View {
         val label = ui.label(title.uppercase(tr).replace("IMDB", "IMDb"))
         grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
+        return label
     }
 
     /**
@@ -1444,7 +1445,7 @@ class ExploreActivity : Activity() {
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
         val unique = items.distinctBy { seenKey(it) }
         if (unique.isEmpty() && !online) return
-        addRowTitle(title)
+        val label = addRowTitle(title)
         var rank = 0
         fun make(p: Pick): View = when (style) {
             Style.WIDE -> if (p.backdrop.isNotEmpty()) wideCard(p) else card(p)
@@ -1499,6 +1500,31 @@ class ExploreActivity : Activity() {
             }
         }
         if (!online) return
+        if (start.isEmpty()) {
+            // A row fed only by TMDB shows once its first page came; with nothing, it is not shown
+            // (TV, 13 Aralık: "Bu hafta dijitalde yeni" stood with only its "Daha fazla" card).
+            label.visibility = View.GONE
+            scroll.visibility = View.GONE
+            val g = gen
+            Thread {
+                val next = try { more(page) } catch (e: Exception) { emptyList() }
+                page++
+                runOnUiThread {
+                    if (isFinishing || g != gen) return@runOnUiThread
+                    val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                    if (fresh.isEmpty()) {
+                        grid.removeView(label)
+                        grid.removeView(scroll)
+                        return@runOnUiThread
+                    }
+                    fresh.forEach { p -> line.addView(make(p)) }
+                    label.visibility = View.VISIBLE
+                    scroll.visibility = View.VISIBLE
+                    addMoreCard()
+                }
+            }.start()
+            return
+        }
         addMoreCard()
     }
 

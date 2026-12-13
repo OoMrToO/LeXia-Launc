@@ -4926,9 +4926,11 @@ class MainActivity : Activity() {
         run {
             val list = ArrayList<Pick>()
             var date = ""
+            // Read once: the file is near 3 MB and was read four times at every start.
+            val root = try { JSONObject(body ?: "{}") } catch (e: Exception) { JSONObject() }
             try {
                 if (body != null) {
-                    val o = JSONObject(body)
+                    val o = root
                     date = o.optString("date")
                     val arr = o.getJSONArray("picks")
                     for (i in 0 until arr.length()) {
@@ -4947,7 +4949,7 @@ class MainActivity : Activity() {
             val localTitles = ArrayList<Pick>()
             val past = ArrayList<Pick>()
             try {
-                val o = JSONObject(body ?: "{}")
+                val o = root
                 for ((k, dst) in listOf("cinema" to nowList, "soon" to soonList)) {
                     val a = o.optJSONArray(k)
                     for (i in 0 until (a?.length() ?: 0)) Pick.from(a!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { dst.add(it) }
@@ -4971,12 +4973,12 @@ class MainActivity : Activity() {
             }
             // Title logos are small; fetch them first so the hero doesn't jump.
             try {
-                val pa = JSONObject(body ?: "{}").optJSONArray("platforms")
+                val pa = root.optJSONArray("platforms")
                 for (i in 0 until (pa?.length() ?: 0)) Pick.from(pa!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.backdrop.isNotEmpty() }?.let { plat.add(it) }
             } catch (e: Exception) {
             }
             try {
-                val la = JSONObject(body ?: "{}").optJSONArray("local")
+                val la = root.optJSONArray("local")
                 for (i in 0 until (la?.length() ?: 0)) Pick.from(la!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.poster.isNotEmpty() }?.let { localTitles.add(it) }
             } catch (e: Exception) {
             }
@@ -5891,7 +5893,8 @@ class MainActivity : Activity() {
 
     /**
      * The weather icon lives, as in Apple's Weather: the sun turns slowly, the moon glows softly,
-     * a cloud drifts, rain and snow bob. Still on weak TVs.
+     * a cloud drifts, rain and snow bob. Still on weak TVs. It lives for a quarter of a minute, then
+     * rests: an endless one kept the whole home screen drawing every frame (13 Aralık, hız turu).
      */
     private fun liveIcon(v: ImageView, icon: Int) {
         (v.getTag(R.id.lexia_anim) as? android.animation.Animator)?.cancel()
@@ -5903,22 +5906,21 @@ class MainActivity : Activity() {
         val a: android.animation.Animator = when (icon) {
             R.drawable.ic_sun -> ObjectAnimator.ofFloat(v, View.ROTATION, 0f, 360f).apply {
                 duration = 40_000
-                repeatCount = ValueAnimator.INFINITE
                 interpolator = android.view.animation.LinearInterpolator()
             }
             R.drawable.ic_moon -> ObjectAnimator.ofFloat(v, View.ALPHA, 1f, 0.7f).apply {
                 duration = 3_000
-                repeatCount = ValueAnimator.INFINITE
+                repeatCount = 4
                 repeatMode = ValueAnimator.REVERSE
             }
             R.drawable.ic_cloud, R.drawable.ic_fog -> ObjectAnimator.ofFloat(v, View.TRANSLATION_X, -ui.uf(3), ui.uf(3)).apply {
                 duration = 4_000
-                repeatCount = ValueAnimator.INFINITE
+                repeatCount = 4
                 repeatMode = ValueAnimator.REVERSE
             }
             else -> ObjectAnimator.ofFloat(v, View.TRANSLATION_Y, -ui.uf(2), ui.uf(2)).apply {
                 duration = 1_200
-                repeatCount = ValueAnimator.INFINITE
+                repeatCount = 10
                 repeatMode = ValueAnimator.REVERSE
             }
         }

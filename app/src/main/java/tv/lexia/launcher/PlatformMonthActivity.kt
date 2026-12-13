@@ -32,9 +32,27 @@ class PlatformMonthActivity : Activity() {
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
+        private var lists: Pair<Long, JSONObject>? = null
+
+        /**
+         * pick.json's two platform lists only, kept until the file changes: the bell's menu asked for
+         * them on the main thread and read the whole 3 MB file each time it opened.
+         */
+        @Synchronized
+        private fun platformLists(ctx: Context): JSONObject {
+            val file = java.io.File(ctx.filesDir, "pick.json")
+            val stamp = file.lastModified()
+            lists?.takeIf { it.first == stamp && stamp != 0L }?.let { return it.second }
+            val o = JSONObject(file.readText())
+            val small = JSONObject()
+            for (k in listOf("platforms", "platform_soon")) o.optJSONArray(k)?.let { small.put(k, it) }
+            lists = stamp to small
+            return small
+        }
+
         /** Platform name to today's new titles there ("Platformlarda yeni"), most first. */
         fun fresh(ctx: Context): List<Pair<String, List<Pick>>> = try {
-            val a = JSONObject(java.io.File(ctx.filesDir, "pick.json").readText()).optJSONArray("platforms")
+            val a = platformLists(ctx).optJSONArray("platforms")
             val by = LinkedHashMap<String, MutableList<Pick>>()
             val format = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
@@ -64,7 +82,7 @@ class PlatformMonthActivity : Activity() {
 
         /** Announced on the platforms in the next 60 days (new series, new seasons), soonest first. */
         fun soon(ctx: Context): List<Pick> = try {
-            val a = JSONObject(java.io.File(ctx.filesDir, "pick.json").readText()).optJSONArray("platform_soon")
+            val a = platformLists(ctx).optJSONArray("platform_soon")
             (0 until (a?.length() ?: 0)).map { Pick.from(a!!.getJSONObject(it)) }
                 .filter { validPlatform(it.provider) && it.poster.isNotBlank() && (Episodes.daysUntil(it.added) ?: -1) >= 0 }
                 .distinctBy { it.key + it.provider }
