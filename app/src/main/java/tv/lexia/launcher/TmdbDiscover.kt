@@ -675,13 +675,8 @@ internal object TmdbDiscover {
         if (p.originalTitle.isBlank()) {
             o.optString(if (kind == "tv") "original_name" else "original_title").takeIf { it.isNotBlank() }?.let { out.put("original_title", it) }
         }
-        if (p.overview.isBlank()) {
-            // No Turkish summary on TMDB: the original (English) one rather than an empty page.
-            val text = o.optString("overview").ifBlank {
-                get("$kind/${p.id}", emptyMap(), "en-US")?.optString("overview").orEmpty()
-            }
-            out.put("overview", text)
-        }
+        // Turkish only (13 Aralık, user: no English summaries).
+        if (p.overview.isBlank()) out.put("overview", o.optString("overview"))
         if (p.tagline.isBlank()) out.put("tagline", o.optString("tagline"))
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")
             .takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }.orEmpty()
