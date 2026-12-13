@@ -1841,7 +1841,7 @@ class MainActivity : Activity() {
             val d = Episodes.daysUntil(p.added) ?: continue
             if (d !in -2..1) continue
             val where = TrailerActivity.locative(p.provider)
-            val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "$where: " }
+            val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "Artık $where: " }
             out.add(Notice("platrem:${p.key}:${p.added}:${stage(maxOf(d, 0))}", R.drawable.ic_tv, t + p.title,
                 (if (p.newSeason) "Yeni sezon" else "Yeni") + "  ·  Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p,
                 tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
@@ -5512,6 +5512,8 @@ class MainActivity : Activity() {
             .sortedBy { it.release }
 
     private fun saverRest(): List<Pick> {
+        // Only "Karışık" gives its films their own headings ([saverMoreKinds]); another choice keeps none.
+        saverTags = emptyMap()
         val now = cinemaMix()
         val past = if (Remote.isOff("history")) emptyList() else history.filter { it.backdrop.isNotEmpty() }
         val stream = streamingFirst().filter { it.backdrop.isNotEmpty() }
@@ -5574,7 +5576,7 @@ class MainActivity : Activity() {
             tags.getOrPut(p.key) { "PLATFORMA GELİYOR  ·  $day" + (if (where.isNotEmpty()) "  ·  $where" else "") }
         }
         val top = top10.filter(::ok).take(10).onEach { p ->
-            tags.getOrPut(p.key) { "BU HAFTANIN TOP 10'U  ·  " + (top10.indexOfFirst { it.key == p.key } + 1) }
+            tags.getOrPut(p.key) { "TOP 10  ·  BU HAFTA " + (top10.indexOfFirst { it.key == p.key } + 1) + ". SIRADA" }
         }
         val listed = prefs.watchlist.filter(::ok).take(12).onEach { tags.getOrPut(it.key) { "LİSTENDE" } }
         // As the genre rows: learned and chosen genres, never a disliked one; none known, every genre.
