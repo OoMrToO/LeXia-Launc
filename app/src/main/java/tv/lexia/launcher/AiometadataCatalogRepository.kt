@@ -133,7 +133,7 @@ internal class AiometadataCatalogRepository(context: Context) {
     private fun safeImage(raw: String): String {
         val value = raw.trim()
         if (value.startsWith("https://", true) && value.length <= 2048 &&
-            !value.any { it.isWhitespace() } && value.none { it == '\\r' || it == '\\n' }) return value
+            !value.any { it.isWhitespace() } && value.none { it == '\r' || it == '\n' }) return value
         if (value.matches(Regex("^/[A-Za-z0-9_-]+\\.(jpg|jpeg|png|webp)$"))) return value
         return ""
     }
