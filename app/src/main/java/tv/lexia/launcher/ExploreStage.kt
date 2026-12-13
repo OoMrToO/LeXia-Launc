@@ -48,7 +48,18 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** The facts and the story: they step back while the trailer plays (the logo and buttons stay). */
     private val about = ui.vbox()
     /** The line under the showcase filling up to the next film. */
-    private var fill: android.animation.ValueAnimator? = null
+    private var fillFrom = 0
+    private var fillStart = 0L
+    private var fillMs = 0L
+    // Small steps, not an animator: cheaper on the TV, and no endless frames for the tests' looper.
+    private val fillTick = object : Runnable {
+        override fun run() {
+            val bar = fillBar ?: return
+            val t = ((android.os.SystemClock.uptimeMillis() - fillStart).toFloat() / fillMs).coerceIn(0f, 1f)
+            bar.level = (fillFrom + (10_000 - fillFrom) * t).toInt()
+            if (t < 1f) handler.postDelayed(this, FILL_STEP_MS)
+        }
+    }
     private var fillBar: android.graphics.drawable.ClipDrawable? = null
     private val quiet = Runnable {
         if (trailer.active && big && !Fx.lite) about.animate().alpha(0f).setStartDelay(0).setDuration(900).start()
@@ -200,8 +211,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
      * up until the next one comes (it waits while the trailer plays).
      */
     private fun markDots(i: Int) {
-        fill?.cancel()
-        fill = null
+        handler.removeCallbacks(fillTick)
         fillBar = null
         dots.removeAllViews()
         if (featured.size < 2) return
@@ -226,14 +236,12 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** The line fills from where it is to the end, in this long. */
     private fun fillTo(ms: Long) {
         val bar = fillBar ?: return
-        fill?.cancel()
+        handler.removeCallbacks(fillTick)
         if (Fx.lite) return
-        fill = android.animation.ValueAnimator.ofInt(bar.level, 10_000).apply {
-            duration = ms
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { bar.level = it.animatedValue as Int }
-            start()
-        }
+        fillFrom = bar.level
+        fillStart = android.os.SystemClock.uptimeMillis()
+        fillMs = ms.coerceAtLeast(1)
+        handler.postDelayed(fillTick, FILL_STEP_MS)
     }
 
     /** The facts and story come back (the trailer ended, or the remote moved). */
@@ -271,7 +279,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     private fun leaveShowcase() {
         big = false
-        fill?.cancel()
+        handler.removeCallbacks(fillTick)
         showAbout()
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
@@ -474,7 +482,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         if (!big || Fx.lite || !prefs.heroTrailer || p.homeTrailer.isBlank()) return
         if (!activity.hasWindowFocus()) return
         handler.removeCallbacks(turn)
-        fill?.cancel()
+        handler.removeCallbacks(fillTick)
         trailer.sound = prefs.heroTrailerSound
         trailer.start(p.homeTrailer)
     }
@@ -485,7 +493,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** The page is left (another page on top): no trailer, no turning. */
     fun pause() {
         zoom?.pause()
-        fill?.cancel()
+        handler.removeCallbacks(fillTick)
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
@@ -499,7 +507,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     fun release() {
         sizeAnim?.cancel()
         zoom?.cancel()
-        fill?.cancel()
+        handler.removeCallbacks(fillTick)
         handler.removeCallbacksAndMessages(null)
         trailer.release()
     }
@@ -514,5 +522,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         private const val TEXT_WAIT_MS = 700L
         /** How long the trailer plays before the facts and story step back. */
         private const val QUIET_MS = 2_500L
+        private const val FILL_STEP_MS = 100L
     }
 }
