@@ -453,7 +453,9 @@ class DetailActivity : Activity() {
         playBtn.setOnClickListener {
             val fresh = MediaPlaybackStore(this).last(film.key).isBlank()
             if (cinemaState == "soon" && fresh) {
-                Glass.toast(this, "Henüz vizyona girmedi. Hatırlat'a basarsan o gün haber veririm", long = true)
+                // Not out yet: the big button sets the reminder itself, no need to look for Hatırlat.
+                if (!reminded()) toggleReminder()
+                else Glass.toast(this, remindText(), long = true)
             } else if (cinemaState == "now" && fresh && cinemaFound != 1) {
                 // In cinemas and not found in the sources (yet): said, and looked for once more.
                 if (cinemaFound == 0) Glass.toast(this, "Kaynaklarda bakılıyor, bulunursa düğme İzle olur")
@@ -750,6 +752,8 @@ class DetailActivity : Activity() {
     private lateinit var introPlay: TextView
     private lateinit var introTrailer: View
     private lateinit var introMore: View
+    /** "Hatırlat" on the opening card of a film not out yet; null otherwise. */
+    private var introRemind: LinearLayout? = null
     private lateinit var introTitle: TextView
     private val introParts = ArrayList<View>()
     private var introOn = false
@@ -872,6 +876,11 @@ class DetailActivity : Activity() {
                 finish()
                 overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
+        }
+        // Not out yet: Hatırlat right here, without going into the page.
+        if (remindBtn.visibility == View.VISIBLE) {
+            introRemind = button("Hatırlat", R.drawable.ic_bell) { toggleReminder() } as LinearLayout
+            updateRemindBtn()
         }
         introMore = button("Detaylar", R.drawable.ic_info) { showDetails() }
         col.addView(introRow, ui.ll(w, w, top = 40))
@@ -1578,13 +1587,21 @@ class DetailActivity : Activity() {
 
     private fun reminded() = prefs.reminders.any { it.key == film.key }
 
+    /** "5 Şubat günü ana ekranda hatırlatacağım; yeni fragmanı çıkınca da haber veririm." */
+    private fun remindText(): String {
+        val day = releaseText().let { if (it.isEmpty()) "Çıktığı gün" else "$it günü" }
+        val trailer = if ("trailer" in prefs.noticeOff) "" else "; yeni fragmanı çıkınca da haber veririm"
+        return "$day ana ekranda hatırlatacağım$trailer"
+    }
+
     private fun toggleReminder() {
         val list = prefs.reminders
         if (reminded()) {
             prefs.reminders = list.filter { it.key != film.key }
+            Glass.toast(this, "Hatırlatma kapandı")
         } else {
             prefs.reminders = list + film
-            Glass.toast(this, "${releaseText()} günü ana ekranda hatırlatacağım", long = true)
+            Glass.toast(this, remindText(), long = true)
         }
         updateRemindBtn()
     }
@@ -1614,8 +1631,10 @@ class DetailActivity : Activity() {
     }
 
     private fun updateRemindBtn() {
-        if (reminded()) HomeLook.relabel(remindBtn, "Hatırlatılacak", R.drawable.ic_check)
-        else HomeLook.relabel(remindBtn, "Hatırlat", R.drawable.ic_bell)
+        for (b in listOfNotNull(remindBtn, introRemind)) {
+            if (reminded()) HomeLook.relabel(b, "Hatırlatılacak", R.drawable.ic_check)
+            else HomeLook.relabel(b, "Hatırlat", R.drawable.ic_bell)
+        }
     }
 
     private var heroButtons: LinearLayout? = null

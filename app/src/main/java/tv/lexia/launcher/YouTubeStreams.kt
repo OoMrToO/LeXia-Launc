@@ -146,20 +146,45 @@ internal object YouTubeStreams {
                 continue
             }
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
-            if (found.turkishSubtitles != null || answer.has("captions")) return found
-            // This app of YouTube's gave the picture but no subtitle list at all (some leave it out):
-            // the next one is asked for the subtitles only, so they still come from YouTube in step.
+            // Subtitles only if their file really has lines: YouTube sometimes gives an address whose
+            // file comes back empty, and the trailer then played with none and no Turkish one instead.
+            if (found.turkishSubtitles != null && hasLines(found.turkishSubtitles, client.userAgent)) return found
+            // None (or an empty file) from this app of YouTube's: the next ones are asked for the
+            // subtitles only, so they still come from YouTube in step with the picture.
             for (other in clients) {
                 if (other === client || Thread.currentThread().isInterrupted) continue
                 val more = try { player(id, other) } catch (_: Exception) { continue }
-                if (!more.has("captions")) continue
-                val subtitles = turkishSubtitles(more) ?: return found
+                val subtitles = turkishSubtitles(more) ?: continue
+                if (!hasLines(subtitles, other.userAgent)) continue
                 return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
                     found.height, found.title, found.turkishAudio)
             }
-            return found
+            return TrailerSource(found.video, found.audio, found.hls, found.userAgent, null,
+                found.height, found.title, found.turkishAudio)
         }
         return null
+    }
+
+    /** A WebVTT subtitle address whose file has at least one timed line. */
+    private fun hasLines(address: String, userAgent: String): Boolean = try {
+        http.newCall(Request.Builder().url(address).header("User-Agent", userAgent).build()).execute().use { r ->
+            if (!r.isSuccessful) return@use false
+            val text = r.body?.byteStream()?.use { it.readNBytesCompat(512 * 1024) }?.toString(Charsets.UTF_8).orEmpty()
+            "-->" in text
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (out.size() < limit) {
+            val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /** The visitor id YouTube gives every new browser; the player service wants one. */

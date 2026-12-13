@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * "Yeni fragman çıktı": the films and series in Listem, asked of TMDB once a day for their trailers.
+ * "Yeni fragman çıktı": the films with a reminder and the titles in Listem, asked of TMDB once a day for their trailers.
  * The first answer for a title is only remembered; a trailer that comes after it is told in the bell
  * for [SHOW_DAYS] days (Ayarlar › Bildirimler › "Yeni fragman çıktı"). At most [MAX] titles.
  */
@@ -48,6 +48,10 @@ internal object TrailerWatch {
     internal fun added(known: Set<String>?, now: Map<String, String>): Map<String, String> =
         if (known == null) emptyMap() else now.filterKeys { it !in known }
 
+    /** The titles watched for new trailers: films with a reminder (not out yet) first, then Listem. */
+    internal fun watched(p: Prefs): List<Pick> =
+        (p.reminders + p.watchlist).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+
     /** Asks TMDB again when the last answer is a day old and the notice is on; [done] runs after (on its thread). */
     fun refresh(ctx: Context, done: () -> Unit = {}) {
         val app = ctx.applicationContext
@@ -57,7 +61,7 @@ internal object TrailerWatch {
         busy = true
         Thread {
             try {
-                val titles = Prefs(app).watchlist.filter { it.id > 0 }.take(MAX)
+                val titles = watched(Prefs(app))
                 val ids = old.optJSONObject("ids") ?: JSONObject()
                 val fresh = old.optJSONArray("fresh") ?: JSONArray()
                 val now = System.currentTimeMillis()

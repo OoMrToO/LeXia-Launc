@@ -3,8 +3,6 @@ package tv.lexia.launcher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * What Gemini (free key) adds to TMDB: a Turkish summary and slogan where TMDB has none, the name a
@@ -12,8 +10,9 @@ import java.net.URL
  *
  * Most of it comes ready from the daily job (ai.json, next to pick.json): the TV asks Gemini itself
  * only for a title it opens that is not in that file, and for a season whose episodes TMDB has no
- * Turkish names for; each once, kept on the device, at most [DAILY] questions a day. Without a key,
- * without internet or past the limit everything stays as TMDB gave it.
+ * Turkish names for; each once, kept on the device, at most [DAILY] questions a day. Without a way in
+ * ([transport]; the key is never put in the APK), without internet or past the limit everything
+ * stays as TMDB and the daily file gave it.
  */
 object Smart {
     class Info(
@@ -32,7 +31,36 @@ object Smart {
 
     private const val DAILY = 25
     private val MODELS = listOf("gemini-3.1-flash-lite", "gemini-flash-lite-latest")
-    private const val API = "https://generativelanguage.googleapis.com/v1beta/models/"
+    /** A title or season whose question failed is not asked again for this long. */
+    private const val RETRY_MS = 3 * 24 * 60 * 60 * 1000L
+
+    /**
+     * Sends one question to Gemini for [model]: (HTTP code, body). The key is never in the APK
+     * (anyone could take it out of the file): the TV asks LeXia's own door on the files site,
+     * which keeps the key ([site]). Tests put their own here.
+     */
+    fun interface Transport {
+        fun post(model: String, body: ByteArray): Pair<Int, String>
+    }
+
+    @Volatile var transport: Transport? = null
+
+    /** LeXia's own door on the files site (functions/ai.js): the key stays there. */
+    private fun site(base: String) = Transport { model, body ->
+        val c = java.net.URL("$base/ai?model=$model").openConnection() as java.net.HttpURLConnection
+        try {
+            c.connectTimeout = 8000
+            c.readTimeout = 25000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body) }
+            val code = c.responseCode
+            code to if (code == 200) c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8) else ""
+        } finally {
+            c.disconnect()
+        }
+    }
 
     @Volatile private var dir: File? = null
     @Volatile private var feed: Map<String, Info> = emptyMap()
@@ -40,12 +68,19 @@ object Smart {
     @Volatile private var ownInfo: Map<String, Info> = emptyMap()
     private val lock = Any()
 
-    val enabled: Boolean get() = BuildConfig.GEMINI_KEY.isNotBlank()
+    val enabled: Boolean get() = transport != null
 
     /** At start, off the main thread: the daily file and what this TV asked before. */
     fun init(ctx: android.content.Context) {
         dir = ctx.filesDir
+        if (transport == null && Net.SITE.startsWith("https://") && !Net.SITE.endsWith(".invalid")) transport = site(Net.SITE)
         Thread { reload() }.start()
+    }
+
+    /** Tests: a folder of their own, read now. */
+    internal fun useDir(d: File) {
+        dir = d
+        reload()
     }
 
     /** After a new ai.json came with the film list. */
@@ -108,8 +143,13 @@ object Smart {
         }
     }
 
-    /** Gemini's JSON answer, or null (no key, limit, no internet, a broken answer). */
+    /** Why a question got no answer: [QUOTA] ends the day, [FAILED] only this title or season. */
+    private val QUOTA = Any()
+    private val FAILED = Any()
+
+    /** Gemini's JSON answer, [QUOTA], [FAILED], or null when nothing was asked (no way in, the day's allowance used). */
     private fun ask(system: String, user: String, schema: JSONObject): Any? {
+        val t = transport ?: return null
         if (!takeTurn()) return null
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
@@ -120,34 +160,67 @@ object Smart {
                 .put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal")))
             .toString().toByteArray(Charsets.UTF_8)
         for (model in MODELS) {
-            try {
-                val c = URL(API + model + ":generateContent").openConnection() as HttpURLConnection
-                c.connectTimeout = 8000
-                c.readTimeout = 20000
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.setRequestProperty("x-goog-api-key", BuildConfig.GEMINI_KEY)
-                c.outputStream.use { it.write(body) }
-                val code = c.responseCode
-                if (code == 404) continue
-                if (code == 400 || code == 401 || code == 403 || code == 429) {
-                    // Enough for today: no more questions until tomorrow.
+            val (code, text) = try { t.post(model, body) } catch (_: Exception) { return FAILED }
+            when (code) {
+                200 -> {}
+                // That model is gone: the next one.
+                404 -> continue
+                // Out of quota, or the way in refuses: no more questions until tomorrow.
+                401, 403, 429 -> {
                     synchronized(lock) { own.put("stop", true) }
                     save()
-                    return null
+                    return QUOTA
                 }
-                if (code != 200) return null
-                val answer = JSONObject(c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
-                val parts = answer.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                val text = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.optJSONObject(it)?.optString("text").orEmpty() }
-                if (text.isBlank()) return null
-                return org.json.JSONTokener(text).nextValue()
+                // 400 (this question), 5xx (a busy server): only this one waits.
+                else -> return FAILED
+            }
+            return try {
+                val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts")
+                val out = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.optJSONObject(it)?.optString("text").orEmpty() }
+                if (out.isBlank()) FAILED else org.json.JSONTokener(out).nextValue()
             } catch (_: Exception) {
-                return null
+                FAILED
             }
         }
-        return null
+        return FAILED
+    }
+
+    /** A question about [key] that failed lately is not asked again yet; [now] for tests. */
+    private fun failedLately(key: String, now: Long): Boolean = synchronized(lock) {
+        val at = own.optJSONObject("fail")?.optLong(key) ?: 0L
+        at > 0 && now - at in 0 until RETRY_MS
+    }
+
+    private fun failed(key: String, now: Long) {
+        synchronized(lock) {
+            val f = own.optJSONObject("fail") ?: JSONObject().also { own.put("fail", it) }
+            f.put(key, now)
+            while (f.length() > 200) f.remove(f.keys().next())
+        }
+        save()
+    }
+
+    // One question per title or season at a time: a second screen asking the same waits for the first.
+    private val busy = HashMap<String, java.util.concurrent.CountDownLatch>()
+
+    private fun <T> once(key: String, block: () -> T, after: () -> T): T {
+        var other: java.util.concurrent.CountDownLatch? = null
+        val mine = java.util.concurrent.CountDownLatch(1)
+        synchronized(busy) {
+            other = busy[key]
+            if (other == null) busy[key] = mine
+        }
+        other?.let {
+            it.await(30, java.util.concurrent.TimeUnit.SECONDS)
+            return after()
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(busy) { busy.remove(key) }
+            mine.countDown()
+        }
     }
 
     private fun str() = JSONObject().put("type", "STRING")
@@ -191,11 +264,24 @@ Bilmediğin yapımda uydurma."""
     fun learn(p: Pick, overviewEn: String, taglineEn: String): Info? {
         get(p)?.let { return it }
         if (!enabled || p.id <= 0) return null
+        val key = (if (p.isSeries) "tv" else "movie") + ":" + p.id
+        return once(key, { learnNow(p, key, overviewEn, taglineEn) }, { get(p) })
+    }
+
+    private fun learnNow(p: Pick, key: String, overviewEn: String, taglineEn: String): Info? {
+        get(p)?.let { return it }
+        val now = System.currentTimeMillis()
+        if (failedLately(key, now)) return null
         val input = JSONObject().put("kind", if (p.isSeries) "dizi" else "film").put("title", p.title)
             .put("original_title", p.originalTitle).put("year", p.year).put("overview_tr", p.overview.take(500))
         if (p.overview.isBlank() && overviewEn.isNotBlank()) input.put("overview_en", overviewEn.take(700))
         if (p.tagline.isBlank() && taglineEn.isNotBlank()) input.put("tagline_en", taglineEn)
-        val a = ask(TITLE_PROMPT, input.toString(), TITLE_SCHEMA) as? JSONObject ?: return null
+        val answer = ask(TITLE_PROMPT, input.toString(), TITLE_SCHEMA)
+        val a = answer as? JSONObject ?: run {
+            // A broken or missing answer waits a few days; a used-up day or no way in costs nothing.
+            if (answer === FAILED || (answer != null && answer !== QUOTA)) failed(key, now)
+            return null
+        }
         fun pick(list: String, allowed: List<String>) =
             JSONArray(strings(a.optJSONArray(list)).filter { it in allowed }.distinct().take(3))
         val family = a.optString("family").takeIf { it in FAMILY }.orEmpty()
@@ -207,7 +293,6 @@ Bilmediğin yapımda uydurma."""
             .put("g", pick("genres", GENRES)).put("m", pick("moods", MOODS)).put("k", pick("topics", TOPICS))
             .put("f", family)
             .put("n", if (family == "dikkat" || family == "uygun değil") short(a.optString("family_note"), 40) else "")
-        val key = (if (p.isSeries) "tv" else "movie") + ":" + p.id
         synchronized(lock) {
             val m = own.optJSONObject("m") ?: JSONObject().also { own.put("m", it) }
             m.put(key, o)
@@ -217,6 +302,14 @@ Bilmediğin yapımda uydurma."""
         }
         save()
         return ownInfo[key]
+    }
+
+    private fun keptEpisodes(base: String): Map<Int, Pair<String, String>> = synchronized(lock) {
+        val e = own.optJSONObject("ep")?.optJSONObject(base) ?: return emptyMap()
+        e.keys().asSequence().mapNotNull { k ->
+            val a = e.optJSONArray(k) ?: return@mapNotNull null
+            k.toIntOrNull()?.let { it to (a.optString(0) to a.optString(1)) }
+        }.toMap()
     }
 
     private val EPISODE_SCHEMA by lazy {
@@ -234,25 +327,35 @@ Bilmediğin yapımda uydurma."""
     fun episodes(showId: Int, season: Int, episodes: List<Triple<Int, String, String>>): Map<Int, Pair<String, String>> {
         if (showId <= 0 || episodes.isEmpty()) return emptyMap()
         val base = "$showId:$season"
-        fun kept(): Map<Int, Pair<String, String>> = synchronized(lock) {
-            val e = own.optJSONObject("ep")?.optJSONObject(base) ?: return emptyMap()
-            e.keys().asSequence().mapNotNull { k ->
-                val a = e.optJSONArray(k) ?: return@mapNotNull null
-                k.toIntOrNull()?.let { it to (a.optString(0) to a.optString(1)) }
-            }.toMap()
-        }
+        fun kept() = keptEpisodes(base)
         val have = kept()
         val missing = episodes.filter { it.first !in have }
         if (missing.isEmpty() || !enabled) return have
         // Asked once a season: a second question would only cost the allowance again.
         if (synchronized(lock) { own.optJSONObject("asked")?.has(base) == true }) return have
+        return once("ep:$base", { episodesNow(base, missing, have) }, { kept() })
+    }
+
+    private fun episodesNow(
+        base: String,
+        missing: List<Triple<Int, String, String>>,
+        have: Map<Int, Pair<String, String>>
+    ): Map<Int, Pair<String, String>> {
+        fun kept(): Map<Int, Pair<String, String>> = keptEpisodes(base)
+        if (synchronized(lock) { own.optJSONObject("asked")?.has(base) == true }) return kept()
+        val now = System.currentTimeMillis()
+        if (failedLately("ep:$base", now)) return have
         val input = JSONArray(missing.take(40).map {
             JSONObject().put("episode", it.first).put("title_en", it.second.take(120)).put("overview_en", it.third.take(500))
         })
         val prompt = "Bir dizinin bölümleri veriliyor. Her bölüm için \"title_en\" adının doğal Türkçe karşılığını " +
             "(özel adlar olduğu gibi kalır) ve \"overview_en\" özetinin akıcı Türkçe çevirisini döndür; boş olanı boş bırak. " +
             "Aynı \"episode\" numarasıyla."
-        val a = ask(prompt, input.toString(), EPISODE_SCHEMA) as? JSONArray ?: return have
+        val answer = ask(prompt, input.toString(), EPISODE_SCHEMA)
+        val a = answer as? JSONArray ?: run {
+            if (answer === FAILED || (answer != null && answer !== QUOTA)) failed("ep:$base", now)
+            return have
+        }
         synchronized(lock) {
             val all = own.optJSONObject("ep") ?: JSONObject().also { own.put("ep", it) }
             val e = all.optJSONObject(base) ?: JSONObject().also { all.put(base, it) }

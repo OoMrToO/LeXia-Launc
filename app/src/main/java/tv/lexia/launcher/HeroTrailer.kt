@@ -132,7 +132,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(activity).apply {
             setParameters(buildUponParameters().setMaxVideoSize(height * 16 / 9, height).setForceHighestSupportedBitrate(true))
         }
-        val exo = ExoPlayer.Builder(activity).setTrackSelector(selector).build()
+        val exo = ExoPlayer.Builder(activity).setTrackSelector(selector).setLoadControl(TrailerBuffer.control()).build()
         player = exo
         exo.volume = 0f
         exo.setVideoTextureView(texture)

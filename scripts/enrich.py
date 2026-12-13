@@ -265,8 +265,11 @@ def ask_all(d, cache, today):
     for x in items(d):
         k = kid(x)
         if k in cache:
-            cache[k]["seen"] = today
-            continue
+            c = cache[k]
+            # A title Gemini left out is asked again only a week later, not every day.
+            if not c.get("tried") or c["tried"] > (datetime.date.fromisoformat(today) - datetime.timedelta(days=7)).isoformat():
+                c["seen"] = today
+                continue
         if k not in want:
             want[k] = x
             order.append(k)
@@ -324,6 +327,10 @@ def ask_all(d, cache, today):
                 "seen": today,
             }
             asked += 1
+        # Sent but not answered: kept aside for a week so it does not use the allowance every day.
+        for k in sent:
+            if k not in cache or cache[k].get("tried"):
+                cache[k] = {"tried": today, "seen": today}
     return asked
 
 
@@ -376,7 +383,7 @@ def main():
     # The TV's copy: today's titles only, without the bookkeeping.
     now = {kid(x) for x in items(d)}
     tv = {k: {f: v[f] for f in ("t", "o", "s", "g", "m", "k", "f", "n") if v.get(f)}
-          for k, v in cache.items() if k in now}
+          for k, v in cache.items() if k in now and not v.get("tried")}
     save(OUT, {"v": 1, "date": today, "m": tv})
     save(PICK, d)
     print(f"Düzeltme: {fixed} TMDB, {asked} yapım Gemini'ye soruldu ({calls} istek), {applied} alan dolduruldu, "

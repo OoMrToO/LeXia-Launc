@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import sys
@@ -5,6 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich  # noqa: E402
+
+GEMINI = enrich.gemini
 
 
 class EnrichTest(unittest.TestCase):
@@ -46,6 +49,132 @@ class EnrichTest(unittest.TestCase):
         # Asked once: the next day nothing is asked again.
         self.assertEqual(0, enrich.ask_all(d, cache, "2026-12-14"))
         json.dumps(cache, ensure_ascii=False)
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def answer(obj):
+    text = json.dumps(obj, ensure_ascii=False)
+    return FakeResponse(json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}}]}).encode("utf-8"))
+
+
+def http_error(code):
+    return enrich.urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b'{"error":"x"}'))
+
+
+class GeminiFailureTest(unittest.TestCase):
+    """What happens when Gemini is out of quota, unreachable or answers nonsense."""
+
+    def setUp(self):
+        self.real_urlopen = enrich.urllib.request.urlopen
+        self.real_gemini = enrich.gemini
+        enrich.gemini = GEMINI
+        enrich.calls = 0
+        enrich.pick.tmdb = lambda path, **q: {}
+        self.seen = []
+
+    def tearDown(self):
+        enrich.urllib.request.urlopen = self.real_urlopen
+        enrich.gemini = self.real_gemini
+
+    def serve(self, *replies):
+        replies = list(replies)
+
+        def urlopen(req, timeout=0):
+            self.seen.append(req.full_url)
+            r = replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        enrich.urllib.request.urlopen = urlopen
+
+    @staticmethod
+    def doc(n):
+        return {"picks": [{"type": "movie", "id": i, "title": f"Film {i}", "overview": "Var.", "tagline": "Var"}
+                          for i in range(1, n + 1)]}
+
+    def test_quota_stops_the_day_and_caches_nothing(self):
+        self.serve(http_error(429))
+        cache = {}
+        self.assertEqual(0, enrich.ask_all(self.doc(30), cache, "2026-12-13"))
+        self.assertEqual({}, cache)
+        self.assertEqual(1, len(self.seen))  # the second batch is not tried after a 429
+
+    def test_bad_key_stops_too(self):
+        for code in (400, 401, 403):
+            self.serve(http_error(code))
+            enrich.calls = 0
+            with self.assertRaises(enrich.Enough):
+                enrich.gemini([{"id": "movie:1"}])
+
+    def test_missing_model_falls_back_to_the_next(self):
+        self.serve(http_error(404), answer([{"id": "movie:1", "genres": ["Dram"]}]))
+        self.assertEqual([{"id": "movie:1", "genres": ["Dram"]}], enrich.gemini([{"id": "movie:1"}]))
+        self.assertIn(enrich.MODELS[0], self.seen[0])
+        self.assertIn(enrich.MODELS[1], self.seen[1])
+
+    def test_no_model_left_stops(self):
+        self.serve(*[http_error(404) for _ in enrich.MODELS])
+        with self.assertRaises(enrich.Enough):
+            enrich.gemini([{"id": "movie:1"}])
+
+    def test_network_error_skips_the_batch_but_not_the_day(self):
+        good = answer([{"id": f"movie:{i}", "genres": ["Dram"], "family": "uygun"} for i in range(16, 31)])
+        self.serve(enrich.urllib.error.URLError("no route"), good)
+        cache = {}
+        self.assertEqual(15, enrich.ask_all(self.doc(30), cache, "2026-12-13"))
+        self.assertNotIn("movie:1", cache)  # asked again tomorrow
+        self.assertEqual(["Dram"], cache["movie:20"]["g"])
+
+    def test_broken_json_is_not_kept(self):
+        broken = FakeResponse(json.dumps({"candidates": [{"content": {"parts": [{"text": "{not json"}]}}]}).encode())
+        self.serve(broken)
+        cache = {}
+        self.assertEqual(0, enrich.ask_all(self.doc(3), cache, "2026-12-13"))
+        self.assertEqual({}, cache)
+
+    def test_empty_or_odd_answers(self):
+        self.serve(FakeResponse(b'{"candidates": []}'))
+        self.assertEqual([], enrich.gemini([{"id": "movie:1"}]))
+        self.serve(answer({"id": "movie:1"}))  # an object, not a list
+        cache = {}
+        self.assertEqual(0, enrich.ask_all(self.doc(1), cache, "2026-12-13"))
+
+    def test_daily_call_cap(self):
+        enrich.calls = enrich.MAX_CALLS
+        with self.assertRaises(enrich.Enough):
+            enrich.gemini([{"id": "movie:1"}])
+
+    def test_unanswered_title_waits_a_week(self):
+        self.serve(answer([{"id": "movie:1", "genres": ["Dram"]}]))
+        cache = {}
+        enrich.ask_all(self.doc(2), cache, "2026-12-13")
+        self.assertEqual("2026-12-13", cache["movie:2"]["tried"])
+        # The next days it costs nothing ...
+        self.serve()
+        self.assertEqual(0, enrich.ask_all(self.doc(2), cache, "2026-12-15"))
+        self.assertEqual([], self.seen[1:])
+        # ... a week later it is asked once more.
+        self.serve(answer([{"id": "movie:2", "genres": ["Komedi"]}]))
+        self.assertEqual(1, enrich.ask_all(self.doc(2), cache, "2026-12-21"))
+        self.assertEqual(["Komedi"], cache["movie:2"]["g"])
+        self.assertNotIn("tried", cache["movie:2"])
+
+    def test_tried_titles_fill_nothing(self):
+        cache = {"movie:1": {"tried": "2026-12-13", "seen": "2026-12-13"}, "movie:2": {"g": ["Dram"], "seen": "2026-12-13"}}
+        self.assertEqual(0, enrich.apply(self.doc(2), cache))
 
 
 if __name__ == "__main__":

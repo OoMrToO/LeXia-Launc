@@ -110,6 +110,24 @@ internal class YouTubeChunkedDataSource(private val http: DefaultHttpDataSource)
 }
 
 /** Which picture formats this TV plays well enough for a trailer. */
+/**
+ * How much of a trailer is fetched ahead. The player's own default keeps up to 128 MB of picture
+ * in memory: a 2K trailer filled it, the TV ran out of memory and Android closed LeXia (TV photo,
+ * 13 Aralık: "Bellek yetmedi, 252 MB"). Here at most [BYTES] (about 20 seconds of 2K), enough to
+ * ride over a slow moment of the internet; after a stall it waits a little longer before going
+ * on, so it does not stop again a second later.
+ */
+@UnstableApi
+internal object TrailerBuffer {
+    const val BYTES = 24 * 1024 * 1024
+
+    fun control(): androidx.media3.exoplayer.DefaultLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        .setBufferDurationsMs(15_000, 30_000, 2_000, 4_000)
+        .setTargetBufferBytes(BYTES)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+}
+
 internal object TrailerDecoders {
     private val answers = HashMap<String, Boolean>()
 
