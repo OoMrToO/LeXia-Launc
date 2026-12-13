@@ -242,12 +242,60 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     private fun show(p: Pick, compact: Boolean) {
         val same = current?.key == p.key
         current = p
-        if (!same) {
-            val fade = if (Fx.lite) 0L else 260L
-            panel.animate().cancel()
-            panel.alpha = 0.35f
-            panel.animate().alpha(1f).setDuration(fade).start()
+        // A new picture is on its way: the words wait for it (a moment at most), so the new name
+        // never sits over the last film's picture.
+        val waiting = textPending?.first?.key == p.key
+        val waits = !same && !Fx.lite && p.backdrop.isNotEmpty() && pictureFor != p.key
+        if (waiting || waits) {
+            textPending = p to compact
+            if (!waiting) {
+                handler.removeCallbacks(textLate)
+                handler.postDelayed(textLate, TEXT_WAIT_MS)
+            }
+        } else {
+            textPending = null
+            handler.removeCallbacks(textLate)
+            words(p, compact, fresh = !same)
         }
+        picture(p)
+    }
+
+    private var textPending: Pair<Pick, Boolean>? = null
+    private val textLate = Runnable { textNow() }
+
+    /** The words of the film whose picture is coming, now (the picture is in, or took too long). */
+    private fun textNow() {
+        val (p, compact) = textPending ?: return
+        textPending = null
+        handler.removeCallbacks(textLate)
+        if (current?.key == p.key) words(p, compact, fresh = true)
+    }
+
+    /** The lines a new film's words come in by, in order (the logo joins when it is in). */
+    private fun enter(compact: Boolean) {
+        val lines = listOf(title, meta, story)
+        panel.animate().cancel()
+        if (Fx.lite || compact) {
+            // Under the remote in the rows: quick, all at once.
+            lines.forEach { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f }
+            panel.alpha = if (Fx.lite) 1f else 0.35f
+            if (!Fx.lite) panel.animate().alpha(1f).setStartDelay(0).setDuration(260).start()
+            return
+        }
+        // The showcase: the name first, then the facts, then the story, each rising a little.
+        panel.alpha = 1f
+        val rise = ui.u(16).toFloat()
+        lines.forEachIndexed { i, v ->
+            v.animate().cancel()
+            v.alpha = 0f
+            v.translationY = rise
+            v.animate().alpha(1f).translationY(0f).setStartDelay(i * 110L).setDuration(480)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
+        }
+    }
+
+    private fun words(p: Pick, compact: Boolean, fresh: Boolean) {
+        if (fresh) enter(compact)
         kicker.text = if (compact) "" else kickerText
         kicker.visibility = if (!compact && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         title.text = p.title
@@ -258,7 +306,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         story.text = p.overview
         story.visibility = if (p.overview.isBlank()) View.GONE else View.VISIBLE
         loadLogo(p, compact)
-        picture(p)
     }
 
     /** "2024 · 2 sa 12 dk · Bilim Kurgu, Macera · IMDb 8.1". */
@@ -281,6 +328,11 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
                 logo.layoutParams = logo.layoutParams.also { it.height = ui.u(if (compact) 110 else 170) }
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
+                logo.animate().cancel()
+                if (!Fx.lite) {
+                    logo.alpha = 0f
+                    logo.animate().alpha(1f).setStartDelay(0).setDuration(420).start()
+                }
             }
         }.start()
     }
@@ -298,6 +350,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             val tone = if (b != null && pictureFor == key && !Fx.lite) Fx.accent(b) else 0
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || pictureFor != key) return@runOnUiThread
+                textNow()
                 // The small lines over the picture take its light (vibrancy).
                 Fx.vibrant(kicker, C.TEXT2, tone)
                 Fx.vibrant(meta, C.TEXT2, tone)
@@ -313,8 +366,34 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
                 inView.animate().alpha(if (trailer.active) 0f else 1f).setDuration(ms).start()
                 outView.animate().alpha(0f).setDuration(ms).start()
                 front = next
+                slowZoom(inView)
             }
         }.start()
+    }
+
+    private var zoom: android.animation.Animator? = null
+    private var zoomRight = true
+
+    /** As on the home screen: the picture comes in slowly closer (Ken Burns), towards one side, then the other. */
+    private fun slowZoom(v: ImageView) {
+        zoom?.cancel()
+        zoom = null
+        val dm = activity.resources.displayMetrics
+        v.pivotX = (v.width.takeIf { it > 0 } ?: dm.widthPixels) * (if (zoomRight) 0.7f else 0.3f)
+        v.pivotY = (v.height.takeIf { it > 0 } ?: dm.heightPixels) * 0.35f
+        zoomRight = !zoomRight
+        v.scaleX = 1.02f
+        v.scaleY = 1.02f
+        if (Fx.lite) return
+        val a = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+            v,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.02f, 1.1f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.02f, 1.1f)
+        )
+        a.duration = 24_000
+        a.interpolator = android.view.animation.LinearInterpolator()
+        a.start()
+        zoom = a
     }
 
     private fun startTrailer() {
@@ -332,17 +411,20 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     /** The page is left (another page on top): no trailer, no turning. */
     fun pause() {
+        zoom?.pause()
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
     }
 
     fun resume() {
+        zoom?.resume()
         if (big && featured.isNotEmpty()) showFeatured(at)
     }
 
     fun release() {
         sizeAnim?.cancel()
+        zoom?.cancel()
         handler.removeCallbacksAndMessages(null)
         trailer.release()
     }
@@ -353,5 +435,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         const val SMALL = 330
         private const val TURN_MS = 9_000L
         private const val TRAILER_AFTER_MS = 5_000L
+        /** How long a new film's words wait for its picture. */
+        private const val TEXT_WAIT_MS = 700L
     }
 }
