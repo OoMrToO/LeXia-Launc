@@ -149,6 +149,8 @@ class MediaSourcePickerActivity : Activity() {
     private var skipFavorite = false
     /** Runs the last search again (for "Tüm kaynaklar"). */
     private var rerun: (() -> Unit)? = null
+    /** The film (its key) whose sources were already looked for again after they stopped opening. */
+    private var researchedFor = ""
 
     /** The favourite provider (Ayarlar › Oynatma) this search keeps to; "" for none. */
     private val favoriteId: String get() = if (skipFavorite) "" else prefs.favSource
@@ -1746,6 +1748,18 @@ class MediaSourcePickerActivity : Activity() {
                     val tried = autoRetries + 1
                     status.text = if (!why.tryAnother) "${why.text}  ·  Bağlantı düzelince bir kaynak seç"
                         else "${why.text}  ·  " + (if (tried > 1) "$tried kaynak denendi, " else "") + "listeden başka bir kaynak seç"
+                }
+                // Back on the page after a source would not open and nothing else is being tried (TV,
+                // 13 Aralık: one source was left, "kaynak çıkmıyor"): the sources are looked for again,
+                // fresh addresses in place of the ones that went stale; the page then works as on
+                // opening (the best one may start by itself). Once per film, with the connection up.
+                if (next == null && !waitMore && !searching && why.tryAnother && researchedFor != mediaKey) {
+                    researchedFor = mediaKey
+                    val again = rerun
+                    if (again != null) {
+                        again()
+                        status.text = "${why.text}  ·  Kaynaklar yeniden aranıyor…"
+                    }
                 }
             }
             PlayerActivity.RESULT_NEXT -> {

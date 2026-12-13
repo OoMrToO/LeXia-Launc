@@ -209,7 +209,7 @@ class PlatformMonthActivity : Activity() {
             val logos = f.mapNotNull { (n, _) -> HomeLook.platformLogo(n)?.first }.distinct().mapNotNull { path ->
                 val url = "https://image.tmdb.org/t/p/w300$path"
                 if (Img.cached(url, logoWidth) != null) null
-                else Net.bitmap(url, logoWidth, false)?.let { url to it }
+                else Img.fetch(url, logoWidth, false) { !isFinishing }?.let { url to it }
             }
             runOnUiThread {
                 for ((url, bmp) in logos) Img.keep(url, bmp, logoWidth)
