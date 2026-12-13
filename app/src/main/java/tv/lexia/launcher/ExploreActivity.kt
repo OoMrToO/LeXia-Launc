@@ -1091,41 +1091,8 @@ class ExploreActivity : Activity() {
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
         stage.feature(showcaseOf(today, mine), if (sub) name.uppercase(tr) else "ÖNE ÇIKANLAR")
         addRow("Kaldığın yerden", leftOff().filter { inGenrePage(it) }, style = Style.WIDE)
-        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
-        }
-        val through = dateFormat.format(java.util.Date())
-        val from = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-            add(java.util.Calendar.DAY_OF_YEAR, -6)
-        }.let { dateFormat.format(it.time) }
-        addRow(
-            "Son 7 günde platformlara gelenler",
-            platformArrivals(mine, from, through),
-            style = Style.ARRIVAL
-        )
-        if (!sub && kind == "movie") {
-            val monthEnd = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
-            }.let { dateFormat.format(it.time) }
-            addRow(
-                "Bu ay dijitalde yayınlanacaklar",
-                digitalReleasesThisMonth(mine, through, monthEnd),
-                style = Style.DIGITAL
-            )
-        } else if (!sub && kind == "tv") {
-            val monthEnd = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
-            }.let { dateFormat.format(it.time) }
-            addRow(
-                "Bu ay platformlarda başlayacak diziler",
-                emptyList(),
-                style = Style.WIDE,
-                more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) }
-            )
-        }
-        // New this week on the platforms in Turkey (TMDB's Turkish streaming dates); watched in LeXia.
-        if (!sub) addRow(if (kind == "tv") "Bu hafta platformlarda yeni bölüm" else "Bu hafta dijitalde yeni", emptyList(),
-            style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+        // Order (13 Aralık, owner's choice): the week's most watched first, then what is new and
+        // coming on streaming in one row; platform arrivals live in the Platformlar tab.
         val top = if (!sub) mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") }
         else today.sortedByDescending { it.imdb }
         addRow(
@@ -1137,22 +1104,40 @@ class ExploreActivity : Activity() {
             top.take(10), style = Style.RANK
         )
         if (!sub) {
+            val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+            }
+            val through = dateFormat.format(java.util.Date())
+            val weekAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+                add(java.util.Calendar.DAY_OF_YEAR, -6)
+            }.let { dateFormat.format(it.time) }
+            val monthEnd = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+            }.let { dateFormat.format(it.time) }
+            if (kind == "movie") {
+                // Out in the last week (latest first), then coming this month (soonest first); TMDB's week after.
+                val listed = digitalReleasesThisMonth(mine, weekAgo, monthEnd).distinctBy { seenKey(it) }
+                val (out, coming) = listed.partition { it.digital <= through }
+                addRow("Dijitalde yeni ve yakında", out.sortedByDescending { it.digital } + coming.sortedBy { it.digital },
+                    style = Style.DIGITAL, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+            } else {
+                addRow("Bu hafta platformlarda yeni bölüm", emptyList(),
+                    style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+                addRow(
+                    "Bu ay platformlarda başlayacak diziler",
+                    emptyList(),
+                    style = Style.WIDE,
+                    more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) }
+                )
+            }
             addMoodTiles(mine, today)
             addGenreTiles(mine, today)
-            addPlatformTiles(mine, today)
             if (kind == "tv") {
                 // For a series to start now and see to the end.
                 addRow("Tek sezonluk mini diziler", newestFirst(today.filter { it.seasons == 1 && it.ended }))
                 addRow("Bitmiş diziler: hepsini izle", newestFirst(today.filter { it.ended && it.seasons > 1 }))
             }
         }
-        addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
-            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
-        val upcoming = mine.filter {
-            (kind == "tv" || from(it, "soon")) && (days(it) ?: 0) > 0
-        }.sortedBy { days(it) ?: Int.MAX_VALUE }
-        addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE,
-            more = if (!sub) { pg: Int -> TmdbDiscover.upcoming(kind, pg) } else null)
         val recentlyReleased = mine.filter {
             val date = maxOf(it.release, it.digital)
             !from(it, "history") && (Episodes.daysUntil(date) ?: 999) in -90..0
@@ -1162,6 +1147,13 @@ class ExploreActivity : Activity() {
             recentlyReleased,
             more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null
         )
+        val upcoming = mine.filter {
+            (kind == "tv" || from(it, "soon")) && (days(it) ?: 0) > 0
+        }.sortedBy { days(it) ?: Int.MAX_VALUE }
+        addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE,
+            more = if (!sub) { pg: Int -> TmdbDiscover.upcoming(kind, pg) } else null)
+        addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
         val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
             .filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
         addRow("Benzer yapımlar", newestFirst(related))
@@ -1430,9 +1422,10 @@ class ExploreActivity : Activity() {
     }
 
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
-    private fun addRowTitle(title: String) {
+    private fun addRowTitle(title: String): View {
         val label = ui.label(title.uppercase(tr).replace("IMDB", "IMDb"))
         grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
+        return label
     }
 
     /**
@@ -1444,7 +1437,7 @@ class ExploreActivity : Activity() {
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
         val unique = items.distinctBy { seenKey(it) }
         if (unique.isEmpty() && !online) return
-        addRowTitle(title)
+        val label = addRowTitle(title)
         var rank = 0
         fun make(p: Pick): View = when (style) {
             Style.WIDE -> if (p.backdrop.isNotEmpty()) wideCard(p) else card(p)
@@ -1499,6 +1492,31 @@ class ExploreActivity : Activity() {
             }
         }
         if (!online) return
+        if (start.isEmpty()) {
+            // A row fed only by TMDB shows once its first page came; with nothing, it is not shown
+            // (TV, 13 Aralık: "Bu hafta dijitalde yeni" stood with only its "Daha fazla" card).
+            label.visibility = View.GONE
+            scroll.visibility = View.GONE
+            val g = gen
+            Thread {
+                val next = try { more(page) } catch (e: Exception) { emptyList() }
+                page++
+                runOnUiThread {
+                    if (isFinishing || g != gen) return@runOnUiThread
+                    val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                    if (fresh.isEmpty()) {
+                        grid.removeView(label)
+                        grid.removeView(scroll)
+                        return@runOnUiThread
+                    }
+                    fresh.forEach { p -> line.addView(make(p)) }
+                    label.visibility = View.VISIBLE
+                    scroll.visibility = View.VISIBLE
+                    addMoreCard()
+                }
+            }.start()
+            return
+        }
         addMoreCard()
     }
 
@@ -2000,19 +2018,6 @@ class ExploreActivity : Activity() {
         })
     }
 
-    /** "Platformlar": one tile per streaming platform in its own colours; a tile opens all of it. */
-    private fun addPlatformTiles(mine: List<Pick>, today: List<Pick>) {
-        if (defer { addPlatformTiles(mine, today) }) return
-        val counts = mine.flatMap { platformsOf(it) }.groupingBy { it }.eachCount().entries
-            .filter { it.value >= 3 }.sortedByDescending { it.value }
-        if (counts.size < 2) return
-        addRowTitle("Platformlar")
-        tileLine(counts.take(10).map { (name, n) ->
-            val best = today.filter { name in platformsOf(it) && it.backdrop.isNotEmpty() }.maxByOrNull { it.imdb }
-            platformTile(name, n, best) { openGenre(PLAT + name) }
-        })
-    }
-
     private fun tileLine(tiles: List<View>) {
         val line = ui.hbox()
         line.clipChildren = false
@@ -2075,73 +2080,6 @@ class ExploreActivity : Activity() {
         lp.setMargins(ui.u(22), 0, ui.u(16), ui.u(18))
         box.addView(label, lp)
         return finishTile(col, box, best, b, open)
-    }
-
-    /**
-     * "Platformlar": dark frosted glass, the platform's own logo in the middle (white; Netflix in its
-     * red), how many under it, one of its films very faint behind. Chosen: a light in its colour.
-     */
-    private fun platformTile(name: String, count: Int, best: Pick?, open: () -> Unit): View {
-        val col = ui.vbox()
-        col.clipChildren = false
-        val box = FrameLayout(this)
-        box.isFocusable = true
-        box.isClickable = true
-        val brand = HomePeek.colors(name).second
-        box.background = ui.round(Color.rgb(14, 16, 22), D.CARD)
-        box.clipToOutline = true
-        if (best != null) {
-            val img = ImageView(this)
-            img.scaleType = ImageView.ScaleType.CENTER_CROP
-            box.addView(img, ui.fl(ui.match, ui.match))
-            loadInto(img, "w500", best.backdrop, 320)
-            // Very faint: a dark glass over it (the picture's own fade-in sets its opacity).
-            val veil = View(this)
-            veil.setBackgroundColor(Color.argb(205, 14, 16, 22))
-            box.addView(veil, ui.fl(ui.match, ui.match))
-        }
-        // Glass: a sheen from the top left, a thin bright rim, the brand's light low in the middle.
-        val sheen = View(this)
-        sheen.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.argb(28, 255, 255, 255), Color.TRANSPARENT, Color.TRANSPARENT)
-        box.addView(sheen, ui.fl(ui.match, ui.match))
-        val light = View(this)
-        light.background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            setGradientCenter(0.5f, 1.15f)
-            gradientRadius = ui.uf(190)
-            colors = intArrayOf(Color.argb(110, Color.red(brand), Color.green(brand), Color.blue(brand)), Color.TRANSPARENT)
-        }
-        box.addView(light, ui.fl(ui.match, ui.match))
-        val rim = View(this)
-        rim.background = ui.round(Color.TRANSPARENT, D.CARD, 1, Color.argb(40, 255, 255, 255))
-        box.addView(rim, ui.fl(ui.match, ui.match))
-        // The name in the brand's colour until (or unless) the logo comes.
-        val word = ui.text(name, 32, Fx.blend(brand, Color.WHITE, 0.25f), 800)
-        word.gravity = Gravity.CENTER
-        word.maxLines = 1
-        word.ellipsize = TextUtils.TruncateAt.END
-        box.addView(word, ui.fl(ui.match, ui.wrap, Gravity.CENTER).apply { bottomMargin = ui.u(24) })
-        HomeLook.platformLogo(name)?.let { (path, own) ->
-            val logo = ImageView(this)
-            logo.adjustViewBounds = true
-            logo.maxWidth = ui.u(190)
-            logo.maxHeight = ui.u(62)
-            logo.scaleType = ImageView.ScaleType.FIT_CENTER
-            logo.visibility = View.GONE
-            // One look for all: white marks; Netflix keeps its red (white, it is not Netflix).
-            if (!own) logo.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
-            box.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER).apply { bottomMargin = ui.u(24) })
-            Img.load(this, "w300", path, ui.u(190), logo, opaque = false) { ok ->
-                if (ok) {
-                    logo.visibility = View.VISIBLE
-                    word.visibility = View.GONE
-                }
-            }
-        }
-        val n = ui.text("$count ${if (kind == "tv") "dizi" else "film"}", 16, Color.argb(150, 255, 255, 255), 600)
-        n.gravity = Gravity.CENTER
-        box.addView(n, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { bottomMargin = ui.u(16) })
-        return finishTile(col, box, best, brand, open)
     }
 
     /** A tile's white rim, growth and coloured light when chosen; the page's picture follows it. */
