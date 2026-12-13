@@ -21,7 +21,7 @@ internal class AiometadataCatalogRepository(context: Context) {
 
     data class CatalogRow(val title: String, val items: List<Pick>)
 
-    private data class Descriptor(val addonName: String, val baseUrl: String, val type: String, val id: String, val name: String)
+    private data class Descriptor(val baseUrl: String, val type: String, val id: String, val name: String)
 
     fun rows(kind: String): List<CatalogRow> {
         if (kind != "movie" && kind != "tv") return emptyList()
@@ -62,10 +62,45 @@ internal class AiometadataCatalogRepository(context: Context) {
                 val id = item.optString("id").trim()
                 if (type != stremioType || id.isBlank() || id.length > 200) continue
                 val name = item.optString("name").ifBlank { id }
-                result.add(Descriptor(addon.name, addon.baseUrl, type, id, name))
+                if (!seasonIsVisible(name)) continue
+                result.add(Descriptor(addon.baseUrl, type, id, name))
             }
         }
         return result.distinctBy { "${it.baseUrl}|${it.type}|${it.id}" }
+    }
+
+    /**
+     * Seasonal collections are intentionally absent outside their window. The dates use
+     * Europe/Istanbul so a TV's UTC setting cannot make a category appear a day early or late.
+     */
+    private fun seasonIsVisible(name: String): Boolean {
+        val key = name.lowercase(java.util.Locale("tr", "TR"))
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"))
+        val month = calendar.get(java.util.Calendar.MONTH) + 1
+        val day = calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        fun between(startMonth: Int, startDay: Int, endMonth: Int, endDay: Int): Boolean {
+            val current = month * 100 + day
+            val start = startMonth * 100 + startDay
+            val end = endMonth * 100 + endDay
+            return if (start <= end) current in start..end else current >= start || current <= end
+        }
+        return when {
+            listOf("yılbaşı", "yilbasi", "noel", "christmas", "holiday season").any { it in key } ->
+                between(11, 15, 1, 7)
+            listOf("halloween", "cadılar bayramı", "cadilar bayrami").any { it in key } ->
+                between(10, 1, 11, 2)
+            listOf("valentine", "sevgililer günü", "sevgililer gunu").any { it in key } ->
+                between(2, 1, 2, 15)
+            listOf("summer", "yaz koleksiyonu", "yaz filmleri").any { it in key } ->
+                between(6, 1, 8, 31)
+            listOf("winter", "kış koleksiyonu", "kis koleksiyonu").any { it in key } ->
+                between(12, 1, 2, 28)
+            listOf("spring", "bahar koleksiyonu").any { it in key } ->
+                between(3, 1, 5, 31)
+            listOf("autumn", "fall", "sonbahar koleksiyonu").any { it in key } ->
+                between(9, 1, 11, 30)
+            else -> true
+        }
     }
 
     private fun fetch(catalog: Descriptor, skip: Int): List<Pick> {
