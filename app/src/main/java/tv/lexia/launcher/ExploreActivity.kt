@@ -1091,7 +1091,7 @@ class ExploreActivity : Activity() {
             add(java.util.Calendar.DAY_OF_YEAR, -6)
         }.let { dateFormat.format(it.time) }
         addRow(
-            "Son 7 günde platform listesinde görülenler",
+            "Son 7 günde platformlara gelenler",
             platformArrivals(mine, from, through),
             style = Style.ARRIVAL
         )
@@ -1796,9 +1796,9 @@ class ExploreActivity : Activity() {
         val age = Episodes.daysUntil(p.added)?.let { -it }?.takeIf { it >= 0 }
         val observed = when (age) {
             null -> "tarih belirsiz"
-            0 -> "bugün listede görüldü"
-            1 -> "dün listede görüldü"
-            else -> "$age gün önce listede görüldü"
+            0 -> "bugün geldi"
+            1 -> "dün geldi"
+            else -> "$age gün önce geldi"
         }
         val season = if (p.newSeason) " · yeni sezon" else ""
         return "${p.provider}$season · $observed"

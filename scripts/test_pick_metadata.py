@@ -16,6 +16,26 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual("", pick.canonical_platform_name("Apple TV"))
         self.assertEqual("", pick.canonical_platform_name("Apple TV Store"))
 
+    def test_platform_memory_marks_only_real_arrivals(self):
+        seen = {}
+        pick.remember(seen, {"movie-1": 0, "movie-2": 0}, True, "2026-12-01", True)
+        self.assertEqual({"movie-1": "", "movie-2": ""}, seen)
+        # Next day: a new title arrives, one is missing for a day.
+        pick.remember(seen, {"movie-1": 0, "movie-3": 0}, True, "2026-12-02", False)
+        self.assertEqual("2026-12-02", seen["movie-3"])
+        self.assertTrue(seen["movie-2"].startswith("~2026-12-02|"))
+        # It comes back: not new, its old value returns.
+        pick.remember(seen, {"movie-1": 0, "movie-2": 0, "movie-3": 0}, True, "2026-12-03", False)
+        self.assertEqual("", seen["movie-2"])
+        # A half read catalog forgets nothing.
+        pick.remember(seen, {"movie-1": 0}, False, "2026-12-04", False)
+        self.assertEqual("2026-12-02", seen["movie-3"])
+        # Gone for more than 14 days: forgotten.
+        pick.remember(seen, {"movie-1": 0}, True, "2026-12-05", False)
+        pick.remember(seen, {"movie-1": 0}, True, "2026-12-25", False)
+        self.assertNotIn("movie-3", seen)
+
+
     def test_exact_cinema_dates_split_now_and_soon(self):
         candidates = [
             {"id": 1, "type": "movie", "title": "Vizyon"},

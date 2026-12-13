@@ -17,7 +17,8 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * "Platformlarda yeni görülenler": titles newly observed in the provider snapshot, one platform at a time. The
+ * "Platformlara yeni gelenler": what came to Turkey's platforms in the last 30 days (pick.py reads every
+ * catalog daily), all together ("Tümü"), one platform at a time, and what is announced ("Yakında"). The
  * platform is only information: every title opens its page in LeXia and plays from its sources
  * (TV, 25 Kasım: no subscription advice, no platform app). Was "Bu ay hangi platform?".
  */
@@ -44,13 +45,54 @@ class PlatformMonthActivity : Activity() {
             }.let { format.format(it.time) }
             if (a != null) for (i in 0 until a.length()) {
                 val p = Pick.from(a.getJSONObject(i))
-                if (validPlatform(p.provider) && p.poster.isNotBlank() && p.added in from..through) {
+                // No day: already on the platform when LeXia began reading it, and out in the last 30 days.
+                if (validPlatform(p.provider) && p.poster.isNotBlank() && (p.added.isBlank() || p.added in from..through)) {
                     by.getOrPut(p.provider) { ArrayList() }.add(p)
                 }
             }
-            by.entries.sortedWith(compareBy({ -it.value.size }, { it.key })).map { it.key to it.value.distinctBy { p -> p.key } }
+            by.entries.sortedWith(compareBy({ -it.value.size }, { it.key }))
+                .map { it.key to newestFirst(it.value.distinctBy { p -> p.key }) }
         } catch (_: Exception) {
             emptyList()
+        }
+
+        const val ALL = "Tümü"
+        const val SOON = "Yakında"
+
+        internal fun newestFirst(list: List<Pick>): List<Pick> =
+            list.sortedWith(compareByDescending<Pick> { it.added }.thenByDescending { it.release })
+
+        /** Announced on the platforms in the next 60 days (new series, new seasons), soonest first. */
+        fun soon(ctx: Context): List<Pick> = try {
+            val a = JSONObject(java.io.File(ctx.filesDir, "pick.json").readText()).optJSONArray("platform_soon")
+            (0 until (a?.length() ?: 0)).map { Pick.from(a!!.getJSONObject(it)) }
+                .filter { validPlatform(it.provider) && it.poster.isNotBlank() && (Episodes.daysUntil(it.added) ?: -1) >= 0 }
+                .distinctBy { it.key + it.provider }
+                .sortedBy { it.added }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        /** "Netflix · 3 gün önce geldi", "Disney+ · Yeni sezon · 20 Aralık'ta", "Netflix · Yeni dizi · yarın". */
+        internal fun line(p: Pick): String {
+            val d = Episodes.daysUntil(p.added)
+            val tr = Locale("tr", "TR")
+            val date = runCatching {
+                java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(p.added)!!)
+            }.getOrNull()
+            val what = when {
+                d == null -> if (p.newSeason) "Yeni sezon" else "Son 30 günde"
+                d > 0 -> (if (p.newSeason) "Yeni sezon" else "Yeni dizi") + " · " + when (d) {
+                    1 -> "yarın"
+                    else -> date?.let { TrailerActivity.locative(it) } ?: "$d gün sonra"
+                }
+                else -> (if (p.newSeason) "Yeni sezon · " else "") + when (-d) {
+                    0 -> "bugün geldi"
+                    1 -> "dün geldi"
+                    else -> "${-d} gün önce geldi"
+                }
+            }
+            return "${p.provider}  ·  $what"
         }
 
         /** Platform name to the Listem films found there; free ones under "" ; with nothing known left out. */
@@ -132,7 +174,13 @@ class PlatformMonthActivity : Activity() {
         Sound.attach(this)
         // The list is read off the main thread: the page opens at once.
         Thread {
-            val f = fresh(this)
+            val byPlatform = fresh(this)
+            val coming = soon(this)
+            val f = buildList {
+                if (byPlatform.size > 1) add(ALL to newestFirst(byPlatform.flatMap { it.second }.distinctBy { it.key }))
+                addAll(byPlatform)
+                if (coming.isNotEmpty()) add(SOON to coming)
+            }
             val l = tally(this).first.toMap()
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -155,10 +203,10 @@ class PlatformMonthActivity : Activity() {
     private fun show() {
         body.removeAllViews()
         (body.parent as View).setBackgroundColor(Color.parseColor("#0A0B10"))
-        body.addView(ui.label("SON 30 GÜNDE PLATFORM LİSTESİNDE"))
+        body.addView(ui.label("PLATFORMLARA SON 30 GÜNDE GELENLER"))
         if (fresh.isEmpty()) {
-            body.addView(ui.text("Yeni görülen yapım bulunamadı.", 68, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 14))
-            val l = ui.text("Görünen tarih, platforma eklenme tarihi değil; listede ilk fark edildiği gündür.", 28, C.TEXT2, 400)
+            body.addView(ui.text("Yeni gelen yapım bulunamadı.", 68, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 14))
+            val l = ui.text("Liste her gün yenilenir.", 28, C.TEXT2, 400)
             body.addView(l, ui.ll(ui.wrap, ui.wrap, top = 14))
             val back = ui.pill("Ana ekrana dön", 64, 23, primary = true)
             back.setOnClickListener { finish() }
@@ -169,9 +217,6 @@ class PlatformMonthActivity : Activity() {
         at = at.coerceIn(0, fresh.size - 1)
         val (name, films) = fresh[at]
         // Top: the platforms as dark glass chips with their logo (as Keşfet's), the chosen one lit.
-        body.addView(ui.text("Tarih, platforma eklenme günü değil; listede ilk görüldüğü gündür.", 20, C.TEXT2, 400),
-            ui.ll(ui.wrap, ui.wrap, top = 6))
-        body.getChildAt(0)?.let { (it as TextView).text = "SON 30 GÜNDE YENİ GÖRÜLENLER" }
         val tabs = ui.hbox()
         tabs.clipChildren = false
         tabs.clipToPadding = false
@@ -199,7 +244,11 @@ class PlatformMonthActivity : Activity() {
         hero.gravity = android.view.Gravity.CENTER
         hero.clipChildren = false
         hero.clipToPadding = false
-        val where = ui.label("${TrailerActivity.locative(name)} YENİ GÖRÜLENLER".uppercase(tr))
+        val where = ui.label(when (name) {
+            ALL -> "PLATFORMLARA YENİ GELENLER"
+            SOON -> "PLATFORMLARDA YAKINDA"
+            else -> "${TrailerActivity.locative(name)} YENİ"
+        }.uppercase(tr))
         hero.addView(where, ui.ll(ui.wrap, ui.wrap))
         val title = ui.text("", 76, C.TEXT, 800)
         title.letterSpacing = -0.02f
@@ -210,6 +259,8 @@ class PlatformMonthActivity : Activity() {
         val meta = ui.hbox()
         meta.gravity = android.view.Gravity.CENTER_VERTICAL
         hero.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 16))
+        val arrived = ui.text("", 22, C.TEXT2, 600)
+        hero.addView(arrived, ui.ll(ui.wrap, ui.wrap, top = 10))
         val buttons = ui.hbox()
         buttons.gravity = android.view.Gravity.TOP
         buttons.clipChildren = false
@@ -271,6 +322,7 @@ class PlatformMonthActivity : Activity() {
             title.text = p.title
             meta.removeAllViews()
             if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+            arrived.text = line(p)
             meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
             trailer.visibility = if (p.trailer.isNotEmpty()) View.VISIBLE else View.GONE
             play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
