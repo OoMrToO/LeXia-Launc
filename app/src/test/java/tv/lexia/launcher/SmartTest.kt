@@ -87,7 +87,8 @@ class SmartTest {
         assertNull(Smart.learn(film(3), "", ""))
         serve({ reply(good) })
         assertNull(Smart.learn(film(4), "", ""))
-        assertEquals(0, calls.get())
+        // Only the question that got the 429.
+        assertEquals(1, calls.get())
     }
 
     @Test
@@ -103,7 +104,8 @@ class SmartTest {
         assertNull(Smart.learn(film(6), "", ""))
         serve({ reply(good) })
         assertNull(Smart.learn(film(6), "", ""))
-        assertEquals(0, calls.get())
+        // Only the first, failed question.
+        assertEquals(1, calls.get())
         // Another title is still asked.
         serve({ 200 to "{not json" })
         assertNull(Smart.learn(film(7), "", ""))
@@ -111,12 +113,12 @@ class SmartTest {
         assertNull(Smart.learn(film(8), "", ""))
         serve({ 500 to "" })
         assertNull(Smart.learn(film(9), "", ""))
-        assertEquals(3, calls.get())
+        assertEquals(4, calls.get())
         serve({ reply(good) })
         assertNull(Smart.learn(film(7), "", ""))
         assertNull(Smart.learn(film(8), "", ""))
         assertNull(Smart.learn(film(9), "", ""))
-        assertEquals(3, calls.get())
+        assertEquals(4, calls.get())
     }
 
     @Test

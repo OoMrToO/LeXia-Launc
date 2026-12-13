@@ -39,7 +39,7 @@ Dördü de TV'de henüz denenmedi.
 Film başlama süresi: oynatıcı zaten 3 sn tamponla başlıyor, değişiklik gerekmedi (9 Aralık).
 - **Canlı TV kaldırıldı (9 Aralık, kullanıcı istedi):** bütün kodu silindi; LeXia film/dizi üzerine. Geri istenirse git geçmişinde (#174, #176, kapatılan #182).
 
-## Akıllı veri: Gemini (13 Aralık, kullanıcı onayladı; ücretsiz anahtar `GEMINI_KEY`, az token)
+## Akıllı veri: Gemini (13 Aralık, kullanıcı onayladı; ücretsiz anahtar `GEMINI_KEY`, az token; anahtar APK'da değil, dosya deposunun `/ai` kapısında)
 
 Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); her yapım bir kez sorulur, işin çoğu günlük işte (GitHub), TV yalnızca açtığı ve dosyada olmayan yapımı sorar (günde en çok 25).
 
