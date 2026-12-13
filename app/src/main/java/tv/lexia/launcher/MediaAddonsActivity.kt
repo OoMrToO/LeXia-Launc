@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -61,38 +62,37 @@ class MediaAddonsActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ui.u(96), ui.u(64), ui.u(96), 0)
+            setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         }
 
-        root.addView(ui.label("MEDYA KAYNAKLARI", C.TEXT3))
-        root.addView(ui.text("Eklentiler", 56, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(10) })
-        val intro = ui.text(
+        // As the other pages (HomeLook): the name large on the left, the choices on the right,
+        // "Eklenti ekle" filled with the film's colour, the others round glass.
+        val top = ui.hbox()
+        top.gravity = Gravity.BOTTOM
+        top.clipChildren = false
+        top.clipToPadding = false
+        val (head, _) = PageLook.head(
+            ui, "MEDYA KAYNAKLARI", "Eklentiler",
             "Stremio eklentileri ve sağlayıcı depoları. Kaynak aranırken açık olanlar sorulur. " +
-                "Bir sağlayıcının çalışıp çalışmadığını “Dene” ile hemen görebilirsin.",
-            24, C.TEXT2, 400
+                "Bir sağlayıcının çalışıp çalışmadığını “Dene” ile hemen görebilirsin."
         )
-        intro.setLineSpacing(0f, 1.2f)
-        intro.maxWidth = ui.u(1300)
-        root.addView(intro, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(10) })
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val add = action("+  Eklenti ekle", primary = true).apply {
+        top.addView(head, LinearLayout.LayoutParams(0, -2, 1f))
+        val controls = PageLook.buttons(ui)
+        val add = PageLook.main(ui, this, "Eklenti ekle", R.drawable.ic_plus).apply {
             tag = "top:add"
             setOnClickListener { showAddDialog() }
         }
-        controls.addView(add)
-        controls.addView(action("Tümünü güncelle").apply {
+        PageLook.add(ui, controls, add)
+        PageLook.add(ui, controls, PageLook.round(ui, this, "Tümünü güncelle", R.drawable.ic_update).apply {
             tag = "top:update"
             setOnClickListener { updateAll() }
-        }, gap())
-        controls.addView(action("Kapat").apply {
+        })
+        PageLook.add(ui, controls, PageLook.round(ui, this, "Kapat", R.drawable.ic_close).apply {
             tag = "top:close"
             setOnClickListener { finish() }
-        }, gap())
-        root.addView(controls, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(30) })
+        })
+        top.addView(controls, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = ui.u(40) })
+        root.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         status = ui.text("", 21, C.TEXT2, 500)
         root.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(18); bottomMargin = ui.u(14) })
@@ -112,23 +112,11 @@ class MediaAddonsActivity : Activity() {
         scroll.addView(list)
         root.addView(ui.clipBox(scroll), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // The blurred home screen behind dark glass, as in Ayarlar.
-        val bg = ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#22262E"), Color.parseColor("#0E1014"), Color.BLACK
-        )
-        root.background = Fx.backdrop?.let {
-            android.graphics.drawable.LayerDrawable(
-                arrayOf(
-                    android.graphics.drawable.BitmapDrawable(resources, it),
-                    ui.gradient(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        Color.argb(215, 10, 11, 14), Color.argb(235, 6, 7, 9), Color.argb(245, 0, 0, 0)
-                    )
-                )
-            )
-        } ?: bg
-        setContentView(root)
+        // The melted home screen with the same shades as the other pages.
+        val frame = FrameLayout(this)
+        PageLook.back(ui, this, frame)
+        frame.addView(root, ui.fl(ui.match, ui.match))
+        setContentView(frame)
         Sound.attach(this)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> lightCard(now) }
         addButton = add

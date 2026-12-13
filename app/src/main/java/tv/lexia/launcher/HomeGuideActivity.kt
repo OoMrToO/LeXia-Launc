@@ -71,12 +71,7 @@ class HomeGuideActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        val blur = Fx.backdrop
-        frame.background = if (blur != null) {
-            LayerDrawable(arrayOf(BitmapDrawable(resources, blur), ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))))
-        } else {
-            ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
-        }
+        PageLook.back(ui, this, frame)
 
         val page = ui.vbox()
         page.gravity = Gravity.CENTER_VERTICAL
@@ -84,15 +79,12 @@ class HomeGuideActivity : Activity() {
         page.clipChildren = false
         page.clipToPadding = false
 
-        page.addView(ui.label("ANA SAYFA TUŞU"), ui.ll(w, w))
-        page.addView(ui.text("Ana Sayfa tuşu LeXia'yı açsın", 56, C.TEXT, 700), ui.ll(m, w, top = 14))
-        val why = ui.text(
+        val (head, _) = PageLook.head(
+            ui, "ANA SAYFA TUŞU", "Ana Sayfa tuşu LeXia'yı açsın",
             "Google TV, kumandadaki Ana Sayfa tuşunu kendi ekranına bağlar; LeXia'yı varsayılan yapmak bunu değiştirmez. " +
-                "TV ayarlarında bir kez “LeXia Ana Sayfa tuşu”nu açınca tuş doğrudan LeXia'yı açar.",
-            24, C.TEXT2, 400
+                "TV ayarlarında bir kez “LeXia Ana Sayfa tuşu”nu açınca tuş doğrudan LeXia'yı açar."
         )
-        why.setLineSpacing(0f, 1.25f)
-        page.addView(why, ui.ll(ui.u(1300), w, top = 18))
+        page.addView(head, ui.ll(m, w))
 
         val steps = ArrayList<Pair<String, String>>()
         if (HomeGuide.restricted) {
@@ -119,14 +111,13 @@ class HomeGuideActivity : Activity() {
         status = ui.text("", 24, C.TEXT2, 600)
         page.addView(status, ui.ll(m, w, top = 40))
 
-        val buttons = ui.hbox()
-        buttons.clipChildren = false
-        buttons.clipToPadding = false
-        val settings = ui.pill("Ayarları aç", 64, 23, primary = true)
+        // As the film page: the main step filled with the film's colour, the others round glass.
+        val buttons = PageLook.buttons(ui)
+        val settings = PageLook.main(ui, this, "Ayarları aç", R.drawable.ic_gear)
         settings.setOnClickListener { SystemSettings.openAccessibility(this) }
-        buttons.addView(settings)
+        PageLook.add(ui, buttons, settings)
         if (HomeGuide.restricted) {
-            val info = ui.pill("Uygulama bilgisi", 64, 23)
+            val info = PageLook.round(ui, this, "Uygulama bilgisi", R.drawable.ic_info)
             info.setOnClickListener {
                 HomeButtonService.pause()
                 try {
@@ -138,11 +129,11 @@ class HomeGuideActivity : Activity() {
                     Glass.toast(this, "Ayarlar › Uygulamalar › LeXia Launcher", long = true)
                 }
             }
-            buttons.addView(info)
+            PageLook.add(ui, buttons, info)
         }
-        val later = ui.pill("Şimdi değil", 64, 23)
+        val later = PageLook.round(ui, this, "Şimdi değil", R.drawable.ic_close)
         later.setOnClickListener { finish() }
-        buttons.addView(later)
+        PageLook.add(ui, buttons, later)
         page.addView(buttons, ui.ll(m, w, top = 26))
 
         frame.addView(page, ui.fl(m, m))

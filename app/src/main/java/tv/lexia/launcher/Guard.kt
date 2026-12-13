@@ -146,15 +146,26 @@ class SafeActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_VERTICAL
         col.setPadding(px(160), 0, px(160), 0)
-        col.setBackgroundColor(Color.parseColor("#0B0D14"))
+        // The home screen's dark, a soft light in LeXia's pink behind the words; plain drawables only.
+        col.background = android.graphics.drawable.LayerDrawable(arrayOf(
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
+            )),
+            GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                colors = intArrayOf(Color.argb(46, 255, 77, 141), Color.TRANSPARENT)
+                gradientRadius = px(900).toFloat()
+                setGradientCenter(0.2f, 0.45f)
+            }
+        ))
         fun text(s: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
             text = s
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size).toFloat())
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        col.addView(text("LEXIA LAUNCHER", 20, Color.parseColor("#FF8FB8"), true))
-        col.addView(text("LeXia açılırken sorun çıktı", 60, Color.WHITE, true), lp(px(14)))
+        col.addView(text("LEXIA LAUNCHER", 20, Color.parseColor("#FF8FB8"), true).apply { letterSpacing = 0.12f })
+        col.addView(text("LeXia açılırken sorun çıktı", 60, Color.WHITE, true).apply { letterSpacing = -0.02f }, lp(px(14)))
         col.addView(
             text(
                 "Listem ve ayarların yerinde duruyor. Düzeltilmiş sürüm geldiyse buradan kurabilirsin; " +
@@ -167,7 +178,7 @@ class SafeActivity : Activity() {
         col.addView(status, lp(px(30)))
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        update = button("Güncellemeyi denetle") { look() }
+        update = button("Güncellemeyi denetle", main = true) { look() }
         row.addView(update, blp())
         row.addView(button("Yeniden dene") { retry() }, blp())
         row.addView(button("TV ayarları") { SystemSettings.open(this, SystemSettings.Screen.ALL) }, blp())
@@ -183,20 +194,33 @@ class SafeActivity : Activity() {
         it.rightMargin = (24 * resources.displayMetrics.widthPixels / 1920f).toInt()
     }
 
-    private fun button(label: String, click: () -> Unit): TextView {
+    /** A rounded button as LeXia's: white with dark words while chosen; [main] filled in LeXia's pink. */
+    private fun button(label: String, main: Boolean = false, click: () -> Unit): TextView {
         val s = resources.displayMetrics.widthPixels / 1920f
         val b = TextView(this)
         b.text = label
         b.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * s)
-        b.setPadding((34 * s).toInt(), (18 * s).toInt(), (34 * s).toInt(), (18 * s).toInt())
+        b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
+        b.setPadding((38 * s).toInt(), (20 * s).toInt(), (38 * s).toInt(), (20 * s).toInt())
         b.isFocusable = true
         b.isClickable = true
         fun paint(f: Boolean) {
-            b.background = GradientDrawable().apply {
+            b.background = if (f) GradientDrawable().apply {
                 cornerRadius = 40 * s
-                setColor(if (f) Color.WHITE else Color.argb(40, 255, 255, 255))
+                setColor(Color.WHITE)
+            } else if (main) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
+                Color.parseColor("#D9487E"), Color.parseColor("#8A2E58")
+            )).apply {
+                cornerRadius = 40 * s
+                setStroke(maxOf(1, (2 * s).toInt()), Color.argb(70, 255, 255, 255))
+            } else GradientDrawable().apply {
+                cornerRadius = 40 * s
+                setColor(Color.argb(34, 255, 255, 255))
+                setStroke(maxOf(1, (2 * s).toInt()), Color.argb(50, 255, 255, 255))
             }
-            b.setTextColor(if (f) Color.BLACK else Color.WHITE)
+            b.setTextColor(if (f) Color.parseColor("#101114") else Color.WHITE)
+            val to = if (f) 1.06f else 1f
+            b.animate().scaleX(to).scaleY(to).setDuration(160).start()
         }
         paint(false)
         b.setOnFocusChangeListener { _, f -> paint(f) }
