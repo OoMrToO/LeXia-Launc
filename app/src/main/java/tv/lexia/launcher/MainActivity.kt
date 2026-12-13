@@ -179,6 +179,10 @@ class MainActivity : Activity() {
     private lateinit var localShelf: LinearLayout
     private lateinit var localRow: LinearLayout
     private var localList: List<Pick> = emptyList()
+    /** Films coming out digitally in the next weeks (pick.json "digital"): "Platforma geliyor" on the screensaver. */
+    private var digitalList: List<Pick> = emptyList()
+    /** The screensaver's own heading for films it took from Senin için, Top 10, Listem…: film key to words. */
+    private var saverTags: Map<String, String> = emptyMap()
     /** "Beğendiklerine benzer": films like the ones marked "Beğendim". */
     private lateinit var likeShelf: LinearLayout
     private lateinit var likeRow: LinearLayout
@@ -395,6 +399,12 @@ class MainActivity : Activity() {
     private var saverTrailersUntil = 0L
     /** The screensaver's trailer on screen has shown (it played, not failed). */
     private var saverShown = false
+    /** Trailers started since the screensaver came: the first one gets no "Sıradaki" card. */
+    private var saverTrailerCount = 0
+    /** The trailer on screen is already in [SaverMemory]. */
+    private var saverMarked = false
+    /** "Sıradaki" between the screensaver's trailers; made the first time it is needed. */
+    private var saverCard: SaverNextCard? = null
     private val saverTrailer = Runnable { startSaverTrailer() }
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -441,7 +451,15 @@ class MainActivity : Activity() {
         heroTrailer = HeroTrailer(this, stage).also { t ->
             // In the screensaver's trailer marathon the next film comes as soon as one ends; a
             // trailer that could not play leaves its picture for the usual while.
-            t.onFinished = { if (idle && saverShown) next() else schedule() }
+            t.onFinished = {
+                if (idle && saverShown) {
+                    markSaverTrailer(cut = false)
+                    next()
+                } else {
+                    saverCard?.failed()
+                    schedule()
+                }
+            }
             // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
             t.height = HeroTrailer.fullScreen(this)
             t.onStutter = { t.stepDown() }
@@ -3210,6 +3228,7 @@ class MainActivity : Activity() {
             countdownFilm -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             savedPicks == null -> "GÜNÜN FİLMLERİ"
+            saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
             p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr)
             else -> "ŞU AN SİNEMALARDA"
@@ -4540,6 +4559,11 @@ class MainActivity : Activity() {
             if (!idle && event.keyCode in DRIFT_KEYS) Fx.drift(Fx.lastDir, backA, backB)
         }
         if (event.action == KeyEvent.ACTION_DOWN) Sleep.onKey()
+        // Kırmızı tuş on the screensaver: the film goes into Listem (or out), the screensaver goes on.
+        if (idle && event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverToggleList()
+            return true
+        }
         // The remote's coloured keys open what Ayarlar › Renkli tuşlar says.
         colorAction(event.keyCode)?.let { act ->
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && updateWall == null) {
@@ -4559,6 +4583,8 @@ class MainActivity : Activity() {
             heroStage.wake()
             if (wasOn) when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    // Opened: it interested, so it rests only the usual week.
+                    if (idle) markSaverTrailer(cut = false)
                     if (idle) exitIdle()
                     film?.let { openDetail(it, null, null) }
                     swallowUp = true
@@ -4723,7 +4749,9 @@ class MainActivity : Activity() {
         // Screensaver plays films in cinemas and coming soon, one of each in turn; it starts on the
         // film that was on the screen, so the picture does not jump to another one.
         val onScreen = picks.getOrNull(pickIndex)?.takeIf { it.backdrop.isNotEmpty() }
-        val list = (listOfNotNull(onScreen) + saverFilms()).distinctBy { it.key }
+        // Trailers shown lately wait at the back (SaverMemory).
+        val list = (listOfNotNull(onScreen) + SaverMemory.order(prefs, saverFilms())).distinctBy { it.key }
+        saverTrailerCount = 0
         if (list.size > 1) {
             savedPicks = picks
             savedIndex = pickIndex
@@ -4764,9 +4792,23 @@ class MainActivity : Activity() {
         if (!saverTrailersOn() || !::heroTrailer.isInitialized) return
         val p = picks.getOrNull(pickIndex) ?: return
         if (p.homeTrailer.isBlank()) return
+        // Shown lately: its picture only, unless every film's trailer was.
+        if (!SaverMemory.allow(prefs, picks, p)) return
         handler.removeCallbacks(rotate)
         progressAnim?.cancel()
         saverShown = false
+        saverMarked = false
+        if (saverTrailerCount++ > 0) {
+            val card = saverCard ?: SaverNextCard(this, ui).also { c ->
+                c.onGaveUp = { if (idle) ambient.animate().alpha(1f).setStartDelay(0).setDuration(600).start() }
+                frame.addView(c, FrameLayout.LayoutParams(-1, -1))
+                saverCard = c
+            }
+            val pic = ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            card.show(p, pic, inList(p), ambientTag.text.toString())
+            ambient.animate().cancel()
+            ambient.animate().alpha(0f).setStartDelay(0).setDuration(450).start()
+        }
         // Fragman sesi (Ayarlar › Ekran koruyucu): silent, on the volume key, or with sound.
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
@@ -4778,7 +4820,10 @@ class MainActivity : Activity() {
 
     /** The screensaver's words and clock make way for the trailer, and come back after it. */
     private fun saverTrailerShowing(on: Boolean) {
-        if (on) saverShown = true
+        if (on) {
+            saverShown = true
+            saverCard?.trailerUp()
+        }
         ambient.animate().cancel()
         ambient.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(if (on) 900L else 600L).start()
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
@@ -4808,7 +4853,26 @@ class MainActivity : Activity() {
         (ambientWeather.layoutParams as LinearLayout.LayoutParams).rightMargin = ui.u(if (big) 110 else 40)
     }
 
+    /** The screensaver's trailer on screen goes into [SaverMemory]: seen to the end, or cut short. */
+    private fun markSaverTrailer(cut: Boolean) {
+        if (saverMarked || !saverShown) return
+        saverMarked = true
+        picks.getOrNull(pickIndex)?.let { SaverMemory.mark(prefs, it.key, cut) }
+    }
+
+    /** Kırmızı tuş on the screensaver: Listem, with a word, without waking it. */
+    private fun saverToggleList() {
+        val p = picks.getOrNull(pickIndex) ?: return
+        toggleList()
+        val added = inList(p)
+        saverCard?.takeIf { it.film === p }?.listed(added)
+        Glass.toast(this, SaverMemory.said(p, added))
+    }
+
     private fun exitIdle() {
+        // Woken during a trailer: it was cut short and rests longer.
+        if (::heroTrailer.isInitialized && heroTrailer.active) markSaverTrailer(cut = true)
+        saverCard?.hide(now = true)
         idle = false
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
@@ -4974,6 +5038,7 @@ class MainActivity : Activity() {
             val genres = ArrayList<Pair<String, List<Pick>>>()
             val plat = ArrayList<Pick>()
             val localTitles = ArrayList<Pick>()
+            val digital = ArrayList<Pick>()
             val past = ArrayList<Pick>()
             try {
                 val o = root
@@ -5009,6 +5074,13 @@ class MainActivity : Activity() {
                 for (i in 0 until (la?.length() ?: 0)) Pick.from(la!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.poster.isNotEmpty() }?.let { localTitles.add(it) }
             } catch (e: Exception) {
             }
+            try {
+                val da = root.optJSONArray("digital")
+                for (i in 0 until (da?.length() ?: 0)) Pick.from(da!!.getJSONObject(i))
+                    .takeIf { !Remote.isHidden(it) && it.backdrop.isNotEmpty() && (daysUntil(it.digital) ?: -1) in 0..45 }
+                    ?.let { digital.add(it) }
+            } catch (e: Exception) {
+            }
             val got = HashMap<String, Bitmap>()
             // Title logos for the films the hero will show (today's films, and the others when chosen).
             val heroFilms = (list + (if ("platform" in prefs.heroKinds) plat.take(24) else emptyList()) + (if ("cinema" in prefs.heroKinds) nowList else emptyList())) + topTv
@@ -5034,6 +5106,7 @@ class MainActivity : Activity() {
                     refreshDock()
                 }
                 if (localTitles.isNotEmpty()) localList = localTitles
+                if (digital.isNotEmpty()) digitalList = digital.sortedBy { it.digital }
                 refreshPlatforms()
                 mine = have
                 if (top.isNotEmpty() || topTv.isNotEmpty() || nowList.isNotEmpty() || soonList.isNotEmpty()) {
@@ -5464,7 +5537,6 @@ class MainActivity : Activity() {
                 while (s < stream.size && s < 6) out.add(stream[s++])
                 // This week's series take turns with the films too.
                 val series = top10tv.filter { it.backdrop.isNotEmpty() && !Remote.isHidden(it) }
-                if (series.isEmpty()) return out
                 val mixed = ArrayList<Pick>()
                 var t = 0
                 for ((i, p) in out.withIndex()) {
@@ -5472,10 +5544,65 @@ class MainActivity : Activity() {
                     if (i % 3 == 2 && t < series.size) mixed.add(series[t++])
                 }
                 while (t < series.size && t < 4) mixed.add(series[t++])
-                mixed
+                saverMoreKinds(mixed)
             }
             else -> emptyList()
         }
+    }
+
+    /**
+     * More kinds for "Karışık" (13 Aralık, kullanıcı: a trailer seen rests a week, so the screensaver
+     * needs more films): Senin için, coming to a platform (date and platform), this week's Top 10,
+     * Listem and well-rated films of the liked genres, one of each in turn after [base]'s.
+     * Each says where it came from ([saverTags]).
+     */
+    private fun saverMoreKinds(base: List<Pick>): List<Pick> {
+        val tags = HashMap<String, String>()
+        fun ok(p: Pick) = p.backdrop.isNotEmpty() && !Remote.isHidden(p)
+        val mine = forYou.filter { ok(it.pick) }.take(12).map { o ->
+            tags.getOrPut(o.pick.key) { "SENİN İÇİN" + (o.short.takeIf { it.isNotBlank() && it.length <= 34 }?.let { "  ·  " + it.uppercase(tr) } ?: "") }
+            o.pick
+        }
+        val coming = digitalList.filter(::ok).take(12).onEach { p ->
+            val d = daysUntil(p.digital) ?: 0
+            val day = when (d) {
+                0 -> "BUGÜN"
+                1 -> "YARIN"
+                else -> releaseLabel(p.digital).uppercase(tr)
+            }
+            val where = PlatformCatalog.validNames(p.where).take(2).joinToString(", ").uppercase(tr)
+            tags.getOrPut(p.key) { "PLATFORMA GELİYOR  ·  $day" + (if (where.isNotEmpty()) "  ·  $where" else "") }
+        }
+        val top = top10.filter(::ok).take(10).onEach { p ->
+            tags.getOrPut(p.key) { "BU HAFTANIN TOP 10'U  ·  " + (top10.indexOfFirst { it.key == p.key } + 1) }
+        }
+        val listed = prefs.watchlist.filter(::ok).take(12).onEach { tags.getOrPut(it.key) { "LİSTENDE" } }
+        // As the genre rows: learned and chosen genres, never a disliked one; none known, every genre.
+        val liked = try {
+            val taste = Taste.cached(this)
+            (taste.liked + prefs.likedGenres()).distinct().filter { it !in taste.disliked }.take(5)
+        } catch (e: Exception) {
+            emptyList()
+        }.ifEmpty { genrePools.map { it.first } }
+        val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR).toLong()
+        val gems = genrePools.filter { it.first in liked }.flatMap { (g, l) -> l.map { g to it } }
+            .filter { (_, p) -> ok(p) && !p.isSeries && p.imdb >= 7.0 && (daysUntil(p.release) ?: 0) <= 0 }
+            .distinctBy { it.second.key }
+            .shuffled(java.util.Random(day))
+            .take(12)
+            .map { (g, p) ->
+                tags.getOrPut(p.key) { "KAÇIRMA  ·  " + g.uppercase(tr) }
+                p
+            }
+        // The base list's films keep their own heading (in cinemas, coming soon…).
+        for (p in base) tags.remove(p.key)
+        saverTags = tags
+        val kinds = listOf(base, mine, coming, top, listed, gems)
+        val out = ArrayList<Pick>()
+        val seen = HashSet<String>()
+        val longest = kinds.maxOf { it.size }
+        for (i in 0 until longest) for (k in kinds) k.getOrNull(i)?.let { if (seen.add(it.key)) out.add(it) }
+        return out
     }
 
     /** Films in cinemas and coming soon, alternating, only those with a picture. */
@@ -6468,6 +6595,7 @@ class MainActivity : Activity() {
         // Another LeXia page left alone shows these films too (PageSaver).
         try {
             PageSaver.films = (listOfNotNull(picks.getOrNull(pickIndex)) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
+            PageSaver.tags = saverTags
         } catch (_: Exception) {
         }
         // "Kaldığın yerden" was on the screen first: today it has had its turn.

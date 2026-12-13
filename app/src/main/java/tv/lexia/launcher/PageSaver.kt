@@ -20,6 +20,8 @@ internal object PageSaver {
 
     /** What the screensaver shows: the home screen's screensaver films, and its weather, kept as it leaves. */
     @Volatile var films: List<Pick> = emptyList()
+    /** The screensaver's heading for films taken from Senin için, Top 10, Listem… (film key to words). */
+    @Volatile var tags: Map<String, String> = emptyMap()
     @Volatile var temp: String = ""
     @Volatile var weatherIcon: Int = 0
 

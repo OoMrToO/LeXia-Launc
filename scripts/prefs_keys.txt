@@ -97,6 +97,7 @@ saverContent text
 saverHold int
 saverMin int
 saverSec int
+saverSeen text
 saverSound int
 saverStyle text
 saverWeather bool
