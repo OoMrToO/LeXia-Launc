@@ -89,6 +89,9 @@ class ExploreActivity : Activity() {
     private val pool = Workers.fixed(4)
     @Volatile private var gen = 0
 
+    /** Titles already on the Filmler/Diziler page (keys), so a later row leaves them out; null elsewhere. */
+    private var pageSeen: HashSet<String>? = null
+
     companion object {
         private const val EXTRA_WHERE = "where"
         private const val MOOD = "mood:"
@@ -921,6 +924,7 @@ class ExploreActivity : Activity() {
 
     private fun show() {
         gen++
+        pageSeen = null
         shown = 0
         row = null
         more = null
@@ -965,12 +969,6 @@ class ExploreActivity : Activity() {
     }
 
     // ---------- Rows ----------
-
-    /** What was played and not finished (a series: also the episode after a finished one), last played first. */
-    private fun leftOff(): List<Pick> = all.filter { ofKind(it) }
-        .mapNotNull { p -> WatchMarks.of(playback, p)?.takeIf { it.fraction != null || it.episode != null }?.let { p to it.at } }
-        .sortedByDescending { it.second }
-        .map { it.first }
 
     /**
      * The page Keşfet narrows to: a genre ("Dram"), a mood ("mood:kafa") or a platform
@@ -1069,6 +1067,7 @@ class ExploreActivity : Activity() {
     }
 
     private fun showRows() {
+        pageSeen = HashSet()
         laterRows.clear()
         rowsNow = 0
         lazyRows = true
@@ -1090,7 +1089,7 @@ class ExploreActivity : Activity() {
         countText.text = if (sub) "$name  ·  ${mine.size} $noun" else "${mine.size} $noun"
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
         stage.feature(showcaseOf(today, mine), if (sub) name.uppercase(tr) else "ÖNE ÇIKANLAR")
-        addRow("Kaldığın yerden", leftOff().filter { inGenrePage(it) }, style = Style.WIDE)
+        // "Kaldığın yerden" lives on the home screen and in Kütüphanem; Keşfet is for finding new things (13 Aralık).
         // Order (13 Aralık, owner's choice): the week's most watched first, then what is new and
         // coming on streaming in one row; platform arrivals live in the Platformlar tab.
         val top = if (!sub) mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") }
@@ -1161,8 +1160,14 @@ class ExploreActivity : Activity() {
             if (g.isNotEmpty()) addRow("Daha fazla ${g.lowercase(tr)}", emptyList()) { TmdbDiscover.page(kind, it, genre = g, newest = true) }
             return
         }
-        val genres = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries
-            .sortedByDescending { it.value }.map { it.key }.take(6)
+        // Two genre rows only, the owner's own (13 Aralık): the genres liked most, then the list's most
+        // common ones while the taste is still unknown. All genres stay on the "Türler" tiles.
+        val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount()
+        val taste = try { Taste.cached(this) } catch (_: Exception) { null }
+        val disliked = taste?.disliked ?: emptySet()
+        val genres = ((taste?.liked ?: emptyList()).filter { (counts[it] ?: 0) > 0 } +
+            counts.entries.sortedByDescending { it.value }.map { it.key }.filter { it !in disliked })
+            .distinct().take(2)
         for (name in genres) {
             addRow(name, newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
@@ -1437,7 +1442,8 @@ class ExploreActivity : Activity() {
     private fun addRow(title: String, items: List<Pick>, style: Style = Style.POSTER, more: ((Int) -> List<Pick>)? = null) {
         if (defer { addRow(title, items, style, more) }) return
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
-        val unique = items.distinctBy { seenKey(it) }
+        // A title shows once on the page, in the highest row that has it (13 Aralık).
+        val unique = items.distinctBy { seenKey(it) }.filter { pageSeen?.contains(seenKey(it)) != true }
         if (unique.isEmpty() && !online) return
         val label = addRowTitle(title)
         var rank = 0
@@ -1462,7 +1468,12 @@ class ExploreActivity : Activity() {
         grid.addView(scroll, ui.ll(ui.match, ui.wrap, bottom = 34))
         val seen = HashSet<String>()
         val start = unique.take(20)
-        start.forEach { p -> seen.add(seenKey(p)); line.addView(make(p)) }
+        start.forEach { p -> seen.add(seenKey(p)); pageSeen?.add(seenKey(p)); line.addView(make(p)) }
+        val page0 = pageSeen
+        fun newOnes(next: List<Pick>) = next.filter {
+            val k = seenKey(it)
+            page0?.contains(k) != true && seen.add(k) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys
+        }.also { list -> list.forEach { page0?.add(seenKey(it)) } }
         if (more == null) return
         var page = 1
         var moreCard: View? = null
@@ -1477,7 +1488,7 @@ class ExploreActivity : Activity() {
                         page++
                         runOnUiThread {
                             if (isFinishing || g != gen) return@runOnUiThread
-                            val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                            val fresh = newOnes(next)
                             // The new cards go in before the "Daha fazla" card and take the remote; only
                             // then is that card taken away. Taken first, the remote fell elsewhere for a
                             // moment and the list jumped (kumanda kayması).
@@ -1517,7 +1528,7 @@ class ExploreActivity : Activity() {
                 page++
                 runOnUiThread {
                     if (isFinishing || g != gen) return@runOnUiThread
-                    val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+                    val fresh = newOnes(next)
                     if (fresh.isEmpty() && hidden) {
                         grid.removeView(label)
                         grid.removeView(scroll)
