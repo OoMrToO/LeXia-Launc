@@ -46,6 +46,9 @@ class PlatformMonthActivity : Activity() {
             val o = JSONObject(file.readText())
             val small = JSONObject()
             for (k in listOf("platforms", "platform_soon")) o.optJSONArray(k)?.let { small.put(k, it) }
+            o.optJSONObject("platform_logos")?.let { l ->
+                HomeLook.moreLogos = l.keys().asSequence().mapNotNull { k -> l.optString(k).takeIf { it.startsWith("/") }?.let { k to it } }.toMap()
+            }
             lists = stamp to small
             return small
         }
@@ -200,7 +203,16 @@ class PlatformMonthActivity : Activity() {
                 if (coming.isNotEmpty()) add(SOON to coming)
             }
             val l = tally(this).first.toMap()
+            // The platforms' logos come before the page shows: the chips open with them, not with
+            // their names first (TV, 13 Aralık: "logolar geç yükleniyor").
+            val logoWidth = ui.u(150)
+            val logos = f.mapNotNull { (n, _) -> HomeLook.platformLogo(n)?.first }.distinct().mapNotNull { path ->
+                val url = "https://image.tmdb.org/t/p/w300$path"
+                if (Img.cached(url, logoWidth) != null) null
+                else Net.bitmap(url, logoWidth, false)?.let { url to it }
+            }
             runOnUiThread {
+                for ((url, bmp) in logos) Img.keep(url, bmp, logoWidth)
                 if (isFinishing) return@runOnUiThread
                 fresh = f
                 listed = l
@@ -384,7 +396,7 @@ class PlatformMonthActivity : Activity() {
         var own = true
         HomeLook.platformLogo(name)?.let { (path, keeps) ->
             own = keeps
-            Img.load(this, "w300", path, ui.u(150), logo, opaque = false) { ok ->
+            Img.load(this, "w300", path, ui.u(150), logo, opaque = false, urgent = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     word.visibility = View.GONE
