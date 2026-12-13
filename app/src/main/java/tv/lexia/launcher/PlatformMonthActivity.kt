@@ -324,7 +324,7 @@ class PlatformMonthActivity : Activity() {
             val on = reminded()
             prefs.platReminders = if (on) l.filter { it.key != shown.key } else l + shown
             remindLook()
-            Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "${TrailerActivity.locative(shown.provider)} geldiği gün haber vereceğim")
+            Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "Geldiği gün haber vereceğim")
         }
         round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, shown, full = true) }
         hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 32))
