@@ -56,6 +56,8 @@ class SaverActivity : Activity() {
                 p.where.all { name -> PlatformCatalog.valid(name) }
         }
         if (films.isEmpty()) return finish()
+        // Trailers shown lately wait at the back (SaverMemory); the first film stays the one on screen.
+        films = (films.take(1) + SaverMemory.order(prefs, films.drop(1))).distinctBy { it.key }
         soundKeys.watch(this, { prefs.saverSound == 1 }) { trailer }
         // 0 is "leave it to the TV": its own sleep setting decides, the screen is not held on.
         if (prefs.saverHoldMin != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -80,7 +82,9 @@ class SaverActivity : Activity() {
             t.onShowing = { on ->
                 if (on) {
                     trailerShown = true
+                    marked = false
                     main.removeCallbacks(next)
+                    card.trailerUp()
                 }
                 trailerShowing = on
                 if (!on) currentCues = emptyList()
@@ -93,7 +97,11 @@ class SaverActivity : Activity() {
             }
             // A trailer that never showed (it would not open) leaves the picture its usual while,
             // not 1 s: the films do not flash past when trailers cannot be played.
-            t.onFinished = { main.removeCallbacks(next); main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L) }
+            t.onFinished = {
+                if (trailerShown) mark(cut = false) else card.failed()
+                main.removeCallbacks(next)
+                main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L)
+            }
         } else null
         trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
         words = wordsBlock()
@@ -104,6 +112,9 @@ class SaverActivity : Activity() {
         captions.visibility = View.GONE
         stage.addView(captions, FrameLayout.LayoutParams(-1, -1))
         soundKeys.onHeardChanged = { renderCaptions() }
+        card = SaverNextCard(this, ui)
+        card.onGaveUp = { words.animate().alpha(1f).setDuration(500).start() }
+        stage.addView(card, FrameLayout.LayoutParams(-1, -1))
         setContentView(stage)
         stage.alpha = 0f
         stage.animate().alpha(1f).setDuration(700).start()
@@ -172,9 +183,22 @@ class SaverActivity : Activity() {
     /** Film [i]: its picture fades in and drifts slowly; its trailer follows when the marathon is on. */
     /** The trailer of the film shown came on screen. */
     private var trailerShown = false
+    /** The trailer on screen is already in [SaverMemory]. */
+    private var marked = false
+    /** Trailers started here: the first one gets no "Sıradaki" card. */
+    private var started = 0
+    private lateinit var card: SaverNextCard
+
+    private fun mark(cut: Boolean) {
+        if (marked || !trailerShown) return
+        marked = true
+        films.getOrNull(index)?.let { SaverMemory.mark(prefs, it.key, cut) }
+    }
 
     private fun show(i: Int) {
         if (isFinishing) return
+        // Moving on while a trailer was still up (it never finished): it counts as cut short.
+        if (trailer?.active == true) mark(cut = true)
         trailerShown = false
         main.removeCallbacks(next)
         trailer?.stop()
@@ -197,9 +221,13 @@ class SaverActivity : Activity() {
         setWords(p)
         val sec = prefs.saverSec.coerceAtLeast(8)
         val t = trailer
-        if (t != null && System.currentTimeMillis() < trailersUntil && p.homeTrailer.isNotBlank()) {
+        if (t != null && System.currentTimeMillis() < trailersUntil && p.homeTrailer.isNotBlank() && SaverMemory.allow(prefs, films, p)) {
             main.postDelayed({
                 if (!isFinishing && films.getOrNull(index) === p) {
+                    if (started++ > 0) {
+                        card.show(p, (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, prefs.watchlist.any { it.key == p.key }, tag.text.toString())
+                        words.animate().alpha(0f).setDuration(450).start()
+                    }
                     t.sound = prefs.saverSound == 2 || soundKeys.heard
                     t.soundOnKey = prefs.saverSound == 1 && !soundKeys.heard
                     t.start(p.homeTrailer)
@@ -216,6 +244,7 @@ class SaverActivity : Activity() {
         title.text = p.title
         tag.text = when {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
+            PageSaver.tags.containsKey(p.key) -> PageSaver.tags.getValue(p.key)
             p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
             else -> "GÜNÜN FİLMLERİ"
         }
@@ -245,8 +274,20 @@ class SaverActivity : Activity() {
                 return super.dispatchKeyEvent(event)
             }
         }
+        // Kırmızı tuş: the film goes into Listem (or out), the screensaver goes on.
+        if (event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            val p = films.getOrNull(index)
+            if (p != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val added = SaverMemory.toggleList(prefs, p)
+                if (added) Sound.event(Sound.ADD)
+                if (card.film === p) card.listed(added)
+                Glass.toast(this, SaverMemory.said(p, added))
+            }
+            return true
+        }
         // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.
         if (event.action == KeyEvent.ACTION_DOWN && !isFinishing) {
+            if (trailer?.active == true) mark(cut = true)
             finish()
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }

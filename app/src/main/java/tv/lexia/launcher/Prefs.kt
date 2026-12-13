@@ -166,6 +166,8 @@ class Prefs(ctx: Context) {
 
     /** Screensaver look: "trailers" (silent trailer marathon, half an hour, then pictures) or "stills" (pictures). */
     var saverStyle: String get() = str("saverStyle").ifEmpty { "trailers" }; set(v) = putStr("saverStyle", v)
+    /** Screensaver trailers shown lately: film key → when it may come again (SaverMemory). */
+    var saverSeen: String get() = str("saverSeen"); set(v) = putStr("saverSeen", v)
     /** Nightly sleep time as minutes after midnight; -1 = off. */
     var nightSleep: Int get() = int("nightSleep", -1); set(v) = putInt("nightSleep", v)
 
