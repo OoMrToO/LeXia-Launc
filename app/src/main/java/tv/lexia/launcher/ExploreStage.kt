@@ -45,6 +45,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** Oynat · Fragman · Ayrıntılar: only while the showcase has the remote. */
     val buttons = LinearLayout(activity)
     private val dots = LinearLayout(activity)
+    /** The facts and the story: they step back while the trailer plays (the logo and buttons stay). */
+    private val about = ui.vbox()
+    /** The line under the showcase filling up to the next film. */
+    private var fill: android.animation.ValueAnimator? = null
+    private var fillBar: android.graphics.drawable.ClipDrawable? = null
+    private val quiet = Runnable {
+        if (trailer.active && big && !Fx.lite) about.animate().alpha(0f).setStartDelay(0).setDuration(900).start()
+    }
 
     private var featured: List<Pick> = emptyList()
     private var at = 0
@@ -84,8 +92,17 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         top.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
         back.addView(top, ui.fl(ui.match, ui.u(220), Gravity.TOP))
         frame.addView(back, 0, ui.fl(ui.match, ui.match))
-        trailer.onShowing = { on -> pictures.forEach { it.animate().alpha(if (on) 0f else if (it == pictures[front]) 1f else 0f).setDuration(900).start() } }
-        trailer.onFinished = { if (big) handler.postDelayed(turn, 1_500) }
+        trailer.onShowing = { on ->
+            pictures.forEach { it.animate().alpha(if (on) 0f else if (it == pictures[front]) 1f else 0f).setDuration(900).start() }
+            handler.removeCallbacks(quiet)
+            if (on) handler.postDelayed(quiet, QUIET_MS) else showAbout()
+        }
+        trailer.onFinished = {
+            if (big) {
+                handler.postDelayed(turn, 1_500)
+                fillTo(1_500)
+            }
+        }
 
         // The showcase: bottom left of its space, as on Apple TV.
         val text = ui.vbox()
@@ -100,11 +117,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         text.addView(title, ui.ll(ui.u(1150), ui.wrap, top = 8))
         meta.maxLines = 1
         meta.ellipsize = TextUtils.TruncateAt.END
-        text.addView(meta, ui.ll(ui.u(1150), ui.wrap, top = 14))
+        about.clipChildren = false
+        about.clipToPadding = false
+        about.addView(meta, ui.ll(ui.u(1150), ui.wrap, top = 14))
         story.maxLines = 2
         story.ellipsize = TextUtils.TruncateAt.END
         story.setLineSpacing(0f, 1.2f)
-        text.addView(story, ui.ll(ui.u(1000), ui.wrap, top = 12))
+        about.addView(story, ui.ll(ui.u(1000), ui.wrap, top = 12))
+        text.addView(about, ui.ll(ui.wrap, ui.wrap))
         buttons.orientation = LinearLayout.HORIZONTAL
         buttons.clipChildren = false
         buttons.clipToPadding = false
@@ -154,10 +174,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         featured = list.filter { it.backdrop.isNotEmpty() }.take(6)
         kickerText = label
         dots.removeAllViews()
-        if (featured.size > 1) featured.indices.forEach { _ ->
-            val d = View(activity)
-            dots.addView(d, ui.ll(ui.u(10), ui.u(10), right = 10))
-        }
         if (featured.isEmpty()) {
             panel.visibility = View.GONE
             return
@@ -172,13 +188,64 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         at = i
         val p = featured.getOrNull(i) ?: return
         show(p, compact = false)
-        for (k in 0 until dots.childCount) {
-            dots.getChildAt(k).background = ui.round(if (k == i) Color.WHITE else Color.argb(90, 255, 255, 255), 5)
-        }
+        markDots(i)
         handler.removeCallbacks(turn)
         handler.postDelayed(turn, TURN_MS)
         handler.removeCallbacks(trailerSoon)
         if (big) handler.postDelayed(trailerSoon, TRAILER_AFTER_MS)
+    }
+
+    /**
+     * Where the showcase is: a dot for each film, the one on screen a short line that fills
+     * up until the next one comes (it waits while the trailer plays).
+     */
+    private fun markDots(i: Int) {
+        fill?.cancel()
+        fill = null
+        fillBar = null
+        dots.removeAllViews()
+        if (featured.size < 2) return
+        val dim = Color.argb(90, 255, 255, 255)
+        for (k in featured.indices) {
+            if (k != i) {
+                val d = View(activity)
+                d.background = ui.round(dim, 5)
+                dots.addView(d, ui.ll(ui.u(10), ui.u(10), right = 10))
+                continue
+            }
+            val line = View(activity)
+            val bar = android.graphics.drawable.ClipDrawable(ui.round(Color.WHITE, 5), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            line.background = android.graphics.drawable.LayerDrawable(arrayOf(ui.round(dim, 5), bar))
+            dots.addView(line, ui.ll(ui.u(44), ui.u(10), right = 10))
+            fillBar = bar
+            bar.level = if (Fx.lite) 10_000 else 0
+            if (!Fx.lite && big) fillTo(TURN_MS)
+        }
+    }
+
+    /** The line fills from where it is to the end, in this long. */
+    private fun fillTo(ms: Long) {
+        val bar = fillBar ?: return
+        fill?.cancel()
+        if (Fx.lite) return
+        fill = android.animation.ValueAnimator.ofInt(bar.level, 10_000).apply {
+            duration = ms
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { bar.level = it.animatedValue as Int }
+            start()
+        }
+    }
+
+    /** The facts and story come back (the trailer ended, or the remote moved). */
+    private fun showAbout() {
+        handler.removeCallbacks(quiet)
+        if (about.alpha < 1f) about.animate().alpha(1f).setStartDelay(0).setDuration(350).start()
+    }
+
+    /** The remote moved: the words come back for a while, then step back again if the trailer still plays. */
+    fun wake() {
+        showAbout()
+        if (trailer.active && big) handler.postDelayed(quiet, QUIET_MS)
     }
 
     /** The remote is on a poster below: after a breath, the picture and the facts are its. */
@@ -204,6 +271,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     private fun leaveShowcase() {
         big = false
+        fill?.cancel()
+        showAbout()
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
@@ -275,6 +344,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     private fun enter(compact: Boolean) {
         val lines = listOf(title, meta, story)
         panel.animate().cancel()
+        handler.removeCallbacks(quiet)
+        about.animate().cancel()
+        about.alpha = 1f
         if (Fx.lite || compact) {
             // Under the remote in the rows: quick, all at once.
             lines.forEach { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f }
@@ -402,6 +474,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         if (!big || Fx.lite || !prefs.heroTrailer || p.homeTrailer.isBlank()) return
         if (!activity.hasWindowFocus()) return
         handler.removeCallbacks(turn)
+        fill?.cancel()
         trailer.sound = prefs.heroTrailerSound
         trailer.start(p.homeTrailer)
     }
@@ -412,6 +485,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** The page is left (another page on top): no trailer, no turning. */
     fun pause() {
         zoom?.pause()
+        fill?.cancel()
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
@@ -425,6 +499,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     fun release() {
         sizeAnim?.cancel()
         zoom?.cancel()
+        fill?.cancel()
         handler.removeCallbacksAndMessages(null)
         trailer.release()
     }
@@ -437,5 +512,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         private const val TRAILER_AFTER_MS = 5_000L
         /** How long a new film's words wait for its picture. */
         private const val TEXT_WAIT_MS = 700L
+        /** How long the trailer plays before the facts and story step back. */
+        private const val QUIET_MS = 2_500L
     }
 }
