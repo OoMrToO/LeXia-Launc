@@ -1,6 +1,7 @@
 import unittest
 import os
 import sys
+import json
 from datetime import date
 from unittest.mock import patch
 
@@ -120,6 +121,34 @@ class PickMetadataTest(unittest.TestCase):
 
         self.assertEqual("YILBAŞI SEÇKİSİ", title)
         self.assertEqual([42], [item["id"] for item in got])
+
+    def test_cinemeta_fills_missing_metadata_without_replacing_tmdb(self):
+        response = {
+            "meta": {
+                "name": "Fallback title",
+                "description": "Fallback overview",
+                "genres": ["Drama", "Mystery"],
+                "runtime": "120 min",
+                "imdbRating": "7.8",
+                "year": "2026",
+            }
+        }
+        with patch.object(pick, "fetch", return_value=json.dumps(response).encode("utf-8")) as fetch:
+            got = pick.cinemeta_meta({"type": "movie", "imdb_id": "tt1234567"})
+        self.assertEqual("Fallback overview", got["overview"])
+        self.assertEqual(["Drama", "Mystery"], got["genres"])
+        self.assertEqual(120, got["runtime"])
+        fetch.assert_called_once()
+
+    def test_tvmaze_supplies_next_episode_as_episode_fallback(self):
+        lookup = {"id": 99}
+        show = {"_embedded": {"nextepisode": {"airdate": "2026-12-20", "season": 3, "number": 4}}}
+        responses = iter([json.dumps(lookup).encode("utf-8"),
+                          json.dumps(show).encode("utf-8")])
+        with patch.object(pick, "fetch", side_effect=lambda url: next(responses)):
+            next_ep, last_ep = pick.tvmaze_episode({"type": "tv", "imdb_id": "tt7654321"})
+        self.assertEqual({"date": "2026-12-20", "season": 3, "episode": 4}, next_ep)
+        self.assertEqual({}, last_ep)
 
 
 if __name__ == "__main__":

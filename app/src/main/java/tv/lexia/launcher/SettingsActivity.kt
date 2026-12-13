@@ -1797,7 +1797,7 @@ class SettingsActivity : Activity() {
                 action = { showCrash() }
             ),
             Note("© 2026 LeXia Launcher. Tüm hakları saklıdır; uygulama ve tasarımı izinsiz kopyalanamaz, değiştirilip dağıtılamaz.\n" +
-                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır. Yazı tipi: Inter (SIL Open Font License).")
+                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den, eksik meta Cinemeta'dan ve dizi bölüm yedeği TVMaze'den alınır. Yazı tipi: Inter (SIL Open Font License).")
         )
     }
 

@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 import os
+import urllib.parse
 from urllib.parse import quote
 import urllib.request
 
@@ -207,13 +208,84 @@ def imdb_ratings(ids):
     return found
 
 
+def cinemeta_meta(c):
+    """Free Stremio/Cinemeta metadata fallback, keyed by IMDb id."""
+    imdb_id = c.get("imdb_id") or ""
+    if not imdb_id:
+        return {}
+    kind = "series" if c["type"] == "tv" else "movie"
+    try:
+        body = fetch(f"https://v3-cinemeta.strem.io/meta/{kind}/{imdb_id}.json")
+        data = json.loads(body.decode("utf-8"))
+        meta = data.get("meta") or {}
+        if not isinstance(meta, dict):
+            return {}
+        runtime = meta.get("runtime") or ""
+        runtime_min = 0
+        if isinstance(runtime, str):
+            for word in runtime.replace("dk", "min").replace("minutes", "min").split():
+                value = word.strip("min.: ")
+                if value.isdigit():
+                    runtime_min = int(value)
+                    break
+        rating = meta.get("imdbRating")
+        try:
+            imdb_rating = float(rating)
+        except (TypeError, ValueError):
+            imdb_rating = 0.0
+        return {
+            "title": str(meta.get("name") or "").strip(),
+            "overview": str(meta.get("description") or "").strip(),
+            "genres": [str(x).strip() for x in (meta.get("genres") or []) if str(x).strip()],
+            "runtime": runtime_min,
+            "imdb": imdb_rating,
+            "year": str(meta.get("year") or "").strip(),
+        }
+    except Exception:
+        return {}
+
+
+def tvmaze_episode(c):
+    """TVMaze fallback for a series' next and last episode when TMDB's episode data is missing."""
+    if c["type"] != "tv":
+        return {}, {}
+    imdb_id = c.get("imdb_id") or ""
+    if not imdb_id:
+        return {}, {}
+    try:
+        lookup = json.loads(fetch(
+            "https://api.tvmaze.com/lookup/shows?" + urllib.parse.urlencode({"imdb": imdb_id})
+        ).decode("utf-8"))
+        show_id = lookup.get("id")
+        if not show_id:
+            return {}, {}
+        show = json.loads(fetch(
+            f"https://api.tvmaze.com/shows/{show_id}?embed=nextepisode"
+        ).decode("utf-8"))
+        next_episode = ((show.get("_embedded") or {}).get("nextepisode") or {})
+        next_out = {}
+        if next_episode.get("airdate"):
+            next_out = {
+                "date": str(next_episode["airdate"]),
+                "season": int(next_episode.get("season") or 0),
+                "episode": int(next_episode.get("number") or 0),
+            }
+        return next_out, {}
+    except Exception:
+        return {}, {}
+
+
 def details_of(c):
     """Runtime, tagline, director, cast and similar films for the detail page."""
     try:
         extra = "credits,recommendations,watch/providers,external_ids" + (",release_dates" if c["type"] == "movie" else ",content_ratings")
         d = tmdb(f'{c["type"]}/{c["id"]}', language="tr-TR", append_to_response=extra)
     except Exception:
-        return {}
+        d = {}
+    imdb_id = ((d.get("external_ids") or {}).get("imdb_id") or d.get("imdb_id") or c.get("imdb_id") or "")
+    enriched = dict(c, imdb_id=imdb_id)
+    cinema = cinemeta_meta(enriched)
+    tv_next, tv_last = tvmaze_episode(enriched)
     credits = d.get("credits") or {}
     cast = [
         {"name": p.get("name", ""), "role": p.get("character", ""), "photo": p.get("profile_path") or ""}
@@ -253,17 +325,17 @@ def details_of(c):
         for x in (d.get("production_countries") or [])
         if isinstance(x, dict) and len(str(x.get("iso_3166_1", "")).strip()) == 2
     ]
-    return {
+    out = {
         "where": where[:4],
         "original_title": d.get("original_name") if c["type"] == "tv" else d.get("original_title", ""),
         "countries": tv_countries,
         "cert": cert_of(d, c["type"]),
         # Stremio add-ons find films by their IMDb id.
         "imdb_id": ((d.get("external_ids") or {}).get("imdb_id") or d.get("imdb_id") or ""),
-        "next_ep": next_episode(d) if c["type"] == "tv" else {},
-        "last_ep": last_episode(d) if c["type"] == "tv" else {},
+        "next_ep": ((next_episode(d) if c["type"] == "tv" and d else {}) or tv_next),
+        "last_ep": ((last_episode(d) if c["type"] == "tv" and d else {}) or tv_last),
         "release": release,
-        "runtime": (d.get("runtime") or 0) if c["type"] == "movie" else 0,
+        "runtime": ((d.get("runtime") or 0) if c["type"] == "movie" else 0) or cinema.get("runtime", 0),
         "seasons": d.get("number_of_seasons") or 0,
         # A series that has finished (ended or cancelled): all of it can be watched now.
         "ended": c["type"] == "tv" and d.get("status") in ("Ended", "Canceled"),
@@ -271,7 +343,15 @@ def details_of(c):
         "director": director,
         "cast": cast,
         "similar": similar,
+        "overview": cinema.get("overview", ""),
+        "genres": cinema.get("genres", []),
+        "cinemeta_title": cinema.get("title", ""),
+        "cinemeta_year": cinema.get("year", ""),
+        "cinemeta_imdb": cinema.get("imdb", 0.0),
     }
+    if not out["imdb_id"]:
+        out["imdb_id"] = c.get("imdb_id") or ""
+    return out
 
 
 # US ratings as the nearest Turkish age band, used only when TMDB has no Turkish one.
@@ -873,6 +953,16 @@ def entry(c, names, full):
     if not full:
         return e
     d = details_of(c)
+    if d.get("overview") and not e["overview"]:
+        e["overview"] = d["overview"]
+    if d.get("genres") and not e["genres"]:
+        e["genres"] = d["genres"]
+    if d.get("cinemeta_title") and not e["title"]:
+        e["title"] = d["cinemeta_title"]
+    if d.get("cinemeta_year") and not e["year"]:
+        e["year"] = d["cinemeta_year"]
+    if d.get("cinemeta_imdb") and not e["imdb"]:
+        e["imdb"] = d["cinemeta_imdb"]
     e["original_title"] = d.get("original_title", "")
     e["countries"] = d.get("countries", [])
     e["imdb_id"] = e["imdb_id"] or d.get("imdb_id", "")
