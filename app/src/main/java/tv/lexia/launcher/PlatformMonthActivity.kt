@@ -43,7 +43,7 @@ class PlatformMonthActivity : Activity() {
             val file = java.io.File(ctx.filesDir, "pick.json")
             val stamp = file.lastModified()
             lists?.takeIf { it.first == stamp && stamp != 0L }?.let { return it.second }
-            val o = JSONObject(file.readText())
+            val o = PickFile.json(ctx) ?: throw java.io.FileNotFoundException("pick.json")
             val small = JSONObject()
             for (k in listOf("platforms", "platform_soon")) o.optJSONArray(k)?.let { small.put(k, it) }
             o.optJSONObject("platform_logos")?.let { l ->
@@ -121,7 +121,7 @@ class PlatformMonthActivity : Activity() {
             val prefs = Prefs(ctx)
             val today = HashMap<String, Pick>()
             try {
-                val o = JSONObject(java.io.File(ctx.filesDir, "pick.json").readText())
+                val o = PickFile.json(ctx) ?: throw IllegalStateException()
                 for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history")) {
                     val a = o.optJSONArray(n) ?: continue
                     for (i in 0 until a.length()) {
