@@ -225,7 +225,7 @@ class SaverActivity : Activity() {
             main.postDelayed({
                 if (!isFinishing && films.getOrNull(index) === p) {
                     if (started++ > 0) {
-                        card.show(p, (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, prefs.watchlist.any { it.key == p.key })
+                        card.show(p, (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, prefs.watchlist.any { it.key == p.key }, tag.text.toString())
                         words.animate().alpha(0f).setDuration(450).start()
                     }
                     t.sound = prefs.saverSound == 2 || soundKeys.heard
@@ -244,6 +244,7 @@ class SaverActivity : Activity() {
         title.text = p.title
         tag.text = when {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
+            PageSaver.tags.containsKey(p.key) -> PageSaver.tags.getValue(p.key)
             p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
             else -> "GÜNÜN FİLMLERİ"
         }

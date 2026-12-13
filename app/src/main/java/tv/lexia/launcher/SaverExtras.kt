@@ -101,7 +101,10 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         setBackgroundColor(Color.argb(150, 0, 0, 0))
         addView(glow, LayoutParams(-1, -1))
         col.gravity = Gravity.CENTER_HORIZONTAL
-        label.letterSpacing = 0.32f
+        label.letterSpacing = 0.26f
+        label.maxLines = 1
+        label.ellipsize = android.text.TextUtils.TruncateAt.END
+        label.maxWidth = ui.u(1400)
         logo.adjustViewBounds = true
         logo.maxWidth = ui.u(620)
         logo.maxHeight = ui.u(170)
@@ -122,9 +125,11 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         addView(col, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
     }
 
-    /** [p] comes next; [picture] (its backdrop) gives the colour. */
-    fun show(p: Pick, picture: Bitmap?, inList: Boolean) {
+    /** [p] comes next; [picture] (its backdrop) gives the colour; [kind] the screensaver's heading for it. */
+    fun show(p: Pick, picture: Bitmap?, inList: Boolean, kind: String = "") {
         film = p
+        // Where it comes from: "SIRADAKİ  ·  PLATFORMA GELİYOR  ·  20 ARALIK".
+        label.text = if (kind.isBlank()) "SIRADAKİ" else "SIRADAKİ  ·  " + kind.trim()
         val c = picture?.let { Fx.accent(it) }?.takeIf { it != 0 } ?: Color.parseColor("#E8DCC8")
         label.setTextColor(c)
         glow.background = GradientDrawable().apply {
