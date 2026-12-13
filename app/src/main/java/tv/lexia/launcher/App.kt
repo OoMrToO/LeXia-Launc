@@ -28,6 +28,8 @@ class App : Application() {
         super.onCreate()
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
+        // The day's film list starts being read now, while the home screen is built (PickFile).
+        PickFile.warm(this)
         Guard.started(this)
         // Before any page reads a title's key: the kept titles, under one lasting key each.
         TitleIds.init(this)

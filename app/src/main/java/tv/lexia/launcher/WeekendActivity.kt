@@ -357,7 +357,7 @@ class WeekendActivity : Activity() {
     /** This week's pages, from the saved film list; empty pages are left out. */
     private fun load(): List<Section> {
         val o = try {
-            JSONObject(java.io.File(filesDir, "pick.json").readText())
+            PickFile.json(this) ?: return emptyList()
         } catch (e: Exception) {
             return emptyList()
         }
