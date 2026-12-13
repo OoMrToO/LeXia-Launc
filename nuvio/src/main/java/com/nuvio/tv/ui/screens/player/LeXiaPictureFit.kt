@@ -27,6 +27,11 @@ import kotlin.math.roundToInt
  */
 object LeXiaPictureFit {
 
+    /** What the last fit did, for "Teknik bilgi": the fit, the picture's size, cut or not. */
+    @Volatile
+    var status: String = ""
+        private set
+
     fun attach(activity: Activity) {
         val root = activity.window.decorView
         val fixer = Fixer()
@@ -57,16 +62,22 @@ object LeXiaPictureFit {
             val mode = view.getTag(R.id.player_view_aspect_mode_tag) as? AspectMode ?: return
             val w = frame.width
             val h = frame.height
-            if (w <= 0 || h <= 0) return
-            val key = "$mode|$w|$h|${view.width}x${view.height}|${frame.scaleX}|${frame.scaleY}"
+            if (w <= 0 || h <= 0 || view.width <= 0 || view.height <= 0) return
+            val video = readExoVideoAspectRatio(view)
+            val exo = view.player as? androidx.media3.exoplayer.ExoPlayer
+            // The surface itself is in the key: a new one (another source) starts full again, and the
+            // film's shape too (a zoom asked before the film's size was known was never given).
+            val key = "$mode|$w|$h|${view.width}x${view.height}|${frame.scaleX}|${frame.scaleY}|$video|" +
+                "${System.identityHashCode(surface)}|${surface.layoutParams?.width}x${surface.layoutParams?.height}"
             if (key == applied) return
 
-            val video = readExoVideoAspectRatio(view)
-            if (mode == AspectMode.ORIGINAL || video == null || video <= 0f || view.width <= 0 || view.height <= 0) {
+            if (mode == AspectMode.ORIGINAL || video == null || video <= 0f) {
                 // Nuvio's own fit: the picture fills its frame again.
                 resized?.get()?.takeIf { it === surface }?.let { setSize(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
                 resized = null
-                applied = key
+                scaling(exo, cropping = false)
+                status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""} · ${w}×$h"
+                applied = key(mode, view, frame, surface, video)
                 return
             }
 
@@ -74,7 +85,6 @@ object LeXiaPictureFit {
             val scale = resolveAspectScale(mode, view.width.toFloat() / view.height, video)
             val sx = frame.scaleX.takeIf { abs(it - 1f) > 0.001f } ?: scale.scaleX
             val sy = frame.scaleY.takeIf { abs(it - 1f) > 0.001f } ?: scale.scaleY
-            // … given to the picture as its size instead, centred on the frame and cut at the screen.
             listOf(frame, surface).forEach {
                 it.scaleX = 1f; it.scaleY = 1f
                 it.translationX = 0f; it.translationY = 0f
@@ -82,9 +92,50 @@ object LeXiaPictureFit {
             frame.clipChildren = false
             frame.clipToPadding = false
             view.clipChildren = true
-            setSize(surface, (w * sx).roundToInt().coerceAtLeast(1), (h * sy).roundToInt().coerceAtLeast(1))
+            val tw = (w * sx).roundToInt().coerceAtLeast(1)
+            val th = (h * sy).roundToInt().coerceAtLeast(1)
+            // … given to the picture as its real size. Past the screen's edges many TVs' video layer
+            // squeezes the whole picture back into what is on screen (TV, 13 Aralık: "hâlâ
+            // çalışmıyor"). So the picture is kept on the screen, and the film fills it and is cut by
+            // the decoder (it keeps its shape: the same picture as the zoom, without leaving the
+            // screen). Genişlet fills it without cutting. Only a zoom wider and taller than the
+            // screen (a 16:9 film zoomed) still has to reach past the edges.
+            val over = tw > view.width + 1 && th > view.height + 1
+            if (over) {
+                setSize(surface, tw, th)
+                scaling(exo, cropping = false)
+            } else {
+                setSize(surface, minOf(tw, view.width), minOf(th, view.height))
+                scaling(exo, cropping = mode != AspectMode.STRETCH)
+            }
             resized = WeakReference(surface)
-            applied = "$mode|$w|$h|${view.width}x${view.height}|1.0|1.0"
+            val lp = surface.layoutParams
+            status = "${modeName(mode)} · ${lp?.width}×${lp?.height} / ekran ${view.width}×${view.height}" +
+                (if (over) " · taşıyor" else if (mode != AspectMode.STRETCH) " · kırpılıyor" else "") +
+                (if (exo == null) " · çözücü yok" else "")
+            applied = key(mode, view, frame, surface, video)
+        }
+
+        private fun modeName(mode: AspectMode) = when (mode) {
+            AspectMode.ORIGINAL -> "Sığdır"
+            AspectMode.FULL_SCREEN -> "Kırp"
+            AspectMode.STRETCH -> "Genişlet"
+            AspectMode.SLIGHT_ZOOM -> "Hafif yakınlaştırma"
+            AspectMode.CINEMA_ZOOM -> "Sinema yakınlaştırma"
+            AspectMode.VERTICAL_STRETCH -> "Yüksekliğe sığdır"
+            AspectMode.HORIZONTAL_STRETCH -> "Genişliğe sığdır"
+        }
+
+        private fun key(mode: AspectMode, view: View, frame: View, surface: View, video: Float?) =
+            "$mode|${frame.width}|${frame.height}|${view.width}x${view.height}|${frame.scaleX}|${frame.scaleY}|$video|" +
+                "${System.identityHashCode(surface)}|${surface.layoutParams?.width}x${surface.layoutParams?.height}"
+
+        /** The decoder fills the picture and cuts what is past it ([cropping]), or fits it whole. */
+        private fun scaling(exo: androidx.media3.exoplayer.ExoPlayer?, cropping: Boolean) {
+            exo ?: return
+            val want = if (cropping) androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                else androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+            runCatching { if (exo.videoScalingMode != want) exo.videoScalingMode = want }
         }
 
         // The other player (mpv): its fits were a scale of its view too, which these TVs ignore
@@ -132,6 +183,7 @@ object LeXiaPictureFit {
             // Needing the film's shape and not knowing it yet: asked again on a later frame.
             val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
             if (ok && (!needsVideo || video != null)) mpvApplied = key
+            status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
         }
 
         private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)

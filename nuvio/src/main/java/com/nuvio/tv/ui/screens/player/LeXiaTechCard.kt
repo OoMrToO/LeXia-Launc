@@ -94,6 +94,8 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
                 ?: m?.let { mm -> runCatching { (mm.getPropertyInt("frame-drop-count") ?: 0) + (mm.getPropertyInt("decoder-frame-drop-count") ?: 0) }.getOrNull() }
                 ?: 0
             out.add("Atlanan kare" to if (dropped == 0) "Yok" else "$dropped")
+            // What the "Görüntü" fit really did (TV, 13 Aralık: none of the fits showed).
+            LeXiaPictureFit.status.takeIf { it.isNotEmpty() }?.let { out.add("Sığdırma" to it) }
             val newlyDropped = if (lastDropped >= 0) dropped - lastDropped else 0
             if (lastDropped < 0 || now - lastAt > 10_000L) {
                 lastDropped = dropped

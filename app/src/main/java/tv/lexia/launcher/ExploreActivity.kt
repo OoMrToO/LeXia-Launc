@@ -1206,6 +1206,8 @@ class ExploreActivity : Activity() {
         stage.feature(all.filter { it.backdrop.isNotEmpty() }.take(6).ifEmpty { all.take(6) }, "PLATFORMLARA YENİ GELENLER")
         val week = all.filter { (Episodes.daysUntil(it.added) ?: 1) in -6..0 }
         addRow("Bu hafta platformlara gelenler", week, style = Style.ARRIVAL)
+        // Turkish films and series sank under the dated arrivals, past the rows' first 20 (TV, 13 Aralık).
+        addRow("Platformlarda yerli yapımlar", all.filter { isTurkish(it) }, style = Style.ARRIVAL)
         addRow("Yakında platformlarda", soon.filterNot(hidden), style = Style.SOON)
         addRow("Yeni gelen filmler", all.filter { !it.isSeries }, style = Style.ARRIVAL)
         addRow("Yeni diziler ve yeni sezonlar", all.filter { it.isSeries }, style = Style.ARRIVAL)
@@ -1476,15 +1478,23 @@ class ExploreActivity : Activity() {
                         runOnUiThread {
                             if (isFinishing || g != gen) return@runOnUiThread
                             val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-                            line.removeView(c)
+                            // The new cards go in before the "Daha fazla" card and take the remote; only
+                            // then is that card taken away. Taken first, the remote fell elsewhere for a
+                            // moment and the list jumped (kumanda kayması).
+                            val had = (c.tag as View).hasFocus()
                             if (fresh.isEmpty() && next.isEmpty()) {
+                                if (had) (line.getChildAt(line.indexOfChild(c) - 1)?.tag as? View)?.requestFocus()
+                                line.removeView(c)
                                 Glass.toast(this, "Bu satırda başka yapım bulunamadı")
                                 return@runOnUiThread
                             }
                             var first: View? = null
-                            fresh.forEach { p -> val v = make(p); line.addView(v); if (first == null) first = v.tag as View }
+                            var at = line.indexOfChild(c)
+                            fresh.forEach { p -> val v = make(p); line.addView(v, at++); if (first == null) first = v.tag as View }
+                            line.removeView(c)
+                            moreCard = null
                             addMoreCard()
-                            (first ?: (moreCard?.tag as? View))?.requestFocus()
+                            if (had || currentFocus == null) (first ?: (moreCard?.tag as? View))?.requestFocus()
                         }
                     }.start()
                 }
@@ -1492,11 +1502,15 @@ class ExploreActivity : Activity() {
             }
         }
         if (!online) return
-        if (start.isEmpty()) {
+        if (start.size < 10) {
             // A row fed only by TMDB shows once its first page came; with nothing, it is not shown
             // (TV, 13 Aralık: "Bu hafta dijitalde yeni" stood with only its "Daha fazla" card).
-            label.visibility = View.GONE
-            scroll.visibility = View.GONE
+            // A short row gets TMDB's first page too, so it is not 3 cards and "Daha fazla".
+            val hidden = start.isEmpty()
+            if (hidden) {
+                label.visibility = View.GONE
+                scroll.visibility = View.GONE
+            }
             val g = gen
             Thread {
                 val next = try { more(page) } catch (e: Exception) { emptyList() }
@@ -1504,7 +1518,7 @@ class ExploreActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || g != gen) return@runOnUiThread
                     val fresh = next.filter { seen.add(seenKey(it)) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-                    if (fresh.isEmpty()) {
+                    if (fresh.isEmpty() && hidden) {
                         grid.removeView(label)
                         grid.removeView(scroll)
                         return@runOnUiThread
@@ -1513,6 +1527,9 @@ class ExploreActivity : Activity() {
                     label.visibility = View.VISIBLE
                     scroll.visibility = View.VISIBLE
                     addMoreCard()
+                    // A row that shows up above the remote moves the rows under it: the chosen row is
+                    // put back in its place, so the list does not slide away under the remote.
+                    if (hidden) currentFocus?.let { f -> grid.post { if (f.isAttachedToWindow && f.hasFocus()) settleRow(f) } }
                 }
             }.start()
             return

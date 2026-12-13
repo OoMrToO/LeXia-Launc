@@ -43,8 +43,8 @@ def info(m, kind):
         "year": date[:4],
         "kind": "Dizi" if is_tv else "Film",
         "rating": round(m.get("vote_average") or 0, 1),
-        "overview": m["overview"],
-        "backdrop": m["backdrop_path"],
+        "overview": m.get("overview") or "",
+        "backdrop": m.get("backdrop_path") or "",
         "poster": m.get("poster_path") or "",
         "release_date": date,
         "popularity": m.get("popularity") or 0,
@@ -598,15 +598,59 @@ NETWORKS = {
 NETWORK_PAGES = 50
 
 
+# Each platform's channel logo on TMDB (a white-on-clear word mark), for the app's platform chips.
+NETWORK_LOGOS = {}
+# Channel ids found by looking at Turkish series when the fixed one no longer answers to its name
+# (Gain: 0 titles on 13 Aralık), kept in platform_seen.json under "_nets".
+FOUND_NETWORKS = {}
+
+
+def find_networks(word):
+    """Channel ids whose name holds [word], from the channels of Turkey's popular series."""
+    found = set()
+    for page in (1, 2, 3):
+        try:
+            res = tmdb_retry("discover/tv", language="tr-TR", with_origin_country="TR",
+                             sort_by="popularity.desc", page=page)["results"]
+        except Exception:
+            break
+        for m in res:
+            try:
+                d = tmdb_retry(f"tv/{m['id']}")
+            except Exception:
+                continue
+            for n in d.get("networks") or []:
+                if word in (n.get("name") or "").casefold().split() or (n.get("name") or "").casefold() == word:
+                    found.add(str(n.get("id")))
+        if found:
+            break
+    return sorted(found)
+
+
 def networks_of(pname):
     ids, word = NETWORKS.get(pname, ((), ""))
     ok = []
-    for i in ids:
+    for i in list(ids) + [x for x in FOUND_NETWORKS.get(pname, []) if x not in ids]:
         try:
-            if word in (tmdb_retry(f"network/{i}").get("name") or "").casefold():
+            d = tmdb_retry(f"network/{i}")
+            if word in (d.get("name") or "").casefold():
                 ok.append(i)
+                if d.get("logo_path") and pname not in NETWORK_LOGOS:
+                    NETWORK_LOGOS[pname] = d["logo_path"]
         except Exception:
             pass
+    if ids and not ok:
+        found = find_networks(word)
+        print(f"{pname}: kanal kimliği {'/'.join(ids)} artık bu adda değil; bulunan: {found or 'yok'}")
+        FOUND_NETWORKS[pname] = found
+        for i in found:
+            try:
+                d = tmdb_retry(f"network/{i}")
+                ok.append(i)
+                if d.get("logo_path") and pname not in NETWORK_LOGOS:
+                    NETWORK_LOGOS[pname] = d["logo_path"]
+            except Exception:
+                pass
     return "|".join(ok)
 SEEN_VERSION = 2
 
@@ -707,9 +751,13 @@ def platforms(today):
     if seen_all.get("_v") != SEEN_VERSION:
         # The old memory came from a small sample: started again from the whole catalogs.
         seen_all = {"_v": SEEN_VERSION}
+    FOUND_NETWORKS.update(seen_all.get("_nets") or {})
     seasons = {}
     out, coming = [], []
-    usable = lambda m: m.get("backdrop_path") and m.get("overview") and m.get("poster_path")
+    # A Turkish title often has no wide picture (or summary) on TMDB yet: its poster is enough
+    # (the app shows a poster card then); others still need all three.
+    local = lambda m: m.get("original_language") == "tr" or "TR" in (m.get("origin_country") or [])
+    usable = lambda m: m.get("poster_path") and (local(m) or (m.get("backdrop_path") and m.get("overview")))
     for pname, catalog in sorted(providers.items(), key=lambda item: (item[1]["priority"], item[0])):
         provider_ids = "|".join(sorted(catalog["ids"]))
         by_provider = {"watch_region": "TR", "with_watch_providers": provider_ids, "with_watch_monetization_types": "flatrate"}
@@ -772,8 +820,12 @@ def platforms(today):
                 c["added"], c["season_new"] = start, True
                 got.append(c)
         got.sort(key=lambda c: (c["added"], c["release_date"], c["popularity"]), reverse=True)
-        films = [c for c in got if c["type"] == "movie"][:20]
-        shows = [c for c in got if c["type"] == "tv"][:15]
+        # Turkish titles past the cut are kept too (up to 6 more each): they sank under the dated ones.
+        tr = lambda c: c.get("lang") == "tr" or "TR" in (c.get("countries") or [])
+        def cut(items, n):
+            return items[:n] + [c for c in items[n:] if tr(c)][:6]
+        films = cut([c for c in got if c["type"] == "movie"], 20)
+        shows = cut([c for c in got if c["type"] == "tv"], 15)
         out.extend(dict(c, provider=pname) for c in films + shows)
 
         # Announced: new seasons of its series, and new series of the platform's own channel.
@@ -813,8 +865,11 @@ def platforms(today):
                     soon.append(c)
         soon.sort(key=lambda c: (c["added"], -c["popularity"]))
         coming.extend(dict(c, provider=pname) for c in soon[:12])
-    for pname in [p for p in seen_all if p != "_v" and p not in TURKEY_PLATFORMS]:
+    for pname in [p for p in seen_all if not p.startswith("_") and p not in TURKEY_PLATFORMS]:
         del seen_all[pname]
+    seen_all["_nets"] = {k: v for k, v in FOUND_NETWORKS.items() if v}
+    if not seen_all["_nets"]:
+        del seen_all["_nets"]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(seen_all, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return out, coming
@@ -843,15 +898,19 @@ def local_titles(today):
 
 def digital(today):
     """Exact Turkish digital-release entries for the next 45 days, resolved with TMDB."""
-    now = today.strftime("%Y-%m-%d")
+    # From a week back: Keşfet's "Dijitalde yeni ve yakında" shows what came out lately, then what comes.
+    now = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     end = (today + datetime.timedelta(days=45)).strftime("%Y-%m-%d")
     out = []
     try:
-        candidates = tmdb(
-            "discover/movie", language="tr-TR", region="TR", with_release_type="4",
-            sort_by="popularity.desc",
-            **{"release_date.gte": now, "release_date.lte": end, "vote_count.gte": "20"}
-        )["results"]
+        # No vote count: a film not out yet has few votes (with 20 asked, one film came on 13 Aralık).
+        candidates = []
+        for page in (1, 2):
+            candidates += tmdb(
+                "discover/movie", language="tr-TR", region="TR", with_release_type="4",
+                sort_by="popularity.desc", page=page,
+                **{"release_date.gte": now, "release_date.lte": end}
+            )["results"]
         seen = set()
         for m in candidates:
             if not (m.get("poster_path") and m.get("backdrop_path") and m.get("overview")):
@@ -867,7 +926,7 @@ def digital(today):
     except Exception as e:
         print("Dijital çıkışlar alınamadı:", e)
     out.sort(key=lambda c: c["digital"])
-    return out[:20]
+    return out[:30]
 
 
 def digital_date(c):
@@ -1066,6 +1125,7 @@ def main():
     soon = [full(c) for c in coming]
     # Only keep films whose Turkish date is really ahead, soonest first.
     today = now.strftime("%Y-%m-%d")
+    week_ago = (now - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     soon = sorted((e for e in soon if e.get("release", "") > today), key=lambda e: e["release"])
     out = {
         "date": now.strftime("%Y-%m-%d"),
@@ -1079,11 +1139,14 @@ def main():
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
         "local": [full(c) for c in local][:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
-        "digital": [d for d in (dict(full(c), digital=digital_date(c)) for c in dig) if d.get("digital", "") >= today][:10],
+        # From a week back (Keşfet's "Dijitalde yeni ve yakında"); digital() already found each date.
+        "digital": [dict(full(c), digital=c["digital"]) for c in dig if c.get("digital", "") >= week_ago][:30],
         # What came to each platform in the last 30 days, newest first: at most 8 films and 6 series.
         "platforms": best_streaming(streaming, full),
         # Announced on the platforms in the next 60 days (new series, new seasons), soonest first.
         "platform_soon": sorted(best_streaming(platform_soon, full), key=lambda e: e["added"]),
+        # Each platform's logo (TMDB channel word mark), for the platform chips.
+        "platform_logos": dict(sorted(NETWORK_LOGOS.items())),
         "soon": soon,
         # Only films worth seeing again: IMDb 6.5 or more (TMDB's score if IMDb has none yet).
         "history": [dict(full(c), years=c["years"]) for c in history][:8],
