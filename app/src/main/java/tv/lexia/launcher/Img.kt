@@ -169,7 +169,7 @@ object Img {
         // A thread each, as before: a big picture never waits behind another one stuck on a slow
         // connection (a shared queue could hold a film page's picture for its whole timeout).
         // [urgent] (a platform's logo): not behind a row of posters either.
-        if (big || urgent) Thread(job).start() else run(a, job)
+        if (big || urgent) Thread { Perf.belowScreen(); job.run() }.start() else run(a, job)
     }
 
     /**

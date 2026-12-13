@@ -57,7 +57,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         try {
             val f = java.io.File(a.filesDir, "pick.json")
             if (f.exists()) {
-                val o = JSONObject(f.readText())
+                val o = PickFile.json(a) ?: return
                 fun list(k: String): List<Pick> {
                     val arr = o.optJSONArray(k) ?: return emptyList()
                     return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { runCatching { Pick.from(it) }.getOrNull() } }.filter { it.backdrop.isNotEmpty() }

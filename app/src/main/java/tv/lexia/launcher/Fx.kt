@@ -560,7 +560,25 @@ object Fx {
         private val start = android.os.SystemClock.uptimeMillis()
         private val move = android.graphics.Matrix()
         private var madeFor = 0
-        private val tick = Runnable { invalidateSelf() }
+        private val seen = android.graphics.Rect()
+        /**
+         * The light moves only on cards in sight: a card off screen (further along a row, or in a
+         * row below) asked the whole screen to be drawn again 30 times a second for its first six
+         * seconds, a hundred cards at once at start (kasma). Off screen it only looks again now and
+         * then, and moves again as soon as it comes into sight.
+         */
+        private val tick: Runnable = Runnable { step() }
+
+        private fun step() {
+            if (onScreen()) invalidateSelf()
+            else if (!lite && isVisible && android.os.SystemClock.uptimeMillis() - start <= 6000L)
+                scheduleSelf(tick, android.os.SystemClock.uptimeMillis() + 150)
+        }
+
+        private fun onScreen(): Boolean {
+            val v = callback as? View ?: return true
+            return v.isAttachedToWindow && v.isShown && v.getGlobalVisibleRect(seen)
+        }
 
         override fun draw(canvas: Canvas) {
             val b = bounds

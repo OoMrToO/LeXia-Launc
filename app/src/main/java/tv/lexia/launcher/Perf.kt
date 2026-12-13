@@ -65,6 +65,15 @@ internal object Perf {
     fun pictureCacheMb(heap: Int = heapMb, tight: Boolean = this.tight): Int =
         minOf(if (tight) 24 else 48, heap / 8).coerceAtLeast(4)
 
+    /**
+     * The home screen's full-screen pictures (about 8 MB each): four on a tight TV (the page cache
+     * halves what is asked there), six on an ordinary one, eight on a roomy one. It was a fifth of the heap, up to 96 MB (twelve pictures),
+     * which on a 2 GB TV left the player short and Android then closed the home screen behind it
+     * (coming back opened it from scratch, slowly). The next film's picture is still read ahead.
+     */
+    fun backdropCacheMb(heap: Int = heapMb, tier: Int = this.tier): Int =
+        minOf(when (tier) { 0 -> 64; 2 -> 64; else -> 48 }, heap / 5).coerceAtLeast(16)
+
     /** A page's own picture cache of [wanted] MB, smaller on a tight TV. */
     fun pageCacheMb(wanted: Int): Int = if (tight) maxOf(4, wanted / 2) else wanted
 
@@ -79,6 +88,11 @@ internal object Perf {
                 r.run()
             }, "lexia-$name-${n.incrementAndGet()}").also { it.isDaemon = true }
         }
+    }
+
+    /** Puts the calling thread a little below the screen and the remote (as [quietThreads]). */
+    fun belowScreen() {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE) } catch (_: Throwable) {}
     }
 
     private val lane = ThreadPoolExecutor(
