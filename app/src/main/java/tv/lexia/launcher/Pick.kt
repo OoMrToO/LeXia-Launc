@@ -140,13 +140,18 @@ class Pick(
             val c = x.optJSONArray("cast")
             val s = x.optJSONArray("similar")
             val kind = if (x.optString("type") == "tv") "tv" else "movie"
+            // Where TMDB has no Turkish summary, slogan or name, Gemini's (Smart), if it was asked.
+            val ai = Smart.get(kind, x.optInt("id", 0))
+            val title = x.optString("title").let { t ->
+                if (ai != null && ai.title.isNotBlank() && t.isNotBlank() && t == x.optString("original_title")) ai.title else t
+            }
             return Pick(
-                x.optString("title"), x.optString("meta"), x.optString("overview"),
+                title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 safe(x.optString("backdrop"), imagePath), x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
                 safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
-                safe(x.optString("poster"), imagePath), x.optString("tagline"), x.optString("director"),
+                safe(x.optString("poster"), imagePath), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
                 (0 until (c?.length() ?: 0)).map {
                     val o = c!!.getJSONObject(it)
                     CastMember(o.optString("name"), o.optString("role"), safe(o.optString("photo"), imagePath))

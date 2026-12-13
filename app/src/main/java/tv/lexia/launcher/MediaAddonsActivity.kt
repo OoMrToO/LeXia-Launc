@@ -37,6 +37,15 @@ class MediaAddonsActivity : Activity() {
     /** Providers waiting for their try, or being tried now. */
     private val testing: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
 
+    /** The provider repositories opened on this page (closed again next time). */
+    private val openRepos = HashSet<String>()
+
+    private companion object {
+        const val SOURCE = 0
+        const val SUBTITLE = 1
+        const val INFO = 2
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
@@ -174,12 +183,17 @@ class MediaAddonsActivity : Activity() {
 
         nuvioRepos.forEach { repo -> list.addView(repoCard(repo), cardParams()) }
 
-        if (addons.isNotEmpty()) {
-            list.addView(ui.label("STREMIO EKLENTİLERİ", C.TEXT3), LinearLayout.LayoutParams(-2, -2).apply {
+        // Each add-on under what it is for: sources, subtitles, or information (episode lists, catalogs).
+        for ((group, title) in listOf(SOURCE to "KAYNAK EKLENTİLERİ", SUBTITLE to "ALTYAZI EKLENTİLERİ", INFO to "BİLGİ EKLENTİLERİ")) {
+            val members = addons.filter { groupOf(it) == group }
+            if (members.isEmpty()) continue
+            list.addView(ui.label(title, C.TEXT3), LinearLayout.LayoutParams(-2, -2).apply {
                 leftMargin = ui.u(8); topMargin = ui.u(18); bottomMargin = ui.u(14)
             })
+            members.forEachIndexed { i, addon ->
+                list.addView(addonCard(addon, members.getOrNull(i - 1), members.getOrNull(i + 1)), cardParams())
+            }
         }
-        addons.forEachIndexed { index, addon -> list.addView(addonCard(addon, index, addons.lastIndex), cardParams()) }
 
         val target = focusedKey?.let { list.findViewWithTag<View>(it) ?: root.findViewWithTag<View>(it) }
         list.post {
@@ -204,6 +218,15 @@ class MediaAddonsActivity : Activity() {
         ), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(4); bottomMargin = ui.u(16) })
 
         val repoActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        // Closed at first (TV, 13 Aralık: the open lists made the page endless); OK opens its providers.
+        val open = repo.id in openRepos
+        repoActions.addView(action(if (open) "Sağlayıcıları gizle  ▴" else "Sağlayıcılar (${repo.scrapers.size})  ▾").apply {
+            tag = "open:${repo.id}"
+            setOnClickListener {
+                if (open) openRepos.remove(repo.id) else openRepos.add(repo.id)
+                renderAddons()
+            }
+        })
         val allEnabled = repo.scrapers.all { it.enabled }
         repoActions.addView(action(if (allEnabled) "Tümünü kapat" else "Tümünü aç").apply {
             tag = "all:${repo.id}"
@@ -211,8 +234,8 @@ class MediaAddonsActivity : Activity() {
                 nuvioRepository.setAllScrapersEnabled(repo.id, !allEnabled)
                 renderAddons()
             }
-        })
-        repoActions.addView(action("Hepsini dene").apply {
+        }, gap())
+        if (open) repoActions.addView(action("Hepsini dene").apply {
             tag = "testall:${repo.id}"
             setOnClickListener { test(repo.scrapers.filter { it.enabled }.ifEmpty { repo.scrapers }) }
         }, gap())
@@ -225,6 +248,7 @@ class MediaAddonsActivity : Activity() {
             setOnClickListener { confirmRemoveNuvio(repo.id, Names.shown(repo.name)) }
         }, gap())
         card.addView(repoActions)
+        if (!open) return card
 
         // The providers, each on a line of the glass pane, a hairline between them.
         val pane = LinearLayout(this).apply {
@@ -328,9 +352,17 @@ class MediaAddonsActivity : Activity() {
     /** The add-ons' records, read once per page. */
     private val records by lazy { memory.addonRecords() }
 
-    private fun addonCard(addon: InstalledMediaAddon, index: Int, last: Int): View {
+    private fun groupOf(a: InstalledMediaAddon): Int = when {
+        "stream" in a.resources -> SOURCE
+        a.resources.any { it.startsWith("subtitle", true) } -> SUBTITLE
+        else -> INFO
+    }
+
+    /** [before] and [after]: its neighbours in its own group, for Yukarı and Aşağı. */
+    private fun addonCard(addon: InstalledMediaAddon, before: InstalledMediaAddon?, after: InstalledMediaAddon?): View {
         val card = card()
-        card.addView(ui.label("STREMIO  ·  SÜRÜM ${addon.version}".uppercase(java.util.Locale.forLanguageTag("tr-TR")), C.TEXT3))
+        val kind = when (groupOf(addon)) { SOURCE -> "KAYNAK"; SUBTITLE -> "ALTYAZI"; else -> "BİLGİ" }
+        card.addView(ui.label("$kind  ·  SÜRÜM ${addon.version}".uppercase(java.util.Locale.forLanguageTag("tr-TR")), C.TEXT3))
         card.addView(ui.text(addon.name, 36, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
         val gives = listOfNotNull(
             "Kaynak".takeIf { "stream" in addon.resources },
@@ -365,18 +397,22 @@ class MediaAddonsActivity : Activity() {
             repository.setEnabled(addon.baseUrl, !addon.enabled)
             renderAddons()
         })
-        if (index > 0) button("Yukarı", "up") {
-            repository.move(addon.baseUrl, -1)
+        // Past its neighbour in the group (other groups' add-ons may stand between them in the saved order).
+        fun moveTo(other: InstalledMediaAddon) {
+            val all = repository.installedAddons()
+            val from = all.indexOfFirst { it.baseUrl == addon.baseUrl }
+            val to = all.indexOfFirst { it.baseUrl == other.baseUrl }
+            if (from < 0 || to < 0) return
+            val step = if (to > from) 1 else -1
+            repeat(kotlin.math.abs(to - from)) { repository.move(addon.baseUrl, step) }
             renderAddons()
         }
-        if (index < last) button("Aşağı", "down") {
-            repository.move(addon.baseUrl, 1)
-            renderAddons()
-        }
+        if (before != null) button("Yukarı", "up") { moveTo(before) }
+        if (after != null) button("Aşağı", "down") { moveTo(after) }
         if (addon.configurable) button("Ayarları", "conf") { showConfigure(addon) }
         button("Güncelle", "refresh") { refreshAddon(addon) }
         button("Kaldır", "rm") {
-            Dialogs.confirm(this, "${addon.name} kaldırılsın mı?", "Kaynak listesinden çıkar.") {
+            Dialogs.confirm(this, "${addon.name} kaldırılsın mı?", "Eklenti listesinden çıkar.") {
                 repository.removeAddon(addon.baseUrl)
                 renderAddons()
             }

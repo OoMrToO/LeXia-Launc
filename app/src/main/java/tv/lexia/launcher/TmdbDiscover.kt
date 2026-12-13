@@ -368,10 +368,12 @@ internal object TmdbDiscover {
         val tmdbId = o.optInt("id")
         val tmdbScore = Math.round(o.optDouble("vote_average", 0.0) * 10) / 10.0
         score["$kind:$tmdbId"] = tmdbScore
+        val ai = Smart.get(kind, tmdbId)
+        val original = o.optString(if (kind == "tv") "original_name" else "original_title")
         return Pick(
-            title = title,
+            title = if (ai != null && ai.title.isNotBlank() && title == original) ai.title else title,
             meta = "",
-            overview = o.optString("overview"),
+            overview = o.optString("overview").ifBlank { ai?.overview.orEmpty() },
             backdrop = o.optString("backdrop_path").takeIf { it.startsWith("/") } ?: poster,
             reason = "",
             trailer = "",
@@ -622,6 +624,18 @@ internal object TmdbDiscover {
      * list: its trailers, title logo, length, cast, director and IMDb id, from its full TMDB page.
      * Null when TMDB cannot be reached or the title has no id.
      */
+    /**
+     * A title the owner opened that Gemini was not asked about (Smart): asked once, with TMDB's
+     * English summary and slogan where the Turkish ones are missing. Blocking; the page's own call only.
+     */
+    fun learn(p: Pick): Pick {
+        if (!Smart.enabled || p.id <= 0 || Smart.get(p) != null) return p
+        val kind = if (p.isSeries) "tv" else "movie"
+        val en = if (p.overview.isBlank() || p.tagline.isBlank()) get("$kind/${p.id}", emptyMap(), "en-US") else null
+        Smart.learn(p, en?.optString("overview").orEmpty(), en?.optString("tagline").orEmpty()) ?: return p
+        return try { Pick.from(p.toJson()) } catch (e: Exception) { p }
+    }
+
     fun complete(p: Pick): Pick? {
         if (p.id <= 0) return null
         val kind = if (p.isSeries) "tv" else "movie"
@@ -675,7 +689,7 @@ internal object TmdbDiscover {
         if (p.originalTitle.isBlank()) {
             o.optString(if (kind == "tv") "original_name" else "original_title").takeIf { it.isNotBlank() }?.let { out.put("original_title", it) }
         }
-        // Turkish only (13 Aralık, user: no English summaries).
+        // Turkish only (13 Aralık, user: no English summaries); what is missing Gemini may add (Smart).
         if (p.overview.isBlank()) out.put("overview", o.optString("overview"))
         if (p.tagline.isBlank()) out.put("tagline", o.optString("tagline"))
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")

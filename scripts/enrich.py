@@ -1,0 +1,387 @@
+"""Fills what TMDB leaves empty in pick.json, after pick.py, once a day on GitHub.
+
+1. Free (TMDB only, no AI): an age rating from another country, a trailer or title logo in another
+   language, a readable name for a title written in another alphabet, doubled spaces.
+2. Gemini (free key, GEMINI_KEY), each title once and kept in ai_cache.json: a Turkish summary and
+   slogan where TMDB has none (translated from English), the name it is known by in Turkey, its
+   real genres, mood, topics and a short family note. Fifteen titles a request, at most MAX_CALLS
+   requests a day; without a key or once Gemini says "enough", the step just stops.
+
+Writes pick.json back (the filled fields) and ai.json (what the TV reads next to pick.json).
+"""
+import datetime
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pick  # noqa: E402  (its TMDB helpers)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PICK = os.path.join(ROOT, "pick.json")
+CACHE = os.path.join(ROOT, "ai_cache.json")
+OUT = os.path.join(ROOT, "ai.json")
+
+KEY = os.environ.get("GEMINI_KEY", "").strip()
+# The small, free Flash-Lite; the "latest" name only if that one is gone.
+MODELS = ("gemini-3.1-flash-lite", "gemini-flash-lite-latest")
+MAX_CALLS = int(os.environ.get("GEMINI_MAX_CALLS", "40"))
+BATCH = 15
+KEEP_DAYS = 90
+
+GENRES = ["Aksiyon", "Macera", "Animasyon", "Anime", "Komedi", "Suç", "Belgesel", "Dram", "Aile",
+          "Fantastik", "Tarih", "Korku", "Müzik", "Gizem", "Romantik", "Bilim Kurgu", "Gerilim",
+          "Savaş", "Western", "Biyografi", "Spor", "Yarışma", "Gerçeklik"]
+MOODS = ["karanlık", "hafif", "gerilimli", "duygusal", "eğlenceli", "düşündürücü", "romantik",
+         "yavaş tempolu", "hızlı tempolu", "umut verici", "ürkütücü", "aileyle izlenir"]
+TOPICS = ["soygun", "zaman yolculuğu", "gerçek hikâye", "uzay", "hayatta kalma", "mahkeme", "intikam",
+          "aile", "savaş", "dedektif", "distopya", "yapay zekâ", "süper kahraman", "büyüme hikâyesi",
+          "seri katil", "casusluk", "spor", "müzik", "yol hikâyesi", "okul", "hapishane", "doğaüstü",
+          "zombi", "felaket", "siyaset", "mafya", "dönem", "aşk", "dostluk", "macera", "mizah", "doğa"]
+FAMILY = ["uygun", "dikkat", "uygun değil"]
+
+# Lists whose titles are worth a question, in order (similar films inside them are not asked).
+LISTS = ("picks", "top10", "top10tv", "platforms", "local", "cinema", "digital", "soon", "platform_soon")
+
+
+def items(d):
+    """Every title dict in pick.json, the main lists first, then the genre shelves; no similars."""
+    for name in LISTS:
+        for x in d.get(name) or []:
+            if isinstance(x, dict) and x.get("id"):
+                yield x
+    for g in d.get("genres") or []:
+        for x in (g.get("films") or []) if isinstance(g, dict) else []:
+            if isinstance(x, dict) and x.get("id"):
+                yield x
+
+
+def kid(x):
+    return f'{"tv" if x.get("type") == "tv" else "movie"}:{x["id"]}'
+
+
+# ---------- 1. Free fixes from TMDB ----------
+
+LATIN = re.compile(r"[A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛû]")
+
+
+def readable(title):
+    """Written mostly in Latin letters (Turkish included): "เพลิงพระนาง" is not."""
+    letters = [ch for ch in title if ch.isalpha()]
+    return bool(letters) and sum(1 for ch in letters if LATIN.match(ch)) >= len(letters) * 0.6
+
+
+def other_cert(d, kind):
+    """Another country's age rating when Turkey and the US have none."""
+    rows = []
+    if kind == "movie":
+        for r in (d.get("release_dates") or {}).get("results") or []:
+            for x in r.get("release_dates") or []:
+                if x.get("certification"):
+                    rows.append((r.get("iso_3166_1"), x["certification"]))
+    else:
+        rows = [(r.get("iso_3166_1"), r.get("rating")) for r in (d.get("content_ratings") or {}).get("results") or []
+                if r.get("rating")]
+    for country in ("GB", "DE", "FR", "NL", "ES", "IT", "BR", "KR", "AU", "CA"):
+        for c, v in rows:
+            if c != country:
+                continue
+            v = str(v).strip().upper()
+            if country == "GB" and v in ("U", "UC"):
+                return "Genel"
+            if country == "GB" and v == "PG":
+                return "7+"
+            band = pick.age_band(v.replace("A", ""))
+            if band:
+                return band
+    return ""
+
+
+def any_trailer(x, kind):
+    """A YouTube trailer in the film's own language (pick.py looked only at Turkish and English)."""
+    try:
+        res = pick.tmdb(f'{kind}/{x["id"]}/videos')["results"]
+    except Exception:
+        return []
+    out = []
+    for t in ("Trailer", "Teaser"):
+        for v in res:
+            if v.get("site") == "YouTube" and v.get("type") == t and v.get("key"):
+                out.append({"k": v["key"], "n": "Orijinal fragman" if t == "Trailer" else "Tanıtım"})
+    return out[:2]
+
+
+def free_fixes(d):
+    fixed = 0
+    seen = set()
+    for x in items(d):
+        k = kid(x)
+        kind = k.split(":")[0]
+        title = re.sub(r"\s{2,}", " ", (x.get("title") or "").strip())
+        if title != x.get("title"):
+            x["title"] = title
+            fixed += 1
+        need = (not x.get("cert") or not x.get("trailer") or not x.get("logo") or not readable(title))
+        if not need or k in seen:
+            continue
+        seen.add(k)
+        try:
+            extra = "release_dates" if kind == "movie" else "content_ratings"
+            dd = pick.tmdb(f'{kind}/{x["id"]}', language="en-US", append_to_response=extra)
+        except Exception:
+            continue
+        if not x.get("cert"):
+            c = other_cert(dd, kind)
+            if c:
+                x["cert"] = c
+                fixed += 1
+        if not x.get("trailer"):
+            t = any_trailer(x, kind)
+            if t:
+                x["trailer"], x["trailers"] = t[0]["k"], t
+                fixed += 1
+        if not x.get("logo"):
+            try:
+                logos = pick.tmdb(f'{kind}/{x["id"]}/images').get("logos", [])
+            except Exception:
+                logos = []
+            turkish = (dd.get("original_language") or "") == "tr"
+            path = pick.choose_logo(logos, turkish)
+            if path:
+                x["logo"] = path
+                fixed += 1
+        if not readable(title):
+            en = (dd.get("name") if kind == "tv" else dd.get("title")) or ""
+            orig = x.get("original_title") or ""
+            better = next((t for t in (en, orig) if t and readable(t)), "")
+            if better:
+                x["title"] = better
+                fixed += 1
+    # Similar films carry the same names: a fixed title is fixed there too.
+    names = {kid(x): x["title"] for x in items(d)}
+    for x in items(d):
+        for s in x.get("similar") or []:
+            if isinstance(s, dict) and s.get("id") and kid(s) in names:
+                s["title"] = names[kid(s)]
+    return fixed
+
+
+# ---------- 2. Gemini ----------
+
+PROMPT = """Sen bir Türk film ve dizi editörüsün. Sana JSON listesi halinde yapımlar veriliyor.
+Her yapım için şunları döndür (aynı sırayla, aynı "id" ile):
+- "tr_title": Yapım Türkiye'de başka bir Türkçe adla biliniyorsa o ad; emin değilsen ya da verilen ad zaten doğruysa boş bırak. Verilen adda yazım hatası varsa ("Dı$ı" gibi) düzeltilmiş adı yaz.
+- "overview": Yalnızca "need_overview" true ise: İngilizce özetin akıcı, doğal Türkçe çevirisi (en çok 3 cümle, sürprizi bozma). Değilse boş.
+- "tagline": Yalnızca "need_tagline" true ise: İngilizce sloganın kısa, etkileyici Türkçe karşılığı. Değilse boş.
+- "genres": En fazla 3 tür, yalnızca şu listeden: {genres}. "Anime" yalnızca Japon çizgi dizileri/filmleri için.
+- "moods": En fazla 3, yalnızca şu listeden: {moods}.
+- "topics": En fazla 3, yalnızca şu listeden: {topics}.
+- "family": Aile ile izlenebilirlik: "uygun", "dikkat" ya da "uygun değil".
+- "family_note": "family" uygun değilse kısa neden (en çok 4 kelime, ör. "Korkutucu sahneler var", "Şiddet yoğun", "Cinsellik içerir"); uygunsa boş.
+Bilmediğin bir yapımda uydurma: listelerden yalnızca özete göre emin olduklarını seç."""
+
+SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "id": {"type": "STRING"},
+            "tr_title": {"type": "STRING"},
+            "overview": {"type": "STRING"},
+            "tagline": {"type": "STRING"},
+            "genres": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "moods": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "topics": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "family": {"type": "STRING"},
+            "family_note": {"type": "STRING"},
+        },
+        "required": ["id", "tr_title", "overview", "tagline", "genres", "moods", "topics", "family", "family_note"],
+    },
+}
+
+
+class Enough(Exception):
+    """Gemini said no more today (limit) or cannot be used (key, model)."""
+
+
+calls = 0
+
+
+def gemini(rows):
+    global calls
+    if calls >= MAX_CALLS:
+        raise Enough("günlük tavan")
+    body = json.dumps({
+        "systemInstruction": {"parts": [{"text": PROMPT.format(
+            genres=", ".join(GENRES), moods=", ".join(MOODS), topics=", ".join(TOPICS))}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(rows, ensure_ascii=False)}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+            "responseSchema": SCHEMA,
+            "thinkingConfig": {"thinkingLevel": "minimal"},
+        },
+    }).encode("utf-8")
+    for model in MODELS:
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=body, headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
+        calls += 1
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                answer = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            if e.code in (400, 401, 403, 429):
+                try:
+                    why = e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    why = ""
+                raise Enough(f"Gemini {e.code} {why}")
+            raise
+        text = "".join(p.get("text", "") for c in answer.get("candidates") or []
+                       for p in (c.get("content") or {}).get("parts") or [])
+        return json.loads(text) if text else []
+    raise Enough("model yok")
+
+
+def clean(v, allowed, n=3):
+    return [t for t in dict.fromkeys(v or []) if t in allowed][:n]
+
+
+def short(s, n):
+    s = re.sub(r"\s+", " ", (s or "").strip())
+    return s if len(s) <= n else ""
+
+
+def ask_all(d, cache, today):
+    """Asks Gemini about the titles it has not seen yet, the main lists first."""
+    want, order = {}, []
+    for x in items(d):
+        k = kid(x)
+        if k in cache:
+            cache[k]["seen"] = today
+            continue
+        if k not in want:
+            want[k] = x
+            order.append(k)
+    if not order:
+        return 0
+    asked = 0
+    for i in range(0, len(order), BATCH):
+        rows, en = [], {}
+        for k in order[i:i + BATCH]:
+            x = want[k]
+            kind = k.split(":")[0]
+            need_o, need_t = not x.get("overview"), not x.get("tagline")
+            row = {"id": k, "kind": "dizi" if kind == "tv" else "film", "title": x.get("title", ""),
+                   "original_title": x.get("original_title", ""), "year": x.get("year", ""),
+                   "overview_tr": (x.get("overview") or "")[:500]}
+            if need_o or need_t:
+                try:
+                    dd = pick.tmdb(f'{kind}/{x["id"]}', language="en-US")
+                except Exception:
+                    dd = {}
+                en[k] = dd
+                if need_o and dd.get("overview"):
+                    row["overview_en"] = dd["overview"][:700]
+                if need_t and dd.get("tagline"):
+                    row["tagline_en"] = dd["tagline"]
+            row["need_overview"] = bool(row.get("overview_en"))
+            row["need_tagline"] = bool(row.get("tagline_en"))
+            rows.append(row)
+        try:
+            answers = gemini(rows)
+        except Enough as e:
+            print("Gemini durdu:", e)
+            break
+        except Exception as e:
+            print("Gemini cevabı okunamadı:", e)
+            continue
+        sent = {r["id"]: r for r in rows}
+        for a in answers if isinstance(answers, list) else []:
+            k = a.get("id")
+            if k not in sent:
+                continue
+            row = sent[k]
+            tr_title = short(a.get("tr_title"), 80)
+            if tr_title and tr_title.casefold() == (row["title"] or "").casefold():
+                tr_title = ""
+            cache[k] = {
+                "t": tr_title,
+                "o": short(a.get("overview"), 900) if row["need_overview"] else "",
+                "s": short(a.get("tagline"), 120) if row["need_tagline"] else "",
+                "g": clean(a.get("genres"), GENRES),
+                "m": clean(a.get("moods"), MOODS),
+                "k": clean(a.get("topics"), TOPICS),
+                "f": a.get("family") if a.get("family") in FAMILY else "",
+                "n": short(a.get("family_note"), 40) if a.get("family") in ("dikkat", "uygun değil") else "",
+                "seen": today,
+            }
+            asked += 1
+    return asked
+
+
+def apply(d, cache):
+    """Puts the Turkish summary, slogan and fixed name into pick.json itself (every TV version reads them)."""
+    n = 0
+    for x in items(d):
+        c = cache.get(kid(x))
+        if not c:
+            continue
+        if c.get("o") and not x.get("overview"):
+            x["overview"] = c["o"]
+            n += 1
+        if c.get("s") and not x.get("tagline"):
+            x["tagline"] = c["s"]
+            n += 1
+        if c.get("t") and "$" in (x.get("title") or ""):
+            x["title"] = c["t"]
+            n += 1
+    return n
+
+
+def save(path, data):
+    """Written whole or not at all: a half file would empty the TV's lists."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=path == CACHE)
+    os.replace(tmp, path)
+
+
+def main():
+    today = datetime.date.today().isoformat()
+    with open(PICK, encoding="utf-8") as f:
+        d = json.load(f)
+    fixed = free_fixes(d) if pick.TMDB else 0
+    try:
+        with open(CACHE, encoding="utf-8") as f:
+            cache = json.load(f)
+    except Exception:
+        cache = {}
+    asked = 0
+    if KEY:
+        asked = ask_all(d, cache, today)
+    else:
+        print("GEMINI_KEY yok: yalnızca TMDB düzeltmeleri.")
+    applied = apply(d, cache)
+    cut = (datetime.date.today() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
+    cache = {k: v for k, v in cache.items() if v.get("seen", "") >= cut}
+    save(CACHE, cache)
+    # The TV's copy: today's titles only, without the bookkeeping.
+    now = {kid(x) for x in items(d)}
+    tv = {k: {f: v[f] for f in ("t", "o", "s", "g", "m", "k", "f", "n") if v.get(f)}
+          for k, v in cache.items() if k in now}
+    save(OUT, {"v": 1, "date": today, "m": tv})
+    save(PICK, d)
+    print(f"Düzeltme: {fixed} TMDB, {asked} yapım Gemini'ye soruldu ({calls} istek), {applied} alan dolduruldu, "
+          f"ai.json {len(tv)} yapım.")
+
+
+if __name__ == "__main__":
+    main()

@@ -114,11 +114,6 @@
             android:screenOrientation="landscape" />
 
         <activity
-            android:name=".ReleaseTrackerActivity"
-            android:exported="false"
-            android:screenOrientation="landscape" />
-
-        <activity
             android:name=".CinemaNightActivity"
             android:exported="false"
             android:screenOrientation="landscape" />
