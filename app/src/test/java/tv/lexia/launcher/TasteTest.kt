@@ -34,6 +34,28 @@ class TasteTest {
     }
 
     @Test
+    fun topicsOfFinishedTitlesLiftOnlyAfterTwo() {
+        val tags = mapOf("A" to listOf("k:soygun"), "B" to listOf("k:soygun", "m:gerilimli"), "C" to listOf("k:zombi"), "D" to listOf("k:zombi"))
+        val of: (Pick) -> List<String> = { tags[it.title].orEmpty() }
+        val p = Taste.profile(Taste.Signals(emptyList(), emptyList(),
+            listOf(film("A", listOf("Dram")), film("B", listOf("Dram"))),
+            listOf(film("C", listOf("Dram")), film("D", listOf("Dram"))), emptyList(), tagsOf = of))
+        val heist = film("H", listOf("Western"))
+        val plain = film("P", listOf("Western"))
+        val zombie = film("Z", listOf("Western"))
+        val more: (Pick) -> List<String> = { when (it.title) { "H" -> listOf("k:soygun"); "Z" -> listOf("k:zombi"); else -> of(it) } }
+        val q = Taste.profile(Taste.Signals(emptyList(), emptyList(),
+            listOf(film("A", listOf("Dram")), film("B", listOf("Dram"))),
+            listOf(film("C", listOf("Dram")), film("D", listOf("Dram"))), emptyList(), tagsOf = more))
+        assertTrue(q.fit(heist) > q.fit(plain))
+        assertTrue(q.fit(zombie) < q.fit(plain))
+        assertEquals("k:soygun", q.likedTag(heist))
+        // "gerilimli" was in one finished film only: not a taste yet.
+        assertNull(p.likedTag(film("B", listOf("Dram"))).takeIf { it == "m:gerilimli" })
+        assertEquals(1.0, Taste.profile(signals()).fit(heist), 0.001)
+    }
+
+    @Test
     fun pagesLookedAtLatelyLiftTheirGenre() {
         val p = Taste.profile(signals(recent = listOf("Animasyon")))
         assertTrue(p.fit(film("X", listOf("Animasyon"))) > 1.0)
