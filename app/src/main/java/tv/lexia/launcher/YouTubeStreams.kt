@@ -145,7 +145,19 @@ internal object YouTubeStreams {
             } catch (_: Exception) {
                 continue
             }
-            pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits)?.let { return it }
+            val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
+            if (found.turkishSubtitles != null || answer.has("captions")) return found
+            // This app of YouTube's gave the picture but no subtitle list at all (some leave it out):
+            // the next one is asked for the subtitles only, so they still come from YouTube in step.
+            for (other in clients) {
+                if (other === client || Thread.currentThread().isInterrupted) continue
+                val more = try { player(id, other) } catch (_: Exception) { continue }
+                if (!more.has("captions")) continue
+                val subtitles = turkishSubtitles(more) ?: return found
+                return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
+                    found.height, found.title, found.turkishAudio)
+            }
+            return found
         }
         return null
     }
