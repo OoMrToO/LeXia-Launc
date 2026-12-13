@@ -27,6 +27,11 @@ import kotlin.math.roundToInt
  */
 object LeXiaPictureFit {
 
+    /** What the last fit did, for "Teknik bilgi": the fit, the picture's size, cut or not. */
+    @Volatile
+    var status: String = ""
+        private set
+
     fun attach(activity: Activity) {
         val root = activity.window.decorView
         val fixer = Fixer()
@@ -71,6 +76,7 @@ object LeXiaPictureFit {
                 resized?.get()?.takeIf { it === surface }?.let { setSize(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
                 resized = null
                 scaling(exo, cropping = false)
+                status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""} · ${w}×$h"
                 applied = key(mode, view, frame, surface, video)
                 return
             }
@@ -92,7 +98,7 @@ object LeXiaPictureFit {
             // squeezes the whole picture back into what is on screen (TV, 13 Aralık: "hâlâ
             // çalışmıyor"). So the picture is kept on the screen, and the film fills it and is cut by
             // the decoder (it keeps its shape: the same picture as the zoom, without leaving the
-            // screen). Stretch fills it without cutting. Only a zoom wider and taller than the
+            // screen). Genişlet fills it without cutting. Only a zoom wider and taller than the
             // screen (a 16:9 film zoomed) still has to reach past the edges.
             val over = tw > view.width + 1 && th > view.height + 1
             if (over) {
@@ -103,7 +109,21 @@ object LeXiaPictureFit {
                 scaling(exo, cropping = mode != AspectMode.STRETCH)
             }
             resized = WeakReference(surface)
+            val lp = surface.layoutParams
+            status = "${modeName(mode)} · ${lp?.width}×${lp?.height} / ekran ${view.width}×${view.height}" +
+                (if (over) " · taşıyor" else if (mode != AspectMode.STRETCH) " · kırpılıyor" else "") +
+                (if (exo == null) " · çözücü yok" else "")
             applied = key(mode, view, frame, surface, video)
+        }
+
+        private fun modeName(mode: AspectMode) = when (mode) {
+            AspectMode.ORIGINAL -> "Sığdır"
+            AspectMode.FULL_SCREEN -> "Kırp"
+            AspectMode.STRETCH -> "Genişlet"
+            AspectMode.SLIGHT_ZOOM -> "Hafif yakınlaştırma"
+            AspectMode.CINEMA_ZOOM -> "Sinema yakınlaştırma"
+            AspectMode.VERTICAL_STRETCH -> "Yüksekliğe sığdır"
+            AspectMode.HORIZONTAL_STRETCH -> "Genişliğe sığdır"
         }
 
         private fun key(mode: AspectMode, view: View, frame: View, surface: View, video: Float?) =
@@ -163,6 +183,7 @@ object LeXiaPictureFit {
             // Needing the film's shape and not knowing it yet: asked again on a later frame.
             val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
             if (ok && (!needsVideo || video != null)) mpvApplied = key
+            status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
         }
 
         private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
