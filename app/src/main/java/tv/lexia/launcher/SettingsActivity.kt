@@ -1204,6 +1204,8 @@ class SettingsActivity : Activity() {
             Triple("rel", "Hatırlattığın filmler", "Hatırlat dediğin film vizyona girince."),
             Triple("soon", "Yakında vizyonda", "Önümüzdeki günlerde vizyona girecek filmler."),
             Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),
+            Triple("platsoon", "Yarın platformda", "Seçtiğin platformlara yarın gelecek diziler ve yeni sezonlar."),
+            Triple("platrem", "Hatırlattığın platform yapımları", "Yakında'da Hatırlat dediğin yapım platforma geldiği gün."),
             Triple("now", "Listendeki yapım platforma geldi", "Listem'deki bir yapım seçtiğin bir platforma gelince."),
             Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin kaynağı ilk kez bulununca."),
             Triple("dub", "Türkçe dublajı çıktı", "Listem'deki bir filme dublajlı kaynak gelince."),

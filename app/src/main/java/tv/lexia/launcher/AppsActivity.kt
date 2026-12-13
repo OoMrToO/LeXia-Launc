@@ -43,31 +43,17 @@ class AppsActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        val blur = Fx.backdrop
-        frame.background = if (blur != null) {
-            // How much of the picture shows through follows Ayarlar › Görünüm › Cam.
-            LayerDrawable(arrayOf(BitmapDrawable(resources, blur), ColorDrawable(Color.argb(ui.dimAlpha() + 60, 0, 0, 0))))
-        } else {
-            ui.gradient(
-                GradientDrawable.Orientation.TL_BR,
-                Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
-            )
-        }
+        // As the home screen: its film melted behind, dark at the top and the bottom.
+        PageLook.back(ui, this, frame)
 
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(70), ui.u(110), 0)
+        page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
         page.clipToPadding = false
 
-        val head = ui.hbox()
-        head.gravity = Gravity.BOTTOM
-        val title = ui.text("Tüm uygulamalar", 54, C.TEXT, 700)
-        head.addView(title, ui.ll(0, w, weight = 1f))
-        countText = ui.text("", 22, C.TEXT3, 500)
-        head.addView(countText, ui.ll(w, w, bottom = 8))
-        page.addView(head, ui.ll(m, w))
-        val hint = ui.text("OK ile aç  ·  OK'e basılı tut: ana ekrana ekle ya da çıkar", 22, C.TEXT2, 500)
-        page.addView(hint, ui.ll(m, w, top = 8, bottom = 34))
+        val (head, line) = PageLook.head(ui, "TÜM UYGULAMALAR", "Uygulamalar")
+        countText = line
+        page.addView(head, ui.ll(m, w, bottom = 30))
 
         grid = ui.vbox()
         grid.clipChildren = false
@@ -119,7 +105,8 @@ class AppsActivity : Activity() {
             if (app.key == focused) again = t.second
         }
         val n = fav.count { k -> apps.any { it.key == k } }
-        countText.text = "${apps.size} uygulama  ·  $n tanesi ana ekranda"
+        countText.text = "${apps.size} uygulama  ·  $n tanesi ana ekranda  ·  OK'e basılı tut: ana ekrana ekle ya da çıkar"
+        countText.visibility = View.VISIBLE
         (again ?: first)?.requestFocus()
     }
 

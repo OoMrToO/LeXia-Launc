@@ -174,7 +174,9 @@ internal object Taste {
         val recentPlays: List<String> = emptyList(),
         /** The owner's own corrections: genre to [FIX_LOVE], [FIX_NEUTRAL] or [FIX_HATE]. */
         val fixes: Map<String, Int> = emptyMap(),
-        val now: Long = 0L
+        val now: Long = 0L,
+        /** A title's mood and topic words ("m:gerilimli", "k:soygun"); empty when none is known. */
+        val tagsOf: (Pick) -> List<String> = { emptyList() }
     )
 
     /**
@@ -194,7 +196,10 @@ internal object Taste {
         private val runtime: Int,
         private val levels: Map<String, Level> = emptyMap(),
         /** Genres the owner corrected (they are not learned any more). */
-        val fixed: Set<String> = emptySet()
+        val fixed: Set<String> = emptySet(),
+        /** Moods and topics learned from what was finished or left ("k:soygun" → -1..1). */
+        private val tagScore: Map<String, Double> = emptyMap(),
+        private val tagsOf: (Pick) -> List<String> = { emptyList() }
     ) {
         /** Genres from best liked to least, only those with any signal. */
         val genres: List<String> = genreScore.entries.sortedByDescending { it.value }.map { it.key }
@@ -217,7 +222,16 @@ internal object Taste {
             val decade = p.year.take(4).toIntOrNull()?.let { it / 10 * 10 }
             if (decade != null) m *= 1.0 + 0.25 * (decades[decade] ?: 0.0)
             if (!p.isSeries && runtime > 0 && p.runtime > runtime + 40) m *= 0.85
+            // Mood and topic: finer than the genre ("soygun", "gerilimli"); a gentler lift than it.
+            val t = if (tagScore.isEmpty()) emptyList() else tagsOf(p).map { tagScore[it] ?: 0.0 }
+            if (t.any { it != 0.0 }) m *= exp(0.3 * (t.sum() / t.size + t.max()))
             return m.coerceIn(0.6, 1.8)
+        }
+
+        /** The topic or mood of [p] the owner clearly likes most ("k:soygun", "m:gerilimli"); null if none. */
+        fun likedTag(p: Pick): String? {
+            if (tagScore.isEmpty()) return null
+            return tagsOf(p).filter { (tagScore[it] ?: 0.0) >= 0.3 }.maxByOrNull { tagScore[it] ?: 0.0 }
         }
 
         val empty: Boolean get() = genreScore.isEmpty()
@@ -287,7 +301,27 @@ internal object Taste {
             .mapValues { (it.value.toDouble() / years.size) * 2 - 0.2 }
         val runtimes = s.finished.filter { !it.isSeries && it.runtime > 0 }.map { it.runtime }.sorted()
         val runtime = if (runtimes.size < 5) 0 else runtimes[runtimes.size / 2]
-        return Profile(score, decades, runtime, levels, s.fixes.keys)
+        return Profile(score, decades, runtime, levels, s.fixes.keys, tags(s), s.tagsOf)
+    }
+
+    /**
+     * Moods and topics: a finished title adds to its words, a title left twice takes away. A word
+     * counts only after two titles say the same, so one film does not make a taste.
+     */
+    internal fun tags(s: Signals): Map<String, Double> {
+        val w = HashMap<String, Double>()
+        val n = HashMap<String, Int>()
+        s.finished.forEachIndexed { i, p ->
+            val v = decay(s.finishedAt.getOrElse(i) { 0L }, s.now)
+            for (t in s.tagsOf(p).distinct()) { w[t] = (w[t] ?: 0.0) + v; n[t] = (n[t] ?: 0) + 1 }
+        }
+        val left = HashMap<String, Int>()
+        s.abandoned.forEach { p -> s.tagsOf(p).distinct().forEach { left[it] = (left[it] ?: 0) + 1 } }
+        for ((t, k) in left) {
+            w[t] = (w[t] ?: 0.0) - (if (k >= 2) 1.0 * k else 0.4)
+            if (k >= 2) n[t] = (n[t] ?: 0) + k
+        }
+        return w.filter { (t, v) -> v != 0.0 && (n[t] ?: 0) >= 2 }.mapValues { tanh(it.value / 4.0) }
     }
 
     /**
@@ -539,8 +573,15 @@ internal object Taste {
         val recentPlays = plays(ctx).filter { now - it.at < 14 * DAY }.flatMap { it.genres.distinct() }
         return profile(Signals(
             prefs.liked.values.toList(), prefs.disliked.values.toList(), done.map { it.pick }, abandoned, recentOpens(ctx),
-            finishedAt = done.map { it.finishedAt }, recentPlays = recentPlays, fixes = fixes(ctx), now = now
+            finishedAt = done.map { it.finishedAt }, recentPlays = recentPlays, fixes = fixes(ctx), now = now,
+            tagsOf = ::smartTags
         ))
+    }
+
+    /** What the daily file (or the TV itself) learned of [p]: its moods and topics. */
+    internal fun smartTags(p: Pick): List<String> {
+        val i = try { Smart.get(p) } catch (_: Throwable) { null } ?: return emptyList()
+        return i.moods.map { "m:$it" } + i.topics.map { "k:$it" }
     }
 
     /** A series stopped in its first season's first two episodes. */

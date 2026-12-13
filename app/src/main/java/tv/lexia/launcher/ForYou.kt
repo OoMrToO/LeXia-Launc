@@ -78,8 +78,9 @@ internal object ForYou {
             val like = likeOf[p.key]
             val genre = p.genres.firstOrNull { profile.level(it) == Taste.Level.STRONG || profile.level(it) == Taste.Level.WEAK }
             val lately = p.genres.firstOrNull { it in rising || profile.level(it) == Taste.Level.TEMPORARY }
+            val tag = profile.likedTag(p)
             if (p.genres.any { it in profile.disliked } && person == null && like == null) return@mapNotNull null
-            val (short, long) = reason(p, person, like, genre, lately) ?: return@mapNotNull null
+            val (short, long) = reason(p, person, like, genre, lately, tag) ?: return@mapNotNull null
             var s = fit(p)
             if (person != null) s *= if (person.directing) 1.5 else 1.3
             if (like != null) s *= if (like.second) 1.45 else 1.25
@@ -107,7 +108,9 @@ internal object ForYou {
     internal fun said(genre: String): String = genre.replace(" & ", " ve ").replace('-', ' ').lowercase(tr)
 
     /** The reason, short and long; null when there is none worth saying. */
-    internal fun reason(p: Pick, person: Person?, like: Pair<Pick, Boolean>?, genre: String?, lately: String?): Pair<String, String>? {
+    internal fun reason(
+        p: Pick, person: Person?, like: Pair<Pick, Boolean>?, genre: String?, lately: String?, tag: String? = null
+    ): Pair<String, String>? {
         val kinds = if (p.isSeries) "dizilerine" else "filmlerine"
         return when {
             person != null && person.directing -> "${person.name} imzalı" to
@@ -118,6 +121,10 @@ internal object ForYou {
                 "Beğendiğin bir ${if (like.first.isSeries) "diziye" else "filme"} benziyor: ${like.first.title}."
             like != null -> "${like.first.title} gibi" to
                 "Sonuna kadar izlediğin bir ${if (like.first.isSeries) "diziye" else "filme"} benziyor: ${like.first.title}."
+            tag != null && tag.startsWith("k:") -> "Sevdiğin konu: ${tag.substring(2)}" to
+                "Sonuna kadar izlediklerinde sık geçen bir konu: ${tag.substring(2)}."
+            tag != null -> "Sevdiğin hava: ${tag.substring(2)}" to
+                "Sonuna kadar izlediklerin çoğunlukla böyle: ${tag.substring(2)}."
             genre != null -> "Sevdiğin tür: ${said(genre)}" to "Sevdiğin ${said(genre)} $kinds benziyor."
             lately != null -> "Son ilgin: ${said(lately)}" to "Son günlerde ${said(lately)} türüne ilgin var."
             else -> null

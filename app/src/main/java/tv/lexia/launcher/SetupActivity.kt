@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -41,18 +42,40 @@ class SetupActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER
-        root.background = ui.gradient(
+        // As the other pages: the home screen's picture, blurred and dim, when there is one already.
+        val blur = Fx.backdrop
+        root.background = if (blur != null) {
+            android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.BitmapDrawable(resources, blur),
+                android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))
+            ))
+        } else ui.gradient(
             GradientDrawable.Orientation.TL_BR,
             Color.parseColor("#1D2633"), Color.parseColor("#0B0D12"), Color.BLACK
         )
         page = ui.vbox()
         page.gravity = Gravity.CENTER_HORIZONTAL
         page.clipChildren = false
+        // One glass card a step, like the home guide's cards.
+        page.background = ui.glass(C.GLASS, D.PANEL, 2)
+        page.setPadding(ui.u(90), ui.u(56), ui.u(90), ui.u(64))
         dots = ui.hbox()
         page.addView(dots, ui.ll(ui.wrap, ui.wrap, bottom = 50))
         icon = ImageView(this)
-        page.addView(icon, ui.ll(ui.u(150), ui.u(150)))
+        // The step's mark on a round pane of glass with a soft light behind it, as in Ayarlar.
+        val disc = FrameLayout(this)
+        disc.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(14, 255, 255, 255))
+            gradientRadius = ui.uf(120)
+            setStroke(maxOf(1, ui.u(1.5f)), Color.argb(40, 255, 255, 255))
+        }
+        disc.foreground = LiquidGlass(0, ui.uf(240), maxOf(1f, ui.uf(2)), strength = 0.9f)
+        disc.addView(icon, FrameLayout.LayoutParams(ui.u(110), ui.u(110), Gravity.CENTER))
+        page.addView(disc, ui.ll(ui.u(200), ui.u(200)))
         title = ui.text("", 52, C.TEXT, 800)
+        title.letterSpacing = -0.02f
         title.gravity = Gravity.CENTER
         page.addView(title, ui.ll(ui.wrap, ui.wrap, top = 36))
         body = ui.text("", 25, C.TEXT2, 400)
@@ -63,11 +86,13 @@ class SetupActivity : Activity() {
         status = ui.text("", 23, C.TEXT2, 600)
         status.gravity = Gravity.CENTER
         page.addView(status, ui.ll(ui.wrap, ui.wrap, top = 22))
-        buttons = ui.hbox()
-        buttons.gravity = Gravity.CENTER
-        buttons.clipChildren = false
+        buttons = PageLook.buttons(ui)
+        buttons.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
+        // PageLook.add leaves room after each button; the same before the first keeps the row centred.
+        buttons.setPadding(ui.u(32), 0, 0, 0)
         page.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 46))
-        root.addView(page, ui.ll(ui.match, ui.wrap))
+        page.minimumWidth = ui.u(1300)
+        root.addView(page, ui.ll(ui.wrap, ui.wrap))
         setContentView(root)
 
         steps = buildSteps()
@@ -114,11 +139,21 @@ class SetupActivity : Activity() {
         }
     }
 
-    private fun button(label: String, primary: Boolean, action: () -> Unit): TextView {
-        val b = ui.pill(label, 72, 26, primary)
+    /** The step's main choice, filled with the film's colour as "İzle" (HomeLook). */
+    private fun main(label: String, iconRes: Int, action: () -> Unit): View {
+        val b = PageLook.main(ui, this, label, iconRes)
         b.setOnClickListener { action() }
         return b
     }
+
+    /** Any other choice: round glass, named below. */
+    private fun round(label: String, iconRes: Int, action: () -> Unit): View {
+        val b = PageLook.round(ui, this, label, iconRes)
+        b.setOnClickListener { action() }
+        return b
+    }
+
+    private fun add(v: View) = PageLook.add(ui, buttons, v)
 
     private fun show() {
         val step = steps[index]
@@ -131,7 +166,7 @@ class SetupActivity : Activity() {
         }
         status.text = ""
         buttons.removeAllViews()
-        val skip = button("Atla", false) { next() }
+        val skip = round("Atla", R.drawable.ic_next) { next() }
 
         when (step) {
             Step.WELCOME -> {
@@ -140,7 +175,7 @@ class SetupActivity : Activity() {
                     "Birkaç kısa adımda her şeyi hazırlayalım. Her adımı atlayabilir, " +
                         "sonra ayarlardan değiştirebilirsin."
                 )
-                buttons.addView(button("Başla", true) { next() })
+                add(main("Başla", R.drawable.ic_next) { next() })
             }
             Step.PERMISSION -> {
                 setTexts(
@@ -149,10 +184,10 @@ class SetupActivity : Activity() {
                         "Ayarlar › Uygulamalar › Güvenlik ve kısıtlamalar › Bilinmeyen kaynaklar › " +
                         "LeXia Launcher'ı aç.\nİzni verip geri dönünce kendiliğinden devam eder."
                 )
-                buttons.addView(button("Ayarları aç", true) {
+                add(main("Ayarları aç", R.drawable.ic_gear) {
                     SystemSettings.open(this, SystemSettings.Screen.ALL)
                 })
-                buttons.addView(skip)
+                add(skip)
             }
             Step.UPDATE -> {
                 setTexts(
@@ -160,8 +195,8 @@ class SetupActivity : Activity() {
                     "Kurulum sürümü yüklendi. Şimdi Ana Sayfa tuşu özelliği de olan tam sürümü " +
                         "indirip kuralım. Kurulum bitince bu ekran kaldığı yerden devam eder."
                 )
-                buttons.addView(button("İndir ve kur", true) { installFull() })
-                buttons.addView(skip)
+                add(main("İndir ve kur", R.drawable.ic_update) { installFull() })
+                add(skip)
             }
             Step.HOME -> {
                 setTexts(
@@ -170,21 +205,21 @@ class SetupActivity : Activity() {
                         "“LeXia Ana Sayfa tuşu”nu açınca tuş doğrudan bu ekranı açar. " +
                         (if (HomeGuide.restricted) "Üç" else "İki") + " kısa adım; birlikte yapalım."
                 )
-                buttons.addView(button("Adım adım göster", true) { HomeGuide.open(this) })
-                buttons.addView(skip)
+                add(main("Adım adım göster", R.drawable.ic_home) { HomeGuide.open(this) })
+                add(skip)
             }
             Step.PERSONAL -> {
                 setTexts(R.drawable.ic_gear, "Seni tanıyalım", personalText())
-                buttons.addView(button("Adın", false) {
+                add(main("Devam", R.drawable.ic_next) { next() })
+                add(round("Adın", R.drawable.ic_info) {
                     Dialogs.input(this, "Adın", prefs.name) {
                         prefs.name = it
                         body.text = personalText()
                     }
                 })
-                buttons.addView(button("Şehir", false) {
+                add(round("Şehir", R.drawable.ic_compass) {
                     CityPicker.choose(this, prefs) { body.text = personalText() }
                 })
-                buttons.addView(button("Devam", true) { next() })
             }
             Step.TASTE -> {
                 prefs.tasteAsked = true
@@ -202,7 +237,7 @@ class SetupActivity : Activity() {
                         "• Aşağı inince Top 10, sinema ve Listem satırları var.\n" +
                         "• Sağ üstteki dişliden tüm ayarlara ulaşırsın."
                 )
-                buttons.addView(button("Ana ekrana git", true) {
+                add(main("Ana ekrana git", R.drawable.ic_home) {
                     prefs.setupDone = true
                     finish()
                     overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
@@ -241,8 +276,8 @@ class SetupActivity : Activity() {
             }
             line!!.addView(b, ui.ll(ui.wrap, ui.wrap, left = 7, right = 7))
         }
-        val go = button("Devam", true) { next() }
-        grid.addView(go, ui.ll(ui.wrap, ui.wrap, top = 22))
+        val go = main("Devam", R.drawable.ic_next) { next() }
+        grid.addView(go, ui.ll(ui.wrap, ui.u(76), top = 22))
         return grid
     }
 
@@ -252,6 +287,7 @@ class SetupActivity : Activity() {
         if (iconRes == R.drawable.ic_launcher) icon.clearColorFilter()
         else icon.setColorFilter(Color.argb(235, 255, 255, 255), PorterDuff.Mode.SRC_IN)
         title.text = t
+        HomeLook.tintTitle(title, PageLook.tint())
         body.text = b
     }
 

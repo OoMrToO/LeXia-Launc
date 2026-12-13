@@ -166,6 +166,8 @@ class Prefs(ctx: Context) {
 
     /** Screensaver look: "trailers" (silent trailer marathon, half an hour, then pictures) or "stills" (pictures). */
     var saverStyle: String get() = str("saverStyle").ifEmpty { "trailers" }; set(v) = putStr("saverStyle", v)
+    /** Screensaver trailers shown lately: film key → when it may come again (SaverMemory). */
+    var saverSeen: String get() = str("saverSeen"); set(v) = putStr("saverSeen", v)
     /** Nightly sleep time as minutes after midnight; -1 = off. */
     var nightSleep: Int get() = int("nightSleep", -1); set(v) = putInt("nightSleep", v)
 
@@ -553,6 +555,14 @@ class Prefs(ctx: Context) {
         set(v) {
             TitleIds.remember(v)
             putStr("remind", JSONArray(v.map { it.toJson() }).toString())
+        }
+
+    /** Titles announced on a platform ("Yakında") to remind about on the day they come. */
+    var platReminders: List<Pick>
+        get() = picks("platRemind", p.getString("platRemind", "[]"))
+        set(v) {
+            TitleIds.remember(v)
+            putStr("platRemind", JSONArray(v.map { it.toJson() }).toString())
         }
 
     /** First-run guide: started once (skips the welcome), done when finished. */
