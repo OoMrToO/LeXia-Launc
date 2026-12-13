@@ -262,7 +262,7 @@ class CalendarActivity : Activity() {
     private fun items(): List<Item> {
         val out = ArrayList<Item>()
         val o = try {
-            JSONObject(java.io.File(filesDir, "pick.json").readText())
+            PickFile.json(this) ?: return out
         } catch (e: Exception) {
             return out
         }

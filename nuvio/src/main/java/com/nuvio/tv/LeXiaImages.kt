@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.svg.SvgDecoder
@@ -20,6 +21,9 @@ object LeXiaImages {
                     if (Build.VERSION.SDK_INT >= 28) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
                     add(SvgDecoder.Factory())
                 }
+                // The player's pictures (logos, episode stills) are few: a tenth of the memory, not
+                // a quarter, so the film itself has room.
+                .memoryCache { MemoryCache.Builder().maxSizePercent(app, 0.10).build() }
                 .build()
         }
     }

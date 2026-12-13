@@ -109,7 +109,7 @@ internal object Housekeeping {
         if (!prefs.warmPictures || prefs.picturesWarmed == today || LeXiaCinema.playing || !warming.compareAndSet(false, true)) return
         Thread {
             try {
-                val o = org.json.JSONObject(java.io.File(app.filesDir, "pick.json").readText())
+                val o = PickFile.json(app) ?: throw IllegalStateException()
                 val posters = LinkedHashSet<String>()
                 for (n in listOf("picks", "top10", "top10tv", "cinema", "platforms", "local", "soon")) {
                     val a = o.optJSONArray(n) ?: continue

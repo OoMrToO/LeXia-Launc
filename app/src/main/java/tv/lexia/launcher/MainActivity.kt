@@ -320,7 +320,7 @@ class MainActivity : Activity() {
     private var pickIndex = 0
     private var imageToken = 0
     // Picture caches with a size limit, so low-memory TVs don't run out.
-    private val backdrops = BitmapCache(minOf(96, (Runtime.getRuntime().maxMemory() / 1024 / 1024 / 5).toInt()))
+    private val backdrops = BitmapCache(Perf.backdropCacheMb())
     private val logos = BitmapCache(16)
     private val thumbs = BitmapCache(24)
     private val appColors = HashMap<String, Int>()
@@ -637,7 +637,8 @@ class MainActivity : Activity() {
         openStartApp()
 
         content.alpha = 0f
-        content.animate().alpha(1f).setStartDelay(100).setDuration(800)
+        // Quick: the home screen is there at once (it took 0,9 s to show in full).
+        content.animate().alpha(1f).setDuration(300)
             .setInterpolator(DecelerateInterpolator(2f)).start()
     }
 
@@ -4877,21 +4878,26 @@ class MainActivity : Activity() {
         lastPicks = System.currentTimeMillis()
         val logoWidth = ui.u(700)
         Thread {
-            // Show the last saved list at once, then refresh it from the internet.
-            val saved = java.io.File(filesDir, "pick.json")
-            val old = try { if (saved.exists()) saved.readText() else null } catch (e: Exception) { null }
+            // Show the last saved list at once, then refresh it from the internet. The file is
+            // already being read since the app started (PickFile), and is read once for all pages.
+            val saved = PickFile.file(this)
+            val oldRoot = PickFile.json(this)
             // The owner's hidden films and featured film apply to the saved list too.
             Remote.loadSaved(this)
             val sigBefore = Remote.filmSig()
-            if (old != null && allPicks.isEmpty()) usePicks(old, logoWidth, last = false)
+            if (oldRoot != null && allPicks.isEmpty()) usePicks(oldRoot, logoWidth, last = false)
             // The owner's settings for every TV (message, lowest version, features off, films).
             Remote.refresh(this)
             runOnUiThread { applyRemote() }
             val t = "?t=" + System.currentTimeMillis()
             // Only a whole film list replaces the saved one: an error page or a cut-off answer from
-            // the server keeps the last good list (and the screen) as it is.
-            val fresh = Net.fromHosts("/pick.json" + t)?.takeIf { body ->
-                try { (JSONObject(body).optJSONArray("picks")?.length() ?: 0) > 0 } catch (e: Exception) { false }
+            // the server keeps the last good list (and the screen) as it is. Taken apart once: the
+            // check and the screen use the same reading (it was read twice), and only when it changed.
+            val freshBody = Net.fromHosts("/pick.json" + t)
+            val differs = freshBody != null &&
+                (oldRoot == null || try { saved.readText() != freshBody } catch (e: Exception) { true })
+            val freshRoot = if (!differs) null else freshBody?.let { body ->
+                try { JSONObject(body).takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 } } catch (e: Exception) { null }
             }
             // Its companion: Turkish summaries, slogans and tags (scripts/enrich.py); kept when absent.
             Net.fromHosts("/ai.json" + t)?.takeIf { body ->
@@ -4905,29 +4911,31 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                 }
             }
-            if (fresh != null && fresh != old) {
+            // Unchanged since the saved copy (the same text): nothing is drawn again.
+            if (freshBody != null && freshRoot != null) {
                 try {
-                    saved.writeText(fresh)
+                    val tmp = java.io.File(filesDir, "pick.json.tmp")
+                    tmp.writeText(freshBody)
+                    if (!tmp.renameTo(saved)) saved.writeText(freshBody)
+                    PickFile.wrote(this, freshRoot)
                 } catch (e: Exception) {
                 }
-                usePicks(fresh, logoWidth, last = true)
-            } else if (old != null && Remote.filmSig() != sigBefore) {
-                usePicks(old, logoWidth, last = true)
+                usePicks(freshRoot, logoWidth, last = true)
+            } else if (oldRoot != null && Remote.filmSig() != sigBefore) {
+                usePicks(oldRoot, logoWidth, last = true)
             } else {
                 runOnUiThread { loadingPicks = false }
             }
         }.start()
     }
 
-    /** Reads a pick.json body (on a background thread) and shows it. */
-    private fun usePicks(body: String?, logoWidth: Int, last: Boolean) {
+    /** Shows a parsed pick.json (on a background thread). */
+    private fun usePicks(root: JSONObject, logoWidth: Int, last: Boolean) {
         run {
             val list = ArrayList<Pick>()
             var date = ""
-            // Read once: the file is near 3 MB and was read four times at every start.
-            val root = try { JSONObject(body ?: "{}") } catch (e: Exception) { JSONObject() }
             try {
-                if (body != null) {
+                run {
                     val o = root
                     date = o.optString("date")
                     val arr = o.getJSONArray("picks")
@@ -5771,6 +5779,8 @@ class MainActivity : Activity() {
         val width = resources.displayMetrics.widthPixels
         val size = if (width > 1280) "original" else "w1280"
         Thread {
+            // A little below the screen: decoding a big picture never holds up the remote.
+            Perf.belowScreen()
             // The full-size picture can be several MB and not come (busy network, weak TV): then the
             // 1280 one, so the film is never left blurred (10 Aralık, TV fotoğrafı).
             val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true)
