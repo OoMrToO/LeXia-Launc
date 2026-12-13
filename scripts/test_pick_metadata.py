@@ -36,6 +36,10 @@ class PickMetadataTest(unittest.TestCase):
         pick.remember(seen, {"movie-1": 0}, True, "2026-12-05", False)
         pick.remember(seen, {"movie-1": 0}, True, "2026-12-25", False)
         self.assertNotIn("movie-3", seen)
+        # Its own markers ("_net") are never treated as titles.
+        seen["_net"] = "1"
+        pick.remember(seen, {"movie-1": 0}, True, "2026-12-26", False)
+        self.assertEqual("1", seen["_net"])
 
 
     def test_exact_cinema_dates_split_now_and_soon(self):

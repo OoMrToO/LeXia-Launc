@@ -484,8 +484,8 @@ def cinema(today):
     soon_from = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     soon_to = (today + datetime.timedelta(days=60)).strftime("%Y-%m-%d")
     # Release type 2 is limited theatrical and 3 is wide theatrical; both are cinemas in Turkey.
-    broad_playing = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": start, "release_date.lte": now})[:40]
-    broad_coming = discover(with_release_type="2%7C3", region="TR", **{"release_date.gte": soon_from, "release_date.lte": soon_to})[:40]
+    broad_playing = discover(with_release_type="2%7C3", **{"release_date.gte": start, "release_date.lte": now})[:40]
+    broad_coming = discover(with_release_type="2%7C3", **{"release_date.gte": soon_from, "release_date.lte": soon_to})[:40]
     return classify_cinema(
         broad_playing + broad_coming,
         now, start, soon_from, soon_to, tr_release
@@ -580,7 +580,34 @@ def season_start(tv_id, cache):
     return day
 
 
-CRAWL_PAGES = 250
+CRAWL_PAGES = 500  # TMDB's own limit (10,000 a kind); Netflix has more films than 250 pages.
+
+# TMDB's channel ids of the platforms' own series ("network"). JustWatch knows few or none of these
+# platforms' titles (Gain none, Tabii 9, puhutv 13 on 13 Aralık): their own series come from here. Each
+# id is used only when TMDB still gives it this name (checked every run).
+NETWORKS = {
+    "Exxen": (("4405", "8865"), "exxen"),
+    "Tabii": (("6854",), "tabii"),
+    "TOD": (("6972",), "tod"),
+    "Gain": (("8214",), "gain"),
+    "puhutv": (("1925",), "puhutv"),
+    "HBO Max": (("1747",), "blutv"),
+    "TV+": (("7236",), "tv+"),
+    "Apple TV+": (("2552",), "apple"),
+}
+NETWORK_PAGES = 50
+
+
+def networks_of(pname):
+    ids, word = NETWORKS.get(pname, ((), ""))
+    ok = []
+    for i in ids:
+        try:
+            if word in (tmdb_retry(f"network/{i}").get("name") or "").casefold():
+                ok.append(i)
+        except Exception:
+            pass
+    return "|".join(ok)
 SEEN_VERSION = 2
 
 
@@ -594,23 +621,22 @@ def tmdb_retry(path, **params):
             time.sleep(2 * (attempt + 1))
 
 
-def crawl(kind, provider_ids):
-    """Every subscription title of one platform in Turkey, as {key: TMDB result}, and whether the
-    whole catalog was read. Ordered by original title: a popularity order moves while it is read,
-    titles slipped between pages and looked "new" the next day."""
+def crawl(kind, limit=CRAWL_PAGES, **filters):
+    """Every title of one platform ([filters]: its TMDB platform ids in Turkey, or its channel ids), as
+    {key: TMDB result}, and whether the whole catalog was read. Ordered by original title: a
+    popularity order moves while it is read, titles slipped between pages and looked "new" the next day."""
     sort = "original_name.asc" if kind == "tv" else "original_title.asc"
     found, page, pages = {}, 1, 1
-    while page <= min(pages, CRAWL_PAGES):
+    while page <= min(pages, limit):
         try:
-            r = tmdb_retry(f"discover/{kind}", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
-                           with_watch_monetization_types="flatrate", include_adult="false", sort_by=sort, page=page)
+            r = tmdb_retry(f"discover/{kind}", language="tr-TR", include_adult="false", sort_by=sort, page=page, **filters)
         except Exception:
             return found, False
         pages = r.get("total_pages") or 1
         for m in r.get("results") or []:
             found[f"{kind}-{m['id']}"] = (kind, m)
         page += 1
-    return found, pages <= CRAWL_PAGES
+    return found, pages <= limit
 
 
 def remember(seen, catalog, complete, now, first):
@@ -626,7 +652,7 @@ def remember(seen, catalog, complete, now, first):
     if complete:
         cut = (datetime.date.fromisoformat(now) - datetime.timedelta(days=14)).isoformat()
         for k, v in list(seen.items()):
-            if k in catalog:
+            if k in catalog or k.startswith("_"):
                 continue
             if not v.startswith("~"):
                 seen[k] = f"~{now}|{v}"
@@ -669,6 +695,9 @@ def platforms(today):
         entry["ids"].add(str(pid))
         priority = (p.get("display_priorities") or {}).get("TR", p.get("display_priority", 99))
         entry["priority"] = min(entry["priority"], priority)
+    for pname in NETWORKS:
+        # Gain is on no Turkish list: only its own series.
+        providers.setdefault(pname, {"ids": set(), "priority": 90})
     day = lambda d: d.strftime("%Y-%m-%d")
     now = day(today)
     window = day(today - datetime.timedelta(days=30))
@@ -683,21 +712,34 @@ def platforms(today):
     usable = lambda m: m.get("backdrop_path") and m.get("overview") and m.get("poster_path")
     for pname, catalog in sorted(providers.items(), key=lambda item: (item[1]["priority"], item[0])):
         provider_ids = "|".join(sorted(catalog["ids"]))
+        by_provider = {"watch_region": "TR", "with_watch_providers": provider_ids, "with_watch_monetization_types": "flatrate"}
         found, complete = {}, True
-        for kind in ("movie", "tv"):
-            got, ok = crawl(kind, provider_ids)
-            found.update(got)
+        if provider_ids:
+            for kind in ("movie", "tv"):
+                got, ok = crawl(kind, **by_provider)
+                found.update(got)
+                complete = complete and ok
+        nets = networks_of(pname)
+        if nets:
+            got, ok = crawl("tv", NETWORK_PAGES, with_networks=nets)
+            for k, v in got.items():
+                # Not out yet: "Yakında", never "came today".
+                if (v[1].get("first_air_date") or "9999") <= now:
+                    found.setdefault(k, v)
             complete = complete and ok
         print(f"{pname}: {len(found)} yapım{'' if complete else ' (eksik okundu)'}")
         if not found:
             continue
-        first = pname not in seen_all
+        # Learnt quietly the first time, and again once its own series are read too ("_net").
+        first = pname not in seen_all or bool(nets and "_net" not in seen_all[pname])
         if first and not complete:
             # A half-read first catalog would make the rest look new tomorrow.
-            seen = {}
+            seen = seen_all.get(pname, {})
         else:
             seen = seen_all.setdefault(pname, {})
             remember(seen, found, complete, now, first)
+            if nets:
+                seen["_net"] = "1"
         got = []
         for k, (kind, m) in found.items():
             if not usable(m):
@@ -712,16 +754,18 @@ def platforms(today):
                 c["added"] = ""
                 got.append(c)
         # Older series on the platform whose new season started lately.
-        try:
-            res = tmdb_retry("discover/tv", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
-                             with_watch_monetization_types="flatrate", sort_by="popularity.desc",
-                             **{"air_date.gte": window, "air_date.lte": now})["results"]
-        except Exception:
-            res = []
+        res = []
+        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
+            try:
+                res += tmdb_retry("discover/tv", language="tr-TR", sort_by="popularity.desc",
+                                  **{"air_date.gte": window, "air_date.lte": now}, **where)["results"]
+            except Exception:
+                pass
         have = {(c["type"], c["id"]) for c in got}
-        for m in res[:20]:
+        for m in res[:30]:
             if not usable(m) or ("tv", m["id"]) in have:
                 continue
+            have.add(("tv", m["id"]))
             c = info(m, "tv")
             start = season_start(c["id"], seasons)
             if start and window <= start <= now and c["release_date"] < start:
@@ -734,14 +778,19 @@ def platforms(today):
 
         # Announced: new seasons of its series, and new series of the platform's own channel.
         soon = []
-        try:
-            res = tmdb_retry("discover/tv", language="tr-TR", watch_region="TR", with_watch_providers=provider_ids,
-                             with_watch_monetization_types="flatrate", sort_by="popularity.desc",
-                             **{"air_date.gte": tomorrow, "air_date.lte": ahead})["results"]
-        except Exception:
-            res = []
-        networks = set()
-        for m in res[:15]:
+        res = []
+        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
+            try:
+                res += tmdb_retry("discover/tv", language="tr-TR", sort_by="popularity.desc",
+                                  **{"air_date.gte": tomorrow, "air_date.lte": ahead}, **where)["results"][:15]
+            except Exception:
+                pass
+        networks = set(nets.split("|")) if nets else set()
+        done = set()
+        for m in res:
+            if m["id"] in done:
+                continue
+            done.add(m["id"])
             start, number, d = upcoming_season(m["id"])
             for n in (d or {}).get("networks") or []:
                 if canonical_platform_name(n.get("name") or "") == pname or (n.get("name") or "").casefold() == pname.casefold():
