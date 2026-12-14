@@ -28,6 +28,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate settings keys
         run: python3 scripts/check_prefs.py
+      # Slow work where a page opens or is left makes the TV stutter (14 Aralık).
+      - name: Main thread check
+        run: python3 scripts/check_mainthread.py
       # The daily job's scripts (film list, Gemini data): fast, no network, no secrets.
       - name: Daily job script tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v

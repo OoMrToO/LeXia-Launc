@@ -6594,11 +6594,14 @@ class MainActivity : Activity() {
         super.onPause()
         // Nothing breathes while another app is on screen (it ran on at 60 fps behind Netflix).
         updatePulse?.pause()
-        // Another LeXia page left alone shows these films too (PageSaver).
-        try {
-            PageSaver.films = (listOfNotNull(picks.getOrNull(pickIndex)) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
+        // Another LeXia page left alone shows these films too (PageSaver). Worked out on the quiet
+        // lane: "Karışık" asks the taste, Senin için, Listem and every genre row, and doing it here on
+        // the main thread made every page opened from home stutter as it slid in (TV, 14 Aralık).
+        val first = picks.getOrNull(pickIndex)
+        Perf.later("pageSaver") {
+            val films = (listOfNotNull(first) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
             PageSaver.tags = saverTags
-        } catch (_: Exception) {
+            PageSaver.films = films
         }
         // "Kaldığın yerden" was on the screen first: today it has had its turn.
         if (resumeKey.isNotEmpty() && (savedPicks ?: picks).firstOrNull()?.key == resumeKey) prefs.resumeFirstDay = todayStr()
