@@ -32,4 +32,14 @@ object LeXiaResume {
         if (kotlin.math.abs(atMs - placeMs) > 30_000L) return null
         return (placeMs.toDouble() / keptLength * nowLength).toLong().coerceIn(0L, nowLength - 10_000L)
     }
+
+    /**
+     * The player's own file reader broke on the file ("Unexpected ArrayIndexOutOfBoundsException …",
+     * TV 14 Aralık, "Devam et"): a fault in reading that spot of the file, not the site. Retrying
+     * the same place breaks the same way; the other engine reads the file with its own reader.
+     */
+    fun readerFault(error: String?): Boolean =
+        error != null && READER_FAULT.containsMatchIn(error.trim())
+
+    private val READER_FAULT = Regex("""^Unexpected \w+(Exception|Error)\b""")
 }
