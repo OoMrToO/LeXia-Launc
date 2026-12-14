@@ -164,10 +164,13 @@ class WeekendActivity : Activity() {
         for (b in listOf(backA, backB)) {
             b.scaleType = ImageView.ScaleType.CENTER_CROP
             b.alpha = 0f
+            Fx.grade(b)
             frame.addView(b, ui.fl(m, m))
         }
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
+        // The cinema screen's edge over the picture and its trailer, as on the film page.
+        frame.addView(Fx.vignette(this), ui.fl(m, m))
         trailer = HeroTrailer(this, trailerStage)
         trailer.onShowing = { on -> if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start() }
         val side = View(this)
