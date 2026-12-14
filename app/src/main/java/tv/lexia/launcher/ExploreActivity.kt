@@ -350,6 +350,7 @@ class ExploreActivity : Activity() {
                 else -> 0
             }
             if (dir != 0 && ::stage.isInitialized) stage.drift(dir)
+            if (::stage.isInitialized) stage.wake()
         }
         return super.dispatchKeyEvent(event)
     }
