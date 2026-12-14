@@ -183,6 +183,9 @@ object Net {
         if ((address.startsWith("https://image.tmdb.org/") || address.startsWith("/")) && address.endsWith(".svg", ignoreCase = true))
             address.dropLast(4) + ".png" else address
 
+    /** Widest picture decoded in 16-bit colour: posters in the rows (180 units: 180 px on a 1080p screen). */
+    private const val POSTER_MAX = 320
+
     /** Decode an image, shrunk to roughly the given width. */
     fun bitmap(address: String, maxWidth: Int, opaque: Boolean, wanted: () -> Boolean = { true }): Bitmap? {
         val data = cachedBytes(raster(address)) ?: return null
@@ -207,9 +210,10 @@ object Net {
                 d.inDensity = after
                 d.inTargetDensity = target
             }
-            // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
-            // where memory is short.
-            if (opaque && Fx.lite) d.inPreferredConfig = Bitmap.Config.RGB_565
+            // Full colour (no banding in skies and dark scenes) for pictures shown large; 16-bit colour
+            // (half the memory, quicker to draw) in light mode and for small posters, where banding
+            // does not show at that size: the memory cache keeps twice as many, rows fill sooner.
+            if (opaque && (Fx.lite || maxWidth in 1..POSTER_MAX)) d.inPreferredConfig = Bitmap.Config.RGB_565
             BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(address) }
         } catch (e: Throwable) {
             null
