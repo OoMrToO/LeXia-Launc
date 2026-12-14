@@ -17,13 +17,15 @@ import android.widget.LinearLayout
  * Home key again closes the strip.
  */
 object AppSwitcher {
-    private var shown: View? = null
+    /** Held weakly: a strip left open on a page that closed must not keep that page in memory. */
+    private var shown: java.lang.ref.WeakReference<View>? = null
 
-    val isOpen get() = shown?.isAttachedToWindow == true
+    val isOpen get() = shown?.get()?.isAttachedToWindow == true
 
     fun close() {
-        val v = shown ?: return
+        val v = shown?.get()
         shown = null
+        if (v == null) return
         v.animate().alpha(0f).setDuration(D.FAST).withEndAction { (v.parent as? ViewGroup)?.removeView(v) }.start()
     }
 
@@ -109,7 +111,7 @@ object AppSwitcher {
         layer.addView(panel, lp)
         layer.setOnClickListener { close() }
         root.addView(layer, ui.fl(ui.match, ui.match))
-        shown = layer
+        shown = java.lang.ref.WeakReference(layer)
 
         layer.alpha = 0f
         panel.translationY = ui.uf(60)

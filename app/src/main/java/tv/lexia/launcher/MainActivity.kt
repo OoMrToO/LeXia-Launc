@@ -5087,41 +5087,39 @@ class MainActivity : Activity() {
                 val o = root
                 for ((k, dst) in listOf("cinema" to nowList, "soon" to soonList)) {
                     val a = o.optJSONArray(k)
-                    for (i in 0 until (a?.length() ?: 0)) Pick.from(a!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { dst.add(it) }
+                    Pick.all(a).filterTo(dst) { !Remote.isHidden(it) }
                 }
                 Episodes.load(o)
                 SeasonWatch.load(this)
                 val ha = o.optJSONArray("history")
-                for (i in 0 until (ha?.length() ?: 0)) Pick.from(ha!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { past.add(it) }
+                Pick.all(ha).filterTo(past) { !Remote.isHidden(it) }
                 val ga = o.optJSONArray("genres")
                 for (i in 0 until (ga?.length() ?: 0)) {
-                    val g = ga!!.getJSONObject(i)
+                    val g = ga!!.optJSONObject(i) ?: continue
                     val fa = g.optJSONArray("films") ?: continue
-                    val films = (0 until fa.length()).map { Pick.from(fa.getJSONObject(it)) }.filter { it.poster.isNotEmpty() && !Remote.isHidden(it) }
+                    val films = Pick.all(fa).filter { it.poster.isNotEmpty() && !Remote.isHidden(it) }
                     if (films.isNotEmpty()) genres.add(g.optString("name") to films)
                 }
                 val tv = o.optJSONArray("top10tv")
-                for (i in 0 until (tv?.length() ?: 0)) Pick.from(tv!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { topTv.add(it) }
+                Pick.all(tv).filterTo(topTv) { !Remote.isHidden(it) }
                 val arr = o.optJSONArray("top10")
-                for (i in 0 until (arr?.length() ?: 0)) Pick.from(arr!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) }?.let { top.add(it) }
+                Pick.all(arr).filterTo(top) { !Remote.isHidden(it) }
             } catch (e: Exception) {
             }
             // Title logos are small; fetch them first so the hero doesn't jump.
             try {
                 val pa = root.optJSONArray("platforms")
-                for (i in 0 until (pa?.length() ?: 0)) Pick.from(pa!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.backdrop.isNotEmpty() }?.let { plat.add(it) }
+                Pick.all(pa).filterTo(plat) { !Remote.isHidden(it) && it.backdrop.isNotEmpty() }
             } catch (e: Exception) {
             }
             try {
                 val la = root.optJSONArray("local")
-                for (i in 0 until (la?.length() ?: 0)) Pick.from(la!!.getJSONObject(i)).takeIf { !Remote.isHidden(it) && it.poster.isNotEmpty() }?.let { localTitles.add(it) }
+                Pick.all(la).filterTo(localTitles) { !Remote.isHidden(it) && it.poster.isNotEmpty() }
             } catch (e: Exception) {
             }
             try {
                 val da = root.optJSONArray("digital")
-                for (i in 0 until (da?.length() ?: 0)) Pick.from(da!!.getJSONObject(i))
-                    .takeIf { !Remote.isHidden(it) && it.backdrop.isNotEmpty() && (daysUntil(it.digital) ?: -1) in 0..45 }
-                    ?.let { digital.add(it) }
+                Pick.all(da).filterTo(digital) { !Remote.isHidden(it) && it.backdrop.isNotEmpty() && (daysUntil(it.digital) ?: -1) in 0..45 }
             } catch (e: Exception) {
             }
             val got = HashMap<String, Bitmap>()

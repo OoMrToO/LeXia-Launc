@@ -190,7 +190,7 @@ class WatchHistoryActivity : Activity() {
                 val picks = ArrayList<Pick>()
                 for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "local", "history")) {
                     val a = o.optJSONArray(n) ?: continue
-                    for (i in 0 until a.length()) picks.add(Pick.from(a.getJSONObject(i)))
+                    picks.addAll(Pick.all(a))
                 }
                 history.adopt(picks + prefs.recent + prefs.watchlist, store)
             } catch (_: Throwable) {

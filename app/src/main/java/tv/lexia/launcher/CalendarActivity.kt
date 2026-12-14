@@ -276,8 +276,7 @@ class CalendarActivity : Activity() {
         // In cinemas: coming soon, and out in the last week.
         for (name in listOf("soon", "cinema")) {
             val a = o.optJSONArray(name)
-            for (i in 0 until (a?.length() ?: 0)) {
-                val p = Pick.from(a!!.getJSONObject(i))
+            for (p in Pick.all(a)) {
                 val d = Episodes.daysUntil(p.release) ?: continue
                 if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || !seen.add("c:" + p.key)) continue
                 val mine = p.key in reminded || p.key in listedFilms
@@ -287,8 +286,7 @@ class CalendarActivity : Activity() {
         }
         // Coming out digitally in Turkey (to rent, buy or stream); the platform when it is known.
         val dig = o.optJSONArray("digital")
-        for (i in 0 until (dig?.length() ?: 0)) {
-            val p = Pick.from(dig!!.getJSONObject(i))
+        for (p in Pick.all(dig)) {
             val d = Episodes.daysUntil(p.digital) ?: continue
             if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p)) continue
             val whereNames = PlatformCatalog.validNames(p.where)

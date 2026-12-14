@@ -52,7 +52,7 @@ class DetailActivity : Activity() {
                 val o = PickFile.json(ctx) ?: return null
                 fun keys(name: String): Set<String> {
                     val a = o.optJSONArray(name) ?: return emptySet()
-                    return (0 until a.length()).map { Pick.from(a.getJSONObject(it)).key }.toSet()
+                    return Pick.all(a).map { it.key }.toSet()
                 }
                 (keys("cinema") to keys("soon")).also { cinemaKeys = it; cinemaKeysAt = file.lastModified() }
             } catch (_: Exception) {

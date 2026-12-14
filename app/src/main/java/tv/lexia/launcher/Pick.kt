@@ -136,6 +136,15 @@ class Pick(
 
         private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
 
+        /**
+         * Every title in [a] that reads. An entry that is not a title (null, a number, a broken one) is
+         * skipped on its own: before, one bad entry emptied the whole list (a home row, Listem; and an
+         * emptied Listem was then written back without the rest).
+         */
+        fun all(a: JSONArray?): List<Pick> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+            a!!.optJSONObject(i)?.let { o -> try { from(o) } catch (e: Exception) { null } }
+        }
+
         fun from(x: JSONObject, depth: Int = 0): Pick {
             val c = x.optJSONArray("cast")
             val s = x.optJSONArray("similar")
@@ -152,12 +161,12 @@ class Pick(
                 safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
                 safe(x.optString("poster"), imagePath), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
-                (0 until (c?.length() ?: 0)).map {
-                    val o = c!!.getJSONObject(it)
+                (0 until (c?.length() ?: 0)).mapNotNull {
+                    val o = c!!.optJSONObject(it) ?: return@mapNotNull null
                     CastMember(o.optString("name"), o.optString("role"), safe(o.optString("photo"), imagePath))
                 }.filter { it.name.isNotEmpty() },
                 // Similar films go one level deep only.
-                if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).map { from(s!!.getJSONObject(it), depth + 1) },
+                if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.let { o -> from(o, depth + 1) } },
                 kind,
                 x.optInt("seasons", 0),
                 x.optString("release").takeIf { dayPattern.matches(it) } ?: "",

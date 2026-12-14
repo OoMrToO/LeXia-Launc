@@ -64,8 +64,7 @@ class PlatformMonthActivity : Activity() {
             val from = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul")).apply {
                 add(java.util.Calendar.DAY_OF_YEAR, -29)
             }.let { format.format(it.time) }
-            if (a != null) for (i in 0 until a.length()) {
-                val p = Pick.from(a.getJSONObject(i))
+            for (p in Pick.all(a)) {
                 // No day: already on the platform when LeXia began reading it, and out in the last 30 days.
                 if (validPlatform(p.provider) && p.poster.isNotBlank() && (p.added.isBlank() || p.added in from..through)) {
                     by.getOrPut(p.provider) { ArrayList() }.add(p)
@@ -86,7 +85,7 @@ class PlatformMonthActivity : Activity() {
         /** Announced on the platforms in the next 60 days (new series, new seasons), soonest first. */
         fun soon(ctx: Context): List<Pick> = try {
             val a = platformLists(ctx).optJSONArray("platform_soon")
-            (0 until (a?.length() ?: 0)).map { Pick.from(a!!.getJSONObject(it)) }
+            Pick.all(a)
                 .filter { validPlatform(it.provider) && it.poster.isNotBlank() && (Episodes.daysUntil(it.added) ?: -1) >= 0 }
                 .distinctBy { it.key + it.provider }
                 .sortedBy { it.added }
@@ -124,8 +123,7 @@ class PlatformMonthActivity : Activity() {
                 val o = PickFile.json(ctx) ?: throw IllegalStateException()
                 for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history")) {
                     val a = o.optJSONArray(n) ?: continue
-                    for (i in 0 until a.length()) {
-                        val p = Pick.from(a.getJSONObject(i))
+                    for (p in Pick.all(a)) {
                         if (!today.containsKey(p.key) || p.provider.isNotEmpty()) today[p.key] = p
                     }
                 }

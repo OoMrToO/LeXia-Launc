@@ -50,14 +50,65 @@ object Net {
     @Volatile var diskCache: File? = null
     private const val DISK_LIMIT = 80L * 1024 * 1024
 
-    fun bytes(address: String): ByteArray? = try {
-        val c = URL(address).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000
-        c.readTimeout = 15000
-        c.setRequestProperty("User-Agent", "LeXia")
-        if (c.responseCode != HttpURLConnection.HTTP_OK) null else c.inputStream.use { it.readBytes() }
-    } catch (e: Exception) {
-        null
+    /**
+     * The body of [address], or null. A server that is busy for a moment (429, 502, 503, 504: TMDB's
+     * rate limit, a proxy's hiccup) is asked once more after a short wait; no answer at all (offline)
+     * is not, so an offline TV does not wait twice. An answer bigger than [MAX_BYTES] is refused before
+     * it is read: a wrong address that serves a video must not fill the memory of a weak TV.
+     */
+    fun bytes(address: String): ByteArray? {
+        for (attempt in 0..1) {
+            val c = try { URL(address).openConnection() as HttpURLConnection } catch (e: Exception) { return null }
+            try {
+                c.connectTimeout = 10000
+                c.readTimeout = 15000
+                c.setRequestProperty("User-Agent", "LeXia")
+                val code = c.responseCode
+                if (code == HttpURLConnection.HTTP_OK) {
+                    if (c.contentLengthLong > MAX_BYTES) {
+                        c.disconnect()
+                        return null
+                    }
+                    // Read whole and closed: the connection goes back to the pool for the next ask.
+                    return c.inputStream.use { readCapped(it) }.also { if (it == null) c.disconnect() }
+                }
+                // An error answer: its socket is let go now, not left open until collected.
+                try { c.errorStream?.close() } catch (e: Exception) { }
+                c.disconnect()
+                if (attempt == 0 && code in BUSY) {
+                    Thread.sleep(retryWaitMs)
+                    continue
+                }
+                return null
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                c.disconnect()
+                return null
+            } catch (e: Exception) {
+                c.disconnect()
+                return null
+            }
+        }
+        return null
+    }
+
+    /** Answers that mean "busy, ask again in a moment". */
+    private val BUSY = setOf(429, 502, 503, 504)
+    /** The wait before asking a busy server again; tests make it short. */
+    @Volatile internal var retryWaitMs = 800L
+    /** The largest answer read (an original TMDB picture is a few MB). */
+    internal const val MAX_BYTES = 24L * 1024 * 1024
+
+    /** Reads [input] whole, or null once it passes [MAX_BYTES] (a server that did not say its length). */
+    private fun readCapped(input: java.io.InputStream): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            out.write(buf, 0, n)
+            if (out.size() > MAX_BYTES) return null
+        }
     }
 
     fun get(address: String): String? = bytes(address)?.toString(Charsets.UTF_8)
@@ -210,7 +261,7 @@ object Net {
             // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
             // where memory is short.
             if (opaque && Fx.lite) d.inPreferredConfig = Bitmap.Config.RGB_565
-            BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(address) }
+            BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(raster(address)) }
         } catch (e: Throwable) {
             null
         }
