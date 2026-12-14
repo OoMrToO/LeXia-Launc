@@ -1599,7 +1599,7 @@ class TrailerActivity : Activity() {
         lateinit var b: LinearLayout
         fun label() {
             if (upcoming(p)) {
-                val on = prefs.reminders.any { it.key == p.key }
+                val on = prefs.isReminded(p)
                 HomeLook.relabel(b, if (on) "Haber verilecek" else "Çıkınca haber ver", if (on) R.drawable.ic_check else R.drawable.ic_bell)
             } else {
                 val on = prefs.watchlist.any { it.key == p.key }
@@ -1608,10 +1608,9 @@ class TrailerActivity : Activity() {
         }
         b = roundButton("", R.drawable.ic_plus) {
             if (upcoming(p)) {
-                val l = prefs.reminders
-                if (l.any { it.key == p.key }) prefs.reminders = l.filter { it.key != p.key }
+                if (prefs.isReminded(p)) prefs.dropReminder(p)
                 else {
-                    prefs.reminders = l + p
+                    prefs.reminders = prefs.reminders + p
                     Glass.toast(this, "Vizyona girdiği gün ana ekranda haber vereceğim")
                 }
             } else {

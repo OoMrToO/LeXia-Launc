@@ -261,7 +261,7 @@ class WatchHistoryActivity : Activity() {
 
     /** The nearest date still to come for [p]: in cinemas, then at home (digital); a series' next episode. */
     private fun nextDate(p: Pick): Int? =
-        listOfNotNull(until(p.release), until(p.digital), Episodes.of(p)?.let { until(it.date) }).filter { it >= 0 }.minOrNull()
+        listOfNotNull(until(p.release), until(p.digital), until(p.added), Episodes.of(p)?.let { until(it.date) }).filter { it >= 0 }.minOrNull()
 
     /**
      * Beklediklerim: what was asked to be reminded of, and Listem's titles not out yet (not in
@@ -269,7 +269,7 @@ class WatchHistoryActivity : Activity() {
      */
     private fun reminded(): List<WatchHistory.Entry> {
         val waiting = prefs.watchlist.filter { p -> !p.isSeries && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
-        return (prefs.reminders + waiting).distinctBy { it.key }
+        return (prefs.allReminders + waiting).distinctBy { it.key }
             .sortedBy { nextDate(it) ?: 9999 }
             .map { WatchHistory.Entry(it, 0L, 0L) }
     }
@@ -399,6 +399,10 @@ class WatchHistoryActivity : Activity() {
      * cinemas; a series' next episode; "Çıktı" when nothing is left to wait for.
      */
     private fun releaseLine(p: Pick): String {
+        // Reminded from a platform's "Yakında": the day it comes there.
+        val onPlatform = until(p.added)
+        if (p.provider.isNotBlank() && onPlatform != null && onPlatform >= 0)
+            return "${p.provider}: " + when (onPlatform) { 0 -> "bugün"; 1 -> "yarın"; else -> "$onPlatform gün" }
         if (p.isSeries) return Episodes.of(p)?.let { Episodes.badge(it) } ?: "Çıktı"
         fun day(date: String, d: Int): String = when {
             d == 0 -> "bugün"
@@ -512,7 +516,7 @@ class WatchHistoryActivity : Activity() {
             }
             if (tab == "list" || tab == "remind") {
                 // In Beklediklerim a title may be there as a reminder or from Listem.
-                val mine = tab == "list" || prefs.reminders.none { it.key == p.key }
+                val mine = tab == "list" || !prefs.isReminded(p)
                 val first = prefs.listNext == p.key
                 val rows = listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "") +
                     (if (mine) listOf((if (first) "Sıradakinden çıkar" else "Sıradaki yap") to "Listemin başında, ana ekranda büyük kartla durur") else emptyList())
@@ -525,7 +529,7 @@ class WatchHistoryActivity : Activity() {
                         tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
                     } else {
                         if (mine) prefs.watchlist = prefs.watchlist.filter { it.key != p.key }
-                        else prefs.reminders = prefs.reminders.filter { it.key != p.key }
+                        else prefs.dropReminder(p)
                         buildTabs()
                         show()
                         tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
