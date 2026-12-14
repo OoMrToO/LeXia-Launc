@@ -51,7 +51,7 @@ object Fx {
     fun grain(ctx: android.content.Context): View {
         val v = View(ctx)
         v.isFocusable = false
-        if (lite) v.visibility = View.GONE
+        if (!rich) v.visibility = View.GONE
         val tile = grainTile ?: Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).also { b ->
             val r = java.util.Random(7)
             val px = IntArray(160 * 160) {
@@ -305,6 +305,12 @@ object Fx {
 
     /** Light mode: skip the heavier touches (tilt, light sweep, blur) on slower TVs. */
     @Volatile var lite = false
+
+    /**
+     * Still effects that cost a full-screen layer (grain, shelf light): only on a roomy TV and not
+     * in light mode (14 Aralık: the TV grew heavy after they came).
+     */
+    val rich: Boolean get() = !lite && Perf.tier >= 2
 
     /** Last weather shown on the home screen, for previews elsewhere. */
     @Volatile var weatherTemp = ""

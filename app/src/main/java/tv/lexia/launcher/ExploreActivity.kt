@@ -1122,7 +1122,18 @@ class ExploreActivity : Activity() {
                 // Out in the last week (latest first), then coming this month (soonest first); TMDB's week after.
                 val listed = digitalReleasesThisMonth(mine, weekAgo, monthEnd).distinctBy { seenKey(it) }
                 val (out, coming) = listed.partition { it.digital <= through }
-                addRow("Dijitalde yeni ve yakında", out.sortedByDescending { it.digital } + coming.sortedBy { it.digital },
+                // TMDB knows few Turkish digital dates (3 films on 14 Aralık, the row was gone): this
+                // week's arrivals on the platforms that came out in the last year are "new" too.
+                val yearAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+                    add(java.util.Calendar.YEAR, -1)
+                }.let { dateFormat.format(it.time) }
+                // A platform's own film has no arrival day: the day it came out is that day.
+                val arrivedOn = { p: Pick -> p.added.ifEmpty { p.release.take(10) } }
+                val arrived = mine.filter {
+                    from(it, "platforms") && arrivedOn(it) in weekAgo..through && it.release.take(10) >= yearAgo
+                }.sortedByDescending { arrivedOn(it) }
+                val fresh = (out.sortedByDescending { it.digital } + arrived).distinctBy { seenKey(it) }
+                addRow("Dijitalde yeni ve yakında", fresh + coming.sortedBy { it.digital },
                     style = Style.DIGITAL, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
             } else {
                 addRow("Bu hafta platformlarda yeni bölüm", emptyList(),

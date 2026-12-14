@@ -210,11 +210,13 @@ object Img {
         if (widthPx > 1280 && !tight) "original" else "w1280"
 
     /**
-     * The home screen's film picture: always the full one on a screen wider than 1280, also on a
-     * weak TV. It is the picture looked at most (TV, 14 Aralık: "ana ekranın kalitesini yükselt");
-     * decoded to the screen's width, so it takes no more memory than the 1280 one would.
+     * The home screen's film picture: the full one on a screen wider than 1280, but not on a weak TV
+     * (14 Aralık: always the full one, 4K and several MB a film, made the TV heavy and it fell over).
      */
-    fun homeBackdropSize(widthPx: Int): String = if (widthPx > 1280) "original" else "w1280"
+    fun homeBackdropSize(widthPx: Int): String = backdropSize(widthPx)
+
+    /** Full colour for the home screen's picture, except on a weak TV, where memory is short. */
+    val homeFullColour: Boolean get() = !Perf.tight
 
     /**
      * The TMDB size for a title logo drawn [widthPx] wide: w500 is the largest below the original,

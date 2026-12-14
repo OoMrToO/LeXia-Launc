@@ -41,6 +41,26 @@ class PickMetadataTest(unittest.TestCase):
         pick.remember(seen, {"movie-1": 0}, True, "2026-12-26", False)
         self.assertEqual("1", seen["_net"])
 
+    def test_platform_memory_learns_quietly_and_checks_old_titles(self):
+        # Learning days forget the days given before (a shaky first read made old films "new").
+        seen = {"movie-1": "", "movie-2": "2026-12-14", "movie-3": "~2026-12-14|2026-12-13", "_net": "1"}
+        pick.remember(seen, {"movie-1": 0, "movie-2": 0, "movie-4": 0}, False, "2026-12-15", True)
+        self.assertEqual("", seen["movie-2"])
+        self.assertEqual("", seen["movie-4"])
+        self.assertEqual("~2026-12-14|", seen["movie-3"])
+        self.assertEqual("1", seen["_net"])
+        # After learning: an old film is only pending until it is there again on a later day.
+        old = lambda k: k == "movie-5" or k == "movie-6"
+        pick.remember(seen, {"movie-1": 0, "movie-5": 0, "movie-6": 0, "movie-7": 0}, True, "2026-12-20", False, old)
+        self.assertEqual("?2026-12-20", seen["movie-5"])
+        self.assertEqual("2026-12-20", seen["movie-7"])
+        pick.remember(seen, {"movie-1": 0, "movie-5": 0, "movie-6": 0, "movie-7": 0}, True, "2026-12-20", False, old)
+        self.assertEqual("?2026-12-20", seen["movie-5"])
+        # Next day: still there, so it came on its first day; one that slipped away was never new.
+        pick.remember(seen, {"movie-1": 0, "movie-5": 0, "movie-7": 0}, True, "2026-12-21", False, old)
+        self.assertEqual("2026-12-20", seen["movie-5"])
+        self.assertNotIn("movie-6", seen)
+
 
     def test_exact_cinema_dates_split_now_and_soon(self):
         candidates = [

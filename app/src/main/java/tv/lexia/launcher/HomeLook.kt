@@ -45,7 +45,7 @@ internal object HomeLook {
             t.letterSpacing = if (c == 0) base else maxOf(base, 0.025f)
             if (c != 0) {
                 val halo = Fx.blend(c, Color.BLACK, 0.55f)
-                t.setShadowLayer(t.textSize * 0.32f, 0f, t.textSize * 0.04f, Color.argb(180, Color.red(halo), Color.green(halo), Color.blue(halo)))
+                t.setShadowLayer(t.textSize * 0.14f, 0f, t.textSize * 0.04f, Color.argb(180, Color.red(halo), Color.green(halo), Color.blue(halo)))
             }
             else t.setShadowLayer(t.textSize * 0.22f, 0f, t.textSize * 0.04f, Color.argb(150, 0, 0, 0))
         }
