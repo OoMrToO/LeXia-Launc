@@ -947,7 +947,7 @@ def digital(today):
                 continue
             seen.add(key_of(c))
             exact, where = digital_release(c)
-            if exact and now <= exact <= end:
+            if exact and now <= exact <= end and real_film(m):
                 c["digital"] = exact
                 if where:
                     c["digital_platform"] = where
@@ -957,6 +957,20 @@ def digital(today):
     out.sort(key=lambda c: c["digital"])
     # Not cut here: the app's list is cut after the last week is kept (see "digital" in main).
     return out
+
+
+def real_film(m):
+    """Not a home upload: anyone can add a film to TMDB with a Turkish digital date (14 Aralık: "Yol",
+    a 6-minute short with no IMDb page, stood in "Dijitalde yeni"). A real film is 40 minutes or more
+    (or not known yet) and has an IMDb page or a few TMDB votes."""
+    try:
+        d = tmdb_retry(f'movie/{m["id"]}', language="tr-TR")
+    except Exception:
+        return True
+    runtime = d.get("runtime") or 0
+    if 0 < runtime < 40:
+        return False
+    return bool(d.get("imdb_id")) or (d.get("vote_count") or 0) >= 5
 
 
 def digital_date(c):
