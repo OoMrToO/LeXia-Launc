@@ -59,8 +59,10 @@ class MediaSourcePickerActivity : Activity() {
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
-        /** Time to read why it failed before the next one starts. */
-        private const val RETRY_PAUSE_MS = 1_800L
+        /** "Devam et": the viewer asked to go on, not to choose; more sources are tried before the list. */
+        private const val MAX_RESUME_RETRIES = 4
+        /** The moment between two tries; the curtain ([showCurtain]) is up, there is nothing to read. */
+        private const val RETRY_PAUSE_MS = 900L
         /** ":season:episode" at the end of an episode's id. */
         private val EPISODE_END = Regex(":(\\d+):(\\d+)$")
 
@@ -184,6 +186,15 @@ class MediaSourcePickerActivity : Activity() {
     private var autoChosen = false
     /** Sources tried one after another by themselves for this title; a few, then the list is left to the viewer. */
     private var autoRetries = 0
+    /** The tries began with "Devam et" (its source would not open): [MAX_RESUME_RETRIES] apply. */
+    private var resumeChain = false
+    /**
+     * The player's opening, held on this page while LeXia tries another source by itself (TV, 14 Aralık:
+     * "açar gibi yaptı, kaynak sayfasına attı, sonra başkasını açtı"): the list is never seen between tries.
+     */
+    private var curtain: View? = null
+    /** The key that took the curtain down: its release is not passed on. */
+    private var curtainKey = -1
     private var playing: MediaStream? = null
     /** What the player opened last really did (see [Session]). */
     private var session: Session? = null
@@ -282,6 +293,21 @@ class MediaSourcePickerActivity : Activity() {
         // "Nasıldı?" is up: Geri leaves without an answer.
         if (likedScreen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) finish()
+            return true
+        }
+        // A key while the curtain is up: LeXia stops trying by itself, the list is shown (Geri too: it
+        // does not leave the page under the viewer's hand).
+        if (curtain != null && event.action == KeyEvent.ACTION_DOWN) {
+            hideCurtain()
+            handler.removeCallbacks(tryNext)
+            nextTry = null
+            resumeChain = false
+            cancelAuto()
+            curtainKey = event.keyCode
+            return true
+        }
+        if (event.keyCode == curtainKey) {
+            if (event.action == KeyEvent.ACTION_UP) curtainKey = -1
             return true
         }
         // The viewer is choosing: nothing starts by itself any more.
@@ -1051,6 +1077,7 @@ class MediaSourcePickerActivity : Activity() {
         lastFailedFile = null
         lastFailure = ""
         autoRetries = 0
+        resumeChain = false
         focusedUrl = ""
         listShown = false
         playbackTitle = title
@@ -1225,6 +1252,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         if (streams.isEmpty()) {
             auto = Auto.NO
+            hideCurtain()
             if (lowHidden.isNotEmpty()) showMessage(
                 "Yalnızca düşük kaliteli kaynak bulundu",
                 "${lowHidden.size} kaynak ${prefs.playMinRes}p'nin altındaydı, gösterilmedi. " +
@@ -1374,6 +1402,7 @@ class MediaSourcePickerActivity : Activity() {
         auto = Auto.NO
         val order = ranked()
         val choice = order.firstOrNull()
+        if (choice == null) hideCurtain()
         updateStatus()
         if (choice == null && favoriteName.isNotBlank() && streams.isNotEmpty()) {
             status.text = "$favoriteName bu yapımı bulamadı  ·  ${streams.size} kaynak başka sağlayıcılardan, birini seç."
@@ -1508,6 +1537,7 @@ class MediaSourcePickerActivity : Activity() {
                 filmTitle = film.title
             )
         } catch (e: Exception) {
+            hideCurtain()
             status.text = Names.why(e, "Oynatıcı açılamadı.")
             return
         }
@@ -1642,7 +1672,9 @@ class MediaSourcePickerActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PLAY) return
+        hideCurtain()
         val failedNow = resultCode == PlayerActivity.RESULT_FAILED
+        if (!failedNow) resumeChain = false
         val startMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_START_MS, -1L) ?: -1L
         // What this opening really did; the old player keeps no start time, so the place it saved tells.
         val opened = session
@@ -1737,6 +1769,7 @@ class MediaSourcePickerActivity : Activity() {
                 }
                 val resumedFailed = stream != null && resumed != null && stream.url == resumed.url
                 if (resumedFailed) {
+                    resumeChain = true
                     // "Devam et": the last source no longer opens (its address expired, or it was too
                     // slow). Not the list (TV, 9 Aralık: "açar gibi yapıp kaynak sayfasına attı"): the
                     // best other source opens by itself from the same minute; still searching, the
@@ -1752,7 +1785,10 @@ class MediaSourcePickerActivity : Activity() {
                 // seçiyor"), the best after a few more seconds of answers.
                 val waitMore = resumedFailed && why.tryAnother && searching
                 if (waitMore) handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
-                val next = if (!waitMore && (wasAuto || resumedFailed) && why.tryAnother && autoRetries < MAX_AUTO_RETRIES) best() else null
+                val next = if (!waitMore && (wasAuto || resumedFailed) && why.tryAnother &&
+                    autoRetries < (if (resumeChain) MAX_RESUME_RETRIES else MAX_AUTO_RETRIES)) best() else null
+                // Another try is coming: the player's dark opening stays, not the list.
+                if (next != null || waitMore) showCurtain()
                 // Nothing else found yet: the search's end opens the best ([searchDone], auto stays BEST);
                 // nothing at all: the list, said plainly.
                 if (resumedFailed && next == null && !searching) {
@@ -1840,6 +1876,81 @@ class MediaSourcePickerActivity : Activity() {
 
     /** The full-screen "Nasıldı?" over the film's picture, while it is shown (Back closes the page). */
     private var likedScreen: View? = null
+
+    /**
+     * The player's opening, as it looks there: black, the film's picture soft and dim, dark corners,
+     * the logo (or name) faint in the middle, one quiet line under it. Laid over the page at once
+     * (the player closing shows it, never the list) and taken down when the next player has opened
+     * or LeXia stops trying.
+     */
+    private fun showCurtain() {
+        if (curtain != null || isFinishing) return
+        val box = android.widget.FrameLayout(this)
+        box.setBackgroundColor(Color.BLACK)
+        box.isFocusable = false
+        val picture = ImageView(this)
+        picture.scaleType = ImageView.ScaleType.CENTER_CROP
+        picture.alpha = 0.55f
+        box.addView(picture, android.widget.FrameLayout.LayoutParams(-1, -1))
+        // Asked small and stretched: soft, and no work for a weak TV between two tries.
+        if (film.backdrop.isNotBlank()) Img.load(this, "w300", film.backdrop, dp(240), picture)
+        val w = resources.displayMetrics.widthPixels
+        box.addView(View(this).apply {
+            background = GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                colors = intArrayOf(Color.TRANSPARENT, Color.argb(140, 0, 0, 0), Color.BLACK)
+                gradientRadius = w * 0.62f
+            }
+        }, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val name = TextView(this).apply {
+            text = film.title
+            textSize = 30f
+            setTextColor(Color.argb(56, 255, 255, 255))
+            typeface = ui.font(800)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(600)
+        }
+        col.addView(name, LinearLayout.LayoutParams(-2, -2))
+        if (film.logo.isNotBlank()) {
+            val logo = ImageView(this).apply {
+                adjustViewBounds = true
+                maxHeight = dp(74)
+                maxWidth = dp(320)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                alpha = 0.22f
+                visibility = View.GONE
+            }
+            col.addView(logo, 0, LinearLayout.LayoutParams(-2, -2))
+            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false) { ok ->
+                if (ok) {
+                    logo.visibility = View.VISIBLE
+                    name.visibility = View.GONE
+                }
+            }
+        }
+        col.addView(TextView(this).apply {
+            text = "Başka kaynak deneniyor…"
+            textSize = 13f
+            letterSpacing = 0.04f
+            setTextColor(Color.argb(150, 255, 255, 255))
+            typeface = ui.font(600)
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
+        box.addView(col, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        (window.decorView.findViewById<ViewGroup>(android.R.id.content)).addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
+        curtain = box
+    }
+
+    private fun hideCurtain() {
+        val c = curtain ?: return
+        curtain = null
+        (c.parent as? ViewGroup)?.removeView(c)
+    }
 
     /**
      * A film watched to the end: its picture fills the screen, its name in its own light, "Nasıldı?"
