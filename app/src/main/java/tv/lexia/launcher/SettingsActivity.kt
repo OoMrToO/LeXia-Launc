@@ -1585,10 +1585,10 @@ class SettingsActivity : Activity() {
                 action = { testDns() }
             ),
             Header("LİSTELERİN"),
-            Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", value = { "${prefs.watched.size} içerik" }),
-            Row("Listem", "Daha sonra izlemek üzere kaydettiğin içerikler.", value = { "${prefs.watchlist.size} içerik" }),
-            Row("Son baktıkların", "Son açtığın film ve diziler.", value = { "${prefs.recent.size} içerik" }),
-            Row("Hatırlatmalar", "Vizyon veya yayın tarihi için eklediğin hatırlatmalar.", value = { "${prefs.reminders.size} içerik" }),
+            Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", chevron = true, value = { "${prefs.watched.size} içerik" }, action = { WatchHistoryActivity.open(this, "done") }),
+            Row("Listem", "Daha sonra izlemek üzere kaydettiğin içerikler.", chevron = true, value = { "${prefs.watchlist.size} içerik" }, action = { WatchHistoryActivity.open(this, "list") }),
+            Row("Son baktıkların", "Son açtığın film ve diziler.", chevron = true, value = { "${prefs.recent.size} içerik" }, action = { WatchHistoryActivity.open(this, "recent") }),
+            Row("Hatırlatmalar", "Vizyon veya yayın tarihi için eklediğin hatırlatmalar.", chevron = true, value = { "${prefs.reminders.size} içerik" }, action = { WatchHistoryActivity.open(this, "remind") }),
             Header("LİSTE YEDEĞİ"),
             Row(
                 "Listemi yedekle",
