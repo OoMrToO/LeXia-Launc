@@ -174,6 +174,7 @@ class PlatformMonthActivity : Activity() {
         frame.setBackgroundColor(Color.parseColor("#0A0B10"))
         backdrop = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            Fx.grade(this)
         }
         frame.addView(backdrop, ui.fl(ui.match, ui.match))
         // As the home screen (HomeLook): dark from the right, where the words stand, and from below.
@@ -489,6 +490,12 @@ class PlatformMonthActivity : Activity() {
         box.layoutParams = ui.ll(ui.u(150), ui.u(225), right = 18)
         box.isFocusable = true
         return box
+    }
+
+    override fun onDestroy() {
+        // The picture asked a moment after the remote stops: not for a page already gone.
+        pictureSoon.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun finish() {

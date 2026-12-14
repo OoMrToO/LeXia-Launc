@@ -93,6 +93,7 @@ class CalendarActivity : Activity() {
         for (b in listOf(backA, backB)) {
             b.scaleType = ImageView.ScaleType.CENTER_CROP
             b.alpha = 0f
+            Fx.grade(b)
             frame.addView(b, ui.fl(m, (screenH * 0.72f).toInt()))
         }
         // The chosen card's silent trailer, behind the shades like its picture.

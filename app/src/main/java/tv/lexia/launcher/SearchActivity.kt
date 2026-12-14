@@ -113,6 +113,7 @@ class SearchActivity : Activity() {
             val b = ImageView(this)
             b.scaleType = ImageView.ScaleType.CENTER_CROP
             b.alpha = 0f
+            Fx.grade(b)
             frame.addView(b, ui.fl(m, m))
             backs[i] = b
         }

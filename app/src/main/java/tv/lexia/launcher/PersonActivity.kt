@@ -41,6 +41,8 @@ class PersonActivity : Activity() {
     private lateinit var back: ImageView
     private lateinit var photo: FrameLayout
     private var name_: TextView? = null
+    /** Their initials in the photo's place, until the photo comes (or for good, when there is none). */
+    private var initials: TextView? = null
     /** Titles watched to the end (İzlediklerim and the "İzledim" mark on a film's page). */
     private var watched: Set<String> = emptySet()
 
@@ -61,7 +63,10 @@ class PersonActivity : Activity() {
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         back.alpha = 0f
+        Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
+        // The cinema screen's edge, as on the film page.
+        frame.addView(Fx.vignette(this), ui.fl(m, m))
         val left = View(this)
         left.background = ui.gradient(
             GradientDrawable.Orientation.LEFT_RIGHT,
@@ -109,6 +114,8 @@ class PersonActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.setLineSpacing(0f, 0.92f)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
+        // The cinema letter from the start: no jump to it when their film's picture comes.
+        HomeLook.tintTitle(title, 0)
         name_ = title
         info.addView(title, ui.ll(w, w, top = 12))
         val facts = ui.text(if (directing) "Yönetmen" else "Oyuncu", 22, C.TEXT2, 500)
@@ -151,8 +158,14 @@ class PersonActivity : Activity() {
         photo.clipToOutline = true
         photo.elevation = ui.uf(30)
         this.photo = photo
+        // Until (or when there is no) photo: their initials, large and quiet, not an empty grey card.
+        val initials = ui.text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase(tr) }, 72, C.TEXT3, 700)
+        initials.typeface = ui.cinemaFont()
+        initials.gravity = Gravity.CENTER
+        photo.addView(initials, ui.fl(m, m))
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
+        this.initials = initials
         photo.addView(img, ui.fl(m, m))
         head.addView(photo, ui.ll(ui.u(240), ui.u(360)))
         page.addView(head, ui.ll(m, w))
@@ -190,7 +203,9 @@ class PersonActivity : Activity() {
                     (e.tag as? View)?.requestFocus()
                     return@runOnUiThread
                 }
-                person.optString("profile_path").takeIf { it.startsWith("/") }?.let { Img.load(this, "w500", it, ui.u(240), img) }
+                person.optString("profile_path").takeIf { it.startsWith("/") }?.let {
+                    Img.load(this, "w500", it, ui.u(240), img) { ok -> if (ok) initials?.visibility = View.GONE }
+                }
                 facts.text = factsOf(person, directing)
                 val who = Follow.Person(person.optInt("id"), person.optString("name").ifBlank { name }, directing)
                 if (who.id > 0) {

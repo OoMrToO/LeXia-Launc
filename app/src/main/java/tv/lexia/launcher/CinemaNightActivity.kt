@@ -369,8 +369,11 @@ class CinemaNightActivity : Activity() {
         stage = FrameLayout(this)
         picture = ImageView(this)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
+        Fx.grade(picture)
         stage.addView(picture, ui.fl(m, m))
         frame.addView(stage, ui.fl(m, m))
+        // The cinema screen's edge, as on the film page (one still drawing).
+        frame.addView(Fx.vignette(this), ui.fl(m, m))
         // Shade for the words, as on the film page: deep on the left and gone by two thirds of the
         // width, a long soft fall at the bottom; the picture free on the right.
         val left = View(this)
