@@ -43,6 +43,25 @@ internal object PickFile {
         }
     }
 
+    /** True when the file is already read and kept: [json] then answers at once, even on the main thread. */
+    fun ready(ctx: Context): Boolean = synchronized(lock) { held != null && heldAt == file(ctx).lastModified() }
+
+    /**
+     * The page's data from pick.json: at once when the file is kept ([ready]), otherwise read on a
+     * thread (near 3 MB: seconds on a weak TV, the page froze as it opened) and handed back on the
+     * main thread while [a] is still open.
+     */
+    fun <T> load(a: android.app.Activity, read: () -> T, done: (T) -> Unit) {
+        if (ready(a)) {
+            done(read())
+            return
+        }
+        Thread({
+            val got = read()
+            a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) done(got) }
+        }, "lexia-pageload").start()
+    }
+
     /** A new file was just written from [o]: the pages share it without reading the file again. */
     fun wrote(ctx: Context, o: JSONObject) {
         synchronized(lock) {

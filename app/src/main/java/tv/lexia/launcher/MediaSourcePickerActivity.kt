@@ -2209,7 +2209,11 @@ class MediaSourcePickerActivity : Activity() {
                 if (path != film.backdrop) return@let
                 if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w1280", path, dp(176), thumb, opaque = false)
             }
-            bmp?.let { Fx.blurred(it, scale = 6, passes = 2) }?.let { picture.setImageBitmap(it) }
+            // Melted on a thread: on the main thread it held up the page's first moves.
+            if (bmp != null) Thread {
+                val soft = Fx.blurred(bmp, scale = 6, passes = 2) ?: return@Thread
+                runOnUiThread { if (!isFinishing && !isDestroyed && backdropLoading.isEmpty()) picture.setImageBitmap(soft) }
+            }.start()
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 paint(c)

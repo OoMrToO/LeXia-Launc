@@ -53,6 +53,11 @@ def main():
                 if off_depth is None and HEAVY.search(line) and "main-ok" not in line:
                     bad.append(f"{f}:{k + 1}: {m.group(1)}: {line.strip()}")
             i = end + 1
+    # An animation that never ends keeps the whole screen being drawn (14 Aralık: the update dot).
+    for f in sorted(glob.glob(f"{ROOT}/*.kt")):
+        for n, line in enumerate(open(f, encoding="utf-8").read().split("\n"), 1):
+            if re.search(r"ValueAnimator\.INFINITE|repeatCount\s*=\s*-1|Animation\.INFINITE", line) and "loop-ok" not in line:
+                bad.append(f"{f}:{n}: endless animation (stop it, or say why with // loop-ok): {line.strip()}")
     if bad:
         print("Slow work on the main thread where a page opens or is left (move it to Perf.later / a thread):")
         print("\n".join(bad))

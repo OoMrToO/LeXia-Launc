@@ -36,7 +36,10 @@ class App : Application() {
         // Before any page reads a title's key: the kept titles, under one lasting key each.
         TitleIds.init(this)
         // The daily file of Turkish summaries and tags, and what this TV asked Gemini itself.
-        Smart.init(this)
+        // Then the taste profile (it uses those tags): the home screen asks for it as its first films are
+        // chosen, and with none worked out yet it was computed there, on the main thread, at every start.
+        val self = this
+        Smart.init(this) { Perf.later("taste-warm") { Taste.cached(self) } }
         // An app installed or removed: the app list is read again (it is kept for 30 s otherwise).
         try {
             val f = android.content.IntentFilter().apply {
