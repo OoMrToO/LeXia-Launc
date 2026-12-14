@@ -4508,7 +4508,7 @@ class MainActivity : Activity() {
         card.requestFocus()
         val a = ObjectAnimator.ofFloat(card, View.ROTATION, -1.2f, 1.2f)
         a.duration = 140
-        a.repeatCount = ValueAnimator.INFINITE
+        a.repeatCount = ValueAnimator.INFINITE // loop-ok: only while an app is being moved
         a.repeatMode = ValueAnimator.REVERSE
         a.start()
         wiggle = a
@@ -6249,7 +6249,9 @@ class MainActivity : Activity() {
                 updatePill.compoundDrawables[0]?.let { dot ->
                     val a = ObjectAnimator.ofInt(dot, "alpha", 255, 70)
                     a.duration = 1100
-                    a.repeatCount = ValueAnimator.INFINITE
+                    // A few breaths, then still: breathing on and on had the whole home screen drawn
+                    // 60 times a second for as long as an update waited (kasma while moving in the rows).
+                    a.repeatCount = 9
                     a.repeatMode = ValueAnimator.REVERSE
                     a.start()
                     updatePulse = a
@@ -6381,7 +6383,7 @@ class MainActivity : Activity() {
                 updateFill?.level = 10_000
                 if (!Fx.lite) updateDot = ObjectAnimator.ofFloat(updatePill, View.ALPHA, 1f, 0.65f).apply {
                     duration = 1100
-                    repeatCount = ValueAnimator.INFINITE
+                    repeatCount = ValueAnimator.INFINITE // loop-ok: only the seconds of installing
                     repeatMode = ValueAnimator.REVERSE
                     start()
                 }

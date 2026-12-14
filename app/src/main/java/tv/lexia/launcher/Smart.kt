@@ -71,10 +71,10 @@ object Smart {
     val enabled: Boolean get() = transport != null
 
     /** At start, off the main thread: the daily file and what this TV asked before. */
-    fun init(ctx: android.content.Context) {
+    fun init(ctx: android.content.Context, then: (() -> Unit)? = null) {
         dir = ctx.filesDir
         if (transport == null && Net.SITE.startsWith("https://") && !Net.SITE.endsWith(".invalid")) transport = site(Net.SITE)
-        Thread { reload() }.start()
+        Thread { reload(); then?.invoke() }.start()
     }
 
     /** Tests: a folder of their own, read now. */

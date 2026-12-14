@@ -142,7 +142,14 @@ class WeekendActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
-        sections = load()
+        // The film list read off the main thread when it is not kept (PickFile.load).
+        PickFile.load(this, { load() }) { got ->
+            sections = got
+            build()
+        }
+    }
+
+    private fun build() {
         if (sections.isEmpty()) {
             Glass.toast(this, "Bu hafta için liste henüz hazır değil")
             finish()

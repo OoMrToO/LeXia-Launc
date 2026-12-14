@@ -204,17 +204,19 @@ class CalendarActivity : Activity() {
         below.addView(month, ui.fl(m, m))
         page.addView(below, ui.ll(m, 0, weight = 1f, left = -30, right = -30))
 
-        all = items()
-        buildStrip()
-        buildChips()
-        val first = buildList()
-
         setContentView(frame)
         Sound.attach(this)
-        first?.requestFocus()
-        if (current == null) firstItem?.let { showHead(it) }
         frame.alpha = 0f
-        frame.animate().alpha(1f).setDuration(D.MED).start()
+        // The film list read off the main thread when it is not kept (PickFile.load).
+        PickFile.load(this, { items() }) { got ->
+            all = got
+            buildStrip()
+            buildChips()
+            val first = buildList()
+            first?.requestFocus()
+            if (current == null) firstItem?.let { showHead(it) }
+            frame.animate().alpha(1f).setDuration(D.MED).start()
+        }
     }
 
     override fun onPause() {
