@@ -65,6 +65,7 @@ class SaverActivity : Activity() {
         if (prefs.saverHoldMin > 0) main.postDelayed(release, prefs.saverHoldMin * 60_000L)
         stage = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         back = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        Fx.grade(back)
         front = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         stage.addView(back, FrameLayout.LayoutParams(-1, -1))
         stage.addView(front, FrameLayout.LayoutParams(-1, -1))

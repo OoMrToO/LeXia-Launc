@@ -2678,14 +2678,33 @@ class MediaSourcePickerActivity : Activity() {
     private fun addMessageCard(title: String, description: String) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(21), dp(22), dp(21))
-            background = panelBackground()
+            setPadding(dp(26), dp(24), dp(26), dp(24))
+            // Sinematik evren: a bad moment still in the film's world: its colour glows in from the
+            // left of the glass, the film's name above in its light, the words in its colour.
+            val glow = if (filmAccent != 0) filmAccent else Color.rgb(160, 140, 255)
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                panelBackground(),
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
+                    Color.argb(70, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.TRANSPARENT
+                )).apply { cornerRadius = dp(18).toFloat() }
+            ))
         }
         card.addView(TextView(this).apply {
+            text = film.title.uppercase(Locale.forLanguageTag("tr-TR"))
+            textSize = 12.5f
+            letterSpacing = 0.22f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(150, 255, 255, 255))
+            typeface = ui.font(700)
+            setPadding(0, 0, 0, dp(8))
+        })
+        card.addView(TextView(this).apply {
             text = title
-            textSize = 22f
+            textSize = 24f
             setTextColor(Color.WHITE)
             typeface = ui.font(700)
+            HomeLook.tintTitle(this, filmAccent)
         })
         card.addView(TextView(this).apply {
             text = description
@@ -2695,6 +2714,11 @@ class MediaSourcePickerActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
         })
         content.addView(card, fullWidthParams())
+        if (!Fx.lite) {
+            card.alpha = 0f
+            card.translationY = dp(14).toFloat()
+            card.animate().alpha(1f).translationY(0f).setDuration(D.SLOW).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
     }
 
     private fun badge(label: String, strong: Boolean): TextView = TextView(this).apply {

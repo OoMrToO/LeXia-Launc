@@ -138,6 +138,8 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
             colors = intArrayOf(Color.argb(70, Color.red(c), Color.green(c), Color.blue(c)), Color.TRANSPARENT)
         }
         title.text = p.title
+        // The name as on a cinema poster, in the film's light (when its logo does not come).
+        HomeLook.tintTitle(title, c)
         title.visibility = View.VISIBLE
         logo.setImageDrawable(null)
         logo.visibility = View.GONE

@@ -112,6 +112,21 @@ class Ui(private val ctx: Context) {
     fun uf(n: Number): Float = n.toFloat() * scale
 
     /** Inter, bundled in assets; falls back to the system font. */
+    /**
+     * The cinema letter for big names (film names, page names, the screensaver): Oswald, tall and
+     * narrow as on posters (SIL Open Font License, assets/fonts/Oswald_OFL.txt). Medium weight where
+     * Android can choose it (8+); the regular one before.
+     */
+    fun cinemaFont(): Typeface = fonts.getOrPut("Oswald") {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26)
+                Typeface.Builder(ctx.assets, "fonts/Oswald.ttf").setFontVariationSettings("'wght' 560").build() ?: Typeface.DEFAULT_BOLD
+            else Typeface.createFromAsset(ctx.assets, "fonts/Oswald.ttf")
+        } catch (_: Exception) {
+            Typeface.DEFAULT_BOLD
+        }
+    }
+
     fun font(weight: Int): Typeface {
         val file = when {
             weight >= 800 -> "Inter_800ExtraBold"
@@ -357,10 +372,14 @@ class Ui(private val ctx: Context) {
         box.gravity = Gravity.CENTER_HORIZONTAL
         val d = if (size == 0) 76 else 104
         val halo = FrameLayout(ctx)
+        // Sinematik evren: the glow is the colour of the film behind the page (the one just left on
+        // the home screen), so even an empty moment belongs to it; a soft violet when there is none.
+        val tint = PageLook.tint()
+        val glow = if (tint != 0) tint else Color.rgb(160, 140, 255)
         val g = GradientDrawable()
         g.gradientType = GradientDrawable.RADIAL_GRADIENT
-        g.colors = intArrayOf(Color.argb(70, 160, 140, 255), Color.argb(0, 160, 140, 255))
-        g.gradientRadius = uf(d)
+        g.colors = intArrayOf(Color.argb(90, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow)))
+        g.gradientRadius = uf(d * 1.15f)
         halo.background = g
         val disc = FrameLayout(ctx)
         val ring = GradientDrawable()
@@ -376,6 +395,7 @@ class Ui(private val ctx: Context) {
         box.addView(halo, ll(u(d * 2), u(d * 1.6f)))
         val t = text(title, if (size == 0) 24 else 30, C.TEXT, 700)
         t.gravity = Gravity.CENTER
+        HomeLook.tintTitle(t, tint)
         box.addView(t, ll(wrap, wrap, top = 0))
         val s = text(sub, if (size == 0) 18 else 21, C.TEXT3, 400)
         s.gravity = Gravity.CENTER
@@ -388,6 +408,13 @@ class Ui(private val ctx: Context) {
             b.layoutParams = ll(wrap, u(64), top = 30)
             box.addView(b)
             box.tag = b
+        }
+        // It rises softly into place, as a title card, instead of just being there.
+        if (!Fx.lite) {
+            box.alpha = 0f
+            box.translationY = uf(24)
+            box.animate().alpha(1f).translationY(0f).setStartDelay(80).setDuration(D.SLOW)
+                .setInterpolator(DecelerateInterpolator(1.6f)).start()
         }
         return box
     }

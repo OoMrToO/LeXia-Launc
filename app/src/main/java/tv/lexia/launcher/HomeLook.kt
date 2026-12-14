@@ -28,6 +28,27 @@ internal object HomeLook {
 
     /** The film's name in its own light: white above, its colour below. [c] 0: plain white. */
     fun tintTitle(t: TextView, c: Int) {
+        // A big name with no logo, as on a cinema poster (sinematik evren): a little air between the
+        // letters and a soft halo of the film's own colour, darkened so the name still reads on a
+        // bright picture. One still drawing: nothing moves, no work for the TV.
+        val big = t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
+        if (big) {
+            // The cinema letter (Oswald), as on posters; a little larger, it is narrower than Inter.
+            if (t.getTag(R.id.lexia_title_font) == null) {
+                t.setTag(R.id.lexia_title_font, true)
+                t.typeface = Ui(t.context).cinemaFont()
+                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * 1.12f)
+                t.setLineSpacing(0f, 0.95f)
+            }
+            if (t.getTag(R.id.lexia_title_spacing) == null) t.setTag(R.id.lexia_title_spacing, t.letterSpacing)
+            val base = t.getTag(R.id.lexia_title_spacing) as Float
+            t.letterSpacing = if (c == 0) base else maxOf(base, 0.025f)
+            if (c != 0) {
+                val halo = Fx.blend(c, Color.BLACK, 0.55f)
+                t.setShadowLayer(t.textSize * 0.32f, 0f, t.textSize * 0.04f, Color.argb(180, Color.red(halo), Color.green(halo), Color.blue(halo)))
+            }
+            else t.setShadowLayer(t.textSize * 0.22f, 0f, t.textSize * 0.04f, Color.argb(150, 0, 0, 0))
+        }
         fun apply() {
             if (c == 0) {
                 t.paint.shader = null
