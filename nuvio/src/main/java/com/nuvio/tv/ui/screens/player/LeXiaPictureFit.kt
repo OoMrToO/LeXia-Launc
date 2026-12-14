@@ -42,12 +42,27 @@ object LeXiaPictureFit {
         root.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
+    /**
+     * The fit chosen changes nothing for this film (a 16:9 film already fills the screen: Sığdır,
+     * Kırp, Genişlet and the two "sığdır" are the same picture). The Görüntü note says so.
+     */
+    val sameAsBefore = androidx.compose.runtime.mutableStateOf(false)
+
     private class Fixer {
         private var player = WeakReference<PlayerView>(null)
         private var lastSearch = 0L
-        /** What the frame was last given: mode, sizes. Nothing changes while it stays the same. */
+        /** What was last done: mode, sizes. Nothing changes while it stays the same. */
         private var applied = ""
-        private var resized: WeakReference<View>? = null
+        /**
+         * Our own picture for a fit that changes the film (TV, 14 Aralık: "hiçbir ayar çalışmıyor").
+         * The player's usual picture (a SurfaceView) goes to the TV's own video layer, which follows
+         * neither a scale nor a size past the screen. A TextureView is drawn with the page, so the
+         * frame's zoom and crop show on every TV. Used only while such a fit is chosen; Sığdır gives
+         * the usual picture back (it is lighter, and keeps HDR).
+         */
+        private var texture: android.view.TextureView? = null
+        private var textureExo = WeakReference<androidx.media3.exoplayer.ExoPlayer>(null)
+        private var usual = WeakReference<View>(null)
 
         fun check(root: View) {
             mpvCheck(root)
@@ -55,65 +70,89 @@ object LeXiaPictureFit {
                 val now = SystemClock.uptimeMillis()
                 if (now - lastSearch < 500) return
                 lastSearch = now
-                (find(root) ?: return).also { player = WeakReference(it); applied = ""; resized = null }
+                (find(root) ?: return).also { player = WeakReference(it); applied = ""; texture = null; textureExo = WeakReference(null) }
             }
             val frame = view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
-            val surface = findSurface(frame) ?: return
             val mode = view.getTag(R.id.player_view_aspect_mode_tag) as? AspectMode ?: return
             val w = frame.width
             val h = frame.height
             if (w <= 0 || h <= 0 || view.width <= 0 || view.height <= 0) return
             val video = readExoVideoAspectRatio(view)
             val exo = view.player as? androidx.media3.exoplayer.ExoPlayer
-            // The surface itself is in the key: a new one (another source) starts full again, and the
-            // film's shape too (a zoom asked before the film's size was known was never given).
-            val key = "$mode|$w|$h|${view.width}x${view.height}|${frame.scaleX}|${frame.scaleY}|$video|" +
-                "${System.identityHashCode(surface)}|${surface.layoutParams?.width}x${surface.layoutParams?.height}"
-            if (key == applied) return
-
-            if (mode == AspectMode.ORIGINAL || video == null || video <= 0f) {
-                // Nuvio's own fit: the picture fills its frame again.
-                resized?.get()?.takeIf { it === surface }?.let { setSize(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
-                resized = null
-                scaling(exo, cropping = false)
-                status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""} · ${w}×$h"
-                applied = key(mode, view, frame, surface, video)
-                return
+            // A new player (another source) or a new frame: our old picture is let go; the new player
+            // is already on the usual picture.
+            texture?.takeIf { it.parent !== frame || textureExo.get() !== exo }?.let { stale ->
+                (stale.parent as? ViewGroup)?.removeView(stale)
+                usual.get()?.visibility = View.VISIBLE
+                texture = null
+                textureExo = WeakReference(null)
+                usual = WeakReference(null)
             }
-
-            // Nuvio's scale for this fit, from the frame (the film fitted in the player) …
+            val ours = texture?.takeIf { it.parent === frame && textureExo.get() === exo && exo != null }
             val scale = resolveAspectScale(mode, view.width.toFloat() / view.height, video)
-            val sx = frame.scaleX.takeIf { abs(it - 1f) > 0.001f } ?: scale.scaleX
-            val sy = frame.scaleY.takeIf { abs(it - 1f) > 0.001f } ?: scale.scaleY
-            listOf(frame, surface).forEach {
-                it.scaleX = 1f; it.scaleY = 1f
-                it.translationX = 0f; it.translationY = 0f
-            }
-            frame.clipChildren = false
-            frame.clipToPadding = false
-            view.clipChildren = true
-            val tw = (w * sx).roundToInt().coerceAtLeast(1)
-            val th = (h * sy).roundToInt().coerceAtLeast(1)
-            // … given to the picture as its real size. Past the screen's edges many TVs' video layer
-            // squeezes the whole picture back into what is on screen (TV, 13 Aralık: "hâlâ
-            // çalışmıyor"). So the picture is kept on the screen, and the film fills it and is cut by
-            // the decoder (it keeps its shape: the same picture as the zoom, without leaving the
-            // screen). Genişlet fills it without cutting. Only a zoom wider and taller than the
-            // screen (a 16:9 film zoomed) still has to reach past the edges.
-            val over = tw > view.width + 1 && th > view.height + 1
-            if (over) {
-                setSize(surface, tw, th)
-                scaling(exo, cropping = false)
+            val changes = abs(scale.scaleX - 1f) > 0.01f || abs(scale.scaleY - 1f) > 0.01f
+            // Tunnelled play (the frame filled by the TV itself) has no picture of its own to move.
+            val need = mode != AspectMode.ORIGINAL && video != null && video > 0f && changes && exo != null &&
+                view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT
+            val key = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
+                "${System.identityHashCode(ours)}|${frame.scaleX}|${frame.scaleY}"
+            if (key == applied) return
+            sameAsBefore.value = mode != AspectMode.ORIGINAL && video != null && video > 0f && !changes
+
+            if (need) {
+                val tv = ours ?: useTexture(frame, exo!!) ?: return
+                // Nuvio's own zoom of the frame, now seen: the picture moves with the page.
+                frame.scaleX = scale.scaleX
+                frame.scaleY = scale.scaleY
+                view.clipChildren = true
+                status = "${modeName(mode)} · ${(w * scale.scaleX).roundToInt()}×${(h * scale.scaleY).roundToInt()} / " +
+                    "ekran ${view.width}×${view.height} · çizimle"
+                if (tv.parent !== frame) return
             } else {
-                setSize(surface, minOf(tw, view.width), minOf(th, view.height))
-                scaling(exo, cropping = mode != AspectMode.STRETCH)
+                giveBack(frame, exo)
+                status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""}" +
+                    (if (sameAsBefore.value) " · film zaten ekranı dolduruyor" else "") + " · ${w}×$h"
             }
-            resized = WeakReference(surface)
-            val lp = surface.layoutParams
-            status = "${modeName(mode)} · ${lp?.width}×${lp?.height} / ekran ${view.width}×${view.height}" +
-                (if (over) " · taşıyor" else if (mode != AspectMode.STRETCH) " · kırpılıyor" else "") +
-                (if (exo == null) " · çözücü yok" else "")
-            applied = key(mode, view, frame, surface, video)
+            applied = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
+                "${System.identityHashCode(texture?.takeIf { it.parent === frame })}|${frame.scaleX}|${frame.scaleY}"
+        }
+
+        /** The film moves to our picture, laid where the usual one is; the usual one is hidden. */
+        private fun useTexture(frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer): android.view.TextureView? {
+            val old = findSurface(frame)
+            val tv = android.view.TextureView(frame.context)
+            val at = old?.let { frame.indexOfChild(it) }?.takeIf { it >= 0 }?.plus(1) ?: 0
+            frame.addView(tv, at, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+            return runCatching {
+                exo.setVideoTextureView(tv)
+                old?.visibility = View.INVISIBLE
+                texture = tv
+                textureExo = WeakReference(exo)
+                usual = WeakReference(old)
+                tv
+            }.getOrElse {
+                frame.removeView(tv)
+                null
+            }
+        }
+
+        /** Back to the usual picture (Sığdır, or a fit that changes nothing). */
+        private fun giveBack(frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer?) {
+            val tv = texture ?: return
+            texture = null
+            val old = usual.get()
+            usual = WeakReference(null)
+            old?.visibility = View.VISIBLE
+            val owner = textureExo.get()
+            textureExo = WeakReference(null)
+            if (owner != null && owner === exo) runCatching {
+                when (old) {
+                    is android.view.SurfaceView -> exo.setVideoSurfaceView(old)
+                    is android.view.TextureView -> exo.setVideoTextureView(old)
+                    else -> exo.clearVideoTextureView(tv)
+                }
+            }
+            (tv.parent as? ViewGroup)?.removeView(tv)
         }
 
         private fun modeName(mode: AspectMode) = when (mode) {
@@ -124,18 +163,6 @@ object LeXiaPictureFit {
             AspectMode.CINEMA_ZOOM -> "Sinema yakınlaştırma"
             AspectMode.VERTICAL_STRETCH -> "Yüksekliğe sığdır"
             AspectMode.HORIZONTAL_STRETCH -> "Genişliğe sığdır"
-        }
-
-        private fun key(mode: AspectMode, view: View, frame: View, surface: View, video: Float?) =
-            "$mode|${frame.width}|${frame.height}|${view.width}x${view.height}|${frame.scaleX}|${frame.scaleY}|$video|" +
-                "${System.identityHashCode(surface)}|${surface.layoutParams?.width}x${surface.layoutParams?.height}"
-
-        /** The decoder fills the picture and cuts what is past it ([cropping]), or fits it whole. */
-        private fun scaling(exo: androidx.media3.exoplayer.ExoPlayer?, cropping: Boolean) {
-            exo ?: return
-            val want = if (cropping) androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                else androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-            runCatching { if (exo.videoScalingMode != want) exo.videoScalingMode = want }
         }
 
         // The other player (mpv): its fits were a scale of its view too, which these TVs ignore
@@ -204,15 +231,6 @@ object LeXiaPictureFit {
             return null
         }
 
-        private fun setSize(surface: View, width: Int, height: Int) {
-            val lp = surface.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(width, height)
-            if (lp.width == width && lp.height == height && lp.gravity == Gravity.CENTER && surface.layoutParams === lp) return
-            lp.width = width
-            lp.height = height
-            lp.gravity = Gravity.CENTER
-            surface.layoutParams = lp
-        }
-
         private fun find(view: View): PlayerView? {
             if (view is PlayerView) return view
             if (view is ViewGroup) {
@@ -222,7 +240,7 @@ object LeXiaPictureFit {
         }
 
         private fun findSurface(view: View): View? {
-            if ((view is android.view.SurfaceView || view is android.view.TextureView) &&
+            if ((view is android.view.SurfaceView || view is android.view.TextureView) && view !== texture &&
                 view !is com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView) return view
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) findSurface(view.getChildAt(i))?.let { return it }

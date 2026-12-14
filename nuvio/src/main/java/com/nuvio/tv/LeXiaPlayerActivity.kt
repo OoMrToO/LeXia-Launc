@@ -129,6 +129,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
+                ReaderRescue(viewModel)
                 StillFrame(viewModel)
                 SoftSubtitles()
                 NextSoon(viewModel)
@@ -335,6 +336,43 @@ class LeXiaPlayerActivity : ComponentActivity() {
             keep.place = maxOf(target, now)
             keep.target = 0L
         }
+    }
+
+    /**
+     * The player's file reader broke on a spot of the file ([LeXiaResume.readerFault]): its own
+     * two retries go back to the same spot and break again, leaving "Oynatma Hatası" on screen.
+     * Once per film, LeXia hands the file to the other engine at the same minute instead; when
+     * that one starts near the beginning, it goes to the place that last played.
+     */
+    @androidx.compose.runtime.Composable
+    private fun ReaderRescue(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val timeline by viewModel.playbackTimeline.collectAsState()
+        val rescue = remember { Rescue() }
+        val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
+        if (playing && rescue.target == 0L && timeline.currentPosition > 0L) rescue.place = timeline.currentPosition
+        val fault = state.error?.takeIf { LeXiaResume.readerFault(it) }
+        LaunchedEffect(fault) {
+            if (fault == null || rescue.done) return@LaunchedEffect
+            if (state.internalPlayerEngine == com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER) return@LaunchedEffect
+            rescue.done = true
+            rescue.target = rescue.place
+            viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSwitchToMpvPlayer)
+        }
+        LaunchedEffect(playing, rescue.done) {
+            val target = rescue.target
+            if (!playing || target < 60_000L) return@LaunchedEffect
+            kotlinx.coroutines.delay(800)
+            val now = viewModel.playbackTimeline.value.currentPosition
+            if (now < 20_000L) viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(target))
+            rescue.target = 0L
+        }
+    }
+
+    private class Rescue {
+        var done = false
+        var place = 0L
+        var target = 0L
     }
 
     private class PlaceKeeper {
