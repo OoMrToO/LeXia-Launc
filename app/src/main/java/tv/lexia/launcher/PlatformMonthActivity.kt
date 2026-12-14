@@ -345,6 +345,7 @@ class PlatformMonthActivity : Activity() {
         row.isHorizontalScrollBarEnabled = false
         row.clipChildren = false
         row.clipToPadding = false
+        Fx.softEdges(row, ui)
         row.addView(posters)
         body.addView(row, ui.ll(ui.match, ui.wrap, top = 10))
         // The film's buttons sit on the right, between the chips and the posters on the left: ▲ from a

@@ -221,6 +221,9 @@ class Ui(private val ctx: Context) {
             .translationZ(if (on) uf(z) else 0f)
             .setDuration(if (spring) D.SPRING else if (on) D.FAST else 170L)
             .setInterpolator(if (spring) D.settle() else DecelerateInterpolator(1.8f))
+            // Grown as one picture by the graphics chip while it moves, not drawn again piece by
+            // piece every frame (picture, frame, light, name): smoother on a weak TV.
+            .withLayer()
             .start()
     }
 

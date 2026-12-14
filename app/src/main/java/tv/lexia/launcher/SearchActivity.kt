@@ -218,6 +218,8 @@ class SearchActivity : Activity() {
         page.addView(peopleScroll, ui.ll(m, ui.u(270)))
 
         setContentView(frame)
+        // The page paints its own black: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()

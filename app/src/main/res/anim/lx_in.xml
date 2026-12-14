@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LeXia's page change: a short fade (Android's own fade_in takes half a second). -->
-<alpha xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="170"
-    android:fromAlpha="0.0"
-    android:toAlpha="1.0"
-    android:interpolator="@android:anim/decelerate_interpolator" />
+<!-- LeXia's page change, as a cut in the cinema: the page comes from a touch closer and settles while
+     it fades in (drawn by the TV's compositor, no work for the app). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/decelerate_interpolator"
+    android:shareInterpolator="true">
+    <alpha
+        android:duration="220"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+    <scale
+        android:duration="260"
+        android:fromXScale="1.035"
+        android:fromYScale="1.035"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1.0"
+        android:toYScale="1.0" />
+</set>

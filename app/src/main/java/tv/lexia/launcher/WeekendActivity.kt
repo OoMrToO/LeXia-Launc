@@ -292,6 +292,7 @@ class WeekendActivity : Activity() {
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
+        Fx.softEdges(scroll, ui)
         scroll.addView(posters)
         foot.addView(scroll, ui.ll(0, w, weight = 1f))
         page.addView(foot, ui.ll(m, w, top = 10, left = -10))

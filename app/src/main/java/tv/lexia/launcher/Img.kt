@@ -111,6 +111,9 @@ object Img {
     internal var fetch: (String, Int, Boolean, () -> Boolean) -> Bitmap? = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted) }
     internal var start: ((String, Runnable) -> Unit)? = null
 
+    /** Widest card that TMDB's 342 picture still covers, with room for the focus grow (1.15×). */
+    private const val SMALL_MAX = 297
+
     /**
      * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [done] is
      * not called for an ask that a newer one on the same view has replaced.
@@ -132,8 +135,11 @@ object Img {
             done(false)
             return
         }
-        // A full address (an add-on's picture) is loaded as it is; anything else is a TMDB path.
-        val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$size$path"
+        // A full address (an add-on's picture) is loaded as it is; anything else is a TMDB path. A
+        // small card (a row poster, 180 px) asks TMDB's 342 picture, not the 500 one: half the
+        // download, the same sharpness (still wider than the card grown on focus).
+        val sized = if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
+        val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$sized$path"
         cached(url, width)?.let {
             into.setImageBitmap(it)
             done(true)

@@ -85,6 +85,8 @@ class WatchHistoryActivity : Activity() {
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         back.alpha = 0f
         frame.addView(back, ui.fl(m, m))
+        // The cinema screen's edge (sinematik evren).
+        frame.addView(Fx.vignette(this), ui.fl(m, m))
         val side = View(this)
         side.background = HomeLook.rightShade(ui)
         frame.addView(side, ui.fl(m, m))

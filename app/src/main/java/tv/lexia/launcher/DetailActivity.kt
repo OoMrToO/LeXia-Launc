@@ -180,6 +180,7 @@ class DetailActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val createdAt = android.os.SystemClock.uptimeMillis()
         ui = Ui(this)
         prefs = Prefs(this)
         film = try {
@@ -209,6 +210,8 @@ class DetailActivity : Activity() {
             v.alpha = 0f
             frame.addView(v, ui.fl(m, m))
         }
+        // The cinema screen's edge over the film's pictures (sinematik evren).
+        frame.addView(Fx.vignette(this), ui.fl(m, m))
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
@@ -724,6 +727,16 @@ class DetailActivity : Activity() {
         }
 
         setContentView(frame)
+        // The page paints its own black: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
+        // Açılış süreleri: from here to the page's first drawing.
+        frame.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (frame.viewTreeObserver.isAlive) frame.viewTreeObserver.removeOnPreDrawListener(this)
+                Timings.add(this@DetailActivity, Timings.DETAIL, android.os.SystemClock.uptimeMillis() - createdAt)
+                return true
+            }
+        })
         Sound.attach(this)
         Sound.event(Sound.OPEN)
         prefs.addRecent(film)
