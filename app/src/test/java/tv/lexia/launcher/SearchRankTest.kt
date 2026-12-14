@@ -32,6 +32,24 @@ class SearchRankTest {
         assertTrue(TmdbDiscover.searchRank("batm", o("Batman", 10, 1.0)) > TmdbDiscover.searchRank("batm", o("Joker", 25000, 100.0)))
     }
 
+    @Test fun lettersMarksAndDashesDoNotHideTheTitle() {
+        val lotr = o("Yüzüklerin Efendisi: Yüzük Kardeşliği", 20000, 60.0)
+        val other = o("Yüzük", 20000, 60.0)
+        assertTrue(TmdbDiscover.searchRank("yuzuklerin efendisi", lotr) > TmdbDiscover.searchRank("yuzuklerin efendisi", other))
+        val spider = o("Spider-Man", 15000, 50.0)
+        assertEquals(TmdbDiscover.searchRank("Spider-Man", spider), TmdbDiscover.searchRank("spiderman", spider), 0.001)
+        assertEquals(TmdbDiscover.searchRank("Spider-Man", spider), TmdbDiscover.searchRank("spider man", spider), 0.001)
+    }
+
+    @Test fun aTypoStillBeatsAnUnrelatedTitle() {
+        assertTrue(TmdbDiscover.searchRank("intersteller", o("Interstellar", 30000, 80.0)) >
+            TmdbDiscover.searchRank("intersteller", o("Inception", 30000, 80.0)))
+    }
+
+    @Test fun anotherAlphabetStillMatches() {
+        assertTrue(TmdbDiscover.searchRank("шерлок", o("Шерлок", 10, 1.0)) > TmdbDiscover.searchRank("шерлок", o("Joker", 10, 1.0)))
+    }
+
     @Test fun tmdbGenreNamesBecomeLeXiaCategories() {
         assertEquals("Bilim-Kurgu", TmdbDiscover.canonicalGenreName("Bilim Kurgu"))
         assertEquals("Savaş", TmdbDiscover.canonicalGenreName("War"))
