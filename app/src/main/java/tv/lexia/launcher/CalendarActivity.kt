@@ -270,7 +270,7 @@ class CalendarActivity : Activity() {
             return out
         }
         Remote.loadSaved(this)
-        val reminded = prefs.reminders.map { it.key }.toSet()
+        val reminded = prefs.allReminders.map { it.key }.toSet()
         val listedFilms = prefs.watchlist.map { it.key }.toSet()
         val seen = HashSet<String>()
         // In cinemas: coming soon, and out in the last week.
@@ -782,7 +782,7 @@ class CalendarActivity : Activity() {
         infoBtn.visibility = if (item == null) View.GONE else View.VISIBLE
         if (item == null) return
         val p = item.pick
-        val on = if (p.isSeries) prefs.watchlist.any { it.key == p.key } else prefs.reminders.any { it.key == p.key }
+        val on = if (p.isSeries) prefs.watchlist.any { it.key == p.key } else prefs.isReminded(p)
         remindBtn.text = if (p.isSeries) {
             if (on) "Listemde" else "Listeme ekle"
         } else {
@@ -800,9 +800,8 @@ class CalendarActivity : Activity() {
             val list = prefs.watchlist
             prefs.watchlist = if (list.any { it.key == p.key }) list.filter { it.key != p.key } else listOf(p) + list
         } else {
-            val list = prefs.reminders
-            val on = list.any { it.key == p.key }
-            prefs.reminders = if (on) list.filter { it.key != p.key } else list + p
+            val on = prefs.isReminded(p)
+            if (on) prefs.dropReminder(p) else prefs.reminders = prefs.reminders + p
             Glass.toast(this, if (on) "Hatırlatma kapandı" else "Çıktığı gün haber vereceğim")
         }
         updateButtons()

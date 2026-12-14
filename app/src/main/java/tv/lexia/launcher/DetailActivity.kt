@@ -1601,7 +1601,7 @@ class DetailActivity : Activity() {
     private fun releaseText(): String =
         releaseDay()?.let { java.text.SimpleDateFormat("d MMMM", Locale("tr", "TR")).format(it) } ?: ""
 
-    private fun reminded() = prefs.reminders.any { it.key == film.key }
+    private fun reminded() = prefs.isReminded(film)
 
     /** "5 Şubat günü ana ekranda hatırlatacağım; yeni fragmanı çıkınca da haber veririm." */
     private fun remindText(): String {
@@ -1611,12 +1611,11 @@ class DetailActivity : Activity() {
     }
 
     private fun toggleReminder() {
-        val list = prefs.reminders
         if (reminded()) {
-            prefs.reminders = list.filter { it.key != film.key }
+            prefs.dropReminder(film)
             Glass.toast(this, "Hatırlatma kapandı")
         } else {
-            prefs.reminders = list + film
+            prefs.reminders = prefs.reminders + film
             Glass.toast(this, remindText(), long = true)
         }
         updateRemindBtn()

@@ -563,6 +563,21 @@ class Prefs(ctx: Context) {
             putStr("platRemind", JSONArray(v.map { it.toJson() }).toString())
         }
 
+    /**
+     * Every reminder, wherever it was asked: a film's release ([reminders]) and a platform's
+     * "Yakında" ([platReminders]). Every page asks here, so a title reminded on one page shows as
+     * reminded on all of them (TV, 14 Aralık: "bir ekranda basınca diğerlerinde hatırlamıyor").
+     */
+    val allReminders: List<Pick> get() = (reminders + platReminders).distinctBy { it.key }
+
+    fun isReminded(p: Pick): Boolean = reminders.any { it.key == p.key } || platReminders.any { it.key == p.key }
+
+    /** Turns a title's reminder off on every page: taken out of both lists. */
+    fun dropReminder(p: Pick) {
+        if (reminders.any { it.key == p.key }) reminders = reminders.filter { it.key != p.key }
+        if (platReminders.any { it.key == p.key }) platReminders = platReminders.filter { it.key != p.key }
+    }
+
     /** First-run guide: started once (skips the welcome), done when finished. */
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
     var setupDone: Boolean get() = bool("setupDone", false); set(v) = putBool("setupDone", v)

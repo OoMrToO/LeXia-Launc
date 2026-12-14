@@ -3284,7 +3284,7 @@ class MainActivity : Activity() {
         val ahead = daysUntil(p.release)?.let { it > 0 } == true
         if (p.years > 0) bits.add("${p.years} yıl önce bugün gösterime girdi")
         val days = daysUntil(p.release)
-        val countdownFilm = ahead && savedPicks != null && prefs.reminders.any { it.key == p.key }
+        val countdownFilm = ahead && savedPicks != null && prefs.isReminded(p)
         ambientTag.text = when {
             countdownFilm -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"

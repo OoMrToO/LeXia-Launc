@@ -315,13 +315,12 @@ class PlatformMonthActivity : Activity() {
             listLook()
         }
         // Still to come ("Yakında"): the bell says so on the day it arrives.
-        fun reminded() = prefs.platReminders.any { it.key == shown.key }
+        fun reminded() = prefs.isReminded(shown)
         lateinit var remind: LinearLayout
         fun remindLook() = HomeLook.relabel(remind, if (reminded()) "Hatırlatılacak" else "Hatırlat", if (reminded()) R.drawable.ic_check else R.drawable.ic_bell)
         remind = round("Hatırlat", R.drawable.ic_bell) {
-            val l = prefs.platReminders
             val on = reminded()
-            prefs.platReminders = if (on) l.filter { it.key != shown.key } else l + shown
+            if (on) prefs.dropReminder(shown) else prefs.platReminders = prefs.platReminders + shown
             remindLook()
             Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "Geldiği gün haber vereceğim")
         }
