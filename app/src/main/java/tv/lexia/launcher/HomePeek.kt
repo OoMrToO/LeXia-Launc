@@ -277,9 +277,9 @@ internal class HomePeek(
             // The full picture on screens wider than 1280, as the home screen's own: no soft upscaling.
             val size = Img.homeBackdropSize(activity.resources.displayMetrics.widthPixels)
             val wanted = { pictureFor == id && !activity.isFinishing }
-            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true, fullColour = true, wanted = wanted)
+            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true, fullColour = Img.homeFullColour, wanted = wanted)
                 ?: if (size != "w1280" && pictureFor == id && !activity.isFinishing)
-                    Net.bitmap("https://image.tmdb.org/t/p/w1280$path", activity.resources.displayMetrics.widthPixels, true, fullColour = true, wanted = wanted) else null
+                    Net.bitmap("https://image.tmdb.org/t/p/w1280$path", activity.resources.displayMetrics.widthPixels, true, fullColour = Img.homeFullColour, wanted = wanted) else null
             // Moved on while it loaded: no work for a film no longer under the remote.
             val glow = if (b != null && pictureFor == id) glowOf(path, b) else null
             val tone = if (b != null && pictureFor == id && !Fx.lite) Fx.accent(b) else 0

@@ -1559,7 +1559,7 @@ class MainActivity : Activity() {
 
     private fun shelfLight(floor: View, img: ImageView, on: Boolean) {
         floor.animate().cancel()
-        if (!on || Fx.lite || Fx.held) {
+        if (!on || !Fx.rich || Fx.held) {
             floor.alpha = 0f
             return
         }
@@ -5993,8 +5993,8 @@ class MainActivity : Activity() {
             // The full-size picture can be several MB and not come (busy network, weak TV): then the
             // 1280 one, so the film is never left blurred (10 Aralık, TV fotoğrafı).
             // Full colour even in light mode: no banding in the skies and dark scenes of the home screen.
-            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true, fullColour = true)
-                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true, fullColour = true) else null
+            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true, fullColour = Img.homeFullColour)
+                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true, fullColour = Img.homeFullColour) else null
             runOnUiThread {
                 if (bmp != null) backdrops[path] = bmp
                 done(bmp)
@@ -6509,7 +6509,7 @@ class MainActivity : Activity() {
         handler.postDelayed(risingWarm, 8_000L)
         // As App sets it for every page: also light where this TV draws the home screen slowly.
         Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
-        grain?.visibility = if (Fx.lite) View.GONE else View.VISIBLE
+        grain?.visibility = if (Fx.rich) View.VISIBLE else View.GONE
         NightSleep.schedule(this)
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
