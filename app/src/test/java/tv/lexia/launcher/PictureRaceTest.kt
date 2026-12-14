@@ -63,7 +63,7 @@ class PictureRaceTest {
     @After
     fun letGo() {
         Img.start = null
-        Img.fetch = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted) }
+        Img.fetch = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted = wanted) }
         Img.clear()
     }
 

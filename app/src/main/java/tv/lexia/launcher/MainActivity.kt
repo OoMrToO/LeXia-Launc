@@ -5986,14 +5986,15 @@ class MainActivity : Activity() {
             return
         }
         val width = resources.displayMetrics.widthPixels
-        val size = Img.backdropSize(width)
+        val size = Img.homeBackdropSize(width)
         Thread {
             // A little below the screen: decoding a big picture never holds up the remote.
             Perf.belowScreen()
             // The full-size picture can be several MB and not come (busy network, weak TV): then the
             // 1280 one, so the film is never left blurred (10 Aralık, TV fotoğrafı).
-            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true)
-                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) else null
+            // Full colour even in light mode: no banding in the skies and dark scenes of the home screen.
+            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true, fullColour = true)
+                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true, fullColour = true) else null
             runOnUiThread {
                 if (bmp != null) backdrops[path] = bmp
                 done(bmp)

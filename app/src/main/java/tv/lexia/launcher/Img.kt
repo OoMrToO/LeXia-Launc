@@ -108,7 +108,7 @@ object Img {
     private class Ask
 
     /** Where a picture comes from and where its work runs; tests swap them for ones they control. */
-    internal var fetch: (String, Int, Boolean, () -> Boolean) -> Bitmap? = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted) }
+    internal var fetch: (String, Int, Boolean, () -> Boolean) -> Bitmap? = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted = wanted) }
     internal var start: ((String, Runnable) -> Unit)? = null
 
     /** Widest card that TMDB's 342 picture still covers, with room for the focus grow (1.15×). */
@@ -208,6 +208,13 @@ object Img {
      */
     fun backdropSize(widthPx: Int, tight: Boolean = Perf.tight): String =
         if (widthPx > 1280 && !tight) "original" else "w1280"
+
+    /**
+     * The home screen's film picture: always the full one on a screen wider than 1280, also on a
+     * weak TV. It is the picture looked at most (TV, 14 Aralık: "ana ekranın kalitesini yükselt");
+     * decoded to the screen's width, so it takes no more memory than the 1280 one would.
+     */
+    fun homeBackdropSize(widthPx: Int): String = if (widthPx > 1280) "original" else "w1280"
 
     /**
      * The TMDB size for a title logo drawn [widthPx] wide: w500 is the largest below the original,
