@@ -38,6 +38,18 @@ class ForYouTest {
     }
 
     @Test
+    fun atMostThreeLikeOneLovedTitle() {
+        val genres = listOf("Dram", "Aksiyon", "Komedi", "Gerilim", "Korku", "Macera")
+        val near = genres.mapIndexed { i, g -> t("Benzer$i", genres = listOf(g)) }
+        val other = t("Öteki", genres = listOf("Romantik"))
+        val loved = t("Sevilen", similar = near)
+        val loved2 = t("Sevilen2", similar = listOf(other))
+        val out = ForYou.rank(emptyList(), empty, emptyList(), listOf(loved, loved2), emptyList(), emptyMap(), emptySet())
+        assertEquals(3, out.count { it.pick.title.startsWith("Benzer") })
+        assertTrue(out.any { it.pick.title == "Öteki" })
+    }
+
+    @Test
     fun skippedTitlesStayOut() {
         val near = t("Yakın")
         val loved = t("Sevilen", similar = listOf(near))

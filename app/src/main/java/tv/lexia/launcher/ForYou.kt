@@ -47,7 +47,7 @@ internal object ForYou {
      * titles, and from [works] (what the favourite people made), not in [skip], each with a reason.
      * Ordered by how well they fit ([fit]), the people and titles behind them, their score
      * ([rating], 0 unknown) and how often they were offered already ([fatigue]); at most three of
-     * one genre and three from one person, so the row is not one thing [max] times.
+     * one genre, three from one person and three like one title, so the row is not one thing [max] times.
      */
     fun rank(
         pool: List<Pick>,
@@ -87,22 +87,28 @@ internal object ForYou {
             val r = rating(p)
             s *= if (r <= 0) 0.9 else (0.7 + 0.08 * (r - 5)).coerceIn(0.6, 1.25)
             s *= fatigue(p.key)
-            Triple(Offer(p, short, long), s, person?.name)
-        }.sortedByDescending { it.second }
+            Scored(Offer(p, short, long), s, person?.name, like?.first?.key)
+        }.sortedByDescending { it.score }
         val out = ArrayList<Offer>()
         val perGenre = HashMap<String, Int>()
         val perPerson = HashMap<String, Int>()
-        for ((offer, _, person) in scored) {
+        val perLike = HashMap<String, Int>()
+        for ((offer, _, person, likeKey) in scored) {
             if (out.size >= max) break
             val g = offer.pick.genres.firstOrNull().orEmpty()
             if (g.isNotEmpty() && (perGenre[g] ?: 0) >= 3) continue
             if (person != null && (perPerson[person] ?: 0) >= 3) continue
+            // Not ten titles "like Interstellar": at most three from one liked title.
+            if (likeKey != null && person == null && (perLike[likeKey] ?: 0) >= 3) continue
             if (g.isNotEmpty()) perGenre[g] = (perGenre[g] ?: 0) + 1
             if (person != null) perPerson[person] = (perPerson[person] ?: 0) + 1
+            if (likeKey != null && person == null) perLike[likeKey] = (perLike[likeKey] ?: 0) + 1
             out.add(offer)
         }
         return out
     }
+
+    private data class Scored(val offer: Offer, val score: Double, val person: String?, val likeKey: String?)
 
     /** "bilim kurgu", "aksiyon ve macera": a genre as it reads in a sentence. */
     internal fun said(genre: String): String = genre.replace(" & ", " ve ").replace('-', ' ').lowercase(tr)
