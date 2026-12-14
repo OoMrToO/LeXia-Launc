@@ -193,6 +193,15 @@ object Img {
     }
 
     /**
+     * The TMDB size for a full-screen film picture [widthPx] wide: "original" on a screen wider than
+     * 1280, except on a tight TV (Perf.tight), where the several-MB download and its decoding cost
+     * more than the sharpness gives; there the 1280 one. Read from the device only, so every page
+     * (and Preload) asks the same address and a picture is downloaded once.
+     */
+    fun backdropSize(widthPx: Int, tight: Boolean = Perf.tight): String =
+        if (widthPx > 1280 && !tight) "original" else "w1280"
+
+    /**
      * The TMDB size for a title logo drawn [widthPx] wide: w500 is the largest below the original,
      * and a logo drawn wider than that came out soft on the film page (cila, 10 Aralık).
      */

@@ -284,7 +284,7 @@ class DuelActivity : Activity() {
         val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
         lp.rightMargin = ui.u(120)
         frame.addView(col, lp)
-        Img.load(this, if (w > 1280) "original" else "w1280", p.backdrop, w, img) {
+        Img.load(this, Img.backdropSize(w), p.backdrop, w, img) {
             // The film's colour from the picture itself (nothing else downloaded).
             val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
             if (c != 0) {

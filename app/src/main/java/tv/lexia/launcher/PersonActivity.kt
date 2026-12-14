@@ -219,7 +219,7 @@ class PersonActivity : Activity() {
     private fun showBehind(works: List<Pick>) {
         val p = works.firstOrNull { it.backdrop.isNotEmpty() } ?: return
         val width = resources.displayMetrics.widthPixels
-        Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop, width, back) { ok ->
+        Img.load(this, Img.backdropSize(width), p.backdrop, width, back) { ok ->
             if (!ok) return@load
             back.animate().alpha(1f).setDuration(700).start()
             val bmp = when (val d = back.drawable) {

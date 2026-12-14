@@ -626,7 +626,7 @@ class CinemaNightActivity : Activity() {
         accent = 0
         HomeLook.stylePlay(ui, playBtn, 0)
         HomeLook.tintTitle(title, 0)
-        Img.load(this, if (width > 1280) "original" else "w1280", p.backdrop.ifEmpty { p.poster }, width, picture) { ok ->
+        Img.load(this, Img.backdropSize(width), p.backdrop.ifEmpty { p.poster }, width, picture) { ok ->
             if (!ok || film?.key != p.key) return@load
             // The film's colour from its picture (a picture still fading in is the last layer).
             val bmp = when (val d = picture.drawable) {

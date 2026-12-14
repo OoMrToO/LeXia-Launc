@@ -167,7 +167,7 @@ internal object SeasonDone {
         d.show()
 
         // The series' picture fades in; its colour lights the name and the main button.
-        Img.load(a, if (a.resources.displayMetrics.widthPixels > 1280) "original" else "w1280",
+        Img.load(a, Img.backdropSize(a.resources.displayMetrics.widthPixels),
             film.backdrop.ifEmpty { film.poster }, a.resources.displayMetrics.widthPixels, picture) { ok ->
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(if (Fx.lite) 0L else 700L).start()

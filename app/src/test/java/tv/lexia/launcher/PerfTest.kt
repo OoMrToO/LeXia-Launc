@@ -147,4 +147,10 @@ class PerfTest {
         prefs.liked = emptyMap()
         assertFalse("Belgesel" in Taste.cached(ctx).liked)
     }
+
+    @Test fun tightTvTakesTheLighterBigPicture() {
+        assertEquals("original", Img.backdropSize(1920, tight = false))
+        assertEquals("w1280", Img.backdropSize(1920, tight = true))
+        assertEquals("w1280", Img.backdropSize(1280, tight = false))
+    }
 }

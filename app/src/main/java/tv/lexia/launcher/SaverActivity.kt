@@ -205,7 +205,7 @@ class SaverActivity : Activity() {
         trailer?.stop()
         index = ((i % films.size) + films.size) % films.size
         val p = films[index]
-        Img.load(this, if (resources.displayMetrics.widthPixels > 1280) "original" else "w1280", p.backdrop, resources.displayMetrics.widthPixels, front) { ok ->
+        Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop, resources.displayMetrics.widthPixels, front) { ok ->
             if (!ok || isFinishing) return@load
             front.scaleX = 1.0f
             front.scaleY = 1.0f
