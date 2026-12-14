@@ -150,5 +150,26 @@ class PickMetadataTest(unittest.TestCase):
         self.assertNotIn("primary_release_date.gte", calls[0][1])
 
 
+class DigitalArrivalTest(unittest.TestCase):
+    def test_release_note_names_the_platform(self):
+        self.assertEqual("Disney+", pick.note_platform("Disney+"))
+        self.assertEqual("Disney+", pick.note_platform("Disney Plus'ta"))
+        self.assertEqual("Netflix", pick.note_platform("netflix"))
+        self.assertEqual("Prime Video", pick.note_platform("Amazon Prime Video"))
+        self.assertEqual("", pick.note_platform("today"))
+        self.assertEqual("", pick.note_platform(""))
+        self.assertEqual("", pick.note_platform("iTunes"))
+
+    def test_a_film_out_on_a_platform_comes_even_when_its_catalog_is_late(self):
+        recep = {"type": "movie", "id": 1584720, "title": "Recep İvedik 8", "digital": "2026-12-11", "digital_platform": "Disney+"}
+        known = {"type": "movie", "id": 5, "digital": "2026-12-10", "digital_platform": "Netflix"}
+        later = {"type": "movie", "id": 6, "digital": "2026-12-20", "digital_platform": "Netflix"}
+        unknown = {"type": "movie", "id": 7, "digital": "2026-12-12"}
+        got = pick.digital_arrivals([recep, known, later, unknown], [{"type": "movie", "id": 5}], "2026-12-14", "2026-11-14")
+        self.assertEqual([1584720], [c["id"] for c in got])
+        self.assertEqual("Disney+", got[0]["provider"])
+        self.assertEqual("2026-12-11", got[0]["added"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import time
+import re
 import urllib.request
 
 TMDB = os.environ.get("TMDB_KEY", "")
@@ -898,14 +899,15 @@ def local_titles(today):
 
 def digital(today):
     """Exact Turkish digital-release entries for the next 45 days, resolved with TMDB."""
-    # From a week back: Keşfet's "Dijitalde yeni ve yakında" shows what came out lately, then what comes.
-    now = (today - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+    # From a month back: Keşfet's "Dijitalde yeni ve yakında" shows the last week of it, and the
+    # platforms' "came lately" takes the films a platform's catalog does not list yet (digital_arrivals).
+    now = (today - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
     end = (today + datetime.timedelta(days=45)).strftime("%Y-%m-%d")
     out = []
     try:
         # No vote count: a film not out yet has few votes (with 20 asked, one film came on 13 Aralık).
         candidates = []
-        for page in (1, 2):
+        for page in (1, 2, 3):
             candidates += tmdb(
                 "discover/movie", language="tr-TR", region="TR", with_release_type="4",
                 sort_by="popularity.desc", page=page,
@@ -919,27 +921,76 @@ def digital(today):
             if key_of(c) in seen:
                 continue
             seen.add(key_of(c))
-            exact = digital_date(c)
+            exact, where = digital_release(c)
             if exact and now <= exact <= end:
                 c["digital"] = exact
+                if where:
+                    c["digital_platform"] = where
                 out.append(c)
     except Exception as e:
         print("Dijital çıkışlar alınamadı:", e)
     out.sort(key=lambda c: c["digital"])
-    return out[:30]
+    # Not cut here: the app's list is cut after the last week is kept (see "digital" in main).
+    return out
 
 
 def digital_date(c):
     """The Turkish digital (type 4) release date of one film, if TMDB has it."""
+    return digital_release(c)[0]
+
+
+def note_platform(note):
+    """The platform a release note names ("Disney+", "Netflix'te"), one of TURKEY_PLATFORMS, or ""."""
+    text = (note or "").strip()
+    if not text:
+        return ""
+    exact = canonical_platform_name(text)
+    if exact:
+        return exact
+    low = text.casefold()
+    names = list(TURKEY_PLATFORMS) + [k for k, v in PLATFORM_NAMES.items() if v]
+    # The longest name first: "Disney Plus" before "TV+", "Prime Video" before anything shorter.
+    for name in sorted(names, key=len, reverse=True):
+        if len(name) >= 3 and re.search(r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", low):
+            return canonical_platform_name(name)
+    return ""
+
+
+def digital_release(c):
+    """(day, platform) of one film's Turkish digital (type 4) release, as far as TMDB knows. The
+    platform comes from the release's note, else from the film's own Turkish platform list."""
+    day, where = "", ""
     try:
         for r in tmdb(f'movie/{c["id"]}/release_dates')["results"]:
             if r.get("iso_3166_1") == "TR":
-                dates = sorted(x.get("release_date", "")[:10] for x in r.get("release_dates") or [] if x.get("type") == 4)
-                if dates:
-                    return dates[0]
+                digital = sorted((x for x in r.get("release_dates") or [] if x.get("type") == 4),
+                                 key=lambda x: x.get("release_date", ""))
+                if digital:
+                    day = digital[0].get("release_date", "")[:10]
+                    where = next((p for p in (note_platform(x.get("note")) for x in digital) if p), "")
     except Exception:
         pass
-    return ""
+    if day and not where:
+        try:
+            tr = (tmdb(f'movie/{c["id"]}/watch/providers').get("results") or {}).get("TR") or {}
+            where = next((p for p in (canonical_platform_name(x.get("provider_name") or "") for x in tr.get("flatrate") or []) if p), "")
+        except Exception:
+            pass
+    return day, where
+
+
+def digital_arrivals(dig, streaming, today, window):
+    """Films out on a Turkish platform lately (their digital release names it) that the platform's
+    catalog on TMDB does not list yet (JustWatch is days late, most of all with Turkish films: Recep
+    İvedik 8 on Disney+, 14 Aralık); "added" is the release day."""
+    have = {(c["type"], c["id"]) for c in streaming}
+    out = []
+    for c in dig:
+        where, day = c.get("digital_platform", ""), c.get("digital", "")
+        if not where or not (window <= day <= today) or ("movie", c["id"]) in have:
+            continue
+        out.append(dict(c, provider=where, added=day))
+    return out
 
 
 def best_streaming(items, full):
@@ -1115,6 +1166,8 @@ def main():
     streaming, platform_soon = platforms(now)
     local = local_titles(now)
     dig = digital(now)
+    streaming += digital_arrivals(dig, streaming, now.strftime("%Y-%m-%d"),
+                                  (now - datetime.timedelta(days=30)).strftime("%Y-%m-%d"))
     extra = playing + coming + history + streaming + platform_soon + local + dig + [c for films in by_genre.values() for c in films]
     for c in extra:
         c["imdb_id"] = imdb_id_of(c)
