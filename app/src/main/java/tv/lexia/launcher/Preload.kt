@@ -42,7 +42,7 @@ object Preload {
                     (try { TmdbDiscover.complete(p) } catch (e: Exception) { null })?.also { full.put(p.key, it) } ?: p
                 } else better(p)
                 // The film page's own picture and logo, at the sizes it asks for.
-                if (page.backdrop.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/" + (if (width > 1280) "original" else "w1280") + page.backdrop)
+                if (page.backdrop.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/" + Img.backdropSize(width) + page.backdrop)
                 if (page.logo.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/w500" + page.logo)
             } catch (e: Exception) {
             } finally {

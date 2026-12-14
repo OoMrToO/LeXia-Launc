@@ -567,8 +567,7 @@ internal object TmdbDiscover {
 
     /** Throws when TMDB could not be reached, so "no results" and "no connection" read differently. */
     fun search(query: String, fit: ((Pick) -> Double)? = null): List<Found> {
-        val answer = get("search/multi", mapOf("query" to query, "include_adult" to "false"))
-            ?: throw java.io.IOException("TMDB cevap vermedi")
+        val answer = searchAnswer(query) ?: throw java.io.IOException("TMDB cevap vermedi")
         val results = answer.optJSONArray("results") ?: return emptyList()
         // TMDB's own order puts odd titles first for a half-typed word (TV photo, 25 Kasım: a 1992
         // cartoon before the Batman films): the title that matches best and is most watched comes first.
@@ -601,15 +600,42 @@ internal object TmdbDiscover {
             }
         }
 
-    /** How well a search answer fits [query]: matching title first, then how much it is watched. */
+    /**
+     * TMDB's answers to the last searches, for ten minutes: typing on, then deleting back to a word
+     * already asked ("inter" → "interst" → "inter"), or "Tekrar dene", answers at once, offline too.
+     */
+    private val searches = object : LinkedHashMap<String, Pair<Long, JSONObject>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, JSONObject>>?) = size > 24
+    }
+    private const val SEARCH_KEEP_MS = 10 * 60 * 1000L
+
+    private fun searchAnswer(query: String): JSONObject? {
+        val key = query.trim().lowercase(java.util.Locale("tr", "TR"))
+        val now = System.currentTimeMillis()
+        synchronized(searches) { searches[key] }?.let { (at, o) -> if (now - at < SEARCH_KEEP_MS) return o }
+        val o = get("search/multi", mapOf("query" to query, "include_adult" to "false")) ?: return null
+        synchronized(searches) { searches[key] = now to o }
+        return o
+    }
+
+    /**
+     * How well a search answer fits [query]: matching title first, then how much it is watched.
+     * Names are compared without letter marks, case or punctuation ("yuzuklerin" is "Yüzüklerin",
+     * "spiderman" and "spider man" are "Spider-Man"); a name off by a typo still counts a little.
+     */
     internal fun searchRank(query: String, o: JSONObject): Double {
         val tr = java.util.Locale("tr", "TR")
-        val q = query.trim().lowercase(tr)
-        val names = listOf("title", "name", "original_title", "original_name").map { o.optString(it).lowercase(tr) }.filter { it.isNotBlank() }
+        // A name in another alphabet ("Шерлок") has no Latin letters left: compared as written.
+        fun plain(s: String) = Typo.norm(s).ifEmpty { s.trim().lowercase(tr) }
+        val q = plain(query)
+        val qc = q.replace(" ", "")
+        val names = listOf("title", "name", "original_title", "original_name").map { plain(o.optString(it)) }.filter { it.isNotBlank() }
         val match = when {
-            names.any { it == q } -> 3.0
-            names.any { it.startsWith(q) } -> 2.0
-            names.any { n -> n.split(' ', ':', '-').any { w -> w.startsWith(q) } } -> 1.0
+            q.isEmpty() -> 0.0
+            names.any { it == q || it.replace(" ", "") == qc } -> 3.0
+            names.any { it.startsWith(q) || it.replace(" ", "").startsWith(qc) } -> 2.0
+            names.any { n -> n.split(' ').any { w -> w.startsWith(q) } } -> 1.0
+            names.any { Typo.distance(q, it) != null } -> 0.5
             else -> 0.0
         }
         val votes = o.optInt("vote_count").coerceAtLeast(0)

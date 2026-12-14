@@ -5970,7 +5970,7 @@ class MainActivity : Activity() {
             return
         }
         val width = resources.displayMetrics.widthPixels
-        val size = if (width > 1280) "original" else "w1280"
+        val size = Img.backdropSize(width)
         Thread {
             // A little below the screen: decoding a big picture never holds up the remote.
             Perf.belowScreen()

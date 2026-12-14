@@ -228,7 +228,7 @@ class DetailActivity : Activity() {
         frostShade = View(this)
         frostShade.setBackgroundColor(Color.argb(120, 8, 10, 14))
         frostShade.alpha = 0f
-        Img.load(this, if (screenW > 1280) "original" else "w1280", film.backdrop, screenW, back) { ok ->
+        Img.load(this, Img.backdropSize(screenW), film.backdrop, screenW, back) { ok ->
             // No scene picture: the poster, melted, gives the page its colours instead of black.
             if (!ok) {
                 posterBehind()
@@ -2007,7 +2007,7 @@ class DetailActivity : Activity() {
         val target = sceneViews[i]
         val other = sceneViews.getOrNull(sceneFront)
         val w = resources.displayMetrics.widthPixels
-        Img.load(this, if (w > 1280) "original" else "w1280", scenes[sceneAt], w, target) { ok ->
+        Img.load(this, Img.backdropSize(w), scenes[sceneAt], w, target) { ok ->
             if (!ok || isFinishing) return@load
             target.animate().cancel()
             // Over the other scene, under everything else on the page.

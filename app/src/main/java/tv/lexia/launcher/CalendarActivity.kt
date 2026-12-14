@@ -737,7 +737,7 @@ class CalendarActivity : Activity() {
         if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
         val target = if (front === backA) backB else backA
         val old = front
-        Img.load(this, if (resources.displayMetrics.widthPixels > 1280) "original" else "w1280", p.backdrop, resources.displayMetrics.widthPixels, target) { ok ->
+        Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop, resources.displayMetrics.widthPixels, target) { ok ->
             if (!ok) return@load
             if (current === item) applyTone(Img.bitmapOf(target)?.let { Fx.accent(it) } ?: 0)
             // Both pictures sit under the shades; one fades in as the other fades out.

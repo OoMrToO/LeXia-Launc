@@ -177,7 +177,7 @@ object MovieNight {
         if (film.backdrop.isNotEmpty()) {
             val w = a.resources.displayMetrics.widthPixels
             Thread {
-                val b = Net.bitmap("https://image.tmdb.org/t/p/" + (if (w > 1280) "original" else "w1280") + film.backdrop, w, true)
+                val b = Net.bitmap("https://image.tmdb.org/t/p/" + (Img.backdropSize(w)) + film.backdrop, w, true)
                 a.runOnUiThread {
                     if (b != null && d.isShowing) {
                         // The film's own colour: its name, İzle and the label.
