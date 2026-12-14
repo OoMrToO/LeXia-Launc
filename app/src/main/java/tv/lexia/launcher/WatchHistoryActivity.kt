@@ -45,7 +45,7 @@ class WatchHistoryActivity : Activity() {
     private val tr = Locale("tr", "TR")
     private val store by lazy { MediaPlaybackStore(this) }
     private val history by lazy { WatchHistory(this) }
-    /** "list" (Listem), "left" (yarım kalanlar), "series", "done", "remind" (Hatırlattıkların). */
+    /** "list" (Listem), "left" (yarım kalanlar), "series", "done", "remind" (Hatırlattıkların), "recent" (Son baktıkların). */
     private var tab = ""
     private var entries: List<WatchHistory.Entry> = emptyList()
     private var seenChanges = -1
@@ -254,6 +254,8 @@ class WatchHistoryActivity : Activity() {
 
     /** Listem and the reminders, as cards of this page (they were not played: no dates). */
     private fun listed() = prefs.watchlist.map { WatchHistory.Entry(it, 0L, 0L) }
+    /** Son baktıkların: film pages opened lately, newest first. */
+    private fun looked() = prefs.recent.map { WatchHistory.Entry(it, 0L, 0L) }
     /** Days until a date ("yyyy-MM-dd"), or null. */
     private fun until(date: String) = if (date.isBlank()) null else Episodes.daysUntil(date)
 
@@ -306,6 +308,7 @@ class WatchHistoryActivity : Activity() {
         add("Diziler", "series", series().size)
         add("Bitirdiklerim", "done", finished().size)
         add("Beklediklerim", "remind", reminded().size)
+        add("Son baktıkların", "recent", prefs.recent.size)
     }
 
     private fun show() {
@@ -313,6 +316,7 @@ class WatchHistoryActivity : Activity() {
         val list = when (tab) {
             "list" -> listed()
             "remind" -> reminded()
+            "recent" -> looked()
             "series" -> series()
             "done" -> finished()
             else -> leftOff()
@@ -321,6 +325,7 @@ class WatchHistoryActivity : Activity() {
             val (icon, title, hint) = when (tab) {
                 "list" -> Triple(R.drawable.ic_list, "Listen boş", "Bir filmin sayfasında “Listeme ekle”ye bas; sonra izlemek istediklerin burada toplanır.")
                 "remind" -> Triple(R.drawable.ic_bell, "Beklediğin film yok", "Çıkmamış bir filmin sayfasında “Hatırlat”a bas ya da Listene ekle; vizyona ve dijitale çıkacağı gün burada sayılır.")
+                "recent" -> Triple(R.drawable.ic_history, "Son baktığın yok", "Açtığın film ve dizi sayfaları burada, en yenisi önde görünür.")
                 "series" -> Triple(R.drawable.ic_tv, "Henüz dizi yok", "İzlediğin diziler burada, kaldığın bölümle birlikte görünür.")
                 "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
@@ -370,7 +375,7 @@ class WatchHistoryActivity : Activity() {
             return if (minutes >= 60) "${minutes / 60} sa ${minutes % 60} dk kaldı" else "$minutes dk kaldı"
         }
         return when (tab) {
-            "list" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
+            "list", "recent" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
                 ?: left(last)
                 ?: listOfNotNull(e.pick.year.takeIf { it.isNotBlank() }, if (e.pick.isSeries) "Dizi" else e.pick.genres.firstOrNull()).joinToString("  ·  ")
             "remind" -> releaseLine(e.pick)
@@ -423,10 +428,15 @@ class WatchHistoryActivity : Activity() {
     /** Where a press goes: the film on (it opens where it stopped), a series on its next episode. */
     private fun play(e: WatchHistory.Entry) {
         val p = e.pick
-        if (tab == "done" || tab == "remind" || tab == "list" && store.last(p.key).isBlank()) {
+        if (tab == "done" || tab == "remind" || tab == "recent" || tab == "list" && store.last(p.key).isBlank()) {
             DetailActivity.open(this, p)
             return
         }
+        resume(p)
+    }
+
+    /** On where [p] stopped: the film from its place, a series on its next episode. */
+    private fun resume(p: Pick) {
         val last = store.last(p.key)
         val m = EPISODE.find(last)
         val resume = if (p.isSeries && m != null) {
@@ -488,6 +498,18 @@ class WatchHistoryActivity : Activity() {
         poster.setOnClickListener { play(e) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
+            if (tab == "recent") {
+                Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", "Son baktıklarından çıkar" to "")) { i ->
+                    if (i == 0) DetailActivity.open(this, p)
+                    else {
+                        prefs.recent = prefs.recent.filter { it.key != p.key }
+                        buildTabs()
+                        show()
+                        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+                    }
+                }
+                return@setOnLongClickListener true
+            }
             if (tab == "list" || tab == "remind") {
                 // In Beklediklerim a title may be there as a reminder or from Listem.
                 val mine = tab == "list" || prefs.reminders.none { it.key == p.key }
@@ -583,7 +605,8 @@ class WatchHistoryActivity : Activity() {
     /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
     private fun heroWatch(e: WatchHistory.Entry) {
         val p = e.pick
-        if (tab == "done" || tab == "list" && store.last(p.key).isBlank()) MediaSourcePickerActivity.open(this, p) else play(e)
+        if (tab == "done" || (tab == "list" || tab == "recent") && store.last(p.key).isBlank()) MediaSourcePickerActivity.open(this, p)
+        else if (tab == "recent") resume(p) else play(e)
     }
 
     private fun applyTint(c: Int) {

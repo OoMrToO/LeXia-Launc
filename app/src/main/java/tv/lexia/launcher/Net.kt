@@ -235,7 +235,7 @@ object Net {
             address.dropLast(4) + ".png" else address
 
     /** Decode an image, shrunk to roughly the given width. */
-    fun bitmap(address: String, maxWidth: Int, opaque: Boolean, wanted: () -> Boolean = { true }): Bitmap? {
+    fun bitmap(address: String, maxWidth: Int, opaque: Boolean, fullColour: Boolean = false, wanted: () -> Boolean = { true }): Bitmap? {
         val data = cachedBytes(raster(address)) ?: return null
         // No longer wanted (the remote moved on while it downloaded): kept on disk, not decoded. A
         // full-screen picture decodes to about 8 MB, which a weak TV feels when several pile up.
@@ -260,7 +260,7 @@ object Net {
             }
             // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
             // where memory is short.
-            if (opaque && Fx.lite) d.inPreferredConfig = Bitmap.Config.RGB_565
+            if (opaque && Fx.lite && !fullColour) d.inPreferredConfig = Bitmap.Config.RGB_565
             BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(raster(address)) }
         } catch (e: Throwable) {
             null

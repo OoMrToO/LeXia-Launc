@@ -28,7 +28,15 @@ internal class WatchHistory(context: Context) {
      * Every title once, last played first. A title kept twice (before [TitleIds], a new backdrop
      * made it a new title) is one: its last play, its last finish, its newest page.
      */
-    fun entries(): List<Entry> = joined(entriesAsKept(), emptyList()).sortedByDescending { it.playedAt }
+    fun entries(): List<Entry> {
+        // Read again only when the record changed: the home screen asks on every return (the bell,
+        // "Kaldığın yerden"), and 300 titles read anew each time stuttered the way back (TV, 14 Aralık).
+        val raw = preferences.getString(KEY_TITLES, "[]") ?: "[]"
+        memo?.let { (text, list) -> if (text === raw) return list }
+        val list = joined(entriesAsKept(), emptyList()).sortedByDescending { it.playedAt }
+        memo = raw to list
+        return list
+    }
 
     /** The records as written, a title kept twice still twice ([TitleIds] brings them together). */
     internal fun entriesAsKept(): List<Entry> {
@@ -142,5 +150,7 @@ internal class WatchHistory(context: Context) {
         /** One finish counted per film or episode within a day (the player may report twice). */
         private const val SAME_FINISH_MS = 24 * 60 * 60 * 1000L
         private val LOCK = Any()
+        /** The last [entries] with the text it was read from. */
+        @Volatile private var memo: Pair<String, List<Entry>>? = null
     }
 }

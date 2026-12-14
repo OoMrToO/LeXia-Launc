@@ -42,7 +42,7 @@ class SearchActivity : Activity() {
         @Volatile internal var pool: List<Pick> = emptyList()
 
         /** How the picture behind the page is fetched (address, width, still wanted); tests count it. */
-        @Volatile internal var backPicture: (String, Int, () -> Boolean) -> Bitmap? = { u, w, wanted -> Net.bitmap(u, w, true, wanted) }
+        @Volatile internal var backPicture: (String, Int, () -> Boolean) -> Bitmap? = { u, w, wanted -> Net.bitmap(u, w, true, wanted = wanted) }
 
         /** How long the remote must stay on a title before its picture behind the page is asked for. */
         internal const val BACK_WAIT_MS = 200L

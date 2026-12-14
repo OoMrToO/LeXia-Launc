@@ -2247,10 +2247,28 @@ class MainActivity : Activity() {
     }
 
     /** Pink dot on the bell while there is something not seen yet. */
+    /**
+     * The bell's count. The notices are gathered off the main thread: the watch history, the
+     * platform lists and the TV's apps were read at every return to the home screen and made the
+     * way back stutter (TV, 14 Aralık).
+     */
     private fun updateBell() {
         if (!::bellDot.isInitialized) return
+        val started = Perf.later("bell") {
+            val list = try { notices() } catch (_: Throwable) { null } ?: return@later
+            runOnUiThread { if (!isFinishing && !isDestroyed) showBell(list) }
+        }
+        if (!started) {
+            // One is being gathered: once more after it, so the newest change is counted.
+            handler.removeCallbacks(bellAgain)
+            handler.postDelayed(bellAgain, 600L)
+        }
+    }
+
+    private val bellAgain = Runnable { if (!isFinishing) updateBell() }
+
+    private fun showBell(list: List<Notice>) {
         val read = prefs.noticesRead
-        val list = notices()
         val count = list.count { it.id !in read }
         announce(list.filter { it.id !in read })
         bellDot.text = if (count > 9) "9+" else count.toString()
@@ -5968,14 +5986,15 @@ class MainActivity : Activity() {
             return
         }
         val width = resources.displayMetrics.widthPixels
-        val size = Img.backdropSize(width)
+        val size = Img.homeBackdropSize(width)
         Thread {
             // A little below the screen: decoding a big picture never holds up the remote.
             Perf.belowScreen()
             // The full-size picture can be several MB and not come (busy network, weak TV): then the
             // 1280 one, so the film is never left blurred (10 Aralık, TV fotoğrafı).
-            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true)
-                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) else null
+            // Full colour even in light mode: no banding in the skies and dark scenes of the home screen.
+            val bmp = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, true, fullColour = true)
+                ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true, fullColour = true) else null
             runOnUiThread {
                 if (bmp != null) backdrops[path] = bmp
                 done(bmp)
