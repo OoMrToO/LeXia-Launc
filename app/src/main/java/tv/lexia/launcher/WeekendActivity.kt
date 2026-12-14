@@ -375,7 +375,7 @@ class WeekendActivity : Activity() {
         Remote.loadSaved(this)
         fun list(name: String): List<Pick> {
             val a = o.optJSONArray(name) ?: return emptyList()
-            return (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
+            return Pick.all(a)
                 .filter { it.title.isNotEmpty() && it.backdrop.isNotEmpty() && !Remote.isHidden(it) && suits(it) }
         }
         val skip = prefs.watched + prefs.disliked.keys

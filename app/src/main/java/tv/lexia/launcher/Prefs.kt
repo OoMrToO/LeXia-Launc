@@ -67,8 +67,7 @@ class Prefs(ctx: Context) {
 
     private fun picks(key: String, raw: String?): List<Pick> = Parsed.of(key, raw ?: "[]") { text ->
         try {
-            val a = JSONArray(text)
-            (0 until a.length()).map { Pick.from(a.getJSONObject(it)) }
+            Pick.all(JSONArray(text))
         } catch (e: Exception) {
             emptyList()
         }
@@ -511,10 +510,9 @@ class Prefs(ctx: Context) {
         get() = Parsed.of("myLists", p.getString("myLists", "[]") ?: "[]") { text ->
             try {
                 val a = JSONArray(text)
-                (0 until a.length()).map { i ->
-                    val o = a.getJSONObject(i)
-                    val items = o.optJSONArray("items") ?: JSONArray()
-                    o.optString("name") to (0 until items.length()).map { Pick.from(items.getJSONObject(it)) }
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    o.optString("name") to Pick.all(o.optJSONArray("items"))
                 }.filter { it.first.isNotBlank() }
             } catch (e: Exception) {
                 emptyList()
