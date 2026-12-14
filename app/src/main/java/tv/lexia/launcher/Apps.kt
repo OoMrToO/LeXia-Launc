@@ -155,15 +155,41 @@ object Apps {
         // (an app installed or removed reads it again at once, [forget]).
         val t = android.os.SystemClock.elapsedRealtime()
         val kept = scanned
-        val apps = if (kept != null && t - kept.first < SCAN_MS) kept.second else scan(ctx).also { scanned = t to it }
+        val apps = when {
+            kept != null && t - kept.first < SCAN_MS -> kept.second
+            // Old but there, asked on the main thread: the kept list now, a fresh one read on the quiet
+            // lane. Reading every app's name there froze the screen for a moment at start and on each
+            // return home (TV, 14 Aralık: "aşırı kasıyor").
+            kept != null && android.os.Looper.myLooper() == android.os.Looper.getMainLooper() -> {
+                refresh(ctx)
+                kept.second
+            }
+            else -> scan(ctx).also { scanned = t to it }
+        }
         return sorted(apps, Prefs(ctx).order)
     }
+
+    /** Reads the TV's app list on the quiet lane (at start, and when the kept one is old). */
+    fun refresh(ctx: Context) {
+        val app = ctx.applicationContext
+        val asked = generation
+        Perf.later("apps-scan") {
+            val fresh = scan(app)
+            // An app came or went meanwhile: that newer reading wins.
+            if (generation == asked) scanned = android.os.SystemClock.elapsedRealtime() to fresh
+        }
+    }
+
+    @Volatile private var generation = 0
 
     @Volatile private var scanned: Pair<Long, List<AppEntry>>? = null
     private const val SCAN_MS = 30_000L
 
     /** An app came or went: the next [all] reads the list again. */
-    fun forget() { scanned = null }
+    fun forget() {
+        generation++
+        scanned = null
+    }
 
     private fun scan(ctx: Context): List<AppEntry> {
         val pm = ctx.packageManager
