@@ -221,4 +221,26 @@ class PictureRaceTest {
             }
         }
     }
+
+    @Test
+    fun aPictureFromDiskInABlinkShowsWithoutAFadeOneThatKeptTheCardWaitingFades() {
+        val a = activity()
+        val quick = ImageView(a)
+        val slow = ImageView(a)
+        quick.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.DKGRAY))
+        slow.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.DKGRAY))
+        val urlQ = "https://image.tmdb.org/t/p/w342/q.jpg"
+        val urlS = "https://image.tmdb.org/t/p/w342/s.jpg"
+        pictures[urlQ] = { solid(300, 450, Color.RED) }
+        pictures[urlS] = { solid(300, 450, Color.BLUE) }
+        Img.load(a, "w342", "/q.jpg", 300, quick, opaque = false)
+        Img.load(a, "w342", "/s.jpg", 300, slow, opaque = false)
+        job(urlQ).run()
+        idle(0)
+        assertEquals(android.graphics.drawable.BitmapDrawable::class.java, quick.drawable.javaClass)
+        idle(600)
+        job(urlS).run()
+        idle(0)
+        assertEquals(android.graphics.drawable.TransitionDrawable::class.java, slow.drawable.javaClass)
+    }
 }

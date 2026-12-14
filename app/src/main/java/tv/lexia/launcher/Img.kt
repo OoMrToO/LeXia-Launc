@@ -114,6 +114,9 @@ object Img {
     /** Widest card that TMDB's 342 picture still covers, with room for the focus grow (1.15×). */
     private const val SMALL_MAX = 297
 
+    /** A picture that came within this long after it was asked for is shown without a fade. */
+    private const val INSTANT_MS = 120L
+
     /**
      * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [done] is
      * not called for an ask that a newer one on the same view has replaced.
@@ -147,6 +150,7 @@ object Img {
         }
         // A soft light passes over the card while the picture is on its way.
         if (opaque) into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
+        val askedAt = android.os.SystemClock.uptimeMillis()
         // Big pictures (the hero, a film page) don't wait behind a row of posters.
         val big = size == "original" || size == "w1280"
         val job = Runnable {
@@ -167,7 +171,11 @@ object Img {
                 if (bmp != null) keep(url, bmp, width)
                 // The view may have been given another picture meanwhile: then nothing here is shown or said.
                 if (into.tag !== ask) return@runOnUiThread
-                if (bmp != null) Fx.fadeIn(into, bmp)
+                // Read from disk in a blink (a row scrolled back to): shown at once, as if it had
+                // stayed; a picture that kept the card waiting fades in.
+                if (bmp != null) {
+                    if (android.os.SystemClock.uptimeMillis() - askedAt < INSTANT_MS) into.setImageBitmap(bmp) else Fx.fadeIn(into, bmp)
+                }
                 done(bmp != null)
             }
         }
