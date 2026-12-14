@@ -684,22 +684,42 @@ def crawl(kind, limit=CRAWL_PAGES, **filters):
     return found, pages <= limit
 
 
-def remember(seen, catalog, complete, now, first):
+LEARN_DAYS = 3  # a platform's catalog is read this many days before anything on it counts as "new"
+
+
+def remember(seen, catalog, complete, now, first, old=lambda k: False):
     """Updates one platform's memory: key -> the day it was first in the catalog ("" = already there
     when LeXia started watching). A title missing from a complete read is kept 14 days as
-    "~<gone day>|<added>" so one missing day does not make it "new" again."""
+    "~<gone day>|<added>" so one missing day does not make it "new" again.
+
+    TMDB's catalog reads are not stable: a title can be missing from one read and back in the next
+    (14 Aralık: Wolverine, Mad Max, a 1938 Mickey "came today"). So [first] (learning: the first
+    LEARN_DAYS days) records quietly and forgets the days it gave before, and an [old] title (out
+    over a year ago) is only "?<day>" until it is still there on a later day."""
+    if first:
+        for k, v in list(seen.items()):
+            if k.startswith("_") or not v:
+                continue
+            if v.startswith("~"):
+                seen[k] = v.split("|", 1)[0] + "|"
+            else:
+                seen[k] = ""
     for k in catalog:
         v = seen.get(k)
         if v is None:
-            seen[k] = "" if first else now
+            seen[k] = "" if first else (f"?{now}" if old(k) else now)
         elif v.startswith("~"):
             seen[k] = v.split("|", 1)[1]
+        elif v.startswith("?") and v[1:] < now:
+            seen[k] = v[1:]
     if complete:
         cut = (datetime.date.fromisoformat(now) - datetime.timedelta(days=14)).isoformat()
         for k, v in list(seen.items()):
             if k in catalog or k.startswith("_"):
                 continue
-            if not v.startswith("~"):
+            if v.startswith("?"):
+                del seen[k]
+            elif not v.startswith("~"):
                 seen[k] = f"~{now}|{v}"
             elif v[1:11] < cut:
                 del seen[k]
@@ -786,7 +806,12 @@ def platforms(today):
             seen = seen_all.get(pname, {})
         else:
             seen = seen_all.setdefault(pname, {})
-            remember(seen, found, complete, now, first)
+            since = seen.get("_since") or now
+            seen["_since"] = since
+            learning = first or now < day(datetime.date.fromisoformat(since) + datetime.timedelta(days=LEARN_DAYS))
+            year_ago = day(today - datetime.timedelta(days=365))
+            released = lambda k: (found[k][1].get("release_date") or found[k][1].get("first_air_date") or "")
+            remember(seen, found, complete, now, learning, old=lambda k: released(k) < year_ago)
             if nets:
                 seen["_net"] = "1"
         got = []
@@ -795,7 +820,7 @@ def platforms(today):
                 continue
             added = seen.get(k, "")
             c = info(m, kind)
-            if added and not added.startswith("~") and window <= added <= now:
+            if added and added[0] not in "~?" and window <= added <= now:
                 c["added"] = added
                 got.append(c)
             elif not added and window <= c["release_date"] <= now:
