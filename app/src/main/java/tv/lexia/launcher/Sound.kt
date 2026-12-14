@@ -133,9 +133,35 @@ object Press {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             key(a, event)
             if (heldOutOfRow(a, event)) return true
+            if (paced(event)) return true
             return orig.dispatchKeyEvent(event)
         }
     }
+
+    private var lastStep = 0L
+
+    /**
+     * A direction key held: one step every [stepMs] at most, so the cards glide at an even speed
+     * instead of piling up faster than the TV draws them (the remote repeats about 20 times a
+     * second; each step scrolls a row and asks for pictures). A single press is never held back.
+     */
+    private fun paced(e: KeyEvent): Boolean {
+        if (e.action != KeyEvent.ACTION_DOWN) return false
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {}
+            else -> return false
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (e.repeatCount == 0) {
+            lastStep = now
+            return false
+        }
+        if (now - lastStep < stepMs()) return true
+        lastStep = now
+        return false
+    }
+
+    private fun stepMs(): Long = if (Fx.lite || Perf.tight) 110L else 80L
 
     /**
      * ◀ ▶ held down runs along a row and stops at its end; it no longer jumps to the row below or

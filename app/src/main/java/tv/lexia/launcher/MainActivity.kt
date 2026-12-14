@@ -646,6 +646,8 @@ class MainActivity : Activity() {
         frame.addView(hint, hlp)
 
         setContentView(frame)
+        // The page paints its own black: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         builtBig = prefs.textSize
         heroStart = prefs.heroTurn
         prefs.heroTurn = heroStart + 1
@@ -2428,6 +2430,7 @@ class MainActivity : Activity() {
             strip.clipToPadding = false
             strip.setPadding(ui.u(14), ui.u(12), ui.u(14), ui.u(12))
             hs.addView(strip)
+            Fx.softEdges(hs, ui)
             val w = ui.u(118)
             val h = ui.u(177)
             platformApps[name]?.let { app ->
@@ -2589,6 +2592,7 @@ class MainActivity : Activity() {
                         hs.overScrollMode = View.OVER_SCROLL_NEVER
                         hs.clipChildren = false
                         hs.clipToPadding = false
+                        Fx.softEdges(hs, ui)
                         hs.addView(strip)
                         box.addView(hs, ui.ll(ui.match, ui.wrap))
                     }

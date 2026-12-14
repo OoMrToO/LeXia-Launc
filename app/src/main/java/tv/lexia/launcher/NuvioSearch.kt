@@ -138,7 +138,10 @@ internal object NuvioSearch {
                 // An answer that waited through the player's pause ([LeXiaNuvio.pauseSearches]) says nothing of
                 // its speed either.
                 val paused = com.nuvio.tv.LeXiaNuvio.pausedAt - started
-                memory.addonsAnswered(answers.filterValues { it.first >= JOINED_MS && (paused < 0 || it.first < paused) })
+                val timed = answers.filterValues { it.first >= JOINED_MS && (paused < 0 || it.first < paused) }
+                memory.addonsAnswered(timed)
+                // Açılış süreleri: the slowest provider of a search the viewer waited for.
+                if (!quiet) timed.maxByOrNull { it.value.first }?.let { (name, a) -> Timings.add(context, Timings.SLOWEST, a.first, name) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (found.error.isBlank()) found.error = e.message.orEmpty()

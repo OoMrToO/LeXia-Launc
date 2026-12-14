@@ -365,6 +365,9 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
+                    // Açılış süreleri: the page's first trailer, from opening to its picture.
+                    if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
+                    openedAt = 0L
                     fadeVolume(1f, 1600)
                 }
                 onPlaying()
@@ -444,8 +447,12 @@ class TrailerActivity : Activity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    /** When the page opened, until its first trailer shows (Açılış süreleri); 0 once measured. */
+    private var openedAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openedAt = android.os.SystemClock.uptimeMillis()
         id = intent.getStringExtra(EXTRA_ID) ?: ""
         prefs = Prefs(this)
         Taste.looked()

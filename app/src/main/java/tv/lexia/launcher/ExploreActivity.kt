@@ -293,8 +293,12 @@ class ExploreActivity : Activity() {
         val clip = FrameLayout(this)
         clip.addView(scroll, ui.fl(m, m))
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
+        // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
+        frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        // The page paints its own black: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         frame.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> buildMoreRows(now) }
         Sound.attach(this)
 
@@ -1385,6 +1389,7 @@ class ExploreActivity : Activity() {
                 hs.isHorizontalScrollBarEnabled = false
                 hs.clipChildren = false
                 hs.clipToPadding = false
+                Fx.softEdges(hs, ui)
                 hs.addView(line)
                 grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
                 val hint = ui.text("Kanallar bölümleri yayından sonra kendi uygulamalarına koyar.", 18, C.TEXT3, 400)

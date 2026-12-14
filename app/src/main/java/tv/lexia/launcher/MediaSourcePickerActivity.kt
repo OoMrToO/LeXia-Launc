@@ -1041,6 +1041,7 @@ class MediaSourcePickerActivity : Activity() {
     ) {
         cancelSearch()
         val mine = ++generation
+        searchAt = android.os.SystemClock.uptimeMillis()
         streams = emptyList()
         lowHidden.clear()
         waitedForDub = false
@@ -1152,6 +1153,9 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
+    /** When the search on the page began (Açılış süreleri: until its first source). */
+    private var searchAt = 0L
+
     private fun addStreams(part: List<MediaStream>) {
         val known = streams.mapTo(HashSet()) { "${it.addonName.lowercase()}|${it.url}" }
         val new = part.filter { known.add("${it.addonName.lowercase()}|${it.url}") }
@@ -1170,6 +1174,10 @@ class MediaSourcePickerActivity : Activity() {
         val first = streams.isEmpty()
         // The home screen marks this title as playable.
         if (first) playback.markAvailable(film.key)
+        if (first && searchAt > 0) {
+            Timings.add(this, Timings.SOURCES, android.os.SystemClock.uptimeMillis() - searchAt)
+            searchAt = 0L
+        }
         streams = streams + fresh
         renderSoon(first)
         // The site of the source most likely to play is reached now: the player takes that connection.
@@ -1703,6 +1711,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
             if (startMs > 0 && !failedNow) memory.started(site, startMs)
+            if (startMs > 0 && !failedNow) Timings.add(this, Timings.PLAYER, startMs)
             // What really played: a site that labels 720p as 1080p goes back a class; its usual subtitle timing.
             val height = data?.getIntExtra(LeXiaPlayerActivity.RESULT_HEIGHT, 0) ?: 0
             if (height > 0) memory.realHeight(site, stream.tags.resolution, height)

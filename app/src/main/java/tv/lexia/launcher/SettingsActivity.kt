@@ -1561,6 +1561,16 @@ class SettingsActivity : Activity() {
                 "TV boştayken (ekran koruyucu açıkken) günün listelerinin afişleri önceden indirilir; sabah ana ekran ve Keşfet anında dolar. Günde yaklaşık 5–10 MB.",
                 { prefs.warmPictures }, { prefs.warmPictures = it }
             ),
+            Header("AÇILIŞ SÜRELERİ"),
+            Note("Bu TV'de ölçülen son 10 açılış. Bir şey yavaş geliyorsa bu bölümün fotoğrafını göndermen yeter."),
+        ) + Timings.names.map { (kind, name) ->
+            Row(name, Timings.line(this, kind).ifEmpty { "Henüz ölçülmedi" })
+        } + listOf(
+            Row("Ölçümleri sıfırla", "Süreler baştan ölçülür; ayarların değişmez.", action = {
+                Timings.clear(this)
+                Glass.toast(this, "Ölçümler sıfırlandı")
+                render(focusedRow(), false)
+            }),
             Header("BAĞLANTI"),
             Row(
                 "Engelli adreslere eriş",
