@@ -2247,10 +2247,28 @@ class MainActivity : Activity() {
     }
 
     /** Pink dot on the bell while there is something not seen yet. */
+    /**
+     * The bell's count. The notices are gathered off the main thread: the watch history, the
+     * platform lists and the TV's apps were read at every return to the home screen and made the
+     * way back stutter (TV, 14 Aralık).
+     */
     private fun updateBell() {
         if (!::bellDot.isInitialized) return
+        val started = Perf.later("bell") {
+            val list = try { notices() } catch (_: Throwable) { null } ?: return@later
+            runOnUiThread { if (!isFinishing && !isDestroyed) showBell(list) }
+        }
+        if (!started) {
+            // One is being gathered: once more after it, so the newest change is counted.
+            handler.removeCallbacks(bellAgain)
+            handler.postDelayed(bellAgain, 600L)
+        }
+    }
+
+    private val bellAgain = Runnable { if (!isFinishing) updateBell() }
+
+    private fun showBell(list: List<Notice>) {
         val read = prefs.noticesRead
-        val list = notices()
         val count = list.count { it.id !in read }
         announce(list.filter { it.id !in read })
         bellDot.text = if (count > 9) "9+" else count.toString()

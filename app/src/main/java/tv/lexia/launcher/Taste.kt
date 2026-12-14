@@ -101,12 +101,19 @@ internal object Taste {
     class Play(val key: String, val series: Boolean, val genres: List<String>, val dow: Int, val hour: Int, val at: Long)
 
     fun plays(ctx: Context): List<Play> {
-        val a = read(ctx, "tastePlays")
-        return (0 until a.length()).mapNotNull { i ->
+        // Read again only when the record changed ("Kaldığın yerden" asks at every return home).
+        val raw = prefs(ctx).getString("tastePlays", "[]") ?: "[]"
+        playsMemo?.let { (text, list) -> if (text === raw) return list }
+        val a = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val list = (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             Play(o.optString("key"), o.optBoolean("series"), list(o.optJSONArray("g")), o.optInt("dow"), o.optInt("h"), o.optLong("at"))
         }
+        playsMemo = raw to list
+        return list
     }
+
+    @Volatile private var playsMemo: Pair<String, List<Play>>? = null
 
     /** Usual bedtime in minutes after midnight of the evening (23:30 = 1410, 00:30 = 1470); null below five evenings. */
     fun bedtime(ctx: Context): Int? {
