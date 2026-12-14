@@ -81,6 +81,9 @@ class MainActivity : Activity() {
         private const val POSTER_H = 470
         /** "Yarım kalanlar" scene cards' width (16:9). */
         private const val WIDE_W = 520
+        /** The shelf light under a poster: its height, and how much of it lies under the poster. */
+        private const val FLOOR_H = 70
+        private const val FLOOR_UNDER = 20
         private const val OLD_TILE = "contOld"
         private const val PLAT_H = 300
         /** After this long without a key, the quiet top bar is fully back. */
@@ -338,6 +341,8 @@ class MainActivity : Activity() {
     private var lastPicks = 0L
     private var lastWeather = 0L
     private var updatePulse: Animator? = null
+    /** The film print's grain over the picture; gone in light mode (which can come on later). */
+    private var grain: View? = null
     /** Looks for a new version every 30 minutes while the home screen is open. */
     private val updateCheck = object : Runnable {
         override fun run() {
@@ -445,9 +450,13 @@ class MainActivity : Activity() {
         for (b in listOf(backA, backB)) {
             b.scaleType = ImageView.ScaleType.CENTER_CROP
             b.alpha = 0f
+            Fx.grade(b)
             stage.addView(b, ui.fl(m, m))
         }
         frame.addView(stage, ui.fl(m, m))
+        // Sinematik evren: the picture as a film print (still grain, no work while nothing moves).
+        grain = Fx.grain(this)
+        frame.addView(grain, ui.fl(m, m))
         heroTrailer = HeroTrailer(this, stage).also { t ->
             // In the screensaver's trailer marathon the next film comes as soon as one ends; a
             // trailer that could not play leaves its picture for the usual while.
@@ -1538,6 +1547,32 @@ class MainActivity : Activity() {
         return h
     }
 
+    /**
+     * Raf yansıması (sinematik evren): the focused poster's own colour lies on the shelf under it, as
+     * on a polished stage. A still drawing that only fades when the remote moves; none in light mode.
+     */
+    private fun shelfLight(): View = View(this).apply {
+        alpha = 0f
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun shelfLight(floor: View, img: ImageView, on: Boolean) {
+        floor.animate().cancel()
+        if (!on || Fx.lite || Fx.held) {
+            floor.alpha = 0f
+            return
+        }
+        val c = Img.bitmapOf(img)?.let { Fx.accent(it) }?.takeIf { it != 0 } ?: Color.rgb(232, 220, 200)
+        floor.background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = ui.uf(130)
+            setGradientCenter(0.5f, 0.12f)
+            colors = intArrayOf(Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)))
+        }
+        floor.animate().alpha(1f).setStartDelay(60).setDuration(D.SLOW).start()
+    }
+
     /** Poster with an optional date badge and a line under it, for the cinema rows. */
     private fun posterCard(p: Pick, rowId: String, badge: String, line: String): View {
         val col = ui.vbox()
@@ -1568,9 +1603,11 @@ class MainActivity : Activity() {
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         sub.alpha = 0f
+        val floor = shelfLight()
         poster.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
+            shelfLight(floor, img, f)
             Fx.marquee(title, f)
             title.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             sub.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
@@ -1588,7 +1625,9 @@ class MainActivity : Activity() {
             true
         }
         col.addView(poster, ui.ll(ui.u(180), ui.u(270)))
-        col.addView(title, ui.ll(ui.u(180), ui.wrap, top = 14))
+        // The light on the shelf under the poster (drawn under it: the focused poster stands higher).
+        col.addView(floor, ui.ll(ui.u(260), ui.u(FLOOR_H), left = -40, right = -40, top = -FLOOR_UNDER))
+        col.addView(title, ui.ll(ui.u(180), ui.wrap, top = 14 - (FLOOR_H - FLOOR_UNDER)))
         if (line.isNotEmpty()) col.addView(sub, ui.ll(ui.u(180), ui.wrap, top = 3))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 26)
         return col
@@ -6453,6 +6492,7 @@ class MainActivity : Activity() {
         handler.postDelayed(risingWarm, 8_000L)
         // As App sets it for every page: also light where this TV draws the home screen slowly.
         Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
+        grain?.visibility = if (Fx.lite) View.GONE else View.VISIBLE
         NightSleep.schedule(this)
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.

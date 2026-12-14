@@ -88,8 +88,10 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         pictures.forEach {
             it.scaleType = ImageView.ScaleType.CENTER_CROP
             it.alpha = 0f
+            Fx.grade(it)
             back.addView(it, ui.fl(ui.match, ui.match))
         }
+        back.addView(Fx.grain(activity), ui.fl(ui.match, ui.match))
         back.addView(trailerStage, ui.fl(ui.match, ui.match))
         val left = View(activity)
         left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,

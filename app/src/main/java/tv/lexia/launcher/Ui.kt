@@ -112,6 +112,21 @@ class Ui(private val ctx: Context) {
     fun uf(n: Number): Float = n.toFloat() * scale
 
     /** Inter, bundled in assets; falls back to the system font. */
+    /**
+     * The cinema letter for big names (film names, page names, the screensaver): Oswald, tall and
+     * narrow as on posters (SIL Open Font License, assets/fonts/Oswald_OFL.txt). Medium weight where
+     * Android can choose it (8+); the regular one before.
+     */
+    fun cinemaFont(): Typeface = fonts.getOrPut("Oswald") {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26)
+                Typeface.Builder(ctx.assets, "fonts/Oswald.ttf").setFontVariationSettings("'wght' 560").build() ?: Typeface.DEFAULT_BOLD
+            else Typeface.createFromAsset(ctx.assets, "fonts/Oswald.ttf")
+        } catch (_: Exception) {
+            Typeface.DEFAULT_BOLD
+        }
+    }
+
     fun font(weight: Int): Typeface {
         val file = when {
             weight >= 800 -> "Inter_800ExtraBold"

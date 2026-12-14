@@ -33,6 +33,13 @@ internal object HomeLook {
         // bright picture. One still drawing: nothing moves, no work for the TV.
         val big = t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
         if (big) {
+            // The cinema letter (Oswald), as on posters; a little larger, it is narrower than Inter.
+            if (t.getTag(R.id.lexia_title_font) == null) {
+                t.setTag(R.id.lexia_title_font, true)
+                t.typeface = Ui(t.context).cinemaFont()
+                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * 1.12f)
+                t.setLineSpacing(0f, 0.95f)
+            }
             if (t.getTag(R.id.lexia_title_spacing) == null) t.setTag(R.id.lexia_title_spacing, t.letterSpacing)
             val base = t.getTag(R.id.lexia_title_spacing) as Float
             t.letterSpacing = if (c == 0) base else maxOf(base, 0.025f)

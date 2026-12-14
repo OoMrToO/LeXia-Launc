@@ -203,14 +203,17 @@ class DetailActivity : Activity() {
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         back.alpha = 0f
+        Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
         // The film's other scenes come over it slowly, one after another (sceneTurn).
         for (v in sceneViews) {
             v.scaleType = ImageView.ScaleType.CENTER_CROP
             v.alpha = 0f
+            Fx.grade(v)
             frame.addView(v, ui.fl(m, m))
         }
-        // The cinema screen's edge over the film's pictures (sinematik evren).
+        // The cinema screen's edge and a film print's grain over the film's pictures (sinematik evren).
+        frame.addView(Fx.grain(this), ui.fl(m, m))
         frame.addView(Fx.vignette(this), ui.fl(m, m))
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)

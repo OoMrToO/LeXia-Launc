@@ -24,6 +24,50 @@ import kotlin.random.Random
 /** Apple TV style touches shared by the screens. */
 object Fx {
     /**
+     * Cinema colour for a film picture: TMDB's stills often come flat and grey; deeper blacks, a
+     * touch more contrast and richer colour, as on a cinema screen. A colour filter the graphics
+     * chip applies while drawing: no new picture, no work on the main thread.
+     */
+    fun grade(v: android.widget.ImageView) {
+        val sat = android.graphics.ColorMatrix().apply { setSaturation(1.12f) }
+        val c = 1.07f
+        val shift = (1f - c) * 128f - 5f
+        val contrast = android.graphics.ColorMatrix(floatArrayOf(
+            c, 0f, 0f, 0f, shift,
+            0f, c, 0f, 0f, shift,
+            0f, 0f, c, 0f, shift,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        sat.postConcat(contrast)
+        v.colorFilter = android.graphics.ColorMatrixColorFilter(sat)
+    }
+
+    private var grainTile: Bitmap? = null
+
+    /**
+     * A film's grain over the big pictures: barely there, still (it never moves, so nothing is drawn
+     * again for it), and the same small tile repeated. None in light mode.
+     */
+    fun grain(ctx: android.content.Context): View {
+        val v = View(ctx)
+        v.isFocusable = false
+        if (lite) v.visibility = View.GONE
+        val tile = grainTile ?: Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).also { b ->
+            val r = java.util.Random(7)
+            val px = IntArray(160 * 160) {
+                val g = r.nextInt(256)
+                Color.argb(r.nextInt(13), g, g, g)
+            }
+            b.setPixels(px, 0, 160, 0, 0, 160, 160)
+            grainTile = b
+        }
+        v.background = android.graphics.drawable.BitmapDrawable(ctx.resources, tile).apply {
+            setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+        }
+        return v
+    }
+
+    /**
      * The cinema screen's edge: the picture darkens softly toward the corners, as on the home
      * screen's film (one still drawing, nothing moves: no work for the TV). Lay it over the page's
      * picture, under its words.
