@@ -170,7 +170,7 @@ object MovieNight {
         root.addView(ticket.view, tlp)
         d.setContentView(root)
         d.setOnCancelListener { clear(prefs) }
-        d.show()
+        Dialogs.safeShow(d)
         buttons.getChildAt(0)?.requestFocus()
         root.alpha = 0f
         root.animate().alpha(1f).setDuration(D.SLOW).start()

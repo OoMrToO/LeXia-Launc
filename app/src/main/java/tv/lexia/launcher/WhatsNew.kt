@@ -119,7 +119,7 @@ object WhatsNew {
         d.setContentView(root)
         d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         d.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        d.show()
+        Dialogs.safeShow(d)
         card.alpha = 0f
         card.scaleX = 0.96f
         card.scaleY = 0.96f

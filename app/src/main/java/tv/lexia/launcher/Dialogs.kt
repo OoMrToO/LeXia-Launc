@@ -366,8 +366,23 @@ object Dialogs {
         return Triple(d, ui, card)
     }
 
+    /** Shows [d] unless its page has closed; false when it was not shown. */
+    fun safeShow(d: Dialog): Boolean {
+        var c: android.content.Context? = d.context
+        while (c is android.content.ContextWrapper && c !is Activity) c = c.baseContext
+        if (c is Activity && (c.isFinishing || c.isDestroyed)) return false
+        return try {
+            d.show()
+            true
+        } catch (e: android.view.WindowManager.BadTokenException) {
+            false
+        }
+    }
+
     private fun show(d: Dialog, card: View, focus: View?) {
-        d.show()
+        // A window asked for by a background job after its page closed (Back pressed meanwhile) used
+        // to end LeXia ("BadTokenException"); such a window is simply not shown.
+        if (!safeShow(d)) return
         (card.parent as? View)?.let { back ->
             back.alpha = 0f
             back.animate().alpha(1f).setDuration(220).start()
