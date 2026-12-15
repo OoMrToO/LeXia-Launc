@@ -319,7 +319,7 @@ class MediaSourcePickerActivity : Activity() {
             return true
         }
         // The viewer is choosing: nothing starts by itself any more.
-        if (event.action == KeyEvent.ACTION_DOWN && auto != Auto.NO && searching) cancelAuto()
+        if (event.action == KeyEvent.ACTION_DOWN && (auto != Auto.NO || resumeSite.isNotEmpty()) && searching) cancelAuto()
         if (event.action == KeyEvent.ACTION_DOWN && nextTry != null) {
             handler.removeCallbacks(tryNext)
             nextTry = null
@@ -1041,6 +1041,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun cancelSearch() {
         // Answers still on their way belong to a search nobody is waiting for.
         generation++
+        raceId++
         handler.removeCallbacks(autoDeadline)
         handler.removeCallbacks(tryNext)
         nextTry = null
@@ -1053,6 +1054,11 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun cancelAuto() {
         handler.removeCallbacks(autoDeadline)
+        // A race of two sources still running starts nothing now: a key meant "I choose" (it used to
+        // start the film a moment later all the same).
+        raceId++
+        // "Devam et" waiting for its last site: the viewer chose to look, so that site no longer starts by itself.
+        resumeSite = ""
         auto = Auto.NO
         updateStatus()
     }
