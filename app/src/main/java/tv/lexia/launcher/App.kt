@@ -107,6 +107,21 @@ class App : Application() {
         })
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            // A fault in a background job (a list read, a picture, an add-on's odd answer) ends only
+            // that job: the launcher stays on screen. It is written down apart (last_background_fault.txt).
+            // The screen's own thread and memory errors (Error) end the app as before.
+            if (t !== android.os.Looper.getMainLooper().thread && e is Exception) {
+                try {
+                    val sw = StringWriter()
+                    e.printStackTrace(PrintWriter(sw))
+                    val lines = sw.toString().lines().take(40).joinToString("\n")
+                    val time = SimpleDateFormat("d MMMM HH:mm", Locale("tr", "TR")).format(Date())
+                    // Its own file: the home screen's "LeXia az önce kapandı" is only for a real close.
+                    File(filesDir, "last_background_fault.txt").writeText("$time  ·  #${BuildConfig.BUILD_NO}\n\n$lines")
+                } catch (x: Throwable) {
+                }
+                return@setDefaultUncaughtExceptionHandler
+            }
             try {
                 val sw = StringWriter()
                 e.printStackTrace(PrintWriter(sw))
