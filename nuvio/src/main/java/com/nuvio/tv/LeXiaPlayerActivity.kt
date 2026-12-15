@@ -131,6 +131,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 KeepPlace(viewModel)
                 ReaderRescue(viewModel)
                 StillFrame(viewModel)
+                LeXiaRescueRunner(viewModel, this@LeXiaPlayerActivity, auto = intent.getStringExtra(EXTRA_RESCUE) != RESCUE_MANUAL)
                 SoftSubtitles()
                 NextSoon(viewModel)
                 }
@@ -1062,6 +1063,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_SITE_SUB_DELAY = "lexia.player.siteSubDelay"
         /** Milliseconds to wait for the picture before giving up on a remembered source. */
         const val EXTRA_QUICK_FAIL = "lexia.player.quickFail"
+        /** [RESCUE_MANUAL]: the viewer chose this source on the page; LeXia does not switch it by itself ([LeXiaRescue]). */
+        const val EXTRA_RESCUE = "lexia.player.rescue"
+        const val RESCUE_MANUAL = "manual"
         /** The film's age band ("13+", "18+"…), shown on the opening content card. */
         const val EXTRA_AGE = "lexia.player.age"
 

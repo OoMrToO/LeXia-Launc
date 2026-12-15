@@ -112,8 +112,22 @@ internal class StreamTags(
         hdr == "Dolby Vision" && !hdrFallback && !tv.dolbyVision -> "Bu TV'de renkleri bozuk görünebilir"
         codec == "AV1" && !tv.av1 -> "Bu TV'de takılabilir"
         codec == "HEVC" && !tv.hevc -> "Bu TV'de takılabilir"
+        soundKind.isNotEmpty() && !tv.sound.plays(soundKind) -> "Bu TV'de sesi çıkmayabilir"
         else -> ""
     }
+
+    /**
+     * The sound kind this TV must handle ("dts", "truehd", "eac3", "ac3"; "" when plain or not told).
+     * Atmos rides on Dolby Digital+ or TrueHD: without Atmos the bed still plays.
+     */
+    val soundKind: String
+        get() = when {
+            audio.startsWith("DTS") -> "dts"
+            audio == "TrueHD" -> "truehd"
+            audio == "Dolby Digital+" -> "eac3"
+            audio == "Dolby Digital" -> "ac3"
+            else -> ""
+        }
 
     companion object {
         private const val MB = 1024L * 1024L

@@ -64,6 +64,41 @@ internal class SourceMemory(context: Context) {
         return row.optInt(0) >= 2 && trust(site) >= 0.8
     }
 
+    // ---------- Film or dizi: a site is not as good at both ----------
+
+    /**
+     * How a site did with one kind of title ([kind]: "film" or "dizi"): it played well ([ok]), or it
+     * would not open, broke or had to be replaced while it played. Kept as [good, bad, when], with
+     * what is older weighing less (halved every [KIND_HALF_LIFE_MS]) so an old record never decides
+     * for ever; at most [KIND_KEEP] rows, the oldest go first.
+     */
+    fun kindPlayed(site: String, kind: String, ok: Boolean, now: Long = System.currentTimeMillis()) = synchronized(LOCK) {
+        val name = site.trim().lowercase()
+        if (name.isEmpty() || kind.isBlank()) return
+        val all = fresh(KEY_KIND)
+        val k = "$name|$kind"
+        val row = all.optJSONArray(k)
+        val (good, bad) = decayed(row, now)
+        all.put(k, JSONArray().put(good + if (ok) 1.0 else 0.0).put(bad + if (ok) 0.0 else 1.0).put(now))
+        if (all.length() > KIND_KEEP) {
+            val oldest = all.keys().asSequence().toList()
+                .sortedBy { all.optJSONArray(it)?.optLong(2) ?: 0L }
+                .take(all.length() - KIND_KEEP)
+            oldest.forEach { all.remove(it) }
+        }
+        preferences.edit().putString(KEY_KIND, all.toString()).apply()
+    }
+
+    /**
+     * 1: the site does well with this kind of title on this TV; -1: it does badly with it (while it
+     * may do well with the other kind); 0: not enough is known. Plain thresholds, so the order of
+     * the list stays the same for the same record.
+     */
+    fun kindFit(site: String, kind: String, now: Long = System.currentTimeMillis()): Int {
+        val row = obj(KEY_KIND).optJSONArray("${site.trim().lowercase()}|$kind") ?: return 0
+        return kindFit(decayed(row, now), KIND_MIN_WEIGHT)
+    }
+
     // ---------- How fast a site starts ----------
 
     private fun speeds(): JSONObject = obj(KEY_SPEED)
@@ -492,6 +527,29 @@ internal class SourceMemory(context: Context) {
     }
 
     companion object {
+        /** [good, bad] of a kind row, older weight halved every [KIND_HALF_LIFE_MS]. */
+        internal fun decayed(row: JSONArray?, now: Long): Pair<Double, Double> {
+            if (row == null) return 0.0 to 0.0
+            val age = (now - row.optLong(2, now)).coerceAtLeast(0L)
+            val f = Math.pow(0.5, age.toDouble() / KIND_HALF_LIFE_MS)
+            return row.optDouble(0, 0.0) * f to row.optDouble(1, 0.0) * f
+        }
+
+        internal fun kindFit(record: Pair<Double, Double>, minWeight: Double): Int {
+            val (good, bad) = record
+            if (good + bad < minWeight) return 0
+            val share = good / (good + bad)
+            return when {
+                share >= 0.75 -> 1
+                share <= 0.4 -> -1
+                else -> 0
+            }
+        }
+
+        private const val KEY_KIND = "kindRecord"
+        const val KIND_HALF_LIFE_MS = 30L * 24 * 60 * 60 * 1000
+        const val KIND_KEEP = 160
+        const val KIND_MIN_WEIGHT = 2.5
         /** Stops per hour of [playedMs] (at least a minute counted, so a short play is not extreme). */
         internal fun rate(stalls: Int, playedMs: Long): Double = stalls * 3_600_000.0 / playedMs.coerceAtLeast(60_000L)
 
