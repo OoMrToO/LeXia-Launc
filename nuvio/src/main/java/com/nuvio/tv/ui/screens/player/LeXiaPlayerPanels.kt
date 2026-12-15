@@ -99,7 +99,8 @@ internal fun LeXiaSoundPanel(
 @Composable
 private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, modifier: Modifier) {
     val accent = lexiaAccent()
-    val audio = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }
+    // Türkçe sounds first (the film's own order kept within each).
+    val audio = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }.sortedBy { if (isTurkish(it.language)) 0 else 1 }
     val audioChosen = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex
     val subChosen = if (uiState.serverSubtitleTracks.isEmpty()) uiState.selectedSubtitleTrackIndex
         else uiState.serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
@@ -286,19 +287,8 @@ internal fun isTurkish(code: String?): Boolean = code?.trim()?.lowercase(Locale.
 private fun soundName(t: TrackInfo): String =
     lexiaLanguage(t.language) ?: t.name.ifBlank { "Ses ${t.index + 1}" }
 
-/** "5.1 · EAC3", "Stereo". */
-private fun soundDetail(t: TrackInfo): String? {
-    val channels = when (t.channelCount) {
-        null, 0 -> null
-        1 -> "Mono"
-        2 -> "Stereo"
-        6 -> "5.1"
-        8 -> "7.1"
-        else -> "${t.channelCount} kanal"
-    }
-    val codec = t.codec?.substringAfterLast('/')?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() && it.length <= 8 }
-    return listOfNotNull(channels, codec).joinToString(" · ").ifBlank { null }
-}
+/** "Dolby Digital+ · 5.1", "AAC · Stereo"; marked when this TV may not play it ([com.nuvio.tv.LeXiaSound]). */
+private fun soundDetail(t: TrackInfo): String? = com.nuvio.tv.LeXiaSound.detail(t.codec, t.channelCount)
 
 /**
  * The player's side panels (sources, episodes) on LeXia's glass: a floating dark glass plate with

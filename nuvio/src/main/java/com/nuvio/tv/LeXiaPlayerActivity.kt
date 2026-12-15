@@ -87,6 +87,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
+        // What this TV plays, for the sound panel: read once, off the main thread.
+        LeXiaSound.warm(this)
         // The last film's logo colour does not carry over.
         com.nuvio.tv.ui.screens.player.LeXiaTint.logo = 0
         // Settings an old live TV session changed (removed, 9 Aralık) come back for films.
