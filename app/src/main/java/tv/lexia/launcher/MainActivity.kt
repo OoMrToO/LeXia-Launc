@@ -3325,6 +3325,21 @@ class MainActivity : Activity() {
         return box
     }
 
+    /** The screensaver's heading of a film shown on another page (as [setAmbient]'s). */
+    private fun saverHeading(p: Pick, todays: Boolean): String {
+        val ahead = daysUntil(p.release)?.let { it > 0 } == true
+        return when {
+            ahead && prefs.isReminded(p) -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
+            p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
+            saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
+            ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr) +
+                (p.release.take(4).takeIf { it != Calendar.getInstance().get(Calendar.YEAR).toString() }?.let { " $it" } ?: "")
+            todays -> "GÜNÜN FİLMLERİ"
+            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            else -> "ŞU AN SİNEMALARDA"
+        }
+    }
+
     /** Screensaver text: name, IMDb and genres, and one short line about the film. */
     private fun setAmbient(p: Pick) {
         ambientTitle.text = p.title
@@ -6714,7 +6729,10 @@ class MainActivity : Activity() {
         val first = picks.getOrNull(pickIndex)
         Perf.later("pageSaver") {
             val films = (listOfNotNull(first) + saverFilms()).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }
-            PageSaver.tags = saverTags
+            // Every film carries its own heading, as on the home screen's: a film coming in 2027 is
+            // "YAKINDA", never "GÜNÜN FİLMLERİ" (TV, 15 Aralık).
+            val todays = picks.mapTo(HashSet()) { it.key }
+            PageSaver.tags = films.associate { it.key to saverHeading(it, it.key in todays) }
             PageSaver.films = films
         }
         // "Kaldığın yerden" was on the screen first: today it has had its turn.
