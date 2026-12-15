@@ -3,7 +3,6 @@ package tv.lexia.launcher
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 
 /** After an in-app update, reopen the home screen and say so. */
 class UpdatedReceiver : BroadcastReceiver() {

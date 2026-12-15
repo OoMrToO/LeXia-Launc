@@ -8,25 +8,49 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.Toast
 import java.lang.ref.WeakReference
 
 /**
  * LeXia's small messages ("Listeme eklendi", "Yedeklendi"): a frosted glass strip that rises at the
  * bottom of the screen and fades, instead of Android's grey box. Without a screen of ours to show
- * it on (a service, a closing screen), Android's own message is used.
+ * it on (an update, an app installed while LeXia is away), it waits for LeXia's next page.
  */
 object Glass {
     private var shown: WeakReference<View>? = null
+    private var onScreen: WeakReference<Activity>? = null
+    private var waiting: Triple<CharSequence, Boolean, Long>? = null
+
+    /** A LeXia page came to the front: a message that came while LeXia was away shows now (10 min at most). */
+    fun front(a: Activity) {
+        onScreen = WeakReference(a)
+        val w = waiting ?: return
+        waiting = null
+        if (android.os.SystemClock.elapsedRealtime() - w.third > 10 * 60_000L) return
+        // After the page has drawn, so it rises over the page and not over a blank window.
+        a.window?.decorView?.postDelayed({ if (!a.isFinishing) toast(a, w.first, w.second) }, 700)
+    }
+
+    fun away(a: Activity) {
+        if (onScreen?.get() === a) onScreen = null
+    }
 
     fun toast(ctx: Context, text: CharSequence, long: Boolean = false, force: Boolean = false) {
         // Sinema modu: while a film plays, LeXia says nothing from behind it (only what the player
         // screen itself asks for, and the sleep warning, get through).
         if (!force && com.nuvio.tv.LeXiaCinema.quiet && ctx !is PlayerActivity) return
-        val a = ctx as? Activity
-        val root = a?.takeIf { !it.isFinishing && !it.isDestroyed }?.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout
-        if (a == null || root == null || !a.hasWindowFocus() && !root.isAttachedToWindow) {
-            Toast.makeText(ctx, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { toast(ctx, text, long, force) }
+            return
+        }
+        val a = (ctx as? Activity)?.takeIf { !it.isFinishing && !it.isDestroyed } ?: onScreen?.get()
+        if (a == null) {
+            // From the background (an update, an app installed): kept for LeXia's next page, in glass.
+            waiting = Triple(text, long, android.os.SystemClock.elapsedRealtime())
+            return
+        }
+        val root = a.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout
+        if (root == null || !a.hasWindowFocus() && !root.isAttachedToWindow) {
+            waiting = Triple(text, long, android.os.SystemClock.elapsedRealtime())
             return
         }
         shown?.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
