@@ -99,6 +99,18 @@ object Net {
     /** The largest answer read (an original TMDB picture is a few MB). */
     internal const val MAX_BYTES = 24L * 1024 * 1024
 
+    /** Reads [input] whole; past [max] bytes it stops with an error (a server's endless answer cannot fill the memory). */
+    fun readCapped(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            out.write(buf, 0, n)
+            if (out.size() > max) throw java.io.IOException("answer too large")
+        }
+    }
+
     /** Reads [input] whole, or null once it passes [MAX_BYTES] (a server that did not say its length). */
     private fun readCapped(input: java.io.InputStream): ByteArray? {
         val out = java.io.ByteArrayOutputStream()

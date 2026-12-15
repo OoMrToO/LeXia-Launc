@@ -25,6 +25,9 @@ class MediaAddonsActivity : Activity() {
     private val memory by lazy { SourceMemory(this) }
     private val ui by lazy { Ui(this) }
     private val worker = Workers.single()
+    /** Reads and writes of the add-on lists (quick), apart from [worker]'s long tests and updates. */
+    private val reader = Workers.single()
+    private var renderGen = 0
     private lateinit var root: LinearLayout
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
@@ -56,6 +59,7 @@ class MediaAddonsActivity : Activity() {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        reader.shutdown()
         super.onDestroy()
     }
 
@@ -131,13 +135,40 @@ class MediaAddonsActivity : Activity() {
      * so switching ten scrapers on or off does not send it back to the top ten times.
      */
     private fun renderAddons() {
+        // The lists come from the settings files (provider ones wait on a store): read them away from
+        // the screen, then draw. The page opened only after they were read, and each switch waited too.
+        val g = ++renderGen
+        // As when the page was drawn at once: a message written after this call stays over the count line.
+        val shown = status.text.toString()
+        reader.execute {
+            val loaded = try {
+                val addons = repository.installedAddons()
+                val repos = nuvioRepository.installedRepositories()
+                val on = repos.isNotEmpty() && nuvioRepository.pluginsEnabled()
+                records.size
+                Triple(addons, repos, on)
+            } catch (e: Exception) {
+                Triple(emptyList<InstalledMediaAddon>(), emptyList<NuvioRepositoryInfo>(), false)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || g != renderGen) return@runOnUiThread
+                drawAddons(loaded.first, loaded.second, loaded.third, countLine = status.text.toString() == shown)
+            }
+        }
+    }
+
+    /** Settings changed by a switch, written away from the screen; the page is drawn again after. */
+    private fun change(write: () -> Unit) {
+        reader.execute { try { write() } catch (e: Exception) { } }
+        renderAddons()
+    }
+
+    private fun drawAddons(addons: List<InstalledMediaAddon>, nuvioRepos: List<NuvioRepositoryInfo>, on: Boolean, countLine: Boolean) {
         val focusedKey = currentFocus?.tag as? String
         list.removeAllViews()
-        val addons = repository.installedAddons()
-        val nuvioRepos = nuvioRepository.installedRepositories()
         val nuvioCount = nuvioRepos.sumOf { it.scrapers.size }
         val nuvioOn = nuvioRepos.sumOf { r -> r.scrapers.count { it.enabled } }
-        if (!busy && testing.isEmpty()) {
+        if (countLine && !busy && testing.isEmpty()) {
             status.text = "${addons.size} Stremio eklentisi  ·  ${nuvioRepos.size} sağlayıcı deposu  ·  $nuvioCount sağlayıcı, $nuvioOn açık"
         }
 
@@ -153,7 +184,6 @@ class MediaAddonsActivity : Activity() {
 
         if (nuvioRepos.isNotEmpty()) {
             // Nuvio's "Enable plugin providers globally" switch.
-            val on = nuvioRepository.pluginsEnabled()
             val row = card(horizontal = true)
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             texts.addView(ui.text("Sağlayıcılar", 30, C.TEXT, 600))
@@ -163,8 +193,7 @@ class MediaAddonsActivity : Activity() {
             ), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(4) })
             row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(toggle(on, "nuvio:global") {
-                nuvioRepository.setPluginsEnabled(!on)
-                renderAddons()
+                change { nuvioRepository.setPluginsEnabled(!on) }
             })
             list.addView(row, cardParams())
         }
@@ -219,8 +248,7 @@ class MediaAddonsActivity : Activity() {
         repoActions.addView(action(if (allEnabled) "Tümünü kapat" else "Tümünü aç").apply {
             tag = "all:${repo.id}"
             setOnClickListener {
-                nuvioRepository.setAllScrapersEnabled(repo.id, !allEnabled)
-                renderAddons()
+                change { nuvioRepository.setAllScrapersEnabled(repo.id, !allEnabled) }
             }
         }, gap())
         if (open) repoActions.addView(action("Hepsini dene").apply {
@@ -311,12 +339,10 @@ class MediaAddonsActivity : Activity() {
             if (!scraper.enabled && nuvioRepository.needsConfirmation(scraper)) {
                 // As Nuvio's plugin screen asks (PluginSafety).
                 Dialogs.confirm(this, "${Names.shown(scraper.name)} açılsın mı?", "Bu sağlayıcı bazı içeriklerde çökmeye yol açabiliyor.") {
-                    nuvioRepository.setScraperEnabled(repo.id, scraper.id, true)
-                    renderAddons()
+                    change { nuvioRepository.setScraperEnabled(repo.id, scraper.id, true) }
                 }
             } else {
-                nuvioRepository.setScraperEnabled(repo.id, scraper.id, !scraper.enabled)
-                renderAddons()
+                change { nuvioRepository.setScraperEnabled(repo.id, scraper.id, !scraper.enabled) }
             }
         }, gap())
         return row
@@ -503,12 +529,16 @@ class MediaAddonsActivity : Activity() {
     /** Every Nuvio repository and Stremio add-on asked for its newest list, one after another. */
     private fun updateAll() {
         if (busy) return
-        val repos = nuvioRepository.installedRepositories()
-        val addons = repository.installedAddons()
-        if (repos.isEmpty() && addons.isEmpty()) return
         busy = true
         status.text = "Hepsi güncelleniyor…"
         worker.execute {
+            // Read here, not on the button press (the provider list waits on its store).
+            val repos = try { nuvioRepository.installedRepositories() } catch (e: Exception) { emptyList() }
+            val addons = repository.installedAddons()
+            if (repos.isEmpty() && addons.isEmpty()) {
+                runOnUiThread { busy = false; renderAddons() }
+                return@execute
+            }
             var ok = 0
             val failed = ArrayList<String>()
             for (r in repos) {

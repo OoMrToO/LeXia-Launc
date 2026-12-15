@@ -488,9 +488,11 @@ internal class MediaAddonRepository(context: Context) {
             if (body.contentLength() > MAX_RESPONSE_BYTES) {
                 throw IOException("Eklenti yanıtı çok büyük.")
             }
-            val text = body.string()
-            if (text.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
-                throw IOException("Eklenti yanıtı çok büyük.")
+            // Read with a cap: an answer without its length (chunked) used to be read whole first.
+            val text = try {
+                Net.readCapped(body.byteStream(), MAX_RESPONSE_BYTES).toString(Charsets.UTF_8)
+            } catch (e: IOException) {
+                if (e.message == "answer too large") throw IOException("Eklenti yanıtı çok büyük.") else throw e
             }
             return JSONObject(text)
         }

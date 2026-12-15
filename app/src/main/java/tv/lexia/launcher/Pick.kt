@@ -121,6 +121,16 @@ class Pick(
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
 
+    /**
+     * Not out in Turkey yet: neither in cinemas nor on a platform. Such a film is only talked
+     * about, so it never stands in "most watched" (15 Aralık: Top 10 showed films coming in January).
+     */
+    fun notOutYet(): Boolean {
+        val r = Episodes.daysUntil(release) ?: return false
+        val d = Episodes.daysUntil(digital)
+        return r > 0 && (d == null || d > 0)
+    }
+
     companion object {
         private val dayPattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
         private val countryPattern = Regex("^[A-Z]{2}$")
