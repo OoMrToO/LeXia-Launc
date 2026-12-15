@@ -92,6 +92,9 @@ class ExploreActivity : Activity() {
     /** Titles already on the Filmler/Diziler page (keys), so a later row leaves them out; null elsewhere. */
     private var pageSeen: HashSet<String>? = null
 
+    /** Pictures already on a mood or genre tile of this page, so no two tiles show the same film. */
+    private val tilePictures = HashSet<String>()
+
     companion object {
         private const val EXTRA_WHERE = "where"
         private const val MOOD = "mood:"
@@ -1073,6 +1076,7 @@ class ExploreActivity : Activity() {
 
     private fun showRows() {
         pageSeen = HashSet()
+        tilePictures.clear()
         laterRows.clear()
         rowsNow = 0
         lazyRows = true
@@ -1433,7 +1437,7 @@ class ExploreActivity : Activity() {
         line.clipToPadding = false
         line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
         counts.take(14).forEach { (name, n) ->
-            val best = today.filter { name in it.genres && it.backdrop.isNotEmpty() }.maxByOrNull { it.imdb }
+            val best = tilePick(today.filter { name in it.genres })
             line.addView(genreTile(name, n, best))
         }
         val hs = android.widget.HorizontalScrollView(this)
@@ -2058,9 +2062,17 @@ class ExploreActivity : Activity() {
         if (found.size < 2) return
         addRowTitle("Ruh hâline göre")
         tileLine(found.map { (m, n) ->
-            val best = today.filter { m.fits(it) && it.backdrop.isNotEmpty() }.maxByOrNull { it.imdb }
+            val best = tilePick(today.filter { m.fits(it) })
             tile(m.title, n, best, m.colors) { openGenre(MOOD + m.id) }
         })
+    }
+
+    /** The best-rated film whose picture no other tile shows yet; the best one only when all are taken. */
+    private fun tilePick(films: List<Pick>): Pick? {
+        val ranked = films.filter { it.backdrop.isNotEmpty() }.sortedByDescending { it.imdb }
+        val best = ranked.firstOrNull { it.backdrop !in tilePictures } ?: ranked.firstOrNull()
+        best?.let { tilePictures.add(it.backdrop) }
+        return best
     }
 
     private fun tileLine(tiles: List<View>) {
