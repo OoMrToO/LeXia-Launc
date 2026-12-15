@@ -221,3 +221,4 @@ works text
 rowsByHand bool
 seriesHabit bool
 kindRecord text
+premiumLast text
