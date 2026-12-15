@@ -172,11 +172,6 @@
             android:screenOrientation="landscape" />
 
         <activity
-            android:name=".PremiumOpenActivity"
-            android:exported="false"
-            android:screenOrientation="landscape" />
-
-        <activity
             android:name=".SaverActivity"
             android:exported="false"
             android:excludeFromRecents="true"
