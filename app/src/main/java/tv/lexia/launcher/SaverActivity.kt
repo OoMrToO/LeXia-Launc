@@ -50,11 +50,7 @@ class SaverActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        films = PageSaver.films.filter { p ->
-            p.backdrop.isNotEmpty() &&
-                (p.provider.isBlank() || PlatformCatalog.valid(p.provider)) &&
-                p.where.all { name -> PlatformCatalog.valid(name) }
-        }
+        films = PageSaver.showable()
         if (films.isEmpty()) return finish()
         // Trailers shown lately wait at the back (SaverMemory); the first film stays the one on screen.
         films = (films.take(1) + SaverMemory.order(prefs, films.drop(1))).distinctBy { it.key }

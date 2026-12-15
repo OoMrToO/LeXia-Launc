@@ -412,7 +412,11 @@ class MainActivity : Activity() {
     private var saverCard: SaverNextCard? = null
     private val saverTrailer = Runnable { startSaverTrailer() }
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
-    private val holdRelease = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private val holdRelease = Runnable {
+        holdReleaseQueued = false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    private var holdReleaseQueued = false
 
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -4797,6 +4801,7 @@ class MainActivity : Activity() {
     /** While our film screensaver may run, stop the TV's own screensaver from replacing it. */
     private fun holdScreen() {
         handler.removeCallbacks(holdRelease)
+        holdReleaseQueued = false
         if (prefs.saverMin > 0 && prefs.saverHoldMin != 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -4815,6 +4820,13 @@ class MainActivity : Activity() {
         if (idle || updateWall != null) return
         if (menu != null || moving != null || (!force && !hasWindowFocus()) || picks.isEmpty() || !prefs.showPicks) {
             resetIdle()
+            // No screensaver to show (no films yet, "Günün filmleri" off, a menu left open): the
+            // screen is not held on for ever either. After the screensaver's own while, the TV's
+            // sleep setting has its say again, once per quiet spell.
+            if (prefs.saverHoldMin > 0 && !holdReleaseQueued) {
+                holdReleaseQueued = true
+                handler.postDelayed(holdRelease, prefs.saverHoldMin * 60000L)
+            }
             return
         }
         stopHeroTrailer()
@@ -6715,6 +6727,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(idleTimer)
         // Last, since leaving the screensaver above turns the hold back on.
         handler.removeCallbacks(holdRelease)
+        holdReleaseQueued = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
