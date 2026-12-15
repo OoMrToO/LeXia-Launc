@@ -99,9 +99,9 @@ class SaverActivity : Activity() {
             // A trailer that never showed (it would not open) leaves the picture its usual while,
             // not 1 s: the films do not flash past when trailers cannot be played.
             t.onFinished = {
-                if (trailerShown) mark(cut = false) else card.failed()
-                main.removeCallbacks(next)
-                main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L)
+                // It would not open: the film's other trailers first (an unreleased film's main one is often closed).
+                val other = if (!trailerShown && !isFinishing) spare.removeFirstOrNull() else null
+                if (other != null) t.start(other) else onTrailerDone()
             }
         } else null
         trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
@@ -196,6 +196,15 @@ class SaverActivity : Activity() {
         films.getOrNull(index)?.let { SaverMemory.mark(prefs, it.key, cut) }
     }
 
+    /** The film's other trailers, tried in turn when the first would not open. */
+    private val spare = ArrayList<String>()
+
+    private fun onTrailerDone() {
+        if (trailerShown) mark(cut = false) else card.failed()
+        main.removeCallbacks(next)
+        main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L)
+    }
+
     private fun show(i: Int) {
         if (isFinishing) return
         // Moving on while a trailer was still up (it never finished): it counts as cut short.
@@ -203,6 +212,7 @@ class SaverActivity : Activity() {
         trailerShown = false
         main.removeCallbacks(next)
         trailer?.stop()
+        spare.clear()
         index = ((i % films.size) + films.size) % films.size
         val p = films[index]
         Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop, resources.displayMetrics.widthPixels, front) { ok ->
@@ -231,7 +241,11 @@ class SaverActivity : Activity() {
                     }
                     t.sound = prefs.saverSound == 2 || soundKeys.heard
                     t.soundOnKey = prefs.saverSound == 1 && !soundKeys.heard
-                    t.start(p.homeTrailer)
+                    val first = p.homeTrailer
+                    spare.clear()
+                    (p.trailers.map { it.key } + p.trailer).filter { it.isNotBlank() && it != first }
+                        .distinct().take(2).toCollection(spare)
+                    t.start(first)
                 }
             }, 2_500)
             // A trailer that never comes leaves its picture for the usual while.
