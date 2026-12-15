@@ -86,6 +86,7 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: android.app.Activity) {
                 Guard.page = a.javaClass.simpleName
+                Glass.front(a)
                 // Also light where this TV draws the page slowly (Smooth measures it while it is used).
                 Fx.lite = Prefs(a).lite || Guard.fragile(a, Guard.page) || Smooth.slow(a, Guard.page)
                 Smooth.watch(a, Guard.page)
@@ -98,6 +99,7 @@ class App : Application() {
             }
             override fun onActivityStarted(a: android.app.Activity) {}
             override fun onActivityPaused(a: android.app.Activity) {
+                Glass.away(a)
                 Smooth.stop()
                 PageSaver.paused(a)
             }

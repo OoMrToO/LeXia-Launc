@@ -136,6 +136,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 LeXiaRescueRunner(viewModel, this@LeXiaPlayerActivity, auto = intent.getStringExtra(EXTRA_RESCUE) != RESCUE_MANUAL)
                 SoftSubtitles()
                 NextSoon(viewModel)
+                Leaving()
+                ErrorCard(viewModel)
                 }
             }
         }
@@ -413,7 +415,26 @@ class LeXiaPlayerActivity : ComponentActivity() {
             var putBack = 0
             var lastPutBack = 0L
             var forcedDone = false
+            var of = ""
+            var url = ""
             viewModel.uiState.collect { st ->
+                // Another episode, or another file (a source switch): the film's own subtitles are
+                // numbered anew there, so a pinned number would put on whatever is in that place
+                // (another language). An add-on's subtitle of the same episode, and "Kapalı", carry over.
+                val what = "${st.currentSeason}:${st.currentEpisode}"
+                val file = st.currentStreamUrl.orEmpty()
+                val held = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
+                if (of.isNotEmpty() && what != of) {
+                    // "Kapalı" holds on; a subtitle of the last episode does not.
+                    if (held?.key != "off") com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin = null
+                    forcedDone = false
+                    putBack = 0
+                } else if (url.isNotEmpty() && file.isNotEmpty() && file != url && held != null && held.key.startsWith("t:")) {
+                    com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin = null
+                    putBack = 0
+                }
+                of = what
+                if (file.isNotEmpty()) url = file
                 val now = com.nuvio.tv.ui.screens.player.lexiaSubtitleNow(st)
                 val pin = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
                 val clock = android.os.SystemClock.elapsedRealtime()
@@ -516,8 +537,137 @@ class LeXiaPlayerActivity : ComponentActivity() {
     /** While "Bunu sevdiysen" is up: its hold on the remote ([SuggestionPanel]). */
     private var panelKeys: ((android.view.KeyEvent) -> Boolean)? = null
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        panelKeys?.invoke(event)?.takeIf { it } ?: super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (panelKeys?.invoke(event) == true) return true
+        // Sinematik çıkış: Geri that will close the film is held back for a moment while the sound
+        // goes down and the picture goes dark, then given to the player as it was pressed.
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack) {
+            if (leaving) return true
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && willLeave()) {
+                leaveSoftly(event)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private var leaving by mutableStateOf(false)
+    private var passingBack = false
+
+    /** Geri now would close the player: nothing open over the film (the player's own order of Geri). */
+    private fun willLeave(): Boolean {
+        val st = playerViewModel?.uiState?.value ?: return false
+        return !st.showControls && !st.showPauseOverlay && st.error == null && !st.playbackEnded &&
+            st.postPlayMode == null && !st.showAudioOverlay && !st.showSubtitleOverlay &&
+            !st.showStreamInfoOverlay && !st.showMoreDialog && !st.showSubtitleTimingDialog &&
+            !st.showSubtitleDelayOverlay && !st.showSubtitleStylePanel && !st.showPartyPanel &&
+            !st.showSourcesPanel && !st.showChaptersPanel && !st.showEpisodesPanel && !st.showSpeedDialog
+    }
+
+    private fun leaveSoftly(down: android.view.KeyEvent) {
+        val vm = playerViewModel ?: return
+        leaving = true
+        val mpv = runCatching { if (vm.controller.isUsingMpvEngine()) vm.controller.mpvView else null }.getOrNull()
+        val exo = if (mpv == null) vm.exoPlayer else null
+        val exoFrom = runCatching { exo?.volume }.getOrNull() ?: 1f
+        val mpvFrom = runCatching { mpv?.mpv?.getPropertyDouble("volume") }.getOrNull()
+        val main = android.os.Handler(mainLooper)
+        val steps = 6
+        for (i in 1..steps) main.postDelayed({
+            val k = 1f - i / steps.toFloat()
+            runCatching { exo?.volume = exoFrom * k }
+            if (mpvFrom != null) runCatching { mpv?.mpv?.setPropertyDouble("volume", mpvFrom * k) }
+        }, i * 50L)
+        main.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            passingBack = true
+            try {
+                super.dispatchKeyEvent(android.view.KeyEvent(down.downTime, down.eventTime, android.view.KeyEvent.ACTION_DOWN, down.keyCode, 0))
+                super.dispatchKeyEvent(android.view.KeyEvent(down.downTime, android.os.SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_UP, down.keyCode, 0))
+            } finally {
+                passingBack = false
+            }
+            // Something the player closes first (a skip button) took the Geri: the film comes back.
+            main.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                leaving = false
+                runCatching { exo?.volume = exoFrom }
+                if (mpvFrom != null) runCatching { mpv?.mpv?.setPropertyDouble("volume", mpvFrom) }
+            }, 400)
+        }, steps * 50L + 40L)
+    }
+
+    /**
+     * The film would not open (LeXia's rescue could not help): LeXia's glass over the player's own
+     * error screen. ◀ ▶ choose, OK does it, Geri is "Başka kaynak" (as the player's own Geri was).
+     */
+    @Composable
+    private fun ErrorCard(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val error = state.error
+        var shown by remember { mutableStateOf(false) }
+        // A moment's grace: a reader fault or a quick rescue clears it before it is seen.
+        LaunchedEffect(error) {
+            shown = false
+            if (error == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(600)
+            shown = true
+        }
+        if (!shown || error == null) return
+        val mpv = state.showSwitchToMpvErrorAction &&
+            state.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
+        val labels = if (mpv) listOf("Başka kaynak", "Diğer oynatıcıyla dene", "Geri dön") else listOf("Başka kaynak", "Geri dön")
+        var chosen by remember(labels.size) { mutableIntStateOf(0) }
+        fun act(i: Int) {
+            when (labels.getOrNull(i)) {
+                "Başka kaynak" -> answer(RESULT_FAILED, null, null, null, reason = error)
+                "Diğer oynatıcıyla dene" -> viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSwitchToMpvPlayer)
+                "Geri dön" -> answer(Activity.RESULT_CANCELED, null, null, null)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(labels.size) {
+            panelKeys = { e ->
+                val down = e.action == android.view.KeyEvent.ACTION_DOWN
+                when (e.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) chosen = (chosen - 1).coerceAtLeast(0); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) chosen = (chosen + 1).coerceAtMost(labels.size - 1); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (down && e.repeatCount == 0) act(chosen); true
+                    }
+                    android.view.KeyEvent.KEYCODE_BACK -> { if (e.action == android.view.KeyEvent.ACTION_UP) act(0); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    else -> false
+                }
+            }
+            onDispose { panelKeys = null }
+        }
+        val backdrop = intent.getStringExtra("backdrop")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        com.nuvio.tv.ui.screens.player.LeXiaErrorCard(error, backdrop, chosen, labels)
+    }
+
+    /** The dark the film leaves into, its logo (or name) in the middle for a moment. */
+    @Composable
+    private fun Leaving() {
+        val a = remember { Animatable(0f) }
+        LaunchedEffect(leaving) {
+            if (leaving) a.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) else a.snapTo(0f)
+        }
+        if (a.value <= 0f) return
+        val logo = intent.getStringExtra("logo")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        val title = intent.getStringExtra("title")?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
+        Box(Modifier.fillMaxSize().alpha(a.value).background(Color.Black), contentAlignment = Alignment.Center) {
+            if (!logo.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build(),
+                    contentDescription = title, contentScale = ContentScale.Fit,
+                    modifier = Modifier.height(90.dp).widthIn(max = 420.dp), alpha = 0.85f
+                )
+            } else if (title.isNotBlank()) {
+                Text(title, style = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 48.dp))
+            }
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -615,7 +765,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                         )
                     )
             )
-            Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.layout.Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.Center) {
                 var logoFailed by remember { mutableStateOf(logo.isNullOrBlank()) }
                 if (!logoFailed) {
                     val request = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build()
@@ -636,6 +787,20 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     Text(title, style = style.copy(color = Color.White.copy(alpha = 0.22f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = mod)
                     Text(title, style = style.copy(color = Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = mod.risingFill(fill))
                 }
+            }
+            // A series says which episode is coming (as Apple TV+ does): "2. Sezon · 5. Bölüm · Name".
+            val season = state.currentSeason
+            val episode = state.currentEpisode
+            if (season != null && episode != null) {
+                Text(
+                    "$season. Sezon  ·  $episode. Bölüm" +
+                        (com.nuvio.tv.ui.screens.player.realEpisodeTitle(state.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
+                    style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 22.dp, start = 48.dp, end = 48.dp).widthIn(max = 900.dp)
+                )
+            }
             }
         }
     }

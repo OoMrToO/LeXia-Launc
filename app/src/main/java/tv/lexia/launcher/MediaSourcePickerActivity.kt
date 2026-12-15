@@ -319,7 +319,7 @@ class MediaSourcePickerActivity : Activity() {
             return true
         }
         // The viewer is choosing: nothing starts by itself any more.
-        if (event.action == KeyEvent.ACTION_DOWN && auto != Auto.NO && searching) cancelAuto()
+        if (event.action == KeyEvent.ACTION_DOWN && (auto != Auto.NO || resumeSite.isNotEmpty()) && searching) cancelAuto()
         if (event.action == KeyEvent.ACTION_DOWN && nextTry != null) {
             handler.removeCallbacks(tryNext)
             nextTry = null
@@ -1041,6 +1041,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun cancelSearch() {
         // Answers still on their way belong to a search nobody is waiting for.
         generation++
+        raceId++
         handler.removeCallbacks(autoDeadline)
         handler.removeCallbacks(tryNext)
         nextTry = null
@@ -1053,6 +1054,11 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun cancelAuto() {
         handler.removeCallbacks(autoDeadline)
+        // A race of two sources still running starts nothing now: a key meant "I choose" (it used to
+        // start the film a moment later all the same).
+        raceId++
+        // "Devam et" waiting for its last site: the viewer chose to look, so that site no longer starts by itself.
+        resumeSite = ""
         auto = Auto.NO
         updateStatus()
     }
@@ -1094,20 +1100,44 @@ class MediaSourcePickerActivity : Activity() {
         // Left half way: it goes on where it stopped, from the source it played on, with no list and
         // no waiting. Should that source no longer open, the search below finds another by itself.
         resumeTry = null
-        val last = if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null
-        // Only an address from the last few hours still plays; an older one is looked for afresh.
-        val resumeFrom = last?.takeIf { memory.lastPlayed(key, SourceMemory.FRESH_MS) != null }
+        // The kept sources and the last source are files: read away from the screen (a long list
+        // of kept sources held the page's opening on a weak TV), then the search goes on here.
+        addSkeleton()
+        running.add(worker.submit {
+            val last = try { if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null } catch (_: Exception) { null }
+            // Only an address from the last few hours still plays; an older one is looked for afresh.
+            val resumeFrom = last?.takeIf { memory.lastPlayed(key, SourceMemory.FRESH_MS) != null }
+            val kept = try { memory.kept(key) } catch (_: Exception) { emptyList() }
+            runOnUiThread {
+                if (mine == generation && !isFinishing) searchOn(mine, key, last, resumeFrom, kept, sources, subtitles)
+            }
+        })
+    }
+
+    /** The rest of [search], once its files were read. */
+    private fun searchOn(
+        mine: Int,
+        key: String,
+        last: MediaStream?,
+        resumeFrom: MediaStream?,
+        kept: List<MediaStream>,
+        sources: ((List<MediaStream>) -> Unit) -> List<MediaStream>,
+        subtitles: () -> List<MediaSubtitle>
+    ) {
         resumeSite = if (last != null && resumeFrom == null) sourceName(last).trim().lowercase() else ""
         resumeName = last?.name.orEmpty()
         if (resumeSite.isNotEmpty()) status.text = "Kaldığın yerden açılacak  ·  ${sourceName(last!!)} aranıyor…"
         // Sources found for this a little while ago: on the page (and the best one started) at
         // once; the fresh search below adds what is new.
-        val kept = memory.kept(key)
-        if (kept.isEmpty()) addSkeleton()
         if (kept.isNotEmpty()) {
             addStreams(kept)
             if (resumeSite.isEmpty() && this.auto != Auto.NO && resumeFrom == null) playBestNow()
         }
+
+        // No film on screen: the providers' search is never left waiting. The player pauses it while a
+        // film plays and lets it go when it closes; should that "go on" be lost (a player closed in an
+        // odd way), only the add-ons answered and the providers waited for ever ("aranıyor…", 15 Aralık).
+        if (playing == null) com.nuvio.tv.LeXiaNuvio.pauseSearches(this, false)
 
         var open = 2
         fun partial(part: List<MediaStream>) = runOnUiThread {
@@ -1585,8 +1615,17 @@ class MediaSourcePickerActivity : Activity() {
             store.clear(key)
             store.markFinished(key)
             store.saveLast(watchKey, key)
-            if (markWatched && watchKey.isNotBlank() && watchKey !in prefs.watched) prefs.watched = prefs.watched + watchKey
-            WatchHistory(applicationContext).finished(film, key)
+            // The lists are read and written again off the main thread: the player calls this
+            // while the credits play, and a hitch there is seen.
+            val app = applicationContext
+            val watchedKey = watchKey.takeIf { markWatched && it.isNotBlank() }
+            Thread {
+                try {
+                    if (watchedKey != null && watchedKey !in prefs.watched) prefs.watched = prefs.watched + watchedKey
+                    WatchHistory(app).finished(film, key)
+                } catch (_: Throwable) {
+                }
+            }.start()
             Sleep.playbackFinished(applicationContext)
             if (markWatched) justFinished = true
         }

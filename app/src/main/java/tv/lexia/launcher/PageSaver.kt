@@ -25,9 +25,17 @@ internal object PageSaver {
     @Volatile var temp: String = ""
     @Volatile var weatherIcon: Int = 0
 
+    /** The films the screensaver can show (a picture, and only platforms LeXia knows). */
+    fun showable(): List<Pick> = films.filter { p ->
+        p.backdrop.isNotEmpty() &&
+            (p.provider.isBlank() || PlatformCatalog.valid(p.provider)) &&
+            p.where.all { name -> PlatformCatalog.valid(name) }
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private var page: Activity? = null
     private val fire = Runnable { start() }
+    private val letSleep = Runnable { page?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
     /** Pages with their own picture, or that are the home screen itself. */
     private fun skipped(a: Activity): Boolean =
@@ -46,6 +54,7 @@ internal object PageSaver {
     fun paused(a: Activity) {
         if (page !== a) return
         main.removeCallbacks(fire)
+        main.removeCallbacks(letSleep)
         page = null
     }
 
@@ -60,7 +69,13 @@ internal object PageSaver {
     private fun start() {
         val a = page ?: return
         if (a.isFinishing || !a.hasWindowFocus()) return again()
-        if (films.none { it.backdrop.isNotEmpty() }) return
+        if (showable().isEmpty()) {
+            // No screensaver to show: the page does not hold the screen on for ever; after the
+            // screensaver's own while the TV's sleep setting has its say again.
+            val hold = Prefs(a).saverHoldMin
+            if (hold > 0) main.postDelayed(letSleep, hold * 60_000L)
+            return
+        }
         a.startActivity(Intent(a, SaverActivity::class.java))
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }

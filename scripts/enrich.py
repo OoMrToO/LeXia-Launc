@@ -211,18 +211,18 @@ class Enough(Exception):
 calls = 0
 
 
-def gemini(rows):
+def gemini(rows, prompt=None, schema=None):
     global calls
     if calls >= MAX_CALLS:
         raise Enough("günlük tavan")
     body = json.dumps({
-        "systemInstruction": {"parts": [{"text": PROMPT.format(
+        "systemInstruction": {"parts": [{"text": prompt or PROMPT.format(
             genres=", ".join(GENRES), moods=", ".join(MOODS), topics=", ".join(TOPICS))}]},
         "contents": [{"role": "user", "parts": [{"text": json.dumps(rows, ensure_ascii=False)}]}],
         "generationConfig": {
             "temperature": 0.2,
             "responseMimeType": "application/json",
-            "responseSchema": SCHEMA,
+            "responseSchema": schema or SCHEMA,
             "thinkingConfig": {"thinkingLevel": "minimal"},
         },
     }).encode("utf-8")
@@ -334,6 +334,112 @@ def ask_all(d, cache, today):
     return asked
 
 
+# ---------- 3. Morning check: does every title belong on its row? ----------
+
+ROWS = {
+    "top10": "Bu haftanın en çok izlenen filmleri (hepsi çoktan çıkmış, izlenebilir filmler olmalı; dizi olmamalı)",
+    "top10tv": "Bu haftanın en çok izlenen dizileri (yayında olan diziler; film olmamalı)",
+    "picks": "Günün önerileri (çıkmış, izlenebilir, beğenilen filmler ve diziler)",
+    "cinema": "Şu an Türkiye'de sinemada gösterimde olan filmler",
+    "local": "Yerli yapımlar (Türkiye yapımı film ve diziler)",
+    "digital": "Dijital platformlara yeni gelen filmler",
+    "soon": "Yakında vizyona girecek filmler (henüz çıkmamış)",
+    "platform_soon": "Platformlara yakında gelecek yapımlar",
+}
+OUT_ROWS = ("top10", "top10tv", "picks")  # pick.py lets nothing unreleased in; checked again here
+BANDS = ["Genel", "7+", "13+", "16+", "18+"]
+CHECK_BATCH = 40
+CHECK_PROMPT = """Sen bir Türk film ve dizi editörüsün; bir TV ana ekranının satırlarını her sabah denetliyorsun.
+Sana JSON listesi halinde yapımlar veriliyor; her birinde bulunduğu satırın anlamı ("row") var. Bugün: {today}.
+Her yapım için (aynı "id" ile) şunları döndür:
+- "fits": Yapım bu satıra uyuyor mu (true/false). Satırın anlamına aykırıysa false: ör. en çok izlenenlerde henüz çıkmamış film, dizi satırında film, yerli satırında yabancı yapım, yakında satırında yıllar önce çıkmış yapım.
+- "sure": "fits" false ise bundan gerçekten emin misin (true/false). Bilmediğin, yeni ya da az tanınan yapımlarda false.
+- "reason": "fits" false ise en çok 6 kelimelik neden; değilse boş.
+- "cert": Verilen yaş sınırı açıkça düşükse (ör. korku ya da yoğun şiddet filmine "Genel") doğru bant: {bands}. Doğruysa ya da emin değilsen boş.
+Uydurma: emin olmadığın her şeyde "fits" true, "cert" boş bırak."""
+CHECK_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "id": {"type": "STRING"},
+            "fits": {"type": "BOOLEAN"},
+            "sure": {"type": "BOOLEAN"},
+            "reason": {"type": "STRING"},
+            "cert": {"type": "STRING"},
+        },
+        "required": ["id", "fits", "sure", "reason", "cert"],
+    },
+}
+
+
+def check(d, cache, today, ask=True):
+    """Asks Gemini once per title and row whether it belongs there; the answer is kept for 90 days."""
+    want = []
+    for row in ROWS:
+        for x in d.get(row) or []:
+            if isinstance(x, dict) and x.get("id"):
+                k = f"chk:{row}:{kid(x)}"
+                if k in cache:
+                    cache[k]["seen"] = today
+                else:
+                    want.append((k, row, x))
+    asked = 0
+    for i in range(0, len(want) if ask else 0, CHECK_BATCH):
+        part = want[i:i + CHECK_BATCH]
+        rows = [{"id": k, "row": ROWS[row], "kind": "dizi" if kid(x).startswith("tv:") else "film",
+                 "title": x.get("title", ""), "original_title": x.get("original_title", ""),
+                 "release": x.get("release", "") or x.get("year", ""), "genres": x.get("genres") or [],
+                 "countries": x.get("countries") or [], "cert": x.get("cert", ""),
+                 "overview": (x.get("overview") or "")[:200]} for k, row, x in part]
+        try:
+            answers = gemini(rows, CHECK_PROMPT.format(today=today, bands=", ".join(BANDS)), CHECK_SCHEMA)
+        except Enough as e:
+            print("Denetim durdu:", e)
+            break
+        except Exception as e:
+            print("Denetim cevabı okunamadı:", e)
+            continue
+        sent = {k for k, _, _ in part}
+        for a in answers if isinstance(answers, list) else []:
+            k = a.get("id")
+            if k not in sent:
+                continue
+            out = a.get("fits") is False and a.get("sure") is True
+            cache[k] = {"ok": not out, "why": short(a.get("reason"), 60) if out else "",
+                        "c": a.get("cert") if a.get("cert") in BANDS else "", "seen": today}
+            asked += 1
+    return asked
+
+
+def apply_check(d, cache, today):
+    """Takes off rows what plainly does not belong there; raises a too-low age badge. Never empties a row."""
+    gone, certs = [], 0
+    for row in ROWS:
+        films = [x for x in d.get(row) or [] if isinstance(x, dict)]
+        keep = []
+        drops = 0
+        for x in films:
+            v = cache.get(f"chk:{row}:{kid(x)}") or {}
+            late = row in OUT_ROWS and (x.get("release") or "") > today
+            wrong_kind = (row == "top10" and kid(x).startswith("tv:")) or (row == "top10tv" and kid(x).startswith("movie:"))
+            # At most 2 per row on Gemini's word alone, and a row keeps at least 6 titles.
+            if late or wrong_kind or (v.get("ok") is False and drops < 2 and len(films) - drops > 6):
+                drops += 0 if (late or wrong_kind) else 1
+                gone.append(f'{row}: {x.get("title", "")} ({"çıkmamış" if late else "tür yanlış" if wrong_kind else v.get("why", "")})')
+                continue
+            c = v.get("c")
+            if c and (x.get("cert") or "Genel") in BANDS and BANDS.index(c) > BANDS.index(x.get("cert") or "Genel"):
+                x["cert"] = c
+                certs += 1
+            keep.append(x)
+        if len(keep) != len(films) and keep:
+            d[row] = keep
+    for g in gone:
+        print("Satırdan çıkarıldı:", g)
+    return len(gone), certs
+
+
 def apply(d, cache):
     """Puts the Turkish summary, slogan and fixed name into pick.json itself (every TV version reads them)."""
     n = 0
@@ -371,12 +477,15 @@ def main():
             cache = json.load(f)
     except Exception:
         cache = {}
-    asked = 0
+    asked = checked = 0
     if KEY:
+        checked = check(d, cache, today)
         asked = ask_all(d, cache, today)
     else:
+        check(d, cache, today, ask=False)
         print("GEMINI_KEY yok: yalnızca TMDB düzeltmeleri.")
     applied = apply(d, cache)
+    dropped, certs = apply_check(d, cache, today)
     cut = (datetime.date.today() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     cache = {k: v for k, v in cache.items() if v.get("seen", "") >= cut}
     save(CACHE, cache)
@@ -387,7 +496,7 @@ def main():
     save(OUT, {"v": 1, "date": today, "m": tv})
     save(PICK, d)
     print(f"Düzeltme: {fixed} TMDB, {asked} yapım Gemini'ye soruldu ({calls} istek), {applied} alan dolduruldu, "
-          f"ai.json {len(tv)} yapım.")
+          f"ai.json {len(tv)} yapım; denetim: {checked} yeni bakış, {dropped} çıkarıldı, {certs} yaş sınırı.")
 
 
 if __name__ == "__main__":

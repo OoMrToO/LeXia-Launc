@@ -130,6 +130,11 @@ class PickMetadataTest(unittest.TestCase):
         ]
         self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
 
+    def test_logo_name_keeps_its_capitals(self):
+        # TMDB's image addresses are case-sensitive; a lower-cased name is a missing picture.
+        logos = [{"file_path": "/QmYp7yDk9.PNG", "iso_639_1": "en", "aspect_ratio": 3.0, "vote_average": 5.0}]
+        self.assertEqual("/QmYp7yDk9.PNG", pick.choose_logo(logos))
+
     def test_turkey_provider_aliases_merge_blutv_and_skip_storefronts(self):
         detail = {
             "credits": {},

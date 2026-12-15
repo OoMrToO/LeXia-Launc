@@ -758,6 +758,18 @@ class SettingsActivity : Activity() {
 
     /** Altyazı görünümü's style, size and place, read once (the player's store is slow to ask on every row). */
     private var subNow: Triple<Int, Int, Int>? = null
+
+    // Player settings are written to disk one after another off the main thread; the page shows the choice at once.
+    private val playerWrites = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val playerShown = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> shown(key: String, read: () -> T): T = (playerShown[key] as? T) ?: read()
+
+    private fun saveLater(key: String, value: Any, write: () -> Unit) {
+        playerShown[key] = value
+        try { playerWrites.execute { try { write() } catch (_: Exception) { } } } catch (_: Exception) { }
+    }
     private var subBox: Int? = null
     private var subEdge: Int? = null
 
@@ -766,7 +778,7 @@ class SettingsActivity : Activity() {
 
     private fun subtitleLookPage() = Page(
         "Altyazı görünümü", R.drawable.ic_eye, keys = listOf("playSubSize"), preview = "subtitle",
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
+        reset = { saveLater("hdrSub", 2) { LeXiaNuvio.resetSubtitleLook(applicationContext) }; subNow = Triple(0, 120, 5); subBox = 70; subEdge = 2 }
     ) {
         listOf(
             Note("Film oynarken altyazılar böyle görünür. Seçtikçe soldaki resimde hemen görürsün."),
@@ -774,42 +786,42 @@ class SettingsActivity : Activity() {
                 "Stil",
                 "Klasik: beyaz, ince siyah kenarlı. Kutulu: koyu yarı saydam zemin üstünde. Kalın: kalın harf, belirgin kenar. Sarı: eski sinema altyazısı gibi.",
                 listOf(0, 1, 2, 3), SUB_LOOKS,
-                { subLook().first }, { LeXiaNuvio.setSubtitleLook(this, it); subNow = subLook().copy(first = it) }
+                { subLook().first }, { saveLater("subLook", it) { LeXiaNuvio.setSubtitleLook(applicationContext, it) }; subNow = subLook().copy(first = it) }
             ),
             choice(
                 "Kutu koyuluğu",
                 "Kutulu stilde yazının arkasındaki zeminin ne kadar koyu olacağı. Açık, görüntüyü daha az kapatır; Koyu, parlak sahnelerde bile okunur.",
                 listOf(45, 70, 90), listOf("Açık", "Orta", "Koyu"),
                 { subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it } },
-                { LeXiaNuvio.setSubtitleBox(this, it); subBox = it }
+                { saveLater("subBox", it) { LeXiaNuvio.setSubtitleBox(applicationContext, it) }; subBox = it }
             ),
             choice(
                 "Yazı kenarı",
                 "Klasik, Kalın ve Sarı stillerde harflerin çevresindeki siyah çizgi. Kalın kenar açık renkli sahnelerde okumayı kolaylaştırır.",
                 listOf(0, 2, 3), listOf("Yok", "İnce", "Kalın"),
                 { subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it } },
-                { LeXiaNuvio.setSubtitleEdge(this, it); subEdge = it }
+                { saveLater("subEdge", it) { LeXiaNuvio.setSubtitleEdge(applicationContext, it) }; subEdge = it }
             ),
             choice(
                 "Boyut",
                 "Oynatıcıdaki Altyazı ayarı düğmesinden de değişir; orada altyazının zamanlaması da düzeltilebilir.",
                 listOf(0, 1, 2, 3), listOf("Küçük", "Normal", "Büyük", "Çok büyük"),
                 { subLook().second.let { now -> subPercents.indices.minByOrNull { kotlin.math.abs(subPercents[it] - now) } ?: 1 } },
-                { prefs.playSubSize = it; LeXiaNuvio.setSubtitleSize(this, subPercents[it]); subNow = subLook().copy(second = subPercents[it]) }
+                { prefs.playSubSize = it; saveLater("subSize", it) { LeXiaNuvio.setSubtitleSize(applicationContext, subPercents[it]) }; subNow = subLook().copy(second = subPercents[it]) }
             ),
             choice(
                 "Konum",
                 "Altyazının ekranın altından ne kadar yukarıda duracağı. Siyah bantlı filmlerde Yüksek, yazıyı görüntünün içine alır.",
                 listOf(0, 1, 2), listOf("Alçak", "Normal", "Yüksek"),
                 { subLook().third.let { now -> SUB_OFFSETS.indices.minByOrNull { kotlin.math.abs(SUB_OFFSETS[it] - now) } ?: 1 } },
-                { LeXiaNuvio.setSubtitleOffset(this, SUB_OFFSETS[it]); subNow = subLook().copy(third = SUB_OFFSETS[it]) }
+                { saveLater("subOffset", it) { LeXiaNuvio.setSubtitleOffset(applicationContext, SUB_OFFSETS[it]) }; subNow = subLook().copy(third = SUB_OFFSETS[it]) }
             ),
             choice(
                 "HDR filmlerde altyazı",
                 "HDR filmlerde beyaz altyazı çok parlak görünür ve göz yorar. Altyazı yalnızca HDR filmlerde biraz kısılır; rengi aynı kalır, diğer filmler etkilenmez.",
                 listOf(0, 1, 2, 3), listOf("Kapalı", "Hafif kısık", "Kısık", "Belirgin kısık"),
-                { try { LeXiaNuvio.hdrSubtitleDim(this) } catch (_: Exception) { 2 } },
-                { try { LeXiaNuvio.setHdrSubtitleDim(this, it) } catch (_: Exception) { } }
+                { shown("hdrSub") { try { LeXiaNuvio.hdrSubtitleDim(this) } catch (_: Exception) { 2 } } },
+                { saveLater("hdrSub", it) { LeXiaNuvio.setHdrSubtitleDim(applicationContext, it) } }
             )
         )
     }
@@ -817,7 +829,7 @@ class SettingsActivity : Activity() {
     private fun playbackTrackingPage() = Page(
         "Oynatma", R.drawable.ic_tv,
         keys = listOf("favSource", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
-        reset = { LeXiaNuvio.resetSubtitleLook(this); subNow = null; subBox = null; subEdge = null }
+        reset = { saveLater("hdrSub", 2) { LeXiaNuvio.resetSubtitleLook(applicationContext) }; subNow = Triple(0, 120, 5); subBox = 70; subEdge = 2 }
     ) {
         listOf(
             Header("KAYNAK"),
@@ -851,7 +863,7 @@ class SettingsActivity : Activity() {
                 "Film başlarken TV filmin kendi kare hızına (çoğu filmde 24) geçer, kamera kayarken görüntü takılmaz; film bitince eski hâline döner. " +
                     "Geçişte ekran bir iki saniye kararabilir, bu normaldir. Yeni oynatıcıda çalışır.",
                 listOf(true, false), listOf("Açık", "Kapalı"),
-                { LeXiaNuvio.frameRateMatching(this) }, { LeXiaNuvio.setFrameRateMatching(this, it) }
+                { shown("frameRate") { LeXiaNuvio.frameRateMatching(this) } }, { saveLater("frameRate", it) { LeXiaNuvio.setFrameRateMatching(applicationContext, it) } }
             ),
             toggle(
                 "Yeni oynatıcı",
@@ -871,36 +883,36 @@ class SettingsActivity : Activity() {
                 "Bölüm biterken sonraki bölümün kartı çıkar. “Kendiliğinden”de kısa bir geri sayımdan sonra başlar; " +
                     "“Ben seçince”de sonraki bölüm ancak karttan seçersen başlar. Yeni oynatıcıda çalışır.",
                 listOf(true, false), listOf("Kendiliğinden", "Ben seçince"),
-                { LeXiaNuvio.nextEpisodeAuto(this) }, { LeXiaNuvio.setNextEpisodeAuto(this, it) }
+                { shown("nextAuto") { LeXiaNuvio.nextEpisodeAuto(this) } }, { saveLater("nextAuto", it) { LeXiaNuvio.setNextEpisodeAuto(applicationContext, it) } }
             ),
             choice(
                 "Kart ne zaman çıksın",
                 "“Jenerikle” bölümün son birkaç dakikasında, jenerik başlarken çıkar. “Son 2 dakika” her bölümde bitişten iki dakika önce, " +
                     "“En sonda” ise ancak son saniyelerde çıkar.",
                 listOf(97, -2, 99), listOf("Jenerikle", "Son 2 dakika", "En sonda"),
-                { LeXiaNuvio.nextEpisodeCard(this).let { if (it < 0) -2 else if (it >= 99) 99 else 97 } },
-                { LeXiaNuvio.setNextEpisodeCard(this, it) }
+                { shown("nextCard") { LeXiaNuvio.nextEpisodeCard(this).let { if (it < 0) -2 else if (it >= 99) 99 else 97 } } },
+                { saveLater("nextCard", it) { LeXiaNuvio.setNextEpisodeCard(applicationContext, it) } }
             ),
             Header("SİNEMA SESİ"),
             choice(
                 "Gece sesi",
                 "Patlamalar ve müzik kısılır, fısıltılar yükselir: geceleri sesi açıp kısmadan izlersin. Yeni oynatıcıda çalışır.",
                 listOf("off", "light", "medium", "strong"), listOf("Kapalı", "Hafif", "Orta", "Güçlü"),
-                { LeXiaNuvio.nightMode(this) }, { LeXiaNuvio.setNightMode(this, it) }
+                { shown("night") { LeXiaNuvio.nightMode(this) } }, { saveLater("night", it) { LeXiaNuvio.setNightMode(applicationContext, it) } }
             ),
             choice(
                 "Diyalog netleştirme",
                 "Konuşmalar müziğin ve efektlerin önüne çıkar (çok kanallı seslerde orta kanal yükseltilir). Yeni oynatıcıda çalışır.",
                 listOf(0, 3, 6), listOf("Kapalı", "Hafif (+3 dB)", "Güçlü (+6 dB)"),
-                { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } },
-                { LeXiaNuvio.setDialogueBoost(this, it) }
+                { shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } } },
+                { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it) } }
             ),
             choice(
                 "Ses sistemi",
                 "HDMI ile bağlı soundbar ya da ev sineması Dolby Atmos, DTS ve TrueHD sesleri kendisi alır, TV çözmeden. " +
                     "Ses sistemin optik kabloyla bağlıysa “Optik kablo”yu seç: bu sesler ona olduğu gibi gönderilir.",
                 listOf(false, true), listOf("TV ya da HDMI (kendiliğinden)", "Optik kablo"),
-                { LeXiaNuvio.opticalPassthrough(this) }, { LeXiaNuvio.setOpticalPassthrough(this, it) }
+                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { saveLater("optical", it) { LeXiaNuvio.setOpticalPassthrough(applicationContext, it) } }
             ),
             Header("SES VE ALTYAZI"),
             choice(
@@ -1969,6 +1981,7 @@ class SettingsActivity : Activity() {
     private fun sel(r: Row): Int = try { r.selected() } catch (_: Throwable) { 0 }
 
     override fun onDestroy() {
+        playerWrites.shutdown() // what is queued is still written
         preview.stop()
         super.onDestroy()
     }

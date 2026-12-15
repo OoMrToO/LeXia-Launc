@@ -191,7 +191,10 @@ class DetailActivity : Activity() {
         }
         // "Fragmanı İzle" opens at once with the trailer add-on's Turkish trailer, asked now in the background.
         StreailerTrailers.prefetch(film)
-        Taste.opened(this, film)
+        // The taste's record is read and written as JSON: not while the page opens.
+        val opened = film
+        val app = applicationContext
+        Perf.later("taste-open-${opened.key}") { Taste.opened(app, opened) }
         Taste.looked()
         val m = ui.match
         val w = ui.wrap
@@ -742,7 +745,10 @@ class DetailActivity : Activity() {
         })
         Sound.attach(this)
         Sound.event(Sound.OPEN)
-        prefs.addRecent(film)
+        // "Son baktıkların" is written as JSON (twelve whole films): in the background.
+        val seen = film
+        val keep = prefs
+        Perf.later("recent-${seen.key}") { keep.addRecent(seen) }
         playBtn.requestFocus()
 
         if (full) {
