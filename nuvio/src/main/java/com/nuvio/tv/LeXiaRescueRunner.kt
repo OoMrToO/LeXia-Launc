@@ -1,0 +1,395 @@
+package com.nuvio.tv
+
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Text
+import com.nuvio.tv.domain.model.ProxyHeaders
+import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.StreamBehaviorHints
+import com.nuvio.tv.ui.screens.player.PlayerEvent
+import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * Runs [LeXiaRescue] in the player: watches, decides, test-reads the candidates, switches, checks
+ * that the new picture really moves, and tells LeXia's source page what happened. [auto] is false
+ * when the viewer chose the source on the page themselves: then LeXia only says the source stalls.
+ */
+@Composable
+internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, auto: Boolean) {
+    var status by remember { mutableStateOf<String?>(null) }
+    val policy = remember { LeXiaRescue.Policy { android.os.SystemClock.elapsedRealtime() } }
+    val run = remember { RescueRun() }
+    LaunchedEffect(Unit) { if (!auto) policy.chosenByHand() }
+
+    // A source chosen in the player's own "Kaynak" panel: the viewer's choice, not LeXia's. (A link
+    // the player renews by itself, or the next episode, is not a choice.) Another episode: a fresh count.
+    LaunchedEffect(Unit) {
+        var panelAt = Long.MIN_VALUE / 2
+        viewModel.uiState.collect { st ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (st.showSourcesPanel || st.showEpisodesPanel) panelAt = now
+            val what = "${st.currentSeason}:${st.currentEpisode}"
+            if (run.what.isNotEmpty() && what != run.what) {
+                policy.newTitle(keepManual = !auto)
+                run.tried.clear()
+            }
+            run.what = what
+            val url = st.currentStreamUrl.orEmpty()
+            if (url.isBlank()) return@collect
+            if (run.url.isNotEmpty() && url != run.url && url != run.switchingTo && !run.busy &&
+                now - panelAt < 60_000L && what == run.what) policy.chosenByHand()
+            run.url = url
+        }
+    }
+    // Jumps (the remote, "Devam et", the place kept after a switch) are not stalls.
+    LaunchedEffect(Unit) {
+        var lastPos = -1L
+        var lastAt = 0L
+        viewModel.playbackTimeline.collect { t ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            val moved = t.currentPosition - lastPos
+            if (lastPos >= 0 && (moved > (now - lastAt) + 5_000L || moved < -5_000L)) policy.seeked()
+            lastPos = t.currentPosition
+            lastAt = now
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        var brokenSince = -1L
+        var audioTried = false
+        var playedAt = -1L
+        while (true) {
+            delay(1_000)
+            if (run.busy) continue
+            val st = viewModel.uiState.value
+            val t = viewModel.playbackTimeline.value
+            if (t.isLive) continue
+            val exo = viewModel.exoPlayer
+            val paused = exo?.playWhenReady == false || st.showPauseOverlay
+            val seeking = st.showSeekOverlay || st.pendingSeekPosition != null || st.pendingPreviewSeekPosition != null
+            if (seeking) policy.seeked()
+            val loading = st.isBuffering || st.showLoadingOverlay
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (st.isPlaying && !loading && playedAt < 0) playedAt = now
+            // Broken after it played: an error the player's own recovery did not clear in a few
+            // seconds (the file reader's own fault is left to ReaderRescue), or no picture or no
+            // sound at all a while after the film started.
+            val error = st.error != null && !LeXiaResume.readerFault(st.error)
+            var broken = false
+            if (playedAt > 0 && now - playedAt > 15_000L && exo != null && st.isPlaying && !loading) {
+                val tracks = runCatching { exo.currentTracks }.getOrNull()
+                val noPicture = tracks != null && !tracks.isEmpty && !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+                val noSound = tracks != null && !tracks.isEmpty && !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                if (noSound && !audioTried && st.audioTracks.size > 1) {
+                    // Another sound of the same file first (Türkçe first): no need to change the source.
+                    audioTried = true
+                    val other = st.audioTracks.filter { it.index != st.selectedAudioTrackIndex }
+                        .sortedByDescending { com.nuvio.tv.ui.screens.player.isTurkish(it.language) }
+                        .firstOrNull()
+                    if (other != null) viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(other.index))
+                } else if (noPicture || noSound) {
+                    broken = true
+                }
+            }
+            if (error && playedAt > 0) {
+                if (brokenSince < 0) brokenSince = now
+                if (now - brokenSince > 5_000L) broken = true
+            } else if (!broken) {
+                brokenSince = -1L
+            }
+            val online = online(context)
+            when (policy.on(paused && !error, loading, t.currentPosition, online, broken)) {
+                LeXiaRescue.Need.NOTHING -> Unit
+                LeXiaRescue.Need.OFFLINE -> {
+                    status = "İnternet bağlantısı yok  ·  gelince film sürecek"
+                    policy.rest(60_000L)
+                    delay(4_000); status = null
+                }
+                LeXiaRescue.Need.ADVISE -> {
+                    status = "Bu kaynak takılıyor  ·  Kaynak menüsünden başkası seçilebilir"
+                    policy.rest(LeXiaRescue.REST_MS * 3)
+                    delay(5_000); status = null
+                }
+                LeXiaRescue.Need.RESCUE -> {
+                    run.busy = true
+                    try {
+                        rescue(viewModel, context, policy, run, broken) { status = it }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        policy.rest(LeXiaRescue.REST_MS)
+                    } finally {
+                        run.busy = false
+                        run.switchingTo = ""
+                    }
+                    playedAt = -1L
+                    brokenSince = -1L
+                    audioTried = false
+                    delay(3_000); status = null
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(status != null, enter = fadeIn(tween(400)), exit = fadeOut(tween(600))) {
+            Text(
+                status.orEmpty(),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(bottom = 54.dp)
+                    .widthIn(max = 900.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.48f))))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.94f), letterSpacing = 0.3.sp)
+            )
+        }
+    }
+}
+
+private class RescueRun {
+    @Volatile var busy = false
+    var url = ""
+    var what = ""
+    var switchingTo = ""
+    val tried = mutableSetOf<String>()
+}
+
+private fun online(context: Context): Boolean = try {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+    caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+} catch (_: Exception) {
+    true
+}
+
+/** One rescue: candidates, test reads, the switch, the check; the old source back when all fail. */
+private suspend fun rescue(
+    viewModel: PlayerViewModel,
+    context: Context,
+    policy: LeXiaRescue.Policy,
+    run: RescueRun,
+    broken: Boolean,
+    say: (String?) -> Unit
+) {
+    // Opened without LeXia's source page behind it: nothing to switch to.
+    if (LeXiaRescue.options == null) {
+        policy.giveUp()
+        return
+    }
+    say(if (broken) "Kaynakta sorun var  ·  aynı dakikadan başka kaynak hazırlanıyor" else "Görüntü takılıyor  ·  daha akıcı bir kaynak hazırlanıyor")
+    val oldUrl = viewModel.getCurrentStreamUrl()
+    val oldHeaders = viewModel.getCurrentHeaders()
+    val st0 = viewModel.uiState.value
+    run.tried.add(oldUrl)
+    var options = withContext(Dispatchers.IO) { ask(oldUrl, run.tried) }
+    if (options.isEmpty() && LeXiaRescue.options != null) {
+        // The search left behind waits while a film plays (pauseSearches): for a short while,
+        // only now, it may go on so a candidate can come.
+        val wasPaused = LeXiaNuvio.searchesPaused
+        LeXiaNuvio.pauseSearches(context, false)
+        try {
+            val end = android.os.SystemClock.elapsedRealtime() + LeXiaRescue.SEARCH_MS
+            while (options.isEmpty() && android.os.SystemClock.elapsedRealtime() < end) {
+                delay(3_000)
+                options = withContext(Dispatchers.IO) { ask(oldUrl, run.tried) }
+            }
+        } finally {
+            if (wasPaused) LeXiaNuvio.pauseSearches(context, true)
+        }
+    }
+    if (options.isEmpty()) {
+        say("Daha iyi bir kaynak bulunamadı")
+        policy.rest(LeXiaRescue.REST_MS)
+        return
+    }
+    // Test reads while the old source still plays: the first that answers well is taken.
+    val probes = mutableListOf<LeXiaRescue.Probe>()
+    val good = mutableListOf<LeXiaRescue.Option>()
+    for (o in options.take(4)) {
+        val p = withContext(Dispatchers.IO) { probe(o) }
+        probes.add(p)
+        if (p.refused) {
+            run.tried.add(o.url)
+            LeXiaRescue.report?.let { r -> runCatching { r(o, false, LeXiaRescue.REASON_DEAD, 0L) } }
+        }
+        if (p.ok && (p.rate == 0L || p.rate >= LeXiaRescue.GOOD_RATE)) good.add(o)
+        if (good.size >= LeXiaRescue.MAX_TRIES) break
+    }
+    when (LeXiaRescue.diagnose(online(context), probes)) {
+        LeXiaRescue.Verdict.NETWORK -> {
+            say("İnternet yavaşladı  ·  kaynak değiştirmek düzeltmez")
+            policy.rest(LeXiaRescue.REST_MS)
+            return
+        }
+        LeXiaRescue.Verdict.NONE -> {
+            say("Daha iyi bir kaynak bulunamadı")
+            policy.rest(LeXiaRescue.REST_MS)
+            return
+        }
+        LeXiaRescue.Verdict.SOURCE -> Unit
+    }
+    if (good.isEmpty()) good.addAll(options.filter { it.url !in run.tried }.take(1))
+    // The viewer paused while LeXia looked: nothing is changed under them.
+    if (viewModel.exoPlayer?.playWhenReady == false) {
+        say(null)
+        policy.rest(30_000L)
+        return
+    }
+    for (o in good.take(LeXiaRescue.MAX_TRIES)) {
+        say("Daha akıcı kaynağa geçiliyor  ·  aynı dakikadan")
+        run.tried.add(o.url)
+        val (ok, reason, ms) = switchAndCheck(viewModel, run, o)
+        LeXiaRescue.report?.let { r -> runCatching { r(o, ok, reason, ms) } }
+        policy.switched()
+        if (ok) {
+            say("Yeni kaynakta sürüyor  ·  ${o.name.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { o.addonName }}")
+            return
+        }
+        if (policy.givenUp) break
+    }
+    // Every candidate failed: the old source again, from the same minute (it stalled, it did not die).
+    if (!broken && oldUrl.isNotBlank()) {
+        say("Yeni kaynak açılmadı  ·  önceki kaynağa dönülüyor")
+        val back = LeXiaRescue.Option(oldUrl, oldHeaders, st0.currentStreamName.orEmpty(), "", "")
+        switchAndCheck(viewModel, run, back)
+    } else {
+        say("Başka kaynak açılmadı")
+    }
+    policy.giveUp()
+}
+
+private fun ask(current: String, tried: Set<String>): List<LeXiaRescue.Option> = try {
+    LeXiaRescue.options?.invoke(current, tried.toSet()).orEmpty().filter { it.url.isNotBlank() && it.url !in tried }
+} catch (_: Exception) {
+    emptyList()
+}
+
+/** Switches to [o] in the player and waits until its picture really moves (ok, reason, ms). */
+private suspend fun switchAndCheck(viewModel: PlayerViewModel, run: RescueRun, o: LeXiaRescue.Option): Triple<Boolean, String, Long> {
+    run.switchingTo = o.url
+    val began = android.os.SystemClock.elapsedRealtime()
+    viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(o.toStream()))
+    var firstPos = -1L
+    var movingSince = -1L
+    while (android.os.SystemClock.elapsedRealtime() - began < LeXiaRescue.VERIFY_MS) {
+        delay(500)
+        val st = viewModel.uiState.value
+        if (st.currentStreamUrl != o.url) continue
+        if (st.error != null && android.os.SystemClock.elapsedRealtime() - began > 3_000L) {
+            return Triple(false, LeXiaRescue.REASON_ERROR, 0L)
+        }
+        val pos = viewModel.playbackTimeline.value.currentPosition
+        val playing = st.isPlaying && !st.isBuffering && !st.showLoadingOverlay
+        if (!playing) { movingSince = -1L; continue }
+        if (movingSince < 0) { movingSince = android.os.SystemClock.elapsedRealtime(); firstPos = pos; continue }
+        // The minute moves for two seconds, with a picture and a sound: it really plays.
+        if (pos - firstPos >= 1_500L && android.os.SystemClock.elapsedRealtime() - movingSince >= 2_000L) {
+            val exo = viewModel.exoPlayer
+            val tracks = exo?.let { runCatching { it.currentTracks }.getOrNull() }
+            val whole = tracks == null || tracks.isEmpty ||
+                (tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO) && tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO))
+            return if (whole) Triple(true, "", movingSince - began) else Triple(false, LeXiaRescue.REASON_BROKEN, 0L)
+        }
+    }
+    return Triple(false, LeXiaRescue.REASON_NO_START, 0L)
+}
+
+private fun LeXiaRescue.Option.toStream(): Stream = Stream(
+    name = name,
+    title = null,
+    description = description,
+    url = url,
+    ytId = null,
+    infoHash = null,
+    fileIdx = null,
+    externalUrl = null,
+    behaviorHints = StreamBehaviorHints(
+        notWebReady = null,
+        bingeGroup = null,
+        countryWhitelist = null,
+        proxyHeaders = if (headers.isEmpty()) null else ProxyHeaders(request = headers, response = null),
+        videoSize = sizeBytes.takeIf { it > 0 },
+        filename = fileName.ifBlank { null }
+    ),
+    addonName = addonName,
+    addonLogo = null
+)
+
+/**
+ * A small test read: the first half megabyte (at most three seconds). Enough to tell a dead link
+ * (an HTTP error), a slow line and a good source apart; nothing more is downloaded.
+ */
+private fun probe(o: LeXiaRescue.Option): LeXiaRescue.Probe {
+    val began = System.currentTimeMillis()
+    var c: java.net.HttpURLConnection? = null
+    return try {
+        c = (java.net.URL(o.url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 4_000
+            readTimeout = 4_000
+            instanceFollowRedirects = true
+            o.headers.forEach { (k, v) -> runCatching { setRequestProperty(k, v) } }
+            setRequestProperty("Range", "bytes=0-524287")
+        }
+        val code = c.responseCode
+        if (code >= 400) return LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
+        val type = c.contentType.orEmpty().lowercase()
+        if ("mpegurl" in type || o.url.substringBefore('?').endsWith(".m3u8")) {
+            val ms = System.currentTimeMillis() - began
+            return LeXiaRescue.Probe(ms < 4_000L, false, 0L, ms)
+        }
+        if (type.startsWith("text/html")) return LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
+        val buf = ByteArray(32 * 1024)
+        var read = 0L
+        val readFrom = System.currentTimeMillis()
+        c.inputStream.use { input ->
+            while (read < 524_288L && System.currentTimeMillis() - readFrom < 3_000L) {
+                val n = input.read(buf)
+                if (n < 0) break
+                read += n
+            }
+        }
+        val secs = (System.currentTimeMillis() - readFrom).coerceAtLeast(50L) / 1000.0
+        val rate = (read / secs).toLong()
+        LeXiaRescue.Probe(read >= 64 * 1024, false, rate.coerceAtLeast(1L), System.currentTimeMillis() - began)
+    } catch (_: java.net.SocketTimeoutException) {
+        LeXiaRescue.Probe(false, false, 0L, System.currentTimeMillis() - began)
+    } catch (_: java.io.IOException) {
+        LeXiaRescue.Probe(false, false, 0L, System.currentTimeMillis() - began)
+    } catch (_: Exception) {
+        LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
+    } finally {
+        runCatching { c?.disconnect() }
+    }
+}

@@ -149,8 +149,14 @@ object LeXiaNuvio {
     var pausedAt = 0L
         private set
 
+    /** The searches wait now ([pauseSearches]). */
+    @Volatile
+    var searchesPaused = false
+        private set
+
     fun pauseSearches(context: Context, paused: Boolean) {
         if (paused) pausedAt = System.currentTimeMillis()
+        searchesPaused = paused
         try { streamRepository(context).setLocalPluginSearchPaused(paused) } catch (_: Exception) {}
     }
 

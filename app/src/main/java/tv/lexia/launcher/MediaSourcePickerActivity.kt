@@ -86,7 +86,7 @@ class MediaSourcePickerActivity : Activity() {
      * ([finished]). Only what really played is learned: a source that never opened, or one
      * looked at for a moment, leaves no "İzlediklerim" entry, no taste and no "Devam et" source.
      */
-    private class Session(val key: String, val film: Pick, val stream: MediaStream, val from: Long) {
+    private class Session(val key: String, val film: Pick, @Volatile var stream: MediaStream, val from: Long) {
         val opened = System.currentTimeMillis()
         @Volatile var seen = false
         @Volatile var watched = false
@@ -196,6 +196,10 @@ class MediaSourcePickerActivity : Activity() {
     /** The key that took the curtain down: its release is not passed on. */
     private var curtainKey = -1
     private var playing: MediaStream? = null
+    /** The next [play] is the viewer's own choice on this page (a card pressed), not LeXia's. */
+    private var byHand = false
+    /** The source playing now was the viewer's own choice: the player does not replace it by itself ([com.nuvio.tv.LeXiaRescue]). */
+    private var playingByHand = false
     /** What the player opened last really did (see [Session]). */
     private var session: Session? = null
     private var focusedUrl = ""
@@ -248,6 +252,8 @@ class MediaSourcePickerActivity : Activity() {
         loadCredits()
         loadContent()
         if (film.isSeries) LeXiaNuvio.nextEpisodeSoon = nextSoon
+        com.nuvio.tv.LeXiaRescue.options = rescueOptions
+        com.nuvio.tv.LeXiaRescue.report = rescueReport
         // The player readied while the sources are looked for.
         com.nuvio.tv.LeXiaWarmUp.player()
     }
@@ -283,6 +289,8 @@ class MediaSourcePickerActivity : Activity() {
 
     override fun onDestroy() {
         if (LeXiaNuvio.nextEpisodeSoon === nextSoon) LeXiaNuvio.nextEpisodeSoon = null
+        if (com.nuvio.tv.LeXiaRescue.options === rescueOptions) com.nuvio.tv.LeXiaRescue.options = null
+        if (com.nuvio.tv.LeXiaRescue.report === rescueReport) com.nuvio.tv.LeXiaRescue.report = null
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         super.onDestroy()
@@ -1314,9 +1322,10 @@ class MediaSourcePickerActivity : Activity() {
     private fun best(): MediaStream? = ranked().firstOrNull()
 
     /** The sources in the order LeXia would start them by itself ([best] first). */
-    private fun ranked(): List<MediaStream> {
+    private fun ranked(): List<MediaStream> = ranked(streams.filter { it.url !in failed })
+
+    private fun ranked(pool: List<MediaStream>): List<MediaStream> {
         val wanted = remembered("choices")
-        val pool = streams.filter { it.url !in failed }
         val favorite = pool.filter { isFavorite(it) }
         return (if (favoriteName.isNotBlank()) favorite else pool)
             .withIndex()
@@ -1342,6 +1351,8 @@ class MediaSourcePickerActivity : Activity() {
                     // The picture class first: a site's record never lifts a poor picture over a good one.
                     .thenByDescending { honestTier(it.value) }
                     // Within it, sites that played before come before ones that would not open,
+                    // A site that does well (or badly) with this kind of title, films or series, on this TV.
+                    .thenByDescending { memory.kindFit(sourceName(it.value), kindName) }
                     .thenByDescending { memory.trust(sourceName(it.value)) }
                     // then the ones that play without stopping, the ones that played lately, then
                     // the ones that start within a few seconds.
@@ -1489,6 +1500,8 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     private fun play(stream: MediaStream) {
+        playingByHand = byHand
+        byHand = false
         raceId++
         handler.removeCallbacks(autoDeadline)
         resumeSite = ""
@@ -1545,6 +1558,7 @@ class MediaSourcePickerActivity : Activity() {
         // No picture in time: back to the list (the next best starts by itself if LeXia chose it);
         // never stuck on the opening picture (TV, 10 Aralık).
         intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, if (resumeTry?.url == stream.url) "12000" else QUICK_FAIL_MS)
+        if (playingByHand) intent.putExtra(LeXiaPlayerActivity.EXTRA_RESCUE, LeXiaPlayerActivity.RESCUE_MANUAL)
         watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
@@ -1647,10 +1661,77 @@ class MediaSourcePickerActivity : Activity() {
         // No picture in time: back to the list (the next best starts by itself if LeXia chose it);
         // never stuck on the opening picture (TV, 10 Aralık).
         intent.putExtra(LeXiaPlayerActivity.EXTRA_QUICK_FAIL, if (resumeTry?.url == stream.url) "12000" else QUICK_FAIL_MS)
+        if (playingByHand) intent.putExtra(LeXiaPlayerActivity.EXTRA_RESCUE, LeXiaPlayerActivity.RESCUE_MANUAL)
         watchdog(intent, stream)
         playing = stream
         focusedUrl = stream.url
         startActivityForResult(intent, REQUEST_PLAY)
+    }
+
+    /** "film" or "dizi": a site's record is kept for each ([SourceMemory.kindFit]). */
+    private val kindName: String get() = if (film.isSeries) "dizi" else "film"
+
+    /**
+     * Oynatma kurtarma (15 Aralık): while the player is up and its source keeps stalling, it asks
+     * here for the next best sources of the same film or episode (off the main thread). The list's
+     * own order decides (the TV, Türkçe dublaj, the picture class, every site's record); the sound
+     * stays Türkçe if it was and the picture is not made worse while a source as good is there.
+     */
+    private val rescueOptions: (String, Set<String>) -> List<com.nuvio.tv.LeXiaRescue.Option> = { current, tried ->
+        val task = java.util.concurrent.FutureTask {
+            Triple((streams + heldPart.orEmpty()).distinctBy { it.url }, HashSet(failed.keys), playing)
+        }
+        runOnUiThread(task)
+        val (all, broken, now) = try { task.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { Triple(emptyList(), emptySet<String>(), null) }
+        val pool = all.filter {
+            it.url.startsWith("http") && it.infoHash.isBlank() && it.url != current && it.url !in tried && it.url !in broken
+        }
+        rescueChoices(ranked(pool), now).take(6).map { s ->
+            com.nuvio.tv.LeXiaRescue.Option(
+                url = s.url, headers = s.headers, name = s.name, addonName = s.addonName,
+                description = s.description, sizeBytes = s.sizeBytes, fileName = s.fileName
+            )
+        }
+    }
+
+    /** Of the ranked [order]: keeps a Türkçe dublaj dubbed and the picture class, when such sources are there. */
+    private fun rescueChoices(order: List<MediaStream>, now: MediaStream?): List<MediaStream> {
+        var out = order.filter { it.tags.tier(tv) > 0 }.ifEmpty { order }
+        if (now == null) return out
+        if (now.tags.turkish == "Dublaj") out = out.filter { it.tags.turkish == "Dublaj" }.ifEmpty { out }
+        val tier = honestTier(now)
+        return out.filter { honestTier(it) >= tier }.ifEmpty { out }
+    }
+
+    /** What a switch in the player did: the site's record learns it; a kept switch is what "Devam et" opens next. */
+    private val rescueReport: (com.nuvio.tv.LeXiaRescue.Option, Boolean, String, Long) -> Unit = { o, ok, reason, ms ->
+        runOnUiThread { rescued(o.url, ok, reason, ms) }
+    }
+
+    private fun rescued(url: String, ok: Boolean, reason: String, ms: Long) {
+        val stream = (streams + heldPart.orEmpty()).firstOrNull { it.url == url } ?: return
+        val site = sourceName(stream)
+        val kind = kindName
+        val old = session?.stream
+        if (ok) {
+            // The film goes on from it: "Devam et" opens this one; the stalling one did worse with this kind.
+            session?.stream = stream
+            val oldSite = old?.let { sourceName(it) }
+            worker.submit {
+                memory.played(site)
+                if (ms > 0) memory.started(site, ms)
+                memory.kindPlayed(site, kind, ok = true)
+                if (oldSite != null && oldSite != site) memory.kindPlayed(oldSite, kind, ok = false)
+            }
+        } else {
+            failed[url] = "Oynatırken denendi, açılmadı"
+            failedSites.add(site.trim().lowercase())
+            worker.submit {
+                memory.failed(site)
+                memory.kindPlayed(site, kind, ok = false)
+                memory.drop(mediaKey, url)
+            }
+        }
     }
 
     /** The picture class, one lower for a Full HD label from a site that usually plays less. */
@@ -1720,6 +1801,7 @@ class MediaSourcePickerActivity : Activity() {
             if (failedNow) {
                 if (why.sourceFault) {
                     memory.failed(site)
+                    memory.kindPlayed(site, kindName, ok = false)
                     failedSites.add(site.trim().lowercase())
                 }
                 // A dropped connection says nothing about the source: it stays in the list and in "Devam et".
@@ -1740,6 +1822,7 @@ class MediaSourcePickerActivity : Activity() {
                     data?.getLongExtra(LeXiaPlayerActivity.RESULT_STALL_MS, 0L) ?: 0L
                 )
                 memory.played(site, heal = !shook)
+                if (opened?.stream === stream) memory.kindPlayed(site, kindName, ok = !shook)
             }
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
             if (startMs > 0 && !failedNow) memory.started(site, startMs)
@@ -2526,6 +2609,7 @@ class MediaSourcePickerActivity : Activity() {
         Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play) { i ->
             val stream = bundle.getOrNull(i) ?: return@list
             remember("choices", signature(stream))
+            byHand = true
             play(stream)
         }
     }
@@ -2661,6 +2745,7 @@ class MediaSourcePickerActivity : Activity() {
                 return@setOnClickListener
             }
             remember("choices", signature(stream))
+            byHand = true
             play(stream)
         }
         tile.setOnFocusChangeListener { view, focused ->
@@ -2762,6 +2847,7 @@ class MediaSourcePickerActivity : Activity() {
         card.setOnLongClickListener { askSiteOff(stream); true }
         card.setOnClickListener {
             remember("choices", signature(stream))
+            byHand = true
             play(stream)
         }
         card.setOnFocusChangeListener { view, focused ->
