@@ -98,6 +98,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -2178,4 +2179,146 @@ private fun cinemaTitle(size: Float): TextStyle {
         lineHeight = (size * 1.05f).sp,
         shadow = Shadow(halo, Offset(0f, 2f), 28f)
     )
+}
+
+/**
+ * "İzlemeye devam?" at the end of an episode ("Sonraki bölüme geçiş: Ben seçince"), on LeXia's
+ * glass in place of NextEpisodeEndPromptOverlay (same arguments): the next episode's picture
+ * behind, its season, number and name, and two round buttons (15 Aralık, kullanıcı "yap").
+ */
+@Composable
+internal fun LeXiaEndPrompt(
+    nextEpisode: NextEpisodeInfo,
+    onContinue: () -> Unit,
+    onReturnToDetails: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = lexiaAccent()
+    val play = remember { FocusRequester() }
+    val back = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(nextEpisode.videoId) {
+        focusManager.clearFocus(force = true)
+        repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+        runCatching { play.requestFocus() }
+    }
+    Box(modifier.fillMaxSize().background(Color.Black).zIndex(3f)) {
+        if (!nextEpisode.thumbnail.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(nextEpisode.thumbnail).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.5f
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.55f), Color.Transparent))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
+        Column(
+            Modifier.align(Alignment.CenterStart).padding(start = 72.dp, end = 72.dp).widthIn(max = 620.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "SIRADAKİ BÖLÜM",
+                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, color = accent)
+            )
+            if (!nextEpisode.isOtherType) {
+                Text(
+                    "${nextEpisode.season}. Sezon  ·  ${nextEpisode.episode}. Bölüm",
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
+                )
+            }
+            val name = realEpisodeTitle(nextEpisode.title) ?: nextEpisode.title.takeIf { nextEpisode.isOtherType }
+            if (!name.isNullOrBlank()) {
+                Text(
+                    name,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.3).sp),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+            nextEpisode.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.66f), lineHeight = 23.sp),
+                    maxLines = 3, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PostPlayButton("Oynat", filled = true, play = true, accent = accent, focusRequester = play, onClick = onContinue, right = back)
+                PostPlayButton("Dizi sayfasına dön", filled = false, play = false, accent = accent, focusRequester = back, onClick = onReturnToDetails, left = play)
+            }
+        }
+    }
+}
+
+/**
+ * The film would not open and LeXia's rescue could not help: LeXia's glass over the player's own
+ * error screen, in plain words. The remote is held by the player screen ([chosen] is which button
+ * is lit); "Başka kaynak" goes back to the source page with the failure, as the player's own did.
+ */
+@Composable
+internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, labels: List<String>) {
+    val accent = lexiaAccent()
+    Box(Modifier.fillMaxSize().background(Color.Black).zIndex(4f)) {
+        if (!backdrop.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(backdrop).size(480, 270)
+                    .transformations(com.nuvio.tv.ui.util.BlurTransformation(10)).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.4f
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
+        Column(
+            Modifier.align(Alignment.Center).widthIn(max = 640.dp).lexiaPanel(28).padding(horizontal = 40.dp, vertical = 34.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Bu kaynak açılmadı",
+                style = TextStyle(fontFamily = InterFamily, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+            )
+            Text(
+                "Bağlantı ya da kaynağın kendisi yanıt vermedi. Başka bir kaynak genellikle sorunsuz açılır.",
+                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center, lineHeight = 23.sp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                labels.forEachIndexed { i, label ->
+                    val on = i == chosen
+                    val grow by animateFloatAsState(if (on) 1.06f else 1f, tween(160), label = "errgrow")
+                    Box(
+                        Modifier
+                            .scale(grow)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                when {
+                                    on -> Brush.horizontalGradient(listOf(Color.White, Color.White))
+                                    i == 0 -> Brush.horizontalGradient(listOf(lerp(accent, Color.Black, 0.08f), lerp(accent, Color.Black, 0.42f)))
+                                    else -> Brush.horizontalGradient(listOf(Glass, Glass))
+                                }
+                            )
+                            .border(if (on) 0.dp else 1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 26.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink2 else Color.White))
+                    }
+                }
+            }
+            val detail = message.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(140)
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    detail,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.38f), textAlign = TextAlign.Center),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        }
+    }
 }

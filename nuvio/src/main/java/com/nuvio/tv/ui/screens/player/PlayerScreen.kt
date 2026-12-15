@@ -1460,7 +1460,8 @@ fun PlayerScreen(
 
         val endPromptEpisode = nextEpisodeForEndPrompt.takeIf { shouldConfirmNextEpisodeOnEnd }
         if (endPromptEpisode != null) {
-            NextEpisodeEndPromptOverlay(
+            // LeXia: "İzlemeye devam?" on LeXia's glass in place of NextEpisodeEndPromptOverlay (same arguments).
+            LeXiaEndPrompt(
                 nextEpisode = endPromptEpisode,
                 onContinue = continueToNextEpisodeFromEndPrompt,
                 onReturnToDetails = returnToDetailsFromEndPrompt,
@@ -1478,7 +1479,8 @@ fun PlayerScreen(
         val skipIntroCanFocus = isSkipIntroCanFocus(
             subtitleOverlayVisible = uiState.showSubtitleOverlay,
         )
-        SkipIntroButton(
+        // LeXia: "Girişi atla" on LeXia's glass in place of SkipIntroButton (same arguments).
+        LeXiaSkipButton(
             interval = if (uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible) {
                 null
             } else {

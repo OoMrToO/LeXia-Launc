@@ -137,6 +137,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 SoftSubtitles()
                 NextSoon(viewModel)
                 Leaving()
+                ErrorCard(viewModel)
                 }
             }
         }
@@ -594,6 +595,54 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (mpvFrom != null) runCatching { mpv?.mpv?.setPropertyDouble("volume", mpvFrom) }
             }, 400)
         }, steps * 50L + 40L)
+    }
+
+    /**
+     * The film would not open (LeXia's rescue could not help): LeXia's glass over the player's own
+     * error screen. ◀ ▶ choose, OK does it, Geri is "Başka kaynak" (as the player's own Geri was).
+     */
+    @Composable
+    private fun ErrorCard(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val error = state.error
+        var shown by remember { mutableStateOf(false) }
+        // A moment's grace: a reader fault or a quick rescue clears it before it is seen.
+        LaunchedEffect(error) {
+            shown = false
+            if (error == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(600)
+            shown = true
+        }
+        if (!shown || error == null) return
+        val mpv = state.showSwitchToMpvErrorAction &&
+            state.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
+        val labels = if (mpv) listOf("Başka kaynak", "Diğer oynatıcıyla dene", "Geri dön") else listOf("Başka kaynak", "Geri dön")
+        var chosen by remember(labels.size) { mutableIntStateOf(0) }
+        fun act(i: Int) {
+            when (labels.getOrNull(i)) {
+                "Başka kaynak" -> answer(RESULT_FAILED, null, null, null, reason = error)
+                "Diğer oynatıcıyla dene" -> viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSwitchToMpvPlayer)
+                "Geri dön" -> answer(Activity.RESULT_CANCELED, null, null, null)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(labels.size) {
+            panelKeys = { e ->
+                val down = e.action == android.view.KeyEvent.ACTION_DOWN
+                when (e.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) chosen = (chosen - 1).coerceAtLeast(0); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) chosen = (chosen + 1).coerceAtMost(labels.size - 1); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (down && e.repeatCount == 0) act(chosen); true
+                    }
+                    android.view.KeyEvent.KEYCODE_BACK -> { if (e.action == android.view.KeyEvent.ACTION_UP) act(0); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    else -> false
+                }
+            }
+            onDispose { panelKeys = null }
+        }
+        val backdrop = intent.getStringExtra("backdrop")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        com.nuvio.tv.ui.screens.player.LeXiaErrorCard(error, backdrop, chosen, labels)
     }
 
     /** The dark the film leaves into, its logo (or name) in the middle for a moment. */
