@@ -50,8 +50,6 @@ internal class HomePeek(
     private val score = FrameLayout(activity)
     /** A platform's newest, as small scene cards. */
     private val strip = LinearLayout(activity)
-    /** A premium channel's name, in its kind's colour, under its logo. */
-    private val sub = ui.text("", 40, C.TEXT, 800)
 
     var showing = false
         private set
@@ -105,12 +103,6 @@ internal class HomePeek(
         title.maxWidth = ui.u(940)
         title.setShadowLayer(ui.uf(36), 0f, ui.uf(6), Color.argb(150, 0, 0, 0))
         panel.addView(title, ui.ll(ui.wrap, ui.wrap, top = 8))
-        sub.gravity = Gravity.CENTER
-        sub.maxLines = 1
-        sub.visibility = View.GONE
-        logo.tag = null
-        sub.setShadowLayer(ui.uf(24), 0f, ui.uf(4), Color.argb(150, 0, 0, 0))
-        panel.addView(sub, ui.ll(ui.wrap, ui.wrap, top = 18))
         story.gravity = Gravity.CENTER
         story.maxLines = 2
         story.maxWidth = ui.u(900)
@@ -153,8 +145,6 @@ internal class HomePeek(
         title.visibility = View.VISIBLE
         HomeLook.tintTitle(title, 0)
         logo.visibility = View.GONE
-        sub.visibility = View.GONE
-        logo.tag = null
         meta.text = facts(p)
         meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
         score.removeAllViews()
@@ -176,8 +166,6 @@ internal class HomePeek(
         title.visibility = View.VISIBLE
         HomeLook.tintTitle(title, 0)
         logo.visibility = View.GONE
-        sub.visibility = View.GONE
-        logo.tag = null
         score.removeAllViews()
         score.visibility = View.GONE
         val films2 = films.count { it.isSeries }
@@ -195,60 +183,6 @@ internal class HomePeek(
         val first = films.firstOrNull { it.backdrop.isNotEmpty() }
         picture(first?.backdrop.orEmpty(), first?.key ?: "platform:$name")
         stopTrailer()
-    }
-
-    /**
-     * A premium channel's card: its white logo large, its name in its kind's colour, the kind's
-     * line, a red "● CANLI" and how many back-up ways it has, a filled "İzle" in the kind's colour
-     * (OK on the card plays it). Behind, a soft light in the kind's colour: no picture to show.
-     */
-    fun channel(ch: PremiumTv.Channel) = later("premium:${ch.key}") {
-        val k = ch.kind.color
-        kicker.text = "PREMIUM KANALLAR  ·  ${ch.kind.label.uppercase(tr)}"
-        kicker.visibility = View.VISIBLE
-        title.visibility = View.GONE
-        logo.visibility = View.VISIBLE
-        PremiumLook.into(activity, logo, ch.brand, ui.u(150))
-        sub.text = ch.name
-        sub.visibility = View.VISIBLE
-        HomeLook.tintTitle(sub, k)
-        story.text = ch.kind.line
-        story.visibility = View.VISIBLE
-        score.removeAllViews()
-        val live = ui.text("●  CANLI", 17, Color.WHITE, 800)
-        live.letterSpacing = 0.1f
-        live.background = ui.round(Color.parseColor("#E5091A"), D.BADGE)
-        live.setPadding(ui.u(14), ui.u(5), ui.u(14), ui.u(5))
-        score.addView(live)
-        score.visibility = View.VISIBLE
-        val spare = ch.variants.size - 1
-        meta.text = listOfNotNull(ch.kind.label, "${ch.number}. kanal", "$spare yedek yayın".takeIf { spare > 0 }).joinToString("  ·  ")
-        meta.visibility = View.VISIBLE
-        strip.removeAllViews()
-        val watch = ui.text("▶  İzle", 24, Color.WHITE, 700)
-        watch.gravity = Gravity.CENTER
-        watch.background = ui.round(k, 40, 3, Color.WHITE)
-        watch.setPadding(ui.u(40), ui.u(14), ui.u(40), ui.u(14))
-        HomeLook.glow(watch, k)
-        watch.elevation = ui.uf(18)
-        strip.addView(watch)
-        strip.visibility = View.VISIBLE
-        glowOnly(k, "premium:${ch.kind.name}")
-        stopTrailer()
-    }
-
-    /** Behind a channel: no picture, a soft light in [c] over the dark (as the opening screen). */
-    private fun glowOnly(c: Int, id: String) {
-        if (pictureFor == id) return
-        pictureFor = id
-        show(null, null, GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = activity.resources.displayMetrics.widthPixels * 0.7f
-            setGradientCenter(0.3f, 0.3f)
-            colors = intArrayOf(Fx.blend(c, Color.BLACK, 0.55f), Fx.blend(c, Color.BLACK, 0.85f), Color.BLACK)
-        })
-        Fx.vibrant(kicker, C.TEXT2, 0)
-        Fx.vibrant(meta, C.TEXT2, 0)
     }
 
     /** A new poster under the remote: whatever was playing goes; this one's trailer comes after a rest. */
@@ -362,11 +296,10 @@ internal class HomePeek(
     }
 
     /** The picture and its atmosphere come in together, the old ones go; none: the LeXia background. */
-    private fun show(b: Bitmap?, glow: Bitmap?, plain: android.graphics.drawable.Drawable? = null) {
+    private fun show(b: Bitmap?, glow: Bitmap?) {
         val next = 1 - front
         val ms = if (Fx.lite) 0L else 700L
         if (b != null) backs[next].setImageBitmap(b)
-        else if (plain != null) backs[next].setImageDrawable(plain)
         else backs[next].setImageDrawable(ui.gradient(
             GradientDrawable.Orientation.TL_BR,
             Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK

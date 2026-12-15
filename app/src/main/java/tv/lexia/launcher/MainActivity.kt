@@ -242,10 +242,6 @@ class MainActivity : Activity() {
     private var platNewSig = ""
     private lateinit var platRow: LinearLayout
     private var platSig = "-"
-    /** "Premium kanallar": the add-on's pay channels ([PremiumTv]). */
-    private lateinit var premShelf: LinearLayout
-    private lateinit var premRow: LinearLayout
-    private var premSig = "-"
     /** The top half while the remote is in the rows: the poster under it, as on Apple TV. */
     private lateinit var peek: HomePeek
     /** The bar at the top (greeting, weather, clock…): it goes quiet while the remote is elsewhere. */
@@ -636,10 +632,6 @@ class MainActivity : Activity() {
         platShelf = plat.first
         platRow = plat.second
         root.addView(platShelf, ui.ll(m, ui.u(PLAT_H)))
-        val prem = topBlock("PREMIUM KANALLAR")
-        premShelf = prem.first
-        premRow = prem.second
-        root.addView(premShelf, ui.ll(m, ui.u(PLAT_H)))
         val seen = topBlock("SON BAKTIKLARIN")
         recentShelf = seen.first
         recentRow = seen.second
@@ -1253,7 +1245,6 @@ class MainActivity : Activity() {
         mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
         platShelf.visibility = vis("plat", platRow.childCount > 0 && on)
-        premShelf.visibility = vis("premium", premRow.childCount > 0)
         platNewShelf.visibility = vis("platnew", platNewRow.childCount > 0)
         recentShelf.visibility = vis("recent", recentRow.childCount > 0)
         updateRootHeight()
@@ -1340,44 +1331,6 @@ class MainActivity : Activity() {
             platRow.addView(platformTile(name, fresh))
         }
         showTopRows()
-    }
-
-    /**
-     * "Premium kanallar": the kept list at once, then the add-on's own (twice a day) on the quiet
-     * lane; the row is drawn again only when the channels changed. Starts at the channel played last.
-     */
-    private fun loadPremium() {
-        Perf.later("premium") {
-            val kept = PremiumTv.cached(this)
-            if (kept.isNotEmpty()) runOnUiThread { fillPremium(kept) }
-            if (!PremiumTv.fresh()) {
-                val list = PremiumTv.load(this)
-                runOnUiThread { fillPremium(list) }
-            }
-        }
-    }
-
-    private fun fillPremium(list: List<PremiumTv.Channel>) {
-        if (isFinishing) return
-        val sig = list.joinToString(",") { it.key + ":" + it.variants.size }
-        if (sig == premSig) return
-        premSig = sig
-        val had = premRow.findFocus() != null
-        premRow.removeAllViews()
-        val last = PremiumTv.lastKey(this)
-        val i = list.indexOfFirst { it.key == last }
-        val ordered = if (i > 0) list.drop(i) + list.take(i) else list
-        for (ch in ordered) premRow.addView(PremiumLook.card(this, ui, ch,
-            onFocus = {
-                shiftTo(levelOf("premium"))
-                tintTo(0)
-                peek.channel(ch)
-            },
-            onClick = { PremiumOpenActivity.open(this, ch.key) },
-            onLong = { rowMenu("premium", it) }
-        ))
-        showTopRows()
-        if (had) premRow.getChildAt(0)?.requestFocus()
     }
 
     /** A platform's tile: its colours over its newest film's picture, its name large. */
@@ -1553,7 +1506,6 @@ class MainActivity : Activity() {
         "mylists" -> mineShelf to ui.u(POSTER_H)
         "cont" -> contShelf to ui.u(POSTER_H)
         "plat" -> platShelf to ui.u(PLAT_H)
-        "premium" -> premShelf to ui.u(PLAT_H)
         "platnew" -> platNewShelf to ui.u(POSTER_H)
         "recent" -> recentShelf to ui.u(POSTER_H)
         else -> shelf to ui.u(SHELF_H)
@@ -6564,8 +6516,6 @@ class MainActivity : Activity() {
         // Yerli diziler: the kept episode days reach the bell and the badges (TMDB again only when old).
         handler.removeCallbacks(yerliWarm)
         handler.postDelayed(yerliWarm, 6_000L)
-        handler.removeCallbacks(premiumWarm)
-        handler.postDelayed(premiumWarm, 1_500L)
         // The source search, so the first film opened shows its sources at once.
         handler.removeCallbacks(sourcesWarm)
         handler.postDelayed(sourcesWarm, 8_000L)
@@ -6673,7 +6623,6 @@ class MainActivity : Activity() {
 
     private val exploreWarm = Runnable { ExploreActivity.warm(this) }
     private val yerliWarm = Runnable { YerliTv.warm(this) }
-    private val premiumWarm = Runnable { if (!isFinishing) loadPremium() }
     private val sourcesWarm = Runnable { Housekeeping.warmSources(this) }
     private val risingWarm = Runnable { Perf.later("rising") { TmdbDiscover.loadRising() } }
     private val weekendToday = Runnable {
@@ -6753,7 +6702,6 @@ class MainActivity : Activity() {
         handler.removeCallbacks(morningCheck)
         handler.removeCallbacks(exploreWarm)
         handler.removeCallbacks(yerliWarm)
-        handler.removeCallbacks(premiumWarm)
         handler.removeCallbacks(sourcesWarm)
         handler.removeCallbacks(risingWarm)
         handler.removeCallbacks(weekendToday)
