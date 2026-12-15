@@ -27,6 +27,8 @@ class MediaAddonsActivity : Activity() {
     private val worker = Workers.single()
     /** Reads and writes of the add-on lists (quick), apart from [worker]'s long tests and updates. */
     private val reader = Workers.single()
+    /** "Dene": providers tried one by one, apart, so adding or updating does not wait for the tries. */
+    private val tester = Workers.single()
     private var renderGen = 0
     private lateinit var root: LinearLayout
     private lateinit var list: LinearLayout
@@ -59,6 +61,7 @@ class MediaAddonsActivity : Activity() {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        tester.shutdownNow()
         reader.shutdown()
         super.onDestroy()
     }
@@ -408,18 +411,17 @@ class MediaAddonsActivity : Activity() {
                 setOnClickListener { click() }
             }, if (row.childCount == 0) LinearLayout.LayoutParams(-2, -2) else gap())
         row.addView(toggle(addon.enabled, "on:${addon.baseUrl}") {
-            repository.setEnabled(addon.baseUrl, !addon.enabled)
-            renderAddons()
+            change { repository.setEnabled(addon.baseUrl, !addon.enabled) }
         })
         // Past its neighbour in the group (other groups' add-ons may stand between them in the saved order).
-        fun moveTo(other: InstalledMediaAddon) {
+        fun moveTo(other: InstalledMediaAddon) = change {
             val all = repository.installedAddons()
             val from = all.indexOfFirst { it.baseUrl == addon.baseUrl }
             val to = all.indexOfFirst { it.baseUrl == other.baseUrl }
-            if (from < 0 || to < 0) return
-            val step = if (to > from) 1 else -1
-            repeat(kotlin.math.abs(to - from)) { repository.move(addon.baseUrl, step) }
-            renderAddons()
+            if (from >= 0 && to >= 0) {
+                val step = if (to > from) 1 else -1
+                repeat(kotlin.math.abs(to - from)) { repository.move(addon.baseUrl, step) }
+            }
         }
         if (before != null) button("Yukarı", "up") { moveTo(before) }
         if (after != null) button("Aşağı", "down") { moveTo(after) }
@@ -427,8 +429,7 @@ class MediaAddonsActivity : Activity() {
         button("Güncelle", "refresh") { refreshAddon(addon) }
         button("Kaldır", "rm") {
             Dialogs.confirm(this, "${addon.name} kaldırılsın mı?", "Eklenti listesinden çıkar.") {
-                repository.removeAddon(addon.baseUrl)
-                renderAddons()
+                change { repository.removeAddon(addon.baseUrl) }
             }
         }
         card.addView(row, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(20) })
@@ -440,8 +441,8 @@ class MediaAddonsActivity : Activity() {
      * unused) moves to the provider repositories by itself.
      */
     private fun moveMisplacedRepositories() {
-        if (repository.installedAddons().none { it.resources.isEmpty() }) return
         worker.execute {
+            if (repository.installedAddons().none { it.resources.isEmpty() }) return@execute
             val moved = repository.misplacedRepositories().mapNotNull { a ->
                 try {
                     val repo = nuvioRepository.addRepository(a.baseUrl.substringBefore('?').trimEnd('/') + "/manifest.json")
@@ -570,7 +571,7 @@ class MediaAddonsActivity : Activity() {
         renderAddons()
         status.text = "Deneniyor…"
         if (!idle) return
-        worker.execute {
+        tester.execute {
             while (true) {
                 // The page was closed: the remaining tries are dropped, not run in the background.
                 if (isDestroyed || Thread.currentThread().isInterrupted) {
@@ -591,7 +592,7 @@ class MediaAddonsActivity : Activity() {
                 val secs = (System.currentTimeMillis() - started) / 100 / 10.0
                 val time = String.format(java.util.Locale.forLanguageTag("tr-TR"), "%.1f sn", secs)
                 val result = if (count > 0) true to "✓ Çalışıyor  ·  $count kaynak buldu  ·  $time"
-                else false to ("✕ Sonuç yok  ·  $time" + error.takeIf { it.isNotBlank() }?.let { "  ·  ${it.take(80)}" }.orEmpty())
+                else false to ("✕ Sonuç yok  ·  $time" + plainWhy(error).takeIf { it.isNotBlank() }?.let { "  ·  $it" }.orEmpty())
                 synchronized(tested) { tested[next] = result }
                 testing.remove(next)
                 runOnUiThread { if (!isFinishing) renderAddons() }
@@ -616,10 +617,17 @@ class MediaAddonsActivity : Activity() {
         )
     }
 
+    /** The provider's settings are read away from the screen (they wait on a store), then shown. */
     private fun showScraperSettings(repositoryId: String, scraper: NuvioScraperInfo) {
-        val current = runCatching {
-            org.json.JSONObject(nuvioRepository.scraperSettings(repositoryId, scraper.id))
-        }.getOrDefault(org.json.JSONObject())
+        reader.execute {
+            val current = runCatching {
+                org.json.JSONObject(nuvioRepository.scraperSettings(repositoryId, scraper.id))
+            }.getOrDefault(org.json.JSONObject())
+            runOnUiThread { if (!isFinishing && !isDestroyed) scraperSettingsForm(repositoryId, scraper, current) }
+        }
+    }
+
+    private fun scraperSettingsForm(repositoryId: String, scraper: NuvioScraperInfo, current: org.json.JSONObject) {
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var form: Ui? = null
         fun addSettingRow(key: String = "", value: String = "") {
@@ -694,8 +702,17 @@ class MediaAddonsActivity : Activity() {
                         bad.requestFocus()
                         false
                     } else {
-                        nuvioRepository.setScraperSettings(repositoryId, scraper.id, output.toString())
-                        status.text = "${Names.shown(scraper.name)} ayarları kaydedildi."
+                        val name = Names.shown(scraper.name)
+                        val text = output.toString()
+                        reader.execute {
+                            val said = try {
+                                nuvioRepository.setScraperSettings(repositoryId, scraper.id, text)
+                                "$name ayarları kaydedildi."
+                            } catch (e: Exception) {
+                                "Ayarlar kaydedilemedi: ${Names.why(e, "geçersiz değer.")}"
+                            }
+                            runOnUiThread { if (!isFinishing) status.text = said }
+                        }
                         true
                     }
                 } catch (error: Exception) {
@@ -722,7 +739,7 @@ class MediaAddonsActivity : Activity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     busy = false
-                    status.text = error.message ?: "Depo güncellenemedi."
+                    status.text = Names.why(error, "Depo güncellenemedi.")
                 }
             }
         }
@@ -730,8 +747,26 @@ class MediaAddonsActivity : Activity() {
 
     private fun confirmRemoveNuvio(repositoryId: String, name: String) {
         Dialogs.confirm(this, "$name kaldırılsın mı?", "Depo ve içindeki sağlayıcılar kaldırılır.") {
-            nuvioRepository.removeRepository(repositoryId)
-            renderAddons()
+            change { nuvioRepository.removeRepository(repositoryId) }
+        }
+    }
+
+    /**
+     * A provider's own error, fit for the screen: Turkish ones as they are, others as a plain line.
+     * Its address is never shown (it may carry the user's own keys), nor technical English.
+     */
+    private fun plainWhy(raw: String): String {
+        val m = raw.trim()
+        if (m.isEmpty()) return ""
+        val l = m.lowercase(java.util.Locale.ROOT)
+        return when {
+            "timeout" in l || "timed out" in l -> "sunucu zamanında cevap vermedi"
+            "unable to resolve" in l || "unknownhost" in l -> "sunucu bulunamadı"
+            " 403" in l || "forbidden" in l -> "site erişimi engelledi"
+            " 404" in l || "not found" in l -> "site bu filmi bulamadı"
+            " 429" in l || "too many" in l -> "site çok sık sorulduğu için bekletiyor"
+            Regex("[çğıöşüÇĞİÖŞÜ]").containsMatchIn(m) && "://" !in m -> Names.shown(m).take(80)
+            else -> "sağlayıcı hata verdi"
         }
     }
 
