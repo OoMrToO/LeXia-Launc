@@ -42,6 +42,7 @@ class Prefs(ctx: Context) {
             "cont" to "Yarım kalanlar",
             "season" to "Yeni sezonlar",
             "plat" to "Platformlar",
+            "premium" to "Premium kanallar",
             "recent" to "Son baktıkların",
             "mylists" to "Kendi listelerin",
             "list" to "Listem"

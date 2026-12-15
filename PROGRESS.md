@@ -2,6 +2,12 @@
 
 Yalnızca birden çok oturuma yayılan işler için. Bitince ilgili madde silinmez, "Bitti" olarak işaretlenir ve kısa tutulur.
 
+## Premium kanallar (15 Aralık, kullanıcı onayladı; taslak resimdeki gibi)
+
+1. Bitti: ücretli kanal listesi, logolar, ana ekran satırı ve üst yarı, açılış ekranı + yedek yayına geçiş. TV'de henüz denenmedi.
+2. Sırada: oynatıcının içinde ▲▼/CH ile kanal değiştirme ve OK ile soldan cam kanal listesi (sekmeler Spor · Film-Dizi · Belgesel · Çocuk, "▶ OYNUYOR", açılmayan soluk). Oynatıcı kapanmadan kanal değişimi Nuvio'da bir "LeXia:" satırı ister (eski `lexiaKeepPlayerOnSwitch`): kullanıcıya sorulacak.
+3. Eksik logolar (beIN Movies/Series/Box Office/Gurme/İZ/Sports 5/Max, NBA TV, Boomerang, Docubox, Yaban, Av TV, Disney Channel) yazıyla; bulunursa eklenir.
+
 ## Büyük geliştirme (9 Aralık, kullanıcı onayladı; sırayla, her adım ayrı güncelleme, her adımdan sonra kullanıcı onayı)
 
 1. **Sağlam içerik kimliği + izleme durumu** (`TitleIds`, `WatchState`): bitti (#186).
