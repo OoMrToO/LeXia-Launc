@@ -131,9 +131,10 @@ def choose_logo(logos, turkish=False):
     """Choose a usable title mark; SVG and wrong-language wordmarks are not used."""
     usable = []
     for x in logos:
-        path = (x.get("file_path") or "").lower()
+        # TMDB's image names are case-sensitive: only the check is in lower case, the name is kept as it is.
+        path = x.get("file_path") or ""
         lang = (x.get("iso_639_1") or "").lower()
-        if not path.startswith("/") or not path.endswith((".png", ".jpg", ".jpeg")):
+        if not path.startswith("/") or not path.lower().endswith((".png", ".jpg", ".jpeg")):
             continue
         if turkish and lang not in ("", "tr"):
             continue
