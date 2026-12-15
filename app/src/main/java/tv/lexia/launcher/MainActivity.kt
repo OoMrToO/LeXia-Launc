@@ -6487,7 +6487,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Taste.active(this)
+        // The evenings LeXia was used: a small JSON read and written, not on the way back home.
+        val app = applicationContext
+        Perf.later("taste-active") { Taste.active(app) }
         handler.removeCallbacks(undecidedCheck)
         if (Taste.undecided()) handler.postDelayed(undecidedCheck, 1500L)
         liveIcons(true)
