@@ -172,6 +172,7 @@ object LeXiaPictureFit {
         private var mpvView = WeakReference<NuvioMpvSurfaceView>(null)
         private var mpvSearch = 0L
         private var mpvApplied = ""
+        private var mpvAskedAt = 0L
         private var modeField: java.lang.reflect.Field? = null
 
         private fun mpvCheck(root: View) {
@@ -182,12 +183,17 @@ object LeXiaPictureFit {
                 (findMpv(root) ?: return).also { mpvView = WeakReference(it); mpvApplied = "" }
             }
             if (v.width <= 0 || v.height <= 0) return
+            if (v.scaleX != 1f || v.scaleY != 1f) { v.scaleX = 1f; v.scaleY = 1f }
+            // Not on every frame: asking the other player for the film's shape waits on its own
+            // lock, and the page draws up to 60 times a second while the bar moves.
+            val now = SystemClock.uptimeMillis()
+            if (now - mpvAskedAt < 300) return
+            mpvAskedAt = now
             val mode = mpvMode(v) ?: return
             val video = runCatching {
                 v.mpv.getPropertyDouble("video-params/aspect")?.toFloat()
             }.getOrNull()?.takeIf { it > 0f }
             val viewAspect = ((v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 } ?: v).let { it.width.toFloat() / it.height }
-            if (v.scaleX != 1f || v.scaleY != 1f) { v.scaleX = 1f; v.scaleY = 1f }
             val key = "$mode|$video|$viewAspect"
             if (key == mpvApplied) return
             val wide = video != null && video > viewAspect

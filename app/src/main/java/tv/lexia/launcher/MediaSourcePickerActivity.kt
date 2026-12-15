@@ -1615,8 +1615,17 @@ class MediaSourcePickerActivity : Activity() {
             store.clear(key)
             store.markFinished(key)
             store.saveLast(watchKey, key)
-            if (markWatched && watchKey.isNotBlank() && watchKey !in prefs.watched) prefs.watched = prefs.watched + watchKey
-            WatchHistory(applicationContext).finished(film, key)
+            // The lists are read and written again off the main thread: the player calls this
+            // while the credits play, and a hitch there is seen.
+            val app = applicationContext
+            val watchedKey = watchKey.takeIf { markWatched && it.isNotBlank() }
+            Thread {
+                try {
+                    if (watchedKey != null && watchedKey !in prefs.watched) prefs.watched = prefs.watched + watchedKey
+                    WatchHistory(app).finished(film, key)
+                } catch (_: Throwable) {
+                }
+            }.start()
             Sleep.playbackFinished(applicationContext)
             if (markWatched) justFinished = true
         }

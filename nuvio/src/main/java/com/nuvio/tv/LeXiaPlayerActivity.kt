@@ -413,7 +413,26 @@ class LeXiaPlayerActivity : ComponentActivity() {
             var putBack = 0
             var lastPutBack = 0L
             var forcedDone = false
+            var of = ""
+            var url = ""
             viewModel.uiState.collect { st ->
+                // Another episode, or another file (a source switch): the film's own subtitles are
+                // numbered anew there, so a pinned number would put on whatever is in that place
+                // (another language). An add-on's subtitle of the same episode, and "Kapalı", carry over.
+                val what = "${st.currentSeason}:${st.currentEpisode}"
+                val file = st.currentStreamUrl.orEmpty()
+                val held = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
+                if (of.isNotEmpty() && what != of) {
+                    // "Kapalı" holds on; a subtitle of the last episode does not.
+                    if (held?.key != "off") com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin = null
+                    forcedDone = false
+                    putBack = 0
+                } else if (url.isNotEmpty() && file.isNotEmpty() && file != url && held != null && held.key.startsWith("t:")) {
+                    com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin = null
+                    putBack = 0
+                }
+                of = what
+                if (file.isNotEmpty()) url = file
                 val now = com.nuvio.tv.ui.screens.player.lexiaSubtitleNow(st)
                 val pin = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
                 val clock = android.os.SystemClock.elapsedRealtime()

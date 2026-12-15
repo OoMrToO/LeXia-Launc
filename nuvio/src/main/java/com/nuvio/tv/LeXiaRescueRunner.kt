@@ -34,6 +34,7 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -93,11 +94,15 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
             val st = viewModel.uiState.value
             val t = viewModel.playbackTimeline.value
             if (t.isLive) continue
-            val exo = viewModel.exoPlayer
-            val paused = exo?.playWhenReady == false || st.showPauseOverlay
+            val mpv = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false)
+            val exo = if (mpv) null else viewModel.exoPlayer
+            val loading = st.isBuffering || st.showLoadingOverlay
+            // The other engine (mpv) has no ExoPlayer: its pause is "not playing, not loading". Its
+            // pause screen does not come while a panel is open, so that alone was not enough: a
+            // pause with the sound panel open looked frozen and the source was switched under it.
+            val paused = (if (mpv) !st.isPlaying && !loading else exo?.playWhenReady == false) || st.showPauseOverlay
             val seeking = st.showSeekOverlay || st.pendingSeekPosition != null || st.pendingPreviewSeekPosition != null
             if (seeking) policy.seeked()
-            val loading = st.isBuffering || st.showLoadingOverlay
             val now = android.os.SystemClock.elapsedRealtime()
             if (st.isPlaying && !loading && playedAt < 0) playedAt = now
             // Broken after it played: an error the player's own recovery did not clear in a few
@@ -262,7 +267,10 @@ private suspend fun rescue(
     }
     if (good.isEmpty()) good.addAll(options.filter { it.url !in run.tried }.take(1))
     // The viewer paused while LeXia looked: nothing is changed under them.
-    if (viewModel.exoPlayer?.playWhenReady == false) {
+    val stNow = viewModel.uiState.value
+    val mpvPaused = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false) &&
+        !stNow.isPlaying && !stNow.isBuffering && !stNow.showLoadingOverlay
+    if (mpvPaused || stNow.showPauseOverlay || (!mpvPaused && viewModel.exoPlayer?.playWhenReady == false)) {
         say(null)
         policy.rest(30_000L)
         return
