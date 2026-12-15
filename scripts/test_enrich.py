@@ -11,6 +11,40 @@ GEMINI = enrich.gemini
 
 
 class EnrichTest(unittest.TestCase):
+    def test_morning_check_takes_off_what_does_not_belong(self):
+        films = [{"type": "movie", "id": i, "title": f"Film {i}", "release": "2026-01-01", "cert": "Genel"} for i in range(1, 10)]
+        films.append({"type": "movie", "id": 99, "title": "Gelecek", "release": "2026-12-18"})
+        films.append({"type": "tv", "id": 98, "title": "Dizi"})
+        d = {"top10": films}
+        enrich.calls = 0
+        enrich.gemini = lambda rows, prompt=None, schema=None: [
+            {"id": "chk:top10:movie:1", "fits": False, "sure": True, "reason": "Belgesel kısa", "cert": ""},
+            {"id": "chk:top10:movie:2", "fits": False, "sure": False, "reason": "Emin değil", "cert": ""},
+            {"id": "chk:top10:movie:3", "fits": True, "sure": False, "reason": "", "cert": "18+"},
+            {"id": "chk:top10:movie:4", "fits": True, "sure": False, "reason": "", "cert": "Uydurma"},
+        ]
+        cache = {}
+        self.assertEqual(4, enrich.check(d, cache, "2026-12-15"))
+        dropped, certs = enrich.apply_check(d, cache, "2026-12-15")
+        ids = [x["id"] for x in d["top10"]]
+        self.assertEqual(3, dropped)
+        self.assertNotIn(1, ids)
+        self.assertIn(2, ids)
+        self.assertNotIn(99, ids)
+        self.assertNotIn(98, ids)
+        self.assertEqual("18+", d["top10"][1]["cert"])
+        self.assertEqual("Genel", d["top10"][2]["cert"])
+        self.assertEqual(1, certs)
+        # Asked once: the next morning uses the kept answer.
+        enrich.gemini = lambda rows, prompt=None, schema=None: self.fail("sordu")
+        self.assertEqual(0, enrich.check(d, cache, "2026-12-16"))
+
+    def test_morning_check_never_thins_a_short_row(self):
+        d = {"cinema": [{"type": "movie", "id": i, "title": f"F{i}"} for i in range(1, 7)]}
+        cache = {f"chk:cinema:movie:{i}": {"ok": False, "why": "x", "c": "", "seen": "2026-12-15"} for i in range(1, 7)}
+        self.assertEqual((0, 0), enrich.apply_check(d, cache, "2026-12-15"))
+        self.assertEqual(6, len(d["cinema"]))
+
     def test_readable_titles(self):
         self.assertFalse(enrich.readable("เพลิงพระนาง"))
         self.assertTrue(enrich.readable("Şeytanın Saati"))
