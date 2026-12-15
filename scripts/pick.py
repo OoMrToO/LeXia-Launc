@@ -1188,7 +1188,7 @@ def main():
         c["genres"] = [names[g] for g in c["genre_ids"] if g in names]
     picks = choose(cands)
     # Top 10: this week's most watched, in TMDB's trending order.
-    top = [c for c in cands if c.get("poster")][:10]
+    top = [c for c in cands if c.get("poster")][:20]
 
     cache = {}
 
@@ -1224,7 +1224,9 @@ def main():
         # Today's films are suggestions to watch: none whose Turkish release is still ahead
         # (those are in "soon"); TMDB's worldwide date can come months before Turkey's.
         "picks": [e for e in (full(c) for c in picks) if not e.get("release") or e["release"] <= today][:COUNT],
-        "top10": [full(c) for c in top],
+        # Most watched means out: a film still coming to Turkey (TMDB's trending lists the much-awaited
+        # ones too) stays out of it; the next ones in TMDB's order fill its place.
+        "top10": [e for e in (full(c) for c in top) if not e.get("release") or e["release"] <= today][:10],
         "top10tv": [full(c) for c in shows],
         "cinema": [full(c) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.

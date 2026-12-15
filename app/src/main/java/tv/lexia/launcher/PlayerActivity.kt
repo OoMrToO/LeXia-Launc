@@ -79,6 +79,12 @@ class PlayerActivity : Activity() {
         private const val EXTRA_FROM_LIST = "media.from.list"
         private const val EXTRA_LOGO = "media.logo"
         private const val EXTRA_FILM_TITLE = "media.film.title"
+        private const val EXTRA_TOKEN = "media.token"
+        /**
+         * Made anew each time LeXia starts and known only inside it: another app that opens this
+         * player (it is open to every app's videos) cannot pass LeXia's own record keys with it.
+         */
+        private val TOKEN = java.util.UUID.randomUUID().toString()
 
         /** The video could not be played and the viewer asked for another source. */
         const val RESULT_FAILED = RESULT_FIRST_USER
@@ -125,6 +131,7 @@ class PlayerActivity : Activity() {
                 "Yalnızca HTTP(S), content:// ve file:// video adresleri oynatılabilir."
             }
             return Intent(context, PlayerActivity::class.java)
+                .putExtra(EXTRA_TOKEN, TOKEN)
                 .putExtra(EXTRA_URI, mediaUri)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_KEY, mediaKey)
@@ -285,6 +292,11 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened by another app: only its video address counts. LeXia's extras (watch records,
+        // "watched" marks, the next episode) are not taken from outside.
+        if (intent.getStringExtra(EXTRA_TOKEN) != TOKEN) {
+            intent = Intent(Intent.ACTION_VIEW).setDataAndType(intent.data, intent.type)
+        }
         ui = Ui(this)
         prefs = Prefs(this)
         store = MediaPlaybackStore(this)
@@ -323,12 +335,25 @@ class PlayerActivity : Activity() {
 
     // ---------- Player ----------
 
+    /** A file in LeXia's own folder (settings, records): never opened, whoever asks. */
+    private fun insideLeXia(uri: Uri): Boolean {
+        if (!uri.scheme.equals("file", true)) return false
+        val path = uri.path ?: return true
+        return try {
+            val own = java.io.File(applicationInfo.dataDir).canonicalPath
+            val f = java.io.File(path).canonicalPath
+            f == own || f.startsWith("$own/") || f.startsWith("/data/data/") || f.startsWith("/data/user/")
+        } catch (e: Exception) {
+            true
+        }
+    }
+
     private fun startPlayer() {
         if (player != null) return
         // Opened by LeXia with an extra, or by another app with a VIEW intent.
         val address = intent.getStringExtra(EXTRA_URI).orEmpty().ifBlank { intent.dataString.orEmpty() }
         val uri = Uri.parse(address)
-        if (address.isBlank() || !isSupportedUri(uri)) {
+        if (address.isBlank() || !isSupportedUri(uri) || insideLeXia(uri)) {
             Glass.toast(this, "Geçersiz video adresi", long = true)
             finish()
             return

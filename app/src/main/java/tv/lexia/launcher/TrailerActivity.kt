@@ -812,11 +812,17 @@ class TrailerActivity : Activity() {
         if (!webLoaded) {
             load(w, startSec)
         } else {
-            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};play('$id')", null)
+            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};play('${jsId(id)}')", null)
             handler.removeCallbacks(giveUp)
             handler.postDelayed(giveUp, 15000)
         }
     }
+
+    /**
+     * A YouTube id as it may stand in the page's code: only its own letters. Ids come from add-ons and
+     * searches too; one with a quote in it could have run its own code in the player page.
+     */
+    private fun jsId(v: String) = v.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun ensureWeb(): WebView? {
@@ -893,7 +899,7 @@ class TrailerActivity : Activity() {
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
-            function onYouTubeIframeAPIReady(){mk(0,'$id',$start);}
+            function onYouTubeIframeAPIReady(){mk(0,'${jsId(id)}',$start);}
             // Subtitles only in Turkish: a Turkish track if the video has one, otherwise none at all.
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};

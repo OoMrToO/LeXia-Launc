@@ -4,10 +4,34 @@
 // a capped answer. Anything else is refused before Gemini is asked.
 const MODELS = new Set(["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]);
 const MAX_BODY = 24 * 1024;
+// Only LeXia sends this header (Smart.kt). It is no secret, but a stranger who found the address
+// cannot use the door as a free Gemini without first reading the APK.
+const CLIENT = "lexia-tv";
+// At most this many questions per address in ten minutes (a TV asks a few a day). Kept in this
+// worker's memory: not exact across Cloudflare's machines, but it stops a loop emptying the quota.
+const LIMIT = 30;
+const WINDOW_MS = 10 * 60 * 1000;
+const seen = new Map();
+
+function tooMany(ip) {
+  const now = Date.now();
+  if (seen.size > 5000) {
+    for (const [k, v] of seen) if (now - v.at > WINDOW_MS) seen.delete(k);
+  }
+  const e = seen.get(ip);
+  if (!e || now - e.at > WINDOW_MS) {
+    seen.set(ip, { at: now, n: 1 });
+    return false;
+  }
+  e.n += 1;
+  return e.n > LIMIT;
+}
 
 export async function onRequestPost({ request, env }) {
   const key = (env.GEMINI_KEY || "").trim();
   if (!key) return new Response("off", { status: 403 });
+  if (request.headers.get("X-LeXia") !== CLIENT) return new Response("who", { status: 403 });
+  if (tooMany(request.headers.get("CF-Connecting-IP") || "?")) return new Response("slow", { status: 429 });
   const model = new URL(request.url).searchParams.get("model") || "";
   if (!MODELS.has(model)) return new Response("model", { status: 404 });
   const text = await request.text();

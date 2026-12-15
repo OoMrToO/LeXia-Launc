@@ -164,7 +164,7 @@ internal object SeasonDone {
         d.setContentView(root)
         d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         d.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        d.show()
+        Dialogs.safeShow(d)
 
         // The series' picture fades in; its colour lights the name and the main button.
         Img.load(a, Img.backdropSize(a.resources.displayMetrics.widthPixels),

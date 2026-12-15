@@ -54,9 +54,11 @@ object Smart {
             c.requestMethod = "POST"
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
+            // The door answers only LeXia (functions/ai.js).
+            c.setRequestProperty("X-LeXia", "lexia-tv")
             c.outputStream.use { it.write(body) }
             val code = c.responseCode
-            code to if (code == 200) c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8) else ""
+            code to if (code == 200) Net.readCapped(c.inputStream, 512 * 1024).toString(Charsets.UTF_8) else ""
         } finally {
             c.disconnect()
         }

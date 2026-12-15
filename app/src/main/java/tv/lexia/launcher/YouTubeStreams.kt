@@ -235,8 +235,8 @@ internal object YouTubeStreams {
             .build()
         http.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "player service answered ${response.code}" }
-            val text = response.body?.string().orEmpty()
-            check(text.length <= 3_000_000) { "player answer is too large" }
+            // Capped while reading, not after: a runaway answer cannot fill a weak TV's memory.
+            val text = response.body?.byteStream()?.let { Net.readCapped(it, 3_000_000).toString(Charsets.UTF_8) }.orEmpty()
             return JSONObject(text)
         }
     }

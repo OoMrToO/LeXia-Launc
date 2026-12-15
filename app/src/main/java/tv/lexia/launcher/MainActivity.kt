@@ -5136,7 +5136,7 @@ class MainActivity : Activity() {
                 val tv = o.optJSONArray("top10tv")
                 Pick.all(tv).filterTo(topTv) { !Remote.isHidden(it) }
                 val arr = o.optJSONArray("top10")
-                Pick.all(arr).filterTo(top) { !Remote.isHidden(it) }
+                Pick.all(arr).filterTo(top) { !Remote.isHidden(it) && !it.notOutYet() }
             } catch (e: Exception) {
             }
             // Title logos are small; fetch them first so the hero doesn't jump.

@@ -1804,7 +1804,8 @@ class SettingsActivity : Activity() {
                 "Uygulama bir kez kapandıysa nedeni burada saklanır. OK ile göster.",
                 value = {
                     val f = App.crashFile(this)
-                    if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var" else "Yok"
+                    if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var"
+                    else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı" else "Yok"
                 },
                 action = { showCrash() }
             ),
@@ -1846,13 +1847,19 @@ class SettingsActivity : Activity() {
 
     private fun showCrash() {
         val f = App.crashFile(this)
-        if (!f.exists()) {
+        // A background job's fault (LeXia stayed open) comes after the last close, when there is one.
+        val quiet = java.io.File(filesDir, "last_background_fault.txt")
+        if (!f.exists() && !quiet.exists()) {
             Glass.toast(this, "Kayıtlı hata yok")
             return
         }
-        val text = try { f.readText() } catch (e: Exception) { "" }
+        val text = listOfNotNull(
+            if (f.exists()) try { f.readText() } catch (e: Exception) { "" } else null,
+            if (quiet.exists()) try { "ARKA PLANDA (LeXia kapanmadı)\n" + quiet.readText() } catch (e: Exception) { null } else null
+        ).joinToString("\n\n")
         Dialogs.message(this, "Son hata", text, primary = "Kapat", secondary = "Sil", onSecondary = {
             f.delete()
+            quiet.delete()
             refreshValues()
         })
     }

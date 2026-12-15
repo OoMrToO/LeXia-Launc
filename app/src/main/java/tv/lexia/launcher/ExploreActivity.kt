@@ -1033,7 +1033,7 @@ class ExploreActivity : Activity() {
     /** What the showcase turns through: new and much-liked ones with a picture, the best first. */
     private fun showcaseOf(today: List<Pick>, mine: List<Pick>): List<Pick> {
         val fresh = today.filter { val d = days(it); d != null && d in -60..0 && it.imdb >= 6.5 }.sortedByDescending { it.imdb }
-        val top = mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") }
+        val top = mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") && !it.notOutYet() }
         val best = today.filter { it.imdb >= 7.5 }.sortedByDescending { it.imdb }
         return (fresh.take(3) + top.take(3) + best).filter { it.backdrop.isNotEmpty() }.distinctBy { it.key }.take(6)
     }
@@ -1101,7 +1101,7 @@ class ExploreActivity : Activity() {
         // "Kaldığın yerden" lives on the home screen and in Kütüphanem; Keşfet is for finding new things (13 Aralık).
         // Order (13 Aralık, owner's choice): the week's most watched first, then what is new and
         // coming on streaming in one row; platform arrivals live in the Platformlar tab.
-        val top = if (!sub) mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") }
+        val top = if (!sub) mine.filter { from(it, if (kind == "tv") "top10tv" else "top10") && !it.notOutYet() }
         else today.sortedByDescending { it.imdb }
         addRow(
             when {
@@ -1460,6 +1460,19 @@ class ExploreActivity : Activity() {
      * A row of posters (20 at first). [more], when given, brings the next TMDB page at the row's end:
      * titles already on the page are left out.
      */
+    /** Each card's ◀/▶ goes to its neighbour in [line]; the last card's ▶ stays on it. */
+    private fun chainRow(line: android.view.ViewGroup) {
+        val boxes = (0 until line.childCount).mapNotNull { i ->
+            val c = line.getChildAt(i)
+            ((c.tag as? View) ?: c).takeIf { it.isFocusable }
+        }
+        for (b in boxes) if (b.id == View.NO_ID) b.id = View.generateViewId()
+        boxes.forEachIndexed { i, b ->
+            b.nextFocusRightId = (boxes.getOrNull(i + 1) ?: b).id
+            b.nextFocusLeftId = boxes.getOrNull(i - 1)?.id ?: View.NO_ID
+        }
+    }
+
     private fun addRow(title: String, items: List<Pick>, style: Style = Style.POSTER, more: ((Int) -> List<Pick>)? = null) {
         if (defer { addRow(title, items, style, more) }) return
         val online = more != null && BuildConfig.TMDB_API_KEY.isNotBlank()
@@ -1480,6 +1493,12 @@ class ExploreActivity : Activity() {
         line.clipChildren = false
         line.clipToPadding = false
         line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+        // ◀/▶ stay in the row: the next card, and at the row's end the last one keeps the remote.
+        // Left to Android, ▶ in the Top 10 row (the number before each poster) fell to the row below.
+        line.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) = chainRow(line)
+            override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
+        })
         val scroll = android.widget.HorizontalScrollView(this)
         scroll.isHorizontalScrollBarEnabled = false
         scroll.clipChildren = false

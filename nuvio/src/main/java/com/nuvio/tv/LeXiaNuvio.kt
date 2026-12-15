@@ -103,12 +103,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
@@ -216,16 +211,11 @@ object LeXiaNuvio {
 
     private fun addonClient(context: Context): OkHttpClient = permissiveClient ?: synchronized(this) {
         permissiveClient ?: run {
-            val trustAll = object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            }
-            val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustAll), SecureRandom()) }
+            // Add-on addresses often carry the user's own keys: their certificates are checked
+            // (the TV's list plus the two Let's Encrypt roots in network_security_config), so a
+            // stranger on the network cannot pose as the add-on. Before, every certificate passed.
             okHttpClient(context).newBuilder()
                 .cache(Cache(File(context.cacheDir, "addon_http_cache"), 50L * 1024 * 1024))
-                .sslSocketFactory(ssl.socketFactory, trustAll)
-                .hostnameVerifier { _, _ -> true }
                 .build().also { permissiveClient = it }
         }
     }
