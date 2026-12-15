@@ -1496,7 +1496,8 @@ class DetailActivity : Activity() {
         }
         val fx = Fx.decorate(ui, card, D.CARD)
         // "TBA" (a name not given yet): just its number.
-        val noName = e.title.isBlank() || e.title.trim().equals("TBA", true) || e.title.trim().equals("TBD", true)
+        val noName = e.title.isBlank() || e.title.trim().equals("TBA", true) || e.title.trim().equals("TBD", true) ||
+            GENERIC_EPISODE.matches(e.title.trim())
         val title = ui.text(if (noName) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + e.title, 18, C.TEXT, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END

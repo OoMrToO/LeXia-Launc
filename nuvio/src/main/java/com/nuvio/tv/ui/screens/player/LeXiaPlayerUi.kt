@@ -79,7 +79,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.onPlaced
-import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import coil3.request.transformations
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -454,7 +453,7 @@ private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Al
     } else {
         Text(
             title,
-            style = TextStyle(fontFamily = InterFamily, fontSize = (height * 0.5f).coerceIn(26f, 40f).sp, fontWeight = FontWeight.Bold, color = Color.White),
+            style = cinemaTitle((height * 0.56f).coerceIn(28f, 44f)),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -1164,7 +1163,7 @@ internal fun LeXiaPlayerControls(
                         val meta = buildString {
                             if (series) {
                                 append("${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm")
-                                uiState.currentEpisodeTitle?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                realEpisodeTitle(uiState.currentEpisodeTitle)?.let { append(" · $it") }
                             } else {
                                 uiState.releaseYear?.takeIf { it.isNotBlank() }?.let { append(it) }
                                 source?.let { if (isNotBlank()) append(" · "); append(it) }
@@ -1716,7 +1715,7 @@ internal fun LeXiaPauseOverlay(
                     if (series) {
                         Text(
                             "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
-                                (uiState.currentEpisodeTitle?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                                (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
                             style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1816,7 +1815,7 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
             if (series) {
                 Text(
                     "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
-                        (uiState.currentEpisodeTitle?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                        (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
                     style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1888,7 +1887,7 @@ private fun PauseLogo(logo: String?, title: String, textAlign: TextAlign = TextA
     } else {
         Text(
             title,
-            style = TextStyle(fontFamily = InterFamily, fontSize = (44f - 12f * small).sp, fontWeight = FontWeight.Light, color = Color.White, letterSpacing = 0.6.sp),
+            style = cinemaTitle(62f - 22f * small),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,
@@ -1974,7 +1973,7 @@ internal fun LeXiaPostPlayOverlay(
         if (count != null && count > total) total = count
         val context = androidx.compose.ui.platform.LocalContext.current
         val name = if (next.isOtherType) next.title
-            else "${next.season}. Sezon ${next.episode}. Bölüm" + next.title.localizeEpisodeTitle(context).takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            else "${next.season}. Sezon ${next.episode}. Bölüm" + realEpisodeTitle(next.title)?.let { " · $it" }.orEmpty()
         val status = when {
             still -> count?.let { "$it sn içinde duracak" }
             !next.hasAired && !next.unairedMessage.isNullOrBlank() -> next.unairedMessage
@@ -2140,4 +2139,43 @@ private fun PostPlayButton(
         }
         Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = fg))
     }
+}
+
+/** A real episode name, or null for a stand-in ("Episode 1", "Bölüm 1"): the season and episode already say that. */
+private val standInEpisode = Regex("^(\\d+\\.\\s*)?(bölüm|episode|episodio|épisode|folge)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
+
+internal fun realEpisodeTitle(title: String?): String? =
+    title?.trim()?.takeIf { it.isNotEmpty() && !standInEpisode.matches(it) && !it.equals("TBA", true) && !it.equals("TBD", true) }
+
+/**
+ * A name with no logo, as on the home screen and the film page (sinematik evren): the cinema letter
+ * (Oswald, as on posters), a little air between the letters and a soft halo in the film's colour.
+ */
+@Composable
+private fun cinemaTitle(size: Float): TextStyle {
+    val assets = LocalContext.current.assets
+    val family = remember(assets) {
+        try {
+            androidx.compose.ui.text.font.FontFamily(
+                androidx.compose.ui.text.font.Font(
+                    "fonts/Oswald.ttf", assets, FontWeight.SemiBold,
+                    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(560))
+                )
+            )
+        } catch (_: Exception) {
+            InterFamily
+        }
+    }
+    val accent = LeXiaCinema.accent
+    val halo = if (accent == 0) Color.Black.copy(alpha = 0.55f)
+        else androidx.compose.ui.graphics.lerp(Color(accent), Color.Black, 0.35f).copy(alpha = 0.75f)
+    return TextStyle(
+        fontFamily = family,
+        fontSize = size.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        letterSpacing = (size * 0.03f).sp,
+        lineHeight = (size * 1.05f).sp,
+        shadow = Shadow(halo, Offset(0f, 2f), 28f)
+    )
 }
