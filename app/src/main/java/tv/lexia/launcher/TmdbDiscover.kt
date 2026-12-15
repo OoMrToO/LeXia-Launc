@@ -158,7 +158,13 @@ internal object TmdbDiscover {
         return map
     }
 
-    internal fun canonicalGenreNames(kind: String, name: String): List<String> {
+    /** A few dozen genre names in all: each worked out once. */
+    private val canonical = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    internal fun canonicalGenreNames(kind: String, name: String): List<String> =
+        canonical.getOrPut("$kind|$name") { canonicalGenreNamesNow(kind, name) }
+
+    private fun canonicalGenreNamesNow(kind: String, name: String): List<String> {
         val key = genreKey(name)
         return when (key) {
             "aksiyonmacera", "aksiyonvemacera", "actionadventure" -> listOf("Aksiyon", "Macera")
@@ -194,9 +200,14 @@ internal object TmdbDiscover {
     }
     internal fun canonicalGenreName(name: String): String = canonicalGenreNames("", name).first()
     /** "Suç" → "suc", "Savaş & Politika" → "savaspolitika": Turkish letters folded so TMDB's Turkish names match. */
-    private fun genreKey(name: String): String = name.lowercase(java.util.Locale("tr", "TR"))
+    // Compiled once: it was compiled again for every genre of every film read (TV, 15 Aralık: the film
+    // list read at start froze LeXia for seconds, "Sayfa yanıt vermedi").
+    private val notLetter = Regex("[^\\p{L}\\p{N}]+")
+    private val trLocale = java.util.Locale("tr", "TR")
+
+    private fun genreKey(name: String): String = name.lowercase(trLocale)
         .replace('ç', 'c').replace('ş', 's').replace('ğ', 'g').replace('ı', 'i').replace('ö', 'o').replace('ü', 'u')
-        .replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        .replace(notLetter, "")
 
     private fun genreIdsFor(kind: String, names: String): List<Int> {
         val map = genreIds(kind)

@@ -789,12 +789,8 @@ class MediaSourcePickerActivity : Activity() {
         val still = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         frame.addView(still, android.widget.FrameLayout.LayoutParams(-1, -1))
         card.addView(frame, LinearLayout.LayoutParams(dp(256), dp(144)).apply { rightMargin = dp(22) })
-        // No still yet (a series not out): the series' own picture, dimmed, instead of an empty box.
-        if (episode.thumbnail.isNotBlank()) Img.load(this, "w300", episode.thumbnail, dp(256), still)
-        else if (film.backdrop.isNotBlank()) {
-            still.alpha = 0.5f
-            Img.load(this, "w300", film.backdrop, dp(256), still)
-        }
+        // No still yet (a series just out): the series' own picture dimmed, or a title card ([EpisodeStill]).
+        EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat())
         val named = !placeholderName(episode.title)
         val progress = playback.progress(episode.id)
         val finished = progress == null && playback.isFinished(episode.id)
