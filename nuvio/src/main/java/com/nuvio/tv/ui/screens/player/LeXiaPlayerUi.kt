@@ -788,7 +788,9 @@ private fun LeXiaBar(
     accent: Color,
     focused: Boolean,
     bubble: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Giriş and jenerik stretches ([com.nuvio.tv.LeXiaSound.marks]); none when not known. */
+    marks: List<com.nuvio.tv.LeXiaSound.Mark> = emptyList()
 ) {
     val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val buffer = if (duration > 0) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -811,6 +813,13 @@ private fun LeXiaBar(
                         Brush.horizontalGradient(listOf(accent.copy(alpha = 0.85f), lerp(accent, Color.White, 0.55f))),
                         size = Size(size.width * shown, size.height)
                     )
+                    // Giriş (lighter) and jenerik (fainter) stretches, over the played part too.
+                    marks.forEach { m ->
+                        drawRect(
+                            Color.White.copy(alpha = if (m.credits) 0.20f else 0.34f),
+                            Offset(size.width * m.from, 0f), Size(size.width * (m.to - m.from), size.height)
+                        )
+                    }
                     if (duration > 0) chapters.forEach { c ->
                         val f = c.startMs.toFloat() / duration
                         if (f > 0f && f < 1f) drawRect(Color.Black.copy(alpha = 0.55f), Offset(size.width * f - 1f, 0f), Size(2f, size.height))
@@ -1251,9 +1260,17 @@ internal fun LeXiaPlayerControls(
                         }
                         .focusable()
                 ) {
+                    val skips = viewModel.controller.skipIntervals
+                    val marks = remember(skips, timeline.duration) {
+                        com.nuvio.tv.LeXiaSound.marks(skips.map { Triple(it.startTime, it.endTime, it.type) }, timeline.duration)
+                    }
                     LeXiaBar(
                         timeline.currentPosition, timeline.duration, timeline.bufferedPosition, uiState.chapters,
-                        accent, barFocused, seekDelta.takeIf { it != 0L }?.let { "${formatTime(timeline.currentPosition)}  ·  ${seekLabel(it)}" }
+                        accent, barFocused, seekDelta.takeIf { it != 0L }?.let {
+                            val inMark = com.nuvio.tv.LeXiaSound.at(marks, timeline.currentPosition, timeline.duration)
+                            "${formatTime(timeline.currentPosition)}  ·  ${seekLabel(it)}" + (inMark?.let { m -> "  ·  ${m.label}" } ?: "")
+                        },
+                        marks = marks
                     )
                 }
                 if (uiState.showChapterTitle) {
