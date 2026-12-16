@@ -148,6 +148,10 @@ def choose_logo(logos, turkish=False, original=""):
             continue
         if original and original not in ("en", "tr") and lang == "en":
             continue
+        # Only Turkish, English, the film's own language or a language-free mark (TV, 16 Aralık:
+        # the Swedish "Permafrost" came with its Chinese mark when every language was fetched).
+        if lang and lang not in ("tr", "en", original):
+            continue
         aspect = float(x.get("aspect_ratio") or 0)
         if 0 < aspect < 1.2:
             continue
