@@ -1564,7 +1564,7 @@ class DetailActivity : Activity() {
         val fx = Fx.decorate(ui, card, D.CARD)
         // As the episode cards: the name, then a quiet line (year · IMDb).
         val title = ui.text(p.title, 18, C.TEXT, 600)
-        title.maxLines = 1
+        title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.75f
         card.setOnFocusChangeListener { v, f ->

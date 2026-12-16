@@ -121,14 +121,22 @@ def trailer_of(c):
 def logo_of(c):
     """Title artwork (PNG), Turkish first, like the Apple TV app."""
     try:
-        logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language="tr,en,null").get("logos", [])
+        orig = (c.get("lang") or "").lower()
+        langs = ",".join(dict.fromkeys(x for x in ("tr", orig, "en", "null") if x))
+        logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language=langs).get("logos", [])
     except Exception:
         return ""
-    return choose_logo(logos, c.get("lang") == "tr")
+    return choose_logo(logos, c.get("lang") == "tr", c.get("lang") or "")
 
 
-def choose_logo(logos, turkish=False):
-    """Choose a usable title mark; SVG and wrong-language wordmarks are not used."""
+def choose_logo(logos, turkish=False, original=""):
+    """Choose a usable title mark; SVG and wrong-language wordmarks are not used.
+
+    A film made in another language (Spanish, Korean…) does not get an English mark: it would
+    show a name the viewer never sees on the card (TV, 16 Aralık: "Başkalarının Adına" under a
+    "PROXIES" mark). Turkish first, then the film's own language; else no mark (the name is written).
+    """
+    original = (original or "").lower()
     usable = []
     for x in logos:
         # TMDB's image names are case-sensitive: only the check is in lower case, the name is kept as it is.
@@ -138,11 +146,13 @@ def choose_logo(logos, turkish=False):
             continue
         if turkish and lang not in ("", "tr"):
             continue
+        if original and original not in ("en", "tr") and lang == "en":
+            continue
         aspect = float(x.get("aspect_ratio") or 0)
         if 0 < aspect < 1.2:
             continue
         score = float(x.get("vote_average") or 0)
-        rank = 0 if lang == "tr" else (1 if lang == "en" else 2)
+        rank = 0 if lang == "tr" else (1 if lang == "en" or (original and lang == original) else 2)
         usable.append((rank, -score, aspect, path))
     if not usable:
         return ""

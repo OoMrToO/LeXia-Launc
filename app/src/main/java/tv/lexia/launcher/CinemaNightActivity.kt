@@ -596,7 +596,8 @@ class CinemaNightActivity : Activity() {
         }
         shownNow.add(p.key)
         keepAway(p.key, SHOWN_MS)
-        Taste.offered(this, p.key)
+        val app = applicationContext
+        Perf.later("offered-${p.key}") { Taste.offered(app, p.key) }
         film = p
         stopTrailer()
         queueTrailer()

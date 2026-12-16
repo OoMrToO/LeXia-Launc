@@ -284,6 +284,9 @@ class MediaSourcePickerActivity : Activity() {
         renderStreams()
     }
 
+    /** This page's record of where the film stops, handed to the player. */
+    private var progressRecord: LeXiaProgress? = null
+
     /** Sources that came while the player was up; put on the page when it closes. */
     private var heldPart: List<MediaStream>? = null
 
@@ -291,6 +294,9 @@ class MediaSourcePickerActivity : Activity() {
         if (LeXiaNuvio.nextEpisodeSoon === nextSoon) LeXiaNuvio.nextEpisodeSoon = null
         if (com.nuvio.tv.LeXiaRescue.options === rescueOptions) com.nuvio.tv.LeXiaRescue.options = null
         if (com.nuvio.tv.LeXiaRescue.report === rescueReport) com.nuvio.tv.LeXiaRescue.report = null
+        // The player keeps its own copy once it starts; left here, the closed page (its pictures and
+        // lists) stayed in memory until the next film.
+        if (isFinishing && LeXiaPlayerActivity.progress === progressRecord) LeXiaPlayerActivity.progress = null
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         super.onDestroy()
@@ -528,10 +534,21 @@ class MediaSourcePickerActivity : Activity() {
             )
             return
         }
-        if (repository.installedAddons().isEmpty() && nuvioRepository.installedRepositories().isEmpty()) {
-            showNoAddons()
-            return
+        // The add-on lists are read on a worker: the provider store's first read is a file read,
+        // and on the main thread it held the page as it opened.
+        val asked = generation
+        worker.execute {
+            val none = try {
+                repository.installedAddons().isEmpty() && nuvioRepository.installedRepositories().isEmpty()
+            } catch (_: Exception) { false }
+            runOnUiThread {
+                if (asked != generation || isFinishing || isDestroyed) return@runOnUiThread
+                if (none) showNoAddons() else findContent()
+            }
         }
+    }
+
+    private fun findContent() {
         // Most add-ons know a film only by its IMDb id; without it they answer nothing.
         if (imdb.isNotEmpty()) {
             if (film.isSeries) loadEpisodes() else loadMovieStreams()
@@ -1291,10 +1308,21 @@ class MediaSourcePickerActivity : Activity() {
                 "Yalnızca düşük kaliteli kaynak bulundu",
                 "${lowHidden.size} kaynak ${prefs.playMinRes}p'nin altındaydı, gösterilmedi. " +
                     "İstersen Ayarlar › Oynatma › En düşük kalite'den değiştirebilirsin."
-            ) else showMessage(
-                if (film.isSeries) "Bu bölüm için kaynak bulunamadı" else "Oynatılabilir kaynak bulunamadı",
-                whyNothing()
-            )
+            ) else {
+                // Why nothing came is worked out on a worker: it reads the providers' store and this
+                // app's log, which held the screen for up to a second on the TV.
+                val heading = if (film.isSeries) "Bu bölüm için kaynak bulunamadı" else "Oynatılabilir kaynak bulunamadı"
+                val asked = generation
+                worker.execute {
+                    val why = try { whyNothing() } catch (_: Exception) { "Kurulu eklentiler bu yapım için oynatılabilir bir kaynak vermedi." }
+                    runOnUiThread {
+                        if (asked != generation || isFinishing || isDestroyed) return@runOnUiThread
+                        showMessage(heading, why)
+                        if (film.isSeries) addBackToEpisodes()
+                    }
+                }
+                return
+            }
             if (film.isSeries) addBackToEpisodes()
             return
         }
@@ -1629,7 +1657,7 @@ class MediaSourcePickerActivity : Activity() {
             Sleep.playbackFinished(applicationContext)
             if (markWatched) justFinished = true
         }
-        LeXiaPlayerActivity.progress = object : LeXiaProgress {
+        progressRecord = object : LeXiaProgress {
             // A place kept before episodes were named by the list's id stays under the player's name.
             override fun positionMs(key: String): Long =
                 store.resumePositionMs(local(key)).takeIf { it > 0L } ?: store.resumePositionMs(key)
@@ -1653,6 +1681,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             override fun finished(key: String) = finished(local(key))
         }
+        LeXiaPlayerActivity.progress = progressRecord
         publishCredits()
         // The audio and subtitle languages chosen in LeXia's settings, for Nuvio's player too.
         try { com.nuvio.tv.LeXiaNuvio.syncLanguages(this, prefs.playAudioLang, prefs.playSubLang, prefs.playSubSmart) } catch (_: Exception) { }

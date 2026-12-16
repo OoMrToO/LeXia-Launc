@@ -485,8 +485,9 @@ class WatchHistoryActivity : Activity() {
             }
         }
         val fx = Fx.decorate(ui, poster, D.CARD)
+        // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 21, C.TEXT2, 600)
-        title.maxLines = 1
+        title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         val sub = ui.text(lineOf(e), 16, C.TEXT3, 500)
         sub.maxLines = 1
@@ -494,7 +495,6 @@ class WatchHistoryActivity : Activity() {
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
-            Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) showHero(e, poster)
         }

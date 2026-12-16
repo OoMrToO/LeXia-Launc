@@ -115,6 +115,27 @@ object Fx {
      * rest, after a short wait, its ends fading (tvOS); otherwise it ends in "…". Call with the
      * card's focus; a name that fits never moves.
      */
+    /**
+     * A name under a poster that is too long for one line gets a little smaller until it fits (down
+     * to [minScale] of its size), then ends in "…": no sliding text cut on both sides (TV, 16 Aralık).
+     * [width] is the line's width in pixels.
+     */
+    fun fitName(t: TextView, width: Int, minScale: Float = 0.78f) {
+        t.setSingleLine(true)
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        val full = t.textSize
+        val text = t.text?.toString().orEmpty()
+        if (width <= 0 || text.isEmpty()) return
+        val paint = android.graphics.Paint(t.paint)
+        var size = full
+        while (size > full * minScale) {
+            paint.textSize = size
+            if (paint.measureText(text) <= width) break
+            size -= full * 0.04f
+        }
+        if (size != full) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, maxOf(size, full * minScale))
+    }
+
     fun marquee(t: TextView, on: Boolean) {
         if (on && !lite) {
             if (t.ellipsize == android.text.TextUtils.TruncateAt.MARQUEE && t.isSelected) return

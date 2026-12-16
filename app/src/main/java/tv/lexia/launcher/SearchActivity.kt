@@ -640,7 +640,7 @@ class SearchActivity : Activity() {
         ring.alpha = 0f
         photo.addView(ring, ui.fl(ui.match, ui.match))
         val name = ui.text(f.person, 19, C.TEXT2, 500)
-        name.maxLines = 1
+        name.maxLines = 2
         name.ellipsize = TextUtils.TruncateAt.END
         name.gravity = Gravity.CENTER
         val sub = ui.text(if (f.directing) "Yönetmen" else "Oyuncu", 16, C.TEXT3, 500)
@@ -649,7 +649,6 @@ class SearchActivity : Activity() {
             ui.lift(photo, on, 1.1f, 30)
             ring.animate().alpha(if (on) 1f else 0f).setDuration(D.FAST).start()
             name.setTextColor(if (on) C.TEXT else C.TEXT2)
-            Fx.marquee(name, on)
         }
         photo.setOnClickListener {
             remember()

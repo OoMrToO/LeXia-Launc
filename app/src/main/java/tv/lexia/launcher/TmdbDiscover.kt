@@ -248,11 +248,15 @@ internal object TmdbDiscover {
         }
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i ->
-            val p = results.optJSONObject(i)?.let { pickOf(it, kind) } ?: return@mapNotNull null
+            val p = results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } ?: return@mapNotNull null
             if (kind == "tv") {
                 val exact = exactRecentEpisodeDate(p.id, day.format(weekAgo), day.format(now))
                 if (exact.isEmpty()) null else Pick.from(p.toJson().put("release", exact))
             } else {
+                // Real films only: TMDB also lists home-made shorts with no votes (TV, 16 Aralık:
+                // "Yol", "Soğuk Cüzdan" in "Dijitalde yeni ve yakında"), as pick.py's real_film.
+                val o = results.optJSONObject(i)
+                if ((o?.optInt("vote_count") ?: 0) < 5) return@mapNotNull null
                 val exact = exactTurkeyDigitalDate(p.id)
                 if (exact !in day.format(weekAgo)..day.format(now)) null else try {
                     Pick.from(p.toJson().put("digital", exact))
@@ -292,7 +296,7 @@ internal object TmdbDiscover {
             params["with_genres"] = ids.joinToString(",")
         }
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
     /** Cached country metadata from TMDB detail endpoints. */
@@ -405,7 +409,14 @@ internal object TmdbDiscover {
     }
 
     /** Any discover list: [params] are TMDB's own (with_genres by Turkish name via [genre]). */
-    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = ""): List<Pick> {
+    /**
+     * A real release rather than a home upload: it has its own wide picture and a summary (TV,
+     * 16 Aralık: amateur shorts in Keşfet's rows, cut from a phone video, no summary).
+     */
+    internal fun looksReal(o: org.json.JSONObject): Boolean =
+        o.optString("backdrop_path").startsWith("/") && o.optString("overview").isNotBlank()
+
+    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = "", real: Boolean = true): List<Pick> {
         val all = HashMap(params)
         all["page"] = page.toString()
         all["include_adult"] = "false"
@@ -415,7 +426,9 @@ internal object TmdbDiscover {
             all["with_genres"] = ids.joinToString(",")
         }
         val results = get("discover/$kind", all)?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i ->
+            results.optJSONObject(i)?.takeIf { !real || looksReal(it) }?.let { pickOf(it, kind) }
+        }
     }
 
     internal fun today() =
@@ -520,7 +533,9 @@ internal object TmdbDiscover {
         val params = hashMapOf(
             "$date.gte" to today,
             "$date.lte" to end,
-            "sort_by" to if (kind == "tv") "first_air_date.asc" else "primary_release_date.asc"
+            // The most awaited first (then put in date order below): by date, the first pages were
+            // tiny films nobody waits for.
+            "sort_by" to "popularity.desc"
         )
         if (kind == "movie") {
             params["region"] = "TR"
@@ -543,12 +558,12 @@ internal object TmdbDiscover {
         return discover(kind, page, mapOf(
             "$date.gte" to from,
             "$date.lte" to through,
-            "sort_by" to "$date.asc",
+            "sort_by" to "popularity.desc",
             "watch_region" to "TR",
             "with_watch_providers" to providers.joinToString("|"),
             "with_watch_monetization_types" to "flatrate",
             "vote_count.gte" to "0"
-        ))
+        )).sortedBy { it.release }
     }
 
     /** TMDB's "if you liked this" for a title. */
@@ -556,7 +571,7 @@ internal object TmdbDiscover {
         if (p.id <= 0) return emptyList()
         val kind = if (p.isSeries) "tv" else "movie"
         val results = get("$kind/${p.id}/recommendations", mapOf("page" to page.toString()))?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
     /** A scene in the film's credits, from TMDB's keywords: 1 = during them, 2 = after them, 3 = both. */
@@ -705,12 +720,16 @@ internal object TmdbDiscover {
             val logos = o.optJSONObject("images")?.optJSONArray("logos")
             val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
             // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
-            val turkish = o.optString("original_language") == "tr"
+            val original = o.optString("original_language")
+            val turkish = original == "tr"
+            // Nor does a film made in another language get its English one (TV, 16 Aralık: "Başkalarının
+            // Adına" under "PROXIES"): only Turkish or language-free marks.
+            val foreign = original.isNotEmpty() && original != "en" && !turkish
             val candidates = all.filter {
                 val path = it.optString("file_path").lowercase(java.util.Locale.ROOT)
                 val lang = it.optString("iso_639_1")
                 path.startsWith("/") && path.endsWith(".png") &&
-                    (!turkish || lang.isEmpty() || lang == "tr")
+                    (!turkish || lang.isEmpty() || lang == "tr") && !(foreign && lang == "en")
             }.sortedWith(compareBy(
                 { if (it.optString("iso_639_1") == "tr") 0 else if (it.optString("iso_639_1") == "en") 1 else 2 },
                 { -it.optDouble("vote_average", 0.0) },

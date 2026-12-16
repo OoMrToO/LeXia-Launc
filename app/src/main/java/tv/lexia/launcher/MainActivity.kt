@@ -347,9 +347,13 @@ class MainActivity : Activity() {
     private val updateCheck = object : Runnable {
         override fun run() {
             Housekeeping.refreshRepos(this@MainActivity)
-            SeasonWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
-            TrailerWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
-            Follow.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
+            // Their "asked today?" checks read their stored lists: off the main thread (every return home).
+            val self = this@MainActivity
+            Thread {
+                SeasonWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
+                TrailerWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
+                Follow.refresh(self) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
+            }.start()
             Updater.check(this@MainActivity) {
                 remoteChanged()
                 showUpdatePill()
@@ -1599,8 +1603,8 @@ class MainActivity : Activity() {
         else if (playback.isAvailable(p.key)) addPlayableMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 18, C.TEXT, 600)
-        title.maxLines = 1
-        title.ellipsize = TextUtils.TruncateAt.END
+        // The row's height is fixed: a long name gets a little smaller instead of sliding (TV, 16 Aralık).
+        Fx.fitName(title, ui.u(180))
         // Apple TV's quiet rows: the name and the line under a poster show only while it has the remote.
         title.alpha = 0f
         val sub = ui.text(line, 15, C.TEXT3, 500)
@@ -1612,7 +1616,6 @@ class MainActivity : Activity() {
             ui.lift(v, f, 1.08f, 30)
             fx(f)
             shelfLight(floor, img, f)
-            Fx.marquee(title, f)
             title.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             sub.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             if (f) {
@@ -2073,9 +2076,15 @@ class MainActivity : Activity() {
         val other = Taste.outside(pool, taste).firstOrNull { o -> oneEach(best.take(2) + o).size == 3 }
         val three = if (other != null) best.take(2) + other else best.take(3)
         undecidedShownAt = System.currentTimeMillis()
-        Taste.nudged(this, "undecided")
-        three.forEach { Taste.offered(this, it.key) }
-        if (other != null) Taste.exploreShown(this, other.key)
+        // The taste notes are written off the main thread: this opens on a key press.
+        val app = applicationContext
+        val keys = three.map { it.key }
+        val exploreKey = other?.key
+        Perf.later("undecided-notes") {
+            Taste.nudged(app, "undecided")
+            keys.forEach { Taste.offered(app, it) }
+            if (exploreKey != null) Taste.exploreShown(app, exploreKey)
+        }
         val rows = three.map { p ->
             val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
             p.title to (if (p === other) "Farklı bir şey · " else "") + bits.joinToString(" · ")
@@ -2531,8 +2540,7 @@ class MainActivity : Activity() {
                 }
                 col.addView(tile, ui.ll(w, h))
                 val t = ui.text(f.title, 16, C.TEXT2, 600)
-                t.maxLines = 1
-                t.ellipsize = TextUtils.TruncateAt.END
+                Fx.fitName(t, w)
                 col.addView(t, ui.ll(w, ui.wrap, top = 8))
                 strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
             }
@@ -3099,11 +3107,24 @@ class MainActivity : Activity() {
 
     /** The "Ana Sayfa tuşunu ayarla" button: while Home goes elsewhere, on at most five days, unless turned off. */
     private fun refreshHomeNudge() {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-        val days = prefs.homeNudgeDays.split(',').filter { it.isNotEmpty() }
-        val show = prefs.setupDone && !prefs.homeNudgeOff && HomeGuide.needed(this) && (today in days || days.size < 5)
-        if (show && today !in days) prefs.homeNudgeDays = (days.takeLast(9) + today).joinToString(",")
-        homePill.visibility = if (show) View.VISIBLE else View.GONE
+        if (!prefs.setupDone || prefs.homeNudgeOff) {
+            homePill.visibility = View.GONE
+            return
+        }
+        // Asking the system which home screens there are is slow on the TV: on the quiet lane, not
+        // on each return home.
+        val app = applicationContext
+        Perf.later("home-nudge") {
+            val needed = try { HomeGuide.needed(app) } catch (_: Exception) { false }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+                val days = prefs.homeNudgeDays.split(',').filter { it.isNotEmpty() }
+                val show = needed && !prefs.homeNudgeOff && (today in days || days.size < 5)
+                if (show && today !in days) prefs.homeNudgeDays = (days.takeLast(9) + today).joinToString(",")
+                homePill.visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
     }
 
     /** Film gecesi: the countdown on the screensaver and, at the time, the full-screen card. */
@@ -6358,7 +6379,9 @@ class MainActivity : Activity() {
         updatePulse = null
         updatePill.alpha = 1f
         updatePill.visibility = View.VISIBLE
-        Updater.install(this) { showUpdateProgress(it) }
+        // Started by itself (not by a key): installed only while the home screen is in front, never
+        // in the middle of a film or a page the download outlasted.
+        Updater.install(this, auto = true) { showUpdateProgress(it) }
     }
 
     /** Each capsule's own dot, padding and plates, to come back to after the download look. */
@@ -6406,6 +6429,7 @@ class MainActivity : Activity() {
             t.setCompoundDrawables(look.dot, null, null, null)
             t.setPadding(ui.u(20), 0, ui.u(24), 0)
         }
+        t.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         t.background = if (t.isFocused) look.on else look.off
         t.setTextColor(if (t.isFocused) C.INK else C.TEXT)
     }
@@ -6440,11 +6464,12 @@ class MainActivity : Activity() {
             if (had) focusFirst()
         }
         if (updateFill == null) {
-            // A thin green line under the words, filling with the percent.
+            // A thin green line under the words, filling with the percent, on dark glass with no rim
+            // (TV photo, 16 Aralık: the rim drew an extra ring round the capsule).
             val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.parseColor("#34C759"), 2), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
             updateFill = fill
             val layers = android.graphics.drawable.LayerDrawable(arrayOf(
-                ui.round(Color.argb(172, 18, 20, 26), 28, 1, Color.argb(52, 255, 255, 255)),
+                ui.round(Color.argb(172, 18, 20, 26), 28),
                 ui.round(Color.argb(46, 255, 255, 255), 2), fill
             ))
             for (i in 1..2) {
@@ -6452,6 +6477,8 @@ class MainActivity : Activity() {
                 layers.setLayerHeight(i, maxOf(2, ui.u(3)))
                 layers.setLayerInset(i, ui.u(20), 0, ui.u(20), ui.u(7))
             }
+            // No shadow outline either: only the glass and the line.
+            updatePill.outlineProvider = null
             updatePill.background = layers
             updatePill.setCompoundDrawables(null, null, null, null)
             updatePill.setPadding(ui.u(26), 0, ui.u(26), 0)
