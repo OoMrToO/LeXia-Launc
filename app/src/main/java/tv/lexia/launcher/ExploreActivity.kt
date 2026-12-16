@@ -1821,8 +1821,10 @@ class ExploreActivity : Activity() {
         WatchMarks.add(ui, poster, marks)
         if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null)
         val fx = Fx.decorate(ui, poster, D.CARD)
+        // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
+        // "Hayatımın En Kötü Günü" slid as "n Kötü Günü", cut on both sides).
         val title = ui.text(p.title, 19, C.TEXT2, 500)
-        title.maxLines = 1
+        title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         val bits = ArrayList<String>()
         val d = days(p)
@@ -1840,14 +1842,13 @@ class ExploreActivity : Activity() {
             }
         }
         val sub = ui.text(subtitle ?: tvLine[seenKey(p)] ?: bits.joinToString("  ·  "), 16, C.TEXT3, 500)
-        sub.maxLines = 1
+        sub.maxLines = 2
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
         ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
-            Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) stage.focusOn(p)
         }
@@ -1950,9 +1951,14 @@ class ExploreActivity : Activity() {
     }
 
     private fun digitalReleaseLine(p: Pick): String {
-        val days = Episodes.daysUntil(p.digital) ?: return "Dijital yayın tarihi"
-        val date = java.text.SimpleDateFormat("d MMMM", tr)
-            .format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(p.digital)!!)
+        // A platform's own arrival has no digital day: the day it came to the platform instead
+        // (TV photo, 16 Aralık: "Dijital yayın tarihi" stood there alone).
+        val on = p.digital.ifEmpty { p.added.ifEmpty { p.release } }.take(10)
+        val days = Episodes.daysUntil(on) ?: return p.provider.ifEmpty { "Dijitalde" }
+        val date = try {
+            java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(on)!!)
+        } catch (_: Exception) { return p.provider.ifEmpty { "Dijitalde" } }
+        if (p.digital.isEmpty() && p.provider.isNotEmpty() && days <= 0) return "$date · ${p.provider}"
         return when (days) {
             0 -> "Bugün dijitalde"
             1 -> "Yarın dijitalde"
@@ -2015,6 +2021,18 @@ class ExploreActivity : Activity() {
         val view = card(p)
         val poster = view.tag as FrameLayout
         stageBox.addView(view, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END))
+        // The number's foot stays level with the poster's however many lines the name below takes.
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val below = view.height - poster.bottom
+            if (below <= 0) return@addOnLayoutChangeListener
+            for (d in listOf(fill, outline)) {
+                val lp = d.layoutParams as FrameLayout.LayoutParams
+                if (lp.bottomMargin != below) {
+                    lp.bottomMargin = below
+                    d.post { d.layoutParams = lp }
+                }
+            }
+        }
         var filling: android.animation.ValueAnimator? = null
         /** The film's colour from its poster (once it is in), kept. */
         fun accent(): Int {

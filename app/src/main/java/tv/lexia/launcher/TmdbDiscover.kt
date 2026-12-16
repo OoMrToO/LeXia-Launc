@@ -253,6 +253,10 @@ internal object TmdbDiscover {
                 val exact = exactRecentEpisodeDate(p.id, day.format(weekAgo), day.format(now))
                 if (exact.isEmpty()) null else Pick.from(p.toJson().put("release", exact))
             } else {
+                // Real films only: TMDB also lists home-made shorts with no votes (TV, 16 Aralık:
+                // "Yol", "Soğuk Cüzdan" in "Dijitalde yeni ve yakında"), as pick.py's real_film.
+                val o = results.optJSONObject(i)
+                if ((o?.optInt("vote_count") ?: 0) < 5) return@mapNotNull null
                 val exact = exactTurkeyDigitalDate(p.id)
                 if (exact !in day.format(weekAgo)..day.format(now)) null else try {
                     Pick.from(p.toJson().put("digital", exact))
@@ -705,12 +709,16 @@ internal object TmdbDiscover {
             val logos = o.optJSONObject("images")?.optJSONArray("logos")
             val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
             // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
-            val turkish = o.optString("original_language") == "tr"
+            val original = o.optString("original_language")
+            val turkish = original == "tr"
+            // Nor does a film made in another language get its English one (TV, 16 Aralık: "Başkalarının
+            // Adına" under "PROXIES"): only Turkish or language-free marks.
+            val foreign = original.isNotEmpty() && original != "en" && !turkish
             val candidates = all.filter {
                 val path = it.optString("file_path").lowercase(java.util.Locale.ROOT)
                 val lang = it.optString("iso_639_1")
                 path.startsWith("/") && path.endsWith(".png") &&
-                    (!turkish || lang.isEmpty() || lang == "tr")
+                    (!turkish || lang.isEmpty() || lang == "tr") && !(foreign && lang == "en")
             }.sortedWith(compareBy(
                 { if (it.optString("iso_639_1") == "tr") 0 else if (it.optString("iso_639_1") == "en") 1 else 2 },
                 { -it.optDouble("vote_average", 0.0) },
