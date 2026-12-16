@@ -48,6 +48,22 @@ object LeXiaPictureFit {
      */
     val sameAsBefore = androidx.compose.runtime.mutableStateOf(false)
 
+    /**
+     * TV, 16 Aralık: on the Grundig the film went black on a zoom ("çizimle"): the film moved to our
+     * picture and no frame came. When that happens the film is woken once on the new picture (its
+     * video is let go and taken back, so the decoder starts fresh on it); if still no frame comes,
+     * the usual picture comes back at once and, for this run of the app, zooms are not drawn this
+     * way again: the Görüntü note says the other player (it zooms by itself) can show them.
+     */
+    @Volatile
+    var textureFails = false
+        private set
+    val unsupported = androidx.compose.runtime.mutableStateOf(false)
+
+    /** How long the new picture may stay without a frame, before the wake-up and after it. */
+    const val FIRST_FRAME_MS = 1_500L
+    const val AFTER_WAKE_MS = 2_500L
+
     private class Fixer {
         private var player = WeakReference<PlayerView>(null)
         private var lastSearch = 0L
@@ -93,11 +109,12 @@ object LeXiaPictureFit {
             val changes = abs(scale.scaleX - 1f) > 0.01f || abs(scale.scaleY - 1f) > 0.01f
             // Tunnelled play (the frame filled by the TV itself) has no picture of its own to move.
             val need = mode != AspectMode.ORIGINAL && video != null && video > 0f && changes && exo != null &&
-                view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT
+                view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT && !textureFails
             val key = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
                 "${System.identityHashCode(ours)}|${frame.scaleX}|${frame.scaleY}"
             if (key == applied) return
             sameAsBefore.value = mode != AspectMode.ORIGINAL && video != null && video > 0f && !changes
+            unsupported.value = textureFails && mode != AspectMode.ORIGINAL && changes
 
             if (need) {
                 val tv = ours ?: useTexture(frame, exo!!) ?: return
@@ -110,6 +127,12 @@ object LeXiaPictureFit {
                 if (tv.parent !== frame) return
             } else {
                 giveBack(frame, exo)
+                if (unsupported.value) {
+                    // Nuvio's own zoom of the frame stays as it set it (some TVs show it); nothing more.
+                    status = "${modeName(mode)} · bu TV çizimle göstermedi, olağan görüntü · ${w}×$h"
+                    applied = key
+                    return
+                }
                 status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""}" +
                     (if (sameAsBefore.value) " · film zaten ekranı dolduruyor" else "") + " · ${w}×$h"
             }
@@ -124,16 +147,58 @@ object LeXiaPictureFit {
             val at = old?.let { frame.indexOfChild(it) }?.takeIf { it >= 0 }?.plus(1) ?: 0
             frame.addView(tv, at, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
             return runCatching {
+                firstFrame = false
+                exo.addListener(frameListener)
                 exo.setVideoTextureView(tv)
                 old?.visibility = View.INVISIBLE
                 texture = tv
                 textureExo = WeakReference(exo)
                 usual = WeakReference(old)
+                watch(frame, tv, exo, woken = false, FIRST_FRAME_MS)
                 tv
             }.getOrElse {
+                runCatching { exo.removeListener(frameListener) }
                 frame.removeView(tv)
                 null
             }
+        }
+
+        /** A frame reached our picture since the switch (the player says so). */
+        @Volatile private var firstFrame = false
+        private val frameListener = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { firstFrame = true }
+        }
+
+        /**
+         * After [ms], has a frame come? Only judged while the film plays (a paused film sends none).
+         * No frame: first the wake-up (video let go and taken back), then the usual picture.
+         */
+        private fun watch(frame: AspectRatioFrameLayout, tv: android.view.TextureView, exo: androidx.media3.exoplayer.ExoPlayer, woken: Boolean, ms: Long) {
+            frame.postDelayed({
+                if (texture !== tv || textureExo.get() !== exo || firstFrame) return@postDelayed
+                if (!exo.isPlaying) { watch(frame, tv, exo, woken, ms); return@postDelayed }
+                if (!woken) {
+                    status = "$status · görüntü uyandırılıyor"
+                    val before = exo.trackSelectionParameters
+                    runCatching {
+                        exo.trackSelectionParameters = before.buildUpon()
+                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true).build()
+                    }
+                    frame.postDelayed({
+                        runCatching {
+                            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false).build()
+                        }
+                    }, 250L)
+                    watch(frame, tv, exo, woken = true, AFTER_WAKE_MS)
+                } else {
+                    // Still black: the usual picture back now, and not tried again in this run.
+                    textureFails = true
+                    applied = ""
+                    giveBack(frame, exo)
+                    frame.invalidate()
+                }
+            }, ms)
         }
 
         /** Back to the usual picture (Sığdır, or a fit that changes nothing). */
@@ -145,6 +210,7 @@ object LeXiaPictureFit {
             old?.visibility = View.VISIBLE
             val owner = textureExo.get()
             textureExo = WeakReference(null)
+            runCatching { owner?.removeListener(frameListener) }
             if (owner != null && owner === exo) runCatching {
                 when (old) {
                     is android.view.SurfaceView -> exo.setVideoSurfaceView(old)

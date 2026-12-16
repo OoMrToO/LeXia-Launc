@@ -1018,7 +1018,8 @@ class MediaSourcePickerActivity : Activity() {
      */
     private val nextSoon: (Int, Int) -> Unit = { s, e ->
         runOnUiThread {
-            if (!isFinishing && !isDestroyed && s > 0 && e > 0) {
+            // Not out yet (a weekly series' next episode): nothing to look for.
+            if (!isFinishing && !isDestroyed && s > 0 && e > 0 && episodes.none { it.season == s && it.episode == e && isUnreleased(it) }) {
                 val videoId = episodes.firstOrNull { it.season == s && it.episode == e }?.id
                     ?: "${imdb.ifBlank { "tmdb:${film.id}" }}:$s:$e"
                 val app = applicationContext

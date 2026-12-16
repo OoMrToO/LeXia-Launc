@@ -279,7 +279,7 @@ object LeXiaNuvio {
 
     /** Nuvio's details source (MetaRepositoryImpl): film and episode information from the add-ons. */
     fun metaRepository(context: Context): MetaRepository = meta ?: synchronized(this) {
-        meta ?: MetaRepositoryImpl(context.applicationContext, addonApi(context), addonRepository(context), ServerCatalog())
+        meta ?: LeXiaMetaDates.Repository(MetaRepositoryImpl(context.applicationContext, addonApi(context), addonRepository(context), ServerCatalog()))
             .also { meta = it }
     }
 

@@ -26,6 +26,8 @@ internal object WatchMarks {
 
     /** From here on a film or episode closed counts as watched (the credits). */
     const val NEARLY_DONE = 0.92f
+    private const val LONG_CREDITS = 0.85f
+    private const val LONG_CREDITS_MS = 10 * 60_000L
 
     private val EPISODE = Regex(":(\\d+):(\\d+)$")
     private val GENERIC1 = Regex("""(?i)^(episode|bölüm)\s*\d+$""")
@@ -36,16 +38,32 @@ internal object WatchMarks {
         val last = store.last(p.key)
         if (last.isBlank()) return null
         val kept = store.progress(last)
-        // "Neredeyse bitirdin": closed in the credits (92 % and on) counts as watched.
-        val finished = store.isFinished(last) || (kept != null && kept >= NEARLY_DONE)
-        val fraction = kept?.takeIf { it > 0.01f && it < NEARLY_DONE }
+        // "Neredeyse bitirdin": closed in the credits (92 % and on) counts as watched; a film also
+        // in a long roll of credits (16 Aralık, TV: a film watched to the end stayed in "Yarım
+        // kalanlar"): 85 % and on with ten minutes or less to go.
+        val credits = kept != null && !p.isSeries && kept >= LONG_CREDITS &&
+            store.durationMs(last).let { it > 0L && it - store.resumePositionMs(last) <= LONG_CREDITS_MS }
+        val finished = store.isFinished(last) || (kept != null && kept >= NEARLY_DONE) || credits
+        val fraction = kept?.takeIf { it > 0.01f && it < NEARLY_DONE && !credits }
         if (fraction == null && !finished) return null
         val m = EPISODE.find(last)
         val episode = if (p.isSeries && m != null) {
-            if (finished && fraction == null) next(store, p.key, last)?.let { label(it) }
+            if (finished && fraction == null) next(store, p.key, last)?.takeIf { !comingLater(p, it) }?.let { label(it) }
             else "S${m.groupValues[1]} · B${m.groupValues[2]}"
         } else null
         return State(fraction, episode, finished && fraction == null, store.updatedAt(last))
+    }
+
+    /**
+     * [episodeKey] ("…:2:6") is the series' announced next episode, not out yet: every episode out
+     * is watched (16 Aralık, TV: a weekly series watched up to date stayed in "Yarım kalanlar").
+     */
+    private fun comingLater(p: Pick, episodeKey: String): Boolean {
+        val m = EPISODE.find(episodeKey) ?: return false
+        val season = m.groupValues[1].toInt()
+        val number = m.groupValues[2].toInt()
+        val n = Episodes.of(p) ?: return false
+        return n.season > season || (n.season == season && n.episode >= number)
     }
 
     /** An episode's name that is no name yet ("TBA", "Bölüm 3"). */

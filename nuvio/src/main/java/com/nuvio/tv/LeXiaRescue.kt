@@ -59,8 +59,39 @@ object LeXiaRescue {
         val refused: Boolean,
         /** Bytes per second read; 0 when unknown (a playlist, or nothing read). */
         val rate: Long,
-        val ms: Long
+        val ms: Long,
+        /**
+         * It answered "busy, ask later" (408, 429, 5xx): the link is not dead and the line is not
+         * slow, so it is neither reported as dead nor taken as a sign of a slow connection.
+         */
+        val busy: Boolean = false,
+        /** How long the server asked to wait (its Retry-After), 0 when it did not say. */
+        val retryAfterMs: Long = 0L
     )
+
+    /** An HTTP answer that means "busy, try later" rather than "this link is dead". */
+    fun busyStatus(code: Int): Boolean =
+        code == 408 || code == 425 || code == 429 || (code in 500..599 && code != 501 && code != 505)
+
+    /**
+     * A Retry-After header in milliseconds from [nowMs]: seconds ("120") or an HTTP date. 0 when
+     * missing or unreadable; at most [MAX_RETRY_AFTER_MS], so a wrong date cannot stop rescue for good.
+     */
+    fun retryAfterMs(value: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        val v = value?.trim().orEmpty()
+        if (v.isEmpty()) return 0L
+        val ms = v.toLongOrNull()?.let { it * 1000L }
+            ?: runCatching {
+                val f = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+                f.timeZone = java.util.TimeZone.getTimeZone("GMT")
+                f.parse(v)!!.time - nowMs
+            }.getOrDefault(0L)
+        return ms.coerceIn(0L, MAX_RETRY_AFTER_MS)
+    }
+
+    /** How long rest lasts after the candidates asked to wait: the policy's rest, or longer when they asked. */
+    fun restAfter(probes: List<Probe>): Long =
+        maxOf(REST_MS, probes.maxOfOrNull { it.retryAfterMs } ?: 0L)
 
     enum class Verdict {
         /** The connection itself is down or slow for every source: switching would not help. */
@@ -78,8 +109,8 @@ object LeXiaRescue {
     fun diagnose(online: Boolean, probes: List<Probe>): Verdict {
         if (!online) return Verdict.NETWORK
         if (probes.any { it.ok && (it.rate == 0L || it.rate >= GOOD_RATE) }) return Verdict.SOURCE
-        // Every candidate read slowly or timed out (none refused outright): the line is the trouble.
-        val answered = probes.filter { !it.refused }
+        // Every candidate read slowly or timed out (none refused outright, none busy): the line is the trouble.
+        val answered = probes.filter { !it.refused && !it.busy }
         if (probes.isNotEmpty() && answered.size == probes.size && answered.all { !it.ok || it.rate in 1 until GOOD_RATE }) {
             return Verdict.NETWORK
         }
@@ -238,4 +269,6 @@ object LeXiaRescue {
     const val REST_MS = 3 * 60_000L
     /** How long the paused search may run again when there is no candidate yet. */
     const val SEARCH_MS = 15_000L
+    /** The longest wait a server's Retry-After can ask for. */
+    const val MAX_RETRY_AFTER_MS = 10 * 60_000L
 }

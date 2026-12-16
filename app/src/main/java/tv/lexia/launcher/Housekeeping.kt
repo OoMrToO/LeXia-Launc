@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object Housekeeping {
     private const val REFRESH_MS = 20 * 60 * 60 * 1000L
     private const val PREFETCH_FILMS = 6
+    private const val PREFETCH_EPISODES = 4
 
     private val refreshing = AtomicBoolean(false)
     private val prefetching = AtomicBoolean(false)
@@ -155,12 +156,34 @@ internal object Housekeeping {
                     if (found.isNotEmpty() && first) store.markReady(film.key)
                     if (found.isNotEmpty()) store.noteDub(film.key, found.any { it.tags.turkish == "Dublaj" })
                 }
+                // Followed series: a new episode is on the air before it is on the sources (often
+                // hours later); the first time it is found, the bell says "artık izlenebilir".
+                for ((series, episode) in freshEpisodes(app, prefs, store).take(PREFETCH_EPISODES)) {
+                    if (stop || LeXiaCinema.playing) break
+                    if (findEpisodeSources(app, series, episode).isNotEmpty()) store.markReady(episode)
+                }
             } catch (e: Throwable) {
                 Log.w("LeXiaHousekeeping", "Sources not looked up: ${e.message}")
             } finally {
                 prefetching.set(false)
             }
         }.start()
+    }
+
+    /**
+     * The followed series' (Listem and İzlediklerim) episodes out this week, not watched and not
+     * found on the sources yet: (series, "tt…:2:5").
+     */
+    fun freshEpisodes(ctx: Context, prefs: Prefs, store: MediaPlaybackStore): List<Pair<Pick, String>> {
+        val series = (prefs.watchlist.filter { it.isSeries } + WatchHistory(ctx).entries().map { it.pick }.filter { it.isSeries })
+            .distinctBy { it.key }
+        return series.mapNotNull { p ->
+            val r = Episodes.recent(p) ?: return@mapNotNull null
+            val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
+            if (id.isEmpty() || r.season <= 0 || r.episode <= 0) return@mapNotNull null
+            val episode = "$id:${r.season}:${r.episode}"
+            if (store.isFinished(episode) || store.readyAt(episode) > 0L) null else p to episode
+        }
     }
 
     /**

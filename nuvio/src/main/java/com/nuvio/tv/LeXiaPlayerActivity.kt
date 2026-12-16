@@ -466,7 +466,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             viewModel.uiState.collect { st ->
                 val seeking = st.showSeekOverlay || st.pendingSeekPosition != null || st.pendingPreviewSeekPosition != null
-                stalls.on(st.currentStreamUrl, st.isPlaying, st.isBuffering, seeking)
+                // The viewer's own pause: what loads meanwhile is not the source's stop.
+                val paused = st.showPauseOverlay || runCatching { viewModel.controller.userPausedManually }.getOrDefault(false)
+                stalls.on(st.currentStreamUrl, st.isPlaying, st.isBuffering, seeking, paused)
             }
         }
         LaunchedEffect(Unit) {

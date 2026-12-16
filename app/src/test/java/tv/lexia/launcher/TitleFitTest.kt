@@ -32,8 +32,39 @@ class TitleFitTest {
 
     @Test
     fun oneLongWordIsNotBroken() {
-        val size = HomeLook.fitSize("Süperkalifrajilistikekspiyalidosyus", paint(), 400, 2, 80f)
+        val word = "Süperkalifrajilistikekspiyalidosyus"
+        val size = HomeLook.fitSize(word, paint(), 400, 2, 80f)
         val p = paint().apply { textSize = size }
-        assertTrue(size == 80f * 0.74f || p.measureText("Süperkalifrajilistikekspiyalidosyus") <= 400f)
+        assertTrue("not below 62%: $size", size >= 80f * 0.62f - 0.01f)
+        assertTrue(size <= 80f * 0.62f + 0.01f || p.measureText(word) <= 400f)
+    }
+
+    @Test
+    fun aWordTooWideAt74GoesSmallerUntilItFits() {
+        val word = "Kırkikindiler"
+        val p = paint().apply { textSize = 80f }
+        // A width the word fits at 66% of its size but not at 74%.
+        val width = (p.measureText(word) * 0.67f).toInt()
+        val size = HomeLook.fitSize(word, paint(), width, 2, 80f)
+        assertTrue("below 74%: $size", size < 80f * 0.74f)
+        assertTrue("at least 62%: $size", size >= 80f * 0.62f - 0.01f)
+        assertTrue("fits: $size", paint().apply { textSize = size }.measureText(word) <= width)
+    }
+
+    @Test
+    fun manyWordsNeverGoBelow74() {
+        val name = "Bir Zamanlar Anadolu'da Çok Uzun Bir Türkçe Film Adı 2: Dönüş ve Ötesi ve Daha Fazlası"
+        val size = HomeLook.fitSize(name, paint(), 500, 2, 80f)
+        assertEquals(80f * 0.74f, size, 0.01f)
+    }
+
+    @Test
+    fun sameBreakingAsTheTitle() {
+        val name = "Yüzüklerin Efendisi: Kralın Dönüşü"
+        val size = HomeLook.fitSize(
+            name, paint(), 900, 2, 80f, strategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY,
+            hyphens = android.text.Layout.HYPHENATION_FREQUENCY_NORMAL
+        )
+        assertTrue(size <= 80f && size >= 80f * 0.74f - 0.01f)
     }
 }
