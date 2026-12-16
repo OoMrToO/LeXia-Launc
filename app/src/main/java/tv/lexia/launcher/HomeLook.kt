@@ -89,28 +89,54 @@ internal object HomeLook {
             if (width <= 0 && text.isNotBlank()) t.post { if (t.width > 0) fitLines(t) }
             return
         }
-        val size = fitSize(text, android.text.TextPaint(t.paint), width, lines, full, t.lineSpacingMultiplier, t.lineSpacingExtra)
+        // Measured with the name's own line breaking, so "fits" here is what the screen shows.
+        val size = fitSize(
+            text, android.text.TextPaint(t.paint), width, lines, full, t.lineSpacingMultiplier, t.lineSpacingExtra,
+            t.breakStrategy, t.hyphenationFrequency
+        )
         if (kotlin.math.abs(size - t.textSize) > 0.5f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
     }
 
-    /** The largest size from [full] down to 74% at which [text] fits [lines] lines of [width], no word broken. */
-    internal fun fitSize(text: String, paint: android.text.TextPaint, width: Int, lines: Int, full: Float, mult: Float = 1f, extra: Float = 0f): Float {
-        val words = text.split(' ').filter { it.isNotEmpty() }
-        val least = full * 0.74f
-        var size = full
-        while (size > least) {
+    /**
+     * The largest size from [full] down to 74% at which [text] fits [lines] lines of [width], no word
+     * broken. Measured with the name's own line breaking ([strategy], [hyphens]); a name still too long
+     * at 74% keeps 74% and ends in "…". Only a single word wider than the whole line goes on down to
+     * 62% (cut in the middle of its letters otherwise); past that it is left as it is.
+     */
+    internal fun fitSize(
+        text: String, paint: android.text.TextPaint, width: Int, lines: Int, full: Float,
+        mult: Float = 1f, extra: Float = 0f,
+        strategy: Int = android.text.Layout.BREAK_STRATEGY_SIMPLE,
+        hyphens: Int = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+    ): Float {
+        val words = text.split(' ', '\n').filter { it.isNotEmpty() }
+        val least = full * LEAST
+        val wordLeast = full * WORD_LEAST
+        val sizes = ArrayList<Float>(14)
+        var s = full
+        while (s > least + 0.01f) { sizes.add(s); s -= full * 0.04f }
+        sizes.add(least)
+        s = least - full * 0.04f
+        while (s > wordLeast + 0.01f) { sizes.add(s); s -= full * 0.04f }
+        sizes.add(wordLeast)
+        for (size in sizes) {
             paint.textSize = size
-            if (words.all { paint.measureText(it) <= width }) {
-                val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-                    .setLineSpacing(extra, mult)
-                    .setIncludePad(false)
-                    .build()
-                if (layout.lineCount <= lines) return size
-            }
-            size -= full * 0.04f
+            if (!words.all { paint.measureText(it) <= width }) continue
+            // Below 74% only for a long word: it now fits its line; the lines may end in "…".
+            if (size < least) return size
+            val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setLineSpacing(extra, mult)
+                .setIncludePad(false)
+                .setBreakStrategy(strategy)
+                .setHyphenationFrequency(hyphens)
+                .build()
+            if (layout.lineCount <= lines || size <= least) return size
         }
-        return least
+        return wordLeast
     }
+
+    private const val LEAST = 0.74f
+    private const val WORD_LEAST = 0.62f
 
     /** The yellow IMDb box and the score beside it. */
     fun imdb(ui: Ui, score: Double): LinearLayout {
