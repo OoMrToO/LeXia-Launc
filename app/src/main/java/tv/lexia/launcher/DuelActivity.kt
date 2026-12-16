@@ -198,8 +198,8 @@ class DuelActivity : Activity() {
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
         col.addView(box, ui.ll(ui.u(620), ui.u(350)))
-        t.maxLines = 1
-        t.ellipsize = TextUtils.TruncateAt.END
+        // A long name gets a little smaller before it ends in "…" (as under the posters).
+        Fx.fitName(t, ui.u(620), 0.72f)
         col.addView(t, ui.ll(ui.u(620), ui.wrap, top = 24))
         val bits = ArrayList<String>()
         if (p.runtime > 0) bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
