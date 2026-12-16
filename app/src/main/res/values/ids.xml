@@ -6,6 +6,8 @@
     <item name="lexia_title_spacing" type="id" />
     <!-- The film name already took the cinema letter (HomeLook.tintTitle). -->
     <item name="lexia_title_font" type="id" />
+    <!-- A big film name's full size, before it was made smaller to fit its lines (HomeLook.fitLines). -->
+    <item name="lexia_title_size" type="id" />
     <item name="lexia_drift" type="id" />
     <item name="lexia_accent" type="id" />
     <item name="lexia_capsule" type="id" />
