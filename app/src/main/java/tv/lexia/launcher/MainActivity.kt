@@ -6431,6 +6431,7 @@ class MainActivity : Activity() {
             t.setCompoundDrawables(look.dot, null, null, null)
             t.setPadding(ui.u(20), 0, ui.u(24), 0)
         }
+        t.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         t.background = if (t.isFocused) look.on else look.off
         t.setTextColor(if (t.isFocused) C.INK else C.TEXT)
     }
@@ -6465,11 +6466,21 @@ class MainActivity : Activity() {
             if (had) focusFirst()
         }
         if (updateFill == null) {
-            // Plain dark glass, the words and the percent only: no rim and no bar under them (TV photo,
-            // 16 Aralık: at %0 the empty line and the rim looked like stray lines). The fill is kept
-            // only as the "already set up" mark.
-            updateFill = android.graphics.drawable.ClipDrawable(null, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-            val layers = ui.round(Color.argb(172, 18, 20, 26), 28)
+            // A thin green line under the words, filling with the percent, on dark glass with no rim
+            // (TV photo, 16 Aralık: the rim drew an extra ring round the capsule).
+            val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.parseColor("#34C759"), 2), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            updateFill = fill
+            val layers = android.graphics.drawable.LayerDrawable(arrayOf(
+                ui.round(Color.argb(172, 18, 20, 26), 28),
+                ui.round(Color.argb(46, 255, 255, 255), 2), fill
+            ))
+            for (i in 1..2) {
+                layers.setLayerGravity(i, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                layers.setLayerHeight(i, maxOf(2, ui.u(3)))
+                layers.setLayerInset(i, ui.u(20), 0, ui.u(20), ui.u(7))
+            }
+            // No shadow outline either: only the glass and the line.
+            updatePill.outlineProvider = null
             updatePill.background = layers
             updatePill.setCompoundDrawables(null, null, null, null)
             updatePill.setPadding(ui.u(26), 0, ui.u(26), 0)
