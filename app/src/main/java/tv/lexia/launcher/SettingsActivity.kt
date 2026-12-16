@@ -1611,7 +1611,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Yedeği sil",
-                "Sitedeki yedek silinir ve bu TV yedeklemeyi bırakır. Bu TV'deki listelerin yerinde kalır.",
+                "İnternetteki yedek silinir ve bu TV yedeklemeyi bırakır. Bu TV'deki listelerin yerinde kalır.",
                 value = { if (Backup.code(this) == null) "" else "Sil" },
                 action = { backupDelete() }
             ),
@@ -1716,7 +1716,7 @@ class SettingsActivity : Activity() {
 
     private fun backupDelete() {
         if (Backup.code(this) == null) return
-        Dialogs.confirm(this, "Yedek silinsin mi?", "Sitedeki yedek silinir; bu TV'deki listelerin yerinde kalır.") {
+        Dialogs.confirm(this, "Yedek silinsin mi?", "İnternetteki yedek silinir; bu TV'deki listelerin yerinde kalır.") {
             Thread {
                 val ok = Backup.delete(this)
                 runOnUiThread {

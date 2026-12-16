@@ -1063,7 +1063,7 @@ class PlayerActivity : Activity() {
             code in 3000..3999 -> "Dosya tanınmadı ya da bozuk."
             code in 4000..4999 -> "Bu TV bu videonun biçimini oynatamıyor."
             code in 5000..5999 -> "Ses başlatılamadı."
-            else -> "Beklenmeyen bir sorun oldu (${error.errorCodeName})."
+            else -> "Beklenmeyen bir sorun oldu. Başka bir kaynak dene."
         }
         val retry = "Yeniden dene" to {
             hideCard()

@@ -579,8 +579,9 @@ class MediaSourcePickerActivity : Activity() {
         if (notes.unplayable.get() > 0) reasons.add("${notes.unplayable.get()} kaynak oynatılabilir bir video adresi vermedi (bir web sayfası ya da YouTube bağlantısıydı).")
         if (scrapers > 0 && notes.providers.get() == 0) {
             reasons.add("Kurulu $scrapers sağlayıcının hiçbiri bu yapım için sonuç vermedi; bu sitelerde olmayabilir.")
-            val errors = nuvioRepository.nuvioErrorsNow()
-            if (errors.isNotEmpty()) reasons.add("Sağlayıcıların bildirdiği hata: " + errors.joinToString("  •  "))
+            // In plain Turkish: the providers' raw English lines (and the engine's name) never on screen.
+            val errors = nuvioRepository.nuvioErrorsNow().map { Names.plain(it) }.filter { it.isNotBlank() }.distinct()
+            if (errors.isNotEmpty()) reasons.add("Sağlayıcıların bildirdiği hata: " + errors.joinToString(", ") + ".")
         }
         if (notes.error.isNotBlank()) reasons.add(notes.error)
         if (imdb.isEmpty()) reasons.add("Bu yapımın IMDb kimliği bulunamadı; çoğu eklenti onsuz arama yapamaz.")
