@@ -6,8 +6,9 @@ package com.nuvio.tv
  * which sites play without stopping (SourceMemory).
  *
  * What is not a stall: the first loading (before the picture first moved), a wait of under
- * [MIN_STALL_MS], the loading right after a jump (a seek: the remote or "Devam et"), and anything
- * after another source was chosen in the player (that is not the source being measured).
+ * [MIN_STALL_MS], the loading right after a jump (a seek: the remote or "Devam et"), loading while
+ * the viewer has paused and right after they go on, and anything after another source was chosen
+ * in the player (that is not the source being measured).
  *
  * Plain Kotlin with the clock passed in, so it is tested without a TV.
  */
@@ -26,8 +27,11 @@ class LeXiaStalls(private val clock: () -> Long = { android.os.SystemClock.elaps
     private var stallSince = -1L
     private var seekAt = Long.MIN_VALUE / 2
 
-    /** The player's state now. [seeking]: a jump is being made or waited for. */
-    fun on(streamUrl: String?, playing: Boolean, buffering: Boolean, seeking: Boolean) {
+    /**
+     * The player's state now. [seeking]: a jump is being made or waited for. [paused]: the viewer
+     * paused (a load meanwhile, or as play goes on again, is not the source's stop).
+     */
+    fun on(streamUrl: String?, playing: Boolean, buffering: Boolean, seeking: Boolean, paused: Boolean = false) {
         if (off) return
         val now = clock()
         val u = streamUrl.orEmpty()
@@ -40,7 +44,8 @@ class LeXiaStalls(private val clock: () -> Long = { android.os.SystemClock.elaps
                 return
             }
         }
-        if (seeking) seekAt = now
+        if (seeking || paused) seekAt = now
+        if (paused) stallSince = -1
         if (playing && !buffering) {
             started = true
             endStall(now)

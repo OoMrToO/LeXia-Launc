@@ -38,6 +38,7 @@ import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Runs [LeXiaRescue] in the player: watches, decides, test-reads the candidates, switches, checks
@@ -260,7 +261,8 @@ private suspend fun rescue(
         }
         LeXiaRescue.Verdict.NONE -> {
             say("Daha iyi bir kaynak bulunamadı")
-            policy.rest(LeXiaRescue.REST_MS)
+            // Servers that asked to wait (Retry-After) are not asked again sooner.
+            policy.rest(LeXiaRescue.restAfter(probes))
             return
         }
         LeXiaRescue.Verdict.SOURCE -> Unit
@@ -279,6 +281,13 @@ private suspend fun rescue(
         say("Daha akıcı kaynağa geçiliyor  ·  aynı dakikadan")
         run.tried.add(o.url)
         val (ok, reason, ms) = switchAndCheck(viewModel, run, o)
+        if (reason == PAUSED) {
+            // The viewer paused while the new source was being checked: it is not judged (not
+            // reported as failed, the old source does not come back under them, no more tries).
+            policy.switched()
+            say(null)
+            return
+        }
         LeXiaRescue.report?.let { r -> runCatching { r(o, ok, reason, ms) } }
         policy.switched()
         if (ok) {
@@ -304,7 +313,19 @@ private fun ask(current: String, tried: Set<String>): List<LeXiaRescue.Option> =
     emptyList()
 }
 
-/** Switches to [o] in the player and waits until its picture really moves (ok, reason, ms). */
+/** [switchAndCheck]'s reason when the viewer paused during the check (nothing was judged). */
+private const val PAUSED = "rescue:paused"
+
+/** The viewer paused the player (their own pause, not a load). */
+private fun viewerPaused(viewModel: PlayerViewModel): Boolean =
+    viewModel.uiState.value.showPauseOverlay ||
+        runCatching { viewModel.controller.userPausedManually }.getOrDefault(false)
+
+/**
+ * Switches to [o] in the player and waits until its picture really moves (ok, reason, ms). When
+ * the viewer pauses during the check, it stops with [PAUSED]: a paused picture does not move, and
+ * that is not the source's fault.
+ */
 private suspend fun switchAndCheck(viewModel: PlayerViewModel, run: RescueRun, o: LeXiaRescue.Option): Triple<Boolean, String, Long> {
     run.switchingTo = o.url
     val began = android.os.SystemClock.elapsedRealtime()
@@ -315,6 +336,7 @@ private suspend fun switchAndCheck(viewModel: PlayerViewModel, run: RescueRun, o
         delay(500)
         val st = viewModel.uiState.value
         if (st.currentStreamUrl != o.url) continue
+        if (viewerPaused(viewModel)) return Triple(false, PAUSED, 0L)
         if (st.error != null && android.os.SystemClock.elapsedRealtime() - began > 3_000L) {
             return Triple(false, LeXiaRescue.REASON_ERROR, 0L)
         }
@@ -357,47 +379,58 @@ private fun LeXiaRescue.Option.toStream(): Stream = Stream(
 
 /**
  * A small test read: the first half megabyte (at most three seconds). Enough to tell a dead link
- * (an HTTP error), a slow line and a good source apart; nothing more is downloaded.
+ * (an HTTP error), a busy server (429, 5xx: not dead), a slow line and a good source apart; nothing
+ * more is downloaded. It goes through the player's own client, so it follows the player's rules
+ * (certificates, login headers only on their own site) and reaches home servers as the player does.
  */
 private fun probe(o: LeXiaRescue.Option): LeXiaRescue.Probe {
     val began = System.currentTimeMillis()
-    var c: java.net.HttpURLConnection? = null
+    val url = o.url.toHttpUrlOrNull() ?: return LeXiaRescue.Probe(false, false, 0L, 0L)
     return try {
-        c = (java.net.URL(o.url).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 4_000
-            readTimeout = 4_000
-            instanceFollowRedirects = true
-            o.headers.forEach { (k, v) -> runCatching { setRequestProperty(k, v) } }
-            setRequestProperty("Range", "bytes=0-524287")
-        }
-        val code = c.responseCode
-        if (code >= 400) return LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
-        val type = c.contentType.orEmpty().lowercase()
-        if ("mpegurl" in type || o.url.substringBefore('?').endsWith(".m3u8")) {
-            val ms = System.currentTimeMillis() - began
-            return LeXiaRescue.Probe(ms < 4_000L, false, 0L, ms)
-        }
-        if (type.startsWith("text/html")) return LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
-        val buf = ByteArray(32 * 1024)
-        var read = 0L
-        val readFrom = System.currentTimeMillis()
-        c.inputStream.use { input ->
-            while (read < 524_288L && System.currentTimeMillis() - readFrom < 3_000L) {
-                val n = input.read(buf)
-                if (n < 0) break
-                read += n
+        val client = LeXiaPlaybackSecurity.httpClient(o.headers).newBuilder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val request = okhttp3.Request.Builder().url(url)
+            .header("Range", "bytes=0-524287")
+            .apply {
+                if (o.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                    header("User-Agent", com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
+                }
             }
+            .build()
+        client.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code >= 400) {
+                val busy = LeXiaRescue.busyStatus(code)
+                val wait = if (busy) LeXiaRescue.retryAfterMs(response.header("Retry-After")) else 0L
+                return LeXiaRescue.Probe(false, !busy, 0L, System.currentTimeMillis() - began, busy, wait)
+            }
+            val type = response.header("Content-Type").orEmpty().lowercase()
+            if ("mpegurl" in type || o.url.substringBefore('?').endsWith(".m3u8")) {
+                val ms = System.currentTimeMillis() - began
+                return LeXiaRescue.Probe(ms < 4_000L, false, 0L, ms)
+            }
+            if (type.startsWith("text/html")) return LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
+            val buf = ByteArray(32 * 1024)
+            var read = 0L
+            val readFrom = System.currentTimeMillis()
+            response.body?.byteStream()?.use { input ->
+                while (read < 524_288L && System.currentTimeMillis() - readFrom < 3_000L) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    read += n
+                }
+            }
+            val secs = (System.currentTimeMillis() - readFrom).coerceAtLeast(50L) / 1000.0
+            val rate = (read / secs).toLong()
+            LeXiaRescue.Probe(read >= 64 * 1024, false, rate.coerceAtLeast(1L), System.currentTimeMillis() - began)
         }
-        val secs = (System.currentTimeMillis() - readFrom).coerceAtLeast(50L) / 1000.0
-        val rate = (read / secs).toLong()
-        LeXiaRescue.Probe(read >= 64 * 1024, false, rate.coerceAtLeast(1L), System.currentTimeMillis() - began)
-    } catch (_: java.net.SocketTimeoutException) {
-        LeXiaRescue.Probe(false, false, 0L, System.currentTimeMillis() - began)
     } catch (_: java.io.IOException) {
+        // Timeouts, a dropped line, a certificate refused: not a dead link.
         LeXiaRescue.Probe(false, false, 0L, System.currentTimeMillis() - began)
     } catch (_: Exception) {
         LeXiaRescue.Probe(false, true, 0L, System.currentTimeMillis() - began)
-    } finally {
-        runCatching { c?.disconnect() }
     }
 }
