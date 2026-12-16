@@ -116,6 +116,8 @@ object Updater {
         busy = true
         progress("İndiriliyor…")
         Thread {
+            // A session made but not handed to Android is given up at once (it holds a 100 MB copy).
+            var session = -1
             try {
                 val apk = download(link, java.io.File(activity.cacheDir, "update.apk")) { pct -> activity.runOnUiThread { progress("İndiriliyor %$pct") } }
                 // An update that started by itself waits for the home screen: the install restarts LeXia,
@@ -146,6 +148,7 @@ object Updater {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 val id = installer.createSession(params)
+                session = id
                 installer.openSession(id).use { s ->
                     s.openWrite("update.apk", 0, apk.length()).use { out ->
                         apk.inputStream().use { it.copyTo(out, 64 * 1024) }
@@ -158,13 +161,18 @@ object Updater {
                     val pi = PendingIntent.getBroadcast(activity, id, intent, flags)
                     s.commit(pi.intentSender)
                 }
+                session = -1
                 activity.runOnUiThread { progress("Kuruluyor…") }
             } catch (e: Exception) {
+                if (session >= 0) try {
+                    activity.packageManager.packageInstaller.abandonSession(session)
+                } catch (x: Exception) {
+                }
                 val why = when (e) {
                     is ServerError -> "Sunucu şu an yanıt vermiyor"
                     is java.net.UnknownHostException -> "İnternet bağlantısı yok"
                     is java.net.SocketTimeoutException -> "Bağlantı çok yavaş"
-                    is java.io.IOException -> "Bağlantı koptu"
+                    is java.io.IOException -> if (e.message == "not an APK") "Sunucu yanlış dosya verdi" else "Bağlantı koptu"
                     else -> "Kurulum hazırlanamadı"
                 }
                 activity.runOnUiThread {
@@ -187,21 +195,35 @@ object Updater {
      * the site, then the link once more; a host sometimes answers 5xx for a while.
      */
     private fun download(link: String, target: java.io.File, percent: (Int) -> Unit): java.io.File {
-        var last: Exception = java.io.IOException("download failed")
         val file = if (link.endsWith("/apk/test.apk")) "/apk/test.apk" else "/apk/app.apk"
         val others = Net.hosts().map { it + file }.filter { it != link }
-        val tries = listOf(link) + others + link
+        return downloadFrom(listOf(link) + others + link, target, percent)
+    }
+
+    /** Wait before the last try (shorter in tests). */
+    @Volatile internal var lastTryWaitMs = 3000L
+
+    /** A real LeXia APK is far bigger; anything smaller is an error page or a cut file. */
+    internal const val MIN_APK_BYTES = 1L shl 20
+
+    /** Tries each address in turn; the first whole, real APK wins. */
+    internal fun downloadFrom(tries: List<String>, target: java.io.File, percent: (Int) -> Unit): java.io.File {
+        var last: Exception = java.io.IOException("download failed")
         for ((attempt, address) in tries.withIndex()) {
-            if (attempt == tries.size - 1) Thread.sleep(3000L)
+            if (attempt == tries.size - 1 && attempt > 0) Thread.sleep(lastTryWaitMs)
+            var c: HttpURLConnection? = null
             try {
-                val c = URL(address).openConnection() as HttpURLConnection
+                c = URL(address).openConnection() as HttpURLConnection
                 c.connectTimeout = 15000
                 c.readTimeout = 30000
+                // Only https: Java never follows a redirect from https to http, and a redirect to
+                // another https host is fine because Android installs only an APK signed with
+                // LeXia's own key over the installed one.
                 c.instanceFollowRedirects = true
                 c.setRequestProperty("User-Agent", "LeXia")
                 val code = c.responseCode
                 if (code != HttpURLConnection.HTTP_OK) throw ServerError(code)
-                val total = c.contentLength.toLong()
+                val total = c.contentLengthLong
                 target.delete()
                 var written = 0L
                 java.io.FileOutputStream(target).buffered(256 * 1024).use { out -> c.inputStream.use { input ->
@@ -224,12 +246,26 @@ object Updater {
                     }
                 } }
                 if (total > 0 && written != total) throw java.io.IOException("short download")
+                // A Wi-Fi sign-in page or a host's error page can come back as "200 OK": try the next host.
+                if (!looksLikeApk(target)) throw java.io.IOException("not an APK")
                 return target
             } catch (e: Exception) {
                 last = e
+                target.delete()
+            } finally {
+                c?.disconnect()
             }
         }
         throw last
+    }
+
+    /** At least [MIN_APK_BYTES] and starts like a zip file ("PK\u0003\u0004"), as every APK does. */
+    internal fun looksLikeApk(file: java.io.File): Boolean {
+        if (!file.isFile || file.length() < MIN_APK_BYTES) return false
+        val head = ByteArray(4)
+        val n = try { file.inputStream().use { it.read(head) } } catch (e: Exception) { -1 }
+        return n == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() &&
+            head[2] == 3.toByte() && head[3] == 4.toByte()
     }
 
 }
