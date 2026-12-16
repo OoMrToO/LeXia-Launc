@@ -1271,7 +1271,8 @@ class SettingsActivity : Activity() {
         items.add(Header("SIRALAMA"))
         items.add(Note("İlk satır uygulamaların hemen altında durur. Ana ekranda bir afişe basılı tutup “Satırı taşı” ile de yerini değiştirebilirsin. " +
             "Üç “Sana göre” satırının türleri Ayarlar › Ana ekran › Sevdiğin türler'den gelir; seçmezsen en çok beğendiğin türlerden ve her gün değişen türlerden seçilir. " +
-            "Sırayı elle değiştirmediysen, son izlediklerinin çoğu diziyse “Top 10 dizi” “Top 10 film”in üstüne geçer."))
+            "Sırayı elle değiştirmediysen, son izlediklerinin çoğu diziyse “Top 10 dizi” “Top 10 film”in üstüne geçer. " +
+            "“Bugün yaş günü” yıllar önce tam bugün gösterime girmiş bilinen filmleri yaşlarıyla gösterir; o gün en az 3 film yoksa görünmez."))
         val order = prefs.rowOrder
         // What the owner really opens from each row (last 30 days); the order changes only here, on request.
         val use = Taste.rowUse(this)

@@ -79,6 +79,8 @@ class MainActivity : Activity() {
         private const val SHELF_H = 330
         private const val TOP_H = 420
         private const val POSTER_H = 470
+        /** "Bugün yaş günü" shows from this many films (a row of one or two looks empty). */
+        private const val BDAY_MIN = 3
         /** "Yarım kalanlar" scene cards' width (16:9). */
         private const val WIDE_W = 520
         /** The shelf light under a poster: its height, and how much of it lies under the poster. */
@@ -182,6 +184,10 @@ class MainActivity : Activity() {
     private lateinit var localShelf: LinearLayout
     private lateinit var localRow: LinearLayout
     private var localList: List<Pick> = emptyList()
+    /** "Bugün yaş günü": well-known films that came out on this very day years ago (pick.json "history"). */
+    private lateinit var bdayShelf: LinearLayout
+    private lateinit var bdayRow: LinearLayout
+    private var bdayList: List<Pick> = emptyList()
     /** Films coming out digitally in the next weeks (pick.json "digital"): "Platforma geliyor" on the screensaver. */
     private var digitalList: List<Pick> = emptyList()
     /** The screensaver's own heading for films it took from Senin için, Top 10, Listem…: film key to words. */
@@ -605,6 +611,10 @@ class MainActivity : Activity() {
         soonShelf = next.first
         soonRow = next.second
         root.addView(soonShelf, ui.ll(m, ui.u(POSTER_H)))
+        val bday = topBlock("BUGÜN YAŞ GÜNÜ")
+        bdayShelf = bday.first
+        bdayRow = bday.second
+        root.addView(bdayShelf, ui.ll(m, ui.u(POSTER_H)))
         for (i in 0 until 3) {
             val g = topBlock("")
             genreShelves.add(g.first)
@@ -1226,6 +1236,8 @@ class MainActivity : Activity() {
         for (p in cinema) cinemaRow.addView(posterCard(p, "cinema", "", p.genres.take(2).joinToString(", ")))
         soonRow.removeAllViews()
         for (p in soon) soonRow.addView(posterCard(p, "soon", releaseLabel(p.release), countdown(p.release)))
+        bdayRow.removeAllViews()
+        for (p in bdayList) bdayRow.addView(posterCard(p, "bday", "", "${p.years} yaşında"))
         localRow.removeAllViews()
         for (p in localList.filter { it.key !in skipNow }) localRow.addView(posterCard(p, "local", "", scoreLine(p)))
         refreshLike()
@@ -1247,6 +1259,7 @@ class MainActivity : Activity() {
         // Empty Listem shows a card that says how to fill it, while there are films to add.
         shelf.visibility = vis("list", prefs.watchlist.isNotEmpty() || (on && top10.isNotEmpty()))
         localShelf.visibility = vis("local", localList.isNotEmpty() && on)
+        bdayShelf.visibility = vis("bday", bdayList.size >= BDAY_MIN && on)
         likeShelf.visibility = vis("like", likeList.size >= 4 && on)
         forYouShelf.visibility = vis("foryou", forYou.size >= 4 && on)
         seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
@@ -1508,6 +1521,7 @@ class MainActivity : Activity() {
         "g2" -> genreShelves[1] to ui.u(POSTER_H)
         "g3" -> genreShelves[2] to ui.u(POSTER_H)
         "local" -> localShelf to ui.u(POSTER_H)
+        "bday" -> bdayShelf to ui.u(POSTER_H)
         "like" -> likeShelf to ui.u(POSTER_H)
         "foryou" -> forYouShelf to ui.u(POSTER_H)
         "season" -> seasonShelf to ui.u(POSTER_H)
@@ -5197,6 +5211,12 @@ class MainActivity : Activity() {
                 Pick.all(da).filterTo(digital) { !Remote.isHidden(it) && it.backdrop.isNotEmpty() && (daysUntil(it.digital) ?: -1) in 0..45 }
             } catch (e: Exception) {
             }
+            // "Bugün yaş günü": only from today's list (the years count from its date); round ages
+            // first, then the best rated; weak ones left out.
+            val bday = if (date != todayStr() || Remote.isOff("history")) emptyList() else past
+                .filter { it.years >= 5 && it.poster.isNotEmpty() && (it.imdb == 0.0 || it.imdb >= 6.5) }
+                .sortedWith(compareBy<Pick> { if (it.years % 5 == 0) 0 else 1 }.thenByDescending { it.imdb })
+                .take(10)
             val got = HashMap<String, Bitmap>()
             // Title logos for the films the hero will show (today's films, and the others when chosen).
             val heroFilms = (list + (if ("platform" in prefs.heroKinds) plat.take(24) else emptyList()) + (if ("cinema" in prefs.heroKinds) nowList else emptyList())) + topTv
@@ -5222,6 +5242,7 @@ class MainActivity : Activity() {
                     refreshDock()
                 }
                 if (localTitles.isNotEmpty()) localList = localTitles
+                if (date.isNotEmpty()) bdayList = bday
                 if (digital.isNotEmpty()) digitalList = digital.sortedBy { it.digital }
                 refreshPlatforms()
                 mine = have

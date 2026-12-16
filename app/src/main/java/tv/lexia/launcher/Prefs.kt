@@ -34,6 +34,7 @@ class Prefs(ctx: Context) {
             "tv" to "Top 10 dizi",
             "cinema" to "Şu an sinemalarda",
             "soon" to "Yakında vizyonda",
+            "bday" to "Bugün yaş günü",
             "g1" to "Sana göre 1. tür",
             "g2" to "Sana göre 2. tür",
             "g3" to "Sana göre 3. tür",

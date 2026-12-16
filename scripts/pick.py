@@ -1254,7 +1254,7 @@ def main():
         "platform_logos": dict(sorted(NETWORK_LOGOS.items())),
         "soon": soon,
         # Only films worth seeing again: IMDb 6.5 or more (TMDB's score if IMDb has none yet).
-        "history": [dict(full(c), years=c["years"]) for c in history][:8],
+        "history": [dict(full(c), years=c["years"]) for c in history][:12],
         # IMDb is used when it exists; TMDB remains the fallback and every category keeps its real kind.
         "genres": [
             {"name": name, "films": [full(c) for c in sorted(
