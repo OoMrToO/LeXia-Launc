@@ -65,11 +65,15 @@ class SaverActivity : Activity() {
         front = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         stage.addView(back, FrameLayout.LayoutParams(-1, -1))
         stage.addView(front, FrameLayout.LayoutParams(-1, -1))
+        // The trailer's own layer, just above the pictures: its video went on top of the whole stage
+        // and covered the film's name, the captions and the "Sıradaki" card (TV, 16 Aralık).
+        val film = FrameLayout(this)
+        stage.addView(film, FrameLayout.LayoutParams(-1, -1))
         // The words sit on a soft dark fall at the bottom, as on the home screen.
         stage.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT))
         }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
-        trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, stage).also { t ->
+        trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, film).also { t ->
             // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
             t.height = HeroTrailer.fullScreen(this)
             t.onStutter = { t.stepDown() }

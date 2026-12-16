@@ -218,6 +218,8 @@ class Ui(private val ctx: Context) {
      */
     fun lift(v: View, on: Boolean, scale: Float = 1.1f, z: Number = 30) {
         val s = D.grow(scale)
+        // The size it is heading to: OK's press (Sound.push) comes back to it, not to a size mid-growth.
+        v.setTag(R.id.lexia_lift_scale, if (on && !Fx.held) s else 1f)
         if (Fx.held) {
             // A direction key is held: no growing while the cards fly past (it comes on letting go).
             v.animate().cancel()
