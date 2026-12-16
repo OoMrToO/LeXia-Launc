@@ -587,13 +587,16 @@ object Fx {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
             }
+            // One gradient, made once and moved (as Shimmer): not a new one on every frame.
+            private val move = android.graphics.Matrix()
             override fun draw(canvas: Canvas) {
-                val bw = w * 0.22f
-                paint.shader = android.graphics.LinearGradient(
-                    x, 0f, x + bw, bounds.height().toFloat() * 0.35f,
+                val shader = paint.shader ?: android.graphics.LinearGradient(
+                    0f, 0f, w * 0.22f, bounds.height().toFloat() * 0.35f,
                     intArrayOf(Color.TRANSPARENT, Color.argb(200, 255, 248, 232), Color.TRANSPARENT), null,
                     android.graphics.Shader.TileMode.CLAMP
-                )
+                ).also { paint.shader = it }
+                move.setTranslate(x, 0f)
+                shader.setLocalMatrix(move)
                 canvas.drawRect(bounds, paint)
             }
             override fun setAlpha(alpha: Int) {}
