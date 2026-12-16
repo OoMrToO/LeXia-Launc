@@ -12,6 +12,7 @@ appsSide bool
 at long
 autoUpdate bool
 backupChecked bool
+batchSeries set
 bg text
 bigText bool
 bootOpen bool

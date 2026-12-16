@@ -252,11 +252,37 @@ internal class MediaAddonRepository(context: Context) {
             } catch (_: Exception) {
             }
         }
-        return result.values
+        val dated = try { withTmdbDates(tmdbId, imdb, result.values.toList()) } catch (_: Exception) { result.values.toList() }
+        return dated
             // Two add-ons name the same episode differently ("tt…:1:2", "tmdb:…:1:2"); one entry is enough.
             .distinctBy { if (it.season > 0 && it.episode > 0) "${it.season}:${it.episode}" else it.id }
             .sortedWith(compareBy<MediaEpisode> { it.season }.thenBy { it.episode }.thenBy { it.title })
             .take(MAX_EPISODES)
+    }
+
+    /**
+     * The air dates TMDB gives (the ones the page's "Yeni bölüm: Salı" line comes from) over the
+     * add-on's, for the newest season and any season with undated episodes (16 Aralık, TV: a new
+     * weekly series' add-on dated none, so every episode counted as out: "Kalan 7 bölüm", and
+     * "Sonraki" and the player's next-episode card went after one not out yet). The player gets
+     * them too ([com.nuvio.tv.LeXiaMetaDates]).
+     */
+    private fun withTmdbDates(tmdbId: Int, imdb: String, list: List<MediaEpisode>): List<MediaEpisode> {
+        val real = list.filter { it.season > 0 && it.episode > 0 }
+        if (real.isEmpty()) return list
+        val newest = real.maxOf { it.season }
+        val seasons = (real.filter { it.released.isBlank() }.map { it.season } + newest).distinct().sortedDescending().take(3)
+        val days = HashMap<String, String>()
+        for (season in seasons) tmdbSeason(tmdbId, season).forEach { (number, e) ->
+            e.released.take(10).takeIf { it.length == 10 }?.let { days["$season:$number"] = it }
+        }
+        if (days.isEmpty()) return list
+        val ids = HashSet<String>()
+        if (imdb.isNotBlank()) ids.add(imdb)
+        ids.add("tmdb:$tmdbId")
+        real.forEach { e -> Regex("^(.+):\\d+:\\d+$").find(e.id)?.groupValues?.get(1)?.let { ids.add(it) } }
+        com.nuvio.tv.LeXiaMetaDates.put(ids, days)
+        return list.map { e -> days["${e.season}:${e.episode}"]?.takeIf { it != e.released.take(10) }?.let { e.copy(released = it) } ?: e }
     }
 
     private fun addEpisodes(root: JSONObject, result: MutableMap<String, MediaEpisode>) {
@@ -312,6 +338,27 @@ internal class MediaAddonRepository(context: Context) {
             )
         }
         return result
+    }
+
+    /** The series as a whole from TMDB: status, channel, season sizes, the next episode's date. */
+    fun tmdbShowFacts(tmdbId: Int): SeriesRhythm.Facts? {
+        val key = BuildConfig.TMDB_API_KEY
+        if (key.isBlank() || tmdbId <= 0) return null
+        val show = getJson(TMDB.toHttpUrlOrNull()!!.newBuilder()
+            .addPathSegment("tv").addPathSegment(tmdbId.toString())
+            .addQueryParameter("api_key", key).addQueryParameter("language", "tr-TR").build())
+        val sizes = HashMap<Int, Int>()
+        show.optJSONArray("seasons")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { sizes[it.optInt("season_number")] = it.optInt("episode_count") }
+        }
+        val next = show.optJSONObject("next_episode_to_air")
+        return SeriesRhythm.Facts(
+            status = show.optString("status"),
+            network = show.optJSONArray("networks")?.optJSONObject(0)?.optString("name").orEmpty(),
+            seasonSizes = sizes,
+            nextDate = next?.optString("air_date").orEmpty(),
+            nextSeason = next?.optInt("season_number") ?: 0
+        )
     }
 
     private fun seasonsFromTmdb(tmdbId: Int, seriesId: String, result: MutableMap<String, MediaEpisode>) {
