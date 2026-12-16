@@ -327,8 +327,9 @@ class PersonActivity : Activity() {
         val mark = WatchMarks.of(playback, p)
         if (p.key in watched || mark?.finished == true) addSeen(poster) else WatchMarks.add(ui, poster, mark)
         val fx = Fx.decorate(ui, poster, D.CARD)
+        // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 19, C.TEXT2, 500)
-        title.maxLines = 1
+        title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         val score = TmdbDiscover.score["${p.kind}:${p.id}"]
         val sub = ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else null,
@@ -337,7 +338,6 @@ class PersonActivity : Activity() {
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
-            Fx.marquee(title, f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
         }
         poster.setTag(R.id.lexia_pick, p)

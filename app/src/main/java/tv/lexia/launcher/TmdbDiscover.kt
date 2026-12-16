@@ -571,7 +571,7 @@ internal object TmdbDiscover {
         if (p.id <= 0) return emptyList()
         val kind = if (p.isSeries) "tv" else "movie"
         val results = get("$kind/${p.id}/recommendations", mapOf("page" to page.toString()))?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
     /** A scene in the film's credits, from TMDB's keywords: 1 = during them, 2 = after them, 3 = both. */

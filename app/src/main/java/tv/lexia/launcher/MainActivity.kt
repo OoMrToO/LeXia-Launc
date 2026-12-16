@@ -1603,8 +1603,8 @@ class MainActivity : Activity() {
         else if (playback.isAvailable(p.key)) addPlayableMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 18, C.TEXT, 600)
-        title.maxLines = 1
-        title.ellipsize = TextUtils.TruncateAt.END
+        // The row's height is fixed: a long name gets a little smaller instead of sliding (TV, 16 Aralık).
+        Fx.fitName(title, ui.u(180))
         // Apple TV's quiet rows: the name and the line under a poster show only while it has the remote.
         title.alpha = 0f
         val sub = ui.text(line, 15, C.TEXT3, 500)
@@ -1616,7 +1616,6 @@ class MainActivity : Activity() {
             ui.lift(v, f, 1.08f, 30)
             fx(f)
             shelfLight(floor, img, f)
-            Fx.marquee(title, f)
             title.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             sub.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             if (f) {
@@ -2541,8 +2540,7 @@ class MainActivity : Activity() {
                 }
                 col.addView(tile, ui.ll(w, h))
                 val t = ui.text(f.title, 16, C.TEXT2, 600)
-                t.maxLines = 1
-                t.ellipsize = TextUtils.TruncateAt.END
+                Fx.fitName(t, w)
                 col.addView(t, ui.ll(w, ui.wrap, top = 8))
                 strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
             }

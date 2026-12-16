@@ -571,7 +571,7 @@ class CalendarActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.clipChildren = false
         val title = ui.text(p.title, 20, C.TEXT, 600)
-        title.maxLines = 1
+        title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.8f
         val line = ui.text(item.line, 16, if (item.mine) C.TEXT else C.TEXT3, if (item.mine) 600 else 500)
