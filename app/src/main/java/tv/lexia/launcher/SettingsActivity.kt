@@ -668,7 +668,7 @@ class SettingsActivity : Activity() {
                 "Medya kaynakları",
                 "Stremio eklentileri ve sağlayıcı depoları: ekle, aç ya da kapat, dene, kaldır.",
                 chevron = true,
-                value = { "${MediaAddonRepository(this).installedAddons().size + NuvioJsRepository(this).installedRepositories().size} kurulu" },
+                value = { sourcesCount },
                 action = { startActivity(Intent(this, MediaAddonsActivity::class.java)) }
             ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
@@ -704,14 +704,7 @@ class SettingsActivity : Activity() {
 
     /** The Nuvio providers that are switched on, to pick the one asked first. */
     private fun favoriteSourceRow(): Row {
-        val scrapers = try {
-            NuvioJsRepository(this).installedRepositories()
-                .flatMap { repo -> repo.scrapers.filter { it.enabled } }
-                .distinctBy { it.id }
-                .sortedBy { it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val scrapers = enabledScrapers
         val ids = listOf("") + scrapers.map { it.id }
         val names = listOf("Yok") + scrapers.map { Names.shown(it.name) }
         return choice(
@@ -764,7 +757,10 @@ class SettingsActivity : Activity() {
     private val playerShown = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T : Any> shown(key: String, read: () -> T): T = (playerShown[key] as? T) ?: read()
+    // Read from the player's store once and kept: each move over a row asked it again on the screen's
+    // thread (only this page changes these values while it is open).
+    private fun <T : Any> shown(key: String, read: () -> T): T =
+        (playerShown[key] as? T) ?: read().also { playerShown.putIfAbsent(key, it) }
 
     private fun saveLater(key: String, value: Any, write: () -> Unit) {
         playerShown[key] = value
@@ -1986,8 +1982,33 @@ class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
+    /** "Medya kaynakları"'s count and the providers for "Favori kaynak", read away from the screen. */
+    @Volatile private var sourcesCount = ""
+    @Volatile private var enabledScrapers: List<NuvioScraperInfo> = emptyList()
+
+    /**
+     * The add-on lists live in a settings file and the provider store: reading them on the screen's
+     * thread held every move over "Medya kaynakları" (its count is asked each time the row is lit).
+     */
+    private fun readSources() {
+        val app = applicationContext
+        Thread {
+            try {
+                val repos = NuvioJsRepository(app).installedRepositories()
+                val count = MediaAddonRepository(app).installedAddons().size + repos.size
+                enabledScrapers = repos.flatMap { repo -> repo.scrapers.filter { it.enabled } }
+                    .distinctBy { it.id }
+                    .sortedBy { it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+                sourcesCount = "$count kurulu"
+            } catch (_: Exception) {
+            }
+            runOnUiThread { if (!isFinishing && !isDestroyed && stack.isNotEmpty()) refreshValues() }
+        }.start()
+    }
+
     override fun onResume() {
         super.onResume()
+        readSources()
         if (stack.isNotEmpty()) refreshValues()
         if (Updater.waitingForPermission && Updater.canInstall(this)) update()
     }

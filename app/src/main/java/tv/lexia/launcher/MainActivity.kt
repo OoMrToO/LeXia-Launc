@@ -3109,11 +3109,24 @@ class MainActivity : Activity() {
 
     /** The "Ana Sayfa tuşunu ayarla" button: while Home goes elsewhere, on at most five days, unless turned off. */
     private fun refreshHomeNudge() {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-        val days = prefs.homeNudgeDays.split(',').filter { it.isNotEmpty() }
-        val show = prefs.setupDone && !prefs.homeNudgeOff && HomeGuide.needed(this) && (today in days || days.size < 5)
-        if (show && today !in days) prefs.homeNudgeDays = (days.takeLast(9) + today).joinToString(",")
-        homePill.visibility = if (show) View.VISIBLE else View.GONE
+        if (!prefs.setupDone || prefs.homeNudgeOff) {
+            homePill.visibility = View.GONE
+            return
+        }
+        // Asking the system which home screens there are is slow on the TV: on the quiet lane, not
+        // on each return home.
+        val app = applicationContext
+        Perf.later("home-nudge") {
+            val needed = try { HomeGuide.needed(app) } catch (_: Exception) { false }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+                val days = prefs.homeNudgeDays.split(',').filter { it.isNotEmpty() }
+                val show = needed && !prefs.homeNudgeOff && (today in days || days.size < 5)
+                if (show && today !in days) prefs.homeNudgeDays = (days.takeLast(9) + today).joinToString(",")
+                homePill.visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
     }
 
     /** Film gecesi: the countdown on the screensaver and, at the time, the full-screen card. */
