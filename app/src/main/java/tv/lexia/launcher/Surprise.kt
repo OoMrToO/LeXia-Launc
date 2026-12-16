@@ -117,7 +117,9 @@ object Surprise {
         val tired = Taste.fatigue(a)
         val p = weighted(left) { taste.fit(it) * tired(it.key) }
         seen.add(p.key)
-        Taste.offered(a, p.key)
+        // Written off the main thread: this is a key press.
+        val app = a.applicationContext
+        Perf.later("offered-${p.key}") { Taste.offered(app, p.key) }
         val parts = ArrayList<String>()
         if (why.isNotEmpty()) parts.add(why)
         if (p.imdb > 0) parts.add(String.format(Locale("tr", "TR"), "IMDb %.1f", p.imdb))

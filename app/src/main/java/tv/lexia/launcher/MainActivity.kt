@@ -347,9 +347,13 @@ class MainActivity : Activity() {
     private val updateCheck = object : Runnable {
         override fun run() {
             Housekeeping.refreshRepos(this@MainActivity)
-            SeasonWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
-            TrailerWatch.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing) updateBell() } }
-            Follow.refresh(this@MainActivity) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
+            // Their "asked today?" checks read their stored lists: off the main thread (every return home).
+            val self = this@MainActivity
+            Thread {
+                SeasonWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
+                TrailerWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
+                Follow.refresh(self) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
+            }.start()
             Updater.check(this@MainActivity) {
                 remoteChanged()
                 showUpdatePill()
@@ -2073,9 +2077,15 @@ class MainActivity : Activity() {
         val other = Taste.outside(pool, taste).firstOrNull { o -> oneEach(best.take(2) + o).size == 3 }
         val three = if (other != null) best.take(2) + other else best.take(3)
         undecidedShownAt = System.currentTimeMillis()
-        Taste.nudged(this, "undecided")
-        three.forEach { Taste.offered(this, it.key) }
-        if (other != null) Taste.exploreShown(this, other.key)
+        // The taste notes are written off the main thread: this opens on a key press.
+        val app = applicationContext
+        val keys = three.map { it.key }
+        val exploreKey = other?.key
+        Perf.later("undecided-notes") {
+            Taste.nudged(app, "undecided")
+            keys.forEach { Taste.offered(app, it) }
+            if (exploreKey != null) Taste.exploreShown(app, exploreKey)
+        }
         val rows = three.map { p ->
             val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
             p.title to (if (p === other) "Farklı bir şey · " else "") + bits.joinToString(" · ")
@@ -6358,7 +6368,9 @@ class MainActivity : Activity() {
         updatePulse = null
         updatePill.alpha = 1f
         updatePill.visibility = View.VISIBLE
-        Updater.install(this) { showUpdateProgress(it) }
+        // Started by itself (not by a key): installed only while the home screen is in front, never
+        // in the middle of a film or a page the download outlasted.
+        Updater.install(this, auto = true) { showUpdateProgress(it) }
     }
 
     /** Each capsule's own dot, padding and plates, to come back to after the download look. */

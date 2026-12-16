@@ -105,7 +105,7 @@ object Updater {
      * Downloads and installs the newest build. [progress] gets status text on the UI thread.
      * Android then shows its own "Update this app?" dialog.
      */
-    fun install(activity: Activity, progress: (String) -> Unit) {
+    fun install(activity: Activity, auto: Boolean = false, progress: (String) -> Unit) {
         val link = url ?: return
         if (busy) return
         if (!canInstall(activity)) {
@@ -118,6 +118,19 @@ object Updater {
         Thread {
             try {
                 val apk = download(link, java.io.File(activity.cacheDir, "update.apk")) { pct -> activity.runOnUiThread { progress("İndiriliyor %$pct") } }
+                // An update that started by itself waits for the home screen: the install restarts LeXia,
+                // which must not happen under a film started while it was downloading (at most 12 hours).
+                if (auto) {
+                    val until = System.currentTimeMillis() + 12 * 60 * 60 * 1000L
+                    var homeSince = 0L
+                    while (true) {
+                        val home = Glass.onHome && !com.nuvio.tv.LeXiaCinema.playing
+                        homeSince = if (home) (if (homeSince == 0L) System.currentTimeMillis() else homeSince) else 0L
+                        if (homeSince > 0 && System.currentTimeMillis() - homeSince >= 3_000L) break
+                        if (System.currentTimeMillis() > until) throw java.io.IOException("not home")
+                        Thread.sleep(1_000L)
+                    }
+                }
                 val installer = activity.packageManager.packageInstaller
                 // Clear sessions left behind by earlier failed tries.
                 for (old in installer.mySessions) {

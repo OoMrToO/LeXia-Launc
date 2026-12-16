@@ -17,7 +17,7 @@ import java.lang.ref.WeakReference
  */
 object Glass {
     private var shown: WeakReference<View>? = null
-    private var onScreen: WeakReference<Activity>? = null
+    @Volatile private var onScreen: WeakReference<Activity>? = null
     private var waiting: Triple<CharSequence, Boolean, Long>? = null
 
     /** A LeXia page came to the front: a message that came while LeXia was away shows now (10 min at most). */
@@ -29,6 +29,9 @@ object Glass {
         // After the page has drawn, so it rises over the page and not over a blank window.
         a.window?.decorView?.postDelayed({ if (!a.isFinishing) toast(a, w.first, w.second) }, 700)
     }
+
+    /** The home screen is the LeXia page in front (read from any thread). */
+    val onHome: Boolean get() = onScreen?.get() is MainActivity
 
     fun away(a: Activity) {
         if (onScreen?.get() === a) onScreen = null

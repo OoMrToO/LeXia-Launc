@@ -1249,8 +1249,9 @@ class ExploreActivity : Activity() {
      */
     private fun showChannels() {
         val g = gen
-        val kept = YerliTv.cached(this)
-        if (kept.isNotEmpty()) drawChannels(kept)
+        // In memory: at once. On disk only: read off the main thread (a tab change is a key press).
+        val inMemory = YerliTv.shows
+        if (inMemory.isNotEmpty()) drawChannels(inMemory)
         else if (BuildConfig.TMDB_API_KEY.isBlank()) {
             countText.text = ""
             grid.addView(ui.emptyState(R.drawable.ic_tv, "Yerli diziler bu sürümde yok", "Bu sürümde TMDB anahtarı bulunmuyor."), ui.ll(ui.match, ui.wrap, top = 40))
@@ -1262,6 +1263,13 @@ class ExploreActivity : Activity() {
         if (YerliTv.fresh()) return
         val app = applicationContext
         Thread {
+            val kept = if (inMemory.isNotEmpty()) inMemory else YerliTv.cached(app)
+            if (inMemory.isEmpty() && kept.isNotEmpty()) runOnUiThread {
+                if (isFinishing || g != gen || !channels) return@runOnUiThread
+                grid.removeAllViews()
+                drawChannels(kept)
+            }
+            if (YerliTv.fresh()) return@Thread
             val fresh = try { YerliTv.refresh(app) } catch (e: Exception) { null }
             runOnUiThread {
                 if (isFinishing || g != gen || !channels) return@runOnUiThread
