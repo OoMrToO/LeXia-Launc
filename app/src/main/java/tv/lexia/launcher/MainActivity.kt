@@ -6465,18 +6465,11 @@ class MainActivity : Activity() {
             if (had) focusFirst()
         }
         if (updateFill == null) {
-            // A thin green line under the words, filling with the percent.
-            val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.parseColor("#34C759"), 2), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-            updateFill = fill
-            val layers = android.graphics.drawable.LayerDrawable(arrayOf(
-                ui.round(Color.argb(172, 18, 20, 26), 28, 1, Color.argb(52, 255, 255, 255)),
-                ui.round(Color.argb(46, 255, 255, 255), 2), fill
-            ))
-            for (i in 1..2) {
-                layers.setLayerGravity(i, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-                layers.setLayerHeight(i, maxOf(2, ui.u(3)))
-                layers.setLayerInset(i, ui.u(20), 0, ui.u(20), ui.u(7))
-            }
+            // Plain dark glass, the words and the percent only: no rim and no bar under them (TV photo,
+            // 16 Aralık: at %0 the empty line and the rim looked like stray lines). The fill is kept
+            // only as the "already set up" mark.
+            updateFill = android.graphics.drawable.ClipDrawable(null, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            val layers = ui.round(Color.argb(172, 18, 20, 26), 28)
             updatePill.background = layers
             updatePill.setCompoundDrawables(null, null, null, null)
             updatePill.setPadding(ui.u(26), 0, ui.u(26), 0)
