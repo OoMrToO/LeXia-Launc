@@ -27,13 +27,29 @@ internal object EpisodeStill {
 
     fun fill(
         a: Activity, ui: Ui, frame: FrameLayout, still: ImageView, width: Int,
-        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float
+        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float,
+        size: String = "w300"
     ) {
         when (kind(thumbnail, backdrop)) {
-            Kind.STILL -> Img.load(a, "w300", thumbnail, width, still)
+            // An add-on's picture address that leads nowhere (16 Aralık, TV: a new series' episodes
+            // were empty boxes; the add-on gives an address before the picture exists): the
+            // series' picture instead.
+            Kind.STILL -> Img.load(a, size, thumbnail, width, still) { ok ->
+                if (!ok && !a.isFinishing && !a.isDestroyed) {
+                    still.setImageDrawable(null)
+                    fill(a, ui, frame, still, width, number, "", backdrop, poster, accent, radius)
+                }
+            }
             Kind.BACKDROP -> {
                 still.alpha = 0.5f
-                Img.load(a, "w300", backdrop, width, still)
+                Img.load(a, "w300", backdrop, width, still) { ok ->
+                    if (!ok && !a.isFinishing && !a.isDestroyed) {
+                        still.setImageDrawable(null)
+                        fill(a, ui, frame, still, width, number, "", "", poster, accent, radius)
+                    }
+                }
+                // The same picture on every card: its number tells them apart.
+                numberOn(a, ui, frame, number, accent)
             }
             Kind.CARD -> {
                 val base = if (accent != 0) accent else Color.rgb(70, 80, 120)
@@ -43,22 +59,32 @@ internal object EpisodeStill {
                 ).apply { cornerRadius = radius }
                 if (poster.isNotBlank()) {
                     still.alpha = 0.28f
-                    Img.load(a, "w185", poster, width / 2, still)
+                    Img.load(a, "w185", poster, width / 2, still) { ok -> if (!ok) still.setImageDrawable(null) }
                 }
                 // The film's light from a corner, over the poster.
                 frame.addView(android.view.View(a).apply {
                     background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT))
                 }, FrameLayout.LayoutParams(-1, -1))
-                if (number > 0) frame.addView(TextView(a).apply {
-                    text = number.toString()
-                    textSize = 54f
-                    typeface = ui.cinemaFont()
-                    setTextColor(Color.WHITE)
-                    alpha = 0.92f
-                    setShadowLayer(18f, 0f, 2f, Fx.blend(base, Color.BLACK, 0.4f))
-                    setPadding(ui.u(20), 0, 0, ui.u(8))
-                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
+                numberOn(a, ui, frame, number, base)
             }
         }
     }
+
+    /** The episode's number, large, in the cinema type, at the card's lower left; once a card. */
+    private fun numberOn(a: Activity, ui: Ui, frame: FrameLayout, number: Int, accent: Int) {
+        if (number <= 0 || frame.findViewWithTag<android.view.View>(NUMBER) != null) return
+        val base = if (accent != 0) accent else Color.rgb(70, 80, 120)
+        frame.addView(TextView(a).apply {
+            tag = NUMBER
+            text = number.toString()
+            textSize = 54f
+            typeface = ui.cinemaFont()
+            setTextColor(Color.WHITE)
+            alpha = 0.92f
+            setShadowLayer(18f, 0f, 2f, Fx.blend(base, Color.BLACK, 0.4f))
+            setPadding(ui.u(20), 0, 0, ui.u(8))
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
+    }
+
+    private const val NUMBER = "episode-number"
 }

@@ -1479,8 +1479,7 @@ class DetailActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        if (e.thumbnail.isNotBlank()) Img.load(this, "w780", e.thumbnail, ui.u(360), img)
-        else EpisodeStill.fill(this, ui, card, img, ui.u(360), e.episode, "", film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat())
+        EpisodeStill.fill(this, ui, card, img, ui.u(360), e.episode, e.thumbnail, film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat(), "w780")
         val progress = playback.progress(e.id)
         val finished = progress == null && playback.isFinished(e.id)
         if (progress != null) {
