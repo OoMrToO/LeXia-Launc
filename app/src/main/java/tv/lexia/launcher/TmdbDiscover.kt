@@ -296,7 +296,7 @@ internal object TmdbDiscover {
             params["with_genres"] = ids.joinToString(",")
         }
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
     /** Cached country metadata from TMDB detail endpoints. */
@@ -416,7 +416,7 @@ internal object TmdbDiscover {
     internal fun looksReal(o: org.json.JSONObject): Boolean =
         o.optString("backdrop_path").startsWith("/") && o.optString("overview").isNotBlank()
 
-    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = "", real: Boolean = false): List<Pick> {
+    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = "", real: Boolean = true): List<Pick> {
         val all = HashMap(params)
         all["page"] = page.toString()
         all["include_adult"] = "false"
@@ -541,7 +541,7 @@ internal object TmdbDiscover {
             params["region"] = "TR"
             params["with_release_type"] = "2|3"
         }
-        val candidates = discover(kind, page, params, real = true)
+        val candidates = discover(kind, page, params)
         if (kind == "tv") return candidates.sortedBy { it.release }
         return candidates.mapNotNull { p ->
             exactTurkeyCinemaDate(p.id, today).takeIf { it.isNotEmpty() }?.let { date ->
@@ -563,7 +563,7 @@ internal object TmdbDiscover {
             "with_watch_providers" to providers.joinToString("|"),
             "with_watch_monetization_types" to "flatrate",
             "vote_count.gte" to "0"
-        ), real = true).sortedBy { it.release }
+        )).sortedBy { it.release }
     }
 
     /** TMDB's "if you liked this" for a title. */
