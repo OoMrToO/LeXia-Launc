@@ -30,7 +30,8 @@ internal object PlayerPlaybackNetworking {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
 
-    private val playbackHostnameVerifier = HostnameVerifier { _, _ -> true }
+    // LeXia: names unchecked only on the home network; servers on the internet are refused here.
+    private val playbackHostnameVerifier: HostnameVerifier = com.nuvio.tv.LeXiaPlaybackSecurity.localOnlyHostnameVerifier
 
     private val sslContext: SSLContext by lazy {
         SSLContext.getInstance("TLS").apply {
@@ -54,6 +55,7 @@ internal object PlayerPlaybackNetworking {
             .eventListenerFactory(PlaybackConnectionEvents)
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(playbackHostnameVerifier)
+            .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: login headers stay on their site
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -91,10 +93,12 @@ internal object PlayerPlaybackNetworking {
                 try {
                     chain.proceed(request)
                 } catch (e: SSLException) {
+                    if (!com.nuvio.tv.LeXiaPlaybackSecurity.insecureTlsAllowed(request.url)) throw e // LeXia: home servers only
                     // Fallback to trust-all client if standard system SSL fails (e.g. self-signed local server)
                     trustAllPlaybackHttpClient.newCall(request).execute()
                 }
             }
+            .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: login headers stay on their site
             .build()
     }
 
@@ -113,11 +117,12 @@ internal object PlayerPlaybackNetworking {
             builder.addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val next = request.newBuilder()
-                for ((key, value) in proxyHeaders) {
+                for ((key, value) in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain.call().request().url, request.url)) { // LeXia:
                     next.header(key, value)
                 }
                 chain.proceed(next.build())
             }
+            builder.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: after the headers above
         }
         return builder
             .let { NuvioExoPlayerPerformanceHelper.applyNetworkOptimizations(it) }

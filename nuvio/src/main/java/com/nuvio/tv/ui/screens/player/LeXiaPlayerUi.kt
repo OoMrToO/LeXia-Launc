@@ -1622,8 +1622,13 @@ internal fun LeXiaAspectChip(text: String) {
             modifier = Modifier.padding(start = 12.dp)
         )
         // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken").
-        if (LeXiaPictureFit.sameAsBefore.value) Text(
-            "·  Film zaten ekranı dolduruyor",
+        val note = when {
+            LeXiaPictureFit.sameAsBefore.value -> "·  Film zaten ekranı dolduruyor"
+            LeXiaPictureFit.unsupported.value -> "·  Bu TV'de yakınlaştırma için: Diğer › Diğer oynatıcıyla dene"
+            else -> null
+        }
+        if (note != null) Text(
+            note,
             style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
             modifier = Modifier.padding(start = 10.dp)
         )
