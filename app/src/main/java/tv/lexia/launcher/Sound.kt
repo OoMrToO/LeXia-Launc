@@ -240,7 +240,9 @@ object Press {
 
     /** In by 5% and back, from whatever size the focus gave it. */
     private fun push(v: View) {
-        val s = v.scaleX
+        // Pressed while still growing: back to the size the focus is taking (Ui.lift), so the card
+        // does not stay small; a view lift does not grow keeps the size it has.
+        val s = (v.getTag(R.id.lexia_lift_scale) as? Float) ?: v.scaleX
         v.animate().cancel()
         v.animate().scaleX(s * 0.95f).scaleY(s * 0.95f).setDuration(80).setInterpolator(DecelerateInterpolator())
             .withEndAction {
