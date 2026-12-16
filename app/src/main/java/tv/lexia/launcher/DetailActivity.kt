@@ -474,6 +474,8 @@ class DetailActivity : Activity() {
                 }
             } else if (film.id <= 0) {
                 Glass.toast(this, "Bu içerik için TMDB kimliği bulunamadı")
+            } else if (caughtUp) {
+                caughtUpMenu()
             } else {
                 // A series continues on the episode it was left at (or the one after a finished one).
                 MediaSourcePickerActivity.open(this, film, resumeEpisode = continueEpisode)
@@ -642,6 +644,9 @@ class DetailActivity : Activity() {
             episodeSummary = ui.text("", 18, C.TEXT2, 500)
             episodeSummary.visibility = View.GONE
             col.addView(episodeSummary, ui.ll(w, w, top = 6))
+            seriesNote = ui.text("", 17, C.TEXT3, 500)
+            seriesNote.visibility = View.GONE
+            col.addView(seriesNote, ui.ll(w, w, top = 4))
             seasonRow = ui.hbox()
             col.addView(rowOf(seasonRow), rowParams())
             episodeRow = ui.hbox()
@@ -1274,6 +1279,9 @@ class DetailActivity : Activity() {
     private lateinit var episodeRow: LinearLayout
     private lateinit var episodeNote: TextView
     private lateinit var episodeSummary: TextView
+    private lateinit var seriesNote: TextView
+    /** The series as a whole from TMDB (status, channel, season sizes), once the episodes come. */
+    private var seriesFacts: SeriesRhythm.Facts? = null
     private var episodeList: List<MediaEpisode> = emptyList()
     private var shownSeason = -1
     private val turkishSeasons = HashSet<Int>()
@@ -1287,9 +1295,11 @@ class DetailActivity : Activity() {
                 try { repository.imdbId("tv", film.id) } catch (_: Exception) { "" }
             }
             val found = try { repository.fetchEpisodes(film.id, imdb) } catch (_: Exception) { emptyList() }
+            val facts = try { repository.tmdbShowFacts(film.id) } catch (_: Exception) { null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = found
+                seriesFacts = facts
                 if (found.isNotEmpty()) {
                     WatchMarks.keepSeasons(playback, film.key, found)
                     updatePlayBtn()
@@ -1333,7 +1343,41 @@ class DetailActivity : Activity() {
         real.filter { isUnaired(it) }.minByOrNull { it.released.take(10) }?.let { parts.add("Yeni bölüm " + dayName(it.released.take(10))) }
         episodeSummary.text = parts.joinToString("  ·  ")
         episodeSummary.visibility = View.VISIBLE
+        showSeriesNote()
     }
+
+    private fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(java.util.Date())
+
+    /**
+     * Under the summary: how the series comes out ("ATV  ·  Her Salı yayında  ·  bu sezon 8 bölüm
+     * · final 3 Şubat"), a break, or what comes after the season ([SeriesRhythm]).
+     */
+    private fun showSeriesNote() {
+        if (!::seriesNote.isInitialized) return
+        val real = episodeList.filter { it.season > 0 && it.episode > 0 }
+        val season = real.maxOfOrNull { it.season } ?: return
+        val inSeason = real.filter { it.season == season }
+        val text = SeriesRhythm.line(
+            today(), season,
+            inSeason.filter { !isUnaired(it) }.associate { it.episode to it.released.take(10) },
+            inSeason.filter { isUnaired(it) }.associate { it.episode to it.released.take(10) },
+            seriesFacts, film.where.isNotEmpty()
+        )
+        seriesNote.text = text
+        seriesNote.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    /** The episode out last (within a week) and not watched yet: its card says "YENİ". */
+    private fun freshEpisodeId(): String? {
+        val today = today()
+        return episodeList.filter { it.season > 0 && !isUnaired(it) && it.released.length >= 10 }
+            .maxByOrNull { it.released.take(10) }
+            ?.takeIf { (SeriesRhythm.days(it.released.take(10), today) ?: 99) in 0..7 && !playback.isFinished(it.id) }?.id
+    }
+
+    /** The next episode to come out: its card is framed and says "SIRADAKİ". */
+    private fun comingEpisodeId(): String? =
+        episodeList.filter { it.season > 0 && isUnaired(it) }.minByOrNull { it.released.take(10) }?.id
 
     /** "bugün", "yarın", "Perşembe" within the week, else "27 Kasım". */
     private fun dayName(day: String): String {
@@ -1479,8 +1523,7 @@ class DetailActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        if (e.thumbnail.isNotBlank()) Img.load(this, "w780", e.thumbnail, ui.u(360), img)
-        else EpisodeStill.fill(this, ui, card, img, ui.u(360), e.episode, "", film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat())
+        EpisodeStill.fill(this, ui, card, img, ui.u(360), e.episode, e.thumbnail, film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat(), "w780")
         val progress = playback.progress(e.id)
         val finished = progress == null && playback.isFinished(e.id)
         if (progress != null) {
@@ -1509,12 +1552,27 @@ class DetailActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.75f
         val when_ = when {
-            isUnaired(e) -> "Henüz yayınlanmadı"
+            isUnaired(e) -> SeriesRhythm.countdown(today(), e.released.take(10))
             e.runtime > 0 -> "${e.runtime} dk"
             else -> ""
         }
         val sub = ui.text(when_, 16, C.TEXT3, 500)
-        if (isUnaired(e)) col.alpha = 0.6f
+        val coming = isUnaired(e) && e.id == comingEpisodeId()
+        if (isUnaired(e)) col.alpha = if (coming) 0.9f else 0.6f
+        // Haftalık dizi: the next one out framed in the film's colour, the newest one out marked.
+        val stamp = when {
+            coming -> "SIRADAKİ"
+            !finished && progress == null && e.id == freshEpisodeId() -> "YENİ"
+            else -> ""
+        }
+        if (coming) card.foreground = ui.round(Color.TRANSPARENT, D.CARD, 3, if (filmAccent != 0) filmAccent else Color.WHITE)
+        if (stamp.isNotEmpty()) {
+            val badge = ui.text(stamp, 14, if (stamp == "YENİ") Color.WHITE else C.TEXT, 800)
+            badge.letterSpacing = 0.08f
+            badge.setPadding(ui.u(12), ui.u(5), ui.u(12), ui.u(5))
+            badge.background = ui.round(if (stamp == "YENİ" && filmAccent != 0) Fx.blend(filmAccent, Color.BLACK, 0.3f) else Color.argb(200, 0, 0, 0), 14)
+            card.addView(badge, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { setMargins(ui.u(10), ui.u(10), 0, 0) })
+        }
         card.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
@@ -2193,6 +2251,33 @@ class DetailActivity : Activity() {
         playBtn.setTextColor(Color.WHITE)
     }
 
+    /** Every episode out is watched and another is coming: "Yetiştin" on the big button. */
+    private var caughtUp = false
+
+    /**
+     * "Yetiştin" pressed: how to hear of the next episodes. Each new one (the series is followed),
+     * or once three have piled up (Biriktir: for watching them in one go); or the episode list.
+     */
+    private fun caughtUpMenu() {
+        val batching = film.key in prefs.batchSeries
+        val followed = inList()
+        val rows = ArrayList<Pair<String, () -> Unit>>()
+        rows.add((if (followed && !batching) "✓ " else "") + "Her yeni bölümde haber ver" to {
+            prefs.batchSeries = prefs.batchSeries - film.key
+            if (!inList()) toggleList()
+            Glass.toast(this, "Yeni bölüm çıkınca haber vereceğim")
+        })
+        rows.add((if (batching) "✓ " else "") + "3 bölüm birikince haber ver" to {
+            prefs.batchSeries = prefs.batchSeries + film.key
+            if (!inList()) toggleList()
+            Glass.toast(this, "3 bölüm birikince haber vereceğim; her bölümde rahatsız etmem", long = true)
+        })
+        rows.add("Bölümleri göster" to { episodeRow.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() } })
+        val coming = comingEpisodeId()?.let { id -> episodeList.firstOrNull { it.id == id } }
+        val sub = coming?.let { "${it.season}. sezon ${it.episode}. bölüm  ·  " + SeriesRhythm.countdown(today(), it.released.take(10)) }.orEmpty()
+        Dialogs.list(this, "Yetiştin", rows.map { it.first to "" }, subtitle = sub) { i -> rows[i].second() }
+    }
+
     /** "Oynat", "Devam et · 42:10", "Devam et · 2. Sezon 5. Bölüm", "Sonraki · 2. Sezon 6. Bölüm". */
     private fun updatePlayBtn() {
         if (!::playBtn.isInitialized) return
@@ -2212,6 +2297,7 @@ class DetailActivity : Activity() {
         val position = if (last.isNotBlank()) store.resumePositionMs(last) else 0L
         val episode = Regex(":(\\d+):(\\d+)$").find(last)
         continueEpisode = ""
+        caughtUp = false
         playBtn.text = when {
             last.isBlank() -> "İzle"
             film.isSeries && episode != null -> {
@@ -2224,7 +2310,14 @@ class DetailActivity : Activity() {
                     // After a season's last episode the next season's first; every episode out watched: the list.
                     val next = WatchMarks.next(store, film.key, last)
                     val n = next?.let { Regex(":(\\d+):(\\d+)$").find(it) }
-                    if (next == null || n == null) "Bölümler"
+                    val waiting = next?.let { id -> episodeList.firstOrNull { it.id == id || (n != null && it.season == n.groupValues[1].toInt() && it.episode == n.groupValues[2].toInt()) } }
+                        ?.takeIf { isUnaired(it) }
+                    val coming = if (next == null || waiting != null) comingEpisodeId()?.let { id -> episodeList.firstOrNull { it.id == id } } else null
+                    if (coming != null) {
+                        // Yetiştin: every episode out is watched; the button says when the next comes.
+                        caughtUp = true
+                        "Yetiştin  ·  yeni bölüm " + dayName(coming.released.take(10))
+                    } else if (next == null || n == null) "Bölümler"
                     else {
                         continueEpisode = next
                         "Sonraki  ·  ${n.groupValues[1]}. Sezon ${n.groupValues[2]}. Bölüm"

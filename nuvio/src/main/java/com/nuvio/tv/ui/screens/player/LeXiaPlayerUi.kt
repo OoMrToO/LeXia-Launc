@@ -2003,7 +2003,7 @@ internal fun LeXiaPostPlayOverlay(
             else "${next.season}. Sezon ${next.episode}. Bölüm" + realEpisodeTitle(next.title)?.let { " · $it" }.orEmpty()
         val status = when {
             still -> count?.let { "$it sn içinde duracak" }
-            !next.hasAired && !next.unairedMessage.isNullOrBlank() -> next.unairedMessage
+            !next.hasAired -> lexiaAirDay(next.released)?.let { "Yeni bölüm $it" } ?: next.unairedMessage
             auto?.searching == true -> "Kaynak aranıyor…"
             !auto?.sourceName.isNullOrBlank() && count != null -> "${auto?.sourceName} ile $count sn içinde başlıyor"
             else -> null
@@ -2053,7 +2053,7 @@ internal fun LeXiaPostPlayOverlay(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (still) "HÂLÂ İZLİYOR MUSUN?" else "SONRAKİ BÖLÜM",
+                    if (still) "HÂLÂ İZLİYOR MUSUN?" else if (!next.hasAired) "YETİŞTİN" else "SONRAKİ BÖLÜM",
                     style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
                 )
                 Text(
@@ -2111,6 +2111,25 @@ internal fun LeXiaPostPlayOverlay(
                 }
             }
         }
+    }
+}
+
+/**
+ * "Salı, 22 Aralık" (or "yarın", "bugün") for an episode's air date ("2026-12-22…"): said on the
+ * card when the episode that ended was the last one out (haftalık dizi, 16 Aralık).
+ */
+internal fun lexiaAirDay(released: String?): String? {
+    val day = released?.trim()?.take(10)?.takeIf { it.length == 10 } ?: return null
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val read = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply { timeZone = utc }
+    val at = runCatching { read.parse(day) }.getOrNull() ?: return null
+    val today = runCatching { read.parse(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())) }.getOrNull() ?: return null
+    val days = Math.round((at.time - today.time) / 86_400_000.0).toInt()
+    val tr = java.util.Locale.forLanguageTag("tr-TR")
+    return when {
+        days <= 0 -> "bugün"
+        days == 1 -> "yarın"
+        else -> java.text.SimpleDateFormat(if (days < 7) "EEEE" else "d MMMM EEEE", tr).apply { timeZone = utc }.format(at)
     }
 }
 

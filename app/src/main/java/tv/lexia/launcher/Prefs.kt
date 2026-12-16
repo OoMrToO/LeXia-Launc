@@ -679,6 +679,14 @@ class Prefs(ctx: Context) {
         get() = HashSet(p.getStringSet("noticeShortcutsOff", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticeShortcutsOff", HashSet(v)).apply()
 
+    /**
+     * Series (their keys) whose new episodes are told only once three have piled up ("Biriktir",
+     * from the "Yetiştin" button), not one by one.
+     */
+    var batchSeries: Set<String>
+        get() = HashSet(p.getStringSet("batchSeries", emptySet()) ?: emptySet())
+        set(v) = p.edit().putStringSet("batchSeries", HashSet(v)).apply()
+
     /** Only what you follow: films coming to cinemas that you did not ask about stay out of the bell. */
     var noticeOnlyMine: Boolean get() = bool("noticeOnlyMine", true); set(v) = putBool("noticeOnlyMine", v)
 

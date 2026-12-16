@@ -1829,7 +1829,10 @@ class MainActivity : Activity() {
             out.add(Notice("upd:${Updater.latest}", R.drawable.ic_update, "Yeni sürüm hazır: #${Updater.latest}",
                 "Kurmak için OK'e bas.") { startUpdate() })
         }
+        // Biriktir: those series speak only once three episodes have piled up (below).
+        val batching = prefs.batchSeries
         for (p in prefs.watchlist) {
+            if (p.key in batching) continue
             val n = Episodes.of(p) ?: continue
             val d = Episodes.daysUntil(n.date) ?: continue
             if (d > 7) continue
@@ -1849,7 +1852,9 @@ class MainActivity : Activity() {
             val id = p.imdbId.ifBlank { e.pick.imdbId }.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
             if (id.isEmpty() || r.season <= 0 || r.episode <= 0) continue
             val episode = "$id:${r.season}:${r.episode}"
-            if (playback.isFinished(episode)) continue
+            if (playback.isFinished(episode) || p.key in batching) continue
+            // Found on the sources since: the "artık izlenebilir" notice says it instead.
+            if (playback.readyAt(episode) > 0L) continue
             val premiere = r.episode == 1 && r.season > 1
             out.add(Notice("new:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, (if (premiere) "Yeni sezon çıktı: " else "Yeni bölüm çıktı: ") + p.title,
                 "${r.season}. sezon ${r.episode}. bölüm  ·  İzlemek için OK'e bas", pick = p) {
@@ -1919,6 +1924,45 @@ class MainActivity : Activity() {
         for ((p, name, day) in nowStreaming()) {
             out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
                 "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
+        }
+        // A followed series' new episode found on the sources for the first time while the TV rested.
+        val followed = (prefs.watchlist.filter { it.isSeries } + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries })
+            .distinctBy { it.key }
+        for (series in followed) {
+            val p = today[series.key] ?: series
+            if (p.key in batching) continue
+            val r = Episodes.recent(p) ?: continue
+            val id = p.imdbId.ifBlank { series.imdbId }.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
+            if (id.isEmpty() || r.season <= 0 || r.episode <= 0) continue
+            val episode = "$id:${r.season}:${r.episode}"
+            val at = playback.readyAt(episode)
+            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(episode)) continue
+            out.add(Notice("ready:$episode", R.drawable.ic_tv, "Artık izlenebilir: ${p.title}",
+                "${r.season}. sezon ${r.episode}. bölüm kaynağa düştü  ·  İzlemek için OK'e bas", pick = p, tag = "YENİ BÖLÜM") {
+                MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)
+            })
+        }
+        // Biriktir: three or more episodes out and not watched: the marathon can start.
+        for (series in followed.filter { it.key in batching }) {
+            val p = today[series.key] ?: series
+            val r = Episodes.recent(p, 120) ?: continue
+            if (r.season <= 0 || r.episode <= 0) continue
+            val last = Regex(":(\\d+):(\\d+)$").find(playback.last(p.key))
+            val watched = last?.let {
+                val (s, e) = it.groupValues[1].toInt() to it.groupValues[2].toInt()
+                when {
+                    s < r.season -> 0
+                    s > r.season -> r.episode
+                    playback.isFinished(playback.last(p.key)) -> e
+                    else -> e - 1
+                }
+            } ?: 0
+            val piled = r.episode - watched
+            if (piled < 3) continue
+            out.add(Notice("batch:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, "$piled bölüm birikti: ${p.title}",
+                "${r.season}. sezon ${watched + 1}–${r.episode}. bölümler hazır  ·  Maraton zamanı", pick = p, tag = "BİRİKTİ") {
+                openDetail(p, null, null)
+            })
         }
         // A Listem film whose sources were found for the first time while the TV rested: three days.
         for (p in prefs.watchlist) {
