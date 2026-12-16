@@ -31,7 +31,7 @@ internal object HomeLook {
         // A big name with no logo, as on a cinema poster (sinematik evren): a little air between the
         // letters and a soft halo of the film's own colour, darkened so the name still reads on a
         // bright picture. One still drawing: nothing moves, no work for the TV.
-        val big = t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
+        val big = t.getTag(R.id.lexia_title_font) != null || t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
         if (big) {
             // The cinema letter (Oswald), as on posters; a little larger, it is narrower than Inter.
             if (t.getTag(R.id.lexia_title_font) == null) {
@@ -49,6 +49,7 @@ internal object HomeLook {
             }
             else t.setShadowLayer(t.textSize * 0.22f, 0f, t.textSize * 0.04f, Color.argb(150, 0, 0, 0))
         }
+        if (big) fitLines(t)
         fun apply() {
             if (c == 0) {
                 t.paint.shader = null
@@ -64,6 +65,51 @@ internal object HomeLook {
         apply()
         // Once laid out, the light spans the name's own height (one line or two).
         t.post { apply() }
+    }
+
+    /**
+     * A long film name (uzun Türkçe adlar) gets a little smaller until it fits its lines whole,
+     * down to 74% of its size, instead of ending in "…" after half its words. Measured on the
+     * name's width (its max width, or its laid-out width); a name that fits keeps its full size.
+     * A few text measures, no pictures: nothing for the TV to wait for.
+     */
+    fun fitLines(t: TextView) {
+        val lines = t.maxLines
+        if (lines < 1 || lines > 3) return
+        val text = t.text?.toString().orEmpty()
+        if (t.getTag(R.id.lexia_title_size) == null) t.setTag(R.id.lexia_title_size, t.textSize)
+        val full = t.getTag(R.id.lexia_title_size) as Float
+        val width = when {
+            t.maxWidth in 1 until Int.MAX_VALUE -> t.maxWidth - t.totalPaddingLeft - t.totalPaddingRight
+            t.width > 0 -> t.width - t.totalPaddingLeft - t.totalPaddingRight
+            else -> 0
+        }
+        if (width <= 0 || text.isBlank()) {
+            if (t.textSize != full) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full)
+            if (width <= 0 && text.isNotBlank()) t.post { if (t.width > 0) fitLines(t) }
+            return
+        }
+        val size = fitSize(text, android.text.TextPaint(t.paint), width, lines, full, t.lineSpacingMultiplier, t.lineSpacingExtra)
+        if (kotlin.math.abs(size - t.textSize) > 0.5f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+    }
+
+    /** The largest size from [full] down to 74% at which [text] fits [lines] lines of [width], no word broken. */
+    internal fun fitSize(text: String, paint: android.text.TextPaint, width: Int, lines: Int, full: Float, mult: Float = 1f, extra: Float = 0f): Float {
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        val least = full * 0.74f
+        var size = full
+        while (size > least) {
+            paint.textSize = size
+            if (words.all { paint.measureText(it) <= width }) {
+                val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                    .setLineSpacing(extra, mult)
+                    .setIncludePad(false)
+                    .build()
+                if (layout.lineCount <= lines) return size
+            }
+            size -= full * 0.04f
+        }
+        return least
     }
 
     /** The yellow IMDb box and the score beside it. */
