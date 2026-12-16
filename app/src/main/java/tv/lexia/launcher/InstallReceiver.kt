@@ -20,7 +20,9 @@ class InstallReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 try {
-                    confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { ctx.startActivity(it) }
+                    // No confirm screen came with it: say so instead of leaving "Kuruluyor…" forever.
+                    if (confirm == null) toast(ctx, "Kurulum ekranı açılamadı. Tekrar dene.")
+                    else ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (e: Exception) {
                     toast(ctx, "Kurulum ekranı açılamadı. Tekrar dene.")
                 }

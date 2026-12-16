@@ -150,7 +150,39 @@ class PlayerActivity : Activity() {
                 .putStringArrayListExtra(EXTRA_SUBTITLE_LABELS, ArrayList(subtitles.map { it.label }))
         }
 
-        private fun isSupportedUri(uri: Uri): Boolean =
+        /**
+         * Whether [path] is inside an app's private folder ([dataDir] is LeXia's own): such a file
+         * is never played, whoever asks. Links and "/proc/self/root" are followed first.
+         */
+        internal fun privatePath(path: String?, dataDir: String): Boolean {
+            if (path.isNullOrBlank()) return true
+            return try {
+                val own = java.io.File(dataDir).canonicalPath
+                val f = java.io.File(path).canonicalPath
+                f == own || f.startsWith("$own/") ||
+                    PRIVATE_ROOTS.any { f == it.trimEnd('/') || f.startsWith(it) }
+            } catch (e: Exception) {
+                true
+            }
+        }
+
+        /** Apps' private folders (device-protected storage, "user_de", included). */
+        private val PRIVATE_ROOTS = listOf("/data/data/", "/data/user/", "/data/user_de/", "/data/misc/")
+
+        /** Whether an outside app's VIEW intent may be played: a supported address outside private folders. */
+        internal fun acceptsExternal(address: String?, dataDir: String): Boolean {
+            if (address.isNullOrBlank() || address.length > MAX_ADDRESS) return false
+            val uri = Uri.parse(address)
+            if (!isSupportedUri(uri)) return false
+            if (uri.scheme.equals("file", true)) return !privatePath(uri.path, dataDir)
+            if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) return !uri.host.isNullOrBlank()
+            return !uri.authority.isNullOrBlank()
+        }
+
+        /** Longer addresses are not real video links (signed links stay well under this). */
+        private const val MAX_ADDRESS = 64 * 1024
+
+        internal fun isSupportedUri(uri: Uri): Boolean =
             uri.scheme.equals("https", true) ||
                 uri.scheme.equals("http", true) ||
                 uri.scheme.equals("content", true) ||
@@ -335,25 +367,12 @@ class PlayerActivity : Activity() {
 
     // ---------- Player ----------
 
-    /** A file in LeXia's own folder (settings, records): never opened, whoever asks. */
-    private fun insideLeXia(uri: Uri): Boolean {
-        if (!uri.scheme.equals("file", true)) return false
-        val path = uri.path ?: return true
-        return try {
-            val own = java.io.File(applicationInfo.dataDir).canonicalPath
-            val f = java.io.File(path).canonicalPath
-            f == own || f.startsWith("$own/") || f.startsWith("/data/data/") || f.startsWith("/data/user/")
-        } catch (e: Exception) {
-            true
-        }
-    }
-
     private fun startPlayer() {
         if (player != null) return
         // Opened by LeXia with an extra, or by another app with a VIEW intent.
         val address = intent.getStringExtra(EXTRA_URI).orEmpty().ifBlank { intent.dataString.orEmpty() }
         val uri = Uri.parse(address)
-        if (address.isBlank() || !isSupportedUri(uri) || insideLeXia(uri)) {
+        if (!acceptsExternal(address, applicationInfo.dataDir)) {
             Glass.toast(this, "Geçersiz video adresi", long = true)
             finish()
             return
