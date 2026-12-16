@@ -2075,7 +2075,7 @@ class MediaSourcePickerActivity : Activity() {
                 visibility = View.GONE
             }
             col.addView(logo, 0, LinearLayout.LayoutParams(-2, -2))
-            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false) { ok ->
+            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, skipDark = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     name.visibility = View.GONE
