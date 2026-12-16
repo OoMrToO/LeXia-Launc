@@ -1891,7 +1891,7 @@ class ExploreActivity : Activity() {
         shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
         box.addView(shade, ui.fl(ui.match, ui.u(130), Gravity.BOTTOM))
         val name = ui.text(p.title, 24, C.TEXT, 800)
-        name.maxLines = 1
+        name.maxLines = 2
         name.ellipsize = TextUtils.TruncateAt.END
         val nlp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START)
         nlp.setMargins(ui.u(18), 0, ui.u(18), ui.u(22))
@@ -1921,7 +1921,7 @@ class ExploreActivity : Activity() {
         ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subtitle ?: subline(p), 17, C.TEXT3, 500)
-        sub.maxLines = 1
+        sub.maxLines = 2
         sub.ellipsize = TextUtils.TruncateAt.END
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.06f, 30)
@@ -2172,8 +2172,10 @@ class ExploreActivity : Activity() {
         line.background = ui.round(Fx.blend(b, Color.WHITE, 0.15f), 2)
         box.addView(line, ui.fl(ui.u(34), ui.u(4), Gravity.TOP or Gravity.START).apply { setMargins(ui.u(22), ui.u(20), 0, 0) })
         val label = ui.vbox()
+        // Two lines when the name is long ("Gerilim dolu bir gece" was cut to "Gerilim dolu bir …").
         label.addView(ui.text(name, 30, Color.WHITE, 800).also {
-            it.maxLines = 1
+            it.maxLines = 2
+            it.setLineSpacing(0f, 0.92f)
             it.ellipsize = TextUtils.TruncateAt.END
             it.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         })

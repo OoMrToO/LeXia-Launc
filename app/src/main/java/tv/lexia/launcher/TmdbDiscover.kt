@@ -248,7 +248,7 @@ internal object TmdbDiscover {
         }
         val results = get("discover/$kind", params)?.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i ->
-            val p = results.optJSONObject(i)?.let { pickOf(it, kind) } ?: return@mapNotNull null
+            val p = results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } ?: return@mapNotNull null
             if (kind == "tv") {
                 val exact = exactRecentEpisodeDate(p.id, day.format(weekAgo), day.format(now))
                 if (exact.isEmpty()) null else Pick.from(p.toJson().put("release", exact))
@@ -409,7 +409,14 @@ internal object TmdbDiscover {
     }
 
     /** Any discover list: [params] are TMDB's own (with_genres by Turkish name via [genre]). */
-    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = ""): List<Pick> {
+    /**
+     * A real release rather than a home upload: it has its own wide picture and a summary (TV,
+     * 16 Aralık: amateur shorts in Keşfet's rows, cut from a phone video, no summary).
+     */
+    internal fun looksReal(o: org.json.JSONObject): Boolean =
+        o.optString("backdrop_path").startsWith("/") && o.optString("overview").isNotBlank()
+
+    fun discover(kind: String, page: Int, params: Map<String, String>, genre: String = "", real: Boolean = false): List<Pick> {
         val all = HashMap(params)
         all["page"] = page.toString()
         all["include_adult"] = "false"
@@ -419,7 +426,9 @@ internal object TmdbDiscover {
             all["with_genres"] = ids.joinToString(",")
         }
         val results = get("discover/$kind", all)?.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.let { pickOf(it, kind) } }
+        return (0 until results.length()).mapNotNull { i ->
+            results.optJSONObject(i)?.takeIf { !real || looksReal(it) }?.let { pickOf(it, kind) }
+        }
     }
 
     internal fun today() =
@@ -524,13 +533,15 @@ internal object TmdbDiscover {
         val params = hashMapOf(
             "$date.gte" to today,
             "$date.lte" to end,
-            "sort_by" to if (kind == "tv") "first_air_date.asc" else "primary_release_date.asc"
+            // The most awaited first (then put in date order below): by date, the first pages were
+            // tiny films nobody waits for.
+            "sort_by" to "popularity.desc"
         )
         if (kind == "movie") {
             params["region"] = "TR"
             params["with_release_type"] = "2|3"
         }
-        val candidates = discover(kind, page, params)
+        val candidates = discover(kind, page, params, real = true)
         if (kind == "tv") return candidates.sortedBy { it.release }
         return candidates.mapNotNull { p ->
             exactTurkeyCinemaDate(p.id, today).takeIf { it.isNotEmpty() }?.let { date ->
@@ -547,12 +558,12 @@ internal object TmdbDiscover {
         return discover(kind, page, mapOf(
             "$date.gte" to from,
             "$date.lte" to through,
-            "sort_by" to "$date.asc",
+            "sort_by" to "popularity.desc",
             "watch_region" to "TR",
             "with_watch_providers" to providers.joinToString("|"),
             "with_watch_monetization_types" to "flatrate",
             "vote_count.gte" to "0"
-        ))
+        ), real = true).sortedBy { it.release }
     }
 
     /** TMDB's "if you liked this" for a title. */
