@@ -414,6 +414,7 @@ class MainActivity : Activity() {
     private var saverMarked = false
     /** "Sıradaki" between the screensaver's trailers; made the first time it is needed. */
     private var saverCard: SaverNextCard? = null
+    private var saverTag: SaverNowTag? = null
     private val saverTrailer = Runnable { startSaverTrailer() }
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable {
@@ -2603,7 +2604,7 @@ class MainActivity : Activity() {
             name.ellipsize = TextUtils.TruncateAt.END
             name.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
             info.addView(name, ui.ll(ui.match, ui.wrap, top = 6))
-            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false) { ok ->
+            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, skipDark = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     name.visibility = View.GONE
@@ -4918,6 +4919,11 @@ class MainActivity : Activity() {
             ambient.animate().cancel()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(450).start()
         }
+        // Which film plays: its name stays small in the corner while the trailer is up.
+        (saverTag ?: SaverNowTag(this, ui).also { t ->
+            frame.addView(t, FrameLayout.LayoutParams(-1, -1))
+            saverTag = t
+        }).prepare(p, ambientTag.text.toString())
         // Fragman sesi (Ayarlar › Ekran koruyucu): silent, on the volume key, or with sound.
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
@@ -4931,8 +4937,10 @@ class MainActivity : Activity() {
     private fun saverTrailerShowing(on: Boolean) {
         if (on) {
             saverShown = true
+            val card = saverCard?.showing == true
             saverCard?.trailerUp()
-        }
+            saverTag?.up(if (card) 2_700L else 700L)
+        } else saverTag?.hide()
         ambient.animate().cancel()
         ambient.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(if (on) 900L else 600L).start()
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
@@ -4982,6 +4990,7 @@ class MainActivity : Activity() {
         // Woken during a trailer: it was cut short and rests longer.
         if (::heroTrailer.isInitialized && heroTrailer.active) markSaverTrailer(cut = true)
         saverCard?.hide(now = true)
+        saverTag?.hide(now = true)
         idle = false
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)

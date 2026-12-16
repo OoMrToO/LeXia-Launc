@@ -174,6 +174,9 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         hintText.text = if (inList) "Listenden çıkar" else "Listeme ekle"
     }
 
+    /** The card is on screen for a film (it goes two seconds after the trailer comes). */
+    val showing: Boolean get() = visibility == View.VISIBLE && film != null
+
     /** The trailer is on screen: the card goes after its two seconds. */
     fun trailerUp() {
         if (visibility != View.VISIBLE || film == null) return
@@ -199,6 +202,119 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
             visibility = View.GONE
         } else if (visibility == View.VISIBLE) {
             animate().alpha(0f).setDuration(600).withEndAction { visibility = View.GONE }.start()
+        }
+    }
+}
+
+/**
+ * While a screensaver trailer plays, which film it is: its logo (or name) small in the top-left
+ * corner, as Apple TV keeps a film's name on its screensaver. It comes once the "Sıradaki" card
+ * has gone and leaves with the trailer (TV, 16 Aralık: "hangi filmin oynadığını göremiyoruz").
+ */
+class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) {
+
+    private val col = ui.vbox()
+    private val status = ui.hbox()
+    private val mark = ImageView(a)
+    private val kindText = ui.label("")
+    private val logo = ImageView(a)
+    private val title = ui.text("", 30, C.TEXT, 700)
+    private val meta = ui.text("", 17, C.TEXT2, 600)
+    private val tr = Locale("tr", "TR")
+    private var film: Pick? = null
+
+    init {
+        alpha = 0f
+        visibility = View.GONE
+        isFocusable = false
+        logo.adjustViewBounds = true
+        logo.maxWidth = ui.u(340)
+        logo.maxHeight = ui.u(96)
+        logo.scaleType = ImageView.ScaleType.FIT_START
+        title.maxLines = 2
+        title.maxWidth = ui.u(620)
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        meta.maxLines = 1
+        meta.alpha = 0.85f
+        for (t in listOf(title, meta)) t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(170, 0, 0, 0))
+        // What the film is to us now ("YAKINDA · 20 ARALIK", the platform's logo and "YENİ"), above its name.
+        status.gravity = Gravity.CENTER_VERTICAL
+        mark.adjustViewBounds = true
+        mark.maxHeight = ui.u(26)
+        mark.maxWidth = ui.u(110)
+        mark.visibility = View.GONE
+        kindText.letterSpacing = 0.2f
+        kindText.maxLines = 1
+        kindText.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
+        status.addView(mark, ui.ll(ui.wrap, ui.wrap, right = 14))
+        status.addView(kindText)
+        col.addView(status, ui.ll(ui.wrap, ui.wrap, bottom = 14))
+        col.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        col.addView(title, ui.ll(ui.wrap, ui.wrap))
+        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 10))
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
+        lp.setMargins(ui.u(80), ui.u(64), 0, 0)
+        addView(col, lp)
+    }
+
+    /** [p]'s trailer is about to start: its logo is fetched now, so it is ready when the trailer shows. */
+    fun prepare(p: Pick, kind: String = "") {
+        film = p
+        // The day's list itself is no news about the film: no line then.
+        val k = kind.trim().takeUnless { it.isEmpty() || it == "GÜNÜN FİLMLERİ" }.orEmpty()
+        kindText.text = k
+        kindText.setTextColor(Color.argb(235, 255, 255, 255))
+        mark.setImageDrawable(null)
+        mark.visibility = View.GONE
+        status.visibility = if (k.isEmpty()) View.GONE else View.VISIBLE
+        val plat = p.provider.takeIf { it.isNotEmpty() && k.isNotEmpty() }?.let { HomeLook.platformLogo(it) }
+        if (plat != null) {
+            val (path, keeps) = plat
+            if (!keeps) mark.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN) else mark.clearColorFilter()
+            Img.load(a, "w300", path, ui.u(110), mark, opaque = false) { ok ->
+                if (!ok || film !== p) return@load
+                mark.visibility = View.VISIBLE
+                // The logo says the platform: "YENİ  ·  NETFLIX" reads "YENİ" beside it.
+                val name = p.provider.uppercase(tr)
+                val rest = k.split("·").map { it.trim() }.filter { it.isNotEmpty() && it != name }.joinToString("  ·  ")
+                kindText.text = rest
+                kindText.visibility = if (rest.isEmpty()) View.GONE else View.VISIBLE
+            }
+        }
+        kindText.visibility = if (k.isEmpty()) View.GONE else View.VISIBLE
+        title.text = p.title
+        title.visibility = View.VISIBLE
+        logo.setImageDrawable(null)
+        logo.visibility = View.GONE
+        if (p.logo.isNotEmpty()) Img.load(a, "w500", p.logo, ui.u(340), logo, opaque = false, skipDark = true) { ok ->
+            if (ok && film === p) {
+                logo.visibility = View.VISIBLE
+                title.visibility = View.GONE
+            }
+        }
+        val bits = ArrayList<String>()
+        if (p.year.isNotEmpty()) bits.add(p.year)
+        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
+        meta.text = bits.joinToString("   ·   ")
+        meta.visibility = if (bits.isEmpty()) View.GONE else View.VISIBLE
+        hide(now = true)
+    }
+
+    /** The trailer is on screen: the name comes after [delay] (the "Sıradaki" card's time). */
+    fun up(delay: Long) {
+        if (film == null) return
+        visibility = View.VISIBLE
+        animate().cancel()
+        animate().alpha(1f).setStartDelay(delay).setDuration(900).start()
+    }
+
+    fun hide(now: Boolean = false) {
+        animate().cancel()
+        if (now || visibility != View.VISIBLE) {
+            alpha = 0f
+            visibility = View.GONE
+        } else {
+            animate().alpha(0f).setStartDelay(0).setDuration(500).withEndAction { visibility = View.GONE }.start()
         }
     }
 }

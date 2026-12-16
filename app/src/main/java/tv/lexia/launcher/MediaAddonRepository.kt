@@ -482,7 +482,7 @@ internal class MediaAddonRepository(context: Context) {
 
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Sunucu HTTP ${response.code} döndürdü.")
+                throw IOException("Eklentinin sunucusu hata verdi (${response.code}).")
             }
             val body = response.body ?: throw IOException("Sunucu boş yanıt döndürdü.")
             if (body.contentLength() > MAX_RESPONSE_BYTES) {

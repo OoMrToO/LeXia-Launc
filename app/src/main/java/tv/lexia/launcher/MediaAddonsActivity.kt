@@ -755,20 +755,7 @@ class MediaAddonsActivity : Activity() {
      * A provider's own error, fit for the screen: Turkish ones as they are, others as a plain line.
      * Its address is never shown (it may carry the user's own keys), nor technical English.
      */
-    private fun plainWhy(raw: String): String {
-        val m = raw.trim()
-        if (m.isEmpty()) return ""
-        val l = m.lowercase(java.util.Locale.ROOT)
-        return when {
-            "timeout" in l || "timed out" in l -> "sunucu zamanında cevap vermedi"
-            "unable to resolve" in l || "unknownhost" in l -> "sunucu bulunamadı"
-            " 403" in l || "forbidden" in l -> "site erişimi engelledi"
-            " 404" in l || "not found" in l -> "site bu filmi bulamadı"
-            " 429" in l || "too many" in l -> "site çok sık sorulduğu için bekletiyor"
-            Regex("[çğıöşüÇĞİÖŞÜ]").containsMatchIn(m) && "://" !in m -> Names.shown(m).take(80)
-            else -> "sağlayıcı hata verdi"
-        }
-    }
+    private fun plainWhy(raw: String): String = Names.plain(raw)
 
     private fun infoCard(title: String, description: String): View {
         val box = card()

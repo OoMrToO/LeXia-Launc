@@ -1207,14 +1207,15 @@ class ExploreActivity : Activity() {
         Thread {
             val byPlatform = PlatformMonthActivity.fresh(app)
             val coming = PlatformMonthActivity.soon(app)
+            val offline = byPlatform.isEmpty() && coming.isEmpty() && !PlayFailure.online(app)
             runOnUiThread {
                 if (isFinishing || g != gen || !platformsTab) return@runOnUiThread
-                drawPlatforms(byPlatform, coming)
+                drawPlatforms(byPlatform, coming, offline)
             }
         }.start()
     }
 
-    private fun drawPlatforms(byPlatform: List<Pair<String, List<Pick>>>, coming: List<Pick>) {
+    private fun drawPlatforms(byPlatform: List<Pair<String, List<Pick>>>, coming: List<Pick>, offline: Boolean = false) {
         val mine = prefs.platforms
         // Chosen in Ayarlar › Platformlar: only those (all of them when none is chosen or none has news).
         val chosen = byPlatform.filter { mine.isEmpty() || it.first in mine }.ifEmpty { byPlatform }
@@ -1223,6 +1224,12 @@ class ExploreActivity : Activity() {
         val all = PlatformMonthActivity.newestFirst(chosen.flatMap { it.second }.distinctBy { it.key }).filterNot(hidden)
         if (all.isEmpty() && soon.isEmpty()) {
             countText.text = ""
+            if (offline) {
+                val e = ui.offlineState({ show() })
+                grid.addView(e, ui.ll(ui.match, ui.wrap, top = 40))
+                (e.tag as? View)?.requestFocus()
+                return
+            }
             grid.addView(ui.emptyState(R.drawable.ic_tv, "Platform listesi henüz gelmedi",
                 "Liste her gün yenilenir; biraz sonra yeniden bak."), ui.ll(ui.match, ui.wrap, top = 40))
             return
@@ -1669,6 +1676,8 @@ class ExploreActivity : Activity() {
     private var tmdbPage = 0
     private var tmdbDone = true
     private var tmdbBusy = false
+    /** The last TMDB ask came back empty because the TV is off the internet (not because nothing fits). */
+    private var tmdbOffline = false
 
     /**
      * True when TMDB can be asked for this choice: what LeXia's list holds is only what it gathered
@@ -1699,9 +1708,11 @@ class ExploreActivity : Activity() {
                     TmdbDiscover.filtered(k, (page - 1) * 2 + 1 + i, range?.first ?: 0, range?.second ?: 0, genres, plat, minScore, lo, hi, newest)
                 }
             } catch (_: Exception) { emptyList() }
+            val offline = got.isEmpty() && !PlayFailure.online(applicationContext)
             runOnUiThread {
                 if (isFinishing || g != gen) return@runOnUiThread
                 tmdbBusy = false
+                tmdbOffline = offline
                 if (got.size < 40) tmdbDone = true
                 val have = found.mapTo(HashSet()) { idOf(it) }
                 val fresh = got.filter { ofKind(it) && matchesState(it) && !Remote.isHidden(it) && it.key !in prefs.disliked.keys && have.add(idOf(it)) }
@@ -1727,6 +1738,14 @@ class ExploreActivity : Activity() {
             more = null
             if (wasEmpty && found.isNotEmpty()) stage.feature(found.take(6), "SEÇİMİNE GÖRE")
             if (found.isEmpty()) {
+                if (tmdbOffline) {
+                    // No internet is not "nothing fits": say so and offer "Tekrar dene".
+                    countText.text = ""
+                    val e = ui.offlineState({ show() })
+                    grid.addView(e, ui.ll(ui.match, ui.wrap, top = 40))
+                    (e.tag as? View)?.requestFocus()
+                    return
+                }
                 countText.text = "Bu seçimde yapım yok"
                 val hint = ui.text("Süz'deki seçimlerden birini gevşet.", 24, C.TEXT2, 400)
                 grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))

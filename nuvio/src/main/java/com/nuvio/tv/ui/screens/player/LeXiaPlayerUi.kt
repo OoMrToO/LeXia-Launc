@@ -434,6 +434,21 @@ internal fun lexiaTime(context: android.content.Context, at: Long): String {
     return String.format(Locale.US, "%d:%02d ", h, m) + if (c.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM) "ÖÖ" else "ÖS"
 }
 
+/** The logo is too dark to read on the darkened picture (the same measure as LeXia's pages). */
+private fun logoTooDark(b: android.graphics.Bitmap): Boolean = try {
+    val s = android.graphics.Bitmap.createScaledBitmap(b, 32, 12, true)
+    var sum = 0.0
+    var n = 0
+    for (x in 0 until s.width) for (y in 0 until s.height) {
+        val p = s.getPixel(x, y)
+        if (android.graphics.Color.alpha(p) < 100) continue
+        sum += (0.299 * android.graphics.Color.red(p) + 0.587 * android.graphics.Color.green(p) + 0.114 * android.graphics.Color.blue(p)) / 255.0
+        n++
+    }
+    if (s !== b) s.recycle()
+    n > 0 && sum / n < 0.35
+} catch (_: Throwable) { false }
+
 @Composable
 private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Alignment = Alignment.BottomStart) {
     var failed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
@@ -448,7 +463,9 @@ private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Al
             onError = { failed = true },
             onSuccess = { st ->
                 val bmp = (st.result.image as? coil3.BitmapImage)?.bitmap
-                if (bmp != null) LeXiaTint.logo = logoHue(bmp)
+                // A black logo vanishes on the darkened picture: the name instead (as on LeXia's pages).
+                if (bmp != null && logoTooDark(bmp)) failed = true
+                else if (bmp != null) LeXiaTint.logo = logoHue(bmp)
             }
         )
     } else {
@@ -1878,12 +1895,16 @@ private fun PauseLogo(logo: String?, title: String, textAlign: TextAlign = TextA
     var failed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
     if (!failed) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey(logo).crossfade(true).build(),
+            model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("$logo#soft").allowHardware(false).crossfade(true).build(),
             contentDescription = title,
             contentScale = ContentScale.Fit,
             alignment = if (small > 0.5f) Alignment.CenterStart else Alignment.Center,
             modifier = Modifier.height(tall).widthIn(max = wide),
-            onError = { failed = true }
+            onError = { failed = true },
+            onSuccess = { st ->
+                val bmp = (st.result.image as? coil3.BitmapImage)?.bitmap
+                if (bmp != null && logoTooDark(bmp)) failed = true
+            }
         )
     } else {
         Text(

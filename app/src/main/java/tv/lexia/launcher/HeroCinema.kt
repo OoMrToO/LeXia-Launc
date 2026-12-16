@@ -165,7 +165,7 @@ internal class HeroCinema(
             // The page has not shown its logo: it is fetched now; the name only if that fails.
             logoView.visibility = View.GONE
             title.visibility = View.GONE
-            Img.load(activity, "w500", p.logo, ui.u(360), logoView, opaque = false) { ok ->
+            Img.load(activity, "w500", p.logo, ui.u(360), logoView, opaque = false, skipDark = true) { ok ->
                 if (ok) logoView.visibility = View.VISIBLE
                 else title.visibility = if (title.text.isNullOrBlank()) View.GONE else View.VISIBLE
             }

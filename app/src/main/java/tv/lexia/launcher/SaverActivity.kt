@@ -81,8 +81,10 @@ class SaverActivity : Activity() {
                     trailerShown = true
                     marked = false
                     main.removeCallbacks(next)
+                    val wasCard = card.showing
                     card.trailerUp()
-                }
+                    nowTag.up(if (wasCard) 2_700L else 700L)
+                } else nowTag.hide()
                 trailerShowing = on
                 if (!on) currentCues = emptyList()
                 renderCaptions()
@@ -112,6 +114,8 @@ class SaverActivity : Activity() {
         card = SaverNextCard(this, ui)
         card.onGaveUp = { words.animate().alpha(1f).setDuration(500).start() }
         stage.addView(card, FrameLayout.LayoutParams(-1, -1))
+        nowTag = SaverNowTag(this, ui)
+        stage.addView(nowTag, FrameLayout.LayoutParams(-1, -1))
         setContentView(stage)
         stage.alpha = 0f
         stage.animate().alpha(1f).setDuration(700).start()
@@ -185,6 +189,7 @@ class SaverActivity : Activity() {
     /** Trailers started here: the first one gets no "Sıradaki" card. */
     private var started = 0
     private lateinit var card: SaverNextCard
+    private lateinit var nowTag: SaverNowTag
 
     private fun mark(cut: Boolean) {
         if (marked || !trailerShown) return
@@ -235,6 +240,7 @@ class SaverActivity : Activity() {
                         card.show(p, (back.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, prefs.watchlist.any { it.key == p.key }, tag.text.toString())
                         words.animate().alpha(0f).setDuration(450).start()
                     }
+                    nowTag.prepare(p, tag.text.toString())
                     t.sound = prefs.saverSound == 2 || soundKeys.heard
                     t.soundOnKey = prefs.saverSound == 1 && !soundKeys.heard
                     val first = p.homeTrailer
