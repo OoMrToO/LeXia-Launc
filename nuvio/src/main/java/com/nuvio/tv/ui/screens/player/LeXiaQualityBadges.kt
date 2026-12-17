@@ -126,14 +126,17 @@ internal fun LeXiaQualityBadge(
     val look = LeXiaBadgeLook(base.icon, base.word, base.small, tone.copy(alpha = if (dim) 0.4f else 1f))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         LeXiaBadgeIcon(look.icon, look.color)
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        // Room for "p" and "İ" (TV: the big word and the small one under it ran into each other).
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             androidx.tv.material3.Text(
                 look.word,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, lineHeight = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color)
+                maxLines = 1, softWrap = false,
+                style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color)
             )
             if (look.small.isNotEmpty()) androidx.tv.material3.Text(
                 look.small,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 7.sp, lineHeight = 8.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
+                maxLines = 1, softWrap = false,
+                style = TextStyle(fontFamily = InterFamily, fontSize = 7.sp, lineHeight = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
             )
         }
         if (dim) androidx.compose.foundation.layout.Box(

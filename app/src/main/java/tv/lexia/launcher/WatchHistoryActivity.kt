@@ -466,7 +466,8 @@ class WatchHistoryActivity : Activity() {
         val foot = View(this)
         foot.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
         poster.addView(foot, ui.fl(ui.match, ui.u(90), Gravity.BOTTOM))
-        val bar = if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, stateOf(e)) else null
+        val marks = if (tab != "done" && tab != "remind") stateOf(e) else null
+        val bar = if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, marks) else null
         Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(cw), img) { ok ->
             if (!ok || bar == null) return@load
             val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
@@ -484,8 +485,9 @@ class WatchHistoryActivity : Activity() {
                 poster.addView(b, lp)
             }
         }
-        // "4K UHD" top right, "TR Dublaj" bottom right, as on the other posters (17 Aralık).
-        TrMarks.addBadge(ui, poster, p, aboveLine = bar != null)
+        // "4K UHD" top right, "TR Dublaj" bottom right, as on the other posters (17 Aralık); not beside
+        // an episode label ("2. Sezon 5. Bölüm"), where the two ran into each other, as on Keşfet.
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = bar != null)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 21, C.TEXT2, 600)

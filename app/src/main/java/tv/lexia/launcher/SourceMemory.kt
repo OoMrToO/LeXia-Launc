@@ -404,6 +404,7 @@ internal class SourceMemory(context: Context) {
     /** [stream] is what [key] (a film, or an episode "tt…:2:5") plays from now: "Devam et" starts it again. */
     fun playedFrom(key: String, stream: MediaStream) {
         if (key.isBlank()) return
+        playedChanges++
         try {
             lastFile(key).writeText(JSONObject().put("at", System.currentTimeMillis()).put("stream", toJson(stream)).toString())
             // Old ones go: a month is plenty to come back to something.
@@ -430,6 +431,7 @@ internal class SourceMemory(context: Context) {
 
     /** The last source would not open again (its address expired): the next "Devam et" searches. */
     fun forgetPlayed(key: String) {
+        playedChanges++
         try {
             lastFile(key).delete()
         } catch (_: Exception) {
@@ -527,6 +529,11 @@ internal class SourceMemory(context: Context) {
     }
 
     companion object {
+        /** Goes up whenever a "last played" source is written or forgotten: what was read of them is old then. */
+        @Volatile
+        var playedChanges = 0
+            private set
+
         /** [good, bad] of a kind row, older weight halved every [KIND_HALF_LIFE_MS]. */
         internal fun decayed(row: JSONArray?, now: Long): Pair<Double, Double> {
             if (row == null) return 0.0 to 0.0

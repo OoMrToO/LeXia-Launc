@@ -60,7 +60,7 @@ internal class QualityBadges(
             words.addView(word(b.word, textSize, 800, 0.01f).also { texts.add(it) })
             if (b.small.isNotEmpty()) words.addView(
                 word(b.small, (textSize * 0.42f).coerceAtLeast(5.5f), 800, 0.12f).also { texts.add(it) },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(textSize * 0.04f) }
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(textSize * 0.1f) }
             )
             box.addView(words)
             if (b.dim) {
@@ -93,7 +93,8 @@ internal class QualityBadges(
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unit)
         typeface = ui.font(weight)
         letterSpacing = spacing
-        includeFontPadding = false
+        // The dot of "İ" ("ORİJİNAL") stands above the letters: keep the room for it, else none.
+        includeFontPadding = s.any { it in "İÖÜĞÂ" }
         maxLines = 1
     }
 
