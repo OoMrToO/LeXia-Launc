@@ -504,22 +504,6 @@ private fun WholeOnly(modifier: Modifier = Modifier, gap: androidx.compose.ui.un
     }
 }
 
-/** A quality/audio badge, written as given (the caller puts it in capitals by its language's rules). First one uses accent tint, rest are neutral glass. */
-@Composable
-private fun Badge(label: String, isAccent: Boolean = false) {
-    val bg = if (isAccent) lexiaAccent().copy(alpha = 0.18f) else Color.White.copy(alpha = 0.10f)
-    val border = if (isAccent) lexiaAccent().copy(alpha = 0.25f) else GlassBorder
-    val fg = if (isAccent) lerp(lexiaAccent(), Color.White, 0.5f) else Color.White.copy(alpha = 0.70f)
-    Text(
-        label,
-        style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = fg),
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 9.dp, vertical = 4.dp)
-    )
-}
-
 /**
  * The top floor's buttons: round glass icons of one size. The selected one turns white (dark icon)
  * and its name shows under it, so nothing in the row moves or grows. A small tag on the corner
@@ -1187,7 +1171,8 @@ internal fun LeXiaPlayerControls(
                                 source?.let { if (isNotBlank()) append(" · "); append(it) }
                             }
                         }
-                        val badgeLabels = quality.map { it.uppercase(Locale.ROOT) } + listOfNotNull(subtitle)
+                        // LeXia's icon badges, as on the source page (17 Aralık).
+                        val hasBadges = quality.isNotEmpty() || subtitle != null
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (meta.isNotBlank()) {
                                 Text(
@@ -1198,10 +1183,11 @@ internal fun LeXiaPlayerControls(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
-                            if (badgeLabels.isNotEmpty()) {
+                            if (hasBadges) {
                                 // Only the badges that fit whole (TV, 10 Aralık: one was cut at the edge).
-                                WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 14.dp else 0.dp), gap = 6.dp) {
-                                    badgeLabels.forEachIndexed { i, label -> Badge(label, isAccent = i == 0) }
+                                WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 16.dp else 0.dp), gap = 14.dp) {
+                                    quality.forEach { LeXiaQualityBadge(it) }
+                                    subtitle?.let { LeXiaQualityBadge(it, subtitle = true) }
                                 }
                             }
                         }

@@ -35,7 +35,10 @@ internal class QualityBadges(
         PLAIN(0xFFE9ECF2.toInt(), 0xFF2A2E38.toInt())
     }
 
-    class Badge(val icon: Int, val word: String, val small: String, val tint: Tint)
+    /** [dim]: what this TV cannot show or play well; soft, with a small orange "!" beside it. */
+    class Badge(val icon: Int, val word: String, val small: String, val tint: Tint, val dim: Boolean = false) {
+        fun dimmed(on: Boolean) = if (on == dim) this else Badge(icon, word, small, tint, on)
+    }
 
     private val parts = ArrayList<Triple<ImageView, List<TextView>, Tint>>()
 
@@ -60,6 +63,23 @@ internal class QualityBadges(
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(textSize * 0.04f) }
             )
             box.addView(words)
+            if (b.dim) {
+                words.alpha = 0.4f
+                icon.alpha = 0.4f
+                val mark = px(textSize * 0.95f)
+                box.addView(TextView(context).apply {
+                    text = "!"
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize * 0.75f * unit)
+                    typeface = ui.font(800)
+                    setTextColor(0xFF111111.toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(0xFFFF8A70.toInt())
+                    }
+                }, LinearLayout.LayoutParams(mark, mark).apply { leftMargin = px(textSize * 0.25f) })
+            }
             addView(box)
             parts.add(Triple(icon, texts, b.tint))
         }
@@ -190,6 +210,19 @@ internal class QualityBadges(
         }
 
         /** Everything but the picture class, most telling first (the small line of a source tile). */
-        fun rest(t: StreamTags): List<Badge> = listOfNotNull(hdr(t), disc(t), sound(t), codec(t), bits(t))
+        fun rest(t: StreamTags, tv: TvAbility.Ability? = null): List<Badge> =
+            listOfNotNull(hdr(t, tv), disc(t), sound(t, tv), codec(t, tv), bits(t))
+
+        /** What this TV cannot show (Dolby Vision without HDR10 under it): dim. As [StreamTags.troubleOn]. */
+        fun hdr(t: StreamTags, tv: TvAbility.Ability?): Badge? =
+            hdr(t)?.dimmed(tv != null && t.hdr == "Dolby Vision" && !t.hdrFallback && !tv.dolbyVision)
+
+        /** Sound this TV may not play (DTS, TrueHD...): dim. */
+        fun sound(t: StreamTags, tv: TvAbility.Ability?): Badge? =
+            sound(t)?.dimmed(tv != null && t.soundKind.isNotEmpty() && !tv.sound.plays(t.soundKind))
+
+        /** A picture this TV may stutter on (HEVC/AV1 without the chip for it): dim. */
+        fun codec(t: StreamTags, tv: TvAbility.Ability?): Badge? =
+            codec(t)?.dimmed(tv != null && ((t.codec == "AV1" && !tv.av1) || (t.codec == "HEVC" && !tv.hevc)))
     }
 }

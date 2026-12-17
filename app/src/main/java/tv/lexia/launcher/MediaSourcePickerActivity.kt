@@ -2206,22 +2206,23 @@ class MediaSourcePickerActivity : Activity() {
         }, fullWidthParams(bottom = 14))
     }
 
-    /** The list narrowed to one kind ("dub", "sub", "4k"); "" for all. Kept per opening of the page. */
+    /** The list narrowed to one kind ("dub", "sub", "4k", "hdr"); "" for all. Kept per opening of the page. */
     private var sourceFilter = ""
 
     private fun passesFilter(s: MediaStream, f: String = sourceFilter): Boolean = when (f) {
         "dub" -> s.tags.turkish == "Dublaj"
         "sub" -> s.tags.turkish == "Altyazılı"
         "4k" -> s.tags.resolution >= 2160
+        "hdr" -> s.tags.hdr.isNotEmpty()
         else -> true
     }
 
     /**
-     * Hepsi · Dublaj · Altyazılı · 4K as one glass capsule (as the other screens' tabs), each with
+     * Hepsi · Dublaj · Altyazılı · 4K · HDR as one glass capsule (as the other screens' tabs), each with
      * its count; only the kinds there are. Nothing when it would not narrow anything.
      */
     private fun addSourceFilter(usable: List<MediaStream>): Boolean {
-        val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K")
+        val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K", "hdr" to "HDR")
             .map { (k, name) -> Triple(k, name, usable.count { passesFilter(it, k) }) }
             .filter { it.first == "" || it.third > 0 }
         if (kinds.size < 2 || kinds.drop(1).all { it.third == usable.size }) {
@@ -2324,7 +2325,7 @@ class MediaSourcePickerActivity : Activity() {
         // only when nothing else is left do they stay, to be tried again.
         val allFailed = streams.all { it.url in failed }
         val gone = if (allFailed) 0 else streams.count { it.url in failed }
-        // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K. What was left out is
+        // "TÜM KAYNAKLAR" and, on the same line, Hepsi · Dublaj · Altyazılı · 4K · HDR. What was left out is
         // not counted on the page (TV, 9 Aralık: too much writing).
         if (!addSourceFilter(streams.filter { allFailed || it.url !in failed })) {
             addSectionTitle("TÜM KAYNAKLAR  ·  ${streams.size - gone}")
@@ -2726,7 +2727,7 @@ class MediaSourcePickerActivity : Activity() {
         // unknown picture class: nothing written (no "Kalite ?"), the site's name leads.
         val density = resources.displayMetrics.density
         val quality = QualityBadges(this, ui, listOfNotNull(QualityBadges.picture(stream.tags)), density, 17f)
-        val extras = QualityBadges(this, ui, QualityBadges.rest(stream.tags), density, 9.5f, gap = 6f)
+        val extras = QualityBadges(this, ui, QualityBadges.rest(stream.tags, tv), density, 9.5f, gap = 6f)
         val name = TextView(this).apply {
             text = site
             textSize = 16f
@@ -2883,8 +2884,8 @@ class MediaSourcePickerActivity : Activity() {
         val badges = QualityBadges(
             this, ui,
             listOfNotNull(
-                QualityBadges.picture(t), QualityBadges.disc(t), QualityBadges.hdr(t), QualityBadges.sound(t),
-                QualityBadges.codec(t), QualityBadges.bits(t), QualityBadges.turkish(t.turkish == "Dublaj", turkishSub)
+                QualityBadges.picture(t), QualityBadges.disc(t), QualityBadges.hdr(t, tv), QualityBadges.sound(t, tv),
+                QualityBadges.codec(t, tv), QualityBadges.bits(t), QualityBadges.turkish(t.turkish == "Dublaj", turkishSub)
             ),
             resources.displayMetrics.density, 14f, gap = 14f
         )
