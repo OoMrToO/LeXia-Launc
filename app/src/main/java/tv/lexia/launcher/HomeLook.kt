@@ -39,6 +39,9 @@ internal object HomeLook {
                 t.typeface = Ui(t.context).cinemaFont()
                 t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * 1.12f)
                 t.setLineSpacing(0f, 0.95f)
+                // The tighter lines cut the last line's tails ("ç", "ş", "ğ", "g", "y"; TV, 17 Aralık):
+                // that bit of room is given back under the name.
+                t.setPadding(t.paddingLeft, t.paddingTop, t.paddingRight, t.paddingBottom + Math.round(t.textSize * 0.08f))
             }
             if (t.getTag(R.id.lexia_title_spacing) == null) t.setTag(R.id.lexia_title_spacing, t.letterSpacing)
             val base = t.getTag(R.id.lexia_title_spacing) as Float

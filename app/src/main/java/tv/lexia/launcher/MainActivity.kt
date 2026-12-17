@@ -3352,9 +3352,22 @@ class MainActivity : Activity() {
         ambientLine.maxLines = 2
         ambientLine.ellipsize = TextUtils.TruncateAt.END
         ambientLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        // Long names, facts and headings stop before the clock on the right (TV, 17 Aralık: they ran
+        // under it and off the screen): the name on two lines, the rest on one, then "…".
+        ambientTitle.maxWidth = ui.u(1100)
+        ambientTitle.maxLines = 2
+        ambientTitle.ellipsize = TextUtils.TruncateAt.END
+        for (t in listOf(ambientMeta, tag)) {
+            t.maxWidth = ui.u(1100)
+            t.maxLines = 1
+            t.ellipsize = TextUtils.TruncateAt.END
+        }
         nightLine = ui.text("", 22, Color.parseColor("#FFD9A8"), 600)
         nightLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         nightLine.visibility = View.GONE
+        nightLine.maxWidth = ui.u(1100)
+        nightLine.maxLines = 1
+        nightLine.ellipsize = TextUtils.TruncateAt.END
         col.addView(nightLine, ui.ll(ui.wrap, ui.wrap, bottom = 28))
         col.addView(tag)
         col.addView(ambientTitle, ui.ll(ui.wrap, ui.wrap, top = 10))
