@@ -304,7 +304,8 @@ class PlatformMonthActivity : Activity() {
             buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
             return b
         }
-        val trailer = round("Fragman", R.drawable.ic_film) { if (shown.trailer.isNotEmpty()) TrailerActivity.open(this, shown) }
+        fun hasTrailer(p: Pick) = p.trailer.isNotEmpty() || p.trailers.isNotEmpty() || StreailerTrailers.cached(p) != null
+        val trailer = round("Fragman", R.drawable.ic_film) { if (hasTrailer(shown)) TrailerActivity.open(this, shown) }
         val prefs = Prefs(this)
         fun inList() = prefs.watchlist.any { it.key == shown.key }
         lateinit var list: LinearLayout
@@ -364,7 +365,21 @@ class PlatformMonthActivity : Activity() {
             if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
             arrived.text = line(p)
             meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
-            trailer.visibility = if (p.trailer.isNotEmpty()) View.VISIBLE else View.GONE
+            trailer.visibility = if (hasTrailer(p)) View.VISIBLE else View.GONE
+            // No Turkish or English trailer in the list (an Italian film, TV 17 Aralık): the trailer
+            // add-on, then the film's own-language one, looked up in the background.
+            if (trailer.visibility != View.VISIBLE) Thread {
+                val found = try { StreailerTrailers.lookup(p) } catch (_: Exception) { null }
+                val full = if (found != null || p.id <= 0) null
+                    else try { TmdbDiscover.complete(p)?.takeIf { it.trailer.isNotEmpty() } } catch (_: Exception) { null }
+                if (found == null && full == null) return@Thread
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || shown.key != p.key) return@runOnUiThread
+                    if (full != null) shown = full
+                    trailer.visibility = View.VISIBLE
+                    linkButtons()
+                }
+            }.apply { isDaemon = true }.start()
             play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
             remind.visibility = if ((Episodes.daysUntil(p.added) ?: -1) > 0) View.VISIBLE else View.GONE
             if (remind.visibility == View.VISIBLE) remindLook()
