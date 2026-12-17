@@ -1084,10 +1084,11 @@ class MainActivity : Activity() {
         whereView.visibility = View.GONE
         metaRow.addView(badge)
         certView = ui.certBadge()
+        // Right after the IMDb score (TV, 17 Aralık: at the end of the line it looked stuck on).
+        heroQuality = FrameLayout(this)
+        metaRow.addView(heroQuality, ui.ll(ui.wrap, ui.wrap, right = 24))
         metaView = ui.text("", 23, C.TEXT2, 500)
         metaRow.addView(metaView)
-        heroQuality = FrameLayout(this)
-        metaRow.addView(heroQuality, ui.ll(ui.wrap, ui.wrap, left = 24))
         // The film's slogan under its name (no story on the home screen).
         taglineView = ui.text("", 30, C.TEXT, 400)
         taglineView.gravity = Gravity.CENTER
@@ -6013,6 +6014,7 @@ class MainActivity : Activity() {
             metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
             heroQuality.removeAllViews()
             TrMarks.qualityBadges(ui, this, p, 22f)?.let { heroQuality.addView(it) }
+            heroQuality.visibility = if (heroQuality.childCount > 0) View.VISIBLE else View.GONE
             heroPlay.text = if (resuming) "Devam et" else "İzle"
             heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             HomeLook.tintTitle(titleView, filmColor())
