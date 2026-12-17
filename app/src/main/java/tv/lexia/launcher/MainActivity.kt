@@ -718,6 +718,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         // Nothing waiting on the main thread keeps this closed screen (and its pictures) in memory.
         handler.removeCallbacksAndMessages(null)
+        resumeReader.shutdownNow()
         saverKeys.unwatch(this)
         if (::heroTrailer.isInitialized) heroTrailer.release()
         if (::peek.isInitialized) peek.release()
@@ -1464,12 +1465,17 @@ class MainActivity : Activity() {
         info.orientation = LinearLayout.HORIZONTAL
         info.gravity = Gravity.CENTER_VERTICAL
         info.addView(text, LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f })
-        val badges = resumeWith(p)
-        if (badges.isNotEmpty()) {
-            if (text.text.isEmpty()) text.visibility = View.GONE
-            (text.layoutParams as LinearLayout.LayoutParams).apply { width = ui.wrap; weight = 0f }
-            info.addView(QualityBadges(this, ui, badges, ui.uf(1), 18f, gap = 16f),
-                LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f; if (text.text.isNotEmpty()) leftMargin = ui.u(16) })
+        // The last source is a file read + JSON: off the main thread, the badge comes in when ready.
+        resumeReader.execute {
+            val badges = resumeWith(p)
+            if (badges.isEmpty()) return@execute
+            runOnUiThread {
+                if (isFinishing || isDestroyed || info.childCount > 1) return@runOnUiThread
+                if (text.text.isEmpty()) text.visibility = View.GONE
+                (text.layoutParams as LinearLayout.LayoutParams).apply { width = ui.wrap; weight = 0f }
+                info.addView(QualityBadges(this, ui, badges, ui.uf(1), 18f, gap = 16f),
+                    LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f; if (text.text.isNotEmpty()) leftMargin = ui.u(16) })
+            }
         }
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.06f, 30)
@@ -1496,6 +1502,9 @@ class MainActivity : Activity() {
     }
 
     private val sourceMemory by lazy { SourceMemory(this) }
+
+    /** Reads the Devam et cards' last sources (one at a time, off the main thread). */
+    private val resumeReader = Workers.single()
 
     /** "TR DUBLAJ" / "TR ALTYAZI": how the last source of [p] sounds; empty when none is known. */
     private fun resumeWith(p: Pick): List<QualityBadges.Badge> {

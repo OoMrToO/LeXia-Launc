@@ -52,6 +52,11 @@ private val Icons = mapOf(
     "talk" to listOf("s:M4,5H20V16H10L5,20V16H4Z")
 )
 
+// Made once: the badges are drawn again with the player's controls, often.
+private val HEIGHT = Regex("""\d+p""")
+private val CHANNELS = Regex("""(\d\.\d)$""")
+private val CHANNELS_TAIL = Regex("""(?i)\s*(\d\.\d|stereo|mono)$""")
+
 /** What a quality word of [lexiaQuality] (or a subtitle language) is as a badge. */
 private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
     if (subtitle) return LeXiaBadgeLook("talk", if (label == "TÜRKÇE") "TR" else label, "ALTYAZI", Plain)
@@ -62,7 +67,7 @@ private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
         l == "4k" -> LeXiaBadgeLook("screen", "4K", "UHD", Gold)
         l == "1080p" -> LeXiaBadgeLook("screen", "1080p", "FULL HD", Violet)
         l == "720p" -> LeXiaBadgeLook("screen", "720p", "HD", Plain)
-        Regex("""\d+p""").matches(l) -> LeXiaBadgeLook("screen", label, "", Plain)
+        HEIGHT.matches(l) -> LeXiaBadgeLook("screen", label, "", Plain)
         "vision" in l || l == "dv" -> LeXiaBadgeLook("dv", "DOLBY", "VISION", Sun)
         l.startsWith("hdr") || l == "hlg" -> LeXiaBadgeLook("sun", label.uppercase(), "", Sun)
         else -> soundLook(label)
@@ -72,7 +77,7 @@ private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
 /** Sound: "Dolby Atmos 5.1", "DTS-HD MA 7.1", "Dolby Digital+ 5.1", "AAC Stereo", "Stereo". */
 private fun soundLook(label: String): LeXiaBadgeLook {
     val l = label.lowercase()
-    val channels = Regex("""(\d\.\d)$""").find(label)?.value
+    val channels = CHANNELS.find(label)?.value
         ?: when { l.endsWith("stereo") -> "STEREO"; l.endsWith("mono") -> "MONO"; else -> "" }
     val codec = when {
         "atmos" in l -> "ATMOS"
@@ -81,7 +86,7 @@ private fun soundLook(label: String): LeXiaBadgeLook {
         "dts" in l -> "DTS"
         "digital+" in l -> "DD+"
         "digital" in l -> "DD"
-        else -> label.replace(Regex("""(?i)\s*(\d\.\d|stereo|mono)$"""), "").trim().uppercase()
+        else -> label.replace(CHANNELS_TAIL, "").trim().uppercase()
     }
     // Only "Stereo": the channels are the word.
     return if (codec.isEmpty()) LeXiaBadgeLook("wave", channels, "", Orange)
@@ -114,7 +119,9 @@ internal fun LeXiaQualityBadge(
     dim: Boolean = false,
     sound: Boolean = false
 ) {
-    val base = if (sound) soundLook(label) else lookOf(label, subtitle)
+    val base = remember(label, subtitle, sound) { if (sound) soundLook(label) else lookOf(label, subtitle) }
+    // Nothing to say (an unknown, empty word): no empty badge.
+    if (base.word.isBlank()) return
     val tone = if (chosen) OnWhite[base.color] ?: base.color else base.color
     val look = LeXiaBadgeLook(base.icon, base.word, base.small, tone.copy(alpha = if (dim) 0.4f else 1f))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
