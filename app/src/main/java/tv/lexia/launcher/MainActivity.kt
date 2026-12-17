@@ -1201,7 +1201,7 @@ class MainActivity : Activity() {
         val marks = WatchMarks.of(playback, p)
         WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
         // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = false)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         Img.load(this, "w500", p.poster, ui.u(180), img)
@@ -1455,10 +1455,22 @@ class MainActivity : Activity() {
         val name = ui.text(p.title, 24, C.TEXT2, 700)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        // What it goes on with ("Dublaj 1080p"), from the source it last played from.
-        val info = ui.text(listOf(continueLine(p, state), resumeWith(p)).filter { it.isNotBlank() }.joinToString("  ·  "), 19, C.TEXT3, 500)
-        info.maxLines = 1
-        info.ellipsize = TextUtils.TruncateAt.END
+        // Where it goes on, and beside it the Turkish sound or subtitles as a small badge ("TR DUBLAJ";
+        // 17 Aralık), from the source it last played from. No picture quality on the home screen.
+        val text = ui.text(continueLine(p, state), 19, C.TEXT3, 500)
+        text.maxLines = 1
+        text.ellipsize = TextUtils.TruncateAt.END
+        val info = LinearLayout(this)
+        info.orientation = LinearLayout.HORIZONTAL
+        info.gravity = Gravity.CENTER_VERTICAL
+        info.addView(text, LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f })
+        val badges = resumeWith(p)
+        if (badges.isNotEmpty()) {
+            if (text.text.isEmpty()) text.visibility = View.GONE
+            (text.layoutParams as LinearLayout.LayoutParams).apply { width = ui.wrap; weight = 0f }
+            info.addView(QualityBadges(this, ui, badges, ui.uf(1), 18f, gap = 16f),
+                LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f; if (text.text.isNotEmpty()) leftMargin = ui.u(16) })
+        }
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.06f, 30)
             fx(f)
@@ -1485,12 +1497,12 @@ class MainActivity : Activity() {
 
     private val sourceMemory by lazy { SourceMemory(this) }
 
-    /** "Dublaj 1080p": how the last source of [p] sounds and looks; "" when none is known. */
-    private fun resumeWith(p: Pick): String {
-        val last = playback.last(p.key).ifBlank { return "" }
-        val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return ""
-        val voice = when (s.tags.turkish) { "Dublaj" -> "Dublaj"; "Altyazılı" -> "Altyazılı"; else -> "Orijinal" }
-        return listOf(voice, s.tags.resolutionName).filter { it.isNotBlank() }.joinToString(" ")
+    /** "TR DUBLAJ" / "TR ALTYAZI": how the last source of [p] sounds; empty when none is known. */
+    private fun resumeWith(p: Pick): List<QualityBadges.Badge> {
+        val last = playback.last(p.key).ifBlank { return emptyList() }
+        val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return emptyList()
+        // No picture quality on the home screen (TV, 17 Aralık): only the Turkish sound or subtitles.
+        return listOfNotNull(QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
     }
 
     /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */

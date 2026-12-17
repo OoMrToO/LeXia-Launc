@@ -484,6 +484,8 @@ class WatchHistoryActivity : Activity() {
                 poster.addView(b, lp)
             }
         }
+        // "4K UHD" top right, "TR Dublaj" bottom right, as on the other posters (17 Aralık).
+        TrMarks.addBadge(ui, poster, p, aboveLine = bar != null)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 21, C.TEXT2, 600)
@@ -577,9 +579,27 @@ class WatchHistoryActivity : Activity() {
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 9 / 16)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
+        // How it was watched last ("1080p FULL HD · TR DUBLAJ"), read off the main thread (17 Aralık).
+        val seen = FrameLayout(this)
+        seen.visibility = View.GONE
+        col.addView(seen, ui.ll(ui.u(cw), ui.wrap, top = 8))
+        val last = store.last(p.key)
+        if (last.isNotBlank()) looks.execute {
+            val s = try { sourceMemory.lastPlayed(last, Long.MAX_VALUE) } catch (_: Exception) { null } ?: return@execute
+            val marks = listOfNotNull(QualityBadges.picture(s.tags), QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
+            if (marks.isEmpty()) return@execute
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                seen.addView(QualityBadges(this, ui, marks, ui.uf(1), 17f, gap = 16f))
+                seen.visibility = View.VISIBLE
+            }
+        }
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
     }
+
+    private val looks = Workers.single()
+    private val sourceMemory by lazy { SourceMemory(applicationContext) }
 
     /** The chosen title above the grid: its picture behind, its name in its light, what a press does. */
     private fun showHero(e: WatchHistory.Entry, poster: View?) {
@@ -680,6 +700,7 @@ class WatchHistoryActivity : Activity() {
     override fun onDestroy() {
         pictureSoon.removeCallbacksAndMessages(null)
         pictures.shutdownNow()
+        looks.shutdownNow()
         super.onDestroy()
     }
 

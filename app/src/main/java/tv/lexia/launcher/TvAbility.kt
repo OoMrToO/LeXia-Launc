@@ -76,6 +76,9 @@ internal object TvAbility {
 
     fun of(activity: Activity): Ability = known ?: read(activity).also { known = it }
 
+    /** What was read already (any page opened once reads it); null before. */
+    fun known(): Ability? = known
+
     private fun read(activity: Activity): Ability {
         @Suppress("DEPRECATION")
         val display = activity.windowManager.defaultDisplay

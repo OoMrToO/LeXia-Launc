@@ -1182,12 +1182,39 @@ class TrailerActivity : Activity() {
     /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
     private fun fillHint() {
         val f = if (nativeMode) exo?.videoFormat else null
+        showQuality(f)
         hint.text = listOfNotNull(
-            f?.let { TrailerDecoders.label(it.width, it.height) }?.takeIf { it.isNotEmpty() },
             "◀ ▶  sar",
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
             "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }
         ).joinToString("     ")
+    }
+
+    /** The real picture of the trailer as icon badges beside the title's facts ("4K UHD", "HDR"; 17 Aralık). */
+    private var qualityView: View? = null
+
+    private fun showQuality(f: androidx.media3.common.Format?) {
+        (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
+        qualityView = null
+        if (f == null || !::infoMeta.isInitialized) return
+        val name = TrailerDecoders.label(f.width, f.height)
+        val picture = when (name) {
+            "" -> null
+            "4K" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
+            "1080p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "1080p", "FULL HD", QualityBadges.Tint.VIOLET)
+            "720p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
+            else -> QualityBadges.Badge(R.drawable.ic_q_screen, name, "", QualityBadges.Tint.PLAIN)
+        }
+        val hdr = when (f.colorInfo?.colorTransfer) {
+            androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
+            androidx.media3.common.C.COLOR_TRANSFER_HLG -> QualityBadges.Badge(R.drawable.ic_q_sun, "HLG", "", QualityBadges.Tint.SUN)
+            else -> null
+        }
+        val badges = listOfNotNull(picture, hdr)
+        if (badges.isEmpty()) return
+        val v = QualityBadges(this, ui, badges, ui.uf(1), 22f, gap = 20f)
+        infoMeta.addView(v, ui.ll(ui.wrap, ui.wrap, left = if (infoMeta.childCount > 0) 22 else 0))
+        qualityView = v
     }
 
     private fun setButtonsFocusable(on: Boolean) {

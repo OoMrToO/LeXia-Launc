@@ -185,9 +185,12 @@ object Dialogs {
      * choice with an optional value on the right (e.g. "7 film"). The selected row is a white plate
      * with dark text; the current choice carries a check. Back closes it.
      */
-    fun list(
+    internal fun list(
         a: Activity, title: String, rows: List<Pair<String, String>>, subtitle: String = "",
-        icon: Int = 0, current: Int = -1, cancel: () -> Unit = {}, done: (Int) -> Unit
+        icon: Int = 0, current: Int = -1, cancel: () -> Unit = {},
+        /** Icon badges for a row, after its name (a site's copies, 17 Aralık); null for none. */
+        badges: ((Int) -> List<QualityBadges.Badge>)? = null,
+        done: (Int) -> Unit
     ) {
         val (d, ui, card) = sheet(a, icon, title, subtitle)
         var picked = false
@@ -210,7 +213,12 @@ object Dialogs {
             val t = ui.text(r.first, 27, C.TEXT, 500)
             t.maxLines = 1
             t.ellipsize = TextUtils.TruncateAt.END
-            row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
+            val marks = badges?.invoke(i)?.takeIf { it.isNotEmpty() }?.let { QualityBadges(a, ui, it, ui.uf(1), 22f, gap = 22f) }
+            if (marks != null) {
+                if (r.first.isEmpty()) t.visibility = View.GONE
+                row.addView(t, ui.ll(ui.wrap, ui.wrap, right = 22))
+                row.addView(marks, ui.ll(0, ui.wrap, weight = 1f))
+            } else row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
             val v = ui.text(r.second, 23, C.TEXT3, 500)
             if (r.second.isNotEmpty()) row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 20))
             val check = ImageView(a)
@@ -223,6 +231,7 @@ object Dialogs {
                 t.typeface = ui.font(if (f) 600 else 500)
                 v.setTextColor(if (f) Color.argb(153, 11, 11, 13) else C.TEXT3)
                 check.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
+                marks?.chosen(f)
                 ui.lift(row, f, 1.025f, 10)
             }
             row.setOnClickListener {

@@ -230,6 +230,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
     val age = lexiaAge()
     var items by remember { mutableStateOf(emptyList<String>()) }
     var shown by remember { mutableStateOf(false) }
+    var ageFirst by remember { mutableStateOf(false) }
     LaunchedEffect(started) {
         if (!started) return@LaunchedEffect
         // After the opening has faded into the film.
@@ -240,7 +241,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                 if (items.isEmpty()) delay(700)
             }
         }
-        if (state.parentalWarnings.isEmpty()) age?.let { items = listOf(it) + items }
+        if (state.parentalWarnings.isEmpty()) age?.let { items = listOf(it) + items; ageFirst = true }
         if (items.isEmpty()) return@LaunchedEffect
         shown = true
         delay(3200)
@@ -257,10 +258,14 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                     .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.25f))), RoundedCornerShape(18.dp))
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items.forEachIndexed { i, label ->
-                    if (i > 0) Box(Modifier.size(3.dp).background(Color.White.copy(alpha = 0.5f), CircleShape))
+                    // The quality as LeXia's icon badges (17 Aralık); the age stays words, in the film's colour.
+                    if (!(ageFirst && i == 0)) {
+                        LeXiaQualityBadge(label)
+                        return@forEachIndexed
+                    }
                     Text(
                         label,
                         style = TextStyle(
@@ -502,22 +507,6 @@ private fun WholeOnly(modifier: Modifier = Modifier, gap: androidx.compose.ui.un
             }
         }
     }
-}
-
-/** A quality/audio badge, written as given (the caller puts it in capitals by its language's rules). First one uses accent tint, rest are neutral glass. */
-@Composable
-private fun Badge(label: String, isAccent: Boolean = false) {
-    val bg = if (isAccent) lexiaAccent().copy(alpha = 0.18f) else Color.White.copy(alpha = 0.10f)
-    val border = if (isAccent) lexiaAccent().copy(alpha = 0.25f) else GlassBorder
-    val fg = if (isAccent) lerp(lexiaAccent(), Color.White, 0.5f) else Color.White.copy(alpha = 0.70f)
-    Text(
-        label,
-        style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = fg),
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 9.dp, vertical = 4.dp)
-    )
 }
 
 /**
@@ -1187,7 +1176,8 @@ internal fun LeXiaPlayerControls(
                                 source?.let { if (isNotBlank()) append(" · "); append(it) }
                             }
                         }
-                        val badgeLabels = quality.map { it.uppercase(Locale.ROOT) } + listOfNotNull(subtitle)
+                        // LeXia's icon badges, as on the source page (17 Aralık).
+                        val hasBadges = quality.isNotEmpty() || subtitle != null
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (meta.isNotBlank()) {
                                 Text(
@@ -1198,10 +1188,11 @@ internal fun LeXiaPlayerControls(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
-                            if (badgeLabels.isNotEmpty()) {
+                            if (hasBadges) {
                                 // Only the badges that fit whole (TV, 10 Aralık: one was cut at the edge).
-                                WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 14.dp else 0.dp), gap = 6.dp) {
-                                    badgeLabels.forEachIndexed { i, label -> Badge(label, isAccent = i == 0) }
+                                WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 16.dp else 0.dp), gap = 14.dp) {
+                                    quality.forEach { LeXiaQualityBadge(it) }
+                                    subtitle?.let { LeXiaQualityBadge(it, subtitle = true) }
                                 }
                             }
                         }
@@ -1542,6 +1533,8 @@ internal fun MenuRow(
     /** The rows above and below: ▲ ▼ go there and never leave the list (TV, 1 Aralık: ▲ closed it). */
     up: FocusRequester? = null,
     down: FocusRequester? = null,
+    /** Icon badges after the name (the sound's "ATMOS 5.1"); given whether the row is chosen. */
+    badge: (@Composable (focused: Boolean) -> Unit)? = null,
     onClick: () -> Unit,
     onFocused: () -> Unit
 ) {
@@ -1596,6 +1589,7 @@ internal fun MenuRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = if (icon != null || painter != null) 12.dp else 4.dp)
         )
+        badge?.let { Box(Modifier.padding(start = 10.dp, end = 10.dp)) { it(focused) } }
         if (value != null) {
             Text(value, style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = fg.copy(alpha = 0.6f)), maxLines = 1)
         }
@@ -1744,6 +1738,15 @@ internal fun LeXiaPauseOverlay(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
+                    }
+                    // What plays, as LeXia's icon badges (17 Aralık); read once per pause.
+                    val quality = remember { lexiaQuality(viewModel.playerMediaInfo()) }
+                    if (quality.isNotEmpty()) {
+                        Row(
+                            Modifier.alpha(0.9f),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) { quality.forEach { LeXiaQualityBadge(it) } }
                     }
                     Text(
                         "OK: devam et",

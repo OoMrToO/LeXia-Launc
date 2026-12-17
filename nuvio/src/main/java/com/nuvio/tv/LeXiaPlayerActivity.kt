@@ -803,6 +803,17 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     modifier = Modifier.padding(top = 22.dp, start = 48.dp, end = 48.dp).widthIn(max = 900.dp)
                 )
             }
+            // What is opening, as LeXia's icon badges (17 Aralık): "4K UHD · DOLBY VISION · ATMOS 5.1".
+            val badges = remember { intent.getStringExtra(EXTRA_BADGES)?.split('|')?.filter { it.isNotBlank() }.orEmpty() }
+            if (badges.isNotEmpty()) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(top = 26.dp).alpha(0.9f),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    badges.forEach { com.nuvio.tv.ui.screens.player.LeXiaQualityBadge(it) }
+                }
+            }
             }
         }
     }
@@ -1237,6 +1248,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESCUE_MANUAL = "manual"
         /** The film's age band ("13+", "18+"…), shown on the opening content card. */
         const val EXTRA_AGE = "lexia.player.age"
+        /** What the source is, as badge words ("4K|Dolby Vision|Atmos 5.1|TR DUBLAJ"), shown under the opening's logo. */
+        const val EXTRA_BADGES = "lexia.player.badges"
 
         /** LeXia's record of where films stop; set before [intent] is started. */
         @Volatile

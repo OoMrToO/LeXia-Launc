@@ -73,6 +73,8 @@ class ExploreActivity : Activity() {
     private var length = ""
     /** "unwatched", "half" (left half way), "done"; "" all. */
     private var state = ""
+    /** Only titles this TV has found in 4K (TrMarks; 17 Aralık). */
+    private var only4k = false
     /** "Akıllı bul": a ready-made search and what TMDB found for it. */
     private var smart: Pair<String, List<Pick>>? = null
     /** Which lists each title came from (cinema, soon, platforms, local...). */
@@ -425,7 +427,7 @@ class ExploreActivity : Activity() {
     /** Anything chosen under "Süz": the page is a grid then, not rows. */
     private fun filtering() = genre.isNotEmpty() || minScore > 0 || years.isNotEmpty() || sort.isNotEmpty() ||
         where.isNotEmpty() || length.isNotEmpty() || state.isNotEmpty() || smart != null ||
-        actor.isNotEmpty() || director.isNotEmpty() || language.isNotEmpty()
+        actor.isNotEmpty() || director.isNotEmpty() || language.isNotEmpty() || only4k
 
     private fun ofKind(p: Pick) = (kind == "tv") == p.isSeries
 
@@ -448,7 +450,8 @@ class ExploreActivity : Activity() {
             (director.isEmpty() || p.director.split(",").any { it.trim() == director }) &&
             (language.isEmpty() || TmdbDiscover.language(kind, p.id) == language) &&
             matchesLength(p) &&
-            matchesState(p)
+            matchesState(p) &&
+            (!only4k || TrMarks.has4k(this, p))
 
     private fun matchesLength(p: Pick): Boolean = when (length) {
         "short" -> p.runtime in 1..90
@@ -621,6 +624,7 @@ class ExploreActivity : Activity() {
         if (actor.isNotEmpty()) chip("Oyuncu", actor, 9)
         if (director.isNotEmpty()) chip("Yönetmen", director, 10)
         if (language.isNotEmpty()) chip("Dil", languageName(language), 11)
+        if (only4k) chip("Kalite", "Yalnızca 4K", 12)
         val all = ui.iconPill("Tüm süzgeçler", R.drawable.ic_search, 54, 20)
         all.tag = "chip:all"
         all.setOnClickListener { openFilters() }
@@ -634,7 +638,7 @@ class ExploreActivity : Activity() {
             val clear = ui.pill("Temizle", 54, 20)
             clear.setOnClickListener {
                 genre = ""; minScore = 0.0; years = ""; sort = ""; where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
-                actor = ""; director = ""; language = ""
+                actor = ""; director = ""; language = ""; only4k = false
                 buildFilters()
                 show()
                 chips?.findViewWithTag<View>("chip:0")?.requestFocus()
@@ -709,6 +713,7 @@ class ExploreActivity : Activity() {
             "Oyuncu" to actor.ifEmpty { "Tüm oyuncular" },
             "Yönetmen" to director.ifEmpty { "Tüm yönetmenler" },
             "Dil" to (language.takeIf { it.isNotEmpty() }?.let { languageName(it) } ?: "Tüm diller"),
+            "Kalite" to if (only4k) "Yalnızca 4K" else "Tümü",
             // What "Akıllı bul" was: ready-made searches, now inside Süz (one button less on the page).
             "Hazır seçimler" to (smart?.first ?: "Bu akşam kısa, 8+ bilim kurgu…")
         )
@@ -719,7 +724,7 @@ class ExploreActivity : Activity() {
 
     /**
      * One filter's choice ([i]: 0 Tür, 1 Nerede, 2 Süre, 3 Yıl, 4 Puan, 5 Durum, 6 Sırala,
-     * 7 Yerli/yabancı, 8 Yapım ülkesi, 9 Oyuncu, 10 Yönetmen, 11 Dil). [reopen]: back to the Süz list after (from there), else
+     * 7 Yerli/yabancı, 8 Yapım ülkesi, 9 Oyuncu, 10 Yönetmen, 11 Dil, 12 Kalite). [reopen]: back to the Süz list after (from there), else
      * the remote stays on the chip.
      */
     private fun openFilter(i: Int, reopen: Boolean) {
@@ -813,6 +818,9 @@ class ExploreActivity : Activity() {
                             runOnUiThread { if (!isFinishing && !isDestroyed) apply() }
                         }.start()
                     }
+                }
+                12 -> Dialogs.chooseOne(this, "Kalite", listOf("Tümü", "Yalnızca 4K bulunanlar"), if (only4k) 1 else 0) {
+                    only4k = it == 1; apply()
                 }
                 else -> {
                     val v = listOf("", "score", "new", "az")
@@ -1838,7 +1846,7 @@ class ExploreActivity : Activity() {
         }
         val marks = WatchMarks.of(playback, p)
         WatchMarks.add(ui, poster, marks)
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
         // "Hayatımın En Kötü Günü" slid as "n Kötü Günü", cut on both sides).
@@ -1935,9 +1943,11 @@ class ExploreActivity : Activity() {
                 }
             }
         }
-        WatchMarks.add(ui, box, WatchMarks.of(playback, p))
+        val wm = WatchMarks.of(playback, p)
+        WatchMarks.add(ui, box, wm)
         channelBadge(box, p)
         ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
+        if (wm?.episode == null) TrMarks.addBadge(ui, box, p, aboveLine = wm?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subtitle ?: subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 2
