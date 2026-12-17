@@ -612,10 +612,12 @@ class TrailerActivity : Activity() {
                     // None of them opens: YouTube is not answering LeXia now; the embedded player, as a last resort.
                     webOnly()
                     playInWeb(startSec)
-                } else if (StreailerTrailers.fromSearch(wanted) && !StreailerTrailers.officialChannel(source.channel) &&
-                    leaveAddonTrailer(film())) {
-                    // Anyone's upload found by a YouTube search (TV, 17 Aralık): the film's own trailer instead.
-                    return@runOnUiThread
+                } else if (StreailerTrailers.fromSearch(wanted) && !StreailerTrailers.officialChannel(source.channel)) {
+                    // Anyone's upload found by a YouTube search (TV, 17 Aralık: "hayran videosu istemiyorum"):
+                    // never played; the film's own trailer, its next one, or nothing.
+                    if (leaveAddonTrailer(film()) || anotherTrailer()) return@runOnUiThread
+                    Glass.toast(this, "Resmî fragman bulunamadı")
+                    finish()
                 } else {
                     playNative(source, startSec)
                 }
@@ -803,6 +805,14 @@ class TrailerActivity : Activity() {
 
     /** YouTube's embedded player takes the trailer on screen, from [startSec] when it is its first. */
     private fun playInWeb(startSec: Int) {
+        // The embedded player cannot tell whose channel it is: a YouTube search answer is not played
+        // there at all (TV, 17 Aralık: no fan uploads).
+        if (StreailerTrailers.fromSearch(id)) {
+            if (leaveAddonTrailer(film()) || anotherTrailer()) return
+            Glass.toast(this, "Resmî fragman bulunamadı")
+            finish()
+            return
+        }
         // An answer of the stream search still on its way is no longer wanted.
         findGeneration++
         handler.removeCallbacks(nativeTooSlow)
