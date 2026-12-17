@@ -1192,12 +1192,17 @@ class TrailerActivity : Activity() {
 
     /** The real picture of the trailer as icon badges beside the title's facts ("4K UHD", "HDR"; 17 Aralık). */
     private var qualityView: View? = null
+    /** What the badges show now ("1080p/6"): the same picture again is not drawn again. */
+    private var qualityShown: String? = null
 
     private fun showQuality(f: androidx.media3.common.Format?) {
+        val name = f?.let { TrailerDecoders.label(it.width, it.height) }
+        val shownKey = f?.let { "$name/${it.colorInfo?.colorTransfer}" }
+        if (shownKey == qualityShown && (qualityView != null || f == null)) return
+        qualityShown = shownKey
         (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
         qualityView = null
-        if (f == null || !::infoMeta.isInitialized) return
-        val name = TrailerDecoders.label(f.width, f.height)
+        if (f == null || name == null || !::infoMeta.isInitialized) return
         val picture = when (name) {
             "" -> null
             "4K" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
