@@ -110,6 +110,7 @@ def any_trailer(x, kind):
     except Exception:
         return []
     out = []
+    res = [v for v in res if v.get("official")] or res
     for t in ("Trailer", "Teaser"):
         for v in res:
             if v.get("site") == "YouTube" and v.get("type") == t and v.get("key"):

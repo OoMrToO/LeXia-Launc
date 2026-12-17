@@ -702,6 +702,8 @@ internal object TmdbDiscover {
         val videos = o.optJSONObject("videos")?.optJSONArray("results")
         val list = (0 until (videos?.length() ?: 0)).mapNotNull { videos!!.optJSONObject(it) }
             .filter { it.optString("site") == "YouTube" && it.optString("key").isNotBlank() && it.optString("type") in setOf("Trailer", "Teaser") }
+            // Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
+            .let { all -> all.filter { it.optBoolean("official") }.ifEmpty { all } }
             .sortedWith(compareBy({ when (it.optString("iso_639_1")) { "tr" -> 0; "en", "" -> 1; else -> 2 } }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }))
             .take(6)
         if (list.isNotEmpty() && p.trailer.isEmpty()) {

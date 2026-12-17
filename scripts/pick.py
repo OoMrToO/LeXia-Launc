@@ -95,6 +95,9 @@ def trailers_of(c):
             res = tmdb(f'{c["type"]}/{c["id"]}/videos', language=lang)["results"]
         except Exception:
             continue
+        # Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
+        official = [v for v in res if v.get("official")]
+        res = official or res
         for kind in ("Trailer", "Teaser"):
             for v in res:
                 key = v.get("key") or ""

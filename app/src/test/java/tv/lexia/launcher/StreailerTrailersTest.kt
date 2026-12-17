@@ -45,19 +45,27 @@ class StreailerTrailersTest {
 
     // 1. A Turkish trailer is found and opens first.
     @Test fun turkishDubFromTheAddonComesFirst() {
-        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        answer = stream("🎬 Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
         val p = film(Video("BBBBBBBBBB2", "Türkçe altyazılı fragman"))
         val found = StreailerTrailers.lookup(p)
         assertNotNull(found)
         assertEquals("dub", found!!.language)
-        assertEquals(StreailerTrailers.Origin.YOUTUBE_SEARCH, found.origin)
+        assertEquals(StreailerTrailers.Origin.TMDB_TURKISH, found.origin)
         assertEquals("AAAAAAAAAA1", StreailerTrailers.choose(p, found))
         assertEquals("AAAAAAAAAA1", TrailerActivity.bestTrailer(p))
         assertTrue(StreailerTrailers.address(p)!!.endsWith("/stream/movie/tt1375666.json"))
     }
 
+    // Only official trailers (TV, 17 Aralık): a YouTube search answer (anyone's upload) is not used.
+    @Test fun youtubeSearchAnswersAreNotUsed() {
+        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        val p = film(Video("CCCCCCCCCC3", "Orijinal fragman"))
+        assertNull(StreailerTrailers.lookup(p))
+        assertEquals("CCCCCCCCCC3", TrailerActivity.bestTrailer(p))
+    }
+
     @Test fun theFilmListsDubBeatsTheAddonsSubtitledOne() {
-        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Altyazılı Fragman", "AAAAAAAAAA1")
+        answer = stream("🎬 Trailer", "Başlangıç Türkçe Altyazılı Fragman", "AAAAAAAAAA1")
         val p = film(Video("CCCCCCCCCC3", "Orijinal fragman"), Video("DDDDDDDDDD4", "Türkçe dublaj fragman"))
         val found = StreailerTrailers.lookup(p)
         assertEquals("sub", found!!.language)
@@ -130,7 +138,7 @@ class StreailerTrailersTest {
 
     // 5 + 6. Found but would not play: the film's own trailer, and the bad key is forgotten.
     @Test fun unplayableAddonTrailerGivesWayToTheFilmsOwn() {
-        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        answer = stream("🎬 Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
         val p = film(Video("CCCCCCCCCC3", "Türkçe altyazılı fragman"))
         assertEquals("AAAAAAAAAA1", StreailerTrailers.choose(p, StreailerTrailers.lookup(p)))
         StreailerTrailers.markBad(p, "AAAAAAAAAA1")
@@ -174,7 +182,7 @@ class StreailerTrailersTest {
         while (!StreailerTrailers.known(p) && System.currentTimeMillis() < until) Thread.sleep(20)
         StreailerTrailers.clearForTests()
         StreailerTrailers.fetch = { asked++; answer }
-        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        answer = stream("🎬 Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
         StreailerTrailers.lookup(p)
         assertEquals("AAAAAAAAAA1", p.homeTrailer)
         // It would not play: the film's own trailer, and the add-on's is not offered again.

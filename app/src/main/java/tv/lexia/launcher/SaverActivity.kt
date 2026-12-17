@@ -94,6 +94,14 @@ class SaverActivity : Activity() {
                 renderCaptions()
                 words.animate().alpha(if (on) 0f else 1f).setDuration(500).start()
             }
+            // No Turkish subtitles at all on the original: the film's Turkish trailer instead, once a film
+            // (as the trailer page does; TV, 17 Aralık).
+            val switched = HashSet<String>()
+            t.turkishInstead = { key ->
+                films.getOrNull(index)?.takeIf { switched.add(it.key) }?.let { p ->
+                    (StreailerTrailers.cached(p)?.takeIf { it.turkish }?.key ?: TrailerActivity.turkishTrailer(p))?.takeIf { it != key }
+                }
+            }
             t.onCues = { cues ->
                 currentCues = cues
                 renderCaptions()
