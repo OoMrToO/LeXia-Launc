@@ -190,7 +190,19 @@ class DetailActivity : Activity() {
             return
         }
         // "Fragmanı İzle" opens at once with the trailer add-on's Turkish trailer, asked now in the background.
-        StreailerTrailers.prefetch(film)
+        // A film with no trailer of its own (a new one from the bell, 17 Aralık) gets the button
+        // once the add-on has one.
+        val asked = film
+        Thread {
+            val found = try { StreailerTrailers.lookup(asked) } catch (_: Exception) { null }
+            if (found != null) runOnUiThread {
+                if (isFinishing || isDestroyed || film.key != asked.key || !::trailerBtn.isInitialized) return@runOnUiThread
+                if (trailerBtn.visibility != View.VISIBLE) {
+                    trailerBtn.visibility = View.VISIBLE
+                    syncIntro()
+                }
+            }
+        }.apply { isDaemon = true }.start()
         // The taste's record is read and written as JSON: not while the page opens.
         val opened = film
         val app = applicationContext
@@ -492,7 +504,7 @@ class DetailActivity : Activity() {
             return b
         }
         val trailer = act("Fragman", R.drawable.ic_film) {
-            if (film.trailer.isEmpty()) {
+            if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) {
                 Glass.toast(this, "Fragman bulunamadı")
             } else {
                 try {
@@ -502,7 +514,7 @@ class DetailActivity : Activity() {
                 }
             }
         }
-        if (film.trailer.isEmpty()) trailer.visibility = View.GONE
+        if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) trailer.visibility = View.GONE
         // The remote on "Fragman": the trailer's video address is found now, so it starts at once.
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->

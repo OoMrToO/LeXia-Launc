@@ -693,7 +693,8 @@ internal object TmdbDiscover {
         val kind = if (p.isSeries) "tv" else "movie"
         val o = get("$kind/${p.id}", mapOf(
             "append_to_response" to "videos,images,external_ids,credits",
-            "include_video_language" to "tr,en,null",
+            // Not only Turkish and English: a new Korean or Spanish film often has only its own (17 Aralık).
+            "include_video_language" to "tr,en,null,ko,es,ja,fr,de,it,hi,pt,zh,da,sv,no,pl",
             "include_image_language" to "tr,en,null"
         )) ?: return null
         val out = p.toJson()
@@ -701,7 +702,7 @@ internal object TmdbDiscover {
         val videos = o.optJSONObject("videos")?.optJSONArray("results")
         val list = (0 until (videos?.length() ?: 0)).mapNotNull { videos!!.optJSONObject(it) }
             .filter { it.optString("site") == "YouTube" && it.optString("key").isNotBlank() && it.optString("type") in setOf("Trailer", "Teaser") }
-            .sortedWith(compareBy({ if (it.optString("iso_639_1") == "tr") 0 else 1 }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }))
+            .sortedWith(compareBy({ when (it.optString("iso_639_1")) { "tr" -> 0; "en", "" -> 1; else -> 2 } }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }))
             .take(6)
         if (list.isNotEmpty() && p.trailer.isEmpty()) {
             out.put("trailer", list[0].optString("key"))
