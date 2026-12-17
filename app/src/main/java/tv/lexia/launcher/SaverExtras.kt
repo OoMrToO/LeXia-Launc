@@ -119,6 +119,13 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         title.gravity = Gravity.CENTER
         title.maxWidth = ui.u(1200)
         title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        meta.maxWidth = ui.u(1400)
+        meta.maxLines = 1
+        meta.ellipsize = android.text.TextUtils.TruncateAt.END
+        hintText.maxWidth = ui.u(1400)
+        hintText.maxLines = 1
+        hintText.ellipsize = android.text.TextUtils.TruncateAt.END
         for (t in listOf(title, meta, hintText)) t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         dot.background = ui.round(Color.parseColor("#E53935"), 7)
         hint.gravity = Gravity.CENTER_VERTICAL
@@ -242,6 +249,8 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         title.maxWidth = ui.u(620)
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.maxLines = 1
+        meta.maxWidth = ui.u(620)
+        meta.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.alpha = 0.85f
         for (t in listOf(title, meta)) t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(170, 0, 0, 0))
         // What the film is to us now ("YAKINDA · 20 ARALIK", the platform's logo and "YENİ"), above its name.
@@ -252,6 +261,8 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         mark.visibility = View.GONE
         kindText.letterSpacing = 0.2f
         kindText.maxLines = 1
+        kindText.maxWidth = ui.u(500)
+        kindText.ellipsize = android.text.TextUtils.TruncateAt.END
         kindText.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
         status.addView(mark, ui.ll(ui.wrap, ui.wrap, right = 14))
         status.addView(kindText)

@@ -152,6 +152,17 @@ class SaverActivity : Activity() {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
+        // Long names and facts stop before the clock and weather on the right (TV, 17 Aralık: they ran
+        // under them and off the screen): two lines for the name, one for the facts, then "…".
+        title.maxWidth = ui.u(1100)
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        tag.maxWidth = ui.u(1100)
+        tag.maxLines = 1
+        tag.ellipsize = TextUtils.TruncateAt.END
+        meta.maxWidth = ui.u(1100)
+        meta.maxLines = 1
+        meta.ellipsize = TextUtils.TruncateAt.END
         for (t in listOf(title, meta, line)) t.setShadowLayer(ui.uf(20), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         col.addView(tag)
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 10))

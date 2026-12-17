@@ -1466,17 +1466,23 @@ class MainActivity : Activity() {
         info.orientation = LinearLayout.HORIZONTAL
         info.gravity = Gravity.CENTER_VERTICAL
         info.addView(text, LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f })
-        // The last source is a file read + JSON: off the main thread, the badge comes in when ready.
-        resumeReader.execute {
-            val badges = resumeWith(p)
-            if (badges.isEmpty()) return@execute
-            runOnUiThread {
-                if (isFinishing || isDestroyed || info.childCount > 1) return@runOnUiThread
-                if (text.text.isEmpty()) text.visibility = View.GONE
-                (text.layoutParams as LinearLayout.LayoutParams).apply { width = ui.wrap; weight = 0f }
-                info.addView(QualityBadges(this, ui, badges, ui.uf(1), 18f, gap = 16f),
-                    LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f; if (text.text.isNotEmpty()) leftMargin = ui.u(16) })
-            }
+        fun showBadges(badges: List<QualityBadges.Badge>) {
+            if (badges.isEmpty() || info.childCount > 1) return
+            if (text.text.isEmpty()) text.visibility = View.GONE
+            (text.layoutParams as LinearLayout.LayoutParams).apply { width = ui.wrap; weight = 0f }
+            info.addView(QualityBadges(this, ui, badges, ui.uf(1), 18f, gap = 16f),
+                LinearLayout.LayoutParams(0, ui.wrap).apply { weight = 1f; if (text.text.isNotEmpty()) leftMargin = ui.u(16) })
+        }
+        // The last source is a file read + JSON: off the main thread. Read once per source and kept,
+        // so the home screen built again draws it at once (no badge popping in at every return).
+        val last = playback.last(p.key)
+        val seen = "$last#${SourceMemory.playedChanges}"
+        val known = resumeBadges[seen]
+        if (known != null) showBadges(known)
+        else if (last.isNotBlank()) resumeReader.execute {
+            val badges = resumeWith(last)
+            resumeBadges[seen] = badges
+            if (badges.isNotEmpty()) runOnUiThread { if (!isFinishing && !isDestroyed) showBadges(badges) }
         }
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.06f, 30)
@@ -1506,10 +1512,11 @@ class MainActivity : Activity() {
 
     /** Reads the Devam et cards' last sources (one at a time, off the main thread). */
     private val resumeReader = Workers.single()
+    /** What [resumeWith] found, by the played key and [SourceMemory.playedChanges] (a new source played is read again). */
+    private val resumeBadges = java.util.concurrent.ConcurrentHashMap<String, List<QualityBadges.Badge>>()
 
-    /** "TR DUBLAJ" / "TR ALTYAZI": how the last source of [p] sounds; empty when none is known. */
-    private fun resumeWith(p: Pick): List<QualityBadges.Badge> {
-        val last = playback.last(p.key).ifBlank { return emptyList() }
+    /** "TR DUBLAJ" / "TR ALTYAZI": how the source [last] was played from sounds; empty when none is known. */
+    private fun resumeWith(last: String): List<QualityBadges.Badge> {
         val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return emptyList()
         // No picture quality on the home screen (TV, 17 Aralık): only the Turkish sound or subtitles.
         return listOfNotNull(QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
@@ -3346,9 +3353,22 @@ class MainActivity : Activity() {
         ambientLine.maxLines = 2
         ambientLine.ellipsize = TextUtils.TruncateAt.END
         ambientLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        // Long names, facts and headings stop before the clock on the right (TV, 17 Aralık: they ran
+        // under it and off the screen): the name on two lines, the rest on one, then "…".
+        ambientTitle.maxWidth = ui.u(1100)
+        ambientTitle.maxLines = 2
+        ambientTitle.ellipsize = TextUtils.TruncateAt.END
+        for (t in listOf(ambientMeta, tag)) {
+            t.maxWidth = ui.u(1100)
+            t.maxLines = 1
+            t.ellipsize = TextUtils.TruncateAt.END
+        }
         nightLine = ui.text("", 22, Color.parseColor("#FFD9A8"), 600)
         nightLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         nightLine.visibility = View.GONE
+        nightLine.maxWidth = ui.u(1100)
+        nightLine.maxLines = 1
+        nightLine.ellipsize = TextUtils.TruncateAt.END
         col.addView(nightLine, ui.ll(ui.wrap, ui.wrap, bottom = 28))
         col.addView(tag)
         col.addView(ambientTitle, ui.ll(ui.wrap, ui.wrap, top = 10))

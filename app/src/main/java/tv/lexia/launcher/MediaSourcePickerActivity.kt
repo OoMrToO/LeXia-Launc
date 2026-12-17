@@ -2637,7 +2637,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(116), 1f).apply {
+                val params = LinearLayout.LayoutParams(0, dp(120), 1f).apply {
                     if (i > 0) leftMargin = dp(12)
                 }
                 if (stream == null) {
@@ -2669,7 +2669,7 @@ class MediaSourcePickerActivity : Activity() {
      * Why LeXia would start [stream] by itself, in at most two plain reasons, what this TV saw first
      * ("Daha önce sorunsuz oynadı · Takılmadan oynuyor"); empty when nothing speaks for it.
      */
-    private fun whyChosen(stream: MediaStream): String {
+    private fun whyChosen(stream: MediaStream, badges: Boolean = false): String {
         val name = sourceName(stream)
         val turkishSub = stream.tags.turkish == "Altyazılı" ||
             stream.subtitles.any { Lang.code(it.language).ifBlank { Lang.code(it.label) } == "tr" }
@@ -2677,9 +2677,10 @@ class MediaSourcePickerActivity : Activity() {
             "Daha önce sorunsuz oynadı".takeIf { memory.proven(name) },
             "Takılmadan oynuyor".takeIf { memory.steady(name) },
             "Hızlı açılıyor".takeIf { memory.fast(name) },
-            "Türkçe dublaj".takeIf { stream.tags.turkish == "Dublaj" },
-            "Türkçe altyazı".takeIf { stream.tags.turkish != "Dublaj" && turkishSub },
-            "Yüksek kalite".takeIf { honestTier(stream) >= 3 }
+            // Shown as badges beside it already ("TR DUBLAJ", "4K UHD"): not written again.
+            "Türkçe dublaj".takeIf { !badges && stream.tags.turkish == "Dublaj" },
+            "Türkçe altyazı".takeIf { !badges && stream.tags.turkish != "Dublaj" && turkishSub },
+            "Yüksek kalite".takeIf { !badges && honestTier(stream) >= 3 }
         ).take(2).joinToString("  ·  ")
     }
 
@@ -2742,7 +2743,7 @@ class MediaSourcePickerActivity : Activity() {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(8), dp(14), dp(8))
         }
         val site = sourceName(stream).ifBlank { "Kaynak $number" }
         val trouble = stream.tags.troubleOn(tv)
@@ -2792,7 +2793,12 @@ class MediaSourcePickerActivity : Activity() {
         top.addView(quality, LinearLayout.LayoutParams(0, -2, 1f))
         if (quality.isEmpty) quality.visibility = View.GONE
         column.addView(top, LinearLayout.LayoutParams(-1, -2))
-        if (!extras.isEmpty) column.addView(extras, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        // Four lines in one tile (TV: the last one ran out of the tile): little room between them.
+        if (!extras.isEmpty) {
+            column.addView(extras, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+            name.setPadding(0, dp(1), 0, 0)
+        }
+        name.includeFontPadding = false
         column.addView(name)
         column.addView(line)
         tile.addView(column, FrameLayout.LayoutParams(-1, -1))
@@ -2924,7 +2930,7 @@ class MediaSourcePickerActivity : Activity() {
         })
         col.addView(TextView(this).apply {
             // Why this one (the reasons LeXia chose it), then the site (no size: 17 Aralık).
-            val why = whyChosen(stream).takeIf { it.isNotBlank() }?.let { "★ $it" }
+            val why = whyChosen(stream, badges = !badges.isEmpty).takeIf { it.isNotBlank() }?.let { "★ $it" }
             text = listOfNotNull(why ?: memoryBadge(stream), sourceName(stream)).joinToString("  ·  ")
             textSize = 16f
             setTextColor(Color.argb(195, 255, 255, 255))
