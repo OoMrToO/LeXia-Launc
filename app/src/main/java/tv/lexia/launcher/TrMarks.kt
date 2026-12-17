@@ -88,17 +88,30 @@ internal object TrMarks {
         card.addView(b, lp)
     }
 
-    /** "4K UHD" or "DOLBY VISION" on glass in the poster's top-right corner, when this TV has seen it. */
-    private fun addQuality(ui: Ui, card: android.widget.FrameLayout, p: Pick) {
+    /** Whether this TV has found [p] in 4K (Keşfet's "Yalnızca 4K"). */
+    fun has4k(context: Context, p: Pick): Boolean {
         val id = idOf(p)
-        if (id.isEmpty()) return
-        load(card.context)
+        if (id.isEmpty()) return false
+        load(context)
+        return quality[id] != null
+    }
+
+    /** "4K UHD" or "DOLBY VISION" as a badge ([size] on the 1920 grid), when this TV has seen it; null otherwise. */
+    fun qualityBadges(ui: Ui, context: Context, p: Pick, size: Float): QualityBadges? {
+        val id = idOf(p)
+        if (id.isEmpty()) return null
+        load(context)
         val badge = when (quality[id]) {
             "dv" -> QualityBadges.Badge(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN)
             "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
-            else -> return
+            else -> return null
         }
-        val b = QualityBadges(card.context, ui, listOf(badge), ui.uf(1), 17f)
+        return QualityBadges(context, ui, listOf(badge), ui.uf(1), size)
+    }
+
+    /** "4K UHD" or "DOLBY VISION" on glass in the poster's top-right corner, when this TV has seen it. */
+    private fun addQuality(ui: Ui, card: android.widget.FrameLayout, p: Pick) {
+        val b = qualityBadges(ui, card.context, p, 17f) ?: return
         b.background = ui.round(android.graphics.Color.argb(205, 10, 12, 18), D.BADGE)
         b.setPadding(ui.u(8), ui.u(5), ui.u(8), ui.u(5))
         val lp = ui.fl(ui.wrap, ui.wrap, android.view.Gravity.TOP or android.view.Gravity.END)

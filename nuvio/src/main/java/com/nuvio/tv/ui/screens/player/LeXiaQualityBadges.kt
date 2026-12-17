@@ -55,6 +55,8 @@ private val Icons = mapOf(
 /** What a quality word of [lexiaQuality] (or a subtitle language) is as a badge. */
 private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
     if (subtitle) return LeXiaBadgeLook("talk", if (label == "TÜRKÇE") "TR" else label, "ALTYAZI", Plain)
+    // "TR DUBLAJ", "TR ALTYAZI" from LeXia's source page.
+    if (label.startsWith("TR ")) return LeXiaBadgeLook("talk", "TR", label.substringAfter(' '), Plain)
     val l = label.lowercase()
     return when {
         l == "4k" -> LeXiaBadgeLook("screen", "4K", "UHD", Gold)

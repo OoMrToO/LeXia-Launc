@@ -395,7 +395,8 @@ class DetailActivity : Activity() {
         meta.addView(quality, ui.ll(w, w, left = 20))
         top.addView(meta, ui.ll(w, w, top = 20))
         // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
-        val voices = ui.text("", 18, C.TEXT2, 600)
+        val voices = ui.hbox()
+        voices.gravity = Gravity.CENTER_VERTICAL
         voices.visibility = View.GONE
         showQuality(quality, voices)
         Episodes.of(film)?.let {
@@ -1936,7 +1937,7 @@ class DetailActivity : Activity() {
      * Quality badges from the sources found lately for this film (or the one it last played from):
      * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
      */
-    private fun showQuality(row: LinearLayout, voices: TextView) {
+    private fun showQuality(row: LinearLayout, voices: LinearLayout) {
         // A series shows what its last episode played with (10 Aralık).
         val key = if (film.isSeries) MediaPlaybackStore(this).last(film.key)
             else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
@@ -1952,7 +1953,19 @@ class DetailActivity : Activity() {
             )
             if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                voices.text = "Dil seçenekleri:  " + langs.joinToString("  ·  ")
+                // As badges, the same look as "En iyi kalite" above it (17 Aralık).
+                voices.removeAllViews()
+                val head = ui.text("DİL SEÇENEKLERİ", 14, C.TEXT2, 800)
+                head.letterSpacing = 0.14f
+                voices.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
+                val marks = langs.map { l ->
+                    when (l) {
+                        "Türkçe dublaj" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "DUBLAJ", QualityBadges.Tint.PLAIN)
+                        "Türkçe altyazılı" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "ALTYAZI", QualityBadges.Tint.PLAIN)
+                        else -> QualityBadges.Badge(R.drawable.ic_q_wave, "ORİJİNAL", "SES", QualityBadges.Tint.PLAIN)
+                    }
+                }
+                voices.addView(QualityBadges(this, ui, marks, ui.uf(1), 20f, gap = 20f), ui.ll(ui.wrap, ui.wrap))
                 voices.visibility = View.VISIBLE
             }
             val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }

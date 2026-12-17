@@ -148,6 +148,8 @@ class MainActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var badge: LinearLayout
     private lateinit var imdbScore: TextView
+    /** "4K UHD" / "DOLBY VISION" after the hero's facts, when this TV has found it (TrMarks). */
+    private lateinit var heroQuality: FrameLayout
     private lateinit var metaView: TextView
     private lateinit var whyView: TextView
     private lateinit var descView: TextView
@@ -1084,6 +1086,8 @@ class MainActivity : Activity() {
         certView = ui.certBadge()
         metaView = ui.text("", 23, C.TEXT2, 500)
         metaRow.addView(metaView)
+        heroQuality = FrameLayout(this)
+        metaRow.addView(heroQuality, ui.ll(ui.wrap, ui.wrap, left = 24))
         // The film's slogan under its name (no story on the home screen).
         taglineView = ui.text("", 30, C.TEXT, 400)
         taglineView.gravity = Gravity.CENTER
@@ -6007,6 +6011,8 @@ class MainActivity : Activity() {
             taglineView.text = p.tagline
             taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
             metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
+            heroQuality.removeAllViews()
+            TrMarks.qualityBadges(ui, this, p, 22f)?.let { heroQuality.addView(it) }
             heroPlay.text = if (resuming) "Devam et" else "İzle"
             heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             HomeLook.tintTitle(titleView, filmColor())

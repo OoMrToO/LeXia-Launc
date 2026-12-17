@@ -582,6 +582,8 @@ class SearchActivity : Activity() {
             if (peekFor == p.key && c != 0) HomeLook.tintTitle(peekTitle, c)
         }
         ui.risingBadge(poster, p)
+        // "4K UHD" top right and "TR Dublaj" bottom right, as in Keşfet (17 Aralık).
+        TrMarks.addBadge(ui, poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The name and facts show under the row for the chosen one (showPeek), not under each poster.
         poster.contentDescription = p.title

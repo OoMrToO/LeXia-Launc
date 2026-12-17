@@ -1814,6 +1814,15 @@ class MediaSourcePickerActivity : Activity() {
         if (delay != 0) intent.putExtra(LeXiaPlayerActivity.EXTRA_SITE_SUB_DELAY, delay.toString())
         val age = film.cert.ifBlank { TmdbDiscover.knownCert(film.kind, film.id).orEmpty() }
         if (age.endsWith("+")) intent.putExtra(LeXiaPlayerActivity.EXTRA_AGE, age)
+        // The opening shows what this source is as badges (17 Aralık).
+        val t = stream.tags
+        val badges = listOf(
+            t.resolutionName.takeIf { t.resolution >= 720 }.orEmpty(),
+            t.hdr,
+            t.audio.takeIf { it.isNotEmpty() }?.let { listOf(it, t.channels).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty(),
+            when (t.turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
+        ).filter { it.isNotEmpty() }
+        if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
