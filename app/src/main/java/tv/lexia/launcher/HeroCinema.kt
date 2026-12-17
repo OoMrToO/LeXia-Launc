@@ -40,7 +40,9 @@ internal class HeroCinema(
      */
     private val wordsInPicture: () -> Boolean = { false },
     /** Our own subtitles may show: the trailer is not dubbed and has no Turkish words in its picture. */
-    private val captionsAllowed: () -> Boolean = { false }
+    private val captionsAllowed: () -> Boolean = { false },
+    /** The screensaver names the film itself (top-left): the logo and "OK: Detaylar" stay away. */
+    private val nameShownElsewhere: () -> Boolean = { false }
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val bandH = ui.u(BAND)
@@ -224,7 +226,8 @@ internal class HeroCinema(
         caption.animate().cancel()
         caption.alpha = 0f
         caption.translationY = ui.uf(20)
-        caption.visibility = View.VISIBLE
+        // Not twice on the screensaver (TV, 17 Aralık: the logo top-left and bottom-left).
+        caption.visibility = if (nameShownElsewhere()) View.GONE else View.VISIBLE
         caption.animate().alpha(1f).translationY(0f).setStartDelay(1100).setDuration(800).setInterpolator(ease).start()
     }
 

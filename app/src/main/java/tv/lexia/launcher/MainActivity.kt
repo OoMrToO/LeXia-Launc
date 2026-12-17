@@ -563,7 +563,8 @@ class MainActivity : Activity() {
                 val label = picks.getOrNull(pickIndex)?.trailers?.firstOrNull { it.key == key }?.label?.lowercase(tr).orEmpty()
                 !("dubla" in label || "orijinal" in label || "original" in label) || "altyaz" in label
             },
-            captionsAllowed = { heroCaptionsAllowed(heroTrailer.where()?.first, picks.getOrNull(pickIndex)) }
+            captionsAllowed = { heroCaptionsAllowed(heroTrailer.where()?.first, picks.getOrNull(pickIndex)) },
+            nameShownElsewhere = { idle }
         )
         saverKeys.onHeardChanged = { heard ->
             if (::heroStage.isInitialized) heroStage.soundHeard(heard)
