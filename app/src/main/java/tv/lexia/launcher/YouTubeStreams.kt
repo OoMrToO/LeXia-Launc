@@ -26,7 +26,9 @@ internal class TrailerSource(
     /** The video's own title on YouTube ("… Türkçe Altyazılı Fragman"): tells what it really is. */
     val title: String = "",
     /** A Turkish sound track was found among the video's dubs and is the one chosen. */
-    val turkishAudio: Boolean = false
+    val turkishAudio: Boolean = false,
+    /** The YouTube channel it is on ("UIP Türkiye"): tells an official trailer from anyone's upload. */
+    val channel: String = ""
 )
 
 /**
@@ -157,10 +159,10 @@ internal object YouTubeStreams {
                 val subtitles = turkishSubtitles(more) ?: continue
                 if (!hasLines(subtitles, other.userAgent)) continue
                 return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
-                    found.height, found.title, found.turkishAudio)
+                    found.height, found.title, found.turkishAudio, found.channel)
             }
             return TrailerSource(found.video, found.audio, found.hls, found.userAgent, null,
-                found.height, found.title, found.turkishAudio)
+                found.height, found.title, found.turkishAudio, found.channel)
         }
         return null
     }
@@ -288,6 +290,7 @@ internal object YouTubeStreams {
             .filter { text(it, "mimeType").startsWith("video/") && (hdr || !isHdr(it)) && it.optInt("height") > 0 }
             .filter { canDecode(codecOf(text(it, "mimeType"))) }
         val title = answer.optJSONObject("videoDetails")?.let { text(it, "title") }.orEmpty()
+        val channel = answer.optJSONObject("videoDetails")?.let { text(it, "author") }.orEmpty()
         val allSounds = adaptive.filter { text(it, "mimeType").startsWith("audio/") }.filter { !it.optBoolean("isDrc", false) }
         // A trailer with several dubs lists each: the Turkish one when there is one, else the video's own.
         val turkish = allSounds.filter { a ->
@@ -315,17 +318,17 @@ internal object YouTubeStreams {
                 compareBy<JSONObject> { if (text(it, "mimeType").startsWith("audio/mp4")) 0 else 1 }
                     .thenByDescending { it.optLong("bitrate") }
             ).first()
-            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty())
+            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel)
         }
 
         val list = text(data, "hlsManifestUrl")
-        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title)
+        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel)
 
         val single = items(data.optJSONArray("formats"))
             .filter { text(it, "url").startsWith("https://") && text(it, "mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
             ?: return null
-        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title)
+        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel)
     }
 
     /** The trailer's own Turkish subtitles (not machine-made ones), as a WebVTT address. */

@@ -46,6 +46,13 @@ object SaverMemory {
     }
 
     /** May the screensaver play [p]'s trailer? A resting one only when no film in [films] has a fresh one. */
+    /** [allow] for every film at once: the record is read once. */
+    fun allowed(prefs: Prefs, films: List<Pick>): (Pick) -> Boolean {
+        val m = read(prefs)
+        val fresh = films.any { it.homeTrailer.isNotBlank() && !m.containsKey(it.key) }
+        return { p -> !m.containsKey(p.key) || !fresh }
+    }
+
     fun allow(prefs: Prefs, films: List<Pick>, p: Pick): Boolean {
         val m = read(prefs)
         if (!m.containsKey(p.key)) return true

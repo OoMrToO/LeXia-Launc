@@ -88,11 +88,16 @@ def video_label(v, lang):
 def trailers_of(c):
     """Every YouTube trailer and teaser, Turkish first then English, at most four; the first is the main one."""
     out, seen = [], set()
-    for lang in ("tr-TR", "en-US"):
+    # Then the film's own language: an Italian or Korean film often has no English one (17 Aralık).
+    orig = (c.get("lang") or "").lower()
+    for lang in ("tr-TR", "en-US") + ((orig,) if orig and orig not in ("tr", "en") else ()):
         try:
             res = tmdb(f'{c["type"]}/{c["id"]}/videos', language=lang)["results"]
         except Exception:
             continue
+        # Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
+        official = [v for v in res if v.get("official")]
+        res = official or res
         for kind in ("Trailer", "Teaser"):
             for v in res:
                 key = v.get("key") or ""

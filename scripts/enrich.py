@@ -104,10 +104,13 @@ def other_cert(d, kind):
 def any_trailer(x, kind):
     """A YouTube trailer in the film's own language (pick.py looked only at Turkish and English)."""
     try:
-        res = pick.tmdb(f'{kind}/{x["id"]}/videos')["results"]
+        # Not only English: an Italian or Korean film often has only its own (17 Aralık).
+        res = pick.tmdb(f'{kind}/{x["id"]}/videos',
+                        include_video_language="en,null,it,ko,es,ja,fr,de,hi,pt,zh,da,sv,no,pl")["results"]
     except Exception:
         return []
     out = []
+    res = [v for v in res if v.get("official")] or res
     for t in ("Trailer", "Teaser"):
         for v in res:
             if v.get("site") == "YouTube" and v.get("type") == t and v.get("key"):

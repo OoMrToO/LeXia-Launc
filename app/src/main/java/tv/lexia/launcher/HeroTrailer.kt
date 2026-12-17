@@ -99,9 +99,21 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     private var current = ""
 
-    fun start(youtubeId: String) {
+    /**
+     * An original trailer with no Turkish subtitles at all: the film's Turkish one to play instead
+     * (its key), or null to keep it. Asked once per start, on the main thread (the screensaver).
+     */
+    var turkishInstead: ((String) -> String?)? = null
+
+    /** Where to pick up a trailer that broke off mid-way, and how often it was picked up already. */
+    private var resumeAt = 0L
+    private var resumed = 0
+
+    fun start(youtubeId: String, at: Long = 0L) {
         stop()
         if (youtubeId.isBlank()) return
+        resumeAt = at
+        if (at == 0L) resumed = 0
         // After release (leaving the page) a late start does nothing instead of crashing.
         if (finder.isShutdown) return
         current = youtubeId
@@ -116,7 +128,14 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             }
             activity.runOnUiThread {
                 if (mine != token || activity.isFinishing) return@runOnUiThread
-                if (source != null) play(source, mine)
+                val title = source?.title?.lowercase(java.util.Locale("tr", "TR")).orEmpty()
+                val instead = if (source != null && at == 0L && source.turkishSubtitles == null && !source.turkishAudio &&
+                    "dubla" !in title && "altyaz" !in title) turkishInstead?.invoke(youtubeId) else null
+                if (instead != null && instead != youtubeId) start(instead)
+                // Anyone's upload found by a YouTube search: not played; the film's own trailer instead.
+                else if (source != null && StreailerTrailers.fromSearch(youtubeId) && !StreailerTrailers.officialChannel(source.channel))
+                    StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
+                else if (source != null) play(source, mine)
                 // The trailer add-on's trailer has no streams: the film's own one instead.
                 else StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
             }
@@ -163,6 +182,14 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
             override fun onPlayerError(error: PlaybackException) {
                 if (mine != token) return
+                // Broke off mid-way (the connection dropped): picked up where it was, twice at most,
+                // instead of the next film coming before it ended (TV, 17 Aralık).
+                if (texture.alpha > 0f && resumed < 2 && current.isNotBlank()) {
+                    resumed++
+                    val at = exo.currentPosition.coerceAtLeast(1L)
+                    start(current, at)
+                    return
+                }
                 // Failed before showing anything: the film's own trailer, when this was the add-on's.
                 val alt = if (texture.alpha == 0f) StreailerTrailers.failed(current) else null
                 if (alt != null) start(alt) else finish(mine)
@@ -197,6 +224,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             if (withSound && source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
             else picture
         )
+        if (resumeAt > 0L) exo.seekTo(resumeAt)
         exo.prepare()
         exo.playWhenReady = true
     }

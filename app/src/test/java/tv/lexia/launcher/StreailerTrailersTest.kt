@@ -56,6 +56,21 @@ class StreailerTrailersTest {
         assertTrue(StreailerTrailers.address(p)!!.endsWith("/stream/movie/tt1375666.json"))
     }
 
+    // Official trailers only (TV, 17 Aralık): a search answer plays only from a distributor's channel.
+    @Test fun officialChannelsAreKnown() {
+        assertTrue(StreailerTrailers.officialChannel("UIP Türkiye"))
+        assertTrue(StreailerTrailers.officialChannel("Warner Bros. Türkiye"))
+        assertTrue(StreailerTrailers.officialChannel("Netflix Türkiye"))
+        assertTrue(StreailerTrailers.officialChannel("TME Films"))
+        assertFalse(StreailerTrailers.officialChannel("Fragman Dünyası"))
+        assertFalse(StreailerTrailers.officialChannel("Türkçe Dublaj Fragmanlar"))
+        assertFalse(StreailerTrailers.officialChannel(""))
+        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        StreailerTrailers.lookup(film(Video("CCCCCCCCCC3", "Orijinal fragman")))
+        assertTrue(StreailerTrailers.fromSearch("AAAAAAAAAA1"))
+        assertFalse(StreailerTrailers.fromSearch("CCCCCCCCCC3"))
+    }
+
     @Test fun theFilmListsDubBeatsTheAddonsSubtitledOne() {
         answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Altyazılı Fragman", "AAAAAAAAAA1")
         val p = film(Video("CCCCCCCCCC3", "Orijinal fragman"), Video("DDDDDDDDDD4", "Türkçe dublaj fragman"))

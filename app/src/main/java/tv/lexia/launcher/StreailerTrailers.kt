@@ -182,6 +182,32 @@ internal object StreailerTrailers {
         return choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }
     }
 
+    /** [key] came from the add-on's YouTube search (anyone's upload, until its channel is seen). */
+    fun fromSearch(key: String): Boolean = synchronized(memory) {
+        memory.values.any { (_, f) -> f != null && f.key == key && f.origin == Origin.YOUTUBE_SEARCH }
+    }
+
+    /**
+     * Official trailers only (TV, 17 Aralık): a YouTube channel of a Turkish distributor or of a
+     * studio's or platform's Turkish arm ("UIP Türkiye", "Warner Bros. Türkiye", "Netflix Türkiye").
+     */
+    fun officialChannel(name: String): Boolean {
+        val n = name.lowercase(TR).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
+            .replace('ç', 'c').replace('ö', 'o').filter { it.isLetterOrDigit() }
+        if (n.isEmpty()) return false
+        if (DISTRIBUTORS.any { it in n }) return true
+        return "turkiye" in n && BRANDS.any { it in n }
+    }
+
+    private val DISTRIBUTORS = listOf(
+        "uipturkiye", "tmefilms", "cgvmars", "marsdagitim", "paribucineverse", "birfilm", "chantierfilms",
+        "m3film", "baskasinema", "tiglon", "pinema", "bkmfilm", "unitedinternationalpictures", "filmarti", "kurmacafilm"
+    )
+    private val BRANDS = listOf(
+        "warner", "sony", "disney", "marvel", "pixar", "universal", "paramount", "netflix", "primevideo",
+        "amazon", "hbo", "max", "apple", "lionsgate", "focus", "a24", "dreamworks", "illumination", "20thcentury", "searchlight"
+    )
+
     /** [key] would not play: it is forgotten for [p] and not offered again for a while. */
     fun markBad(p: Pick, key: String) {
         val s = slot(p) ?: return
@@ -216,7 +242,8 @@ internal object StreailerTrailers {
             }
             val title = s.optString("title").take(200)
             // A YouTube search answer whose title does not say it is a trailer may be anything
-            // (a review, a scene): not used.
+            // (a review, a scene): not used. One that does is played only from an official channel
+            // ([officialChannel], checked when it opens).
             if (origin == Origin.YOUTUBE_SEARCH) {
                 val t = title.lowercase(TR)
                 if (listOf("fragman", "trailer", "teaser").none { it in t }) continue
