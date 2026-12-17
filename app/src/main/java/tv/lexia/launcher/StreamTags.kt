@@ -26,7 +26,9 @@ internal class StreamTags(
     /** File size in bytes; 0 when unknown. */
     val sizeBytes: Long,
     /** Dolby Vision that also carries HDR10 ("DV HDR10"): a TV without Dolby Vision shows it as HDR10. */
-    val hdrFallback: Boolean = false
+    val hdrFallback: Boolean = false,
+    /** A 10-bit picture ("10bit", "Hi10P"). */
+    val tenBit: Boolean = false
 ) {
     /** Filmed off a cinema screen. */
     val cinemaCopy: Boolean get() = source == "CAM"
@@ -176,6 +178,7 @@ internal class StreamTags(
         private val dubbed = Regex("""dublaj|(?<![a-z])dub(?:bed)?(?![a-z])""")
         private val subtitled = Regex("""alt ?yaz[ıi]|(?<![a-z])sub(?:bed|s)?(?![a-z])""")
         private val threeD = word("3d|hsbs|h-sbs|half-sbs")
+        private val tenBit = Regex("""(?<![a-z0-9])(?:10[- ]?bit|hi10p?)(?![a-z0-9])""")
         private val size = Regex("""(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)(?![a-z])""")
 
         /** Reads the tags out of everything a source says about itself. */
@@ -235,7 +238,8 @@ internal class StreamTags(
                     else -> ""
                 },
                 threeD = threeD.containsMatchIn(text),
-                sizeBytes = bytes
+                sizeBytes = bytes,
+                tenBit = tenBit.containsMatchIn(text)
             )
         }
     }

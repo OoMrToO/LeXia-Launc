@@ -1959,11 +1959,8 @@ class DetailActivity : Activity() {
             val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
                 ?: return@Thread
             val t = best.tags
-            val bits = listOfNotNull(
-                t.resolutionName.takeIf { it.isNotEmpty() },
-                t.hdr.takeIf { it.isNotEmpty() },
-                listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() }
-            )
+            // The same icon badges as the source page (17 Aralık): picture, light, sound.
+            val bits = listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t))
             if (bits.isEmpty()) return@Thread
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -1971,15 +1968,8 @@ class DetailActivity : Activity() {
                 // "En iyi kalite": the best source found that this TV can play as it is.
                 val head = ui.text("EN İYİ KALİTE", 14, C.TEXT2, 800)
                 head.letterSpacing = 0.14f
-                row.addView(head, ui.ll(ui.wrap, ui.wrap, right = 12))
-                for (b in bits) {
-                    val v = ui.text(b, 16, C.TEXT, 700)
-                    v.letterSpacing = 0.06f
-                    v.includeFontPadding = false
-                    v.setPadding(ui.u(12), ui.u(6), ui.u(12), ui.u(6))
-                    v.background = ui.round(Color.argb(40, 255, 255, 255), D.BADGE, 1, Color.argb(150, 255, 255, 255))
-                    row.addView(v, ui.ll(ui.wrap, ui.wrap, right = 12))
-                }
+                row.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
+                row.addView(QualityBadges(this, ui, bits, ui.uf(1), 24f, gap = 22f), ui.ll(ui.wrap, ui.wrap))
                 row.alpha = 0f
                 row.visibility = View.VISIBLE
                 row.animate().alpha(1f).setDuration(D.MED).start()

@@ -45,4 +45,11 @@ class StreamTagsTest {
         assertEquals(false, StreamTags.of("Film 720p").belowMin(720))
         assertEquals(false, StreamTags.of("Film 480p").belowMin(0))
     }
+
+    @Test
+    fun tenBitIsRead() {
+        assertTrue(StreamTags.of("The.Odyssey.2026.2160p.10bit.HDR.BluRay.DTS-HD.MA.x265").tenBit)
+        assertTrue(StreamTags.of("Film 1080p Hi10P").tenBit)
+        assertEquals(false, StreamTags.of("Film 1080p HDR10 x265").tenBit)
+    }
 }

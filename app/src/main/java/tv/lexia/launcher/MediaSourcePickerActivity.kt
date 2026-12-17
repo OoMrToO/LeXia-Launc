@@ -2610,7 +2610,7 @@ class MediaSourcePickerActivity : Activity() {
             }
             for (i in 0 until GRID_COLUMNS) {
                 val stream = chunk.getOrNull(i)
-                val params = LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                val params = LinearLayout.LayoutParams(0, dp(116), 1f).apply {
                     if (i > 0) leftMargin = dp(12)
                 }
                 if (stream == null) {
@@ -2722,15 +2722,11 @@ class MediaSourcePickerActivity : Activity() {
         }
         val site = sourceName(stream).ifBlank { "Kaynak $number" }
         val trouble = stream.tags.troubleOn(tv)
-        // Unknown picture class: nothing written (no "Kalite ?"), the site's name leads.
-        val quality = TextView(this).apply {
-            text = stream.tags.resolutionName
-            textSize = 20f
-            setTextColor(if (tier == 2) Color.parseColor("#F5CF5A") else Color.WHITE)
-            typeface = ui.font(800)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
+        // The picture class as a large icon badge ("4K UHD"), the rest small under it (17 Aralık);
+        // unknown picture class: nothing written (no "Kalite ?"), the site's name leads.
+        val density = resources.displayMetrics.density
+        val quality = QualityBadges(this, ui, listOfNotNull(QualityBadges.picture(stream.tags)), density, 17f)
+        val extras = QualityBadges(this, ui, QualityBadges.rest(stream.tags), density, 9.5f, gap = 6f)
         val name = TextView(this).apply {
             text = site
             textSize = 16f
@@ -2755,7 +2751,8 @@ class MediaSourcePickerActivity : Activity() {
             else -> ""
         }
         val line = TextView(this).apply {
-            text = warn.ifEmpty { listOf(sound, sizeText(stream), more).filter { it.isNotBlank() }.joinToString("  ·  ") }
+            // No size here (TV, 17 Aralık: "GB yazmaya gerek yok"); a site's copies list it.
+            text = warn.ifEmpty { listOf(sound, more).filter { it.isNotBlank() }.joinToString("  ·  ") }
             textSize = 12f
             setTextColor(if (warn.isNotEmpty()) Color.parseColor("#FFB4A0") else Color.argb(160, 255, 255, 255))
             typeface = ui.font(500)
@@ -2769,13 +2766,14 @@ class MediaSourcePickerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         top.addView(quality, LinearLayout.LayoutParams(0, -2, 1f))
-        if (stream.tags.resolutionName.isBlank()) quality.visibility = View.GONE
+        if (quality.isEmpty) quality.visibility = View.GONE
         column.addView(top, LinearLayout.LayoutParams(-1, -2))
+        if (!extras.isEmpty) column.addView(extras, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
         column.addView(name)
         column.addView(line)
         tile.addView(column, FrameLayout.LayoutParams(-1, -1))
 
-        // Small marks beside the quality: what this TV learnt of the site, and HDR.
+        // Small mark beside the quality: what this TV learnt of the site (HDR is a badge now).
         val learnt = if (broken || warn.isNotEmpty()) "" else when {
             stream.url == bestUrl -> "★"
             memory.proven(site) && memory.fast(site) -> "✓⚡"
@@ -2783,12 +2781,7 @@ class MediaSourcePickerActivity : Activity() {
             memory.fast(site) -> "⚡"
             else -> ""
         }
-        val hdr = when (stream.tags.hdr) {
-            "Dolby Vision" -> "DV"
-            "" -> ""
-            else -> "HDR"
-        }
-        val marks = listOf(hdr, learnt).filter { it.isNotBlank() }
+        val marks = listOf(learnt).filter { it.isNotBlank() }
         if (marks.isNotEmpty()) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (m in marks) {
@@ -2817,8 +2810,9 @@ class MediaSourcePickerActivity : Activity() {
         tile.setOnFocusChangeListener { view, focused ->
             view.background = look(focused)
             ink(view, focused)
-            // On white, the 4K gold and the warning red are too pale: dark, like the rest.
-            quality.setTextColor(if (focused) C.INK else if (tier == 2) Color.parseColor("#F5CF5A") else Color.WHITE)
+            // On white, the badges' colours and the warning red are too pale: dark ones ([ink] skips badges).
+            quality.chosen(focused)
+            extras.chosen(focused)
             if (warn.isNotEmpty()) line.setTextColor(if (focused) Color.parseColor("#B3261E") else Color.parseColor("#FFB4A0"))
             grow(view, focused, 1.06f)
             if (focused) focusedUrl = stream.url
@@ -2882,7 +2876,20 @@ class MediaSourcePickerActivity : Activity() {
             setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255))
             typeface = ui.font(700)
         })
-        col.addView(TextView(this).apply {
+        // What one sees and hears as icon badges (17 Aralık); the words only when no badge is known.
+        val t = stream.tags
+        val turkishSub = t.turkish == "Altyazılı" ||
+            stream.subtitles.any { Lang.code(it.language).ifBlank { Lang.code(it.label) } == "tr" }
+        val badges = QualityBadges(
+            this, ui,
+            listOfNotNull(
+                QualityBadges.picture(t), QualityBadges.disc(t), QualityBadges.hdr(t), QualityBadges.sound(t),
+                QualityBadges.codec(t), QualityBadges.bits(t), QualityBadges.turkish(t.turkish == "Dublaj", turkishSub)
+            ),
+            resources.displayMetrics.density, 14f, gap = 14f
+        )
+        if (!badges.isEmpty) col.addView(badges, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(2) })
+        else col.addView(TextView(this).apply {
             text = sourceLine(stream)
             textSize = 22f
             setTextColor(Color.WHITE)
@@ -2892,9 +2899,9 @@ class MediaSourcePickerActivity : Activity() {
             setPadding(0, dp(4), 0, 0)
         })
         col.addView(TextView(this).apply {
-            // Why this one (the reasons LeXia chose it), then the site and the size.
+            // Why this one (the reasons LeXia chose it), then the site (no size: 17 Aralık).
             val why = whyChosen(stream).takeIf { it.isNotBlank() }?.let { "★ $it" }
-            text = listOfNotNull(why ?: memoryBadge(stream), sourceName(stream), sizeText(stream).takeIf { it.isNotBlank() }).joinToString("  ·  ")
+            text = listOfNotNull(why ?: memoryBadge(stream), sourceName(stream)).joinToString("  ·  ")
             textSize = 16f
             setTextColor(Color.argb(195, 255, 255, 255))
             typeface = ui.font(500)
@@ -3115,7 +3122,9 @@ class MediaSourcePickerActivity : Activity() {
         if (card !is android.view.ViewGroup) return
         for (i in 0 until card.childCount) {
             val c = card.getChildAt(i)
-            if (c is TextView && c.background == null) {
+            if (c is QualityBadges) {
+                c.chosen(focused)
+            } else if (c is TextView && c.background == null) {
                 if (focused) {
                     val idle = idleInk.getOrPut(c) { c.currentTextColor }
                     c.setTextColor(if (idle == Color.WHITE) C.INK else Color.argb(175, 11, 11, 13))
