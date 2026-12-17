@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,12 @@ private val Sun = Color(0xFFFFE27A)
 private val Orange = Color(0xFFFFA25C)
 private val Plain = Color(0xFFE9ECF2)
 
+/** The same colours, dark, for a chosen (white) row. */
+private val OnWhite = mapOf(
+    Gold to Color(0xFF9A6A00), Violet to Color(0xFF6A3FC0), Sun to Color(0xFFA27100),
+    Orange to Color(0xFFB2500C), Plain to Color(0xFF2A2E38)
+)
+
 /** The icons, drawn on a 24 grid: "s:" stroked, "f:" filled (the same drawings as LeXia's ic_q_*). */
 private val Icons = mapOf(
     "screen" to listOf("s:M4.5,4H19.5A2,2 0,0 1,21.5 6V15A2,2 0,0 1,19.5 17H4.5A2,2 0,0 1,2.5 15V6A2,2 0,0 1,4.5 4ZM8,21H16M12,17V21"),
@@ -56,23 +63,27 @@ private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
         Regex("""\d+p""").matches(l) -> LeXiaBadgeLook("screen", label, "", Plain)
         "vision" in l || l == "dv" -> LeXiaBadgeLook("dv", "DOLBY", "VISION", Sun)
         l.startsWith("hdr") || l == "hlg" -> LeXiaBadgeLook("sun", label.uppercase(), "", Sun)
-        else -> {
-            // Sound: "Dolby Atmos 5.1", "DTS-HD MA 7.1", "Dolby Digital+ 5.1", "Stereo".
-            val channels = Regex("""(\d\.\d)$""").find(label)?.value.orEmpty()
-            val word = when {
-                "atmos" in l -> "ATMOS"
-                "truehd" in l -> "TRUEHD"
-                "dts-hd" in l -> "DTS-HD"
-                "dts" in l -> "DTS"
-                "digital+" in l -> "DD+"
-                "digital" in l -> "DD"
-                "stereo" in l -> "STEREO"
-                "mono" in l -> "MONO"
-                else -> label.removeSuffix(channels).trim().uppercase()
-            }
-            LeXiaBadgeLook("wave", word, channels.ifEmpty { if ("dolby" in l && word != "DD" && word != "DD+") "DOLBY" else "" }, Orange)
-        }
+        else -> soundLook(label)
     }
+}
+
+/** Sound: "Dolby Atmos 5.1", "DTS-HD MA 7.1", "Dolby Digital+ 5.1", "AAC Stereo", "Stereo". */
+private fun soundLook(label: String): LeXiaBadgeLook {
+    val l = label.lowercase()
+    val channels = Regex("""(\d\.\d)$""").find(label)?.value
+        ?: when { l.endsWith("stereo") -> "STEREO"; l.endsWith("mono") -> "MONO"; else -> "" }
+    val codec = when {
+        "atmos" in l -> "ATMOS"
+        "truehd" in l -> "TRUEHD"
+        "dts-hd" in l -> "DTS-HD"
+        "dts" in l -> "DTS"
+        "digital+" in l -> "DD+"
+        "digital" in l -> "DD"
+        else -> label.replace(Regex("""(?i)\s*(\d\.\d|stereo|mono)$"""), "").trim().uppercase()
+    }
+    // Only "Stereo": the channels are the word.
+    return if (codec.isEmpty()) LeXiaBadgeLook("wave", channels, "", Orange)
+    else LeXiaBadgeLook("wave", codec, channels, Orange)
 }
 
 @Composable
@@ -92,8 +103,18 @@ private fun LeXiaBadgeIcon(name: String, color: Color) {
 
 /** One badge: the icon, the word, and under it the small word ("UHD", "VISION", "5.1"). */
 @Composable
-internal fun LeXiaQualityBadge(label: String, subtitle: Boolean = false) {
-    val look = lookOf(label, subtitle)
+internal fun LeXiaQualityBadge(
+    label: String,
+    subtitle: Boolean = false,
+    /** On a white (chosen) row: the dark colours. */
+    chosen: Boolean = false,
+    /** What this TV may not play: soft, with a small orange "!" (as LeXia's source page). */
+    dim: Boolean = false,
+    sound: Boolean = false
+) {
+    val base = if (sound) soundLook(label) else lookOf(label, subtitle)
+    val tone = if (chosen) OnWhite[base.color] ?: base.color else base.color
+    val look = LeXiaBadgeLook(base.icon, base.word, base.small, tone.copy(alpha = if (dim) 0.4f else 1f))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         LeXiaBadgeIcon(look.icon, look.color)
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -105,6 +126,12 @@ internal fun LeXiaQualityBadge(label: String, subtitle: Boolean = false) {
                 look.small,
                 style = TextStyle(fontFamily = InterFamily, fontSize = 7.sp, lineHeight = 8.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
             )
+        }
+        if (dim) androidx.compose.foundation.layout.Box(
+            Modifier.size(15.dp).background(Color(0xFFFF8A70), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.tv.material3.Text("!", style = TextStyle(fontFamily = InterFamily, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF111111)))
         }
     }
 }

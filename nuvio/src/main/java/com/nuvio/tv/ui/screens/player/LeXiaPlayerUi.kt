@@ -230,6 +230,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
     val age = lexiaAge()
     var items by remember { mutableStateOf(emptyList<String>()) }
     var shown by remember { mutableStateOf(false) }
+    var ageFirst by remember { mutableStateOf(false) }
     LaunchedEffect(started) {
         if (!started) return@LaunchedEffect
         // After the opening has faded into the film.
@@ -240,7 +241,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                 if (items.isEmpty()) delay(700)
             }
         }
-        if (state.parentalWarnings.isEmpty()) age?.let { items = listOf(it) + items }
+        if (state.parentalWarnings.isEmpty()) age?.let { items = listOf(it) + items; ageFirst = true }
         if (items.isEmpty()) return@LaunchedEffect
         shown = true
         delay(3200)
@@ -257,10 +258,14 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                     .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.25f))), RoundedCornerShape(18.dp))
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items.forEachIndexed { i, label ->
-                    if (i > 0) Box(Modifier.size(3.dp).background(Color.White.copy(alpha = 0.5f), CircleShape))
+                    // The quality as LeXia's icon badges (17 Aralık); the age stays words, in the film's colour.
+                    if (!(ageFirst && i == 0)) {
+                        LeXiaQualityBadge(label)
+                        return@forEachIndexed
+                    }
                     Text(
                         label,
                         style = TextStyle(
@@ -1528,6 +1533,8 @@ internal fun MenuRow(
     /** The rows above and below: ▲ ▼ go there and never leave the list (TV, 1 Aralık: ▲ closed it). */
     up: FocusRequester? = null,
     down: FocusRequester? = null,
+    /** Icon badges after the name (the sound's "ATMOS 5.1"); given whether the row is chosen. */
+    badge: (@Composable (focused: Boolean) -> Unit)? = null,
     onClick: () -> Unit,
     onFocused: () -> Unit
 ) {
@@ -1582,6 +1589,7 @@ internal fun MenuRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = if (icon != null || painter != null) 12.dp else 4.dp)
         )
+        badge?.let { Box(Modifier.padding(start = 10.dp, end = 10.dp)) { it(focused) } }
         if (value != null) {
             Text(value, style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = fg.copy(alpha = 0.6f)), maxLines = 1)
         }

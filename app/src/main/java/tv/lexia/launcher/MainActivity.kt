@@ -1201,7 +1201,7 @@ class MainActivity : Activity() {
         val marks = WatchMarks.of(playback, p)
         WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
         // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = p.key !in watchedNow)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         Img.load(this, "w500", p.poster, ui.u(180), img)

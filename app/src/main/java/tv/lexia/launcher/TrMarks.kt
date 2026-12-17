@@ -12,7 +12,10 @@ internal object TrMarks {
     const val DUB = "d"
     const val SUB = "s"
     private const val FILE = "lexia_tr"
+    /** The best picture seen among a title's sources: "4k", or "dv" (4K Dolby Vision this TV shows). */
+    private const val QUALITY_FILE = "lexia_q"
     private val known = ConcurrentHashMap<String, String>()
+    private val quality = ConcurrentHashMap<String, String>()
     @Volatile private var read = false
 
     /** The title's id from a source key: "tt123", "tmdb:5", or an episode "tt123:2:5" → "tt123". */
@@ -23,6 +26,7 @@ internal object TrMarks {
     fun note(context: Context, key: String, streams: List<MediaStream>) {
         val id = titleOf(key)
         if (id.isBlank() || streams.isEmpty()) return
+        noteQuality(context, id, streams)
         val mark = when {
             streams.any { it.tags.turkish == "Dublaj" } -> DUB
             streams.any { it.tags.turkish == "Altyazılı" || it.subtitles.any { s -> Lang.code(s.language) == "tr" } } -> SUB
@@ -34,6 +38,22 @@ internal object TrMarks {
         known[id] = mark
         try {
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(id, mark).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 4K among the sources (17 Aralık: a small badge on the poster's top right); never taken back. */
+    private fun noteQuality(context: Context, id: String, streams: List<MediaStream>) {
+        val uhd = streams.filter { it.tags.resolution >= 2160 && !it.tags.cinemaCopy }
+        if (uhd.isEmpty()) return
+        val tv = TvAbility.known()
+        val mark = if (uhd.any { it.tags.hdr == "Dolby Vision" && (tv?.dolbyVision == true || it.tags.hdrFallback) }) "dv" else "4k"
+        load(context)
+        val was = quality[id]
+        if (was == mark || was == "dv") return
+        quality[id] = mark
+        try {
+            context.applicationContext.getSharedPreferences(QUALITY_FILE, Context.MODE_PRIVATE).edit().putString(id, mark).apply()
         } catch (_: Throwable) {
         }
     }
@@ -54,7 +74,8 @@ internal object TrMarks {
      * The small glass label in a poster's bottom-right corner ("TR Dublaj"), above the episode
      * strip and the progress line when the poster has them.
      */
-    fun addBadge(ui: Ui, card: android.widget.FrameLayout, p: Pick, aboveStrip: Boolean = false, aboveLine: Boolean = false) {
+    fun addBadge(ui: Ui, card: android.widget.FrameLayout, p: Pick, aboveStrip: Boolean = false, aboveLine: Boolean = false, topFree: Boolean = true) {
+        if (topFree) addQuality(ui, card, p)
         val text = label(card.context, p)
         if (text.isEmpty()) return
         val b = ui.text(text, 13, C.TEXT, 700)
@@ -67,6 +88,24 @@ internal object TrMarks {
         card.addView(b, lp)
     }
 
+    /** "4K UHD" or "DOLBY VISION" on glass in the poster's top-right corner, when this TV has seen it. */
+    private fun addQuality(ui: Ui, card: android.widget.FrameLayout, p: Pick) {
+        val id = idOf(p)
+        if (id.isEmpty()) return
+        load(card.context)
+        val badge = when (quality[id]) {
+            "dv" -> QualityBadges.Badge(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN)
+            "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
+            else -> return
+        }
+        val b = QualityBadges(card.context, ui, listOf(badge), ui.uf(1), 17f)
+        b.background = ui.round(android.graphics.Color.argb(205, 10, 12, 18), D.BADGE)
+        b.setPadding(ui.u(8), ui.u(5), ui.u(8), ui.u(5))
+        val lp = ui.fl(ui.wrap, ui.wrap, android.view.Gravity.TOP or android.view.Gravity.END)
+        lp.setMargins(0, ui.u(10), ui.u(10), 0)
+        card.addView(b, lp)
+    }
+
     private fun load(context: Context) {
         if (read) return
         synchronized(this) {
@@ -74,6 +113,9 @@ internal object TrMarks {
             try {
                 context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).all.forEach { (k, v) ->
                     if (v is String) known[k] = v
+                }
+                context.applicationContext.getSharedPreferences(QUALITY_FILE, Context.MODE_PRIVATE).all.forEach { (k, v) ->
+                    if (v is String) quality[k] = v
                 }
             } catch (_: Throwable) {
             }

@@ -2659,14 +2659,18 @@ class MediaSourcePickerActivity : Activity() {
 
     /** The same site's copies: OK lets one choose among them. */
     private fun chooseCopy(bundle: List<MediaStream>) {
+        // Each copy: what one hears, then its icon badges; no size (TV, 17 Aralık: "GB görünmesine
+        // gerek yok"). On the right only a warning, when there is one.
         val rows = bundle.map { s ->
-            val trouble = s.tags.troubleOn(tv)
-            // No size (TV, 17 Aralık: "GB görünmesine gerek yok"): what tells the copies apart instead.
-            val t = s.tags
-            val kind = listOf(t.source, listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" "), t.codec, if (t.tenBit) "10-bit" else "")
-            sourceLine(s) to (kind + listOf(trouble, failed[s.url].orEmpty())).filter { it.isNotBlank() }.joinToString("  ·  ")
+            val sound = when {
+                s.tags.turkish == "Dublaj" -> "Dublaj"
+                s.tags.turkish == "Altyazılı" || s.subtitles.isNotEmpty() -> "Altyazılı"
+                else -> "Orijinal"
+            }
+            sound to listOf(s.tags.troubleOn(tv), failed[s.url].orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
         }
-        Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play) { i ->
+        val marks = bundle.map { s -> listOfNotNull(QualityBadges.picture(s.tags)) + QualityBadges.rest(s.tags, tv) }
+        Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play, badges = { marks[it] }) { i ->
             val stream = bundle.getOrNull(i) ?: return@list
             remember("choices", signature(stream))
             byHand = true

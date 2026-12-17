@@ -1838,7 +1838,7 @@ class ExploreActivity : Activity() {
         }
         val marks = WatchMarks.of(playback, p)
         WatchMarks.add(ui, poster, marks)
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
         // "Hayatımın En Kötü Günü" slid as "n Kötü Günü", cut on both sides).
