@@ -219,6 +219,13 @@ class SaverActivity : Activity() {
         trailer?.stop()
         spare.clear()
         index = ((i % films.size) + films.size) % films.size
+        // While trailers play, a film whose trailer would not come (none, or already seen while
+        // others are not) is passed over: no picture left standing without its trailer (TV, 17 Aralık).
+        if (trailer != null && System.currentTimeMillis() < trailersUntil) {
+            val ok = SaverMemory.allowed(prefs, films)
+            fun comes(p: Pick) = p.homeTrailer.isNotBlank() && ok(p)
+            if (!comes(films[index])) (1 until films.size).map { (index + it) % films.size }.firstOrNull { comes(films[it]) }?.let { index = it }
+        }
         val p = films[index]
         Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop, resources.displayMetrics.widthPixels, front) { ok ->
             if (!ok || isFinishing) return@load
