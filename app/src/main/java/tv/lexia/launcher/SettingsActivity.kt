@@ -43,7 +43,9 @@ class SettingsActivity : Activity() {
         val selected: () -> Int = { 0 },
         val pick: (Int) -> Unit = {},
         /** The icon of the page this row opens; the big icon on the left turns into it. */
-        val pageIcon: Int = 0
+        val pageIcon: Int = 0,
+        /** Lines of icon badges under the title (as the source page's), always shown. */
+        val badges: List<List<QualityBadges.Badge>> = emptyList()
     ) : Item()
 
     /**
@@ -394,6 +396,8 @@ class SettingsActivity : Activity() {
         val chev = ui.text(if (r.chevron) "›" else "", 36, C.TEXT3, 400)
         line.addView(chev, ui.ll(ui.wrap, ui.wrap, left = if (r.chevron) 18 else 0))
         v.addView(line, ui.ll(ui.match, ui.u(88)))
+        val marks = r.badges.filter { it.isNotEmpty() }.map { QualityBadges(this, ui, it, ui.uf(1), 18f, gap = 16f) }
+        for ((i, m) in marks.withIndex()) v.addView(m, ui.ll(ui.match, ui.wrap, top = if (i == 0) -10 else 0, bottom = 14))
         val desc = ui.text(r.desc, 20, Color.argb(160, 11, 11, 13), 400)
         desc.setLineSpacing(0f, 1.25f)
         desc.visibility = View.GONE
@@ -436,6 +440,7 @@ class SettingsActivity : Activity() {
             value.typeface = ui.font(if (focused) 600 else 400)
             chev.setTextColor(if (focused) inkSoft else C.TEXT3)
             desc.visibility = if (focused && r.desc.isNotEmpty()) View.VISIBLE else View.GONE
+            marks.forEach { it.chosen(focused) }
             show()
         }
         style()
@@ -1764,6 +1769,33 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /**
+     * What this TV shows and plays, as the source page's badges (17 Aralık): the picture on one
+     * line, the sound on the next; what it cannot is dim with the orange "!".
+     */
+    private fun tvBadges(tv: TvAbility.Ability): List<List<QualityBadges.Badge>> {
+        fun b(icon: Int, word: String, small: String, tint: QualityBadges.Tint, has: Boolean) =
+            QualityBadges.Badge(icon, word, small, tint, dim = !has)
+        val picture = listOf(
+            when {
+                tv.height >= 2000 -> b(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD, true)
+                tv.height >= 1000 -> b(R.drawable.ic_q_screen, "1080p", "FULL HD", QualityBadges.Tint.VIOLET, true)
+                else -> b(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN, true)
+            },
+            b(R.drawable.ic_q_sun, if (tv.hdr10Plus) "HDR10+" else "HDR10", "", QualityBadges.Tint.SUN, tv.hdr10 || tv.hdr10Plus),
+            b(R.drawable.ic_q_sun, "HLG", "", QualityBadges.Tint.SUN, tv.hlg),
+            b(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN, tv.dolbyVision),
+            b(R.drawable.ic_q_chip, "HEVC", "H.265", QualityBadges.Tint.GREEN, tv.hevc),
+            b(R.drawable.ic_q_chip, "AV1", "", QualityBadges.Tint.GREEN, tv.av1)
+        )
+        // Sound only when Android told it (an old TV says nothing: no line rather than a guess).
+        val sound = if (tv.sound === TvAbility.Sound.UNKNOWN) emptyList() else listOf(
+            "ac3" to ("DD" to ""), "eac3" to ("DD+" to ""), "dts" to ("DTS" to ""),
+            "truehd" to ("TRUEHD" to "DOLBY"), "atmos" to ("ATMOS" to "DOLBY")
+        ).map { (kind, name) -> b(R.drawable.ic_q_wave, name.first, name.second, QualityBadges.Tint.ORANGE, tv.sound.plays(kind)) }
+        return listOf(picture, sound)
+    }
+
     private fun aboutPage() = Page("Hakkında", R.drawable.ic_info) {
         listOf(
             Header("LEXIA LAUNCHER"),
@@ -1775,10 +1807,13 @@ class SettingsActivity : Activity() {
                 action = { versionTap() }
             ),
             Row("Film listesi", "Günün filmleri her sabah yenilenir.", value = { dayText(prefs.pickDate) }),
-            Row(
-                "Bu TV",
-                TvAbility.of(this).summary + ". Kaynak listesi bu TV'nin gösteremediği kaynakları sona alır.",
-            ),
+            TvAbility.of(this).let { tv ->
+                Row(
+                    "Bu TV",
+                    "Soluk olanları bu TV gösteremez ya da çalamaz; kaynak listesi onları sona alır.",
+                    badges = tvBadges(tv)
+                )
+            },
             Row(
                 "En yeni sürüm",
                 "Yayındaki en yeni sürüm. Yeni bir sürüm varsa OK ile kurulur.",

@@ -2246,23 +2246,40 @@ class MediaSourcePickerActivity : Activity() {
         }
         for ((k, name, count) in kinds) {
             val current = k == sourceFilter
-            val b = TextView(this).apply {
-                text = "$name  ·  $count"
-                textSize = 17f
-                typeface = ui.font(600)
+            // The kinds as the same icon badges as the tiles (17 Aralık); "Hepsi" stays a word.
+            val badge = when (k) {
+                "dub" -> QualityBadges.turkish(dubbed = true, subtitled = false)
+                "sub" -> QualityBadges.turkish(dubbed = false, subtitled = true)
+                "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
+                "hdr" -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
+                else -> null
+            }
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 isFocusable = true
                 isClickable = true
                 tag = "filter:$k"
                 setPadding(dp(22), 0, dp(22), 0)
             }
+            val marks = badge?.let { QualityBadges(this, ui, listOf(it), resources.displayMetrics.density, 15f) }
+            if (marks != null) b.addView(marks, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+            val words = TextView(this).apply {
+                text = if (marks != null) "$count" else "$name  ·  $count"
+                textSize = 17f
+                typeface = ui.font(600)
+                includeFontPadding = false
+            }
+            b.addView(words, LinearLayout.LayoutParams(-2, -2))
             fun style(f: Boolean) {
                 b.background = when {
                     f -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.WHITE) }
                     current -> GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.argb(46, 255, 255, 255)) }
                     else -> null
                 }
-                b.setTextColor(if (f) C.INK else if (current) Color.WHITE else Color.argb(185, 255, 255, 255))
+                words.setTextColor(if (f) C.INK else if (current) Color.WHITE else Color.argb(185, 255, 255, 255))
+                marks?.chosen(f)
+                marks?.alpha = if (f || current) 1f else 0.8f
             }
             style(false)
             b.setOnFocusChangeListener { _, f -> style(f) }

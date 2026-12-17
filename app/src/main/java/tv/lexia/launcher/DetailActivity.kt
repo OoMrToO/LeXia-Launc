@@ -563,6 +563,7 @@ class DetailActivity : Activity() {
         tonight = ui.text("", 18, C.TEXT2, 500)
         top.addView(tonight, ui.ll(w, w, top = 18))
         updateTonight()
+        top.addView(resumeLine, ui.ll(w, w, top = 12))
         // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
         val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
         if (platforms.isNotEmpty()) {
@@ -2332,6 +2333,49 @@ class DetailActivity : Activity() {
             else -> "İzle"
         }
         syncIntro()
+        showResume(if (position > 0L) last else "")
+    }
+
+    /** "KALDIĞIN KAYNAK" and its badges under the buttons, while the button says "Devam et" (17 Aralık). */
+    private val resumeLine by lazy {
+        ui.hbox().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+    }
+    private var resumeShown = ""
+
+    /** The source [last] was left on, as the same badges as the source page; nothing when unknown. */
+    private fun showResume(last: String) {
+        if (last == resumeShown) return
+        resumeShown = last
+        if (last.isEmpty()) {
+            resumeLine.visibility = View.GONE
+            return
+        }
+        Thread {
+            val s = try { SourceMemory(applicationContext).lastPlayed(last, Long.MAX_VALUE) } catch (_: Exception) { null }
+            val t = s?.tags
+            val bits = if (t == null || t.cinemaCopy) emptyList() else listOfNotNull(
+                QualityBadges.picture(t), QualityBadges.hdr(t),
+                QualityBadges.turkish(t.turkish == "Dublaj", t.turkish == "Altyazılı")
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed || resumeShown != last) return@runOnUiThread
+                resumeLine.removeAllViews()
+                if (bits.isEmpty()) {
+                    resumeLine.visibility = View.GONE
+                    return@runOnUiThread
+                }
+                val head = ui.text("KALDIĞIN KAYNAK", 14, C.TEXT2, 800)
+                head.letterSpacing = 0.14f
+                resumeLine.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
+                resumeLine.addView(QualityBadges(this, ui, bits, ui.uf(1), 20f, gap = 20f), ui.ll(ui.wrap, ui.wrap))
+                resumeLine.alpha = 0f
+                resumeLine.visibility = View.VISIBLE
+                resumeLine.animate().alpha(1f).setDuration(D.MED).start()
+            }
+        }.start()
     }
 
     /** 42:10 or 1:12:30. */
