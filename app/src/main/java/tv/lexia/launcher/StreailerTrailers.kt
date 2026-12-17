@@ -182,6 +182,22 @@ internal object StreailerTrailers {
         return choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }
     }
 
+    /** Films whose trailer was an upload found by the add-on's YouTube search, by that key. */
+    private val searchFilm = HashMap<String, Pick>()
+
+    /**
+     * [key], a search upload, is not on an official channel: the film's own trailer instead, else
+     * its official one asked of TMDB (network: not on the main thread); null when there is none.
+     * Before (17 Aralık) the screensaver then showed only posters.
+     */
+    fun officialInstead(key: String): String? {
+        failed(key)?.let { return it }
+        val p = synchronized(searchFilm) { searchFilm.remove(key) } ?: return null
+        markBad(p, key)
+        choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }?.let { return it }
+        return TmdbDiscover.complete(p)?.trailer?.takeIf { it != key && it.isNotBlank() }
+    }
+
     /** [key] came from the add-on's YouTube search (anyone's upload, until its channel is seen). */
     fun fromSearch(key: String): Boolean = synchronized(memory) {
         memory.values.any { (_, f) -> f != null && f.key == key && f.origin == Origin.YOUTUBE_SEARCH }
@@ -295,6 +311,7 @@ internal object StreailerTrailers {
     internal fun clearForTests() {
         synchronized(memory) { memory.clear() }
         synchronized(handedOut) { handedOut.clear() }
+        synchronized(searchFilm) { searchFilm.clear() }
         try { disk?.edit()?.clear()?.commit() } catch (_: Exception) {}
     }
 
@@ -324,6 +341,10 @@ internal object StreailerTrailers {
         if (f != null && key == f.key && listed == null && key != p.trailer) synchronized(handedOut) {
             handedOut[key] = p
             while (handedOut.size > 200) handedOut.remove(handedOut.keys.first())
+        }
+        if (f != null && key == f.key && f.origin == Origin.YOUTUBE_SEARCH) synchronized(searchFilm) {
+            searchFilm[key] = p
+            while (searchFilm.size > 200) searchFilm.remove(searchFilm.keys.first())
         }
         return key
     }
