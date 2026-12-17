@@ -73,7 +73,9 @@ class SaverActivity : Activity() {
         stage.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT))
         }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
-        trailer = if (prefs.saverStyle == "trailers" && !Fx.lite) HeroTrailer(this, film).also { t ->
+        // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
+        val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity")
+        trailer = if (prefs.saverStyle == "trailers" && !noTrailers) HeroTrailer(this, film).also { t ->
             // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
             t.height = HeroTrailer.fullScreen(this)
             t.onStutter = { t.stepDown() }

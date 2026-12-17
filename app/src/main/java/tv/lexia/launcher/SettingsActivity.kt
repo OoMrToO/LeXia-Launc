@@ -1570,6 +1570,25 @@ class SettingsActivity : Activity() {
                 "Yavaş TV'ler için: eğilme, ışık süpürmesi, bulanık cam, yavaş yakınlaşma ve yağmur/kar kapanır. Ekran daha akıcı olur.",
                 { prefs.lite }, { prefs.lite = it }
             ),
+            // The light mode this TV turned on by itself (crashes, a heavy home screen) was not seen
+            // anywhere (TV, 17 Aralık: the screensaver showed only posters).
+            Row(
+                "Kendiliğinden hafif mod",
+                "Ana ekran iki kez kapanır ya da ağır açılırsa LeXia kendini hafifletir. OK ile kapatılır, ölçüm baştan başlar.",
+                value = {
+                    when {
+                        Guard.fragile(this, "MainActivity") -> "Açık · ana ekran kapandı"
+                        Smooth.slow(this, "MainActivity") -> "Açık · ana ekran ağır"
+                        else -> "Kapalı"
+                    }
+                },
+                action = {
+                    Guard.forgivePages(this)
+                    Smooth.forget(this)
+                    Glass.toast(this, "Kendiliğinden hafif mod kapatıldı")
+                    render(focusedRow(), false)
+                }
+            ),
             toggle(
                 "Gece önceden hazırlık",
                 "TV boştayken (ekran koruyucu açıkken) günün listelerinin afişleri önceden indirilir; sabah ana ekran ve Keşfet anında dolar. Günde yaklaşık 5–10 MB.",
