@@ -412,6 +412,11 @@ class MainActivity : Activity() {
     private var sideGlass: LiquidGlass? = null
     /** The screensaver's trailer marathon: trailers play until this time, then the pictures come back. */
     private var saverTrailersUntil = 0L
+    /**
+     * Light mode chosen in Ayarlar, or the home screen crashed twice: no screensaver trailers. A home
+     * screen measured as heavy (Smooth) alone does not stop them (TV, 17 Aralık: only posters came).
+     */
+    private var saverLite = false
     /** The screensaver's trailer on screen has shown (it played, not failed). */
     private var saverShown = false
     /** Trailers started since the screensaver came: the first one gets no "Sıradaki" card. */
@@ -680,7 +685,8 @@ class MainActivity : Activity() {
         builtBig = prefs.textSize
         heroStart = prefs.heroTurn
         prefs.heroTurn = heroStart + 1
-        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
+        saverLite = prefs.lite || Guard.fragile(this, "MainActivity")
+        Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
         Sound.attach(this)
         watchNetwork()
         openStartApp()
@@ -4980,7 +4986,7 @@ class MainActivity : Activity() {
         Housekeeping.prefetch(this)
         Housekeeping.warmPictures(this)
         // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
-        saverTrailersUntil = if (prefs.saverStyle == "trailers" && !Fx.lite) System.currentTimeMillis() + SAVER_TRAILERS_MS else 0L
+        saverTrailersUntil = if (prefs.saverStyle == "trailers" && !saverLite) System.currentTimeMillis() + SAVER_TRAILERS_MS else 0L
         handler.removeCallbacks(saverTrailer)
         if (saverTrailersOn()) handler.postDelayed(saverTrailer, 2_500)
     }
@@ -6680,7 +6686,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(risingWarm)
         handler.postDelayed(risingWarm, 8_000L)
         // As App sets it for every page: also light where this TV draws the home screen slowly.
-        Fx.lite = prefs.lite || Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
+        saverLite = prefs.lite || Guard.fragile(this, "MainActivity")
+        Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
         grain?.visibility = if (Fx.rich) View.VISIBLE else View.GONE
         NightSleep.schedule(this)
         Fx.zoomReset(frame)

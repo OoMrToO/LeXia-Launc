@@ -78,6 +78,11 @@ object Guard {
         }
     }
 
+    /** The pages' crash records go (Ayarlar › Hız ve bakım): each opens as usual again. */
+    fun forgivePages(ctx: Context) {
+        try { store(ctx).edit().remove("pageCrashes").apply() } catch (_: Exception) {}
+    }
+
     /** [name] crashed twice in two weeks: it opens light. */
     fun fragile(ctx: Context, name: String): Boolean = try {
         val a = org.json.JSONObject(store(ctx).getString("pageCrashes", "{}") ?: "{}").optJSONArray(name)

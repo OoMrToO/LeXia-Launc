@@ -89,6 +89,11 @@ internal object Smooth {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
     }
 
+    /** Every page's record goes: each is measured again (Ayarlar › Hız ve bakım). */
+    fun forget(ctx: Context) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
     /** [name] was heavy on two visits, the last of them within three days (after that it is tried again). */
     fun slow(ctx: Context, name: String): Boolean {
         val row = read(ctx).optJSONObject(name) ?: return false
