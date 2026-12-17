@@ -281,6 +281,8 @@ class PosterWallActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
+        // The same corner badges as Keşfet (best quality found, TR), from what was saved (17 Aralık).
+        TrMarks.addBadge(ui, box, p)
         val c = Card(p, box, img)
         // The same focus as Keşfet's posters (a little growth, the white edge).
         val fx = Fx.decorate(ui, box, D.CARD)

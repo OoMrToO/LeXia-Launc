@@ -197,6 +197,8 @@ class DuelActivity : Activity() {
         ring.background = ui.round(Color.TRANSPARENT, D.CARD, 5, Color.WHITE)
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
+        // Which of the two plays better, at a glance: the corner badges of Keşfet (17 Aralık).
+        TrMarks.addBadge(ui, box, p)
         col.addView(box, ui.ll(ui.u(620), ui.u(350)))
         // A long name gets a little smaller before it ends in "…" (as under the posters).
         Fx.fitName(t, ui.u(620), 0.72f)
