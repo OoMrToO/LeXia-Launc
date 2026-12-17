@@ -30,6 +30,8 @@ class App : Application() {
         Perf.init(this)
         // The day's film list starts being read now, while the home screen is built (PickFile).
         PickFile.warm(this)
+        // The posters' TR and quality corners (two small files) before the first poster asks for them.
+        Thread { TrMarks.warm(this) }.start()
         // The TV's apps too, so the home screen's first look at them does not wait for it.
         Apps.refresh(this)
         Guard.started(this)
