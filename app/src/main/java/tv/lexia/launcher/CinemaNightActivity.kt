@@ -113,6 +113,8 @@ class CinemaNightActivity : Activity() {
     private val trailerSoon = Runnable { startTrailer() }
     private var swallowUp = false
     private lateinit var poster: ImageView
+    /** The poster and, over it, its corner badges (best quality found, TR; 17 Aralık). */
+    private lateinit var posterBox: FrameLayout
     private lateinit var content: View
     private lateinit var logo: ImageView
     private lateinit var title: TextView
@@ -478,7 +480,10 @@ class CinemaNightActivity : Activity() {
         poster.clipToOutline = true
         poster.elevation = ui.uf(30)
         poster.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        row.addView(poster, ui.ll(ui.u(440), ui.u(660)))
+        posterBox = FrameLayout(this)
+        posterBox.clipChildren = false
+        posterBox.addView(poster, ui.fl(ui.match, ui.match))
+        row.addView(posterBox, ui.ll(ui.u(440), ui.u(660)))
         frame.addView(row, ui.fl(m, m))
 
         trailer = HeroTrailer(this, stage).also { t ->
@@ -648,6 +653,10 @@ class CinemaNightActivity : Activity() {
         }
         poster.setImageDrawable(null)
         Img.load(this, "w780", p.poster, ui.u(440), poster)
+        for (i in posterBox.childCount - 1 downTo 0) posterBox.getChildAt(i).let { if (it !== poster) posterBox.removeView(it) }
+        TrMarks.addBadge(ui, posterBox, p)
+        // Above the poster, which stands out on its own shadow.
+        for (i in 0 until posterBox.childCount) posterBox.getChildAt(i).let { if (it !== poster) it.translationZ = ui.uf(32) }
         if (p.logo.isNotEmpty()) Img.load(this, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, skipDark = true) { ok ->
             if (ok && film?.key == p.key) {
                 logo.visibility = View.VISIBLE
