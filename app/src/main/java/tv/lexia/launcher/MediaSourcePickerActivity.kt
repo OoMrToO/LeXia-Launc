@@ -2626,16 +2626,6 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
-    /** "2,1 GB" when the source says how big it is. */
-    private fun sizeText(stream: MediaStream): String {
-        if (stream.sizeBytes > 0) {
-            val gb = stream.sizeBytes / 1_073_741_824.0
-            return if (gb >= 1) String.format(Locale.forLanguageTag("tr-TR"), "%.1f GB", gb)
-            else "${(stream.sizeBytes / 1_048_576)} MB"
-        }
-        return stream.size.trim().takeIf { it.length in 2..12 }.orEmpty()
-    }
-
     /** What this TV learnt of the site, as a short badge: "★ Senin için", "✓ Sorunsuz", "⚡ Hızlı". */
     private fun memoryBadge(stream: MediaStream): String? {
         val name = sourceName(stream)
@@ -2671,7 +2661,10 @@ class MediaSourcePickerActivity : Activity() {
     private fun chooseCopy(bundle: List<MediaStream>) {
         val rows = bundle.map { s ->
             val trouble = s.tags.troubleOn(tv)
-            sourceLine(s) to listOf(sizeText(s), trouble, failed[s.url].orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
+            // No size (TV, 17 Aralık: "GB görünmesine gerek yok"): what tells the copies apart instead.
+            val t = s.tags
+            val kind = listOf(t.source, listOf(t.audio, t.channels).filter { it.isNotEmpty() }.joinToString(" "), t.codec, if (t.tenBit) "10-bit" else "")
+            sourceLine(s) to (kind + listOf(trouble, failed[s.url].orEmpty())).filter { it.isNotBlank() }.joinToString("  ·  ")
         }
         Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play) { i ->
             val stream = bundle.getOrNull(i) ?: return@list
