@@ -132,6 +132,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 val instead = if (source != null && at == 0L && source.turkishSubtitles == null && !source.turkishAudio &&
                     "dubla" !in title && "altyaz" !in title) turkishInstead?.invoke(youtubeId) else null
                 if (instead != null && instead != youtubeId) start(instead)
+                // Anyone's upload found by a YouTube search: not played; the film's own trailer instead.
+                else if (source != null && StreailerTrailers.fromSearch(youtubeId) && !StreailerTrailers.officialChannel(source.channel))
+                    StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
                 else if (source != null) play(source, mine)
                 // The trailer add-on's trailer has no streams: the film's own one instead.
                 else StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)

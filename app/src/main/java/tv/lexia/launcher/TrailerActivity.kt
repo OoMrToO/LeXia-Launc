@@ -612,6 +612,10 @@ class TrailerActivity : Activity() {
                     // None of them opens: YouTube is not answering LeXia now; the embedded player, as a last resort.
                     webOnly()
                     playInWeb(startSec)
+                } else if (StreailerTrailers.fromSearch(wanted) && !StreailerTrailers.officialChannel(source.channel) &&
+                    leaveAddonTrailer(film())) {
+                    // Anyone's upload found by a YouTube search (TV, 17 Aralık): the film's own trailer instead.
+                    return@runOnUiThread
                 } else {
                     playNative(source, startSec)
                 }
