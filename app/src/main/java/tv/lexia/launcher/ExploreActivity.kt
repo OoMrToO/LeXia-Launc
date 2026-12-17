@@ -1943,9 +1943,11 @@ class ExploreActivity : Activity() {
                 }
             }
         }
-        WatchMarks.add(ui, box, WatchMarks.of(playback, p))
+        val wm = WatchMarks.of(playback, p)
+        WatchMarks.add(ui, box, wm)
         channelBadge(box, p)
         ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
+        if (wm?.episode == null) TrMarks.addBadge(ui, box, p, aboveLine = wm?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subtitle ?: subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 2

@@ -148,8 +148,6 @@ class MainActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var badge: LinearLayout
     private lateinit var imdbScore: TextView
-    /** "4K UHD" / "DOLBY VISION" after the hero's facts, when this TV has found it (TrMarks). */
-    private lateinit var heroQuality: FrameLayout
     private lateinit var metaView: TextView
     private lateinit var whyView: TextView
     private lateinit var descView: TextView
@@ -1084,9 +1082,6 @@ class MainActivity : Activity() {
         whereView.visibility = View.GONE
         metaRow.addView(badge)
         certView = ui.certBadge()
-        // Right after the IMDb score (TV, 17 Aralık: at the end of the line it looked stuck on).
-        heroQuality = FrameLayout(this)
-        metaRow.addView(heroQuality, ui.ll(ui.wrap, ui.wrap, right = 24))
         metaView = ui.text("", 23, C.TEXT2, 500)
         metaRow.addView(metaView)
         // The film's slogan under its name (no story on the home screen).
@@ -1206,7 +1201,7 @@ class MainActivity : Activity() {
         val marks = WatchMarks.of(playback, p)
         WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
         // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = p.key !in watchedNow)
+        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = false)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         Img.load(this, "w500", p.poster, ui.u(180), img)
@@ -1460,8 +1455,8 @@ class MainActivity : Activity() {
         val name = ui.text(p.title, 24, C.TEXT2, 700)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        // Where it goes on, and beside it what it goes on with as small badges ("1080p FULL HD",
-        // "TR DUBLAJ"; 17 Aralık), from the source it last played from.
+        // Where it goes on, and beside it the Turkish sound or subtitles as a small badge ("TR DUBLAJ";
+        // 17 Aralık), from the source it last played from. No picture quality on the home screen.
         val text = ui.text(continueLine(p, state), 19, C.TEXT3, 500)
         text.maxLines = 1
         text.ellipsize = TextUtils.TruncateAt.END
@@ -1502,11 +1497,12 @@ class MainActivity : Activity() {
 
     private val sourceMemory by lazy { SourceMemory(this) }
 
-    /** "1080p FULL HD", "TR DUBLAJ": how the last source of [p] looks and sounds; empty when none is known. */
+    /** "TR DUBLAJ" / "TR ALTYAZI": how the last source of [p] sounds; empty when none is known. */
     private fun resumeWith(p: Pick): List<QualityBadges.Badge> {
         val last = playback.last(p.key).ifBlank { return emptyList() }
         val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return emptyList()
-        return listOfNotNull(QualityBadges.picture(s.tags), QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
+        // No picture quality on the home screen (TV, 17 Aralık): only the Turkish sound or subtitles.
+        return listOfNotNull(QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
     }
 
     /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */
@@ -6012,9 +6008,6 @@ class MainActivity : Activity() {
             taglineView.text = p.tagline
             taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
             metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
-            heroQuality.removeAllViews()
-            TrMarks.qualityBadges(ui, this, p, 22f)?.let { heroQuality.addView(it) }
-            heroQuality.visibility = if (heroQuality.childCount > 0) View.VISIBLE else View.GONE
             heroPlay.text = if (resuming) "Devam et" else "İzle"
             heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             HomeLook.tintTitle(titleView, filmColor())

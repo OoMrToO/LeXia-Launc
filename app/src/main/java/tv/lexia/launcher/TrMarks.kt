@@ -12,7 +12,7 @@ internal object TrMarks {
     const val DUB = "d"
     const val SUB = "s"
     private const val FILE = "lexia_tr"
-    /** The best picture seen among a title's sources: "4k", or "dv" (4K Dolby Vision this TV shows). */
+    /** The best picture its sources offer: "dv" (4K Dolby Vision this TV shows), "4k", "fhd" (1080p), "hd" (720p). */
     private const val QUALITY_FILE = "lexia_q"
     private val known = ConcurrentHashMap<String, String>()
     private val quality = ConcurrentHashMap<String, String>()
@@ -42,15 +42,25 @@ internal object TrMarks {
         }
     }
 
-    /** 4K among the sources (17 Aralık: a small badge on the poster's top right); never taken back. */
+    private val RANK = mapOf("hd" to 1, "fhd" to 2, "4k" to 3, "dv" to 4)
+
+    /**
+     * The best picture the sources offer (17 Aralık: a small badge on the poster's top right). It only
+     * goes up: a search where some add-ons did not answer does not take it down.
+     */
     private fun noteQuality(context: Context, id: String, streams: List<MediaStream>) {
-        val uhd = streams.filter { it.tags.resolution >= 2160 && !it.tags.cinemaCopy }
-        if (uhd.isEmpty()) return
+        val real = streams.filter { !it.tags.cinemaCopy }
+        val best = real.maxOfOrNull { it.tags.resolution } ?: return
         val tv = TvAbility.known()
-        val mark = if (uhd.any { it.tags.hdr == "Dolby Vision" && (tv?.dolbyVision == true || it.tags.hdrFallback) }) "dv" else "4k"
+        val mark = when {
+            best >= 2160 -> if (real.any { it.tags.resolution >= 2160 && it.tags.hdr == "Dolby Vision" && (tv?.dolbyVision == true || it.tags.hdrFallback) }) "dv" else "4k"
+            best >= 1080 -> "fhd"
+            best >= 720 -> "hd"
+            else -> return
+        }
         load(context)
         val was = quality[id]
-        if (was == mark || was == "dv") return
+        if ((RANK[was] ?: 0) >= (RANK[mark] ?: 0)) return
         quality[id] = mark
         try {
             context.applicationContext.getSharedPreferences(QUALITY_FILE, Context.MODE_PRIVATE).edit().putString(id, mark).apply()
@@ -93,10 +103,10 @@ internal object TrMarks {
         val id = idOf(p)
         if (id.isEmpty()) return false
         load(context)
-        return quality[id] != null
+        return (RANK[quality[id]] ?: 0) >= 3
     }
 
-    /** "4K UHD" or "DOLBY VISION" as a badge ([size] on the 1920 grid), when this TV has seen it; null otherwise. */
+    /** "DOLBY VISION", "4K UHD", "1080p FULL HD" or "720p HD" as a badge ([size] on the 1920 grid), when this TV has seen it; null otherwise. */
     fun qualityBadges(ui: Ui, context: Context, p: Pick, size: Float): QualityBadges? {
         val id = idOf(p)
         if (id.isEmpty()) return null
@@ -104,12 +114,14 @@ internal object TrMarks {
         val badge = when (quality[id]) {
             "dv" -> QualityBadges.Badge(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN)
             "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
+            "fhd" -> QualityBadges.Badge(R.drawable.ic_q_screen, "1080p", "FULL HD", QualityBadges.Tint.VIOLET)
+            "hd" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
             else -> return null
         }
         return QualityBadges(context, ui, listOf(badge), ui.uf(1), size)
     }
 
-    /** "4K UHD" or "DOLBY VISION" on glass in the poster's top-right corner, when this TV has seen it. */
+    /** The quality badge on glass in the poster's top-right corner, when the sources were seen. */
     private fun addQuality(ui: Ui, card: android.widget.FrameLayout, p: Pick) {
         val b = qualityBadges(ui, card.context, p, 17f) ?: return
         b.background = ui.round(android.graphics.Color.argb(205, 10, 12, 18), D.BADGE)
