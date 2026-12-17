@@ -325,7 +325,10 @@ class PersonActivity : Activity() {
         Img.load(this, "w500", p.poster, ui.u(cw), img)
         // Watched to the end: a small mark; left half way: the bar the home screen shows.
         val mark = WatchMarks.of(playback, p)
-        if (p.key in watched || mark?.finished == true) addSeen(poster) else WatchMarks.add(ui, poster, mark)
+        val seen = p.key in watched || mark?.finished == true
+        if (seen) addSeen(poster) else WatchMarks.add(ui, poster, mark)
+        // "4K UHD" / "TR Dublaj" corners, as on the other posters (17 Aralık).
+        if (mark?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = !seen && mark?.fraction != null, topFree = !seen)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 19, C.TEXT2, 500)

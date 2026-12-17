@@ -1739,6 +1739,15 @@ internal fun LeXiaPauseOverlay(
                             textAlign = TextAlign.Center
                         )
                     }
+                    // What plays, as LeXia's icon badges (17 Aralık); read once per pause.
+                    val quality = remember { lexiaQuality(viewModel.playerMediaInfo()) }
+                    if (quality.isNotEmpty()) {
+                        Row(
+                            Modifier.alpha(0.9f),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) { quality.forEach { LeXiaQualityBadge(it) } }
+                    }
                     Text(
                         "OK: devam et",
                         style = PauseHint,
