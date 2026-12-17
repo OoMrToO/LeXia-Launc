@@ -131,6 +131,9 @@ internal object TrMarks {
         card.addView(b, lp)
     }
 
+    /** Read the two small files now, off the main thread, so the first posters do not wait for them. */
+    fun warm(context: Context) = load(context)
+
     private fun load(context: Context) {
         if (read) return
         synchronized(this) {
