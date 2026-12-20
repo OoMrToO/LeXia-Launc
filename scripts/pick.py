@@ -925,10 +925,12 @@ def local_titles(today):
     """Popular Turkish films (last three years) and series, for the "Yerli yapımlar" row."""
     out = []
     since = (today - datetime.timedelta(days=3 * 365)).strftime("%Y-%m-%d")
-    for kind, extra, n in (("movie", {"primary_release_date.gte": since}, 8), ("tv", {}, 6)):
+    # Series ask fewer votes: Turkish channel series are rated by few on TMDB (20 Aralık: with 40 the
+    # films filled all 12 places and Keşfet › Diziler had no Turkish series at all).
+    for kind, extra, n, votes in (("movie", {"primary_release_date.gte": since}, 8, "40"), ("tv", {}, 8, "10")):
         try:
             res = tmdb(f"discover/{kind}", language="tr-TR", with_origin_country="TR", sort_by="popularity.desc",
-                       **{"vote_count.gte": "40"}, **extra)["results"]
+                       **{"vote_count.gte": votes}, **extra)["results"]
         except Exception as e:
             print("Yerli yapımlar alınamadı:", e)
             continue
@@ -940,6 +942,69 @@ def local_titles(today):
                 out.append(info(m, kind))
                 got += 1
     return out
+
+
+# TMDB network names (lower case, no spaces) to the channel's own name; as YerliTv.kt CHANNELS.
+YERLI_CHANNELS = {
+    "atv": "atv", "kanald": "Kanal D", "showtv": "Show TV", "startv": "Star TV",
+    "now": "NOW", "nowtv": "NOW", "fox": "NOW", "foxtv": "NOW", "tv8": "TV8",
+    "trt1": "TRT 1", "kanal7": "Kanal 7", "teve2": "teve2", "beyaztv": "Beyaz TV", "tv8.5": "TV8.5",
+}
+
+
+def yerli_episode(e):
+    if not e:
+        return None
+    kind = "finale" if e.get("episode_type") == "finale" else ("premiere" if e.get("episode_number") == 1 else "")
+    return {"date": e.get("air_date") or "", "season": e.get("season_number") or 0,
+            "episode": e.get("episode_number") or 0, "kind": kind}
+
+
+def yerli_tv(today, full):
+    """Keşfet › Yerli TV, as the TV asks it (YerliTv.refresh): Turkish series with an episode in the
+    last or next eight days, each with its channel, last and next episode. The TV uses it when its own
+    asking fails or is older (20 Aralık: the tab came empty)."""
+    start = (today - datetime.timedelta(days=8)).strftime("%Y-%m-%d")
+    end = (today + datetime.timedelta(days=8)).strftime("%Y-%m-%d")
+    found = []
+    for page in (1, 2, 3):
+        try:
+            o = tmdb_retry("discover/tv", language="tr-TR", with_origin_country="TR", with_original_language="tr",
+                           sort_by="popularity.desc", page=page, **{"air_date.gte": start, "air_date.lte": end})
+        except Exception as e:
+            print("Yerli TV alınamadı:", e)
+            break
+        found += [m for m in o.get("results", []) if m.get("poster_path")]
+        if page >= (o.get("total_pages") or 1):
+            break
+    shows = []
+    seen = set()
+    for m in found:
+        if m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        try:
+            d = tmdb_retry(f'tv/{m["id"]}', language="tr-TR")
+        except Exception:
+            continue
+        channel = None
+        for n in d.get("networks") or []:
+            if n.get("origin_country") and n.get("origin_country") != "TR":
+                continue
+            channel = YERLI_CHANNELS.get((n.get("name") or "").lower().replace(" ", ""))
+            if channel:
+                break
+        if not channel:
+            continue
+        pick = dict(full(info(m, "tv")))
+        pick["seasons"] = d.get("number_of_seasons") or 0
+        pick["ended"] = not d.get("in_production", True)
+        pick["provider"] = channel
+        shows.append({"pick": pick, "channel": channel, "first": d.get("first_air_date") or "",
+                      "last": yerli_episode(d.get("last_episode_to_air")),
+                      "next": yerli_episode(d.get("next_episode_to_air"))})
+    print("Yerli TV:", len(shows), "dizi (", len(found), "aday )")
+    return {"at": int(time.time() * 1000), "shows": shows}
 
 
 def digital(today):
@@ -1251,7 +1316,8 @@ def main():
         "cinema": [full(c) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
-        "local": [full(c) for c in local][:12],
+        # Each kind cut on its own: films first had all the places, series none (20 Aralık).
+        "local": [full(c) for c in local if c.get("type") == "movie"][:12] + [full(c) for c in local if c.get("type") == "tv"][:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
         # From a week back (Keşfet's "Dijitalde yeni ve yakında"); digital() already found each date.
         "digital": [dict(full(c), digital=c["digital"]) for c in dig if c.get("digital", "") >= week_ago][:30],
@@ -1273,6 +1339,10 @@ def main():
         ],
     }
     out["episodes"] = episodes(out["top10tv"], out["date"], names)
+    try:
+        out["yerli_tv"] = yerli_tv(now, full)
+    except Exception as e:
+        print("Yerli TV hazırlanamadı:", e)
     with open("pick.json", "w", encoding="utf-8") as f:
         # Compact: the TV downloads this file several times a day.
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))

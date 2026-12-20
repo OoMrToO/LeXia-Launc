@@ -407,9 +407,27 @@ class TrailerActivity : Activity() {
     /** While the controls are on screen, the time and bar follow the trailer twice a second. */
     private val tick = object : Runnable {
         override fun run() {
+            cutEndCard()
             if (info.alpha > 0f) readTime()
             placeSubtitles()
             handler.postDelayed(this, 500)
+        }
+    }
+
+    /**
+     * The studio's end card ("SUBSCRIBE", "abone ol") drawn into the last seconds is not shown: the
+     * trailer ends where YouTube's end screen starts, or 13 seconds early on Netflix's channel.
+     */
+    private fun cutEndCard() {
+        if (!nativeMode || !playing || paused || endCard != null || done) return
+        val p = exo ?: return
+        val src = shownSource ?: return
+        val length = p.duration
+        if (length <= 60_000) return
+        val end = src.endAt.takeIf { it > 0 } ?: if ("netflix" in src.channel.lowercase()) length - 13_000 else return
+        if (p.currentPosition >= end) {
+            p.playWhenReady = false
+            showEnd()
         }
     }
 
@@ -530,7 +548,9 @@ class TrailerActivity : Activity() {
         setContentView(frame)
         // No card before the first trailer (the viewer asked): the guide at the top left says it all.
         bindFilm()
-        showInfo()
+        // The film's details stay hidden while the trailer plays (TV photo, 20 Aralık: they covered
+        // the picture); the remote's ⓘ (or ▲) brings them up, ⓘ again puts them away.
+        info.alpha = 0f
         handler.post(tick)
 
         // Opened from a trailer already playing behind the page: it carries on, no question asked.
@@ -551,7 +571,7 @@ class TrailerActivity : Activity() {
 
     // ---------- Which player ----------
 
-    private fun nativeAllowed() = prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil
+    private fun nativeAllowed() = prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil && !YouTubeStreams.blocked()
 
     private fun nativeFailed() {
         if (++nativeFailures >= 2) {
@@ -604,7 +624,11 @@ class TrailerActivity : Activity() {
             runOnUiThread {
                 if (mine != findGeneration || done || isFinishing || wanted != id) return@runOnUiThread
                 handler.removeCallbacks(nativeTooSlow)
-                if (source == null) {
+                if (source == null && YouTubeStreams.blocked()) {
+                    // YouTube asks every app to prove it is not a bot (20 Aralık 2026): no other
+                    // trailer would open here either; YouTube's embedded player at once.
+                    playInWeb(startSec)
+                } else if (source == null) {
                     // The add-on's trailer has no streams here: the film's own one, still in LeXia's player.
                     if (leaveAddonTrailer(film())) return@runOnUiThread
                     // Only this video would not open: the film's next trailer, quietly, in LeXia's player.
@@ -661,7 +685,8 @@ class TrailerActivity : Activity() {
         val tr = java.util.Locale("tr", "TR")
         val source = shownSource
         if (source?.turkishAudio == true) return "dub"
-        val title = source?.title?.lowercase(tr).orEmpty()
+        // In YouTube's embedded player the video's own title comes from the page once it plays.
+        val title = (source?.title ?: webTitle.takeIf { webTitleFor == id })?.lowercase(tr).orEmpty()
         if ("dubla" in title) return "dub"
         if ("altyaz" in title || "subtitle" in title) return "sub"
         val f = film()
@@ -681,6 +706,10 @@ class TrailerActivity : Activity() {
      * Turkish subtitles (TV photo, 25 Kasım: YouTube's translated lines showed under the trailer's own).
      */
     private fun currentTrailerDubbed(): Boolean = trailerLanguage().let { it == "dub" || it == "sub" }
+
+    /** The embedded player's video title ("… Türkçe Altyazılı Fragman") and which trailer it is of. */
+    private var webTitle: String? = null
+    private var webTitleFor = ""
 
     /** Films whose trailer was already changed for a Turkish one (or chosen by hand): once is enough. */
     private val switchedFor = HashSet<String>()
@@ -807,12 +836,8 @@ class TrailerActivity : Activity() {
     private fun playInWeb(startSec: Int) {
         // The embedded player cannot tell whose channel it is: a YouTube search answer is not played
         // there at all (TV, 17 Aralık: no fan uploads).
-        if (StreailerTrailers.fromSearch(id)) {
-            if (leaveAddonTrailer(film()) || anotherTrailer()) return
-            Glass.toast(this, "Resmî fragman bulunamadı")
-            finish()
-            return
-        }
+        // A YouTube search answer: the page tells its channel once it plays ("p|<channel>"), and
+        // anyone's upload is left then (17 Aralık: no fan videos).
         // An answer of the stream search still on its way is no longer wanted.
         findGeneration++
         handler.removeCallbacks(nativeTooSlow)
@@ -823,6 +848,8 @@ class TrailerActivity : Activity() {
             return
         }
         w.visibility = View.VISIBLE
+        // Drawn smaller on a TV that stuttered with it (YouTube then sends a lighter picture).
+        HeroWeb.fit(w, frame)
         if (!webLoaded) {
             load(w, startSec)
         } else {
@@ -868,7 +895,29 @@ class TrailerActivity : Activity() {
                 // The trailer moved to LeXia's own player: what the page still reports is stale.
                 if (nativeMode) return
                 when {
-                    t == "p" -> onPlaying()
+                    t == "p" || t?.startsWith("p|") == true -> {
+                        // A YouTube search answer plays only from an official channel (17 Aralık).
+                        val rest = t!!.substringAfter("p|", "")
+                        val channel = rest.substringBefore('|')
+                        if (rest.contains('|') && webTitleFor != id) {
+                            val before = trailerLanguage()
+                            webTitle = rest.substringAfter('|')
+                            webTitleFor = id
+                            // Now the video itself is known: its badge says what it really is (as in LeXia's player).
+                            if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
+                        }
+                        if (StreailerTrailers.fromSearch(id) && !StreailerTrailers.officialChannel(channel)) {
+                            view.evaluateJavascript("if(player)player.stopVideo();", null)
+                            if (!leaveAddonTrailer(film()) && !anotherTrailer()) {
+                                Glass.toast(this@TrailerActivity, "Resmî fragman bulunamadı")
+                                finish()
+                            }
+                        } else {
+                            onPlaying()
+                            HeroWeb.watch(frame)
+                        }
+                    }
+                    t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
                     t == "pause" -> onPaused()
                     t == "end" -> showEnd()
                     t != null && t.startsWith("e:") -> if (tryOtherTrailer()) Unit
@@ -897,7 +946,11 @@ class TrailerActivity : Activity() {
             </head><body><div class="f" id="w0"><div id="p0"></div></div><div class="f" id="w1" style="visibility:hidden"><div id="p1"></div></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false;
+            var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0;
+            // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
+            var lastQ='';
+            setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
+            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;player.pauseVideo();document.title='end';}}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
@@ -908,25 +961,25 @@ class TrailerActivity : Activity() {
                     else if(cued[i]&&cued[i]!==v){e.target.cueVideoById(cued[i]);}},
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){if(i!==cur)return;
-                    if(e.data===1){document.title='p';if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
+                    if(e.data===1){var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
+                      var len=0;try{len=e.target.getDuration();}catch(x){}cut=(/netflix/i.test(a)&&len>60)?len-13:0;
+                      document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
                     else if(e.data===0)document.title='end';else if(e.data===2)document.title='pause';},
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
             function onYouTubeIframeAPIReady(){mk(0,'${jsId(id)}',$start);}
-            // Subtitles only in Turkish: a Turkish track if the video has one, otherwise none at all.
+            // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};
-            function subs(pl){try{if(!pl||!pl.getOption)return;var l=noSubs?[]:(pl.getOption('captions','tracklist')||[]);var t=null;
-              for(var i=0;i<l.length;i++){if(String(l[i].languageCode||'').indexOf('tr')===0){t=l[i];break;}}
-              if(t){pl.setOption('captions','track',{languageCode:t.languageCode});}
-              else{pl.setOption('captions','track',{});pl.unloadModule('captions');pl.unloadModule('cc');}}catch(x){}}
+            ${HeroWeb.SUBS_JS}
+            function subs(pl){lexiaSubs(pl,!noSubs);}
             function fadeTo(t,ms){clearInterval(fading);var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1196,9 +1249,11 @@ class TrailerActivity : Activity() {
     /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
     private fun fillHint() {
         val f = if (nativeMode) exo?.videoFormat else null
-        showQuality(f)
+        val web = webQuality.takeIf { !nativeMode && webQualityFor == id }
+        if (web != null) showQualityName(web, null, "web/$web") else showQuality(f)
         hint.text = listOfNotNull(
             "◀ ▶  sar",
+            "ⓘ  bilgi".takeIf { buttons.childCount > 0 },
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
             "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }
         ).joinToString("     ")
@@ -1209,14 +1264,44 @@ class TrailerActivity : Activity() {
     /** What the badges show now ("1080p/6"): the same picture again is not drawn again. */
     private var qualityShown: String? = null
 
+    /** YouTube's embedded player says what picture it plays ("hd1080"): the same badge as in LeXia's player. */
+    private fun showWebQuality(q: String) {
+        if (nativeMode) return
+        val name = when (q) {
+            "highres", "hd2880", "hd2160" -> "4K"
+            "hd1440" -> "1440p"
+            "hd1080" -> "1080p"
+            "hd720" -> "720p"
+            else -> return
+        }
+        webQuality = name
+        webQualityFor = id
+        showQualityName(name, null, "web/$name")
+    }
+
+    /** The embedded player's picture ("1080p") and of which trailer: kept when the facts are drawn again. */
+    private var webQuality: String? = null
+    private var webQualityFor = ""
+
     private fun showQuality(f: androidx.media3.common.Format?) {
         val name = f?.let { TrailerDecoders.label(it.width, it.height) }
         val shownKey = f?.let { "$name/${it.colorInfo?.colorTransfer}" }
-        if (shownKey == qualityShown && (qualityView != null || f == null)) return
+        if (f == null || name == null) {
+            if (shownKey == qualityShown && qualityView == null) return
+            qualityShown = shownKey
+            (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
+            qualityView = null
+            return
+        }
+        showQualityName(name, f.colorInfo?.colorTransfer, shownKey)
+    }
+
+    private fun showQualityName(name: String, transfer: Int?, shownKey: String?) {
+        if (shownKey == qualityShown && qualityView != null && qualityView?.parent === infoMeta) return
         qualityShown = shownKey
         (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
         qualityView = null
-        if (f == null || name == null || !::infoMeta.isInitialized) return
+        if (!::infoMeta.isInitialized) return
         val picture = when (name) {
             "" -> null
             "4K" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
@@ -1224,7 +1309,7 @@ class TrailerActivity : Activity() {
             "720p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
             else -> QualityBadges.Badge(R.drawable.ic_q_screen, name, "", QualityBadges.Tint.PLAIN)
         }
-        val hdr = when (f.colorInfo?.colorTransfer) {
+        val hdr = when (transfer) {
             androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
             androidx.media3.common.C.COLOR_TRANSFER_HLG -> QualityBadges.Badge(R.drawable.ic_q_sun, "HLG", "", QualityBadges.Tint.SUN)
             else -> null
@@ -1427,6 +1512,13 @@ class TrailerActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN) hideCast()
             return true
         }
+        // ⓘ: the film's details and buttons come up; pressed again, they go.
+        if (event.keyCode == KeyEvent.KEYCODE_INFO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && castPanel == null) {
+                if (onButtons) leaveButtons() else if (buttons.childCount > 0) enterButtons() else showInfo()
+            }
+            return true
+        }
         // On the buttons (▲): left and right move between them, OK presses, ▼ or Geri go back to the trailer.
         if (onButtons) {
             if (back || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1491,7 +1583,8 @@ class TrailerActivity : Activity() {
         currentFocus?.clearFocus()
         setButtonsFocusable(false)
         setTray(false)
-        showInfo()
+        handler.removeCallbacks(hideInfo)
+        handler.post(hideInfo)
     }
 
     /** A round glass button named below it (HomeLook), in the film's colour when chosen. */
@@ -1885,7 +1978,6 @@ class TrailerActivity : Activity() {
         playing = false
         shieldTo(1f)
         startTrailer(0)
-        showInfo()
     }
 
     /** Marathon: the next trailer in the same player. */
@@ -1910,7 +2002,6 @@ class TrailerActivity : Activity() {
         progress = 0f
         placeKnob()
         bindFilm()
-        showInfo()
         startTrailer(0)
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, 15000)
@@ -2277,6 +2368,11 @@ class TrailerActivity : Activity() {
             resumeOnReturn = nativeMode && it.playWhenReady
             it.playWhenReady = false
         }
+        // The embedded player stops too (it would keep playing unseen behind Home and tire the TV).
+        if (!nativeMode && !done && endCard == null) {
+            resumeOnReturn = true
+            web?.evaluateJavascript("window.lexiaAway=!!(player&&player.getPlayerState()===1);if(lexiaAway)player.pauseVideo();", null)
+        }
         web?.onPause()
         if (isFinishing) web?.loadUrl("about:blank")
     }
@@ -2291,8 +2387,10 @@ class TrailerActivity : Activity() {
             openCurtain()
         }
         if (nativeMode && resumeOnReturn && !done && endCard == null) exo?.playWhenReady = true
-        resumeOnReturn = false
         web?.onResume()
+        if (!nativeMode && resumeOnReturn && !done && endCard == null)
+            web?.evaluateJavascript("if(window.lexiaAway&&player){lexiaAway=false;player.playVideo();}", null)
+        resumeOnReturn = false
     }
 
     /** The video and its decoder go now (on the way out), not after the page has left. */

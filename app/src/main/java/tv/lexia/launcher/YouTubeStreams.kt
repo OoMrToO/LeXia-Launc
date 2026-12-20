@@ -28,7 +28,12 @@ internal class TrailerSource(
     /** A Turkish sound track was found among the video's dubs and is the one chosen. */
     val turkishAudio: Boolean = false,
     /** The YouTube channel it is on ("UIP Türkiye"): tells an official trailer from anyone's upload. */
-    val channel: String = ""
+    val channel: String = "",
+    /**
+     * Where YouTube's end screen starts (ms; 0 unknown): the studio's "abone ol" / "SUBSCRIBE" card
+     * is drawn into the last seconds, so the trailer ends there (TV photo, 20 Aralık: Netflix card).
+     */
+    val endAt: Long = 0L
 )
 
 /**
@@ -56,6 +61,15 @@ internal object YouTubeStreams {
             context(
                 "clientName" to "VISIONOS", "clientVersion" to "1.02", "deviceMake" to "Apple",
                 "deviceModel" to "RealityDevice17,1", "osName" to "visionOS", "osVersion" to "26.5.23O471"
+            )
+        ),
+        // The Quest's YouTube app (yt-dlp, 20 Aralık 2026): another app YouTube still answers without a sign-in.
+        Client(
+            "ANDROID_VR", "28", "1.65.10",
+            "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            context(
+                "clientName" to "ANDROID_VR", "clientVersion" to "1.65.10", "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"
             )
         ),
         Client(
@@ -93,6 +107,43 @@ internal object YouTubeStreams {
     @Volatile private var visitor = ""
     @Volatile private var visitorAt = 0L
 
+    /**
+     * YouTube asked every app to "sign in to confirm you're not a bot" (since 19 Aralık 2026 it does
+     * so widely; yt-dlp has no way round it either). Until then nobody here asks again: callers go
+     * straight to YouTube's embedded player, which a browser still gets, instead of waiting seconds
+     * for each trailer.
+     */
+    @Volatile private var blockedUntil = 0L
+    private const val BLOCKED_MS = 20 * 60 * 1000L
+
+    /** YouTube is refusing direct streams now: use its embedded player. */
+    fun blocked(): Boolean = System.currentTimeMillis() < blockedUntil
+
+    @Volatile private var disk: android.content.SharedPreferences? = null
+
+    /**
+     * At start, off the main thread: the last bot check is remembered across launches, so the first
+     * trailer after opening LeXia does not wait for it again, and the embedded player is readied
+     * ([HeroWeb.warm]) while nothing else happens.
+     */
+    fun init(ctx: android.content.Context) {
+        val app = ctx.applicationContext
+        Perf.later("youtube-blocked") {
+            val d = app.getSharedPreferences("youtube", android.content.Context.MODE_PRIVATE)
+            disk = d
+            val until = d.getLong("blocked_until", 0L)
+            if (until > blockedUntil) blockedUntil = until
+            // Only when trailers play by themselves here (behind the pages, or in the screensaver).
+            val prefs = Prefs(app)
+            if (blocked() && !Fx.lite && (prefs.heroTrailer || prefs.saverStyle == "trailers")) HeroWeb.warm(app)
+        }
+    }
+
+    private fun markBlocked() {
+        blockedUntil = System.currentTimeMillis() + BLOCKED_MS
+        try { disk?.edit()?.putLong("blocked_until", blockedUntil)?.apply() } catch (_: Exception) {}
+    }
+
     /** Found sources, kept a while: a trailer watched again (or readied ahead in a marathon) starts at once. */
     private val cache = LinkedHashMap<String, Pair<Long, TrailerSource>>()
     private const val SOURCE_LIFE_MS = 30 * 60 * 1000L
@@ -116,13 +167,20 @@ internal object YouTubeStreams {
         synchronized(cache) {
             cache[slot]?.let { (at, source) -> if (System.currentTimeMillis() - at < SOURCE_LIFE_MS) return source }
         }
+        if (blocked()) return null
         return try {
             refreshVisitor(force = false)
-            var source = askClients(id, maxHeight, canDecode, hdr, fits)
+            // [0] apps that answered, [1] of them with the bot check.
+            val count = IntArray(2)
+            var source = askClients(id, maxHeight, canDecode, hdr, fits, count)
+            if (source == null && count[0] > 0 && count[1] == count[0]) {
+                markBlocked()
+                return null
+            }
             if (source == null && visitor.isNotEmpty()) {
                 // "Sign in" from every app usually means the visitor id went stale.
                 refreshVisitor(force = true)
-                source = askClients(id, maxHeight, canDecode, hdr, fits)
+                source = askClients(id, maxHeight, canDecode, hdr, fits, IntArray(2))
             }
             if (source != null) synchronized(cache) {
                 cache[slot] = System.currentTimeMillis() to source
@@ -139,7 +197,7 @@ internal object YouTubeStreams {
         synchronized(cache) { cache.keys.filter { it.startsWith("$id|") }.forEach { cache.remove(it) } }
     }
 
-    private fun askClients(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean, fits: (String, Int, Int) -> Boolean): TrailerSource? {
+    private fun askClients(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean, fits: (String, Int, Int) -> Boolean, count: IntArray): TrailerSource? {
         for (client in clients) {
             if (Thread.currentThread().isInterrupted) return null
             val answer = try {
@@ -147,6 +205,8 @@ internal object YouTubeStreams {
             } catch (_: Exception) {
                 continue
             }
+            count[0]++
+            if (answer.optJSONObject("playabilityStatus")?.let { text(it, "status") } == "LOGIN_REQUIRED") count[1]++
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
             // Subtitles only if their file really has lines: YouTube sometimes gives an address whose
             // file comes back empty, and the trailer then played with none and no Turkish one instead.
@@ -159,10 +219,10 @@ internal object YouTubeStreams {
                 val subtitles = turkishSubtitles(more) ?: continue
                 if (!hasLines(subtitles, other.userAgent)) continue
                 return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
-                    found.height, found.title, found.turkishAudio, found.channel)
+                    found.height, found.title, found.turkishAudio, found.channel, found.endAt)
             }
             return TrailerSource(found.video, found.audio, found.hls, found.userAgent, null,
-                found.height, found.title, found.turkishAudio, found.channel)
+                found.height, found.title, found.turkishAudio, found.channel, found.endAt)
         }
         return null
     }
@@ -291,6 +351,7 @@ internal object YouTubeStreams {
             .filter { canDecode(codecOf(text(it, "mimeType"))) }
         val title = answer.optJSONObject("videoDetails")?.let { text(it, "title") }.orEmpty()
         val channel = answer.optJSONObject("videoDetails")?.let { text(it, "author") }.orEmpty()
+        val endAt = endScreenAt(answer)
         val allSounds = adaptive.filter { text(it, "mimeType").startsWith("audio/") }.filter { !it.optBoolean("isDrc", false) }
         // A trailer with several dubs lists each: the Turkish one when there is one, else the video's own.
         val turkish = allSounds.filter { a ->
@@ -318,17 +379,26 @@ internal object YouTubeStreams {
                 compareBy<JSONObject> { if (text(it, "mimeType").startsWith("audio/mp4")) 0 else 1 }
                     .thenByDescending { it.optLong("bitrate") }
             ).first()
-            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel)
+            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel, endAt)
         }
 
         val list = text(data, "hlsManifestUrl")
-        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel)
+        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel, endAt = endAt)
 
         val single = items(data.optJSONArray("formats"))
             .filter { text(it, "url").startsWith("https://") && text(it, "mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
             ?: return null
-        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel)
+        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel, endAt = endAt)
+    }
+
+    /** Where YouTube's end screen begins, in ms; 0 when the video has none. */
+    internal fun endScreenAt(answer: JSONObject): Long {
+        val start = answer.optJSONObject("endscreen")?.optJSONObject("endscreenRenderer")?.let { text(it, "startMs") }
+            ?.toLongOrNull() ?: return 0L
+        val length = answer.optJSONObject("videoDetails")?.let { text(it, "lengthSeconds") }?.toLongOrNull()?.times(1000) ?: 0L
+        // Only a real tail: at least 20 seconds in, and no more than 30 seconds of it.
+        return if (start >= 20_000 && (length == 0L || length - start in 1..30_000)) start else 0L
     }
 
     /** The trailer's own Turkish subtitles (not machine-made ones), as a WebVTT address. */

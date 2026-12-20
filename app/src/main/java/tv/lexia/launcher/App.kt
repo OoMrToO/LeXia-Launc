@@ -64,6 +64,7 @@ class App : Application() {
         com.nuvio.tv.LeXiaImages.install(this)
         Net.diskCache = File(cacheDir, "img")
         StreailerTrailers.init(this)
+        YouTubeStreams.init(this)
         // The player asks LeXia's subtitle add-ons itself once the film runs (OpenSubtitles when
         // none has Turkish): a film without subtitles gets them without searching.
         val app = this
