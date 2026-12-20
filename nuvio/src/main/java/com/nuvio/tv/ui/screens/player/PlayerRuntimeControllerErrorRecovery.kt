@@ -14,7 +14,6 @@ import kotlinx.coroutines.launch
 
 private const val MAX_STARTUP_AUTO_RETRIES = 2
 private const val MAX_AUTO_RETRIES = 2
-private const val RETRY_DELAY_MS = 1_500L
 private const val STABLE_PROGRESS_RESET_DELAY_MS = 5_000L
 
 internal fun PlayerRuntimeController.showRecoveryOverlay() {
@@ -45,10 +44,11 @@ internal fun PlayerRuntimeController.attemptStartupRecovery(
     val paused = userPausedManually
     val attempt = startupRetryCount
     startupRetryCount++
+    val waitMs = retryDelayFor(error, attempt) // LeXia: was a fixed RETRY_DELAY_MS
 
     Log.w(
         PlayerRuntimeController.TAG,
-        "Startup recovery ${attempt + 1}/$MAX_STARTUP_AUTO_RETRIES after ${RETRY_DELAY_MS}ms for: $detailedError"
+        "Startup recovery ${attempt + 1}/$MAX_STARTUP_AUTO_RETRIES after ${waitMs}ms for: $detailedError"
     )
 
     errorRetryJob?.cancel()
@@ -63,7 +63,7 @@ internal fun PlayerRuntimeController.attemptStartupRecovery(
             )
         }
 
-        delay(RETRY_DELAY_MS)
+        delay(waitMs)
 
         releasePlayer(flushPlaybackState = false)
         reinitializeCurrentStream(startPaused = paused)
@@ -79,48 +79,33 @@ internal fun PlayerRuntimeController.attemptStartupRecovery(
  * Decoder-init and DRM errors are considered fatal.
  */
 internal fun isRetryablePlaybackError(error: PlaybackException): Boolean {
-    return when (error.errorCode) {
-        // --- Source / IO errors (the 2xxx range) ---
-        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
-        PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
-        PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED,
-        PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE, -> true
+    // LeXia: sorted by LeXiaRetry; a missing file, a refused link or a picture this TV cannot
+    // decode is no longer retried (it failed the same way twice before the next source came).
+    val cause = error.cause
+    return com.nuvio.tv.LeXiaRetry.retryable(
+        com.nuvio.tv.LeXiaRetry.kind(
+            errorCode = error.errorCode,
+            httpStatus = error.findCause<HttpDataSource.InvalidResponseCodeException>()?.responseCode,
+            unexpectedCause = cause is IllegalStateException || cause is NullPointerException
+        )
+    )
+}
 
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
-            val httpCause = error.findCause<HttpDataSource.InvalidResponseCodeException>()
-            if (httpCause != null) {
-                !isPermanentHttpStatus(httpCause.responseCode)
-            } else {
-                true
-            }
-        }
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-
-        // --- Decoder errors (often transient after pause/resume on some hardware) ---
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> true
-
-        // --- Behind-the-scenes / unexpected errors (often IllegalStateException / NPE) ---
-        PlaybackException.ERROR_CODE_UNSPECIFIED -> {
-            val cause = error.cause
-            cause is IllegalStateException || cause is NullPointerException
-        }
-
-        else -> false
-    }
+/** LeXia: the wait before retry [attempt]: doubling, and a busy server's Retry-After honoured. */
+internal fun retryDelayFor(error: PlaybackException, attempt: Int): Long {
+    val http = error.findCause<HttpDataSource.InvalidResponseCodeException>()
+    val retryAfter = http?.headerFields?.entries
+        ?.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+        ?.value?.firstOrNull()
+    return com.nuvio.tv.LeXiaRetry.delayMs(
+        attempt = attempt,
+        httpStatus = http?.responseCode,
+        retryAfterMs = com.nuvio.tv.LeXiaRescue.retryAfterMs(retryAfter)
+    )
 }
 
 /** HTTP statuses a retry of the same request gets again, so retrying only delays the error. */
-internal fun isPermanentHttpStatus(code: Int): Boolean =
-    code == 400 || code == 401 || code == 403 || code == 404 || code == 410
+internal fun isPermanentHttpStatus(code: Int): Boolean = com.nuvio.tv.LeXiaRetry.permanentHttp(code) // LeXia: + 426 (Nuvio upstream), 451
 
 /**
  * Audio-track failures that the safe-audio → audio-disabled fallback ladder can recover from.
@@ -257,10 +242,11 @@ internal fun PlayerRuntimeController.attemptAutoRetry(
     val paused = userPausedManually
     val attempt = errorRetryCount
     errorRetryCount++
+    val waitMs = retryDelayFor(error, attempt) // LeXia: was a fixed RETRY_DELAY_MS
 
     Log.w(
         PlayerRuntimeController.TAG,
-        "Auto-retry ${attempt + 1}/$MAX_AUTO_RETRIES after ${RETRY_DELAY_MS}ms for: $detailedError"
+        "Auto-retry ${attempt + 1}/$MAX_AUTO_RETRIES after ${waitMs}ms for: $detailedError"
     )
 
     // Capture the current position so we can resume after re-init.
@@ -277,7 +263,7 @@ internal fun PlayerRuntimeController.attemptAutoRetry(
             )
         }
 
-        delay(RETRY_DELAY_MS)
+        delay(waitMs)
 
         if (isFirstAttempt) {
             // Lightweight recovery: re-prepare the same source without destroying the player.
@@ -327,6 +313,8 @@ internal fun PlayerRuntimeController.scheduleStableProgressReset() {
         delay(STABLE_PROGRESS_RESET_DELAY_MS)
         val player = _exoPlayer ?: return@launch
         if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+            // Seconds of steady playback confirm a tunneled stream really decodes.
+            tunneledFirstFrameAssumed = false
             resetErrorRetryState()
         }
     }

@@ -250,6 +250,13 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             )
         } else if (isLoopbackUrl(url)) {
             PlayerPlaybackNetworking.createHttpDataSourceFactory(sanitizedHeaders, useLongReadTimeout = true)
+        } else if (!isHls && !isDash && RedirectPinningDataSource.isHttpUrl(url)) {
+            // Nuvio upstream 23cca335e: seeks go straight to the CDN a redirect led to.
+            RedirectPinningDataSource.Factory(
+                upstream = httpDataSourceFactory,
+                requestedUrl = url,
+                requestHeaders = sanitizedHeaders
+            )
         } else {
             httpDataSourceFactory
         }
@@ -558,9 +565,36 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 val value = (rawValue as? String)?.trim().orEmpty()
                 if (key.isEmpty() || value.isEmpty()) return@forEach
                 if (key.equals("Range", ignoreCase = true)) return@forEach
-                sanitized[key] = value
+                // Nuvio upstream 9a027ee3f: a header OkHttp refuses (non-ASCII) crashed playback.
+                if (!isValidHttpHeaderName(key)) return@forEach
+                val normalizedValue = if (!isValidHttpHeaderValue(value) &&
+                    (key.equals("Referer", ignoreCase = true) || key.equals("Origin", ignoreCase = true))
+                ) {
+                    value.toHttpUrlOrNull()?.toString() ?: return@forEach
+                } else {
+                    value
+                }
+                if (!isValidHttpHeaderValue(normalizedValue)) return@forEach
+                sanitized[key] = normalizedValue
             }
             return sanitized
+        }
+
+        private fun isValidHttpHeaderName(name: String): Boolean {
+            if (name.isEmpty()) return false
+            for (i in name.indices) {
+                val c = name[i]
+                if (c !in '\u0021'..'\u007e') return false
+            }
+            return true
+        }
+
+        private fun isValidHttpHeaderValue(value: String): Boolean {
+            for (i in value.indices) {
+                val c = value[i]
+                if (c != '\t' && c !in '\u0020'..'\u007e') return false
+            }
+            return true
         }
 
         fun normalizePlaybackRequest(
@@ -921,6 +955,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 return@withContext null
             }
             val sanitizedHeaders = sanitizeHeaders(headers)
+            val probeClient = PlayerPlaybackNetworking.createHttpClient(defaultHeaders = sanitizedHeaders)
             val methods = listOf("HEAD", "GET")
             for (method in methods) {
                 runCatching {
@@ -937,7 +972,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                         requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
                     }
 
-                    PlayerPlaybackNetworking.playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                    probeClient.newCall(requestBuilder.build()).execute().use { response ->
                         if (!response.isSuccessful && response.code !in 200..308) {
                             return@use null
                         }
