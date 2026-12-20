@@ -111,11 +111,9 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
                 if(said&&stopAt>10&&t>=stopAt-2.5){said=false;document.title='end';}},1000);
             }
-            function subs(p){try{if(!p||!p.getOption)return;var l=subsOn?(p.getOption('captions','tracklist')||[]):[];var t=null;
-              for(var i=0;i<l.length;i++){if(String(l[i].languageCode||'').indexOf('tr')===0){t=l[i];break;}}
-              if(t){p.setOption('captions','track',{languageCode:t.languageCode});}
-              else{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}}catch(x){}}
-            function go(v,s){said=false;cut=0;document.title='';if(!pl||!pl.loadVideoById)return;pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
+            ${SUBS_JS}
+            function subs(p){lexiaSubs(p,subsOn);}
+            function go(v,s){said=false;cut=0;subTries=0;document.title='';if(!pl||!pl.loadVideoById)return;pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
             function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
@@ -152,5 +150,36 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             w.stopLoading()
             w.destroy()
         } catch (_: Throwable) {}
+    }
+
+    companion object {
+        /**
+         * Subtitles in YouTube's embedded player, as in LeXia's own: the trailer's own Turkish ones;
+         * none over a dubbed trailer, one already subtitled in Turkish ("altyazılı" in its title) or
+         * one that speaks Turkish (YouTube's Turkish speech captions); otherwise another language's
+         * (English first, people-made before machine-made) translated to Turkish by YouTube. The
+         * translation is not part of YouTube's documented interface: if it is refused, no subtitles.
+         * The caption list comes only once the captions module is loaded: it is loaded and asked
+         * again, twice at most.
+         */
+        const val SUBS_JS = """var subTries=0;
+            function subsOff(p){try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
+            function lexiaSubs(p,on){try{if(!p||!p.getOption)return;if(!on){subsOff(p);return;}
+              var l=p.getOption('captions','tracklist')||[];
+              if(!l.length){if(subTries<2){subTries++;try{p.loadModule('captions');}catch(x){}setTimeout(function(){lexiaSubs(p,on);},1500);return;}subsOff(p);return;}
+              var title='';try{title=String((p.getVideoData()||{}).title||'').toLowerCase();}catch(x){}
+              if(title.indexOf('dubla')>=0||title.indexOf('altyaz')>=0){subsOff(p);return;}
+              function asr(t){return t.kind==='asr'||String(t.vss_id||'').indexOf('a.')===0;}
+              function lang(t){return String(t.languageCode||'').toLowerCase();}
+              var own=null,spoken=false,en=null,other=null,enAsr=null,anyAsr=null;
+              for(var i=0;i<l.length;i++){var t=l[i],c=lang(t);
+                if(c.indexOf('tr')===0){if(asr(t))spoken=true;else if(!own)own=t;continue;}
+                if(asr(t)){if(c.indexOf('en')===0){if(!enAsr)enAsr=t;}else if(!anyAsr)anyAsr=t;}
+                else if(c.indexOf('en')===0){if(!en)en=t;}else if(!other)other=t;}
+              if(own){p.setOption('captions','track',{languageCode:own.languageCode});return;}
+              if(spoken){subsOff(p);return;}
+              var from=en||other||enAsr||anyAsr;if(!from){subsOff(p);return;}
+              p.setOption('captions','track',{languageCode:from.languageCode,translationLanguage:{languageCode:'tr',languageName:'Türkçe'}});
+            }catch(x){subsOff(p);}}"""
     }
 }

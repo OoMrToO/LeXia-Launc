@@ -948,19 +948,17 @@ class TrailerActivity : Activity() {
                 }});
             }
             function onYouTubeIframeAPIReady(){mk(0,'${jsId(id)}',$start);}
-            // Subtitles only in Turkish: a Turkish track if the video has one, otherwise none at all.
+            // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};
-            function subs(pl){try{if(!pl||!pl.getOption)return;var l=noSubs?[]:(pl.getOption('captions','tracklist')||[]);var t=null;
-              for(var i=0;i<l.length;i++){if(String(l[i].languageCode||'').indexOf('tr')===0){t=l[i];break;}}
-              if(t){pl.setOption('captions','track',{languageCode:t.languageCode});}
-              else{pl.setOption('captions','track',{});pl.unloadModule('captions');pl.unloadModule('cc');}}catch(x){}}
+            ${HeroWeb.SUBS_JS}
+            function subs(pl){lexiaSubs(pl,!noSubs);}
             function fadeTo(t,ms){clearInterval(fading);var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;subTries=0;clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
