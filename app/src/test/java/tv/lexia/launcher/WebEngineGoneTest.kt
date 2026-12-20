@@ -99,9 +99,14 @@ class WebEngineGoneTest {
         ActivityScenario.launch<TrailerActivity>(intent).use { scenario ->
             idle(3)
             var first: WebView? = null
+            var page: TrailerActivity? = null
             scenario.onActivity { a ->
                 first = views(a.window.decorView).filterIsInstance<WebView>().single()
-                assertTrue(shadowOf(first!!).webViewClient.onRenderProcessGone(first!!, null))
+                val client = shadowOf(first!!).webViewClient
+                assertTrue(client.onRenderProcessGone(first!!, null))
+                // The same death told twice: still one new player, and not counted as a second.
+                assertTrue(client.onRenderProcessGone(first!!, null))
+                assertTrue("not made inside the engine's own call", views(a.window.decorView).filterIsInstance<WebView>().isEmpty())
             }
             idle()
             scenario.onActivity { a ->
@@ -109,10 +114,39 @@ class WebEngineGoneTest {
                 assertEquals("the dead player is gone, a new one took its place", 1, again.size)
                 assertNotSame(first, again.single())
                 assertFalse(a.isFinishing)
+                // The old page's late word touches neither the new player nor the count.
+                assertTrue(shadowOf(first!!).webViewClient.onRenderProcessGone(first!!, null))
+                shadowOf(first!!).webChromeClient.onReceivedTitle(first!!, "e:150")
+                assertEquals(again.single(), views(a.window.decorView).filterIsInstance<WebView>().single())
+                assertFalse(a.isFinishing)
                 // A second death in a row: the page closes instead of making players forever.
                 assertTrue(shadowOf(again.single()).webViewClient.onRenderProcessGone(again.single(), null))
                 assertTrue(a.isFinishing)
+                page = a
             }
+            idle()
+            // The page may be gone by now: looked at directly, not through the scenario.
+            assertTrue("no player after the second death", views(page!!.window.decorView).filterIsInstance<WebView>().isEmpty())
+        }
+    }
+
+    @Test
+    fun noNewPlayerOnceThePageIsLeft() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Prefs(app).trailerNative = false
+        val intent = Intent(app, TrailerActivity::class.java).putExtra("id", "AAAAAAAAAA1").putExtra("title", "Deneme")
+        ActivityScenario.launch<TrailerActivity>(intent).use { scenario ->
+            idle(3)
+            var page: TrailerActivity? = null
+            scenario.onActivity { a ->
+                val w = views(a.window.decorView).filterIsInstance<WebView>().single()
+                assertTrue(shadowOf(w).webViewClient.onRenderProcessGone(w, null))
+                // Left (Geri) before the new player's turn came.
+                a.finish()
+                page = a
+            }
+            idle()
+            assertTrue(views(page!!.window.decorView).filterIsInstance<WebView>().isEmpty())
         }
     }
 

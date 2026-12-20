@@ -868,12 +868,15 @@ class TrailerActivity : Activity() {
     private var webReturnAt = 0
 
     private fun webGone(w: WebView) {
-        if (web === w) {
+        val current = web === w
+        if (current) {
             web = null
             webLoaded = false
         }
         (w.parent as? android.view.ViewGroup)?.removeView(w)
         try { w.destroy() } catch (_: Throwable) {}
+        // A page already let go (or one that went twice): the player playing now is not its.
+        if (!current) return
         if (done || isFinishing || nativeMode) return
         handler.removeCallbacks(giveUp)
         // Away (Home, another app): the TV took the engine back. Made again on return, not now: a new
@@ -884,12 +887,29 @@ class TrailerActivity : Activity() {
             return
         }
         if (++webCrashes <= 1) {
-            playInWeb(prefs.trailerAt[id] ?: 0)
+            // After this call: the engine is still tearing the old page down.
+            val at = prefs.trailerAt[id] ?: 0
+            handler.removeCallbacks(webAgain)
+            webAgainAt = at
+            handler.post(webAgain)
             return
         }
+        handler.removeCallbacks(webAgain)
         done = true
         Glass.toast(this, "Fragman oynatıcısı kapandı, birazdan yeniden dene")
         finish()
+    }
+
+    /** The player made again after its engine went (posted from [webGone]); not once the page has left. */
+    private var webAgainAt = 0
+    private val webAgain = Runnable {
+        if (done || isFinishing || isDestroyed || nativeMode || web != null) return@Runnable
+        if (away) {
+            webOnReturn = true
+            webReturnAt = webAgainAt
+            return@Runnable
+        }
+        playInWeb(webAgainAt)
     }
 
     /**
