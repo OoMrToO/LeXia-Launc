@@ -97,7 +97,37 @@ class TrailerActivity : Activity() {
          */
         fun bestTrailer(p: Pick): String = StreailerTrailers.choose(p, StreailerTrailers.cached(p))
 
-        private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
+        /**
+         * Films readied lately, with when ([warm]). Before (20 Aralık denetimi) a set that only grew
+         * for the whole run: a film readied once was never readied again, even after its address had
+         * gone stale ([YouTubeStreams] keeps one 30 minutes), and every film looked at stayed listed.
+         */
+        private val warmed = LinkedHashMap<String, Long>()
+        /** A film is readied again after this (its address is kept 30 minutes). */
+        internal const val WARM_AGAIN_MS = 25 * 60 * 1000L
+        internal const val WARM_KEEP = 64
+
+        /** True when [key] may be readied now (and marks it): not within [WARM_AGAIN_MS]; [WARM_KEEP] films kept. */
+        internal fun claimWarm(key: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(warmed) {
+            val at = warmed[key]
+            if (at != null && now - at in 0L until WARM_AGAIN_MS) return false
+            warmed.remove(key)
+            warmed[key] = now
+            while (warmed.size > WARM_KEEP) warmed.remove(warmed.keys.first())
+            true
+        }
+
+        internal fun warmedForTests(): Int = synchronized(warmed) { warmed.size }
+
+        /**
+         * One background lane for [warm], the newest few waiting: moving across film pages queued a
+         * thread (and YouTube lookups) per film before; now an old wait gives way to the newest.
+         */
+        private val warmer = java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(3),
+            { r -> Thread(r, "lexia-trailer-warm").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
+            java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
+        ).apply { allowCoreThreadTimeOut(true) }
 
         /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
         fun size(a: Activity): Pair<Int, Boolean> {
@@ -111,21 +141,21 @@ class TrailerActivity : Activity() {
         /**
          * Readies [p]'s trailer before it is asked for (the remote is on "Fragmanı izle"): the add-on's
          * answer, then the video address at the size this page will want. Only the address, no video;
-         * once per film per run, and not in light mode or with the embedded player.
+         * once per film every 25 minutes ([claimWarm]), and not in light mode or with the embedded player.
          */
         fun warm(a: Activity, p: Pick) {
-            if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !warmed.add(p.key)) return
+            if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !claimWarm(p.key)) return
             // The same size the trailer page asks for.
             val (height, hdr) = size(a)
             try {
-                Thread {
+                warmer.execute {
                     try {
                         StreailerTrailers.lookup(p)
                         val id = bestTrailer(p)
                         if (ID.matches(id)) YouTubeStreams.find(id, height, TrailerDecoders::canDecode, hdr)
                     } catch (_: Exception) {
                     }
-                }.apply { isDaemon = true }.start()
+                }
             } catch (_: Throwable) {
             }
         }
