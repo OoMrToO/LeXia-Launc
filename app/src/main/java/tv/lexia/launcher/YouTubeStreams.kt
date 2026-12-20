@@ -170,18 +170,12 @@ internal object YouTubeStreams {
         if (blocked()) return null
         return try {
             refreshVisitor(force = false)
-            // [0] apps that answered, [1] of them with the bot check.
-            val count = IntArray(2)
-            var source = askClients(id, maxHeight, canDecode, hdr, fits, count)
-            if (source == null && count[0] > 0 && count[1] == count[0]) {
-                markBlocked()
-                return null
-            }
-            if (source == null && visitor.isNotEmpty()) {
-                // "Sign in" from every app usually means the visitor id went stale.
-                refreshVisitor(force = true)
-                source = askClients(id, maxHeight, canDecode, hdr, fits, IntArray(2))
-            }
+            val source = askTwice(
+                ask = { count -> askClients(id, maxHeight, canDecode, hdr, fits, count) },
+                refresh = { refreshVisitor(force = true) },
+                haveVisitor = { visitor.isNotEmpty() },
+                block = { markBlocked() }
+            )
             if (source != null) synchronized(cache) {
                 cache[slot] = System.currentTimeMillis() to source
                 while (cache.size > 12) cache.remove(cache.keys.first())
@@ -190,6 +184,48 @@ internal object YouTubeStreams {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * "Sign in" because YouTube took the TV for a bot. The same answer comes for an age-restricted or
+     * private video, which is that video's own; it is not a block of every trailer (20 Aralık denetimi).
+     */
+    internal fun botCheck(status: JSONObject?): Boolean {
+        if (status == null || text(status, "status") != "LOGIN_REQUIRED") return false
+        val why = buildString {
+            append(text(status, "reason"))
+            status.optJSONArray("messages")?.let { a -> (0 until a.length()).forEach { append(' ').append(a.optString(it)) } }
+        }.lowercase()
+        return NOT_A_BLOCK.none { it in why }
+    }
+
+    /** Words of the "sign in" answers that are about the video itself (age, private), as YouTube writes them. */
+    private val NOT_A_BLOCK = listOf("yaşınızı", "yaş sınır", "your age", "age-restricted", "age restricted", "gizli video", "video gizli", "private video", "video is private")
+
+    /** Every app that answered asked to sign in (the bot check); [count]: [0] answered, [1] of them refused. */
+    internal fun allRefused(count: IntArray) = count[0] > 0 && count[1] == count[0]
+
+    /**
+     * Asks the apps; with no source, asks once more with a fresh visitor id. "Sign in" from every app
+     * often only means the visitor id went stale, so the bot check is believed (and remembered for
+     * [BLOCKED_MS], [block]) only when the second round, after the refresh, refuses too
+     * (20 Aralık: the first refusal was taken as a block and the refresh never ran).
+     */
+    internal fun askTwice(
+        ask: (IntArray) -> TrailerSource?,
+        refresh: () -> Unit,
+        haveVisitor: () -> Boolean,
+        block: () -> Unit
+    ): TrailerSource? {
+        val first = IntArray(2)
+        ask(first)?.let { return it }
+        val refused = allRefused(first)
+        if (!refused && !haveVisitor()) return null
+        refresh()
+        val second = IntArray(2)
+        ask(second)?.let { return it }
+        if (refused && allRefused(second)) block()
+        return null
     }
 
     /** A source that would not play is not offered again. */
@@ -206,7 +242,7 @@ internal object YouTubeStreams {
                 continue
             }
             count[0]++
-            if (answer.optJSONObject("playabilityStatus")?.let { text(it, "status") } == "LOGIN_REQUIRED") count[1]++
+            if (botCheck(answer.optJSONObject("playabilityStatus"))) count[1]++
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
             // Subtitles only if their file really has lines: YouTube sometimes gives an address whose
             // file comes back empty, and the trailer then played with none and no Turkish one instead.

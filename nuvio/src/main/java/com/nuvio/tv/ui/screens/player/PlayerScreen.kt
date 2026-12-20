@@ -1554,6 +1554,8 @@ fun PlayerScreen(
             outroNow = uiState.activeSkipInterval?.type in PlayerNextEpisodeRules.OUTRO_SEGMENT_TYPES,
             title = listOfNotNull(uiState.contentName?.takeIf { it.isNotBlank() }, "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm").joinToString(" · "),
             onExit = exitPlayer,
+            mayTakeFocus = LeXiaCreditsBack.mayTakeFocus(uiState.showControls, skipButtonActuallyVisible),
+            returnFocus = containerFocusRequester,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 26.dp, bottom = if (uiState.showControls) 122.dp else 30.dp)

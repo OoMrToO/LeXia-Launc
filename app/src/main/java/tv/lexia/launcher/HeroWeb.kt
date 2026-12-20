@@ -43,6 +43,10 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
     private var loaded = false
 
+    /** The page's YouTube player is ready ("r"); until then a new trailer only waits in `want`. */
+    private var ready = false
+    private var loadedAt = 0L
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun ensure(): WebView? {
         view?.let { return it }
@@ -59,14 +63,24 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         w.webViewClient = object : WebViewClient() {
             // Nothing inside the player opens another page.
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
+
+            // The web engine's own process died (it crashed, or the TV took its memory back). Unhandled,
+            // Android ends LeXia with it: the player goes instead and the trailer counts as failed.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                gone(view)
+                return true
+            }
         }
         w.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, raw: String?) {
+                // A page already let go (released, or its engine gone) says nothing to the new one.
+                if (view !== this@HeroWeb.view) return
                 // Each message carries a number ("…#12"): the same message twice (the next trailer from
                 // the same channel) is still a new title, which the page would otherwise not report.
                 val t = raw?.substringBeforeLast('#')
                 when {
                     t == null -> Unit
+                    t == "r" -> ready = true
                     t.startsWith("p|") -> onPlaying?.invoke(t.substring(2))
                     t.startsWith("t:") -> {
                         val parts = t.substring(2).split(':')
@@ -88,9 +102,34 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     /** Counts late frames for the first 20 seconds of a trailer. */
     fun watchFrames() = watch(stage)
 
+    /** The web engine went away under the page: forget the view, tell the trailer it failed. */
+    private fun gone(w: WebView) {
+        try { stage.removeView(w) } catch (_: Throwable) {}
+        try { w.destroy() } catch (_: Throwable) {}
+        // An older page (already let go): the trailer playing now is not its.
+        if (view !== w) return
+        stage.removeCallbacks(idleRelease)
+        view = null
+        loaded = false
+        ready = false
+        val now = System.currentTimeMillis()
+        restUntil = restAfter(lastGone, now, restUntil)
+        lastGone = now
+        val failed = onError
+        onPlaying = null
+        onEnd = null
+        onError = null
+        // Told after this call: the engine is still tearing down, a new page made inside it could go too.
+        if (failed != null) stage.post(failed)
+    }
+
     /** Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them. False without a web view. */
     fun play(id: String, startSec: Int, subtitles: Boolean): Boolean {
         stage.removeCallbacks(idleRelease)
+        // The engine went twice in a short while: the picture alone, until it has rested.
+        if (System.currentTimeMillis() < restUntil) return false
+        // A page whose YouTube player never came (its script did not load): made again, not asked forever.
+        if (loaded && !ready && System.currentTimeMillis() - loadedAt > STUCK_MS) release()
         val w = ensure() ?: return false
         val key = id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
         at = startSec
@@ -105,49 +144,26 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             return true
         }
         loaded = true
+        ready = false
+        loadedAt = System.currentTimeMillis()
         val html = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#w{position:fixed;left:0;top:-20vh;width:100vw;height:140vh;pointer-events:none}#w iframe{width:100%;height:100%;border:0}</style>
             </head><body><div id="w"><div id="p"></div></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var pl=null,subsOn=$subtitles,said=false,cut=0,fading=null,tick=null,seq=0;
-            function say(m){document.title=m+'#'+(++seq);}
-            function onYouTubeIframeAPIReady(){
-              pl=new YT.Player('p',{videoId:'$key',playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr',start:$startSec},
-                events:{
-                  onReady:function(e){e.target.mute();e.target.setVolume(0);e.target.playVideo();},
-                  onApiChange:function(e){subs(e.target);},
-                  onStateChange:function(e){
-                    if(e.data===1&&!said){said=true;var d={};try{d=pl.getVideoData()||{};}catch(x){}
-                      var a=String(d.author||'');var len=0;try{len=pl.getDuration();}catch(x){}
-                      // Netflix and a few others draw a "SUBSCRIBE" card into the last seconds.
-                      cut=(/netflix/i.test(a)&&len>60)?len-13:0;
-                      say('p|'+a);subs(pl);setTimeout(function(){subs(pl);},2000);}
-                    else if(e.data===0&&said){said=false;clearInterval(tick);say('end');}},
-                  onError:function(e){say('e:'+e.data);}
-                }});
-              run();
-            }
-            // Every two seconds while a trailer plays, nothing while stopped (the TV is not kept busy).
-            function run(){clearInterval(tick);
-              tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
-                var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
-                say('t:'+Math.floor(t)+':'+q);
-                // The end comes a little early so the picture can melt into the film's still.
-                var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
-                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
+            var subsOn=$subtitles,want={v:'$key',s:$startSec};
             ${SUBS_JS}
-            function subs(p){lexiaSubs(p,subsOn);}
-            function go(v,s){said=false;cut=0;subTries=0;document.title='';if(!pl||!pl.loadVideoById)return;run();pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
-            function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
-              var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
-              fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
-            function halt(){said=false;clearInterval(tick);clearInterval(fading);try{if(pl)pl.stopVideo();}catch(x){}}
+            ${PAGE_JS}
             </script></body></html>
         """.trimIndent()
         w.loadDataWithBaseURL(Net.OLD_SITE + "/", html, "text/html", "utf-8", null)
         return true
+    }
+
+    /** The trailer's captions on or off now (off while its sound is heard, as LeXia's own captions). */
+    fun subtitles(on: Boolean) {
+        view?.evaluateJavascript("subsOn=$on;if(pl&&ready)subs(pl)", null)
     }
 
     /** The trailer's sound to [level] (0..1) over [ms]. */
@@ -177,6 +193,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         val w = view ?: return
         view = null
         loaded = false
+        ready = false
         try {
             stage.removeView(w)
             w.stopLoading()
@@ -186,6 +203,65 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
     companion object {
         private const val LATE_FRAMES = 30
+
+        /** A page whose YouTube player is not ready this long after loading is made again. */
+        private const val STUCK_MS = 15_000L
+
+        /** Two engine losses this close together: no web player for [REST_MS] (no crash after crash). */
+        internal const val CRASH_WINDOW_MS = 10 * 60_000L
+        internal const val REST_MS = 10 * 60_000L
+
+        /** For the whole app: every row's player shares the one web engine. Main thread only. */
+        private var lastGone = 0L
+        private var restUntil = 0L
+
+        /** When the web player may play again, after a loss at [now] (the one before at [prev]). */
+        internal fun restAfter(prev: Long, now: Long, until: Long): Long =
+            if (prev > 0L && now - prev < CRASH_WINDOW_MS) maxOf(until, now + REST_MS) else until
+
+        /**
+         * The page's own script (after [SUBS_JS], with `subsOn` and `want` set first). The trailer
+         * asked for last is always the one that plays: one asked while YouTube's player is still
+         * loading waits in `want` and starts when it is ready (20 Aralık: the home screen moved to
+         * another film while the first page loaded, and the first film's trailer came up behind it).
+         * Tested in scripts/test_heroweb.js.
+         */
+        const val PAGE_JS = """var pl=null,ready=false,said=false,cut=0,fading=null,tick=null,seq=0;
+            function say(m){document.title=m+'#'+(++seq);}
+            function onYouTubeIframeAPIReady(){
+              var w=want||{v:'',s:0};
+              pl=new YT.Player('p',{videoId:w.v,playerVars:{autoplay:0,mute:1,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr',start:w.s},
+                events:{
+                  onReady:function(e){ready=true;say('r');try{e.target.mute();e.target.setVolume(0);}catch(x){}
+                    if(!want)return;
+                    if(want.v!==w.v||want.s!==w.s)start(want);else{run();e.target.playVideo();}},
+                  onApiChange:function(e){subs(e.target);},
+                  onStateChange:function(e){
+                    if(e.data===1&&!said){if(!want){try{pl.stopVideo();}catch(x){}return;}
+                      said=true;var d={};try{d=pl.getVideoData()||{};}catch(x){}
+                      var a=String(d.author||'');var len=0;try{len=pl.getDuration();}catch(x){}
+                      // Netflix and a few others draw a "SUBSCRIBE" card into the last seconds.
+                      cut=(/netflix/i.test(a)&&len>60)?len-13:0;
+                      say('p|'+a);subs(pl);setTimeout(function(){subs(pl);},2000);}
+                    else if(e.data===0&&said){said=false;clearInterval(tick);say('end');}},
+                  onError:function(e){say('e:'+e.data);}
+                }});
+            }
+            // Every two seconds while a trailer plays, nothing while stopped (the TV is not kept busy).
+            function run(){clearInterval(tick);
+              tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
+                var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
+                say('t:'+Math.floor(t)+':'+q);
+                // The end comes a little early so the picture can melt into the film's still.
+                var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
+                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
+            function subs(p){lexiaSubs(p,subsOn);}
+            function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
+            function go(v,s){said=false;cut=0;subTries=0;document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
+              var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
+              fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
+            function halt(){said=false;want=null;clearInterval(tick);clearInterval(fading);try{if(pl)pl.stopVideo();}catch(x){}}"""
 
         /**
          * How much smaller than its place an embedded player is drawn, then enlarged (1 = full

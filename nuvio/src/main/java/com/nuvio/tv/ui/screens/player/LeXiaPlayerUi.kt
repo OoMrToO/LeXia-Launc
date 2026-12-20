@@ -2377,6 +2377,12 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
  * (TV, 20 Aralık: "jeneriği yakalayamadı", the credits ran to the end and only then the player closed).
  * The credits begin where the credits data says, else at the next-episode card's own moment
  * (Ayarlar: 97 % by default, or minutes before the end).
+ *
+ * The remote (20 Aralık denetimi): the card takes the focus only while nothing else wants it
+ * ([mayTakeFocus]: the controls are hidden and no "Girişi atla" button is up), and an OK in the
+ * first moment after it took the focus does nothing (it was meant for the film, not for "Çık").
+ * Geri on the card closes the card only ([LeXiaCreditsBack], from LeXiaPlayerActivity); the focus
+ * goes back to [returnFocus].
  */
 @Composable
 internal fun LeXiaCreditsCard(
@@ -2388,6 +2394,8 @@ internal fun LeXiaCreditsCard(
     title: String,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
+    mayTakeFocus: Boolean = true,
+    returnFocus: FocusRequester? = null,
 ) {
     val timeline by viewModel.playbackTimeline.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -2405,15 +2413,42 @@ internal fun LeXiaCreditsCard(
     val accent = lexiaAccent()
     val exitFocus = remember { FocusRequester() }
     val watchFocus = remember { FocusRequester() }
+    var focusInside by remember { mutableStateOf(false) }
+    var armedAt by remember { mutableLongStateOf(0L) }
+    val close = {
+        val had = focusInside
+        dismissed = true
+        if (had) runCatching { returnFocus?.requestFocus() }
+    }
+    val armed = { LeXiaCreditsBack.armed(android.os.SystemClock.uptimeMillis(), armedAt) }
+    androidx.compose.runtime.DisposableEffect(visible) {
+        val back: (KeyEvent) -> Boolean = { e -> LeXiaCreditsBack.onBack(focusInside, e.action, close) }
+        if (visible) LeXiaCreditsBack.handler = back
+        onDispose { if (LeXiaCreditsBack.handler === back) LeXiaCreditsBack.handler = null }
+    }
+    // The card went by itself (the next episode's card came, the film was rewound) with the focus on
+    // it: the focus goes back to the player, or the remote would have nothing to move.
+    LaunchedEffect(visible) {
+        if (!visible && focusInside) {
+            focusInside = false
+            runCatching { returnFocus?.requestFocus() }
+        }
+    }
     AnimatedVisibility(
         visible,
         enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 3 },
         exit = fadeOut(tween(160)),
         modifier = modifier
     ) {
-        LaunchedEffect(Unit) { runCatching { exitFocus.requestFocus() } }
+        LaunchedEffect(mayTakeFocus) {
+            if (!mayTakeFocus || focusInside) return@LaunchedEffect
+            // After the player's own focus moves (controls hiding) have settled.
+            delay(250)
+            if (runCatching { exitFocus.requestFocus() }.isSuccess) armedAt = android.os.SystemClock.uptimeMillis()
+        }
         Column(
             Modifier
+                .onFocusChanged { focusInside = it.hasFocus }
                 .width(560.dp)
                 .lexiaPanel(26)
                 .padding(20.dp)
@@ -2437,7 +2472,7 @@ internal fun LeXiaCreditsCard(
                     accent = accent,
                     focusRequester = exitFocus,
                     right = watchFocus,
-                    onClick = onExit
+                    onClick = { if (armed()) onExit() }
                 )
                 PostPlayButton(
                     label = "Jeneriği izle",
@@ -2446,9 +2481,37 @@ internal fun LeXiaCreditsCard(
                     accent = accent,
                     focusRequester = watchFocus,
                     left = exitFocus,
-                    onClick = { dismissed = true }
+                    onClick = { if (armed()) close() }
                 )
             }
         }
+    }
+}
+
+/**
+ * The "Jenerik" card and the remote. Geri while the card holds the focus: the card goes, the film
+ * stays (asked by LeXiaPlayerActivity before the player's own Geri, which would leave the film).
+ * Tested in the app's CreditsCardKeysTest.
+ */
+object LeXiaCreditsBack {
+    /** An OK this soon after the card took the focus is not taken as a choice. */
+    const val OK_GRACE_MS = 700L
+
+    @Volatile
+    var handler: ((KeyEvent) -> Boolean)? = null
+
+    fun take(event: KeyEvent): Boolean = handler?.invoke(event) == true
+
+    /** The card may take the focus: the controls are hidden and no "Girişi atla" button is up. */
+    fun mayTakeFocus(controlsShown: Boolean, skipShown: Boolean): Boolean = !controlsShown && !skipShown
+
+    /** An OK at [now] counts (the card took the focus at [armedAt]; 0 when it was moved to by hand). */
+    fun armed(now: Long, armedAt: Long): Boolean = armedAt == 0L || now - armedAt >= OK_GRACE_MS
+
+    /** Geri: taken only with the focus on the card; the card closes as the key comes up. */
+    fun onBack(focusInside: Boolean, action: Int, close: () -> Unit): Boolean {
+        if (!focusInside) return false
+        if (action == KeyEvent.ACTION_UP) close()
+        return true
     }
 }
