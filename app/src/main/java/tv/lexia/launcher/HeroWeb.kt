@@ -61,7 +61,10 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
         }
         w.webChromeClient = object : WebChromeClient() {
-            override fun onReceivedTitle(view: WebView, t: String?) {
+            override fun onReceivedTitle(view: WebView, raw: String?) {
+                // Each message carries a number ("…#12"): the same message twice (the next trailer from
+                // the same channel) is still a new title, which the page would otherwise not report.
+                val t = raw?.substringBeforeLast('#')
                 when {
                     t == null -> Unit
                     t.startsWith("p|") -> onPlaying?.invoke(t.substring(2))
@@ -108,7 +111,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             </head><body><div id="w"><div id="p"></div></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var pl=null,subsOn=$subtitles,said=false,cut=0,fading=null,tick=null;
+            var pl=null,subsOn=$subtitles,said=false,cut=0,fading=null,tick=null,seq=0;
+            function say(m){document.title=m+'#'+(++seq);}
             function onYouTubeIframeAPIReady(){
               pl=new YT.Player('p',{videoId:'$key',playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr',start:$startSec},
                 events:{
@@ -119,9 +123,9 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                       var a=String(d.author||'');var len=0;try{len=pl.getDuration();}catch(x){}
                       // Netflix and a few others draw a "SUBSCRIBE" card into the last seconds.
                       cut=(/netflix/i.test(a)&&len>60)?len-13:0;
-                      document.title='p|'+a;subs(pl);setTimeout(function(){subs(pl);},2000);}
-                    else if(e.data===0){document.title='end';}},
-                  onError:function(e){document.title='e:'+e.data;}
+                      say('p|'+a);subs(pl);setTimeout(function(){subs(pl);},2000);}
+                    else if(e.data===0&&said){said=false;clearInterval(tick);say('end');}},
+                  onError:function(e){say('e:'+e.data);}
                 }});
               run();
             }
@@ -129,10 +133,10 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             function run(){clearInterval(tick);
               tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
                 var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
-                document.title='t:'+Math.floor(t)+':'+q;
+                say('t:'+Math.floor(t)+':'+q);
                 // The end comes a little early so the picture can melt into the film's still.
                 var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
-                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);document.title='end';}},2000);}
+                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
             ${SUBS_JS}
             function subs(p){lexiaSubs(p,subsOn);}
             function go(v,s){said=false;cut=0;subTries=0;document.title='';if(!pl||!pl.loadVideoById)return;run();pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
