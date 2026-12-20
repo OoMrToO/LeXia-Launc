@@ -66,6 +66,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (onWeb) {
             webHeard = on
             web.volume(if (on) SOUND_LEVEL else 0f, if (on) 1_200 else 500)
+            web.subtitles(webCaptions())
             return
         }
         val p = player ?: return
@@ -89,6 +90,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (onWeb) {
             webHeard = true
             web.volume(SOUND_LEVEL, 2_500)
+            web.subtitles(webCaptions())
             return@Runnable
         }
         val p = player ?: return@Runnable
@@ -114,6 +116,12 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private val web = HeroWeb(activity, stage)
     private var onWeb = false
     private var webHeard = false
+
+    /**
+     * YouTube's own captions in the embedded player follow LeXia's rule for its own (SaverActivity,
+     * HeroCinema): shown only while the trailer is silent; never when its sound comes by itself.
+     */
+    private fun webCaptions() = captionsOn(onCues != null, sound, webHeard)
 
     /**
      * An original trailer with no Turkish subtitles at all: the film's Turkish one to play instead
@@ -196,7 +204,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 if (alt != null) start(alt) else finish(mine)
             }
         }
-        if (!web.play(id, (resumeAt / 1000L).toInt(), onCues != null)) {
+        if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions())) {
             onWeb = false
             finish(mine)
             return
@@ -421,6 +429,13 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
          * Gecesi): "Fragman kalitesi" ([Prefs.trailerRes]: 1080p, 2K by default, or 4K), on any
          * screen. YouTube has 2K and 4K in VP9/AV1: a TV without their decoder gets 1080p by itself.
          */
+        /**
+         * The embedded player's captions: only where the page shows captions ([wanted]), and only
+         * while the trailer is silent (not when its sound comes by itself, [autoSound], nor once the
+         * volume key brought it in, [heard]). LeXia's own captions do the same (SaverActivity, HeroCinema).
+         */
+        internal fun captionsOn(wanted: Boolean, autoSound: Boolean, heard: Boolean) = wanted && !autoSound && !heard
+
         fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 
         private const val SOUND_AFTER_MS = 4_000L
