@@ -175,6 +175,9 @@ object Updater {
                     } finally {
                         readyForHome = false
                     }
+                    // No longer waiting: Ayarlar and the home screen stop saying "ana ekranda kurulacak".
+                    status = "Kuruluyor…"
+                    activity.runOnUiThread { said("Kuruluyor…") }
                 }
                 val installer = activity.packageManager.packageInstaller
                 // Clear sessions left behind by earlier failed tries.
