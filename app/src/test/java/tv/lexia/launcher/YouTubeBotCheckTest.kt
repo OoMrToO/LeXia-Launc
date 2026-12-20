@@ -106,4 +106,19 @@ class YouTubeBotCheckTest {
         assertEquals(0, run.refreshed)
         assertEquals(1, run.asked)
     }
+
+    @Test
+    fun onlyTheBotCheckCountsAsABlock() {
+        fun status(json: String) = JSONObject(json)
+        assertTrue(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Bot olmadığınızı doğrulamak için oturum açın"}""")))
+        assertTrue(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you’re not a bot"}""")))
+        assertTrue("no reason given: still taken as the check", YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED"}""")))
+        // The video's own reasons: an age limit, a private video. Not a block of every trailer.
+        assertFalse(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Yaşınızı onaylamak için oturum açın"}""")))
+        assertFalse(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age"}""")))
+        assertFalse(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Bu video gizli","messages":["Bu video gizli"]}""")))
+        assertFalse(YouTubeStreams.botCheck(status("""{"status":"LOGIN_REQUIRED","reason":"Video unavailable","messages":["This video is private"]}""")))
+        assertFalse(YouTubeStreams.botCheck(status("""{"status":"UNPLAYABLE","reason":"Bot"}""")))
+        assertFalse(YouTubeStreams.botCheck(null))
+    }
 }

@@ -186,6 +186,22 @@ internal object YouTubeStreams {
         }
     }
 
+    /**
+     * "Sign in" because YouTube took the TV for a bot. The same answer comes for an age-restricted or
+     * private video, which is that video's own; it is not a block of every trailer (20 Aralık denetimi).
+     */
+    internal fun botCheck(status: JSONObject?): Boolean {
+        if (status == null || text(status, "status") != "LOGIN_REQUIRED") return false
+        val why = buildString {
+            append(text(status, "reason"))
+            status.optJSONArray("messages")?.let { a -> (0 until a.length()).forEach { append(' ').append(a.optString(it)) } }
+        }.lowercase()
+        return NOT_A_BLOCK.none { it in why }
+    }
+
+    /** Words of the "sign in" answers that are about the video itself (age, private), as YouTube writes them. */
+    private val NOT_A_BLOCK = listOf("yaşınızı", "yaş sınır", "your age", "age-restricted", "age restricted", "gizli video", "video gizli", "private video", "video is private")
+
     /** Every app that answered asked to sign in (the bot check); [count]: [0] answered, [1] of them refused. */
     internal fun allRefused(count: IntArray) = count[0] > 0 && count[1] == count[0]
 
@@ -226,7 +242,7 @@ internal object YouTubeStreams {
                 continue
             }
             count[0]++
-            if (answer.optJSONObject("playabilityStatus")?.let { text(it, "status") } == "LOGIN_REQUIRED") count[1]++
+            if (botCheck(answer.optJSONObject("playabilityStatus"))) count[1]++
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
             // Subtitles only if their file really has lines: YouTube sometimes gives an address whose
             // file comes back empty, and the trailer then played with none and no Turkish one instead.

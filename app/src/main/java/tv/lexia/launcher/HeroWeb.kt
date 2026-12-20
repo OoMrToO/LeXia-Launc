@@ -73,6 +73,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         }
         w.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, raw: String?) {
+                // A page already let go (released, or its engine gone) says nothing to the new one.
+                if (view !== this@HeroWeb.view) return
                 // Each message carries a number ("…#12"): the same message twice (the next trailer from
                 // the same channel) is still a new title, which the page would otherwise not report.
                 val t = raw?.substringBeforeLast('#')
@@ -102,24 +104,30 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
     /** The web engine went away under the page: forget the view, tell the trailer it failed. */
     private fun gone(w: WebView) {
-        stage.removeCallbacks(idleRelease)
-        if (view === w) {
-            view = null
-            loaded = false
-            ready = false
-        }
         try { stage.removeView(w) } catch (_: Throwable) {}
         try { w.destroy() } catch (_: Throwable) {}
+        // An older page (already let go): the trailer playing now is not its.
+        if (view !== w) return
+        stage.removeCallbacks(idleRelease)
+        view = null
+        loaded = false
+        ready = false
+        val now = System.currentTimeMillis()
+        restUntil = restAfter(lastGone, now, restUntil)
+        lastGone = now
         val failed = onError
         onPlaying = null
         onEnd = null
         onError = null
-        failed?.invoke()
+        // Told after this call: the engine is still tearing down, a new page made inside it could go too.
+        if (failed != null) stage.post(failed)
     }
 
     /** Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them. False without a web view. */
     fun play(id: String, startSec: Int, subtitles: Boolean): Boolean {
         stage.removeCallbacks(idleRelease)
+        // The engine went twice in a short while: the picture alone, until it has rested.
+        if (System.currentTimeMillis() < restUntil) return false
         // A page whose YouTube player never came (its script did not load): made again, not asked forever.
         if (loaded && !ready && System.currentTimeMillis() - loadedAt > STUCK_MS) release()
         val w = ensure() ?: return false
@@ -198,6 +206,18 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
         /** A page whose YouTube player is not ready this long after loading is made again. */
         private const val STUCK_MS = 15_000L
+
+        /** Two engine losses this close together: no web player for [REST_MS] (no crash after crash). */
+        internal const val CRASH_WINDOW_MS = 10 * 60_000L
+        internal const val REST_MS = 10 * 60_000L
+
+        /** For the whole app: every row's player shares the one web engine. Main thread only. */
+        private var lastGone = 0L
+        private var restUntil = 0L
+
+        /** When the web player may play again, after a loss at [now] (the one before at [prev]). */
+        internal fun restAfter(prev: Long, now: Long, until: Long): Long =
+            if (prev > 0L && now - prev < CRASH_WINDOW_MS) maxOf(until, now + REST_MS) else until
 
         /**
          * The page's own script (after [SUBS_JS], with `subsOn` and `want` set first). The trailer

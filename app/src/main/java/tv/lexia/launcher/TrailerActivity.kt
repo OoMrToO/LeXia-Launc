@@ -862,6 +862,11 @@ class TrailerActivity : Activity() {
     /** The embedded player's engine went: once it is made again where the trailer was; a second time the page closes. */
     private var webCrashes = 0
 
+    /** Between [onPause] and [onResume]; the engine that went meanwhile is made again in [onResume]. */
+    private var away = false
+    private var webOnReturn = false
+    private var webReturnAt = 0
+
     private fun webGone(w: WebView) {
         if (web === w) {
             web = null
@@ -871,6 +876,13 @@ class TrailerActivity : Activity() {
         try { w.destroy() } catch (_: Throwable) {}
         if (done || isFinishing || nativeMode) return
         handler.removeCallbacks(giveUp)
+        // Away (Home, another app): the TV took the engine back. Made again on return, not now: a new
+        // page would start the trailer unseen behind Home.
+        if (away) {
+            webOnReturn = true
+            webReturnAt = prefs.trailerAt[id] ?: 0
+            return
+        }
         if (++webCrashes <= 1) {
             playInWeb(prefs.trailerAt[id] ?: 0)
             return
@@ -920,8 +932,8 @@ class TrailerActivity : Activity() {
         // The page reports back through its title: "p" playing, "pause", "end" finished, "e:<code>" error.
         w.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, t: String?) {
-                // The trailer moved to LeXia's own player: what the page still reports is stale.
-                if (nativeMode) return
+                // The trailer moved to LeXia's own player, or this is a page that already went: stale.
+                if (nativeMode || view !== web) return
                 when {
                     t == "p" || t?.startsWith("p|") == true -> {
                         // A YouTube search answer plays only from an official channel (17 Aralık).
@@ -2394,6 +2406,7 @@ class TrailerActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        away = true
         // Leaving (Home, another app): stop the sound, keep the place.
         if (!done) savePlace()
         exo?.let {
@@ -2423,6 +2436,11 @@ class TrailerActivity : Activity() {
         if (!nativeMode && resumeOnReturn && !done && endCard == null)
             web?.evaluateJavascript("if(window.lexiaAway&&player){lexiaAway=false;player.playVideo();}", null)
         resumeOnReturn = false
+        away = false
+        if (webOnReturn) {
+            webOnReturn = false
+            if (!done && !isFinishing && !nativeMode && endCard == null) playInWeb(webReturnAt)
+        }
     }
 
     /** The video and its decoder go now (on the way out), not after the page has left. */

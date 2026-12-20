@@ -2426,6 +2426,14 @@ internal fun LeXiaCreditsCard(
         if (visible) LeXiaCreditsBack.handler = back
         onDispose { if (LeXiaCreditsBack.handler === back) LeXiaCreditsBack.handler = null }
     }
+    // The card went by itself (the next episode's card came, the film was rewound) with the focus on
+    // it: the focus goes back to the player, or the remote would have nothing to move.
+    LaunchedEffect(visible) {
+        if (!visible && focusInside) {
+            focusInside = false
+            runCatching { returnFocus?.requestFocus() }
+        }
+    }
     AnimatedVisibility(
         visible,
         enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 3 },

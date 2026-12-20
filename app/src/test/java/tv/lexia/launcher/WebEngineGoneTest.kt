@@ -54,11 +54,41 @@ class WebEngineGoneTest {
         assertTrue("LeXia must say it handled it, or Android ends it", handled)
         assertNull(web.view)
         assertEquals(0, stage.childCount)
+        assertEquals("told after the engine's own call, not inside it", 0, failed)
+        idle()
         assertEquals("the trailer counts as failed (the page goes on with its picture)", 1, failed)
         // The next trailer makes a new player.
         assertTrue(web.play("AAAAAAAAAA2", 0, false))
         assertNotSame(view, web.view)
         assertFalse(activity.isFinishing)
+
+        // What the dead page still says is not the new trailer's.
+        var playing = 0
+        var ended = 0
+        web.onPlaying = { playing++ }
+        web.onEnd = { ended++ }
+        web.onError = { failed++ }
+        val oldChrome = shadowOf(view).webChromeClient
+        oldChrome.onReceivedTitle(view, "p|Kanal|Ad#1")
+        oldChrome.onReceivedTitle(view, "end#2")
+        oldChrome.onReceivedTitle(view, "e:150#3")
+        assertEquals(0, playing)
+        assertEquals(0, ended)
+        assertEquals(1, failed)
+        // The new page still speaks.
+        val now = web.view!!
+        shadowOf(now).webChromeClient.onReceivedTitle(now, "p|Kanal|Ad#1")
+        assertEquals(1, playing)
+    }
+
+    @Test
+    fun anEngineThatGoesAgainSoonRests() {
+        val t = 1_000_000_000L
+        assertEquals("the first loss: plays again at once", 0L, HeroWeb.restAfter(0L, t, 0L))
+        assertEquals("long after the last: plays again", 0L, HeroWeb.restAfter(t, t + HeroWeb.CRASH_WINDOW_MS, 0L))
+        assertEquals("soon after the last: rests", t + 60_000 + HeroWeb.REST_MS, HeroWeb.restAfter(t, t + 60_000, 0L))
+        val until = t + 5 * HeroWeb.REST_MS
+        assertEquals("a longer rest is not cut short", until, HeroWeb.restAfter(t, t + 60_000, until))
     }
 
     @Test
@@ -82,6 +112,36 @@ class WebEngineGoneTest {
                 // A second death in a row: the page closes instead of making players forever.
                 assertTrue(shadowOf(again.single()).webViewClient.onRenderProcessGone(again.single(), null))
                 assertTrue(a.isFinishing)
+            }
+        }
+    }
+
+    @Test
+    fun anEngineLostWhileAwayIsMadeAgainOnReturn() {
+        // Behind Home the TV may take the engine back: a new page then would play the trailer unseen.
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Prefs(app).trailerNative = false
+        val intent = Intent(app, TrailerActivity::class.java).putExtra("id", "AAAAAAAAAA1").putExtra("title", "Deneme")
+        ActivityScenario.launch<TrailerActivity>(intent).use { scenario ->
+            idle(3)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            var first: WebView? = null
+            scenario.onActivity { a ->
+                first = views(a.window.decorView).filterIsInstance<WebView>().single()
+                assertTrue(shadowOf(first!!).webViewClient.onRenderProcessGone(first!!, null))
+            }
+            idle()
+            scenario.onActivity { a ->
+                assertTrue("no player made while away", views(a.window.decorView).filterIsInstance<WebView>().isEmpty())
+                assertFalse(a.isFinishing)
+            }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            idle()
+            scenario.onActivity { a ->
+                val again = views(a.window.decorView).filterIsInstance<WebView>()
+                assertEquals("made again on return", 1, again.size)
+                assertNotSame(first, again.single())
+                assertFalse(a.isFinishing)
             }
         }
     }
