@@ -2368,6 +2368,11 @@ class TrailerActivity : Activity() {
             resumeOnReturn = nativeMode && it.playWhenReady
             it.playWhenReady = false
         }
+        // The embedded player stops too (it would keep playing unseen behind Home and tire the TV).
+        if (!nativeMode && !done && endCard == null) {
+            resumeOnReturn = true
+            web?.evaluateJavascript("window.lexiaAway=!!(player&&player.getPlayerState()===1);if(lexiaAway)player.pauseVideo();", null)
+        }
         web?.onPause()
         if (isFinishing) web?.loadUrl("about:blank")
     }
@@ -2382,8 +2387,10 @@ class TrailerActivity : Activity() {
             openCurtain()
         }
         if (nativeMode && resumeOnReturn && !done && endCard == null) exo?.playWhenReady = true
-        resumeOnReturn = false
         web?.onResume()
+        if (!nativeMode && resumeOnReturn && !done && endCard == null)
+            web?.evaluateJavascript("if(window.lexiaAway&&player){lexiaAway=false;player.playVideo();}", null)
+        resumeOnReturn = false
     }
 
     /** The video and its decoder go now (on the way out), not after the page has left. */
