@@ -685,7 +685,8 @@ class TrailerActivity : Activity() {
         val tr = java.util.Locale("tr", "TR")
         val source = shownSource
         if (source?.turkishAudio == true) return "dub"
-        val title = source?.title?.lowercase(tr).orEmpty()
+        // In YouTube's embedded player the video's own title comes from the page once it plays.
+        val title = (source?.title ?: webTitle.takeIf { webTitleFor == id })?.lowercase(tr).orEmpty()
         if ("dubla" in title) return "dub"
         if ("altyaz" in title || "subtitle" in title) return "sub"
         val f = film()
@@ -705,6 +706,10 @@ class TrailerActivity : Activity() {
      * Turkish subtitles (TV photo, 25 Kasım: YouTube's translated lines showed under the trailer's own).
      */
     private fun currentTrailerDubbed(): Boolean = trailerLanguage().let { it == "dub" || it == "sub" }
+
+    /** The embedded player's video title ("… Türkçe Altyazılı Fragman") and which trailer it is of. */
+    private var webTitle: String? = null
+    private var webTitleFor = ""
 
     /** Films whose trailer was already changed for a Turkish one (or chosen by hand): once is enough. */
     private val switchedFor = HashSet<String>()
@@ -890,7 +895,15 @@ class TrailerActivity : Activity() {
                 when {
                     t == "p" || t?.startsWith("p|") == true -> {
                         // A YouTube search answer plays only from an official channel (17 Aralık).
-                        val channel = t!!.substringAfter("p|", "")
+                        val rest = t!!.substringAfter("p|", "")
+                        val channel = rest.substringBefore('|')
+                        if (rest.contains('|') && webTitleFor != id) {
+                            val before = trailerLanguage()
+                            webTitle = rest.substringAfter('|')
+                            webTitleFor = id
+                            // Now the video itself is known: its badge says what it really is (as in LeXia's player).
+                            if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
+                        }
                         if (StreailerTrailers.fromSearch(id) && !StreailerTrailers.officialChannel(channel)) {
                             view.evaluateJavascript("if(player)player.stopVideo();", null)
                             if (!leaveAddonTrailer(film()) && !anotherTrailer()) {
@@ -942,7 +955,7 @@ class TrailerActivity : Activity() {
                   onStateChange:function(e){if(i!==cur)return;
                     if(e.data===1){var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
                       var len=0;try{len=e.target.getDuration();}catch(x){}cut=(/netflix/i.test(a)&&len>60)?len-13:0;
-                      document.title='p|'+a;if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
+                      document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
                     else if(e.data===0)document.title='end';else if(e.data===2)document.title='pause';},
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
