@@ -859,6 +859,27 @@ class TrailerActivity : Activity() {
         }
     }
 
+    /** The embedded player's engine went: once it is made again where the trailer was; a second time the page closes. */
+    private var webCrashes = 0
+
+    private fun webGone(w: WebView) {
+        if (web === w) {
+            web = null
+            webLoaded = false
+        }
+        (w.parent as? android.view.ViewGroup)?.removeView(w)
+        try { w.destroy() } catch (_: Throwable) {}
+        if (done || isFinishing || nativeMode) return
+        handler.removeCallbacks(giveUp)
+        if (++webCrashes <= 1) {
+            playInWeb(prefs.trailerAt[id] ?: 0)
+            return
+        }
+        done = true
+        Glass.toast(this, "Fragman oynatıcısı kapandı, birazdan yeniden dene")
+        finish()
+    }
+
     /**
      * A YouTube id as it may stand in the page's code: only its own letters. Ids come from add-ons and
      * searches too; one with a quote in it could have run its own code in the player page.
@@ -886,6 +907,13 @@ class TrailerActivity : Activity() {
             // Links inside the player (YouTube logo, "watch on YouTube") open the YouTube app instead.
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
                 fallBack()
+                return true
+            }
+
+            // The web engine's own process died (a crash, or the TV took its memory back). Unhandled,
+            // Android ends LeXia with it (20 Aralık denetimi): the page makes a new player instead.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                webGone(view)
                 return true
             }
         }
@@ -950,7 +978,9 @@ class TrailerActivity : Activity() {
             // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
-            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;player.pauseVideo();document.title='end';}}catch(x){}},1000);
+            // ending: the pause made here to cut the end card is not the viewer's (it would draw the pause look over the end).
+            var ending=false;
+            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
@@ -961,10 +991,10 @@ class TrailerActivity : Activity() {
                     else if(cued[i]&&cued[i]!==v){e.target.cueVideoById(cued[i]);}},
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){if(i!==cur)return;
-                    if(e.data===1){var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
+                    if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
                       var len=0;try{len=e.target.getDuration();}catch(x){}cut=(/netflix/i.test(a)&&len>60)?len-13:0;
                       document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
-                    else if(e.data===0)document.title='end';else if(e.data===2)document.title='pause';},
+                    else if(e.data===0)document.title='end';else if(e.data===2&&!ending)document.title='pause';},
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
@@ -979,7 +1009,7 @@ class TrailerActivity : Activity() {
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1377,6 +1407,8 @@ class TrailerActivity : Activity() {
     }
 
     private fun onPaused() {
+        // The trailer has ended (its end card is up): a pause reported now is not the viewer's.
+        if (done || endCard != null) return
         paused = true
         guide.hide(quick = true)
         // YouTube's embedded player (the fallback) blurs and marks its own picture when paused

@@ -34,6 +34,9 @@ jobs:
       # The daily job's scripts (film list, Gemini data): fast, no network, no secrets.
       - name: Daily job script tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+      # The embedded trailer page's script against a fake YouTube player (no device, no network).
+      - name: Trailer page script tests
+        run: node --test scripts/test_heroweb.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
