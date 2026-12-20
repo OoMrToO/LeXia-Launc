@@ -6489,6 +6489,10 @@ class MainActivity : Activity() {
                     updatePulse = a
                 }
             }
+        } else if (Updater.busy && updatePill.visibility != View.VISIBLE && Updater.status.isNotEmpty()) {
+            // A home screen made anew while an update downloads or waits: it shows where it is.
+            updatePill.visibility = View.VISIBLE
+            showUpdateProgress(Updater.status)
         } else if (!Updater.busy) {
             updatePulse?.cancel()
             updatePulse = null
