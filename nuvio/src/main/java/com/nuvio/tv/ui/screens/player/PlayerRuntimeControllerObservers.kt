@@ -862,9 +862,16 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         playheadMs = livePlayer.currentPosition,
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
+                        isInBackground = isInBackground,
                     )
                 )
             ) {
+                PlayerStallWatchdogPolicy.Decision.ResetTimer -> {
+                    // Don't self-seek while backgrounded (e.g. if the surface was destroyed before
+                    // the video codec existed); restart the stall timer on return.
+                    lastBufferedPosition = bufferedNow
+                    lastAdvanceAtMs = nowMs
+                }
                 PlayerStallWatchdogPolicy.Decision.KeepWaiting -> Unit
                 PlayerStallWatchdogPolicy.Decision.SkipUnknownDuration -> {
                     Log.w(
@@ -971,6 +978,8 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
     errorRetryJob?.cancel()
     errorRetryJob = null
     releasePlayer(flushPlaybackState = false)
+    // An auto-selected source tries the next matching one before showing the VC-1 error.
+    if (tryFallbackToNextSourceAfterError(displayMessage)) return
     cancelNextEpisodeAutoPlayOnFatalError()
     _uiState.update {
         it.copy(
