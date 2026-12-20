@@ -2,6 +2,9 @@ package tv.lexia.launcher
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,5 +37,73 @@ class YouTubeBotCheckTest {
         val long = JSONObject("""{"videoDetails":{"lengthSeconds":"155"},"endscreen":{"endscreenRenderer":{"startMs":"100000"}}}""")
         assertEquals(0L, YouTubeStreams.endScreenAt(long))
         assertEquals(0L, YouTubeStreams.endScreenAt(JSONObject("{}")))
+    }
+
+    // The asking rounds as YouTubeStreams.find runs them: [rounds] is what each round gets
+    // (answered, refused, source); a stale visitor id is refreshed before a block is believed.
+    private class Run(vararg val rounds: Triple<Int, Int, TrailerSource?>, val visitor: Boolean = true) {
+        var asked = 0
+        var refreshed = 0
+        var blocked = false
+        fun go(): TrailerSource? = YouTubeStreams.askTwice(
+            ask = { count ->
+                val (answered, refused, source) = rounds[asked++]
+                count[0] = answered
+                count[1] = refused
+                source
+            },
+            refresh = { refreshed++ },
+            haveVisitor = { visitor },
+            block = { blocked = true }
+        )
+    }
+
+    private val found = TrailerSource("https://v", null, false, "ua")
+
+    @Test
+    fun aBotCheckIsBelievedOnlyAfterAFreshVisitorIsRefusedToo() {
+        val run = Run(Triple(4, 4, null), Triple(4, 4, null))
+        assertEquals(null, run.go())
+        assertEquals(1, run.refreshed)
+        assertEquals(2, run.asked)
+        assertTrue(run.blocked)
+    }
+
+    @Test
+    fun aStaleVisitorIsNoBlock() {
+        // Every app said "sign in"; with a new visitor id one answers: no block, the source plays.
+        val run = Run(Triple(4, 4, null), Triple(4, 3, found))
+        assertSame(found, run.go())
+        assertEquals(1, run.refreshed)
+        assertFalse(run.blocked)
+    }
+
+    @Test
+    fun aRefusalIsRetriedEvenWithoutAVisitorId() {
+        val run = Run(Triple(3, 3, null), Triple(3, 3, null), visitor = false)
+        run.go()
+        assertEquals(1, run.refreshed)
+        assertTrue(run.blocked)
+    }
+
+    @Test
+    fun noSourceForOtherReasonsIsNoBlock() {
+        // Some apps answered without the bot check (no playable format): not YouTube's block.
+        val run = Run(Triple(4, 1, null), Triple(4, 4, null))
+        run.go()
+        assertFalse(run.blocked)
+        // And nothing answered at all (offline): no block either, no second round without a visitor id.
+        val offline = Run(Triple(0, 0, null), visitor = false)
+        offline.go()
+        assertEquals(0, offline.refreshed)
+        assertFalse(offline.blocked)
+    }
+
+    @Test
+    fun aSourceAtOnceAsksNothingMore() {
+        val run = Run(Triple(4, 0, found))
+        assertSame(found, run.go())
+        assertEquals(0, run.refreshed)
+        assertEquals(1, run.asked)
     }
 }

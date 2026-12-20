@@ -170,18 +170,12 @@ internal object YouTubeStreams {
         if (blocked()) return null
         return try {
             refreshVisitor(force = false)
-            // [0] apps that answered, [1] of them with the bot check.
-            val count = IntArray(2)
-            var source = askClients(id, maxHeight, canDecode, hdr, fits, count)
-            if (source == null && count[0] > 0 && count[1] == count[0]) {
-                markBlocked()
-                return null
-            }
-            if (source == null && visitor.isNotEmpty()) {
-                // "Sign in" from every app usually means the visitor id went stale.
-                refreshVisitor(force = true)
-                source = askClients(id, maxHeight, canDecode, hdr, fits, IntArray(2))
-            }
+            val source = askTwice(
+                ask = { count -> askClients(id, maxHeight, canDecode, hdr, fits, count) },
+                refresh = { refreshVisitor(force = true) },
+                haveVisitor = { visitor.isNotEmpty() },
+                block = { markBlocked() }
+            )
             if (source != null) synchronized(cache) {
                 cache[slot] = System.currentTimeMillis() to source
                 while (cache.size > 12) cache.remove(cache.keys.first())
@@ -190,6 +184,32 @@ internal object YouTubeStreams {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Every app that answered asked to sign in (the bot check); [count]: [0] answered, [1] of them refused. */
+    internal fun allRefused(count: IntArray) = count[0] > 0 && count[1] == count[0]
+
+    /**
+     * Asks the apps; with no source, asks once more with a fresh visitor id. "Sign in" from every app
+     * often only means the visitor id went stale, so the bot check is believed (and remembered for
+     * [BLOCKED_MS], [block]) only when the second round, after the refresh, refuses too
+     * (20 Aralık: the first refusal was taken as a block and the refresh never ran).
+     */
+    internal fun askTwice(
+        ask: (IntArray) -> TrailerSource?,
+        refresh: () -> Unit,
+        haveVisitor: () -> Boolean,
+        block: () -> Unit
+    ): TrailerSource? {
+        val first = IntArray(2)
+        ask(first)?.let { return it }
+        val refused = allRefused(first)
+        if (!refused && !haveVisitor()) return null
+        refresh()
+        val second = IntArray(2)
+        ask(second)?.let { return it }
+        if (refused && allRefused(second)) block()
+        return null
     }
 
     /** A source that would not play is not offered again. */
