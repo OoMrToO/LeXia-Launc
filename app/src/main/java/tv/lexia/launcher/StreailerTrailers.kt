@@ -165,9 +165,37 @@ internal object StreailerTrailers {
 
     /** Asks for [p] in the background (a film page or the home screen's film), so a trailer opens at once. */
     fun prefetch(p: Pick) {
-        if (known(p) || slot(p) == null) return
-        try { Thread { lookup(p) }.apply { isDaemon = true }.start() } catch (_: Throwable) {}
+        if (known(p)) return
+        val s = slot(p) ?: return
+        // A film already waiting or being asked is not queued again: the screensaver reads every
+        // film's trailer at each picture, and each read started a thread of its own before.
+        synchronized(queued) { if (!queued.add(s)) return }
+        try {
+            prefetcher.execute {
+                try { lookup(p) } catch (_: Throwable) {} finally { synchronized(queued) { queued.remove(s) } }
+            }
+        } catch (_: Throwable) {
+            // Queue full: asked another time (the film's own trailer plays meanwhile).
+            synchronized(queued) { queued.remove(s) }
+        }
     }
+
+    /** Films waiting for, or in, a background [prefetch]. */
+    private val queued = HashSet<String>()
+
+    /**
+     * Background asks, two at a time, [PREFETCH_QUEUE] waiting at most; the threads go when idle.
+     * A whole film list asked at once (the screensaver, 20 Aralık denetimi) no longer opens a
+     * thread and a connection per film.
+     */
+    private val prefetcher = java.util.concurrent.ThreadPoolExecutor(
+        2, 2, 30L, TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(PREFETCH_QUEUE),
+        { r -> Thread(r, "lexia-streailer").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+    ).apply { allowCoreThreadTimeOut(true) }
+    internal const val PREFETCH_QUEUE = 32
+
+    /** Background asks waiting or running now (tests). */
+    internal fun prefetchesForTests(): Int = synchronized(queued) { queued.size }
 
     /** The add-on's keys handed out by [choose], with their film and the film's own trailer to fall back to. */
     private val handedOut = HashMap<String, Pick>()
