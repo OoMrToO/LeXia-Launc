@@ -87,6 +87,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
     /** Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them. False without a web view. */
     fun play(id: String, startSec: Int, subtitles: Boolean): Boolean {
+        stage.removeCallbacks(idleRelease)
         val w = ensure() ?: return false
         val key = id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
         at = startSec
@@ -122,21 +123,23 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                     else if(e.data===0){document.title='end';}},
                   onError:function(e){document.title='e:'+e.data;}
                 }});
-              clearInterval(tick);
-              tick=setInterval(function(){if(!pl||!pl.getCurrentTime)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
-                var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
-                if(said)document.title='t:'+Math.floor(t)+':'+q;
-                // The end comes 2.5 seconds early so the picture can melt into the film's still.
-                var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
-                if(said&&stopAt>10&&t>=stopAt-2.5){said=false;document.title='end';}},1000);
+              run();
             }
+            // Every two seconds while a trailer plays, nothing while stopped (the TV is not kept busy).
+            function run(){clearInterval(tick);
+              tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
+                var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
+                document.title='t:'+Math.floor(t)+':'+q;
+                // The end comes a little early so the picture can melt into the film's still.
+                var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
+                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);document.title='end';}},2000);}
             ${SUBS_JS}
             function subs(p){lexiaSubs(p,subsOn);}
-            function go(v,s){said=false;cut=0;subTries=0;document.title='';if(!pl||!pl.loadVideoById)return;pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
+            function go(v,s){said=false;cut=0;subTries=0;document.title='';if(!pl||!pl.loadVideoById)return;run();pl.mute();pl.setVolume(0);pl.loadVideoById({videoId:v,startSeconds:s});}
             function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
-            function halt(){said=false;try{if(pl)pl.stopVideo();}catch(x){}}
+            function halt(){said=false;clearInterval(tick);clearInterval(fading);try{if(pl)pl.stopVideo();}catch(x){}}
             </script></body></html>
         """.trimIndent()
         w.loadDataWithBaseURL(Net.OLD_SITE + "/", html, "text/html", "utf-8", null)
@@ -148,9 +151,14 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         view?.evaluateJavascript("vol(${(level * 100).toInt().coerceIn(0, 100)},$ms)", null)
     }
 
-    /** Stops the trailer; the view fades out and waits for the next one. */
+    /** Nothing played for a while: the web player goes, so the TV's memory is free (made again when needed). */
+    private val idleRelease = Runnable { release() }
+
+    /** Stops the trailer; the view fades out and waits for the next one (45 seconds at most). */
     fun stop() {
         val w = view ?: return
+        stage.removeCallbacks(idleRelease)
+        stage.postDelayed(idleRelease, 45_000)
         onPlaying = null
         onEnd = null
         onError = null
@@ -161,6 +169,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     }
 
     fun release() {
+        stage.removeCallbacks(idleRelease)
         val w = view ?: return
         view = null
         loaded = false

@@ -950,7 +950,7 @@ class TrailerActivity : Activity() {
             // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
-            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;player.pauseVideo();document.title='end';}}catch(x){}},500);
+            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;player.pauseVideo();document.title='end';}}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
