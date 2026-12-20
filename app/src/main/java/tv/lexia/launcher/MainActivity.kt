@@ -6612,6 +6612,11 @@ class MainActivity : Activity() {
             updatePill.translationZ = 0f
         }
         when {
+            // Downloaded, waiting for the home screen (it installs within seconds once home is in front).
+            status == Updater.READY_TEXT -> {
+                updatePill.text = "Güncelleme hazır  ·  birazdan kurulacak"
+                updateFill?.level = 10_000
+            }
             pct != null && pct < 100 -> {
                 updatePill.text = "Güncelleme indiriliyor  ·  %$pct"
                 updateFill?.level = pct * 100

@@ -25,6 +25,41 @@ object Updater {
     @Volatile var busy = false
         private set
 
+    /**
+     * A self-started update is downloaded and waits for the home screen to be installed (it restarts
+     * LeXia). Ayarlar shows it and can install it at once ([installWaiting]).
+     */
+    @Volatile var readyForHome = false
+        private set
+    @Volatile private var installNow = false
+
+    /** The waiting update is installed now (the viewer asked); false when none waits. */
+    fun installWaiting(): Boolean {
+        if (!readyForHome) return false
+        installNow = true
+        return true
+    }
+
+    /** What the update is doing now ("İndiriliyor %40", "Hazır · ana ekranda kurulacak"); empty when idle. */
+    @Volatile var status = ""
+        private set
+
+    /** A self-started update that waited 12 hours without the home screen: not a download error. */
+    internal class NotHome : java.io.IOException("not home")
+
+    /**
+     * What a failed try tells the viewer; null for [NotHome] (nothing went wrong: it simply asks
+     * again later, no "Bağlantı koptu" for an update that was never cut off).
+     */
+    internal fun why(e: Exception): String? = when (e) {
+        is NotHome -> null
+        is ServerError -> "Sunucu şu an yanıt vermiyor"
+        is java.net.UnknownHostException -> "İnternet bağlantısı yok"
+        is java.net.SocketTimeoutException -> "Bağlantı çok yavaş"
+        is java.io.IOException -> if (e.message == "not an APK") "Sunucu yanlış dosya verdi" else "Bağlantı koptu"
+        else -> "Kurulum hazırlanamadı"
+    }
+
     /** Set when we sent the user to grant install permission; resumes on return. */
     var waitingForPermission = false
 
@@ -114,23 +149,31 @@ object Updater {
         }
         waitingForPermission = false
         busy = true
-        progress("İndiriliyor…")
+        installNow = false
+        val said: (String) -> Unit = { text -> status = text; progress(text) }
+        said("İndiriliyor…")
         Thread {
             // A session made but not handed to Android is given up at once (it holds a 100 MB copy).
             var session = -1
             try {
-                val apk = download(link, java.io.File(activity.cacheDir, "update.apk")) { pct -> activity.runOnUiThread { progress("İndiriliyor %$pct") } }
+                val apk = download(link, java.io.File(activity.cacheDir, "update.apk")) { pct -> activity.runOnUiThread { said("İndiriliyor %$pct") } }
                 // An update that started by itself waits for the home screen: the install restarts LeXia,
                 // which must not happen under a film started while it was downloading (at most 12 hours).
                 if (auto) {
                     val until = System.currentTimeMillis() + 12 * 60 * 60 * 1000L
                     var homeSince = 0L
-                    while (true) {
-                        val home = Glass.onHome && !com.nuvio.tv.LeXiaCinema.playing
-                        homeSince = if (home) (if (homeSince == 0L) System.currentTimeMillis() else homeSince) else 0L
-                        if (homeSince > 0 && System.currentTimeMillis() - homeSince >= 3_000L) break
-                        if (System.currentTimeMillis() > until) throw java.io.IOException("not home")
-                        Thread.sleep(1_000L)
+                    readyForHome = true
+                    activity.runOnUiThread { said(READY_TEXT) }
+                    try {
+                        while (!installNow) {
+                            val home = Glass.onHome && !com.nuvio.tv.LeXiaCinema.playing
+                            homeSince = if (home) (if (homeSince == 0L) System.currentTimeMillis() else homeSince) else 0L
+                            if (homeSince > 0 && System.currentTimeMillis() - homeSince >= 3_000L) break
+                            if (System.currentTimeMillis() > until) throw NotHome()
+                            Thread.sleep(1_000L)
+                        }
+                    } finally {
+                        readyForHome = false
                     }
                 }
                 val installer = activity.packageManager.packageInstaller
@@ -162,32 +205,29 @@ object Updater {
                     s.commit(pi.intentSender)
                 }
                 session = -1
-                activity.runOnUiThread { progress("Kuruluyor…") }
+                activity.runOnUiThread { said("Kuruluyor…") }
             } catch (e: Exception) {
                 if (session >= 0) try {
                     activity.packageManager.packageInstaller.abandonSession(session)
                 } catch (x: Exception) {
                 }
-                val why = when (e) {
-                    is ServerError -> "Sunucu şu an yanıt vermiyor"
-                    is java.net.UnknownHostException -> "İnternet bağlantısı yok"
-                    is java.net.SocketTimeoutException -> "Bağlantı çok yavaş"
-                    is java.io.IOException -> if (e.message == "not an APK") "Sunucu yanlış dosya verdi" else "Bağlantı koptu"
-                    else -> "Kurulum hazırlanamadı"
-                }
+                val why = why(e)
                 activity.runOnUiThread {
-                    progress("Tekrar dene")
-                    Glass.toast(activity, "Güncelleme indirilemedi: $why. Birkaç dakika sonra “Tekrar dene”ye bas.", long = true)
+                    said("Tekrar dene")
+                    if (why != null) Glass.toast(activity, "Güncelleme indirilemedi: $why. Birkaç dakika sonra “Tekrar dene”ye bas.", long = true)
                 }
             } finally {
                 busy = false
+                installNow = false
                 // A failed or finished try leaves no 100 MB file behind.
                 java.io.File(activity.cacheDir, "update.apk").delete()
             }
         }.start()
     }
 
-    private class ServerError(code: Int) : java.io.IOException("HTTP $code")
+    internal const val READY_TEXT = "Hazır · ana ekranda kurulacak"
+
+    internal class ServerError(code: Int) : java.io.IOException("HTTP $code")
 
     /**
      * Downloads the APK fully into [target] (on disk: the APK is over 100 MB and a weak TV has too

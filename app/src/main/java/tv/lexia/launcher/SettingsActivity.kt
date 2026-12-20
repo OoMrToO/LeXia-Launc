@@ -690,6 +690,7 @@ class SettingsActivity : Activity() {
                 "Yüklü sürüm: #${Updater.current}. Yeni sürüm varsa indirip buradan kurar.",
                 value = {
                     when {
+                        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
                         updateState.isNotEmpty() -> updateState
                         Updater.available -> "Yeni sürüm #${Updater.latest}  ·  Kur"
                         else -> ""
@@ -1838,7 +1839,9 @@ class SettingsActivity : Activity() {
                 "Yayındaki en yeni sürüm. Yeni bir sürüm varsa OK ile kurulur.",
                 value = {
                     when {
+                        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
                         // While downloading/installing (or after a failure) show the progress here too.
+                        Updater.busy && updateState.isEmpty() -> Updater.status.ifEmpty { "İndiriliyor…" }
                         Updater.busy || updateState in listOf("Kuruluyor…", "Tekrar dene", "Bağlantı yok") -> updateState
                         Updater.latest <= 0 -> "—"
                         Updater.available -> "#${Updater.latest}  ·  Yeni, kur"
@@ -2074,7 +2077,13 @@ class SettingsActivity : Activity() {
     }
 
     private fun update() {
-        if (Updater.busy) return
+        if (Updater.busy) {
+            // A self-started update waits for the home screen: OK here installs it now. While it
+            // downloads, its progress is shown instead of nothing happening (20 Aralık denetimi).
+            if (Updater.installWaiting()) setUpdate("Kuruluyor…")
+            else setUpdate(Updater.status.ifEmpty { "İndiriliyor…" })
+            return
+        }
         if (Updater.available) {
             Updater.install(this) { setUpdate(it) }
             return
