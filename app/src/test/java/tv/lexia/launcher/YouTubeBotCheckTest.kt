@@ -58,7 +58,7 @@ class YouTubeBotCheckTest {
         )
     }
 
-    private val found = TrailerSource("https://v", null, false, "ua")
+    private val found = TrailerSource("https://v", null, false, "ua", null, 1080)
 
     @Test
     fun aBotCheckIsBelievedOnlyAfterAFreshVisitorIsRefusedToo() {
