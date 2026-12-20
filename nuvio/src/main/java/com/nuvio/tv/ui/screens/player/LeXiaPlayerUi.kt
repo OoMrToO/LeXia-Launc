@@ -2391,7 +2391,12 @@ internal fun LeXiaCreditsCard(
 ) {
     val timeline by viewModel.playbackTimeline.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val at = remember { runCatching { com.nuvio.tv.LeXiaNuvio.nextEpisodeCard(context) }.getOrDefault(97) }
+    // The setting is read off the main thread (it waits on the settings file): 97 % until it is known.
+    val at by androidx.compose.runtime.produceState(97) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.nuvio.tv.LeXiaNuvio.nextEpisodeCard(context) }.getOrDefault(97)
+        }
+    }
     var dismissed by remember(title) { mutableStateOf(false) }
     val length = timeline.duration
     val pos = timeline.currentPosition
