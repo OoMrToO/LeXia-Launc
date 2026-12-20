@@ -848,6 +848,8 @@ class TrailerActivity : Activity() {
             return
         }
         w.visibility = View.VISIBLE
+        // Drawn smaller on a TV that stuttered with it (YouTube then sends a lighter picture).
+        HeroWeb.fit(w, frame)
         if (!webLoaded) {
             load(w, startSec)
         } else {
@@ -910,8 +912,12 @@ class TrailerActivity : Activity() {
                                 Glass.toast(this@TrailerActivity, "Resmî fragman bulunamadı")
                                 finish()
                             }
-                        } else onPlaying()
+                        } else {
+                            onPlaying()
+                            HeroWeb.watch(frame)
+                        }
                     }
+                    t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
                     t == "pause" -> onPaused()
                     t == "end" -> showEnd()
                     t != null && t.startsWith("e:") -> if (tryOtherTrailer()) Unit
@@ -942,6 +948,8 @@ class TrailerActivity : Activity() {
             <script>
             var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0;
             // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
+            var lastQ='';
+            setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
             setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;player.pauseVideo();document.title='end';}}catch(x){}},500);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
@@ -971,7 +979,7 @@ class TrailerActivity : Activity() {
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;subTries=0;clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1241,9 +1249,11 @@ class TrailerActivity : Activity() {
     /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
     private fun fillHint() {
         val f = if (nativeMode) exo?.videoFormat else null
-        showQuality(f)
+        val web = webQuality.takeIf { !nativeMode && webQualityFor == id }
+        if (web != null) showQualityName(web, null, "web/$web") else showQuality(f)
         hint.text = listOfNotNull(
             "◀ ▶  sar",
+            "ⓘ  bilgi".takeIf { buttons.childCount > 0 },
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
             "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }
         ).joinToString("     ")
@@ -1254,14 +1264,44 @@ class TrailerActivity : Activity() {
     /** What the badges show now ("1080p/6"): the same picture again is not drawn again. */
     private var qualityShown: String? = null
 
+    /** YouTube's embedded player says what picture it plays ("hd1080"): the same badge as in LeXia's player. */
+    private fun showWebQuality(q: String) {
+        if (nativeMode) return
+        val name = when (q) {
+            "highres", "hd2880", "hd2160" -> "4K"
+            "hd1440" -> "1440p"
+            "hd1080" -> "1080p"
+            "hd720" -> "720p"
+            else -> return
+        }
+        webQuality = name
+        webQualityFor = id
+        showQualityName(name, null, "web/$name")
+    }
+
+    /** The embedded player's picture ("1080p") and of which trailer: kept when the facts are drawn again. */
+    private var webQuality: String? = null
+    private var webQualityFor = ""
+
     private fun showQuality(f: androidx.media3.common.Format?) {
         val name = f?.let { TrailerDecoders.label(it.width, it.height) }
         val shownKey = f?.let { "$name/${it.colorInfo?.colorTransfer}" }
-        if (shownKey == qualityShown && (qualityView != null || f == null)) return
+        if (f == null || name == null) {
+            if (shownKey == qualityShown && qualityView == null) return
+            qualityShown = shownKey
+            (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
+            qualityView = null
+            return
+        }
+        showQualityName(name, f.colorInfo?.colorTransfer, shownKey)
+    }
+
+    private fun showQualityName(name: String, transfer: Int?, shownKey: String?) {
+        if (shownKey == qualityShown && qualityView != null && qualityView?.parent === infoMeta) return
         qualityShown = shownKey
         (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
         qualityView = null
-        if (f == null || name == null || !::infoMeta.isInitialized) return
+        if (!::infoMeta.isInitialized) return
         val picture = when (name) {
             "" -> null
             "4K" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
@@ -1269,7 +1309,7 @@ class TrailerActivity : Activity() {
             "720p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
             else -> QualityBadges.Badge(R.drawable.ic_q_screen, name, "", QualityBadges.Tint.PLAIN)
         }
-        val hdr = when (f.colorInfo?.colorTransfer) {
+        val hdr = when (transfer) {
             androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
             androidx.media3.common.C.COLOR_TRANSFER_HLG -> QualityBadges.Badge(R.drawable.ic_q_sun, "HLG", "", QualityBadges.Tint.SUN)
             else -> null

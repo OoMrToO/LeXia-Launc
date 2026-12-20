@@ -119,6 +119,29 @@ internal object YouTubeStreams {
     /** YouTube is refusing direct streams now: use its embedded player. */
     fun blocked(): Boolean = System.currentTimeMillis() < blockedUntil
 
+    @Volatile private var disk: android.content.SharedPreferences? = null
+
+    /**
+     * At start, off the main thread: the last bot check is remembered across launches, so the first
+     * trailer after opening LeXia does not wait for it again, and the embedded player is readied
+     * ([HeroWeb.warm]) while nothing else happens.
+     */
+    fun init(ctx: android.content.Context) {
+        val app = ctx.applicationContext
+        Perf.later("youtube-blocked") {
+            val d = app.getSharedPreferences("youtube", android.content.Context.MODE_PRIVATE)
+            disk = d
+            val until = d.getLong("blocked_until", 0L)
+            if (until > blockedUntil) blockedUntil = until
+            if (blocked()) HeroWeb.warm(app)
+        }
+    }
+
+    private fun markBlocked() {
+        blockedUntil = System.currentTimeMillis() + BLOCKED_MS
+        try { disk?.edit()?.putLong("blocked_until", blockedUntil)?.apply() } catch (_: Exception) {}
+    }
+
     /** Found sources, kept a while: a trailer watched again (or readied ahead in a marathon) starts at once. */
     private val cache = LinkedHashMap<String, Pair<Long, TrailerSource>>()
     private const val SOURCE_LIFE_MS = 30 * 60 * 1000L
@@ -149,7 +172,7 @@ internal object YouTubeStreams {
             val count = IntArray(2)
             var source = askClients(id, maxHeight, canDecode, hdr, fits, count)
             if (source == null && count[0] > 0 && count[1] == count[0]) {
-                blockedUntil = System.currentTimeMillis() + BLOCKED_MS
+                markBlocked()
                 return null
             }
             if (source == null && visitor.isNotEmpty()) {

@@ -31,6 +31,12 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     var onEnd: (() -> Unit)? = null
     var onError: (() -> Unit)? = null
 
+    /** The picture YouTube chose ("hd1080", "hd720"...), when it says. */
+    var quality = ""
+        private set
+
+    val shrink: Float get() = HeroWeb.shrink
+
     /** Where the trailer is, in seconds, as last reported. */
     var at = 0
         private set
@@ -59,7 +65,11 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 when {
                     t == null -> Unit
                     t.startsWith("p|") -> onPlaying?.invoke(t.substring(2))
-                    t.startsWith("t:") -> at = t.substring(2).toIntOrNull() ?: at
+                    t.startsWith("t:") -> {
+                        val parts = t.substring(2).split(':')
+                        at = parts[0].toIntOrNull() ?: at
+                        parts.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { quality = it }
+                    }
                     t == "end" -> onEnd?.invoke()
                     t.startsWith("e:") -> onError?.invoke()
                 }
@@ -70,13 +80,21 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         return w
     }
 
+    private fun size(w: WebView) = fit(w, stage)
+
+    /** Counts late frames for the first 20 seconds of a trailer. */
+    fun watchFrames() = watch(stage)
+
     /** Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them. False without a web view. */
     fun play(id: String, startSec: Int, subtitles: Boolean): Boolean {
         val w = ensure() ?: return false
         val key = id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
         at = startSec
+        quality = ""
+        size(w)
         w.animate().cancel()
         w.alpha = 0f
+        w.scaleX = maxOf(1f, shrink); w.scaleY = maxOf(1f, shrink)
         w.visibility = View.VISIBLE
         if (loaded) {
             w.evaluateJavascript("subsOn=$subtitles;go('$key',$startSec)", null)
@@ -106,7 +124,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 }});
               clearInterval(tick);
               tick=setInterval(function(){if(!pl||!pl.getCurrentTime)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
-                if(said)document.title='t:'+Math.floor(t);
+                var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
+                if(said)document.title='t:'+Math.floor(t)+':'+q;
                 // The end comes 2.5 seconds early so the picture can melt into the film's still.
                 var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
                 if(said&&stopAt>10&&t>=stopAt-2.5){said=false;document.title='end';}},1000);
@@ -153,6 +172,78 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     }
 
     companion object {
+        private const val LATE_FRAMES = 30
+
+        /**
+         * How much smaller than its place an embedded player is drawn, then enlarged (1 = full
+         * size). YouTube picks the picture by the player's size: a TV that stutters gets a lighter
+         * picture (720p, then 540p) instead of dropped frames. For the run, on every screen.
+         */
+        @Volatile var shrink = 1f
+            private set
+
+        /** [w] drawn [shrink] times smaller than [parent] and enlarged back to fill it. */
+        fun fit(w: View, parent: View) {
+            val pw = parent.width
+            val ph = parent.height
+            if (shrink <= 1f || pw <= 0 || ph <= 0) {
+                if (w.layoutParams?.width != -1) w.layoutParams = FrameLayout.LayoutParams(-1, -1)
+                w.scaleX = 1f; w.scaleY = 1f
+                return
+            }
+            w.layoutParams = FrameLayout.LayoutParams((pw / shrink).toInt(), (ph / shrink).toInt())
+            w.pivotX = 0f
+            w.pivotY = 0f
+            w.scaleX = shrink
+            w.scaleY = shrink
+        }
+
+        private var lateFrames = 0
+        private var lastFrame = 0L
+        private var watching = false
+        private val frames = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                if (!watching) return
+                if (lastFrame > 0 && now - lastFrame > 50_000_000L) lateFrames++
+                lastFrame = now
+                if (lateFrames >= LATE_FRAMES && shrink < 2f) {
+                    // Stutters at this size: the next trailers lighter.
+                    shrink = if (shrink < 1.5f) 1.5f else 2f
+                    watching = false
+                    return
+                }
+                android.view.Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+
+        /** Counts the frames drawn late during the first 20 seconds of an embedded trailer (main thread). */
+        fun watch(any: View) {
+            lateFrames = 0
+            lastFrame = 0L
+            if (watching) return
+            watching = true
+            android.view.Choreographer.getInstance().postFrameCallback(frames)
+            any.postDelayed({ watching = false }, 20_000)
+        }
+
+        @Volatile private var warmed = false
+
+        /**
+         * Readies the TV's web engine while nothing else happens (the main thread idle), so the first
+         * trailer in the embedded player does not stall the screen while the engine loads.
+         */
+        fun warm(ctx: android.content.Context) {
+            if (warmed) return
+            warmed = true
+            val app = ctx.applicationContext
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.os.Looper.myQueue().addIdleHandler {
+                    try { android.webkit.WebSettings.getDefaultUserAgent(app) } catch (_: Throwable) {}
+                    false
+                }
+            }
+        }
+
         /**
          * Subtitles in YouTube's embedded player, as in LeXia's own: the trailer's own Turkish ones;
          * none over a dubbed trailer, one already subtitled in Turkish ("altyazılı" in its title) or

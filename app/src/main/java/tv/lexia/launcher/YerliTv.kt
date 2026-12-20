@@ -73,6 +73,21 @@ object YerliTv {
         return shows
     }
 
+    /**
+     * The same list from today's daily file (`yerli_tv`, made each morning on GitHub with the same
+     * questions to TMDB): the tab is never empty when the TV's own asking fails, and it shows at
+     * once. Used when nothing of the TV's own is kept, or when the daily one is newer. Off the main thread.
+     */
+    fun daily(ctx: Context, o: JSONObject) {
+        val d = o.optJSONObject("yerli_tv") ?: return
+        val made = d.optLong("at")
+        val list = parse(d.optJSONArray("shows"))
+        if (list.isEmpty()) return
+        val own = cached(ctx)
+        if (own.isNotEmpty() && made <= at) return
+        set(list, made)
+    }
+
     /** Asks TMDB again; null when it could not be reached (what was there stays). */
     fun refresh(ctx: Context): List<Show>? {
         if (BuildConfig.TMDB_API_KEY.isBlank()) return null

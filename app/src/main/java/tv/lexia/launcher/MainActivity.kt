@@ -5271,6 +5271,8 @@ class MainActivity : Activity() {
                     Pick.all(a).filterTo(dst) { !Remote.isHidden(it) }
                 }
                 Episodes.load(o)
+                // Keşfet › Yerli TV: the morning's list, when the TV's own is missing or older.
+                YerliTv.daily(this, o)
                 SeasonWatch.load(this)
                 val ha = o.optJSONArray("history")
                 Pick.all(ha).filterTo(past) { !Remote.isHidden(it) }

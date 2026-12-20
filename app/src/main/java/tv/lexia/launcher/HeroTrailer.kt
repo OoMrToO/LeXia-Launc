@@ -133,6 +133,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         // After release (leaving the page) a late start does nothing instead of crashing.
         if (finder.isShutdown) return
         current = youtubeId
+        if (YouTubeStreams.blocked()) HeroWeb.warm(activity)
         val mine = ++token
         active = true
         finder.execute {
@@ -184,6 +185,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             if (v.alpha == 0f) {
                 v.animate().alpha(1f).setDuration(1400).start()
                 onShowing?.invoke(true)
+                web.watchFrames()
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
             }
         }
@@ -327,8 +329,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             onShowing?.invoke(false)
             if (webHeard) web.volume(0f, 1_400)
             w.animate().cancel()
-            w.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1_600)
-                .withEndAction { w.scaleX = 1f; w.scaleY = 1f; if (mine == token) finish(mine) }.start()
+            val base = maxOf(1f, web.shrink)
+            w.animate().alpha(0f).scaleX(base * 1.04f).scaleY(base * 1.04f).setDuration(1_600)
+                .withEndAction { w.scaleX = base; w.scaleY = base; if (mine == token) finish(mine) }.start()
             return
         }
         val v = view ?: return finish(mine)
