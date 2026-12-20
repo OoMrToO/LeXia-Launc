@@ -541,6 +541,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (panelKeys?.invoke(event) == true) return true
+        // Geri on the "Jenerik" card closes the card, not the film.
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack &&
+            com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.take(event)) return true
         // Sinematik çıkış: Geri that will close the film is held back for a moment while the sound
         // goes down and the picture goes dark, then given to the player as it was pressed.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack) {
