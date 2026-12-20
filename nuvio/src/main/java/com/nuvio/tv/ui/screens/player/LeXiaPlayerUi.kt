@@ -2370,3 +2370,80 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
         }
     }
 }
+
+/**
+ * The credits of an episode with no next one to offer (the series' last episode, or the last one
+ * out): LeXia's card when they begin, as the next-episode card would, with "Çık" and "Jeneriği izle"
+ * (TV, 20 Aralık: "jeneriği yakalayamadı", the credits ran to the end and only then the player closed).
+ * The credits begin where the credits data says, else at the next-episode card's own moment
+ * (Ayarlar: 97 % by default, or minutes before the end).
+ */
+@Composable
+internal fun LeXiaCreditsCard(
+    viewModel: PlayerViewModel,
+    series: Boolean,
+    hasNext: Boolean,
+    otherCardShowing: Boolean,
+    outroNow: Boolean,
+    title: String,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val timeline by viewModel.playbackTimeline.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val at = remember { runCatching { com.nuvio.tv.LeXiaNuvio.nextEpisodeCard(context) }.getOrDefault(97) }
+    var dismissed by remember(title) { mutableStateOf(false) }
+    val length = timeline.duration
+    val pos = timeline.currentPosition
+    val atEnd = length > 10 * 60_000L && pos < length && (outroNow || if (at < 0) length - pos <= -at * 60_000L else pos >= length * at / 100)
+    val visible = series && !hasNext && !otherCardShowing && !dismissed && !timeline.isLive && atEnd
+    val accent = lexiaAccent()
+    val exitFocus = remember { FocusRequester() }
+    val watchFocus = remember { FocusRequester() }
+    AnimatedVisibility(
+        visible,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 3 },
+        exit = fadeOut(tween(160)),
+        modifier = modifier
+    ) {
+        LaunchedEffect(Unit) { runCatching { exitFocus.requestFocus() } }
+        Column(
+            Modifier
+                .width(560.dp)
+                .lexiaPanel(26)
+                .padding(20.dp)
+        ) {
+            Text(
+                "JENERİK",
+                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
+            )
+            Text(
+                title.ifBlank { "Bölüm bitti" },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PostPlayButton(
+                    label = "Çık",
+                    filled = true,
+                    play = false,
+                    accent = accent,
+                    focusRequester = exitFocus,
+                    right = watchFocus,
+                    onClick = onExit
+                )
+                PostPlayButton(
+                    label = "Jeneriği izle",
+                    filled = false,
+                    play = false,
+                    accent = accent,
+                    focusRequester = watchFocus,
+                    left = exitFocus,
+                    onClick = { dismissed = true }
+                )
+            }
+        }
+    }
+}

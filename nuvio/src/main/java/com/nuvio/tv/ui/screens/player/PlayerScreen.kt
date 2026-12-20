@@ -1545,6 +1545,21 @@ fun PlayerScreen(
                 .reportSubtitleClearance(subtitleClearanceGapPx) { postPlayClearancePx = it },
         )
 
+        // LeXia: "Jenerik" card (Çık · Jeneriği izle) when an episode with no next one reaches its credits (20 Aralık).
+        LeXiaCreditsCard(
+            viewModel = viewModel,
+            series = uiState.currentSeason != null && uiState.currentEpisode != null,
+            hasNext = uiState.nextEpisode != null,
+            otherCardShowing = postPlayOverlayMode != null || postPlayRecommendationState.isVisible,
+            outroNow = uiState.activeSkipInterval?.type in PlayerNextEpisodeRules.OUTRO_SEGMENT_TYPES,
+            title = listOfNotNull(uiState.contentName?.takeIf { it.isNotBlank() }, "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm").joinToString(" · "),
+            onExit = exitPlayer,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 26.dp, bottom = if (uiState.showControls) 122.dp else 30.dp)
+                .zIndex(2.1f)
+        )
+
         // LeXia: LeXia's content card in place of ParentalGuideOverlay (same arguments).
         LeXiaParentalGuide(
             warnings = uiState.parentalWarnings,

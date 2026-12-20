@@ -63,6 +63,11 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** On the volume key: the scene's sound comes in softly (true) or goes (false). */
     fun setHeard(on: Boolean) {
+        if (onWeb) {
+            webHeard = on
+            web.volume(if (on) SOUND_LEVEL else 0f, if (on) 1_200 else 500)
+            return
+        }
         val p = player ?: return
         if (!withSound) return
         stage.removeCallbacks(soundUp)
@@ -75,12 +80,17 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     }
 
     /** The trailer can be heard now. */
-    val heard: Boolean get() = withSound && (player?.volume ?: 0f) > 0.02f
+    val heard: Boolean get() = if (onWeb) webHeard else withSound && (player?.volume ?: 0f) > 0.02f
 
     /** A trailer is playing with its sound track ready ([setHeard] can bring it in). */
-    val soundReady: Boolean get() = withSound && player != null
+    val soundReady: Boolean get() = if (onWeb) withSound else withSound && player != null
     private var volumeRise: android.animation.ValueAnimator? = null
     private val soundUp = Runnable {
+        if (onWeb) {
+            webHeard = true
+            web.volume(SOUND_LEVEL, 2_500)
+            return@Runnable
+        }
         val p = player ?: return@Runnable
         volumeRise?.cancel()
         volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, SOUND_LEVEL).apply {
@@ -92,12 +102,18 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** The trailer playing now (its YouTube key) and how far in, in seconds; null when none is on screen. */
     fun where(): Pair<String, Int>? {
+        if (onWeb) return if (current.isBlank() || web.view?.alpha == 0f) null else current to web.at
         val p = player ?: return null
         if (view == null || current.isBlank()) return null
         return current to (p.currentPosition / 1000L).toInt()
     }
 
     private var current = ""
+
+    /** YouTube's embedded player, when YouTube will not give LeXia the streams ([YouTubeStreams.blocked]). */
+    private val web = HeroWeb(activity, stage)
+    private var onWeb = false
+    private var webHeard = false
 
     /**
      * An original trailer with no Turkish subtitles at all: the film's Turkish one to play instead
@@ -139,13 +155,57 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 if (instead != null && instead != youtubeId) start(instead)
                 else if (rejected) official?.let { start(it) } ?: finish(mine)
                 else if (source != null) play(source, mine)
+                // YouTube asks LeXia to prove it is not a bot (20 Aralık): its embedded player instead.
+                else if (YouTubeStreams.blocked()) playWeb(youtubeId, mine)
                 // The trailer add-on's trailer has no streams: the film's own one instead.
                 else StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
             }
         }
     }
 
+    /** The trailer in YouTube's embedded player: silent until shown, the same fade in and out. */
+    private fun playWeb(id: String, mine: Int) {
+        onWeb = true
+        webHeard = false
+        withSound = sound || soundOnKey
+        web.onPlaying = playing@{ channel ->
+            if (mine != token) return@playing
+            // Anyone's upload found by a YouTube search: only from an official channel (17 Aralık).
+            if (StreailerTrailers.fromSearch(id) && !StreailerTrailers.officialChannel(channel)) {
+                web.stop()
+                val mineNow = mine
+                finder.execute {
+                    val official = try { StreailerTrailers.officialInstead(id) } catch (_: Exception) { null }
+                    activity.runOnUiThread { if (mineNow == token) official?.let { start(it) } ?: finish(mineNow) }
+                }
+                return@playing
+            }
+            val v = web.view ?: return@playing
+            if (v.alpha == 0f) {
+                v.animate().alpha(1f).setDuration(1400).start()
+                onShowing?.invoke(true)
+                if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
+            }
+        }
+        web.onEnd = { if (mine == token) endSoftly(mine) }
+        web.onError = {
+            if (mine == token) {
+                val alt = if (web.view?.alpha == 0f) StreailerTrailers.failed(current) else null
+                if (alt != null) start(alt) else finish(mine)
+            }
+        }
+        if (!web.play(id, (resumeAt / 1000L).toInt(), onCues != null)) {
+            onWeb = false
+            finish(mine)
+            return
+        }
+        // Nothing showed in 20 seconds (embedding off, no connection): the picture stays.
+        stage.postDelayed({ if (mine == token && onWeb && web.view?.alpha == 0f) finish(mine) }, 20_000)
+    }
+
     private fun play(source: TrailerSource, mine: Int) {
+        onWeb = false
+        cutAt = source.endAt.takeIf { it > 0 } ?: if ("netflix" in source.channel.lowercase()) -13_000L else 0L
         val texture = TextureView(activity).apply { alpha = 0f }
         stage.addView(texture, FrameLayout.LayoutParams(-1, -1))
         view = texture
@@ -242,8 +302,14 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             override fun run() {
                 if (mine != token) return
                 val p = player ?: return
-                val left = p.duration - p.currentPosition
-                if (p.duration > 10_000 && left in 1..END_FADE_MS) {
+                // The end card ("SUBSCRIBE", "abone ol") is not shown: the trailer ends where it starts.
+                val end = when {
+                    cutAt > 0 -> minOf(cutAt, p.duration)
+                    cutAt < 0 && p.duration > 60_000 -> p.duration + cutAt
+                    else -> p.duration
+                }
+                val left = end - p.currentPosition
+                if (p.duration > 10_000 && left <= END_FADE_MS) {
                     endSoftly(mine)
                     return
                 }
@@ -252,7 +318,19 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         }, 1_000)
     }
 
+    /** Where this trailer ends (ms; 0 its real end; negative: that much before the end). */
+    private var cutAt = 0L
+
     private fun endSoftly(mine: Int) {
+        if (onWeb) {
+            val w = web.view ?: return finish(mine)
+            onShowing?.invoke(false)
+            if (webHeard) web.volume(0f, 1_400)
+            w.animate().cancel()
+            w.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1_600)
+                .withEndAction { w.scaleX = 1f; w.scaleY = 1f; if (mine == token) finish(mine) }.start()
+            return
+        }
         val v = view ?: return finish(mine)
         onShowing?.invoke(false)
         volumeRise?.cancel()
@@ -299,6 +377,13 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             old?.release()
         }
         onCues?.invoke(emptyList())
+        if (onWeb) {
+            if (web.view?.alpha?.let { it > 0f } == true) onShowing?.invoke(false)
+            if (webHeard) web.volume(0f, 400)
+            web.stop()
+            onWeb = false
+            webHeard = false
+        }
         if (view != null) onShowing?.invoke(false)
         view?.let { v ->
             v.animate().cancel()
@@ -311,6 +396,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         // Leaving for good: no fade, the player goes at once.
         player?.volume = 0f
         stop()
+        web.release()
         finder.shutdownNow()
     }
 

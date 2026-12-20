@@ -925,10 +925,12 @@ def local_titles(today):
     """Popular Turkish films (last three years) and series, for the "Yerli yapımlar" row."""
     out = []
     since = (today - datetime.timedelta(days=3 * 365)).strftime("%Y-%m-%d")
-    for kind, extra, n in (("movie", {"primary_release_date.gte": since}, 8), ("tv", {}, 6)):
+    # Series ask fewer votes: Turkish channel series are rated by few on TMDB (20 Aralık: with 40 the
+    # films filled all 12 places and Keşfet › Diziler had no Turkish series at all).
+    for kind, extra, n, votes in (("movie", {"primary_release_date.gte": since}, 8, "40"), ("tv", {}, 8, "10")):
         try:
             res = tmdb(f"discover/{kind}", language="tr-TR", with_origin_country="TR", sort_by="popularity.desc",
-                       **{"vote_count.gte": "40"}, **extra)["results"]
+                       **{"vote_count.gte": votes}, **extra)["results"]
         except Exception as e:
             print("Yerli yapımlar alınamadı:", e)
             continue
@@ -1251,7 +1253,8 @@ def main():
         "cinema": [full(c) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
-        "local": [full(c) for c in local][:12],
+        # Each kind cut on its own: films first had all the places, series none (20 Aralık).
+        "local": [full(c) for c in local if c.get("type") == "movie"][:12] + [full(c) for c in local if c.get("type") == "tv"][:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
         # From a week back (Keşfet's "Dijitalde yeni ve yakında"); digital() already found each date.
         "digital": [dict(full(c), digital=c["digital"]) for c in dig if c.get("digital", "") >= week_ago][:30],
