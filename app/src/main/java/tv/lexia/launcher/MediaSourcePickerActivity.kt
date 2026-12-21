@@ -1823,6 +1823,9 @@ class MediaSourcePickerActivity : Activity() {
             when (t.turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
         ).filter { it.isNotEmpty() }
         if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
+        // "Filme göre ses": the film's character for the player's sound (off unless chosen).
+        if (prefs.playSoundCharacter) SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
+            ?.let { intent.putExtra(LeXiaPlayerActivity.EXTRA_SOUND, it) }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

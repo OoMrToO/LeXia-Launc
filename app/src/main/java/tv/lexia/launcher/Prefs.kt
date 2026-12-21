@@ -324,6 +324,8 @@ class Prefs(ctx: Context) {
     var playSubLang: String get() = str("playSubLang"); set(v) = putStr("playSubLang", v)
     /** No subtitles when the sound is already in the subtitle language. */
     var playSubSmart: Boolean get() = bool("playSubSmart", true); set(v) = putBool("playSubSmart", v)
+    /** "Filme göre ses" (21 Aralık): the film's own character in the sound (wide, dialogue); off by default. */
+    var playSoundCharacter: Boolean get() = bool("playSoundCharacter", false); set(v) = putBool("playSoundCharacter", v)
     /** "Oynat" starts the most fitting source by itself; the source list is one Back away. */
     /** Ayarlar › Oynatma: the Nuvio provider asked first, and played without a list ("" = none). */
     var favSource: String get() = str("favSource"); set(v) = putStr("favSource", v)

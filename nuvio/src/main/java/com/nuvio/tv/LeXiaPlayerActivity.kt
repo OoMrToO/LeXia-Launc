@@ -87,6 +87,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
+        // "Filme göre ses": this film's character, or as mixed (every start sets it, nothing carries over).
+        LeXiaSoundCharacter.mode = intent.getStringExtra(EXTRA_SOUND)?.takeIf { it == "wide" || it == "dialogue" }.orEmpty()
         // What this TV plays, for the sound panel: read once, off the main thread.
         LeXiaSound.warm(this)
         // The last film's logo colour does not carry over.
@@ -1253,6 +1255,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_AGE = "lexia.player.age"
         /** What the source is, as badge words ("4K|Dolby Vision|Atmos 5.1|TR DUBLAJ"), shown under the opening's logo. */
         const val EXTRA_BADGES = "lexia.player.badges"
+        /** "wide" or "dialogue": the film's character for its sound ([LeXiaSoundCharacter]); absent as mixed. */
+        const val EXTRA_SOUND = "lexia.player.sound"
 
         /** LeXia's record of where films stop; set before [intent] is started. */
         @Volatile
