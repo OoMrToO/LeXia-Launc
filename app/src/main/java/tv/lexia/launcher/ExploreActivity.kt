@@ -189,6 +189,12 @@ class ExploreActivity : Activity() {
         /** A wide (scene) card, in design units. */
         private const val WIDE_W = 420
         private const val WIDE_H = 236
+        /** "Sahnelerden seç": a wider frame than the wide cards, the cinema's shape. */
+        private const val SCENE_W = 520
+        private const val SCENE_H = 236
+        /** Spot ışığı: how dark the other rows go (of 255) and how fast. */
+        private const val SPOT_DARK = 120
+        private const val SPOT_MS = 320L
     }
 
     /** Picture loading; after leaving (the pool is shut) a late request is dropped, not a crash. */
@@ -292,7 +298,7 @@ class ExploreActivity : Activity() {
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
         // Going down, the chosen row sits whole under the page's top, its title with it (TV photo,
         // 25 Kasım: rows stopped half cut). The list scrolls by rows, not by the poster's edge.
-        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) settleRow(now) }
+        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) { settleRow(now); spotlight(now) } }
         // Rows that scroll up are cut at the list's top edge, so they never draw over the showcase
         // and the top bar: the page lets its children draw outside (lifted posters), this box does not.
         val clip = FrameLayout(this)
@@ -349,6 +355,10 @@ class ExploreActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU && ::grid.isInitialized && !channels) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) openMoreMenu()
+            return true
+        }
         Fx.edgeNudge(this, event, ui)
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             val dir = when (event.keyCode) {
@@ -576,21 +586,39 @@ class ExploreActivity : Activity() {
         tab("Diziler", "tv")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Platformlar", "plat")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
+        // Keşfet's top, quiet (21 Aralık, owner: "üst çubuk çok kalabalık"): the tabs, Ara, Süz and ⋯.
+        // Rastgele, Listelerim, Duvar and Maraton are under ⋯ (and the Menu key).
         action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
-        action("Rastgele", R.drawable.ic_dice) { randomPick() }
+        action(if (filterCount() > 0) "Süz · ${filterCount()}" else "Süz", R.drawable.ic_tune) { openFilters() }.tag = "act:suz"
+        action("Daha fazla", R.drawable.ic_more) { openMoreMenu() }
+    }
+
+    /** How many of Süz's choices are set (the number on the Süz button). */
+    private fun filterCount(): Int = listOf(
+        genre.isNotEmpty(), years.isNotEmpty(), minScore > 0, sort.isNotEmpty(), where.isNotEmpty() && genrePage.isEmpty(),
+        length.isNotEmpty(), state.isNotEmpty(), origin.isNotEmpty(), country.isNotEmpty(), actor.isNotEmpty(),
+        director.isNotEmpty(), language.isNotEmpty(), only4k, smart != null
+    ).count { it }
+
+    /** "⋯" (and the Menu key): what used to stand as round buttons in the top bar. */
+    private fun openMoreMenu() {
+        if (isFinishing) return
+        val acts = ArrayList<Pair<Pair<String, String>, () -> Unit>>()
+        acts.add(("Rastgele" to "Seçimine göre bir yapım") to { randomPick() })
         // Kendi listeler: one opens here as a grid, like a ready-made search.
-        action("Listelerim", R.drawable.ic_check) {
+        acts.add(("Listelerim" to "") to {
             MyLists.browse(this) { name, items ->
                 smart = name to items
                 buildFilters()
                 show()
                 FocusKeep.first(grid)
             }
-        }
+        })
         // Afiş duvarı: the same list as large posters, on its own page.
-        action("Duvar", R.drawable.ic_apps) { PosterWallActivity.open(this, kind == "tv") }
+        acts.add(("Afiş duvarı" to "") to { PosterWallActivity.open(this, kind == "tv") })
         // Trailers of what is shown, one after another, in LeXia's own player.
-        if (prefs.trailerInApp) action("Maraton", R.drawable.ic_film) { chooseMarathon() }
+        if (prefs.trailerInApp) acts.add(("Fragman maratonu" to "") to { chooseMarathon() })
+        Dialogs.list(this, "Keşfet", acts.map { it.first }, icon = R.drawable.ic_compass) { i -> acts.getOrNull(i)?.second?.invoke() }
     }
 
     /**
@@ -598,15 +626,21 @@ class ExploreActivity : Activity() {
      * (what is chosen shows on it, lit), then "Tüm süzgeçler" and "Temizle".
      */
     private fun addChips() {
+        // Only what is chosen, each opening its choice again, and "Temizle"; nothing chosen, no line
+        // at all (21 Aralık: the empty Tür · Yıl · Puan · Sırala line made the top crowded; Süz is up top).
+        if (filterCount() == 0 && searchTerm.isEmpty()) {
+            chips = null
+            return
+        }
         val bar = ui.hbox()
         bar.clipChildren = false
         bar.clipToPadding = false
         bar.setPadding(ui.u(4), ui.u(8), ui.u(4), ui.u(8))
-        fun chip(name: String, value: String?, index: Int) {
-            val on = value != null
-            val b = ui.pill(if (on) value!! else "$name  ▾", 54, 20, primary = on)
+        fun chip(value: String?, index: Int) {
+            if (value == null) return
+            val b = ui.pill(value, 54, 20, primary = true)
             b.tag = "chip:$index"
-            b.setOnClickListener { openFilter(index, reopen = false) }
+            b.setOnClickListener { if (index == 13) chooseSmart() else openFilter(index, reopen = false) }
             val style = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 style?.onFocusChange(v, f)
@@ -614,37 +648,35 @@ class ExploreActivity : Activity() {
             }
             bar.addView(b, ui.ll(ui.wrap, ui.u(54), right = 14))
         }
-        chip("Tür", genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
-        chip("Yıl", yearsName().takeIf { years.isNotEmpty() }, 3)
-        chip("Puan", "IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
-        chip("Sırala", sortName().takeIf { sort.isNotEmpty() }, 6)
-        // Platform and length are in "Tüm süzgeçler" (TV, 25 Kasım: too many buttons); shown only when set.
-        if (where.isNotEmpty()) chip("Nerede", where, 1)
-        if (length.isNotEmpty()) chip("Süre", lengthName(), 2)
-        if (actor.isNotEmpty()) chip("Oyuncu", actor, 9)
-        if (director.isNotEmpty()) chip("Yönetmen", director, 10)
-        if (language.isNotEmpty()) chip("Dil", languageName(language), 11)
-        if (only4k) chip("Kalite", "Yalnızca 4K", 12)
-        val all = ui.iconPill("Tüm süzgeçler", R.drawable.ic_search, 54, 20)
-        all.tag = "chip:all"
-        all.setOnClickListener { openFilters() }
-        val style = all.onFocusChangeListener
-        all.setOnFocusChangeListener { v, f ->
+        chip(genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
+        chip(yearsName().takeIf { years.isNotEmpty() }, 3)
+        chip("IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
+        chip(sortName().takeIf { sort.isNotEmpty() }, 6)
+        if (genrePage.isEmpty()) chip(where.takeIf { it.isNotEmpty() }, 1)
+        chip(lengthName().takeIf { length.isNotEmpty() }, 2)
+        chip(stateName().takeIf { state.isNotEmpty() }, 5)
+        chip(actor.takeIf { it.isNotEmpty() }, 9)
+        chip(director.takeIf { it.isNotEmpty() }, 10)
+        chip(language.takeIf { it.isNotEmpty() }?.let { languageName(it) }, 11)
+        chip(when (origin) { "local" -> "Yerli"; "foreign" -> "Yabancı"; else -> null }, 7)
+        chip(country.takeIf { it.isNotEmpty() }?.let { countryName(it) }, 8)
+        chip("Yalnızca 4K".takeIf { only4k }, 12)
+        chip(smart?.first, 13)
+        val clear = ui.pill("Temizle", 54, 20)
+        clear.tag = "chip:clear"
+        clear.setOnClickListener {
+            genre = ""; minScore = 0.0; years = ""; sort = ""; if (genrePage.isEmpty()) where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
+            actor = ""; director = ""; language = ""; only4k = false
+            buildFilters()
+            show()
+            filterBar.findViewWithTag<View>("tab:${currentTab()}")?.requestFocus()
+        }
+        val style = clear.onFocusChangeListener
+        clear.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
             if (f) stage.enterShowcase()
         }
-        bar.addView(all, ui.ll(ui.wrap, ui.u(54), right = 14))
-        if (filtering() || searchTerm.isNotEmpty() || origin.isNotEmpty() || country.isNotEmpty()) {
-            val clear = ui.pill("Temizle", 54, 20)
-            clear.setOnClickListener {
-                genre = ""; minScore = 0.0; years = ""; sort = ""; where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
-                actor = ""; director = ""; language = ""; only4k = false
-                buildFilters()
-                show()
-                chips?.findViewWithTag<View>("chip:0")?.requestFocus()
-            }
-            bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
-        }
+        bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
         val holder = android.widget.HorizontalScrollView(this)
         holder.isHorizontalScrollBarEnabled = false
         holder.clipChildren = false
@@ -735,7 +767,8 @@ class ExploreActivity : Activity() {
             smart = null
             buildFilters()
             show()
-            if (reopen) openFilters() else chips?.findViewWithTag<View>("chip:$i")?.requestFocus()
+            if (reopen) openFilters()
+            else (chips?.findViewWithTag<View>("chip:$i") ?: filterBar.findViewWithTag<View>("act:suz"))?.requestFocus()
         }
         run {
             when (i) {
@@ -1119,83 +1152,86 @@ class ExploreActivity : Activity() {
             },
             top.take(10), style = Style.RANK
         )
-        if (!sub) {
-            val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
-            }
-            val through = dateFormat.format(java.util.Date())
-            val weekAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-                add(java.util.Calendar.DAY_OF_YEAR, -6)
-            }.let { dateFormat.format(it.time) }
-            val monthEnd = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-                set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
-            }.let { dateFormat.format(it.time) }
-            if (kind == "movie") {
-                // Out in the last week (latest first), then coming this month (soonest first); TMDB's week after.
-                val listed = digitalReleasesThisMonth(mine, weekAgo, monthEnd).distinctBy { seenKey(it) }
-                val (out, coming) = listed.partition { it.digital <= through }
-                // TMDB knows few Turkish digital dates (3 films on 14 Aralık, the row was gone): this
-                // week's arrivals on the platforms that came out in the last year are "new" too.
-                val yearAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
-                    add(java.util.Calendar.YEAR, -1)
-                }.let { dateFormat.format(it.time) }
-                // A platform's own film has no arrival day: the day it came out is that day.
-                val arrivedOn = { p: Pick -> p.added.ifEmpty { p.release.take(10) } }
-                val arrived = mine.filter {
-                    from(it, "platforms") && arrivedOn(it) in weekAgo..through && it.release.take(10) >= yearAgo
-                }.sortedByDescending { arrivedOn(it) }
-                val fresh = (out.sortedByDescending { it.digital } + arrived).distinctBy { seenKey(it) }
-                addRow("Dijitalde yeni ve yakında", fresh + coming.sortedBy { it.digital },
-                    style = Style.DIGITAL, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
-            } else {
-                addRow("Bu hafta platformlarda yeni bölüm", emptyList(),
-                    style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
-                addRow(
-                    "Bu ay platformlarda başlayacak diziler",
-                    emptyList(),
-                    style = Style.WIDE,
-                    more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) }
-                )
-            }
-            addMoodTiles(mine, today)
-            addGenreTiles(mine, today)
-            if (kind == "tv") {
-                // For a series to start now and see to the end.
-                addRow("Tek sezonluk mini diziler", newestFirst(today.filter { it.seasons == 1 && it.ended }))
-                addRow("Bitmiş diziler: hepsini izle", newestFirst(today.filter { it.ended && it.seasons > 1 }))
-            }
-        }
         val recentlyReleased = mine.filter {
             val date = maxOf(it.release, it.digital)
             !from(it, "history") && (Episodes.daysUntil(date) ?: 999) in -90..0
         }.sortedByDescending { maxOf(it.release, it.digital) }
-        addRow(
-            if (kind == "tv") "Yeni başlayan diziler" else "Yeni çıkan filmler",
-            recentlyReleased,
-            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null
-        )
         val upcoming = mine.filter {
             (kind == "tv" || from(it, "soon")) && (days(it) ?: 0) > 0
         }.sortedBy { days(it) ?: Int.MAX_VALUE }
-        addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE,
-            more = if (!sub) { pg: Int -> TmdbDiscover.upcoming(kind, pg) } else null)
-        addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
-            more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
-        val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
-            .filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-        addRow("Benzer yapımlar", newestFirst(related))
         if (sub) {
+            addRow(if (kind == "tv") "Yeni başlayan diziler" else "Yeni çıkan filmler", recentlyReleased,
+                more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null)
+            addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE)
+            addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+                more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
+            val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
+                .filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+            addRow("Benzer yapımlar", newestFirst(related))
             if (g.isNotEmpty()) addRow("Daha fazla ${g.lowercase(tr)}", emptyList()) { TmdbDiscover.page(kind, it, genre = g, newest = true) }
             return
         }
-        // Two genre rows only, the owner's own (13 Aralık): the genres liked most, then the list's most
-        // common ones while the taste is still unknown. All genres stay on the "Türler" tiles.
+        // Keşfet's own page, seven rows in three card shapes (21 Aralık, owner: "düzen"): Top 10,
+        // new, the scenes, moods and genres, coming, the best, the owner's genre. Rows that said the
+        // same thing in other words were joined.
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
+        }
+        val through = dateFormat.format(java.util.Date())
+        val weekAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -6)
+        }.let { dateFormat.format(it.time) }
+        val monthEnd = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+            set(java.util.Calendar.DAY_OF_MONTH, getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+        }.let { dateFormat.format(it.time) }
+        if (kind == "movie") {
+            // New: out on streaming in the last week (latest first), this week's platform arrivals,
+            // then what came out in the last 90 days; TMDB's week after.
+            val listed = digitalReleasesThisMonth(mine, weekAgo, monthEnd).distinctBy { seenKey(it) }
+            val (out, coming) = listed.partition { it.digital <= through }
+            // TMDB knows few Turkish digital dates (3 films on 14 Aralık): this week's arrivals on the
+            // platforms that came out in the last year are "new" too.
+            val yearAgo = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr).apply {
+                add(java.util.Calendar.YEAR, -1)
+            }.let { dateFormat.format(it.time) }
+            // A platform's own film has no arrival day: the day it came out is that day.
+            val arrivedOn = { p: Pick -> p.added.ifEmpty { p.release.take(10) } }
+            val arrived = mine.filter {
+                from(it, "platforms") && arrivedOn(it) in weekAgo..through && it.release.take(10) >= yearAgo
+            }.sortedByDescending { arrivedOn(it) }
+            val fresh = (out.sortedByDescending { it.digital } + arrived).distinctBy { seenKey(it) }
+            addRow("Yeni çıkanlar", fresh + recentlyReleased, style = Style.DIGITAL,
+                more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+            addSceneRow(today)
+            addTiles(mine, today)
+            // Coming: on streaming this month and in cinemas, soonest first.
+            val soon = (coming + upcoming).distinctBy { seenKey(it) }.sortedBy { days(it) ?: Int.MAX_VALUE }
+            addRow("Yakında", soon, style = Style.WIDE, more = { pg: Int -> TmdbDiscover.upcoming(kind, pg) })
+        } else {
+            addRow("Bu hafta platformlarda yeni bölüm", emptyList(),
+                style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+            addRow("Yeni başlayan diziler", recentlyReleased,
+                more = { pg: Int -> TmdbDiscover.page(kind, pg, newest = true) })
+            addSceneRow(today)
+            addTiles(mine, today)
+            // To start now and see to the end: the one-season ones first.
+            val ended = today.filter { it.ended }
+            addRow("Baştan sona izle: biten diziler",
+                newestFirst(ended.filter { it.seasons == 1 }) + newestFirst(ended.filter { it.seasons > 1 }))
+            addRow("Yakında başlayacak diziler", upcoming, style = Style.WIDE,
+                more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) })
+            return
+        }
+        addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+            more = { pg: Int -> TmdbDiscover.page(kind, pg, minScore = 8.0) })
+        // One genre row, the owner's own (13 Aralık: the genres liked most; the list's most common
+        // one while the taste is still unknown). All genres stay on the tiles.
         val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount()
         val taste = try { Taste.cached(this) } catch (_: Exception) { null }
         val disliked = taste?.disliked ?: emptySet()
         val genres = ((taste?.liked ?: emptyList()).filter { (counts[it] ?: 0) > 0 } +
             counts.entries.sortedByDescending { it.value }.map { it.key }.filter { it !in disliked })
-            .distinct().take(2)
+            .distinct().take(1)
         for (name in genres) {
             addRow(name, newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
@@ -1449,29 +1485,6 @@ class ExploreActivity : Activity() {
         box.addView(t, lp)
     }
 
-    /** "Türler": one tile per genre, the genre's best film behind its colour; a tile opens its page. */
-    private fun addGenreTiles(mine: List<Pick>, today: List<Pick>) {
-        if (defer { addGenreTiles(mine, today) }) return
-        val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-        if (counts.size < 3) return
-        addRowTitle("Türler")
-        val line = ui.hbox()
-        line.clipChildren = false
-        line.clipToPadding = false
-        line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
-        counts.take(14).forEach { (name, n) ->
-            val best = tilePick(today.filter { name in it.genres })
-            line.addView(genreTile(name, n, best))
-        }
-        val hs = android.widget.HorizontalScrollView(this)
-        hs.isHorizontalScrollBarEnabled = false
-        hs.clipChildren = false
-        hs.clipToPadding = false
-        Fx.softEdges(hs, ui)
-        hs.addView(line)
-        grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
-    }
-
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
     private fun addRowTitle(title: String): View {
         val label = ui.label(title.uppercase(tr).replace("IMDB", "IMDb"))
@@ -1609,6 +1622,37 @@ class ExploreActivity : Activity() {
             return
         }
         addMoreCard()
+    }
+
+    /**
+     * "Spot ışığı" (21 Aralık): the chosen row stays in the light, the others go a little dark, as a
+     * hall's lights go down for the screen. A dark veil drawn over each row (no extra picture, no
+     * layer), changed softly; all rows lit while the remote is up top. Not in light mode.
+     */
+    private fun spotlight(focus: View) {
+        if (Fx.lite) return
+        var child: View? = focus
+        while (child != null && child.parent !== grid) child = child.parent as? View
+        val index = if (child == null) -1 else grid.indexOfChild(child)
+        for (i in 0 until grid.childCount) {
+            val v = grid.getChildAt(i)
+            // A row's title is the text just above it: it goes with its row.
+            val lit = index < 0 || i == index || (v is TextView && i == index - 1)
+            if (v is TextView) {
+                val to = if (lit) 1f else 0.5f
+                if (v.alpha != to) v.animate().alpha(to).setDuration(SPOT_MS).start()
+                continue
+            }
+            val veil = (v.foreground as? android.graphics.drawable.ColorDrawable)
+                ?: android.graphics.drawable.ColorDrawable(Color.BLACK).also { it.alpha = 0; v.foreground = it }
+            val to = if (lit) 0 else SPOT_DARK
+            if (veil.alpha == to) continue
+            (v.getTag(R.id.lexia_spot) as? android.animation.Animator)?.cancel()
+            val a = android.animation.ObjectAnimator.ofInt(veil, "alpha", veil.alpha, to).setDuration(SPOT_MS)
+            a.addUpdateListener { v.invalidate() }
+            v.setTag(R.id.lexia_spot, a)
+            a.start()
+        }
     }
 
     /** Scrolls so the row holding [focus] (with its title above it) starts at the list's top. */
@@ -2129,16 +2173,125 @@ class ExploreActivity : Activity() {
     private fun genreTile(name: String, count: Int, best: Pick?): View =
         tile(name, count, best, genreColors(name)) { openGenre(name) }
 
-    /** "Ruh hâline göre": one tile per mood with at least three titles. */
-    private fun addMoodTiles(mine: List<Pick>, today: List<Pick>) {
-        if (defer { addMoodTiles(mine, today) }) return
-        val found = moods.map { m -> m to mine.count { m.fits(it) } }.filter { it.second >= 3 }
-        if (found.size < 2) return
-        addRowTitle("Ruh hâline göre")
-        tileLine(found.map { (m, n) ->
-            val best = tilePick(today.filter { m.fits(it) })
-            tile(m.title, n, best, m.colors) { openGenre(MOOD + m.id) }
+    /**
+     * "Sahnelerden seç" (Kareler, 21 Aralık): films as cinema frames, wide with thin black bands
+     * (2.39:1), a scene of each rather than its poster. Chosen, the frame moves slowly closer and
+     * the film's logo comes up; OK opens Kareler on the whole screen from that film. The pictures
+     * are the ones the list already has (the title's own and its looks): nothing more is asked.
+     */
+    private fun addSceneRow(today: List<Pick>) {
+        if (defer { addSceneRow(today) }) return
+        val films = today.filter { it.backdrop.isNotEmpty() && pageSeen?.contains(seenKey(it)) != true &&
+            !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
+            .sortedWith(compareByDescending<Pick> { it.looks.isNotEmpty() }.thenByDescending { it.imdb })
+            .distinctBy { seenKey(it) }
+            .take(12)
+        if (films.size < 4) return
+        films.forEach { pageSeen?.add(seenKey(it)) }
+        addRowTitle("Sahnelerden seç")
+        val line = ui.hbox()
+        line.clipChildren = false
+        line.clipToPadding = false
+        line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+        line.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) = chainRow(line)
+            override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
         })
+        films.forEachIndexed { i, p -> line.addView(sceneCard(p) { SceneActivity.open(this, films, i) }) }
+        val hs = android.widget.HorizontalScrollView(this)
+        hs.isHorizontalScrollBarEnabled = false
+        hs.clipChildren = false
+        hs.clipToPadding = false
+        Fx.softEdges(hs, ui)
+        hs.addView(line)
+        grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
+    }
+
+    /** One cinema frame: black, the scene between two thin bands; the logo comes up when chosen. */
+    private fun sceneCard(p: Pick, open: () -> Unit): View {
+        val col = ui.vbox()
+        col.clipChildren = false
+        val box = FrameLayout(this)
+        box.isFocusable = true
+        box.isClickable = true
+        box.background = ui.round(Color.BLACK, D.CARD)
+        box.clipToOutline = true
+        val w = ui.u(SCENE_W)
+        val picH = Math.round(w / 2.39f)
+        val img = ImageView(this)
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        box.addView(img, ui.fl(ui.match, picH, Gravity.CENTER))
+        // A scene other than the one on the film's own card, when the list has one.
+        val path = SceneActivity.frames(p).let { it.getOrNull(1) ?: it.first() }
+        loadInto(img, "w780", path, SCENE_W)
+        val logo = ImageView(this)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.adjustViewBounds = true
+        logo.alpha = 0f
+        val name = ui.text(p.title, 18, C.TEXT, 700)
+        name.maxLines = 1
+        name.ellipsize = TextUtils.TruncateAt.END
+        name.gravity = Gravity.CENTER
+        name.alpha = 0f
+        name.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(200, 0, 0, 0))
+        val band = (ui.u(SCENE_H) - picH) / 2
+        box.addView(logo, ui.fl(ui.u(200), ui.u(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = band + ui.u(12) })
+        box.addView(name, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { bottomMargin = band + ui.u(14); leftMargin = ui.u(14); rightMargin = ui.u(14) })
+        var hasLogo = false
+        p.logo.takeIf { it.isNotEmpty() }?.let { lp ->
+            val g = gen
+            runPool {
+                if (isFinishing || g != gen) return@runPool
+                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$lp", ui.u(200), false)?.takeIf { !Img.isDark(it) }
+                runOnUiThread {
+                    if (b == null || isFinishing || g != gen) return@runOnUiThread
+                    logo.setImageBitmap(b)
+                    hasLogo = true
+                }
+            }
+        }
+        val fx = Fx.decorate(ui, box, D.CARD)
+        val sub = ui.text(listOf(p.year.take(4), p.genres.firstOrNull().orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  "), 17, C.TEXT3, 500)
+        sub.maxLines = 1
+        box.setOnFocusChangeListener { _, f ->
+            ui.lift(box, f, 1.06f, 30)
+            fx(f)
+            sub.setTextColor(if (f) C.TEXT2 else C.TEXT3)
+            img.animate().cancel()
+            // The camera moves slowly closer on the chosen frame (not while a key is held, nor in light mode).
+            if (f && !Fx.lite && !Fx.held) img.animate().scaleX(1.12f).scaleY(1.12f).setDuration(9_000)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            else img.animate().scaleX(1f).scaleY(1f).setDuration(if (f) 0 else 400).start()
+            val words = if (hasLogo) logo else name
+            (if (hasLogo) name else logo).alpha = 0f
+            words.animate().cancel()
+            words.animate().alpha(if (f) 1f else 0f).setStartDelay(if (f) 250 else 0).setDuration(if (f) 600 else 200).start()
+            if (f) stage.focusOn(p)
+        }
+        box.setTag(R.id.lexia_pick, p)
+        box.setOnClickListener { open() }
+        col.addView(box, ui.ll(w, ui.u(SCENE_H)))
+        col.addView(sub, ui.ll(w, ui.wrap, top = 12))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.tag = box
+        return col
+    }
+
+    /** Moods and genres in one row of scene tiles (21 Aralık: two rows of tiles were one too many). */
+    private fun addTiles(mine: List<Pick>, today: List<Pick>) {
+        if (defer { addTiles(mine, today) }) return
+        val found = moods.map { m -> m to mine.count { m.fits(it) } }.filter { it.second >= 3 }
+        val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+        val tiles = ArrayList<View>()
+        if (found.size >= 2) found.forEach { (m, n) ->
+            tiles.add(tile(m.title, n, tilePick(today.filter { m.fits(it) }), m.colors) { openGenre(MOOD + m.id) })
+        }
+        if (counts.size >= 3) counts.take(14).forEach { (name, n) ->
+            tiles.add(genreTile(name, n, tilePick(today.filter { name in it.genres })))
+        }
+        if (tiles.isEmpty()) return
+        addRowTitle("Ruh hâli ve türler")
+        tileLine(tiles)
     }
 
     /** The best-rated film whose picture no other tile shows yet; the best one only when all are taken. */

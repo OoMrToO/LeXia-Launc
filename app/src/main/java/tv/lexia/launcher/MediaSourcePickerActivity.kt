@@ -41,6 +41,22 @@ import java.util.concurrent.Future
 class MediaSourcePickerActivity : Activity() {
 
     companion object {
+        private val sourceQuality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
+
+        /**
+         * The site a source is from, as the list shows it and [SourceMemory] keeps it ("Anthology"):
+         * its own name, or its add-on's when the name is just the film's title. Also for Sinema
+         * Gecesi and the trailer's end card, which weigh the same sources ([Reference]).
+         */
+        internal fun siteName(stream: MediaStream, filmTitle: String): String {
+            val tr = Locale.forLanguageTag("tr-TR")
+            val raw = stream.name.replace('\n', ' ').trim()
+            val base = raw.substringBefore(" - ").trim().replace(sourceQuality, "").trim().ifBlank { raw }
+            val filmName = filmTitle.trim().lowercase(tr)
+            val isFilm = filmName.isNotBlank() && base.lowercase(tr).let { it == filmName || it.startsWith(filmName) }
+            return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
+        }
+
         private const val EXTRA_FILM = "media.pick"
         private const val EXTRA_RESUME = "media.resume"
         private const val REQUEST_PLAY = 41
@@ -1823,6 +1839,9 @@ class MediaSourcePickerActivity : Activity() {
             when (t.turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
         ).filter { it.isNotEmpty() }
         if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
+        // "Filme göre ses": the film's character for the player's sound (off unless chosen).
+        if (prefs.playSoundCharacter) SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
+            ?.let { intent.putExtra(LeXiaPlayerActivity.EXTRA_SOUND, it) }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -2571,20 +2590,11 @@ class MediaSourcePickerActivity : Activity() {
 
     /** Worked out once per source (the list sorts and draws asks it many times per source). */
     private val sourceNames = java.util.IdentityHashMap<MediaStream, String>()
-    private val sourceQuality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
 
     private fun sourceName(stream: MediaStream): String =
         synchronized(sourceNames) { sourceNames[stream] } ?: workOutSourceName(stream).also { synchronized(sourceNames) { sourceNames[stream] = it } }
 
-    private fun workOutSourceName(stream: MediaStream): String {
-        val tr = Locale.forLanguageTag("tr-TR")
-        val quality = sourceQuality
-        val raw = stream.name.replace('\n', ' ').trim()
-        val base = raw.substringBefore(" - ").trim().replace(quality, "").trim().ifBlank { raw }
-        val filmName = film.title.trim().lowercase(tr)
-        val isFilm = filmName.isNotBlank() && base.lowercase(tr).let { it == filmName || it.startsWith(filmName) }
-        return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
-    }
+    private fun workOutSourceName(stream: MediaStream): String = siteName(stream, film.title)
 
     /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
     private fun siteKey(stream: MediaStream): String = sourceName(stream).trim().lowercase(Locale.forLanguageTag("tr-TR"))
@@ -2899,12 +2909,24 @@ class MediaSourcePickerActivity : Activity() {
             }
         } else if (film.poster.isNotBlank()) Img.load(this, "w300", film.poster, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // "LeXia Referans" (21 Aralık): nothing left to wish for on this TV; gold, as the 4K badge.
+        val site = sourceName(stream)
+        val reference = Reference.earns(stream.tags, tv, memory.proven(site), memory.fast(site), memory.unreliable(site))
         col.addView(TextView(this).apply {
-            text = "SENİN İÇİN EN İYİ KAYNAK"
+            text = if (reference) "LEXIA REFERANS  ·  BU TV'DE EN İYİSİ" else "SENİN İÇİN EN İYİ KAYNAK"
             textSize = 12f
             letterSpacing = 0.22f
-            setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255))
+            setTextColor(
+                if (reference) QualityBadges.Tint.GOLD.idle
+                else if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255)
+            )
             typeface = ui.font(700)
+            if (reference) setCompoundDrawablesRelative(
+                context.getDrawable(R.drawable.ic_q_seal)?.mutate()?.apply {
+                    setTint(QualityBadges.Tint.GOLD.idle); setBounds(0, 0, dp(15), dp(15))
+                }, null, null, null
+            )
+            compoundDrawablePadding = dp(8)
         })
         // What one sees and hears as icon badges (17 Aralık); the words only when no badge is known.
         val t = stream.tags

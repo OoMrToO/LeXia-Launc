@@ -11,6 +11,7 @@
     <item name="lexia_lift_scale" type="id" />
     <item name="lexia_drift" type="id" />
     <item name="lexia_accent" type="id" />
+    <item name="lexia_spot" type="id" />
     <item name="lexia_capsule" type="id" />
     <item name="lexia_tone" type="id" />
     <item name="lexia_depth" type="id" />

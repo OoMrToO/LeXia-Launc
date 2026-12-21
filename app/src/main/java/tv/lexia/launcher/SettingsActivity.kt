@@ -909,6 +909,12 @@ class SettingsActivity : Activity() {
                 { shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } } },
                 { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it) } }
             ),
+            toggle(
+                "Filme göre ses",
+                "Ses filmin karakterine bürünür: aksiyon ve bilim kurguda geniş, saran bir ses; dram ve dizilerde konuşmalar öne çıkar; " +
+                    "belgesellerde olduğu gibi kalır. TV hoparlöründe ve kulaklıkta çalışır, ses sistemine olduğu gibi giden seste devre dışıdır.",
+                { prefs.playSoundCharacter }, { prefs.playSoundCharacter = it }
+            ),
             choice(
                 "Ses sistemi",
                 "HDMI ile bağlı soundbar ya da ev sineması Dolby Atmos, DTS ve TrueHD sesleri kendisi alır, TV çözmeden. " +

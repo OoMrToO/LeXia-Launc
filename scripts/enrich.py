@@ -6,6 +6,9 @@
    slogan where TMDB has none (translated from English), the name it is known by in Turkey, its
    real genres, mood, topics and a short family note. Fifteen titles a request, at most MAX_CALLS
    requests a day; without a key or once Gemini says "enough", the step just stops.
+3. Gemini looks (same key): for the main lists' titles, a few textless TMDB backdrops and which of the
+   title's own genres each one shows ("looks"); the TV shows the one nearest the owner's taste, as
+   Netflix's per-member artwork. Once per title, kept in ai_cache.json, at most MAX_LOOK_CALLS a day.
 
 Writes pick.json back (the filled fields) and ai.json (what the TV reads next to pick.json).
 """
@@ -253,6 +256,157 @@ def gemini(rows, prompt=None, schema=None):
     raise Enough("model yok")
 
 
+# ---------- 3. Looks: which backdrop shows which genre ----------
+
+LOOK_LISTS = ("picks", "top10", "top10tv", "cinema", "local", "digital")
+MAX_LOOK_CALLS = int(os.environ.get("GEMINI_LOOK_CALLS", "12"))
+LOOK_IMAGES = 4
+LOOK_PROMPT = (
+    "Sana bir filmin ya da dizinin birkaç sahne görseli (sırayla 0, 1, 2…) ve türleri veriliyor. "
+    "Her görsel için, bu türlerden hangisini en açık gösterdiğini yaz (örneğin patlama, kovalamaca: "
+    "Aksiyon; iki kişinin yakın, sıcak anı: Romantik; korkutucu, karanlık an: Korku). Yalnızca "
+    "verilen türlerden birini, birebir yazılışıyla seç. Görsel hiçbir türü belirgin göstermiyorsa, "
+    "üzerinde yazı, logo ya da filigran varsa veya bulanıksa g boş olsun. Emin değilsen boş bırak."
+)
+LOOK_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {"i": {"type": "INTEGER"}, "g": {"type": "STRING"}},
+        "required": ["i", "g"],
+    },
+}
+look_calls = 0
+
+
+def look_key(x):
+    return "look:" + kid(x)
+
+
+def look_items(d):
+    """The main rows' titles once each (their backdrops are the big home pictures)."""
+    seen = set()
+    for name in LOOK_LISTS:
+        for x in d.get(name) or []:
+            if isinstance(x, dict) and x.get("id") and x.get("backdrop") and len(x.get("genres") or []) >= 2:
+                k = kid(x)
+                if k not in seen:
+                    seen.add(k)
+                    yield x
+
+
+def look_paths(x):
+    """The title's own backdrop first, then TMDB's best rated textless wide ones, LOOK_IMAGES at most."""
+    kind = "tv" if x.get("type") == "tv" else "movie"
+    shots = pick.tmdb(f'{kind}/{x["id"]}/images', include_image_language="null").get("backdrops") or []
+    good = [b for b in shots if b.get("file_path") and (b.get("width") or 0) >= 1280
+            and 1.6 <= (b.get("aspect_ratio") or 0) <= 1.9]
+    good.sort(key=lambda b: (-(b.get("vote_average") or 0), -(b.get("vote_count") or 0)))
+    paths = [x["backdrop"]] + [b["file_path"] for b in good]
+    return list(dict.fromkeys(paths))[:LOOK_IMAGES]
+
+
+def image_bytes(path):
+    """A small copy is enough to tell what a picture shows."""
+    return pick.fetch(f"https://image.tmdb.org/t/p/w300{path}")
+
+
+def gemini_looks(parts):
+    """One question with pictures; the same models and limits as [gemini]."""
+    global look_calls
+    if look_calls >= MAX_LOOK_CALLS:
+        raise Enough("görsel tavanı")
+    body = json.dumps({
+        "systemInstruction": {"parts": [{"text": LOOK_PROMPT}]},
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+            "responseSchema": LOOK_SCHEMA,
+            "thinkingConfig": {"thinkingLevel": "minimal"},
+        },
+    }).encode("utf-8")
+    for model in MODELS:
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=body, headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
+        look_calls += 1
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                answer = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            if e.code in (400, 401, 403, 429):
+                raise Enough(f"Gemini {e.code}")
+            raise
+        text = "".join(p.get("text", "") for c in answer.get("candidates") or []
+                       for p in (c.get("content") or {}).get("parts") or [])
+        return json.loads(text) if text else []
+    raise Enough("model yok")
+
+
+def looks_of(answers, paths, genres):
+    """[path, genre] pairs, one picture per genre, only the title's own genres; none if all show one."""
+    out, used = [], set()
+    for a in answers if isinstance(answers, list) else []:
+        if not isinstance(a, dict):
+            continue
+        i, g = a.get("i"), str(a.get("g") or "").strip()
+        if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(paths) or g not in genres or g in used:
+            continue
+        used.add(g)
+        out.append([paths[i], g])
+    # One genre alone gives nothing to choose between.
+    return out if len(out) >= 2 else []
+
+
+def ask_looks(d, cache, today):
+    """Asks about the titles whose pictures were not looked at yet, a picture question each."""
+    import base64
+    asked = 0
+    for x in look_items(d):
+        k = look_key(x)
+        c = cache.get(k)
+        if c is not None:
+            c["seen"] = today
+            continue
+        try:
+            paths = look_paths(x)
+            if len(paths) < 2:
+                cache[k] = {"lk": [], "seen": today}
+                continue
+            parts = [{"text": json.dumps({"title": x.get("title", ""), "genres": x["genres"]}, ensure_ascii=False)}]
+            for i, p in enumerate(paths):
+                parts.append({"text": f"Görsel {i}"})
+                parts.append({"inlineData": {"mimeType": "image/jpeg",
+                                             "data": base64.b64encode(image_bytes(p)).decode("ascii")}})
+            answers = gemini_looks(parts)
+        except Enough as e:
+            print("Görsel soruları durdu:", e)
+            break
+        except Exception as e:
+            print("Görsel sorusu atlandı:", kid(x), e)
+            continue
+        cache[k] = {"lk": looks_of(answers, paths, x["genres"]), "seen": today}
+        asked += 1
+    return asked
+
+
+def apply_looks(d, cache):
+    """Puts each title's looks into pick.json ("looks": [{"b": path, "g": genre}])."""
+    n = 0
+    for name in LOOK_LISTS:
+        for x in d.get(name) or []:
+            if not isinstance(x, dict) or not x.get("id"):
+                continue
+            lk = (cache.get(look_key(x)) or {}).get("lk") or []
+            if len(lk) >= 2:
+                x["looks"] = [{"b": p, "g": g} for p, g in lk]
+                n += 1
+    return n
+
+
 def clean(v, allowed, n=3):
     return [t for t in dict.fromkeys(v or []) if t in allowed][:n]
 
@@ -480,26 +634,29 @@ def main():
             cache = json.load(f)
     except Exception:
         cache = {}
-    asked = checked = 0
+    asked = checked = looked = 0
     if KEY:
         checked = check(d, cache, today)
         asked = ask_all(d, cache, today)
+        if pick.TMDB:
+            looked = ask_looks(d, cache, today)
     else:
         check(d, cache, today, ask=False)
         print("GEMINI_KEY yok: yalnızca TMDB düzeltmeleri.")
     applied = apply(d, cache)
+    looks = apply_looks(d, cache)
     dropped, certs = apply_check(d, cache, today)
     cut = (datetime.date.today() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     cache = {k: v for k, v in cache.items() if v.get("seen", "") >= cut}
     save(CACHE, cache)
     # The TV's copy: today's titles only, without the bookkeeping.
-    now = {kid(x) for x in items(d)}
+    now = {kid(x) for x in items(d)}  # "look:" entries never match: they stay in pick.json only
     tv = {k: {f: v[f] for f in ("t", "o", "s", "g", "m", "k", "f", "n") if v.get(f)}
           for k, v in cache.items() if k in now and not v.get("tried")}
     save(OUT, {"v": 1, "date": today, "m": tv})
     save(PICK, d)
     print(f"Düzeltme: {fixed} TMDB, {asked} yapım Gemini'ye soruldu ({calls} istek), {applied} alan dolduruldu, "
-          f"ai.json {len(tv)} yapım; denetim: {checked} yeni bakış, {dropped} çıkarıldı, {certs} yaş sınırı.")
+          f"ai.json {len(tv)} yapım; görsel: {looked} soruldu, {looks} yapımda; denetim: {checked} yeni bakış, {dropped} çıkarıldı, {certs} yaş sınırı.")
 
 
 if __name__ == "__main__":

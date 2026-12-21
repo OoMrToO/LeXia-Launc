@@ -510,6 +510,9 @@ internal object Taste {
      * worked out on the quiet lane (the next refresh has it); after a like or a fix, the fresh one is
      * already being worked out ([changed]) and is waited for only if it is not ready yet.
      */
+    /** The last profile made, as it is; null before the first one. Nothing is read or worked out. */
+    fun known(): Profile? = last
+
     fun cached(ctx: Context): Profile {
         if (app == null) app = ctx.applicationContext
         val now = System.currentTimeMillis()

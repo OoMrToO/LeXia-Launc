@@ -60,9 +60,19 @@ class Pick(
     /** For "Platformlarda yeni": a series that is there for its new season. */
     val newSeason: Boolean = false,
     /** TMDB's own score, kept alongside IMDb so titles without an IMDb rating are still scored correctly. */
-    val tmdb: Double = 0.0
+    val tmdb: Double = 0.0,
+    /**
+     * The title's own picture when [backdrop] is the one chosen for the owner ([Looks]); empty when
+     * they are the same. Keys and records go by this one ([identityBackdrop]), never by the chosen one.
+     */
+    val ownBackdrop: String = "",
+    /** The title's pictures and the genre each shows (pick.json "looks"); empty for most titles. */
+    val looks: List<Looks.Look> = emptyList()
 ) {
     val isSeries: Boolean get() = kind == "tv"
+
+    /** The picture this title is known by (keys, records, matching): its own, whatever is shown. */
+    val identityBackdrop: String get() = ownBackdrop.ifEmpty { backdrop }
 
     /**
      * The trailer the home screen plays by itself: the Turkish dubbed one when the film has it
@@ -106,7 +116,7 @@ class Pick(
 
     fun toJson(): JSONObject = JSONObject()
         .put("title", title).put("meta", meta).put("overview", overview)
-        .put("backdrop", backdrop).put("reason", reason).put("trailer", trailer)
+        .put("backdrop", identityBackdrop).put("reason", reason).put("trailer", trailer)
         .put("logo", logo).put("imdb", imdb).put("year", year)
         .put("genres", JSONArray(genres)).put("runtime", runtime)
         .put("poster", poster).put("tagline", tagline).put("director", director)
@@ -120,6 +130,7 @@ class Pick(
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
+        .also { o -> if (looks.isNotEmpty()) o.put("looks", JSONArray(looks.map { JSONObject().put("b", it.path).put("g", it.raw) })) }
 
     /**
      * Not out in Turkey yet: neither in cinemas nor on a platform. Such a film is only talked
@@ -164,9 +175,12 @@ class Pick(
             val title = x.optString("title").let { t ->
                 if (ai != null && ai.title.isNotBlank() && t.isNotBlank() && t == x.optString("original_title")) ai.title else t
             }
+            val own = safe(x.optString("backdrop"), imagePath)
+            val looks = Looks.read(x.optJSONArray("looks"), kind, imagePath)
+            val shown = Looks.choose(own, looks, Taste.known())
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
-                safe(x.optString("backdrop"), imagePath), x.optString("reason"),
+                shown, x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
                 safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
@@ -201,7 +215,9 @@ class Pick(
                 x.optBoolean("ended", false),
                 x.optString("added").takeIf { dayPattern.matches(it) } ?: "",
                 x.optBoolean("season_new", false),
-                x.optDouble("tmdb", 0.0)
+                x.optDouble("tmdb", 0.0),
+                if (shown != own) own else "",
+                looks
             )
         }
     }

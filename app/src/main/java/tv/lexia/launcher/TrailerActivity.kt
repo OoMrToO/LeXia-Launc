@@ -57,6 +57,8 @@ import java.util.concurrent.Executors
 class TrailerActivity : Activity() {
 
     companion object {
+        /** How long into a trailer the film's sources start being looked for (the trailer loads first). */
+        private const val SOURCES_AFTER_MS = 12_000L
         /** Where the subtitles sit with the controls away: a little above the bottom edge. */
         private const val SUBTITLE_LOW = 0.09f
         /** How strongly the film's colours glow around a wide trailer. */
@@ -1066,12 +1068,14 @@ class TrailerActivity : Activity() {
             var noSubs=${currentTrailerDubbed()};
             ${HeroWeb.SUBS_JS}
             function subs(pl){lexiaSubs(pl,!noSubs);}
+            // Both players' boxes fit the screen while captions show (HeroWeb.SUBS_JS `fit`).
+            function lexiaBoxes(){return [document.getElementById('w0'),document.getElementById('w1')];}
             function fadeTo(t,ms){clearInterval(fading);var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1294,6 +1298,7 @@ class TrailerActivity : Activity() {
             }
             filmColor(p)
             loadGuideFacts(p)
+            prepareSources(p)
         }
         // Buttons: İzle, then round glass ones named below (list or remind, details, trailers, language, subtitles, cast).
         buttons.removeAllViews()
@@ -1875,6 +1880,70 @@ class TrailerActivity : Activity() {
 
     // ---------- End ----------
 
+    // ---------- Fragmandan filme tek adım (21 Aralık) ----------
+
+    /** One quiet search at a time, behind the trailer. */
+    private val sourceWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "lexia-trailer-sources").apply { priority = Thread.MIN_PRIORITY }
+    }
+    private var sourcesFor = ""
+    /** What the search found for [sourcesFor]: the end card's line and its colour; null while searching or with nothing. */
+    private var sourceNote: Pair<String, Int>? = null
+    private var endStatus: TextView? = null
+
+    /**
+     * While the trailer plays, the film's sources are looked for quietly (12 s in, so the trailer's
+     * own start has the connection to itself); the end card then says the film is ready, gold
+     * "LeXia Referans" when one plays at its very best here, and İzle starts at once with them.
+     * Only a released film not only in cinemas, not in light mode, and only with a source add-on.
+     */
+    private fun prepareSources(p: Pick) {
+        if (p.key == sourcesFor) return
+        sourcesFor = p.key
+        sourceNote = null
+        if (Fx.lite || p.isSeries || p.id <= 0 || upcoming(p) || inCinemas(p)) return
+        val want = p.key
+        val tv = TvAbility.of(this)
+        val app = applicationContext
+        val min = prefs.playMinRes
+        handler.postDelayed({
+            if (isFinishing || sourcesFor != want) return@postDelayed
+            try {
+                sourceWorker.execute {
+                    if (sourcesFor != want) return@execute
+                    if (!(try { Housekeeping.hasSources(app) } catch (_: Exception) { false })) return@execute
+                    val found = try { Housekeeping.findSources(app, p) } catch (_: Exception) { emptyList() }
+                    val playable = found.count { it.tags.troubleOn(tv).isEmpty() && !it.tags.cinemaCopy && !it.tags.belowMin(min) }
+                    val reference = try { Reference.bestOf(found, p.title, tv, SourceMemory(app)) } catch (_: Exception) { null }
+                    val note = when {
+                        reference != null -> "LeXia Referans  ·  ${Reference.line(reference.tags)}" to QualityBadges.Tint.GOLD.idle
+                        playable > 0 -> "İzlemeye hazır  ·  $playable kaynak" to Color.parseColor("#34C759")
+                        else -> null
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || sourcesFor != want) return@runOnUiThread
+                        sourceNote = note
+                        showSourceNote()
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+            }
+        }, SOURCES_AFTER_MS)
+    }
+
+    /** The end card's line about the film's sources, when there is something good to say. */
+    private fun showSourceNote() {
+        val v = endStatus ?: return
+        val (text, color) = sourceNote ?: return
+        v.text = text
+        v.setTextColor(color)
+        if (v.visibility != View.VISIBLE) {
+            v.alpha = 0f
+            v.visibility = View.VISIBLE
+            v.animate().alpha(1f).setDuration(D.MED.toLong()).start()
+        }
+    }
+
     /** The trailer is over: the film's picture dimmed, what to do next and, in a marathon, the next one in 5 s. */
     private fun showEnd() {
         guide.hide(quick = true)
@@ -1944,6 +2013,15 @@ class TrailerActivity : Activity() {
             }
             if (releaseStatus.isNotEmpty()) card.addView(ui.text(releaseStatus, 24, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 18))
         }
+
+        // Ready to watch, or gold LeXia Referans: what the quiet search behind the trailer found.
+        val status = ui.label("")
+        status.letterSpacing = 0.12f
+        status.gravity = Gravity.CENTER
+        status.visibility = View.GONE
+        card.addView(status, ui.ll(ui.wrap, ui.wrap, top = 22))
+        endStatus = status
+        if (p != null && p.key == sourcesFor) showSourceNote()
 
         val row = ui.hbox()
         row.clipChildren = false
@@ -2060,6 +2138,7 @@ class TrailerActivity : Activity() {
         endCard = null
         endPlay = null
         endTitle = null
+        endStatus = null
         // The badges were lent to the card: back under the title.
         if (infoMeta.parent !== infoTitle.parent) {
             (infoMeta.parent as? android.view.ViewGroup)?.removeView(infoMeta)
@@ -2509,6 +2588,7 @@ class TrailerActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         finder.shutdownNow()
+        sourceWorker.shutdownNow()
         volumeFade?.cancel()
         playerView?.player = null
         exo?.let {

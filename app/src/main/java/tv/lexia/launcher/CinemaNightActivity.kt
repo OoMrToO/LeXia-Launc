@@ -703,9 +703,12 @@ class CinemaNightActivity : Activity() {
                 val found = try { Housekeeping.findSources(applicationContext, p) } catch (_: Exception) { emptyList() }
                 val min = prefs.playMinRes
                 val playable = found.count { it.tags.troubleOn(tv).isEmpty() && !it.tags.cinemaCopy && !it.tags.belowMin(min) }
+                // "LeXia Referans" (21 Aralık): one of them plays at its very best on this TV.
+                val reference = try { Reference.bestOf(found, p.title, tv, SourceMemory(applicationContext)) } catch (_: Exception) { null }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || ticket != searchFor) return@runOnUiThread
                     when {
+                        reference != null -> status("LeXia Referans  ·  ${Reference.line(reference.tags)}", QualityBadges.Tint.GOLD.idle, pulse = false)
                         playable > 0 -> status("Gösterime hazır  ·  $playable kaynak", Color.parseColor("#34C759"), pulse = false)
                         found.any { it.tags.belowMin(min) } && found.all { it.tags.belowMin(min) || it.tags.troubleOn(tv).isNotEmpty() } ->
                             status("Yalnızca düşük kaliteli kaynak bulundu", Color.parseColor("#FFB020"), pulse = false)
