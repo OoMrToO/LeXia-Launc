@@ -166,7 +166,8 @@ class Pick(
             }
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
-                safe(x.optString("backdrop"), imagePath), x.optString("reason"),
+                Looks.choose(safe(x.optString("backdrop"), imagePath), Looks.read(x.optJSONArray("looks"), kind, imagePath), Taste.known()),
+                x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
                 safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),

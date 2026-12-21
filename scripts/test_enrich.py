@@ -211,5 +211,67 @@ class GeminiFailureTest(unittest.TestCase):
         self.assertEqual(0, enrich.apply(self.doc(2), cache))
 
 
+
+class LooksTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = (enrich.look_paths, enrich.image_bytes, enrich.gemini_looks, enrich.look_calls)
+        enrich.look_paths = lambda x: ["/a.jpg", "/b.jpg", "/c.jpg"]
+        enrich.image_bytes = lambda p: b"jpeg"
+
+    def tearDown(self):
+        enrich.look_paths, enrich.image_bytes, enrich.gemini_looks, enrich.look_calls = self.saved
+
+    def film(self, i=1):
+        return {"type": "movie", "id": i, "title": f"Film {i}", "backdrop": "/a.jpg", "genres": ["Aksiyon", "Romantik", "Dram"]}
+
+    def test_each_genre_once_and_only_the_titles_own(self):
+        answers = [{"i": 0, "g": "Aksiyon"}, {"i": 1, "g": "Aksiyon"}, {"i": 2, "g": "Romantik"},
+                   {"i": 1, "g": "Korku"}, {"i": 9, "g": "Dram"}, {"i": True, "g": "Dram"}, "x"]
+        self.assertEqual([["/a.jpg", "Aksiyon"], ["/c.jpg", "Romantik"]],
+                         enrich.looks_of(answers, ["/a.jpg", "/b.jpg", "/c.jpg"], ["Aksiyon", "Romantik", "Dram"]))
+
+    def test_one_genre_alone_gives_no_choice(self):
+        self.assertEqual([], enrich.looks_of([{"i": 0, "g": "Aksiyon"}, {"i": 1, "g": ""}], ["/a.jpg", "/b.jpg"], ["Aksiyon", "Dram"]))
+
+    def test_asked_once_then_kept_and_put_in_the_list(self):
+        d = {"picks": [self.film()], "top10": [self.film()]}
+        asked = []
+        enrich.gemini_looks = lambda parts: asked.append(parts) or [{"i": 0, "g": "Aksiyon"}, {"i": 2, "g": "Romantik"}]
+        cache = {}
+        self.assertEqual(1, enrich.ask_looks(d, cache, "2026-12-21"))
+        # The pictures go as pictures, after the title and its genres.
+        self.assertEqual(1 + 2 * 3, len(asked[0]))
+        self.assertIn("inlineData", asked[0][2])
+        self.assertEqual(2, enrich.apply_looks(d, cache))
+        self.assertEqual([{"b": "/a.jpg", "g": "Aksiyon"}, {"b": "/c.jpg", "g": "Romantik"}], d["picks"][0]["looks"])
+        enrich.gemini_looks = lambda parts: self.fail("yeniden sordu")
+        self.assertEqual(0, enrich.ask_looks(d, cache, "2026-12-22"))
+        self.assertEqual("2026-12-22", cache["look:movie:1"]["seen"])
+        # The TV's ai.json takes "movie:1"-style keys only.
+        self.assertNotIn("movie:1", cache)
+
+    def test_a_limit_stops_the_questions_without_losing_the_list(self):
+        d = {"picks": [self.film(1), self.film(2)]}
+
+        def enough(parts):
+            raise enrich.Enough("tavan")
+        enrich.gemini_looks = enough
+        cache = {}
+        self.assertEqual(0, enrich.ask_looks(d, cache, "2026-12-21"))
+        self.assertEqual({}, cache)
+        self.assertEqual(0, enrich.apply_looks(d, cache))
+        self.assertNotIn("looks", d["picks"][0])
+
+    def test_a_title_with_one_genre_is_not_asked(self):
+        x = self.film()
+        x["genres"] = ["Dram"]
+        enrich.gemini_looks = lambda parts: self.fail("sordu")
+        self.assertEqual(0, enrich.ask_looks({"picks": [x]}, {}, "2026-12-21"))
+
+    def test_the_daily_ceiling(self):
+        enrich.look_calls = enrich.MAX_LOOK_CALLS
+        with self.assertRaises(enrich.Enough):
+            self.saved[2]([])  # the real one, before any request
+
 if __name__ == "__main__":
     unittest.main()
