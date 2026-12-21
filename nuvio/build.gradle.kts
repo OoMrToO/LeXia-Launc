@@ -9,6 +9,8 @@ plugins {
 }
 
 android {
+    // LeXia: android.util.Log and friends answer defaults in unit tests (as NuvioTV's own build).
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.nuvio.tv"
     compileSdk = 36
 
@@ -119,5 +121,18 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     // LeXia: unit tests of the player's plain rules (AutoSync), no Android needed.
     testImplementation("junit:junit:4.13.2")
+    // As NuvioTV's own tests (its app/build.gradle.kts), for its repository and player tests.
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+    testImplementation("io.mockk:mockk:1.13.12")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // The same Media3 build the app packs, for the player's own tests.
+    testImplementation(files(
+        "../app/libs/lib-common-release.aar",
+        "../app/libs/lib-datasource-release.aar",
+        "../app/libs/lib-datasource-okhttp-release.aar",
+        "../app/libs/lib-exoplayer-release.aar",
+        "../app/libs/lib-extractor-release.aar"
+    ))
+    testImplementation("com.google.guava:guava:33.3.1-android")
 }
 

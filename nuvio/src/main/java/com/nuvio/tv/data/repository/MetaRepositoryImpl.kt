@@ -470,7 +470,10 @@ class MetaRepositoryImpl @Inject constructor(
                         }
                     }
                     metaWithoutEpisodes?.let { cached ->
-                        addonMetaCache[cacheKey] = cached
+                        // LeXia: an addon that failed for a moment (not "no such item") may hold the
+                        // episodes; keep the episodeless meta only briefly so the next lookup asks again.
+                        addonMetaCache[cacheKey] = if (allMissing) cached else
+                            cached.copy(expiresAtMs = minOf(cached.expiresAtMs, System.currentTimeMillis() + MIN_META_TTL_MS))
                         return@async MetaLookupResult.Found(cached.meta)
                     }
                     // Comparing against the candidate list makes "every candidate was attempted"
