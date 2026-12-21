@@ -9,7 +9,7 @@ import org.json.JSONArray
  * worked out here: the last taste profile already made ([Taste.known]) is read as it is; without one,
  * without looks, or with no liked genre among them, the title's own picture stays.
  */
-object Looks {
+internal object Looks {
     class Look(val path: String, val genres: List<String>)
 
     /** The looks of a title, pictures that do not read as a TMDB path left out. */
