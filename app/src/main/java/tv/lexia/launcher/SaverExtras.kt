@@ -72,6 +72,41 @@ object SaverMemory {
 }
 
 /**
+ * Ekran koruyucu › "Dönüşümlü": a few trailers, then a few films' pictures, then trailers again.
+ * Both screensavers (the home screen's and the pages') count with it. A film whose trailer does not come
+ * takes no trailer's place.
+ */
+internal class SaverTurn {
+    private var count = 0
+
+    /** The next film may play its trailer (else its picture only). */
+    var trailers = true
+        private set
+
+    fun trailer() = step(TRAILERS)
+
+    fun picture() {
+        if (!trailers) step(PICTURES)
+    }
+
+    private fun step(of: Int) {
+        if (++count < of) return
+        count = 0
+        trailers = !trailers
+    }
+
+    companion object {
+        const val TRAILERS = 3
+        const val PICTURES = 6
+        /** Alternating goes on this long, then pictures only: not a whole night of video. */
+        const val LAST_MS = 3 * 60 * 60_000L
+
+        /** How long trailers may come for the chosen look; 0 never. */
+        fun lasts(style: String, plain: Long): Long = when (style) { "trailers" -> plain; "mix" -> LAST_MS; else -> 0L }
+    }
+}
+
+/**
  * "Sıradaki": between two trailers of the screensaver, a short card in the film's own colour with
  * its logo (or name), year, genres and IMDb, and the hint for Listem on the red key. It stays
  * while the trailer gets ready, at least two seconds, then the trailer comes up behind it.

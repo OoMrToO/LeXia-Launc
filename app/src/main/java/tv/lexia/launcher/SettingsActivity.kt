@@ -1311,6 +1311,8 @@ class SettingsActivity : Activity() {
     private fun rowName(id: String): String {
         val g = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val genre = if (g >= 0) GenreRows.names.getOrNull(g) else null
+        // The special day's row stands empty the rest of the year: which days it is for.
+        if (id == "special") return "Özel günler (Yılbaşı, Sevgililer Günü, Cadılar Bayramı)"
         return if (genre != null) "Sana göre: $genre" else Prefs.ROWS[id] ?: id
     }
 
@@ -1430,9 +1432,10 @@ class SettingsActivity : Activity() {
             choice(
                 "Görünüm",
                 "Fragman maratonu: filmlerin fragmanları sırayla, tam ekran oynar (sesi: Fragman sesi); köşede filmin küçük logosu. " +
-                    "Yarım saat sonra resimlere döner. Resimler: filmlerin resimleri yavaşça akar, saat ve bilgileriyle. " +
+                    "Yarım saat sonra resimlere döner. Dönüşümlü: birkaç fragman, sonra birkaç film resmi, sonra yine fragman; " +
+                    "3 saat sonra resimlerde kalır. Resimler: filmlerin resimleri yavaşça akar, saat ve bilgileriyle. " +
                     "Hafif modda her zaman resimler.",
-                listOf("trailers", "stills"), listOf("Fragman maratonu", "Resimler"),
+                listOf("trailers", "mix", "stills"), listOf("Fragman maratonu", "Dönüşümlü", "Resimler"),
                 { prefs.saverStyle }, { prefs.saverStyle = it }
             ),
             choice(

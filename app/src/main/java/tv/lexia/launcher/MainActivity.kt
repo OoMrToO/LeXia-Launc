@@ -188,6 +188,11 @@ class MainActivity : Activity() {
     private lateinit var bdayShelf: LinearLayout
     private lateinit var bdayRow: LinearLayout
     private var bdayList: List<Pick> = emptyList()
+    /** The special day's films (Yılbaşı…, [SpecialDays]); the row goes by itself when the day is over. */
+    private lateinit var specialShelf: LinearLayout
+    private lateinit var specialRow: LinearLayout
+    private var specialList: List<Pick> = emptyList()
+    private var specialDay = ""
     /** Films coming out digitally in the next weeks (pick.json "digital"): "Platforma geliyor" on the screensaver. */
     private var digitalList: List<Pick> = emptyList()
     /** The screensaver's own heading for films it took from Senin için, Top 10, Listem…: film key to words. */
@@ -621,6 +626,10 @@ class MainActivity : Activity() {
         bdayShelf = bday.first
         bdayRow = bday.second
         root.addView(bdayShelf, ui.ll(m, ui.u(POSTER_H)))
+        val special = topBlock("")
+        specialShelf = special.first
+        specialRow = special.second
+        root.addView(specialShelf, ui.ll(m, ui.u(POSTER_H)))
         for (i in 0 until 3) {
             val g = topBlock("")
             genreShelves.add(g.first)
@@ -1251,6 +1260,7 @@ class MainActivity : Activity() {
         refreshLike()
         refreshForYou()
         refreshNewRows()
+        refreshSpecial()
         showTopRows()
     }
 
@@ -1268,6 +1278,7 @@ class MainActivity : Activity() {
         shelf.visibility = vis("list", prefs.watchlist.isNotEmpty() || (on && top10.isNotEmpty()))
         localShelf.visibility = vis("local", localList.isNotEmpty() && on)
         bdayShelf.visibility = vis("bday", bdayList.size >= BDAY_MIN && on)
+        specialShelf.visibility = vis("special", specialRow.childCount > 0 && on && SpecialDays.now()?.id == specialDay)
         likeShelf.visibility = vis("like", likeList.size >= 4 && on)
         forYouShelf.visibility = vis("foryou", forYou.size >= 4 && on)
         seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
@@ -1557,6 +1568,7 @@ class MainActivity : Activity() {
         "g3" -> genreShelves[2] to ui.u(POSTER_H)
         "local" -> localShelf to ui.u(POSTER_H)
         "bday" -> bdayShelf to ui.u(POSTER_H)
+        "special" -> specialShelf to ui.u(POSTER_H)
         "like" -> likeShelf to ui.u(POSTER_H)
         "foryou" -> forYouShelf to ui.u(POSTER_H)
         "season" -> seasonShelf to ui.u(POSTER_H)
@@ -2963,6 +2975,7 @@ class MainActivity : Activity() {
     }
 
     private fun rowTitle(id: String): String? {
+        if (id == "special") return (specialShelf.getChildAt(0) as? TextView)?.text?.toString()
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
         return if (g != null) "Sana göre: $g" else Prefs.ROWS[id]
@@ -4986,10 +4999,15 @@ class MainActivity : Activity() {
         Housekeeping.prefetch(this)
         Housekeeping.warmPictures(this)
         // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
-        saverTrailersUntil = if (prefs.saverStyle == "trailers" && !saverLite) System.currentTimeMillis() + SAVER_TRAILERS_MS else 0L
+        // "Dönüşümlü": a few trailers, a few pictures, in turn.
+        val lasts = if (saverLite) 0L else SaverTurn.lasts(prefs.saverStyle, SAVER_TRAILERS_MS)
+        saverTrailersUntil = if (lasts > 0) System.currentTimeMillis() + lasts else 0L
+        saverTurn = if (prefs.saverStyle == "mix") SaverTurn() else null
         handler.removeCallbacks(saverTrailer)
         if (saverTrailersOn()) handler.postDelayed(saverTrailer, 2_500)
     }
+
+    private var saverTurn: SaverTurn? = null
 
     private fun saverTrailersOn() = idle && System.currentTimeMillis() < saverTrailersUntil
 
@@ -5010,6 +5028,7 @@ class MainActivity : Activity() {
         if (p.homeTrailer.isBlank()) return
         // Shown lately: its picture only, unless every film's trailer was.
         if (!SaverMemory.allow(prefs, picks, p)) return
+        saverTurn?.trailer()
         handler.removeCallbacks(rotate)
         progressAnim?.cancel()
         saverShown = false
@@ -5640,6 +5659,43 @@ class MainActivity : Activity() {
         )
     }
 
+    /**
+     * The special day's row: what is kept at once, a fresh list when it is old; read, asked and
+     * ordered by taste off the main thread. The cards are drawn again only when the films changed.
+     */
+    private fun refreshSpecial() {
+        val day = SpecialDays.now()
+        if (day == null || "special" in prefs.hiddenRows || Remote.rowOff("special")) {
+            if (specialRow.childCount > 0) {
+                specialRow.removeAllViews()
+                specialList = emptyList()
+            }
+            return
+        }
+        val skip = skipNow
+        Perf.later("special-day") {
+            fun show(films: List<Pick>) {
+                val taste = Taste.cached(this)
+                val list = SpecialDays.row(films, skip) { taste.fit(it) }
+                if (list.size < SpecialDays.MIN) return
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (specialDay == day.id && list.map { it.key } == specialList.map { it.key } && specialRow.childCount > 0) return@runOnUiThread
+                    // The remote on one of its posters: not taken away under it, drawn at the next refresh.
+                    if (specialRow.hasFocus()) return@runOnUiThread
+                    specialDay = day.id
+                    specialList = list
+                    (specialShelf.getChildAt(0) as? TextView)?.text = day.title
+                    specialRow.removeAllViews()
+                    for (p in list) specialRow.addView(posterCard(p, "special", "", scoreLine(p)))
+                    showTopRows()
+                }
+            }
+            show(SpecialDays.kept(this, day))
+            SpecialDays.refresh(this, day)?.let { show(it) }
+        }
+    }
+
     /** Films like the liked ones (their own "similar" lists), not watched, turned down or liked already. */
     private fun refreshLike() {
         val liked = prefs.liked.keys
@@ -5974,7 +6030,9 @@ class MainActivity : Activity() {
         if (::heroTrailer.isInitialized) heroTrailer.stop()
         queueHeroTrailer()
         handler.removeCallbacks(saverTrailer)
-        if (saverTrailersOn()) handler.postDelayed(saverTrailer, 1_500)
+        if (saverTrailersOn()) {
+            if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
+        }
         buildProgress()
         schedule()
         loadBackdrop(pickIndex)

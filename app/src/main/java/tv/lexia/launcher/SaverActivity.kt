@@ -75,7 +75,9 @@ class SaverActivity : Activity() {
         }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
         // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
         val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity")
-        trailer = if (prefs.saverStyle == "trailers" && !noTrailers) HeroTrailer(this, film).also { t ->
+        val lasts = if (noTrailers) 0L else SaverTurn.lasts(prefs.saverStyle, 30 * 60_000L)
+        turn = if (prefs.saverStyle == "mix") SaverTurn() else null
+        trailer = if (lasts > 0) HeroTrailer(this, film).also { t ->
             // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
             t.height = HeroTrailer.fullScreen(this)
             t.onStutter = { t.stepDown() }
@@ -116,7 +118,7 @@ class SaverActivity : Activity() {
                 if (other != null) t.start(other) else onTrailerDone()
             }
         } else null
-        trailersUntil = if (trailer != null) System.currentTimeMillis() + 30 * 60_000L else 0L
+        trailersUntil = if (trailer != null) System.currentTimeMillis() + lasts else 0L
         words = wordsBlock()
         stage.addView(words, FrameLayout.LayoutParams(-1, -1))
         captions = androidx.media3.ui.SubtitleView(this)
@@ -222,6 +224,9 @@ class SaverActivity : Activity() {
         films.getOrNull(index)?.let { SaverMemory.mark(prefs, it.key, cut) }
     }
 
+    /** "Dönüşümlü": whose turn it is, trailers or pictures; null otherwise. */
+    private var turn: SaverTurn? = null
+
     /** The film's other trailers, tried in turn when the first would not open. */
     private val spare = ArrayList<String>()
 
@@ -242,7 +247,8 @@ class SaverActivity : Activity() {
         index = ((i % films.size) + films.size) % films.size
         // While trailers play, a film whose trailer would not come (none, or already seen while
         // others are not) is passed over: no picture left standing without its trailer (TV, 17 Aralık).
-        if (trailer != null && System.currentTimeMillis() < trailersUntil) {
+        val trailersNow = System.currentTimeMillis() < trailersUntil && turn?.trailers != false
+        if (trailer != null && trailersNow) {
             val ok = SaverMemory.allowed(prefs, films)
             fun comes(p: Pick) = p.homeTrailer.isNotBlank() && ok(p)
             if (!comes(films[index])) (1 until films.size).map { (index + it) % films.size }.firstOrNull { comes(films[it]) }?.let { index = it }
@@ -265,7 +271,9 @@ class SaverActivity : Activity() {
         setWords(p)
         val sec = prefs.saverSec.coerceAtLeast(8)
         val t = trailer
-        if (t != null && System.currentTimeMillis() < trailersUntil && p.homeTrailer.isNotBlank() && SaverMemory.allow(prefs, films, p)) {
+        if (!trailersNow) turn?.picture()
+        if (t != null && trailersNow && p.homeTrailer.isNotBlank() && SaverMemory.allow(prefs, films, p)) {
+            turn?.trailer()
             main.postDelayed({
                 if (!isFinishing && films.getOrNull(index) === p) {
                     if (started++ > 0) {

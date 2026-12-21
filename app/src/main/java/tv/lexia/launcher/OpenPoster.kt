@@ -1,0 +1,408 @@
+package tv.lexia.launcher
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.view.Choreographer
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+
+/**
+ * "Açılan afiş": a poster the remote rests on for a second opens sideways into the film's wide
+ * scene, its neighbours sliding softly aside; a little later its silent trailer starts inside.
+ *
+ * The row itself is never laid out again: one card, made once, lies over the poster and only its
+ * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. One
+ * trailer player, small picture; a TV it is heavy on keeps the opening and loses the trailer.
+ */
+internal class OpenPoster(private val activity: Activity, private val ui: Ui, private val frame: FrameLayout, private val prefs: Prefs) {
+
+    /** The card: always its full size, showing only [shown] of itself. */
+    private inner class Card : FrameLayout(activity) {
+        val shown = RectF()
+        private val radius = ui.uf(D.CARD)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ui.uf(3)
+            color = Color.argb(220, 255, 255, 255)
+        }
+        private val line = RectF()
+
+        init {
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) =
+                    o.setRoundRect(shown.left.toInt(), shown.top.toInt(), shown.right.toInt(), shown.bottom.toInt(), radius)
+            }
+        }
+
+        fun tint(c: Int) {
+            edge.color = if (c != 0) Fx.blend(c, Color.WHITE, 0.15f) else Color.argb(220, 255, 255, 255)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val h = edge.strokeWidth / 2
+            line.set(shown.left + h, shown.top + h, shown.right - h, shown.bottom - h)
+            canvas.drawRoundRect(line, radius - h, radius - h, edge)
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val scenes = Workers.single()
+    private val ease = DecelerateInterpolator(2f)
+
+    private var card: Card? = null
+    private lateinit var scene: ImageView
+    private lateinit var cover: ImageView
+    private lateinit var filmStage: FrameLayout
+    private lateinit var name: android.widget.TextView
+    private lateinit var facts: android.widget.TextView
+    private var trailer: HeroTrailer? = null
+
+    private var film: Pick? = null
+    private var poster: View? = null
+    private var cell: View? = null
+    private var asked = 0
+    private var opened = 0f
+    private var move: ValueAnimator? = null
+    /** Neighbours and how far each is slid when the card is fully open. */
+    private var slid: List<Pair<View, Float>> = emptyList()
+    private val baseAt = IntArray(2)
+    private val nowAt = IntArray(2)
+
+    /** The open card, for the film page to grow out of; null while closed. */
+    val open: View? get() = card?.takeIf { opened > 0.95f && film != null && move == null }
+
+    /** Asked just before a frame is drawn, so a scroll and a page laid out again are both followed at once. */
+    private val follow = ViewTreeObserver.OnPreDrawListener { track(); true }
+
+    // ---------- The remote ----------
+
+    /** The remote is on [on], the poster of [p]. */
+    fun rest(on: View, p: Pick) {
+        drop()
+        if (Fx.lite || p.backdrop.isBlank()) return
+        poster = on
+        film = p
+        val mine = ++asked
+        main.postDelayed({ if (mine == asked) load(p, mine) }, LOAD_MS)
+    }
+
+    /** The remote left [on]: the card closes back into the poster. */
+    fun leave(on: View) {
+        if (poster === on) drop()
+    }
+
+    /** Closes softly; whatever was on its way is forgotten. */
+    fun drop() {
+        asked++
+        main.removeCallbacksAndMessages(null)
+        stopTrailer()
+        film = null
+        if (card == null || opened == 0f && move == null) {
+            poster = null
+            return
+        }
+        run(0f, CLOSE_MS)
+    }
+
+    /** Closes at once (the page is left or drawn again). */
+    fun shut() {
+        asked++
+        main.removeCallbacksAndMessages(null)
+        stopTrailer()
+        film = null
+        move?.cancel()
+        closed()
+    }
+
+    fun release() {
+        shut()
+        trailer?.release()
+        trailer = null
+        scenes.shutdownNow()
+    }
+
+    // ---------- Opening ----------
+
+    private fun may(mine: Int) = mine == asked && !activity.isFinishing && !activity.isDestroyed &&
+        !Fx.lite && activity.hasWindowFocus() && poster?.isFocused == true
+
+    private fun load(p: Pick, mine: Int) {
+        if (!may(mine) || scenes.isShutdown) return
+        val began = SystemClock.uptimeMillis()
+        val size = Img.backdropSize(activity.resources.displayMetrics.widthPixels)
+        scenes.execute {
+            if (mine != asked) return@execute
+            // The file the picture behind the page uses, when it is on disk already; else a small one of its own.
+            val behind = "https://image.tmdb.org/t/p/$size${p.backdrop}"
+            val b = Net.bitmap(if (Net.onDisk(behind)) behind else "https://image.tmdb.org/t/p/w780${p.backdrop}", ui.u(HEIGHT * 16 / 9), true) { mine == asked } ?: return@execute
+            val tone = Fx.accent(b)
+            main.post {
+                if (mine != asked) return@post
+                val left = OPEN_MS - LOAD_MS - (SystemClock.uptimeMillis() - began)
+                main.postDelayed({ if (may(mine)) openUp(p, b, tone, mine) }, left.coerceAtLeast(0L))
+            }
+        }
+    }
+
+    private fun build(): Card {
+        card?.let { return it }
+        val c = Card()
+        scene = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        c.addView(scene, ui.fl(ui.match, ui.match))
+        filmStage = FrameLayout(activity)
+        c.addView(filmStage, ui.fl(ui.match, ui.match))
+        val shade = View(activity)
+        shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(215, 0, 0, 0), Color.TRANSPARENT)
+        c.addView(shade, ui.fl(ui.match, ui.u(150), Gravity.BOTTOM))
+        val words = ui.vbox()
+        name = ui.text("", 28, C.TEXT, 800)
+        name.maxLines = 1
+        name.ellipsize = TextUtils.TruncateAt.END
+        words.addView(name)
+        facts = ui.text("", 18, C.TEXT2, 600)
+        facts.maxLines = 1
+        facts.ellipsize = TextUtils.TruncateAt.END
+        words.addView(facts, ui.ll(ui.match, ui.wrap, top = 4))
+        c.addView(words, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { setMargins(ui.u(24), 0, ui.u(24), ui.u(20)) })
+        // On top, the poster it grows out of; it melts into the scene.
+        cover = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        c.addView(cover, FrameLayout.LayoutParams(1, 1))
+        c.isFocusable = false
+        c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        c.visibility = View.GONE
+        c.elevation = ui.uf(24)
+        card = c
+        return c
+    }
+
+    private fun openUp(p: Pick, b: android.graphics.Bitmap, tone: Int, mine: Int) {
+        val from = poster ?: return
+        val row = rowOf(from) ?: return
+        val own = row.second
+        // An older card still closing: put away first.
+        move?.cancel()
+        closed()
+        val c = build()
+        from.getLocationInWindow(nowAt)
+        val frameAt = IntArray(2)
+        frame.getLocationInWindow(frameAt)
+        // The poster as drawn, its focus lift included.
+        val w0 = from.width * from.scaleX
+        val h0 = from.height * from.scaleY
+        val x0 = (nowAt[0] - frameAt[0]).toFloat()
+        val y0 = (nowAt[1] - frameAt[1]).toFloat()
+        val full = h0 * 16f / 9f
+        if (w0 < 1f || full <= w0) return
+        val edge = ui.uf(60)
+        // It opens to the right; near the screen's end as much to the left as is missing.
+        val left = shiftLeft(x0, full, frame.width.toFloat(), edge)
+        if (c.parent == null) frame.addView(c, FrameLayout.LayoutParams(full.toInt(), h0.toInt()))
+        else c.layoutParams = c.layoutParams.also { it.width = full.toInt(); it.height = h0.toInt() }
+        c.translationX = x0 - left
+        c.translationY = y0
+        base = x0 - left to y0
+        own.getLocationInWindow(baseAt)
+        start = RectF(left, 0f, left + w0, h0)
+        size = full to h0
+        scene.setImageBitmap(b)
+        c.tint(tone)
+        name.text = p.title
+        facts.text = p.details(2)
+        cover.setImageDrawable(picture(from))
+        cover.layoutParams = (cover.layoutParams as FrameLayout.LayoutParams).also {
+            it.width = w0.toInt(); it.height = h0.toInt(); it.leftMargin = left.toInt()
+        }
+        val at = row.first.indexOfChild(own)
+        slid = (0 until row.first.childCount).filter { it != at }.map { i ->
+            row.first.getChildAt(i) to (if (i < at) -left else full - w0 - left)
+        }.filter { (v, dx) -> near(v, dx, frameAt[0]) }
+        // Its name stands inside the card now: the lines under the poster step back.
+        under = (from.parent as? ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it !== from } }.orEmpty()
+        cell = own
+        c.visibility = View.VISIBLE
+        frame.viewTreeObserver.addOnPreDrawListener(follow)
+        place(0f)
+        run(1f, GROW_MS)
+        main.postDelayed({ if (may(mine)) startTrailer(p, mine) }, TRAILER_MS)
+    }
+
+    private var base = 0f to 0f
+    private var size = 0f to 0f
+    private var start = RectF()
+    private var under: List<View> = emptyList()
+
+    /** Only the neighbours on the screen (or coming onto it) are slid. */
+    private fun near(v: View, dx: Float, frameX: Int): Boolean {
+        v.getLocationInWindow(nowAt)
+        val x = (nowAt[0] - frameX).toFloat()
+        return x + v.width + dx.coerceAtLeast(0f) > -v.width && x + dx.coerceAtMost(0f) < frame.width + v.width
+    }
+
+    /** The row a poster stands in, and its own place in that row. */
+    private fun rowOf(v: View): Pair<ViewGroup, View>? {
+        var child = v
+        repeat(5) {
+            val g = child.parent as? ViewGroup ?: return null
+            // A sliding row, or one line of the filtered grid (not the number-and-poster pair of Top 10).
+            val line = g is LinearLayout && g.orientation == LinearLayout.HORIZONTAL
+            if (line && (g.parent is HorizontalScrollView || g.parent?.parent is android.widget.ScrollView)) return g to child
+            child = g
+        }
+        return null
+    }
+
+    private fun picture(v: View): android.graphics.drawable.Drawable? {
+        if (v is ImageView) return v.drawable?.let { it.constantState?.newDrawable(activity.resources) ?: it }
+        if (v is ViewGroup) for (i in 0 until v.childCount) picture(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun run(to: Float, ms: Long) {
+        move?.cancel()
+        val from = opened
+        val a = ValueAnimator.ofFloat(from, to)
+        a.duration = (ms * kotlin.math.abs(to - from)).toLong().coerceAtLeast(1L)
+        a.interpolator = ease
+        a.addUpdateListener { place(it.animatedValue as Float) }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            private var stopped = false
+            override fun onAnimationCancel(animation: android.animation.Animator) { stopped = true }
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (move === a) move = null
+                if (!stopped && to == 0f) closed()
+            }
+        })
+        move = a
+        a.start()
+    }
+
+    /** Everything at [t]: 0 the poster, 1 the wide scene. No layout: outline, places and light only. */
+    private fun place(t: Float) {
+        val c = card ?: return
+        opened = t
+        c.shown.set(start.left * (1 - t), 0f, start.right + (size.first - start.right) * t, size.second)
+        c.invalidateOutline()
+        c.invalidate()
+        cover.alpha = (1f - t * 1.7f).coerceIn(0f, 1f)
+        for ((v, dx) in slid) v.translationX = dx * t
+        for (v in under) v.alpha = 1f - t
+    }
+
+    /** The list moved under the card: it goes with its poster (nothing is redrawn while it stands still). */
+    private fun track() {
+        val c = card ?: return
+        val own = cell ?: return
+        if (!own.isAttachedToWindow) return
+        own.getLocationInWindow(nowAt)
+        c.translationX = base.first + (nowAt[0] - baseAt[0])
+        c.translationY = base.second + (nowAt[1] - baseAt[1])
+    }
+
+    private fun closed() {
+        val c = card ?: return
+        if (cell == null) return
+        place(0f)
+        frame.viewTreeObserver.removeOnPreDrawListener(follow)
+        slid = emptyList()
+        under = emptyList()
+        cell = null
+        if (film == null) poster = null
+        c.visibility = View.GONE
+        // The pictures are let go; the empty card stays for the next poster.
+        scene.setImageDrawable(null)
+        cover.setImageDrawable(null)
+    }
+
+    // ---------- The silent trailer ----------
+
+    private fun startTrailer(p: Pick, mine: Int) {
+        // Two embedded players are too much for a TV short of memory: there the scene stays.
+        if (!prefs.heroTrailer || heavyUntil > SystemClock.elapsedRealtime() || Perf.tight && YouTubeStreams.blocked()) return
+        val id = p.homeTrailer
+        if (id.isBlank()) return
+        val t = trailer ?: HeroTrailer(activity, filmStage).also {
+            it.height = TRAILER_HEIGHT
+            trailer = it
+        }
+        t.onShowing = { on -> if (on && mine == asked) watch(mine) }
+        t.start(id)
+    }
+
+    private fun stopTrailer() {
+        watching?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        watching = null
+        trailer?.let { if (it.active) it.stop() }
+    }
+
+    private var watching: Choreographer.FrameCallback? = null
+
+    /** The trailer's first seconds: many late frames, and this TV shows the scene only from now on. */
+    private fun watch(mine: Int) {
+        if (watching != null) return
+        val began = SystemClock.uptimeMillis()
+        var last = 0L
+        var frames = 0
+        var late = 0
+        val tick = object : Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                if (watching !== this || mine != asked) return
+                if (last > 0L) {
+                    frames++
+                    if (now - last > 50_000_000L) late++
+                }
+                last = now
+                when {
+                    FilmMood.heavy(frames, late) -> {
+                        heavyUntil = SystemClock.elapsedRealtime() + REST_MS
+                        stopTrailer()
+                    }
+                    SystemClock.uptimeMillis() - began < WATCH_MS -> Choreographer.getInstance().postFrameCallback(this)
+                    else -> watching = null
+                }
+            }
+        }
+        watching = tick
+        Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    companion object {
+        /** The scene is fetched only after this long on one poster, and opens after a second. */
+        internal const val LOAD_MS = 550L
+        internal const val OPEN_MS = 1_000L
+        private const val GROW_MS = 420L
+        private const val CLOSE_MS = 220L
+        /** From the opening to the silent trailer. */
+        internal const val TRAILER_MS = 2_500L
+        private const val TRAILER_HEIGHT = 480
+        private const val WATCH_MS = 4_000L
+        private const val REST_MS = 3L * 24 * 60 * 60 * 1000
+        /** A lifted poster's height, in design units. */
+        private const val HEIGHT = 324
+        /** Main thread only; for the whole app. */
+        private var heavyUntil = 0L
+
+        /** How far left of the poster at [x] a card [full] wide begins, to stay [edge] inside a screen [screen] wide. */
+        internal fun shiftLeft(x: Float, full: Float, screen: Float, edge: Float): Float =
+            (x + full - (screen - edge)).coerceIn(0f, (x - edge).coerceAtLeast(0f))
+    }
+}

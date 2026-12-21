@@ -135,7 +135,7 @@ internal object YouTubeStreams {
             if (until > blockedUntil) blockedUntil = until
             // Only when trailers play by themselves here (behind the pages, or in the screensaver).
             val prefs = Prefs(app)
-            if (blocked() && !Fx.lite && (prefs.heroTrailer || prefs.saverStyle == "trailers")) HeroWeb.warm(app)
+            if (blocked() && !Fx.lite && (prefs.heroTrailer || prefs.saverStyle != "stills")) HeroWeb.warm(app)
         }
     }
 
