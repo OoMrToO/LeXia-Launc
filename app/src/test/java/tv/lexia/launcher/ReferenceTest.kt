@@ -53,3 +53,17 @@ class ReferenceTest {
         assertFalse(earns(tags(source = "CAM")))
     }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34], application = android.app.Application::class)
+class ReferenceFoundTest {
+    @Test fun aSiteNeverPlayedHereEarnsNothingYet() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val tv = TvAbility.Ability(2160, true, false, true, false, true, false, TvAbility.Sound(setOf("eac3"), emptySet(), ""))
+        val t = StreamTags(2160, "HDR", "HEVC", "Dolby Digital+", "5.1", "WEB-DL", "", false, 0L)
+        val s = MediaStream(addonName = "Anthology", name = "Anthology 2160p", description = "2160p HDR HEVC DDP 5.1 WEB-DL",
+            url = "https://x.example/a.mkv", headers = emptyMap(), subtitles = emptyList())
+        org.junit.Assert.assertNull(Reference.bestOf(listOf(s), "Film", tv, SourceMemory(ctx)))
+        org.junit.Assert.assertEquals("4K  ·  HDR  ·  DOLBY DIGITAL+", Reference.line(t))
+    }
+}

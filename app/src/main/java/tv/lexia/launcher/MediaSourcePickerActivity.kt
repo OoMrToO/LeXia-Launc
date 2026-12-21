@@ -41,6 +41,22 @@ import java.util.concurrent.Future
 class MediaSourcePickerActivity : Activity() {
 
     companion object {
+        private val sourceQuality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
+
+        /**
+         * The site a source is from, as the list shows it and [SourceMemory] keeps it ("Anthology"):
+         * its own name, or its add-on's when the name is just the film's title. Also for Sinema
+         * Gecesi and the trailer's end card, which weigh the same sources ([Reference]).
+         */
+        internal fun siteName(stream: MediaStream, filmTitle: String): String {
+            val tr = Locale.forLanguageTag("tr-TR")
+            val raw = stream.name.replace('\n', ' ').trim()
+            val base = raw.substringBefore(" - ").trim().replace(sourceQuality, "").trim().ifBlank { raw }
+            val filmName = filmTitle.trim().lowercase(tr)
+            val isFilm = filmName.isNotBlank() && base.lowercase(tr).let { it == filmName || it.startsWith(filmName) }
+            return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
+        }
+
         private const val EXTRA_FILM = "media.pick"
         private const val EXTRA_RESUME = "media.resume"
         private const val REQUEST_PLAY = 41
@@ -2574,20 +2590,11 @@ class MediaSourcePickerActivity : Activity() {
 
     /** Worked out once per source (the list sorts and draws asks it many times per source). */
     private val sourceNames = java.util.IdentityHashMap<MediaStream, String>()
-    private val sourceQuality = Regex("""(?i)\s*[-–|·]?\s*(\d{3,4}p|4k|2160p|uhd|fhd|hd|sd|cam)\b.*$""")
 
     private fun sourceName(stream: MediaStream): String =
         synchronized(sourceNames) { sourceNames[stream] } ?: workOutSourceName(stream).also { synchronized(sourceNames) { sourceNames[stream] = it } }
 
-    private fun workOutSourceName(stream: MediaStream): String {
-        val tr = Locale.forLanguageTag("tr-TR")
-        val quality = sourceQuality
-        val raw = stream.name.replace('\n', ' ').trim()
-        val base = raw.substringBefore(" - ").trim().replace(quality, "").trim().ifBlank { raw }
-        val filmName = film.title.trim().lowercase(tr)
-        val isFilm = filmName.isNotBlank() && base.lowercase(tr).let { it == filmName || it.startsWith(filmName) }
-        return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
-    }
+    private fun workOutSourceName(stream: MediaStream): String = siteName(stream, film.title)
 
     /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
     private fun siteKey(stream: MediaStream): String = sourceName(stream).trim().lowercase(Locale.forLanguageTag("tr-TR"))

@@ -18,6 +18,23 @@ internal object Reference {
         return surround(t)
     }
 
+    /**
+     * The found source that earns it, the sharpest first; null when none does. For pages that only
+     * hold found sources (Sinema Gecesi, the trailer's end card); reads [memory] only.
+     */
+    fun bestOf(found: List<MediaStream>, filmTitle: String, tv: TvAbility.Ability?, memory: SourceMemory): MediaStream? =
+        found.asSequence().filter { s ->
+            val site = MediaSourcePickerActivity.siteName(s, filmTitle)
+            earns(s.tags, tv, memory.proven(site), memory.fast(site), memory.unreliable(site))
+        }.maxByOrNull { it.tags.resolution }
+
+    /** "4K · DOLBY VISION · ATMOS", what the seal stands on, for one line. */
+    fun line(t: StreamTags): String = listOfNotNull(
+        t.resolutionName.takeIf { t.resolution >= 1080 },
+        t.hdr.takeIf { it.isNotEmpty() }?.uppercase(java.util.Locale.ROOT),
+        (t.audio.takeIf { it.isNotEmpty() } ?: t.channels.takeIf { it.isNotEmpty() })?.uppercase(java.util.Locale.ROOT)
+    ).joinToString("  ·  ")
+
     /** The source's HDR as this screen shows it (Dolby Vision through its HDR10 layer counts). */
     private fun showsHdr(t: StreamTags, tv: TvAbility.Ability): Boolean = when (t.hdr) {
         "Dolby Vision" -> tv.dolbyVision || (t.hdrFallback && tv.hdr10)
