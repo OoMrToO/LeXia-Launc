@@ -27,6 +27,7 @@ class Prefs(ctx: Context) {
 
         /** Rows below the apps: id to name, in their default order. */
         val ROWS = linkedMapOf(
+            "special" to "Özel gün filmleri",
             "foryou" to "Senin için",
             "follow" to "Takip ettiklerin",
             "platnew" to "Platformlara yeni gelenler",

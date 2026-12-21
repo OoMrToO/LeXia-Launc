@@ -177,6 +177,19 @@ class TrailerActivity : Activity() {
             marathon(a, ok.map { bestTrailer(it) }, ok.map { it.title })
         }
 
+        /** Handed to the page that [flow] opens. */
+        private var pendingFlow: TrailerFlow? = null
+
+        /**
+         * "Fragman akışı": trailers in the owner's taste, one after another, no list to choose and no
+         * last one. [first]: its first titles, already taken from [flow] (off the main thread).
+         */
+        internal fun flow(a: Activity, flow: TrailerFlow, first: List<Pick>) {
+            if (first.none { ID.matches(it.trailer) }) return
+            pendingFlow = flow
+            marathon(a, first)
+        }
+
         /** Several trailers one after another ("Fragman maratonu"); a trailer that cannot play is skipped. */
         fun marathon(a: Activity, ids: List<String>, titles: List<String>) {
             val ok = ids.indices.filter { ID.matches(ids[it]) }
@@ -339,6 +352,15 @@ class TrailerActivity : Activity() {
     private var list: List<String> = emptyList()
     private var titles: List<String> = emptyList()
     private var at = 0
+    /** "Fragman akışı": where the next trailers come from; null in a marathon or for one trailer. */
+    private var flow: TrailerFlow? = null
+    private var flowFilling = false
+    /** The page is already turning to the next trailer (the end is told more than once). */
+    private var flowTurning = false
+    /** The trailer on screen did play; how many in a row did not; how many went by with no key pressed. */
+    private var flowPlayed = false
+    private var flowMisses = 0
+    private var flowAlone = 0
     /** The films being played, when the opener gave them (same order as [list]). */
     private var films: List<Pick> = emptyList()
     /** The remote is on the buttons (▲); otherwise its keys run the trailer. */
@@ -508,6 +530,8 @@ class TrailerActivity : Activity() {
         Taste.looked()
         films = pendingFilms
         pendingFilms = emptyList()
+        flow = pendingFlow
+        pendingFlow = null
         // Which films are only in cinemas: their "Filmi izle" does not show.
         Thread {
             cinemaNow = DetailActivity.cinemaLists(applicationContext)?.first ?: emptySet()
@@ -1237,7 +1261,7 @@ class TrailerActivity : Activity() {
     /** Title, badges and buttons for the trailer on screen. */
     private fun bindFilm() {
         val p = film()
-        infoLabel.text = if (list.size > 1) "FRAGMAN MARATONU  ·  ${at + 1} / ${list.size}" else "FRAGMAN"
+        infoLabel.text = if (flow != null) "FRAGMAN AKIŞI  ·  SANA GÖRE" else if (list.size > 1) "FRAGMAN MARATONU  ·  ${at + 1} / ${list.size}" else "FRAGMAN"
         infoTitle.text = p?.title ?: currentTitle
         infoTitle.visibility = View.VISIBLE
         infoLogo.visibility = View.GONE
@@ -1298,7 +1322,7 @@ class TrailerActivity : Activity() {
             }
             filmColor(p)
             loadGuideFacts(p)
-            prepareSources(p)
+            if (flow == null) prepareSources(p) // the endless flow has no end card to say it on
         }
         // Buttons: İzle, then round glass ones named below (list or remind, details, trailers, language, subtitles, cast).
         buttons.removeAllViews()
@@ -1352,7 +1376,8 @@ class TrailerActivity : Activity() {
             "◀ ▶  sar",
             "ⓘ  bilgi".takeIf { buttons.childCount > 0 },
             "▲  seçenekler".takeIf { buttons.childCount > 0 },
-            "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE }
+            "▼  sıradaki".takeIf { nextCard.visibility == View.VISIBLE },
+            "Kırmızı  listem".takeIf { flow != null && buttons.childCount > 0 }
         ).joinToString("     ")
     }
 
@@ -1436,6 +1461,10 @@ class TrailerActivity : Activity() {
 
     private fun onPlaying() {
         playing = true
+        flowPlayed = true
+        flowMisses = 0
+        // The next handful, once this one is on screen (not while the page opens).
+        fillFlow()
         paused = false
         hideStill()
         if (card.showing) {
@@ -1598,6 +1627,17 @@ class TrailerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val back = event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (event.action == KeyEvent.ACTION_DOWN) flowAlone = 0
+        // Kırmızı tuş: the film into Listem (or out), as on the screensaver; the trailer goes on.
+        if (event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            val p = film() ?: return super.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val added = SaverMemory.toggleList(prefs, p)
+                Glass.toast(this, SaverMemory.said(p, added))
+                listLabel?.invoke()
+            }
+            return true
+        }
         // The end card has buttons: the remote moves between them; Geri closes.
         if (endCard != null) {
             if (back) {
@@ -1660,7 +1700,12 @@ class TrailerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> skip(-step)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> skip(step)
             KeyEvent.KEYCODE_DPAD_UP -> if (buttons.childCount > 0) { enterButtons(); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> if (list.size > 1 && at < list.size - 1) { nextTrailer(); return true } else return super.dispatchKeyEvent(event)
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> if (list.size > 1 && at < list.size - 1) {
+                // Passed by before it opened: not a trailer that would not play.
+                flowMisses = -1
+                nextTrailer()
+                return true
+            } else return super.dispatchKeyEvent(event)
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> return super.dispatchKeyEvent(event)
             else -> return super.dispatchKeyEvent(event)
         }
@@ -1839,6 +1884,8 @@ class TrailerActivity : Activity() {
     }
 
     /** "Listeme ekle" (or, before its release, "Çıkınca haber ver"), as a round button that switches. */
+    private var listLabel: (() -> Unit)? = null
+
     private fun listButton(p: Pick): LinearLayout {
         lateinit var b: LinearLayout
         fun label() {
@@ -1863,6 +1910,7 @@ class TrailerActivity : Activity() {
             }
             label()
         }
+        listLabel = { label() }
         label()
         return b
     }
@@ -1949,6 +1997,16 @@ class TrailerActivity : Activity() {
         guide.hide(quick = true)
         if (done || endCard != null) return
         prefs.trailerAt = prefs.trailerAt - id
+        // The flow goes straight on; after many trailers with no key pressed it waits here instead.
+        if (flowTurning) return
+        if (flow != null && at < list.size - 1 && ++flowAlone < TrailerFlow.ALONE) {
+            flowTurning = true
+            hideCast()
+            shieldTo(1f)
+            handler.post { if (!isFinishing && flowTurning) nextTrailer() }
+            return
+        }
+        if (flow != null) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideCast()
         handler.removeCallbacks(hideInfo)
         info.animate().alpha(0f).setDuration(D.MED).start()
@@ -1981,7 +2039,7 @@ class TrailerActivity : Activity() {
         card.gravity = Gravity.CENTER_HORIZONTAL
         card.clipChildren = false
         card.clipToPadding = false
-        val head = ui.label(if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ", barColor)
+        val head = ui.label(if (flow != null) "FRAGMAN AKIŞI  ·  BU FRAGMAN SONA ERDİ" else if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ", barColor)
         card.addView(head, ui.ll(ui.wrap, ui.wrap))
         val t = ui.text(p?.title ?: currentTitle, 84, C.TEXT, 800)
         t.letterSpacing = -0.02f
@@ -2112,6 +2170,12 @@ class TrailerActivity : Activity() {
             for (tv in listOf(nt, left, action)) tv.setTextColor(if (f) C.INK else if (tv === nt) C.TEXT else C.TEXT2)
         }
         box.setOnClickListener { stopCountdown(); nextTrailer() }
+        if (flow != null) {
+            // Nobody touched the remote for a long while: no countdown, it waits.
+            ring.visibility = View.GONE
+            left.text = "Hazır olduğunda devam et"
+            return box
+        }
         var s = 5
         val r = object : Runnable {
             override fun run() {
@@ -2157,10 +2221,23 @@ class TrailerActivity : Activity() {
     private fun nextTrailer() {
         guide.hide(quick = true)
         if (done) return
+        flowTurning = false
         removeEnd()
         if (at >= list.size - 1) {
             close()
             return
+        }
+        if (flow != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // One after another would not open (no internet, YouTube refusing): it stops.
+            if (!flowPlayed && ++flowMisses >= TrailerFlow.MISSES) {
+                Glass.toast(this, "Fragmanlar şu an açılmıyor")
+                close()
+                return
+            }
+            // What was shown rests a week in the flow and on the screensaver.
+            if (flowPlayed) film()?.let { p -> Perf.later("flow-seen-${p.key}") { SaverMemory.mark(prefs, p.key, cut = false) } }
+            flowPlayed = false
         }
         if (onButtons) leaveButtons()
         at++
@@ -2170,7 +2247,7 @@ class TrailerActivity : Activity() {
         paused = false
         shieldTo(1f)
         currentTitle = titles.getOrElse(at) { "" }
-        status.text = if (currentTitle.isEmpty()) "Sıradaki fragman…" else "$currentTitle  ·  ${at + 1} / ${list.size}"
+        status.text = if (currentTitle.isEmpty()) "Sıradaki fragman…" else if (flow != null) currentTitle else "$currentTitle  ·  ${at + 1} / ${list.size}"
         status.animate().alpha(1f).setDuration(D.FAST).start()
         progress = 0f
         placeKnob()
@@ -2178,6 +2255,27 @@ class TrailerActivity : Activity() {
         startTrailer(0)
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, 15000)
+    }
+
+    /** The flow's next handful, asked for in the background when only a few are left before the end. */
+    private fun fillFlow() {
+        val source = flow ?: return
+        if (flowFilling || list.size - at > 5 || source.dry) return
+        flowFilling = true
+        Thread({
+            Perf.belowScreen()
+            val more = try { source.next(6) } catch (_: Throwable) { emptyList() }.filter { ID.matches(it.trailer) }
+            runOnUiThread {
+                flowFilling = false
+                if (isFinishing || isDestroyed || more.isEmpty()) return@runOnUiThread
+                val wasLast = at >= list.size - 1
+                // Only the films lately on screen are kept, not the whole evening's.
+                films = films.takeLast(30) + more
+                list = list + more.map { bestTrailer(it) }
+                titles = titles + more.map { it.title }
+                if (wasLast && !onButtons && endCard == null) bindFilm()
+            }
+        }, "lexia-flow").apply { isDaemon = true }.start()
     }
 
     /** The five-second ring on the next trailer's card: a white arc that empties. */

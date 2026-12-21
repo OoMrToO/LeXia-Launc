@@ -62,6 +62,9 @@ class WatchHistoryActivity : Activity() {
     private var tint = 0
     @Volatile private var backFor = ""
     private lateinit var heroBox: View
+    /** Listem's sift and order (film/dizi, tür, kısa, sıra), while this page is open. */
+    private lateinit var sifts: LinearLayout
+    private var sift = ListSift()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,9 +150,17 @@ class WatchHistoryActivity : Activity() {
         buttons.addView(heroMore, ui.ll(w, w, left = 8, right = 8))
         hero.addView(buttons, ui.ll(w, w, top = 30))
         hero.visibility = View.INVISIBLE
-        val hlp = ui.ll(ui.u(900), ui.u(400), top = 6)
-        hlp.gravity = Gravity.END
-        page.addView(hero, hlp)
+        // Listem's glass buttons stand on the free left side, just over the cards (no room taken from them).
+        val zone = FrameLayout(this)
+        zone.clipChildren = false
+        zone.clipToPadding = false
+        sifts = ui.hbox()
+        sifts.clipChildren = false
+        sifts.clipToPadding = false
+        sifts.visibility = View.GONE
+        zone.addView(sifts, ui.fl(w, w, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(16) })
+        zone.addView(hero, ui.fl(ui.u(900), m, Gravity.END))
+        page.addView(zone, ui.ll(m, ui.u(400), top = 6))
         heroBox = hero
         grid = ui.vbox()
         grid.clipChildren = false
@@ -253,7 +264,7 @@ class WatchHistoryActivity : Activity() {
         .sortedByDescending { it.finishedAt }
 
     /** Listem and the reminders, as cards of this page (they were not played: no dates). */
-    private fun listed() = prefs.watchlist.map { WatchHistory.Entry(it, 0L, 0L) }
+    private fun listed() = (if (sift.any) sift.of(prefs.watchlist, prefs.listAdded) else prefs.watchlist).map { WatchHistory.Entry(it, 0L, 0L) }
     /** Son baktıkların: film pages opened lately, newest first. */
     private fun looked() = prefs.recent.map { WatchHistory.Entry(it, 0L, 0L) }
     /** Days until a date ("yyyy-MM-dd"), or null. */
@@ -311,8 +322,53 @@ class WatchHistoryActivity : Activity() {
         add("Son baktıkların", "recent", prefs.recent.size)
     }
 
+    /** Listem's glass buttons: Film ve dizi · Tür · 90 dk altı · Sırala; what is chosen is lit. */
+    private fun buildSifts() {
+        sifts.removeAllViews()
+        val all = prefs.watchlist
+        // Two titles need no sifting.
+        if (tab != "list" || all.size < 3) {
+            sift = ListSift()
+            sifts.visibility = View.GONE
+            return
+        }
+        sifts.visibility = View.VISIBLE
+        fun chip(id: String, label: String, on: Boolean, press: () -> Unit) {
+            val b = ui.pill(label, 52, 19, primary = on)
+            b.tag = "sift:$id"
+            b.id = View.generateViewId()
+            b.setOnClickListener { press() }
+            sifts.addView(b, ui.ll(ui.wrap, ui.u(52), right = 12))
+        }
+        fun set(id: String, s: ListSift) {
+            sift = s
+            show()
+            (sifts.findViewWithTag<View>("sift:$id") ?: sifts.getChildAt(0))?.requestFocus()
+        }
+        chip("kind", when (sift.kind) { "movie" -> "Film"; "tv" -> "Dizi"; else -> "Film ve dizi  ▾" }, sift.kind.isNotEmpty()) {
+            Dialogs.chooseOne(this, "Ne gösterilsin?", ListSift.KINDS.map { it.second }, ListSift.KINDS.indexOfFirst { it.first == sift.kind }) { i ->
+                set("kind", sift.copy(kind = ListSift.KINDS[i].first))
+            }
+        }
+        chip("genre", sift.genre.ifEmpty { "Tür  ▾" }, sift.genre.isNotEmpty()) {
+            val genres = sift.genres(all)
+            Dialogs.list(this, "Tür", listOf("Hepsi" to "") + genres.map { (g, n) -> g to "$n" },
+                current = genres.indexOfFirst { it.first == sift.genre } + 1) { i ->
+                set("genre", sift.copy(genre = if (i == 0) "" else genres[i - 1].first))
+            }
+        }
+        chip("short", "90 dk altı", sift.short) { set("short", sift.copy(short = !sift.short)) }
+        chip("order", if (sift.order.isEmpty()) "Sırala  ▾" else ListSift.ORDERS.first { it.first == sift.order }.second, sift.order.isNotEmpty()) {
+            Dialogs.chooseOne(this, "Sırala", ListSift.ORDERS.map { it.second }, ListSift.ORDERS.indexOfFirst { it.first == sift.order }) { i ->
+                set("order", sift.copy(order = ListSift.ORDERS[i].first))
+            }
+        }
+        if (sift.any) chip("clear", "Temizle", false) { set("kind", ListSift()) }
+    }
+
     private fun show() {
         grid.removeAllViews()
+        buildSifts()
         val list = when (tab) {
             "list" -> listed()
             "remind" -> reminded()
@@ -322,7 +378,8 @@ class WatchHistoryActivity : Activity() {
             else -> leftOff()
         }
         if (list.isEmpty()) {
-            val (icon, title, hint) = when (tab) {
+            val (icon, title, hint) = when (if (tab == "list" && sift.any) "sift" else tab) {
+                "sift" -> Triple(R.drawable.ic_list, "Listende buna uyan yok", "Üstteki düğmelerden birini değiştir ya da “Temizle”ye bas.")
                 "list" -> Triple(R.drawable.ic_list, "Listen boş", "Bir filmin sayfasında “Listeme ekle”ye bas; sonra izlemek istediklerin burada toplanır.")
                 "remind" -> Triple(R.drawable.ic_bell, "Beklediğin film yok", "Çıkmamış bir filmin sayfasında “Hatırlat”a bas ya da Listene ekle; vizyona ve dijitale çıkacağı gün burada sayılır.")
                 "recent" -> Triple(R.drawable.ic_history, "Son baktığın yok", "Açtığın film ve dizi sayfaları burada, en yenisi önde görünür.")
@@ -359,6 +416,9 @@ class WatchHistoryActivity : Activity() {
             for (i in 0 until row0.childCount) ((row0.getChildAt(i) as? LinearLayout)?.getChildAt(0))?.let { poster ->
                 if (poster.id == View.NO_ID) poster.id = View.generateViewId()
                 if (top != null) poster.nextFocusUpId = top.id
+                // Listem: its buttons stand right over the two cards on the left.
+                if (i < 2 && sifts.childCount > 0) poster.nextFocusUpId = sifts.getChildAt(0).id
+                if (i == 0) for (k in 0 until sifts.childCount) sifts.getChildAt(k).nextFocusDownId = poster.id
                 if (i == 0) heroIds.forEach { it.nextFocusDownId = poster.id }
             }
         }

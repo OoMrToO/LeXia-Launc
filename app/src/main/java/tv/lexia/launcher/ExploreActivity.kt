@@ -81,6 +81,8 @@ class ExploreActivity : Activity() {
     private val sources = HashMap<String, MutableSet<String>>()
     private lateinit var tabBar: LinearLayout
     private lateinit var stage: ExploreStage
+    /** "Açılan afiş": the poster the remote rests on opens into its scene. */
+    private var opener: OpenPoster? = null
     private lateinit var scroll: ScrollView
     /** A genre's own page ("Korku"): its showcase and rows; "" for Keşfet's. */
     private var genrePage = ""
@@ -208,6 +210,7 @@ class ExploreActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         pool.shutdownNow()
+        opener?.release()
         if (::stage.isInitialized) stage.release()
     }
 
@@ -217,8 +220,12 @@ class ExploreActivity : Activity() {
         // starts its own (TV, 29 Kasım: a freeze on the way out).
         if (isFinishing) {
             pool.shutdownNow()
+            opener?.release()
             if (::stage.isInitialized) stage.release()
-        } else if (::stage.isInitialized) stage.pause()
+        } else {
+            opener?.shut()
+            if (::stage.isInitialized) stage.pause()
+        }
     }
 
     private var resumedOnce = false
@@ -307,6 +314,7 @@ class ExploreActivity : Activity() {
         // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
         frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
+        opener = OpenPoster(this, ui, frame, prefs)
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -617,7 +625,11 @@ class ExploreActivity : Activity() {
         // Afiş duvarı: the same list as large posters, on its own page.
         acts.add(("Afiş duvarı" to "") to { PosterWallActivity.open(this, kind == "tv") })
         // Trailers of what is shown, one after another, in LeXia's own player.
-        if (prefs.trailerInApp) acts.add(("Fragman maratonu" to "") to { chooseMarathon() })
+        if (prefs.trailerInApp) {
+            // One press, no list to choose: trailers in the owner's taste, one after another.
+            acts.add(("Fragman akışı" to "Zevkine göre, ardı ardına") to { startFlow() })
+            acts.add(("Fragman maratonu" to "") to { chooseMarathon() })
+        }
         Dialogs.list(this, "Keşfet", acts.map { it.first }, icon = R.drawable.ic_compass) { i -> acts.getOrNull(i)?.second?.invoke() }
     }
 
@@ -919,6 +931,32 @@ class ExploreActivity : Activity() {
         }
     }
 
+    private var flowOpening = false
+
+    /** "Fragman akışı": taste and order are worked out off the main thread, then it opens. */
+    private fun startFlow() {
+        if (flowOpening) return
+        flowOpening = true
+        val pool = all
+        val want = kind
+        Thread({
+            val taste = Taste.cached(this)
+            val down = prefs.dislikedGenres() + taste.disliked
+            val skip = prefs.watched + prefs.disliked.keys
+            // The tab's own kind first (Diziler: series), the rest after it.
+            val (mine, others) = pool.filter { p -> p.key !in skip && p.genres.none { it in down } }.partition { it.isSeries == (want == "tv") }
+            val ordered = SaverMemory.order(prefs, TrailerFlow.order(mine, { taste.fit(it) }) + TrailerFlow.order(others, { taste.fit(it) }))
+            val flow = TrailerFlow(ordered, skip, taste.liked)
+            val first = flow.next(6)
+            runOnUiThread {
+                flowOpening = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (first.isEmpty()) Glass.toast(this, "Şu an fragmanı olan yapım yok")
+                else TrailerActivity.flow(this, flow, first)
+            }
+        }, "lexia-flow-open").start()
+    }
+
     /**
      * Ready-made marathons: what the filters show, this week in cinemas, coming soon, a horror night,
      * laughs, new on each platform, Turkish films, the best scored. Only those with two trailers or more.
@@ -972,6 +1010,7 @@ class ExploreActivity : Activity() {
     }
 
     private fun show() {
+        opener?.shut()
         gen++
         pageSeen = null
         shown = 0
@@ -1921,10 +1960,13 @@ class ExploreActivity : Activity() {
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
             title.setTextColor(if (f) C.TEXT else C.TEXT2)
-            if (f) stage.focusOn(p)
+            if (f) {
+                stage.focusOn(p)
+                opener?.rest(poster, p)
+            } else opener?.leave(poster)
         }
         poster.setTag(R.id.lexia_pick, p)
-        poster.setOnClickListener { DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster)) }
+        poster.setOnClickListener { DetailActivity.grow(this, p, opener?.open ?: poster, DetailActivity.rowAround(poster)) }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))

@@ -36,6 +36,8 @@ class DetailActivity : Activity() {
         private const val READY_SOURCES_MS = 1_200L
         /** A scene stays this long; the next one comes in over [SCENE_FADE]. */
         private const val SCENE_MS = 9_000L
+        /** "Filmin havası" comes once the picture has settled. */
+        private const val MOOD_DELAY_MS = 1_600L
         private const val SCENE_FADE = 1_600L
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
@@ -234,10 +236,14 @@ class DetailActivity : Activity() {
         // The cinema screen's edge and a film print's grain over the film's pictures (sinematik evren).
         frame.addView(Fx.grain(this), ui.fl(m, m))
         frame.addView(Fx.vignette(this), ui.fl(m, m))
+        // The genre's air over the picture, once and briefly (FilmMood); under the trailer and the words.
+        mood = FilmMood(this)
+        frame.addView(mood, ui.fl(m, m))
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
         pageTrailer = HeroTrailer(this, trailerStage)
+        pageTrailer?.onShowing = { on -> if (on) leaveMood() }
         // The film's own colour, softly over the shade (sand for Dune, green for The Matrix).
         val tint = View(this)
         tint.alpha = 0f
@@ -255,6 +261,7 @@ class DetailActivity : Activity() {
             }
             settleBack()
             loadScenes()
+            frame.postDelayed(moodSoon, MOOD_DELAY_MS)
             // A picture not in the cache yet comes in fading over the placeholder: its last layer is it.
             val bmp = when (val d = back.drawable) {
                 is android.graphics.drawable.BitmapDrawable -> d.bitmap
@@ -734,7 +741,7 @@ class DetailActivity : Activity() {
                 back.translationX = 0f
             }
             // Down to the cast and similar films: the trailer gives the screen back.
-            if (y > 0) stopPageTrailer() else queuePageTrailer()
+            if (y > 0) { stopPageTrailer(); leaveMood() } else queuePageTrailer()
             if (!Fx.lite) {
                 back.translationY = -y * 0.22f
                 val z = 1f + (y.toFloat() / screenH).coerceIn(0f, 1f) * 0.05f
@@ -951,6 +958,7 @@ class DetailActivity : Activity() {
     private fun showDetails() {
         if (!introOn) return
         introOn = false
+        leaveMood()
         endEntrance()
         intro.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         intro.animate().cancel()
@@ -2153,6 +2161,20 @@ class DetailActivity : Activity() {
         if (prefs.heroTrailer && !Fx.lite && film.trailer.isNotEmpty()) frame.postDelayed(trailerSoon, 5000L)
     }
 
+    private var mood: FilmMood? = null
+    private val moodSoon = Runnable {
+        val kind = FilmMood.of(film.genres)
+        if (kind != null && moodMay()) mood?.play(kind) { moodMay() }
+    }
+
+    /** Only on the opening card, with the page in front, the full looks on and no trailer over it. */
+    private fun moodMay() = introOn && !Fx.lite && !isFinishing && hasWindowFocus() && pageTrailer?.active != true
+
+    private fun leaveMood(now: Boolean = false) {
+        if (::frame.isInitialized) frame.removeCallbacks(moodSoon)
+        mood?.leave(now)
+    }
+
     private fun stopPageTrailer() {
         if (::frame.isInitialized) frame.removeCallbacks(trailerSoon)
         if (pageTrailer?.active == true) pageTrailer?.stop()
@@ -2165,6 +2187,7 @@ class DetailActivity : Activity() {
         super.onPause()
         lastAtPause = playback.last(film.key)
         stopPageTrailer()
+        leaveMood(now = true)
         back.removeCallbacks(sceneTurn)
     }
 
