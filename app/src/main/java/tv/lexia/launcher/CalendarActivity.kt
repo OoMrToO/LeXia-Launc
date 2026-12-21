@@ -297,7 +297,7 @@ class CalendarActivity : Activity() {
         Episodes.load(o)
         val listed = prefs.watchlist.filter { it.isSeries }
         val find = Episodes.finder(o, listed)
-        val listedKeys = listed.map { it.backdrop }.toSet()
+        val listedKeys = listed.map { it.identityBackdrop }.toSet()
         for (s in Episodes.upcoming(14)) {
             if (s.backdrop.isEmpty()) continue
             val p = find(s)

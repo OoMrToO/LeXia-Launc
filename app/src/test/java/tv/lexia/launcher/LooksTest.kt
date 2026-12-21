@@ -64,4 +64,22 @@ class LooksTest {
         x.remove("looks")
         assertEquals("/own.jpg", Pick.from(x).backdrop)
     }
+
+    @Test fun keysAndSavedCopiesGoByTheTitlesOwnPicture() {
+        val p = Pick(
+            title = "Film", meta = "", overview = "", backdrop = "/love.jpg", reason = "", trailer = "", logo = "",
+            imdb = 7.0, year = "2024", genres = listOf("Aksiyon", "Romantik"), runtime = 100, id = 7,
+            ownBackdrop = "/own.jpg", looks = looks
+        )
+        assertEquals("/own.jpg", p.identityBackdrop)
+        assertEquals("/own.jpg", TitleIds.raw(p))
+        val saved = p.toJson()
+        assertEquals("/own.jpg", saved.getString("backdrop"))
+        assertEquals(2, saved.getJSONArray("looks").length())
+        // Read back (Listem, history): the same title, its own picture as its key, the looks kept.
+        val back = Pick.from(saved)
+        assertEquals("/own.jpg", back.identityBackdrop)
+        assertEquals(listOf("/action.jpg", "/love.jpg"), back.looks.map { it.path })
+        assertEquals(listOf("Romantik"), back.looks[1].genres)
+    }
 }
