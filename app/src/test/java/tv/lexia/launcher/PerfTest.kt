@@ -96,6 +96,22 @@ class PerfTest {
         assertFalse(Perf.busy("test-same"))
     }
 
+    /**
+     * The quiet lane's queue has no bound (21 Aralık review): it holds at most one job per name,
+     * and every name, even one made unique (Timings), is let go when its job ends. A burst far
+     * above what the screens ask for drains and leaves nothing behind.
+     */
+    @Test
+    fun aBurstOfDifferentJobsDrainsAndLeavesNoNameBehind() {
+        val names = List(500) { "test-burst-$it" }
+        val done = CountDownLatch(names.size)
+        names.forEach { assertTrue(Perf.later(it) { done.countDown() }) }
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        val end = System.currentTimeMillis() + 2000
+        while (names.any { Perf.busy(it) } && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertTrue(names.none { Perf.busy(it) })
+    }
+
     @Test
     fun pictureFolderDropsTheOldestFirst() {
         val dir = File(ctx.cacheDir, "trim-test").apply { deleteRecursively(); mkdirs() }

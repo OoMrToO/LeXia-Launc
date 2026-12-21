@@ -1878,7 +1878,7 @@ internal object AutomaticSubtitleSync {
             targetSize = target.size,
         )
 
-        return AutoSyncTimelineRetimer.retime(
+        val fit = AutoSyncTimelineRetimer.retime(
             reference = track.cues,
             target = target,
             coarseScale = 1.0,
@@ -1893,6 +1893,8 @@ internal object AutomaticSubtitleSync {
             allowPrecomputedDelayFastPath = allowPrecomputedDelayFastPath,
             cancellationCheck = cancellationCheck,
         )
+        // LeXia: a fit hiding a different cut is not taken (LeXiaAutoSyncCutCheck, 21 Aralık).
+        return LeXiaAutoSyncCutCheck.check(track.cues, fit, cancellationCheck)
     }
 
     private fun stableHeaderIdentity(
