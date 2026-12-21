@@ -349,6 +349,10 @@ class ExploreActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU && ::grid.isInitialized && !channels) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) openMoreMenu()
+            return true
+        }
         Fx.edgeNudge(this, event, ui)
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             val dir = when (event.keyCode) {
@@ -576,21 +580,39 @@ class ExploreActivity : Activity() {
         tab("Diziler", "tv")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Platformlar", "plat")
         if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
+        // Keşfet's top, quiet (21 Aralık, owner: "üst çubuk çok kalabalık"): the tabs, Ara, Süz and ⋯.
+        // Rastgele, Listelerim, Duvar and Maraton are under ⋯ (and the Menu key).
         action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
-        action("Rastgele", R.drawable.ic_dice) { randomPick() }
+        action(if (filterCount() > 0) "Süz · ${filterCount()}" else "Süz", R.drawable.ic_tune) { openFilters() }.tag = "act:suz"
+        action("Daha fazla", R.drawable.ic_more) { openMoreMenu() }
+    }
+
+    /** How many of Süz's choices are set (the number on the Süz button). */
+    private fun filterCount(): Int = listOf(
+        genre.isNotEmpty(), years.isNotEmpty(), minScore > 0, sort.isNotEmpty(), where.isNotEmpty() && genrePage.isEmpty(),
+        length.isNotEmpty(), state.isNotEmpty(), origin.isNotEmpty(), country.isNotEmpty(), actor.isNotEmpty(),
+        director.isNotEmpty(), language.isNotEmpty(), only4k, smart != null
+    ).count { it }
+
+    /** "⋯" (and the Menu key): what used to stand as round buttons in the top bar. */
+    private fun openMoreMenu() {
+        if (isFinishing) return
+        val acts = ArrayList<Pair<Pair<String, String>, () -> Unit>>()
+        acts.add(("Rastgele" to "Seçimine göre bir yapım") to { randomPick() })
         // Kendi listeler: one opens here as a grid, like a ready-made search.
-        action("Listelerim", R.drawable.ic_check) {
+        acts.add(("Listelerim" to "") to {
             MyLists.browse(this) { name, items ->
                 smart = name to items
                 buildFilters()
                 show()
                 FocusKeep.first(grid)
             }
-        }
+        })
         // Afiş duvarı: the same list as large posters, on its own page.
-        action("Duvar", R.drawable.ic_apps) { PosterWallActivity.open(this, kind == "tv") }
+        acts.add(("Afiş duvarı" to "") to { PosterWallActivity.open(this, kind == "tv") })
         // Trailers of what is shown, one after another, in LeXia's own player.
-        if (prefs.trailerInApp) action("Maraton", R.drawable.ic_film) { chooseMarathon() }
+        if (prefs.trailerInApp) acts.add(("Fragman maratonu" to "") to { chooseMarathon() })
+        Dialogs.list(this, "Keşfet", acts.map { it.first }, icon = R.drawable.ic_compass) { i -> acts.getOrNull(i)?.second?.invoke() }
     }
 
     /**
@@ -598,15 +620,21 @@ class ExploreActivity : Activity() {
      * (what is chosen shows on it, lit), then "Tüm süzgeçler" and "Temizle".
      */
     private fun addChips() {
+        // Only what is chosen, each opening its choice again, and "Temizle"; nothing chosen, no line
+        // at all (21 Aralık: the empty Tür · Yıl · Puan · Sırala line made the top crowded; Süz is up top).
+        if (filterCount() == 0 && searchTerm.isEmpty()) {
+            chips = null
+            return
+        }
         val bar = ui.hbox()
         bar.clipChildren = false
         bar.clipToPadding = false
         bar.setPadding(ui.u(4), ui.u(8), ui.u(4), ui.u(8))
-        fun chip(name: String, value: String?, index: Int) {
-            val on = value != null
-            val b = ui.pill(if (on) value!! else "$name  ▾", 54, 20, primary = on)
+        fun chip(value: String?, index: Int) {
+            if (value == null) return
+            val b = ui.pill(value, 54, 20, primary = true)
             b.tag = "chip:$index"
-            b.setOnClickListener { openFilter(index, reopen = false) }
+            b.setOnClickListener { if (index == 13) chooseSmart() else openFilter(index, reopen = false) }
             val style = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 style?.onFocusChange(v, f)
@@ -614,37 +642,35 @@ class ExploreActivity : Activity() {
             }
             bar.addView(b, ui.ll(ui.wrap, ui.u(54), right = 14))
         }
-        chip("Tür", genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
-        chip("Yıl", yearsName().takeIf { years.isNotEmpty() }, 3)
-        chip("Puan", "IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
-        chip("Sırala", sortName().takeIf { sort.isNotEmpty() }, 6)
-        // Platform and length are in "Tüm süzgeçler" (TV, 25 Kasım: too many buttons); shown only when set.
-        if (where.isNotEmpty()) chip("Nerede", where, 1)
-        if (length.isNotEmpty()) chip("Süre", lengthName(), 2)
-        if (actor.isNotEmpty()) chip("Oyuncu", actor, 9)
-        if (director.isNotEmpty()) chip("Yönetmen", director, 10)
-        if (language.isNotEmpty()) chip("Dil", languageName(language), 11)
-        if (only4k) chip("Kalite", "Yalnızca 4K", 12)
-        val all = ui.iconPill("Tüm süzgeçler", R.drawable.ic_search, 54, 20)
-        all.tag = "chip:all"
-        all.setOnClickListener { openFilters() }
-        val style = all.onFocusChangeListener
-        all.setOnFocusChangeListener { v, f ->
+        chip(genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
+        chip(yearsName().takeIf { years.isNotEmpty() }, 3)
+        chip("IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
+        chip(sortName().takeIf { sort.isNotEmpty() }, 6)
+        if (genrePage.isEmpty()) chip(where.takeIf { it.isNotEmpty() }, 1)
+        chip(lengthName().takeIf { length.isNotEmpty() }, 2)
+        chip(stateName().takeIf { state.isNotEmpty() }, 5)
+        chip(actor.takeIf { it.isNotEmpty() }, 9)
+        chip(director.takeIf { it.isNotEmpty() }, 10)
+        chip(language.takeIf { it.isNotEmpty() }?.let { languageName(it) }, 11)
+        chip(when (origin) { "local" -> "Yerli"; "foreign" -> "Yabancı"; else -> null }, 7)
+        chip(country.takeIf { it.isNotEmpty() }?.let { countryName(it) }, 8)
+        chip("Yalnızca 4K".takeIf { only4k }, 12)
+        chip(smart?.first, 13)
+        val clear = ui.pill("Temizle", 54, 20)
+        clear.tag = "chip:clear"
+        clear.setOnClickListener {
+            genre = ""; minScore = 0.0; years = ""; sort = ""; if (genrePage.isEmpty()) where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
+            actor = ""; director = ""; language = ""; only4k = false
+            buildFilters()
+            show()
+            filterBar.findViewWithTag<View>("tab:${currentTab()}")?.requestFocus()
+        }
+        val style = clear.onFocusChangeListener
+        clear.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
             if (f) stage.enterShowcase()
         }
-        bar.addView(all, ui.ll(ui.wrap, ui.u(54), right = 14))
-        if (filtering() || searchTerm.isNotEmpty() || origin.isNotEmpty() || country.isNotEmpty()) {
-            val clear = ui.pill("Temizle", 54, 20)
-            clear.setOnClickListener {
-                genre = ""; minScore = 0.0; years = ""; sort = ""; where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
-                actor = ""; director = ""; language = ""; only4k = false
-                buildFilters()
-                show()
-                chips?.findViewWithTag<View>("chip:0")?.requestFocus()
-            }
-            bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
-        }
+        bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
         val holder = android.widget.HorizontalScrollView(this)
         holder.isHorizontalScrollBarEnabled = false
         holder.clipChildren = false
@@ -735,7 +761,8 @@ class ExploreActivity : Activity() {
             smart = null
             buildFilters()
             show()
-            if (reopen) openFilters() else chips?.findViewWithTag<View>("chip:$i")?.requestFocus()
+            if (reopen) openFilters()
+            else (chips?.findViewWithTag<View>("chip:$i") ?: filterBar.findViewWithTag<View>("act:suz"))?.requestFocus()
         }
         run {
             when (i) {
