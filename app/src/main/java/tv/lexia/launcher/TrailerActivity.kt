@@ -1066,12 +1066,14 @@ class TrailerActivity : Activity() {
             var noSubs=${currentTrailerDubbed()};
             ${HeroWeb.SUBS_JS}
             function subs(pl){lexiaSubs(pl,!noSubs);}
+            // Both players' boxes fit the screen while captions show (HeroWeb.SUBS_JS `fit`).
+            function lexiaBoxes(){return [document.getElementById('w0'),document.getElementById('w1')];}
             function fadeTo(t,ms){clearInterval(fading);var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
             function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}

@@ -143,3 +143,74 @@ test("several asks while loading: only the last one plays", () => {
   const started = p.calls.filter((c) => c[0] === "load" || c[0] === "play");
   assert.deepStrictEqual(started, [["load", "EEEEEEEEEEE", 4]]);
 });
+
+/** SUBS_JS alone against a fake player whose caption list comes late; timers run when told. */
+function captions(tracksAfter, title = "Official Trailer") {
+  const timers = [];
+  const box = { style: { top: "-20vh", height: "140vh" } };
+  const set = [];
+  let unloaded = 0;
+  let asked = 0;
+  const player = {
+    getOption: () => (++asked > tracksAfter ? [{ languageCode: "en", kind: "" }] : []),
+    setOption: (m, k, v) => set.push(v),
+    loadModule() {},
+    unloadModule() { unloaded++; },
+    getVideoData: () => ({ title }),
+  };
+  const ctx = {
+    document: { getElementById: (id) => (id === "w" ? box : null) },
+    setTimeout: (f) => { timers.push(f); return timers.length; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(SUBS, ctx);
+  ctx.p = player;
+  return {
+    box, set, timers,
+    unloaded: () => unloaded,
+    subs: (on) => vm.runInContext(`lexiaSubs(p,${on})`, ctx),
+    tick: () => { const l = timers.splice(0); l.forEach((f) => f()); },
+    run: (js) => vm.runInContext(js, ctx),
+  };
+}
+
+test("captions that come late on a slow TV are waited for, not turned off", () => {
+  const c = captions(5);
+  c.subs(true);
+  for (let i = 0; i < 5; i++) c.tick();
+  assert.strictEqual(c.unloaded(), 0, "the captions module must not be unloaded while waiting");
+  assert.strictEqual(JSON.stringify(c.set.at(-1)), JSON.stringify({ languageCode: "en", translationLanguage: { languageCode: "tr", languageName: "Türkçe" } }));
+});
+
+test("with captions on, the player fits the screen after YouTube's title has gone", () => {
+  const c = captions(0);
+  c.subs(true);
+  assert.strictEqual(c.box.style.height, "140vh", "not at once: YouTube's title is still up");
+  c.tick();
+  assert.strictEqual(c.box.style.top, "0");
+  assert.strictEqual(c.box.style.height, "100vh");
+});
+
+test("captions off (sound heard, dubbed trailer) put the tall player back at once", () => {
+  const c = captions(0);
+  c.subs(true);
+  c.tick();
+  c.subs(false);
+  assert.strictEqual(c.box.style.height, "140vh");
+  assert.strictEqual(c.box.style.top, "-20vh");
+});
+
+test("a fit asked before captions went off does not come back late", () => {
+  const c = captions(0);
+  c.subs(true);
+  c.subs(false);
+  c.tick();
+  assert.strictEqual(c.box.style.height, "140vh");
+});
+
+test("a dubbed trailer gets no captions and stays tall", () => {
+  const c = captions(0, "Türkçe Dublajlı Fragman");
+  c.subs(true);
+  c.tick();
+  assert.strictEqual(c.box.style.height, "140vh");
+});

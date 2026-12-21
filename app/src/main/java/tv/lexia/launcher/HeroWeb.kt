@@ -257,7 +257,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
             function subs(p){lexiaSubs(p,subsOn);}
             function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
-            function go(v,s){said=false;cut=0;subTries=0;document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function go(v,s){said=false;cut=0;subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
             function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
@@ -340,13 +340,24 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
          * (English first, people-made before machine-made) translated to Turkish by YouTube. The
          * translation is not part of YouTube's documented interface: if it is refused, no subtitles.
          * The caption list comes only once the captions module is loaded: it is loaded and asked
-         * again, twice at most.
+         * again, every 1.5 s for 12 s (a slow TV's module came late and the captions were turned off
+         * for the whole trailer, 21 Aralık); a module that comes later still is caught by onApiChange.
+         *
+         * The page is drawn taller than the screen (140vh) so YouTube's own title and logo stay
+         * outside it, but YouTube writes its captions at the bottom of its player: they fell under
+         * the screen's edge (TV photo, 21 Aralık: no subtitles on an original trailer). With captions
+         * on, the player fits the screen once YouTube's title has gone (3.5 s into the trailer); the
+         * picture does not move (a 16:9 trailer fills a 16:9 screen either way). Each new trailer
+         * starts tall again (`go`), so its title is not seen.
          */
-        const val SUBS_JS = """var subTries=0;
-            function subsOff(p){try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
+        const val SUBS_JS = """var subTries=0,fitSeq=0;
+            function lexiaBoxes(){return [document.getElementById&&document.getElementById('w')];}
+            function fit(on){var my=++fitSeq;function set(){if(my!==fitSeq)return;try{var l=lexiaBoxes();for(var i=0;i<l.length;i++){var e=l[i];if(!e)continue;e.style.top=on?'0':'-20vh';e.style.height=on?'100vh':'140vh';}}catch(x){}}
+              if(on)setTimeout(set,3500);else set();}
+            function subsOff(p){fit(false);try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
             function lexiaSubs(p,on){try{if(!p||!p.getOption)return;if(!on){subsOff(p);return;}
               var l=p.getOption('captions','tracklist')||[];
-              if(!l.length){if(subTries<2){subTries++;try{p.loadModule('captions');}catch(x){}setTimeout(function(){lexiaSubs(p,on);},1500);return;}subsOff(p);return;}
+              if(!l.length){if(subTries<8){subTries++;try{p.loadModule('captions');}catch(x){}setTimeout(function(){lexiaSubs(p,on);},1500);}return;}
               var title='';try{title=String((p.getVideoData()||{}).title||'').toLowerCase();}catch(x){}
               if(title.indexOf('dubla')>=0||title.indexOf('altyaz')>=0){subsOff(p);return;}
               function asr(t){return t.kind==='asr'||String(t.vss_id||'').indexOf('a.')===0;}
@@ -356,10 +367,10 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 if(c.indexOf('tr')===0){if(asr(t))spoken=true;else if(!own)own=t;continue;}
                 if(asr(t)){if(c.indexOf('en')===0){if(!enAsr)enAsr=t;}else if(!anyAsr)anyAsr=t;}
                 else if(c.indexOf('en')===0){if(!en)en=t;}else if(!other)other=t;}
-              if(own){p.setOption('captions','track',{languageCode:own.languageCode});return;}
+              if(own){p.setOption('captions','track',{languageCode:own.languageCode});fit(true);return;}
               if(spoken){subsOff(p);return;}
               var from=en||other||enAsr||anyAsr;if(!from){subsOff(p);return;}
-              p.setOption('captions','track',{languageCode:from.languageCode,translationLanguage:{languageCode:'tr',languageName:'Türkçe'}});
+              p.setOption('captions','track',{languageCode:from.languageCode,translationLanguage:{languageCode:'tr',languageName:'Türkçe'}});fit(true);
             }catch(x){subsOff(p);}}"""
     }
 }

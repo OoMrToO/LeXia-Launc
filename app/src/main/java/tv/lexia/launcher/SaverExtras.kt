@@ -221,118 +221,132 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
 }
 
 /**
- * While a screensaver trailer plays, which film it is: its logo (or name) small in the top-left
- * corner, as Apple TV keeps a film's name on its screensaver. It comes once the "Sıradaki" card
- * has gone and leaves with the trailer (TV, 16 Aralık: "hangi filmin oynadığını göremiyoruz").
+ * While a screensaver trailer plays, which film it is (TV, 16 Aralık: "hangi filmin oynadığını
+ * göremiyoruz"). As a film's opening credit (TV photo, 21 Aralık: the big logo with its lines stood
+ * half over the picture, "oraya yabancı"): one quiet line high on the left, the film's logo small,
+ * a thin rule, then what it is to us and its year and IMDb, over a soft shade from the screen's top
+ * edge. It comes once the "Sıradaki" card has gone, stays [STAY_MS] and leaves the picture alone.
  */
 class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) {
 
-    private val col = ui.vbox()
+    private val shade = View(a)
+    private val row = ui.hbox()
+    private val words = ui.vbox()
     private val status = ui.hbox()
-    private val mark = ImageView(a)
     private val kindText = ui.label("")
     private val logo = ImageView(a)
-    private val title = ui.text("", 30, C.TEXT, 700)
-    private val meta = ui.text("", 17, C.TEXT2, 600)
+    private val title = ui.text("", 24, C.TEXT, 700)
+    private val rule = View(a)
+    private val meta = ui.text("", 16, C.TEXT2, 600)
     private val tr = Locale("tr", "TR")
     private var film: Pick? = null
+    private val leave = Runnable { hide() }
 
     init {
         alpha = 0f
         visibility = View.GONE
         isFocusable = false
+        shade.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(150, 0, 0, 0), Color.argb(60, 0, 0, 0), Color.TRANSPARENT)
+        )
+        addView(shade, ui.fl(ui.match, ui.u(240), Gravity.TOP))
         logo.adjustViewBounds = true
-        logo.maxWidth = ui.u(340)
-        logo.maxHeight = ui.u(96)
+        logo.maxWidth = ui.u(230)
+        logo.maxHeight = ui.u(46)
         logo.scaleType = ImageView.ScaleType.FIT_START
-        title.maxLines = 2
-        title.maxWidth = ui.u(620)
+        title.maxLines = 1
+        title.maxWidth = ui.u(520)
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.maxLines = 1
         meta.maxWidth = ui.u(620)
         meta.ellipsize = android.text.TextUtils.TruncateAt.END
-        meta.alpha = 0.85f
-        for (t in listOf(title, meta)) t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(170, 0, 0, 0))
-        // What the film is to us now ("YAKINDA · 20 ARALIK", the platform's logo and "YENİ"), above its name.
+        meta.letterSpacing = 0.04f
+        for (t in listOf(title, meta)) t.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        rule.setBackgroundColor(Color.argb(90, 255, 255, 255))
+        // What the film is to us now ("YAKINDA · 20 ARALIK", the platform's logo and "YENİ"), over its facts.
         status.gravity = Gravity.CENTER_VERTICAL
-        mark.adjustViewBounds = true
-        mark.maxHeight = ui.u(26)
-        mark.maxWidth = ui.u(110)
-        mark.visibility = View.GONE
         kindText.letterSpacing = 0.2f
         kindText.maxLines = 1
-        kindText.maxWidth = ui.u(500)
+        kindText.maxWidth = ui.u(520)
         kindText.ellipsize = android.text.TextUtils.TruncateAt.END
-        kindText.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
-        status.addView(mark, ui.ll(ui.wrap, ui.wrap, right = 14))
+        kindText.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         status.addView(kindText)
-        col.addView(status, ui.ll(ui.wrap, ui.wrap, bottom = 14))
-        col.addView(logo, ui.ll(ui.wrap, ui.wrap))
-        col.addView(title, ui.ll(ui.wrap, ui.wrap))
-        col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 10))
+        words.addView(status, ui.ll(ui.wrap, ui.wrap, bottom = 4))
+        words.addView(meta, ui.ll(ui.wrap, ui.wrap))
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        row.addView(title, ui.ll(ui.wrap, ui.wrap))
+        row.addView(rule, ui.ll(ui.u(2), ui.u(36), left = 24, right = 24))
+        row.addView(words, ui.ll(ui.wrap, ui.wrap))
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
-        lp.setMargins(ui.u(80), ui.u(64), 0, 0)
-        addView(col, lp)
+        lp.setMargins(ui.u(110), ui.u(48), 0, 0)
+        addView(row, lp)
     }
 
     /** [p]'s trailer is about to start: its logo is fetched now, so it is ready when the trailer shows. */
     fun prepare(p: Pick, kind: String = "") {
         film = p
         // The day's list itself is no news about the film: no line then.
-        val k = kind.trim().takeUnless { it.isEmpty() || it == "GÜNÜN FİLMLERİ" }.orEmpty()
+        val said = kind.trim().takeUnless { it.isEmpty() || it == "GÜNÜN FİLMLERİ" }.orEmpty()
+        // The platform's name not at all: its trailer writes it in its own corner already (TV photo,
+        // 21 Aralık: "NETFLIX" on the right in the picture and on the left in ours).
+        // Compared without the Turkish İ: "NETFLİX" (Turkish capitals) and "NETFLIX" are one name.
+        fun plain(x: String) = x.trim().uppercase(Locale.ROOT).replace('İ', 'I')
+        val platform = plain(p.provider)
+        val k = said.split("·").map { it.trim() }.filter { it.isNotEmpty() && (platform.isEmpty() || plain(it) != platform) }
+            .joinToString("  ·  ")
         kindText.text = k
         kindText.setTextColor(Color.argb(235, 255, 255, 255))
-        mark.setImageDrawable(null)
-        mark.visibility = View.GONE
         status.visibility = if (k.isEmpty()) View.GONE else View.VISIBLE
-        val plat = p.provider.takeIf { it.isNotEmpty() && k.isNotEmpty() }?.let { HomeLook.platformLogo(it) }
-        if (plat != null) {
-            val (path, keeps) = plat
-            if (!keeps) mark.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN) else mark.clearColorFilter()
-            Img.load(a, "w300", path, ui.u(110), mark, opaque = false) { ok ->
-                if (!ok || film !== p) return@load
-                mark.visibility = View.VISIBLE
-                // The logo says the platform: "YENİ  ·  NETFLIX" reads "YENİ" beside it.
-                val name = p.provider.uppercase(tr)
-                val rest = k.split("·").map { it.trim() }.filter { it.isNotEmpty() && it != name }.joinToString("  ·  ")
-                kindText.text = rest
-                kindText.visibility = if (rest.isEmpty()) View.GONE else View.VISIBLE
-            }
-        }
         kindText.visibility = if (k.isEmpty()) View.GONE else View.VISIBLE
         title.text = p.title
         title.visibility = View.VISIBLE
         logo.setImageDrawable(null)
         logo.visibility = View.GONE
-        if (p.logo.isNotEmpty()) Img.load(a, "w500", p.logo, ui.u(340), logo, opaque = false, skipDark = true) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(a, "w300", p.logo, ui.u(230), logo, opaque = false, skipDark = true) { ok ->
             if (ok && film === p) {
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
             }
         }
         val bits = ArrayList<String>()
-        if (p.year.isNotEmpty()) bits.add(p.year)
+        if (p.year.isNotEmpty()) bits.add(p.year.take(4))
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-        meta.text = bits.joinToString("   ·   ")
+        meta.text = bits.joinToString("  ·  ")
         meta.visibility = if (bits.isEmpty()) View.GONE else View.VISIBLE
+        // Nothing to say beside the name: no rule standing alone.
+        rule.visibility = if (k.isEmpty() && bits.isEmpty()) View.GONE else View.VISIBLE
         hide(now = true)
     }
 
-    /** The trailer is on screen: the name comes after [delay] (the "Sıradaki" card's time). */
+    /** The trailer is on screen: the name comes after [delay] (the "Sıradaki" card's time), then goes. */
     fun up(delay: Long) {
         if (film == null) return
+        removeCallbacks(leave)
         visibility = View.VISIBLE
         animate().cancel()
+        row.animate().cancel()
+        row.translationX = -ui.uf(18)
         animate().alpha(1f).setStartDelay(delay).setDuration(900).start()
+        row.animate().translationX(0f).setStartDelay(delay).setDuration(1100)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        postDelayed(leave, delay + STAY_MS)
     }
 
     fun hide(now: Boolean = false) {
+        removeCallbacks(leave)
         animate().cancel()
         if (now || visibility != View.VISIBLE) {
             alpha = 0f
             visibility = View.GONE
         } else {
-            animate().alpha(0f).setStartDelay(0).setDuration(500).withEndAction { visibility = View.GONE }.start()
+            animate().alpha(0f).setStartDelay(0).setDuration(1200).withEndAction { visibility = View.GONE }.start()
         }
+    }
+
+    companion object {
+        /** How long the name stays over the trailer: then the picture is the film's alone. */
+        const val STAY_MS = 9_000L
     }
 }
