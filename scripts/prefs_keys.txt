@@ -141,6 +141,7 @@ ${key}_dub long
 playAudioLang text
 playSubLang text
 playSubSmart bool
+playSoundCharacter bool
 playSubSize int
 playAutoSource bool
 playMinRes int

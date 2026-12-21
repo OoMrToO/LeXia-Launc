@@ -39,7 +39,7 @@ internal object TitleIds {
     private fun imdb(id: String): String? = id.takeIf { it.startsWith("tt") }
 
     /** The picture's key, as before ([Pick.key] without this file). */
-    fun raw(p: Pick): String = p.backdrop.ifEmpty { p.title }
+    fun raw(p: Pick): String = p.identityBackdrop.ifEmpty { p.title }
 
     /**
      * A key made from a picture ("/abc.jpg"): one title's own. A key made from a name ("Ev", a title

@@ -129,6 +129,11 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".SceneActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".PosterWallActivity"
             android:exported="false"
             android:screenOrientation="landscape" />

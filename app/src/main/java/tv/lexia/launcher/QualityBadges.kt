@@ -57,7 +57,9 @@ internal class QualityBadges(
             box.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize).apply { rightMargin = px(textSize * 0.22f) })
             val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val texts = ArrayList<TextView>()
-            words.addView(word(b.word, textSize, 800, 0.01f).also { texts.add(it) })
+            // Its own width, not the column's (TV photo, 21 Aralık: "1080p" stood as "108" and "4K" as
+            // "4": a vertical column's default makes a child as wide as the column, here "FULL HD"'s).
+            words.addView(word(b.word, textSize, 800, 0.01f).also { texts.add(it) }, LinearLayout.LayoutParams(-2, -2))
             if (b.small.isNotEmpty()) words.addView(
                 word(b.small, (textSize * 0.42f).coerceAtLeast(5.5f), 800, 0.12f).also { texts.add(it) },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(textSize * 0.1f) }
