@@ -45,7 +45,7 @@ jobs:
         with:
           gradle-version: 8.13
       - name: Run unit and screen tests
-        run: gradle testFullDebugUnitTest --no-daemon
+        run: gradle testFullDebugUnitTest :nuvio:testDebugUnitTest --no-daemon
       - name: Assemble Android TV variants
         run: gradle assembleFullDebug assembleSetupDebug --no-daemon
       # PR validation is the tests + successful assembly above. APK retention is optional:

@@ -117,5 +117,7 @@ dependencies {
     compileOnly("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // LeXia: unit tests of the player's plain rules (AutoSync), no Android needed.
+    testImplementation("junit:junit:4.13.2")
 }
 

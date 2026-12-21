@@ -26,6 +26,10 @@ import java.util.Locale
 class DetailActivity : Activity() {
 
     companion object {
+        /** Tests only: the episode list without the network (null on the TV). */
+        @androidx.annotation.VisibleForTesting
+        internal var episodeSource: ((Pick) -> List<MediaEpisode>)? = null
+
         /** "Bölüm 3", "Episode 3", "3. Bölüm": no name of its own. */
         private val GENERIC_EPISODE = Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
         /** The page is drawn first; then its sources are looked for. */
@@ -1308,7 +1312,7 @@ class DetailActivity : Activity() {
             val imdb = film.imdbId.ifBlank {
                 try { repository.imdbId("tv", film.id) } catch (_: Exception) { "" }
             }
-            val found = try { repository.fetchEpisodes(film.id, imdb) } catch (_: Exception) { emptyList() }
+            val found = try { episodeSource?.invoke(film) ?: repository.fetchEpisodes(film.id, imdb) } catch (_: Exception) { emptyList() }
             val facts = try { repository.tmdbShowFacts(film.id) } catch (_: Exception) { null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1440,13 +1444,15 @@ class DetailActivity : Activity() {
         HomeLook.capsule(ui, seasonRow)
     }
 
-    private fun renderEpisodes() {
+    private fun renderEpisodes(focusTag: String? = null) {
         if (!::episodeRow.isInitialized || episodeList.isEmpty()) return
-        val focusedTag = (currentFocus?.tag as? String)?.takeIf { it.startsWith("episode:") }
+        val focusedTag = (window.decorView.findFocus()?.tag as? String)?.takeIf { it.startsWith("episode:") }
         episodeRow.removeAllViews()
         progressFills.clear()
         episodeList.filter { it.season == shownSeason }.forEach { episodeRow.addView(episodeCard(it)) }
-        focusedTag?.let { tag -> episodeRow.findViewWithTag<View>(tag)?.requestFocus() }
+        (focusTag ?: focusedTag)?.let { tag ->
+            (episodeRow.findViewWithTag<View>(tag) ?: focusedTag?.let { episodeRow.findViewWithTag<View>(it) })?.requestFocus()
+        }
         enrichSeason(shownSeason)
     }
 
@@ -2152,8 +2158,12 @@ class DetailActivity : Activity() {
         if (pageTrailer?.active == true) pageTrailer?.stop()
     }
 
+    /** The episode last played when the page was left: what the player went on to shows on return. */
+    private var lastAtPause = ""
+
     override fun onPause() {
         super.onPause()
+        lastAtPause = playback.last(film.key)
         stopPageTrailer()
         back.removeCallbacks(sceneTurn)
     }
@@ -2172,7 +2182,16 @@ class DetailActivity : Activity() {
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()
-        renderEpisodes()
+        // On an episode card, back from the player that went on to later episodes: that one, in its season.
+        val returned = EpisodeReturn.target(window.decorView.findFocus()?.tag as? String, lastAtPause, playback.last(film.key), episodeList)
+        if (returned != null && returned.season != shownSeason && ::seasonRow.isInitialized) {
+            shownSeason = returned.season
+            renderSeasons()
+            renderEpisodes(EpisodeReturn.tag(returned))
+            showSeason(returned.season)
+        } else {
+            renderEpisodes(returned?.let(EpisodeReturn::tag))
+        }
         if (episodeList.isNotEmpty()) showEpisodeSummary()
         // Back from an episode: the next one's sources are looked for now.
         if (film.isSeries && ::playBtn.isInitialized) {
