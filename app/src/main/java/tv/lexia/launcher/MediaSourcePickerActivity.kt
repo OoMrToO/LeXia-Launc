@@ -2899,12 +2899,24 @@ class MediaSourcePickerActivity : Activity() {
             }
         } else if (film.poster.isNotBlank()) Img.load(this, "w300", film.poster, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // "LeXia Referans" (21 Aralık): nothing left to wish for on this TV; gold, as the 4K badge.
+        val site = sourceName(stream)
+        val reference = Reference.earns(stream.tags, tv, memory.proven(site), memory.fast(site), memory.unreliable(site))
         col.addView(TextView(this).apply {
-            text = "SENİN İÇİN EN İYİ KAYNAK"
+            text = if (reference) "LEXIA REFERANS  ·  BU TV'DE EN İYİSİ" else "SENİN İÇİN EN İYİ KAYNAK"
             textSize = 12f
             letterSpacing = 0.22f
-            setTextColor(if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255))
+            setTextColor(
+                if (reference) QualityBadges.Tint.GOLD.idle
+                else if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.35f) else Color.argb(165, 255, 255, 255)
+            )
             typeface = ui.font(700)
+            if (reference) setCompoundDrawablesRelative(
+                context.getDrawable(R.drawable.ic_q_seal)?.mutate()?.apply {
+                    setTint(QualityBadges.Tint.GOLD.idle); setBounds(0, 0, dp(15), dp(15))
+                }, null, null, null
+            )
+            compoundDrawablePadding = dp(8)
         })
         // What one sees and hears as icon badges (17 Aralık); the words only when no badge is known.
         val t = stream.tags
