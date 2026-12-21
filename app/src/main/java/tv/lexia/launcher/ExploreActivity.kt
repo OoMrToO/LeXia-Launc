@@ -192,6 +192,9 @@ class ExploreActivity : Activity() {
         /** "Sahnelerden seç": a wider frame than the wide cards, the cinema's shape. */
         private const val SCENE_W = 520
         private const val SCENE_H = 236
+        /** Spot ışığı: how dark the other rows go (of 255) and how fast. */
+        private const val SPOT_DARK = 120
+        private const val SPOT_MS = 320L
     }
 
     /** Picture loading; after leaving (the pool is shut) a late request is dropped, not a crash. */
@@ -295,7 +298,7 @@ class ExploreActivity : Activity() {
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
         // Going down, the chosen row sits whole under the page's top, its title with it (TV photo,
         // 25 Kasım: rows stopped half cut). The list scrolls by rows, not by the poster's edge.
-        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) settleRow(now) }
+        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) { settleRow(now); spotlight(now) } }
         // Rows that scroll up are cut at the list's top edge, so they never draw over the showcase
         // and the top bar: the page lets its children draw outside (lifted posters), this box does not.
         val clip = FrameLayout(this)
@@ -1619,6 +1622,37 @@ class ExploreActivity : Activity() {
             return
         }
         addMoreCard()
+    }
+
+    /**
+     * "Spot ışığı" (21 Aralık): the chosen row stays in the light, the others go a little dark, as a
+     * hall's lights go down for the screen. A dark veil drawn over each row (no extra picture, no
+     * layer), changed softly; all rows lit while the remote is up top. Not in light mode.
+     */
+    private fun spotlight(focus: View) {
+        if (Fx.lite) return
+        var child: View? = focus
+        while (child != null && child.parent !== grid) child = child.parent as? View
+        val index = if (child == null) -1 else grid.indexOfChild(child)
+        for (i in 0 until grid.childCount) {
+            val v = grid.getChildAt(i)
+            // A row's title is the text just above it: it goes with its row.
+            val lit = index < 0 || i == index || (v is TextView && i == index - 1)
+            if (v is TextView) {
+                val to = if (lit) 1f else 0.5f
+                if (v.alpha != to) v.animate().alpha(to).setDuration(SPOT_MS).start()
+                continue
+            }
+            val veil = (v.foreground as? android.graphics.drawable.ColorDrawable)
+                ?: android.graphics.drawable.ColorDrawable(Color.BLACK).also { it.alpha = 0; v.foreground = it }
+            val to = if (lit) 0 else SPOT_DARK
+            if (veil.alpha == to) continue
+            (v.getTag(R.id.lexia_spot) as? android.animation.Animator)?.cancel()
+            val a = android.animation.ObjectAnimator.ofInt(veil, "alpha", veil.alpha, to).setDuration(SPOT_MS)
+            a.addUpdateListener { v.invalidate() }
+            v.setTag(R.id.lexia_spot, a)
+            a.start()
+        }
     }
 
     /** Scrolls so the row holding [focus] (with its title above it) starts at the list's top. */
