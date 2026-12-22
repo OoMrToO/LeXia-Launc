@@ -425,6 +425,21 @@ object LeXiaNuvio {
 
     private const val PLAYER_DEFAULTS = 7
 
+    /** How many connections fetch the next film and the size of each piece ([LeXiaFourK]); written only when it changes. */
+    fun setLines(context: Context, count: Int, pieceKb: Int) = kotlinx.coroutines.runBlocking {
+        val store = playerSettingsStore(context)
+        val now = store.playerSettings.first()
+        if (now.parallelConnectionCount == count && now.parallelChunkSizeKb == pieceKb) return@runBlocking
+        // The smaller part first: at no moment more memory than the larger of the two sets.
+        if (pieceKb < now.parallelChunkSizeKb) {
+            store.setParallelChunkSizeKb(pieceKb)
+            store.setParallelConnectionCount(count)
+        } else {
+            store.setParallelConnectionCount(count)
+            store.setParallelChunkSizeKb(pieceKb)
+        }
+    }
+
     /** Nuvio's HDR subtitle brightness for LeXia's levels: Kapalı (not used), Hafif, Orta, Belirgin. */
     private val HDR_SUB_LEVELS = intArrayOf(100, 70, 45, 20)
 
