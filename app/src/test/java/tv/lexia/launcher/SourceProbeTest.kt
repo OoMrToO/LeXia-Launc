@@ -162,14 +162,83 @@ class SourceProbeTest {
         }
     }
 
-    @Test fun theSameDomainsOtherServerGetsThemButNotAForcedHost() {
+    /** The provider's Host goes with the rest on its own site, as in the player. */
+    @Test fun theSameDomainsOtherServerGetsThemWithTheGivenHost() {
         val cdn = server()
         cdn.enqueue(video())
         val provider = server()
         provider.enqueue(redirect("http://cdn.example.com:${cdn.port}/film.mp4"))
         assertTrue(ask("http://www.example.com:${provider.port}/play", secrets + harmless + ("Host" to "www.example.com")))
         assertEquals("www.example.com", provider.asked().getHeader("Host"))
-        cdn.asked().also { it.has(secrets + harmless); assertEquals("cdn.example.com:${cdn.port}", it.getHeader("Host")) }
+        cdn.asked().also { it.has(secrets + harmless); assertEquals("www.example.com", it.getHeader("Host")) }
+    }
+
+    /**
+     * Asked here and opened by the player's own client, with a Host given by the provider: does the film
+     * open, and which Host did its server see?
+     */
+    private fun askedAndPlayed(start: () -> Pair<String, MockWebServer>): Pair<Pair<Boolean, String?>, Pair<Boolean, String?>> {
+        val given = secrets + harmless + ("Host" to "www.example.com")
+        fun seen(film: MockWebServer) = film.asked().getHeader("Host")?.replace(":${film.port}", "")
+        val (url, film) = start()
+        val asked = ask(url, given) to seen(film)
+        val (url2, film2) = start()
+        val played = com.nuvio.tv.LeXiaPlaybackSecurity.httpClient(given).newBuilder().dns(here).build()
+            .newCall(okhttp3.Request.Builder().url(url2).apply { given.forEach { (k, v) -> header(k, v) } }.build())
+            .execute().use { it.isSuccessful } to seen(film2)
+        return asked to played
+    }
+
+    /** A server that knows only [name]; every other Host is a wrong address there. */
+    private fun knowsOnly(name: String) = server().apply {
+        dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.getHeader("Host")?.substringBefore(':') == name) video() else MockResponse().setResponseCode(421)
+        }
+    }
+
+    private fun sentTo(name: String, film: MockWebServer): Pair<String, MockWebServer> {
+        val provider = server().apply { enqueue(redirect("http://$name:${film.port}/film.mp4")) }
+        return "http://www.example.com:${provider.port}/play" to film
+    }
+
+    /** The film opens in the player: the question must not call it dead. */
+    @Test fun aServerThatWantsTheGivenHostAnswersAsInThePlayer() {
+        val (asked, played) = askedAndPlayed { sentTo("cdn.example.com", knowsOnly("www.example.com")) }
+        assertEquals(true to "www.example.com", played)
+        assertEquals(played, asked)
+    }
+
+    /** The film does not open in the player: the question must not choose it. */
+    @Test fun aServerThatRefusesTheGivenHostIsNoAnswerAsInThePlayer() {
+        val (asked, played) = askedAndPlayed { sentTo("cdn.example.com", knowsOnly("cdn.example.com")) }
+        assertEquals(false to "www.example.com", played)
+        assertEquals(played, asked)
+    }
+
+    /** Another site is asked by its own name, as in the player, and gets no secret. */
+    @Test fun anotherSiteIsAskedByItsOwnName() {
+        val (asked, played) = askedAndPlayed { sentTo("cdn.other.net", server().apply { enqueue(video()) }) }
+        assertEquals(true to "cdn.other.net", asked)
+        assertEquals(played, asked)
+        val film = server().apply { enqueue(video()) }
+        assertTrue(ask(sentTo("cdn.other.net", film).first, secrets + harmless + ("Host" to "www.example.com")))
+        film.asked().nothingSecret()
+    }
+
+    /** Back on the first site through another one, and from https down to http: no given Host, no secret. */
+    @Test fun theGivenHostDoesNotComeBackEither() {
+        val given = secrets + harmless + ("Host" to "www.example.com")
+        val back = server().apply { enqueue(video()) }
+        val other = server().apply { enqueue(redirect("http://cdn.example.com:${back.port}/film.mp4")) }
+        assertTrue(ask(sentTo("other.net", other).first, given))
+        back.asked().also { it.nothingSecret(); assertEquals("cdn.example.com:${back.port}", it.getHeader("Host")) }
+
+        val plain = server().apply { enqueue(video()) }
+        val secure = server(selfSigned()).apply { enqueue(redirect("http://127.0.0.1:${plain.port}/film.mp4")) }
+        assertTrue(ask("https://127.0.0.1:${secure.port}/play", given))
+        assertEquals("www.example.com", secure.asked().getHeader("Host"))
+        plain.asked().also { it.nothingSecret(); assertEquals("127.0.0.1:${plain.port}", it.getHeader("Host")) }
     }
 
     /**

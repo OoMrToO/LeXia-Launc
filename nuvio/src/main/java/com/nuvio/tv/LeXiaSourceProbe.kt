@@ -68,7 +68,7 @@ class LeXiaSourceProbe(
             home = home && !LeXiaPlaybackSecurity.leaves(first, before, at)
             before = at
             var next: HttpUrl? = null
-            open(at, headersFor(first, at, home), end).use { response ->
+            open(at, headersFor(home), end).use { response ->
                 if (response.code !in REDIRECTS) {
                     return response.isSuccessful &&
                         !response.header("Content-Type").orEmpty().trim().startsWith("text/html", ignoreCase = true)
@@ -81,13 +81,9 @@ class LeXiaSourceProbe(
         return false
     }
 
-    private fun headersFor(first: HttpUrl, at: HttpUrl, home: Boolean): Map<String, String> = headers.filter { (key, value) ->
-        when {
-            // Names one server: wrong on any other, even of the same site.
-            key.equals("Host", ignoreCase = true) -> home && at.host == first.host
-            else -> home || LeXiaPlaybackSecurity.isHarmless(key, value)
-        }
-    }
+    /** As in the player: all of them (a given Host too) on the provider's own site, elsewhere the harmless ones. */
+    private fun headersFor(home: Boolean): Map<String, String> =
+        if (home) headers else headers.filter { (key, value) -> LeXiaPlaybackSecurity.isHarmless(key, value) }
 
     private fun open(at: HttpUrl, headers: Map<String, String>, end: Long): Response {
         val request = Request.Builder().url(at).header("Range", "bytes=0-0").apply {
