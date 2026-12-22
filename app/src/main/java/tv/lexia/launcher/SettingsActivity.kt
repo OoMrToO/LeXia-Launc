@@ -1635,7 +1635,7 @@ class SettingsActivity : Activity() {
             Header("LİSTE YEDEĞİ"),
             Row(
                 "Listemi yedekle",
-                "Listem, izlediklerin, beğendiklerin ve hatırlatmaların bir kodla saklanır. Yeni TV'de ya da sıfırladıktan sonra kodu gir, hepsi geri gelsin. İsim ya da hesap yok; yedek şifreli, kodu bilmeyen içini göremez. LeXia 3 ay hiç açılmazsa yedek silinir; TV'yi kullandıkça yedeğin kendiliğinden yenilenir.",
+                "Listem, kendi listelerin, takip ettiklerin, izlediklerin, beğendiklerin ve hatırlatmaların bir kodla saklanır. Yeni TV'de ya da sıfırladıktan sonra kodu gir, hepsi geri gelsin. İsim ya da hesap yok; yedek şifreli, kodu bilmeyen içini göremez. LeXia 3 ay hiç açılmazsa yedek silinir; TV'yi kullandıkça yedeğin kendiliğinden yenilenir.",
                 value = { Backup.code(this) ?: "Kapalı" },
                 action = { backupNow() }
             ),
@@ -1712,7 +1712,7 @@ class SettingsActivity : Activity() {
         val last = if (at == 0L) "Henüz gönderilmedi" else "Son yedek: " + java.text.SimpleDateFormat("d MMMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(at))
         Dialogs.list(
             this, code, listOf("Tamam" to "", "Şimdi yedekle" to last),
-            subtitle = "Bu kodu bir yere yaz; başka bir TV'de “Yedekten geri yükle”ye girince listelerin, kaldığın yerler, izlediklerin ve kaynak depoların geri gelir. LeXia 3 ay hiç açılmazsa yedek silinir.",
+            subtitle = "Bu kodu bir yere yaz; başka bir TV'de “Yedekten geri yükle”ye girince listelerin, takip ettiklerin, kaldığın yerler, izlediklerin ve kaynak depoların geri gelir. LeXia 3 ay hiç açılmazsa yedek silinir.",
             icon = R.drawable.ic_list
         ) { i ->
             if (i == 1) Thread {
@@ -1732,7 +1732,7 @@ class SettingsActivity : Activity() {
             Dialogs.list(
                 this, "Neler gelsin?", listOf(
                     "Yalnızca kaynaklar" to "Eklentiler, kaynak depoları ve favori kaynak. Listem, izlenenler ve ayarlar gelmez; başka birinin TV'si için.",
-                    "Hepsi" to "Listem, izlediklerin, kaldığın yerler, beğendiklerin ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
+                    "Hepsi" to "Listem, kendi listelerin, takip ettiklerin, izlediklerin, kaldığın yerler, beğendiklerin ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
                 ), subtitle = code, icon = R.drawable.ic_cloud
             ) { which ->
                 Glass.toast(this, "Yedek aranıyor…")

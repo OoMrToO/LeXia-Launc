@@ -25,13 +25,18 @@ internal object Follow {
     private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun people(ctx: Context): List<Person> = try {
-        val a = JSONArray(store(ctx).getString("people", "[]") ?: "[]")
-        (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-            .map { Person(it.optInt("id"), it.optString("name"), it.optBoolean("directing")) }
-            .filter { it.id > 0 && it.name.isNotBlank() }
+        fromJson(JSONArray(store(ctx).getString("people", "[]") ?: "[]"))
     } catch (e: Exception) {
         emptyList()
     }
+
+    fun toJson(list: List<Person>) =
+        JSONArray(list.map { JSONObject().put("id", it.id).put("name", it.name).put("directing", it.directing) })
+
+    fun fromJson(a: JSONArray?): List<Person> = if (a == null) emptyList() else
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            .map { Person(it.optInt("id"), it.optString("name"), it.optBoolean("directing")) }
+            .filter { it.id > 0 && it.name.isNotBlank() }
 
     fun follows(ctx: Context, id: Int) = people(ctx).any { it.id == id }
 
@@ -40,12 +45,19 @@ internal object Follow {
         val now = people(ctx)
         val on = now.none { it.id == person.id }
         val next = if (on) now + person else now.filter { it.id != person.id }
-        store(ctx).edit()
-            .putString("people", JSONArray(next.map { JSONObject().put("id", it.id).put("name", it.name).put("directing", it.directing) }).toString())
-            .putLong("at", 0L)
-            .apply()
+        save(ctx, next)
         return on
     }
+
+    /** From a backup: the people not followed here yet are followed too. */
+    fun add(ctx: Context, more: List<Person>) {
+        val now = people(ctx)
+        val next = (now + more).distinctBy { it.id }
+        if (next.size > now.size) save(ctx, next)
+    }
+
+    private fun save(ctx: Context, list: List<Person>) =
+        store(ctx).edit().putString("people", toJson(list).toString()).putLong("at", 0L).apply()
 
     /** The new works kept from the last answer, newest first; only of people still followed. */
     fun works(ctx: Context): List<Work> = try {
