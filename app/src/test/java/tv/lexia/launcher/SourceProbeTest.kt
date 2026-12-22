@@ -1,0 +1,302 @@
+package tv.lexia.launcher
+
+import com.nuvio.tv.LeXiaSourceProbe
+import okhttp3.Dns
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 22 Aralık denetimi, B4 + E1: the source page's first-byte question ([LeXiaSourceProbe]) against real
+ * local servers. Redirects between http and https are followed as the player does, the provider's
+ * headers never reach another site, and slow, broken or cancelled questions end in time.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class SourceProbeTest {
+    private val servers = mutableListOf<MockWebServer>()
+    private val loopback: InetAddress = InetAddress.getByName("127.0.0.1")
+
+    /** Every name is this machine: real domain names without the internet. */
+    private val here = object : Dns { override fun lookup(hostname: String) = listOf(loopback) }
+
+    private val secrets = mapOf(
+        "Authorization" to "Basic dXNlcjpwYXNz",
+        "Cookie" to "sid=abc",
+        "X-Api-Key" to "key-2",
+        "X-Debrid-Token" to "tok-3",
+        "Username" to "ali",
+        "Password" to "gizli",
+        "X-Custom-Thing" to "ours-only"
+    )
+    private val harmless = mapOf(
+        "Referer" to "https://provider.example/",
+        "Origin" to "https://provider.example",
+        "User-Agent" to "LeXiaTest/1"
+    )
+
+    @After fun stop() { servers.forEach { runCatching { it.shutdown() } } }
+
+    private fun server(https: HandshakeCertificates? = null): MockWebServer = MockWebServer().also { s ->
+        https?.let { s.useHttps(it.sslSocketFactory(), false) }
+        s.start(loopback, 0)
+        servers += s
+    }
+
+    /** As a server at home makes for itself: opened at a home address only. */
+    private fun selfSigned() = HandshakeCertificates.Builder()
+        .heldCertificate(HeldCertificate.Builder().commonName("nas").addSubjectAlternativeName("nas.local").build()).build()
+
+    private fun redirect(url: String, code: Int = 302) = MockResponse().setResponseCode(code).setHeader("Location", url)
+    private fun video() = MockResponse().setResponseCode(206).setHeader("Content-Type", "video/mp4").setBody("v")
+
+    private fun ask(url: String, headers: Map<String, String> = secrets + harmless, stepMs: Long = 5_000, totalMs: Long = 10_000) =
+        LeXiaSourceProbe(url, headers, stepMs, totalMs, here).answers()
+
+    private fun MockWebServer.asked(): RecordedRequest = takeRequest(5, TimeUnit.SECONDS)!!
+
+    private fun RecordedRequest.has(all: Map<String, String>) = all.forEach { (k, v) -> assertEquals(k, v, getHeader(k)) }
+
+    private fun RecordedRequest.nothingSecret() {
+        secrets.forEach { (k, v) ->
+            assertNull("$k went to another site", getHeader(k))
+            assertFalse("$k's value went to another site", headers.toString().contains(v))
+        }
+        has(harmless)
+    }
+
+    // --- B4: redirects ---------------------------------------------------------------------------
+
+    @Test fun httpToHttpsIsFollowedWithEveryHeaderOnTheSameSite() {
+        val secure = server(selfSigned())
+        secure.enqueue(video())
+        val plain = server()
+        plain.enqueue(redirect("https://127.0.0.1:${secure.port}/film.mp4"))
+        assertTrue(ask("http://127.0.0.1:${plain.port}/play"))
+        plain.asked().also { it.has(secrets + harmless); assertEquals("bytes=0-0", it.getHeader("Range")) }
+        secure.asked().also { it.has(secrets + harmless); assertEquals("bytes=0-0", it.getHeader("Range")) }
+    }
+
+    @Test fun httpsToHttpIsFollowedWithoutSecrets() {
+        val plain = server()
+        plain.enqueue(video())
+        val secure = server(selfSigned())
+        secure.enqueue(redirect("http://127.0.0.1:${plain.port}/film.mp4"))
+        assertTrue(ask("https://127.0.0.1:${secure.port}/play"))
+        secure.asked().has(secrets)
+        plain.asked().nothingSecret()
+    }
+
+    @Test fun everyRedirectCodeAndARelativeAddress() {
+        for (code in listOf(300, 301, 302, 303, 307, 308)) {
+            val s = server()
+            s.enqueue(redirect("../real/film.mp4", code))
+            s.enqueue(video())
+            assertTrue("$code", ask("http://localhost:${s.port}/a/b/play"))
+            s.asked()
+            s.asked().also { assertEquals("/a/real/film.mp4", it.path); it.has(secrets) }
+        }
+    }
+
+    @Test fun badRedirectsAreNoAnswer() {
+        val s = server()
+        s.enqueue(MockResponse().setResponseCode(302))
+        assertFalse("no address", ask("http://localhost:${s.port}/"))
+        s.enqueue(redirect("rtmp://localhost/film"))
+        assertFalse("not http", ask("http://localhost:${s.port}/"))
+        val loop = server()
+        loop.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = redirect("/again")
+        }
+        assertFalse("round and round", ask("http://localhost:${loop.port}/"))
+        assertEquals(21, loop.requestCount)
+    }
+
+    /** Over https the internet's certificates are still checked: nothing is sent to a wrong one. */
+    @Test fun aRedirectToAnUncheckedInternetServerIsRefused() {
+        val fake = server(selfSigned())
+        fake.enqueue(video())
+        val plain = server()
+        plain.enqueue(redirect("https://media.example.com:${fake.port}/film.mp4"))
+        assertFalse(ask("http://www.example.com:${plain.port}/play"))
+        assertEquals(0, fake.requestCount)
+    }
+
+    // --- E1: whose headers -----------------------------------------------------------------------
+
+    @Test fun anotherDomainGetsNoSecret() {
+        val cdn = server()
+        cdn.enqueue(video())
+        val provider = server()
+        provider.enqueue(redirect("http://cdn.other-site.com:${cdn.port}/film.mp4"))
+        assertTrue(ask("http://www.example.com:${provider.port}/play"))
+        provider.asked().has(secrets)
+        cdn.asked().nothingSecret()
+    }
+
+    /** Names that only look alike are other sites. */
+    @Test fun lookAlikeDomainsGetNoSecret() {
+        for ((mine, other) in listOf("example.com" to "example.com.evil.net", "example.com" to "notexample.com",
+            "site.com.tr" to "baska.com.tr", "a.github.io" to "b.github.io")) {
+            val cdn = server()
+            cdn.enqueue(video())
+            val provider = server()
+            provider.enqueue(redirect("http://$other:${cdn.port}/film.mp4"))
+            assertTrue(ask("http://$mine:${provider.port}/play"))
+            cdn.asked().nothingSecret()
+        }
+    }
+
+    @Test fun theSameDomainsOtherServerGetsThemButNotAForcedHost() {
+        val cdn = server()
+        cdn.enqueue(video())
+        val provider = server()
+        provider.enqueue(redirect("http://cdn.example.com:${cdn.port}/film.mp4"))
+        assertTrue(ask("http://www.example.com:${provider.port}/play", secrets + harmless + ("Host" to "www.example.com")))
+        assertEquals("www.example.com", provider.asked().getHeader("Host"))
+        cdn.asked().also { it.has(secrets + harmless); assertEquals("cdn.example.com:${cdn.port}", it.getHeader("Host")) }
+    }
+
+    /** provider → another site → provider: the way back was the other site's choice. */
+    @Test fun secretsDoNotComeBackAfterAnotherSite() {
+        val provider = server()
+        val other = server()
+        provider.enqueue(redirect("http://other.net:${other.port}/x"))
+        other.enqueue(redirect("http://www.example.com:${provider.port}/logout"))
+        provider.enqueue(video())
+        assertTrue(ask("http://www.example.com:${provider.port}/play"))
+        provider.asked().has(secrets)
+        other.asked().nothingSecret()
+        provider.asked().nothingSecret()
+    }
+
+    @Test fun aRefererWithAPasswordStaysHome() {
+        val cdn = server()
+        cdn.enqueue(video())
+        val provider = server()
+        provider.enqueue(redirect("http://other.net:${cdn.port}/film.mp4"))
+        assertTrue(ask("http://ali:gizli@www.example.com:${provider.port}/play", mapOf("Referer" to "http://ali:gizli@www.example.com/")))
+        cdn.asked().also { assertNull(it.getHeader("Referer")); assertFalse(it.headers.toString().contains("gizli")) }
+    }
+
+    // --- What counts as an answer ------------------------------------------------------------------
+
+    @Test fun onlyVideoCounts() {
+        val s = server()
+        fun says(r: MockResponse): Boolean { s.enqueue(r); return ask("http://localhost:${s.port}/") }
+        assertTrue(says(video()))
+        assertTrue("no type said", says(MockResponse().setBody("v")))
+        assertFalse(says(MockResponse().setHeader("Content-Type", "Text/HTML; charset=utf-8").setBody("<html>")))
+        for (code in listOf(401, 404, 410, 500, 503)) assertFalse("$code", says(MockResponse().setResponseCode(code)))
+        assertFalse("not an address", ask("ftp://localhost/film"))
+    }
+
+    /** As the player: a server that refuses a browser's name is asked once more with a player's. */
+    @Test fun aRefusedBrowserNameIsAskedAsAPlayer() {
+        val s = server()
+        s.enqueue(MockResponse().setResponseCode(403))
+        s.enqueue(video())
+        assertTrue(ask("http://localhost:${s.port}/", emptyMap()))
+        assertTrue(s.asked().getHeader("User-Agent")!!.startsWith("Mozilla/"))
+        assertFalse(s.asked().getHeader("User-Agent")!!.startsWith("Mozilla/"))
+    }
+
+    // --- Time limits, a broken line, cancel ----------------------------------------------------------
+
+    private fun <T> took(work: () -> T): Pair<T, Long> {
+        val from = System.nanoTime()
+        return work() to TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - from)
+    }
+
+    @Test fun aSilentServerEndsAtTheStepLimit() {
+        val s = server()
+        s.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val (ok, ms) = took { ask("http://localhost:${s.port}/", stepMs = 500, totalMs = 20_000) }
+        assertFalse(ok)
+        assertTrue("$ms", ms in 400..8_000)
+    }
+
+    /** Each step is quick enough by itself; the chain as a whole is not. */
+    @Test fun aSlowChainEndsAtTheWholeLimit() {
+        val s = server()
+        s.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = redirect("/again").setHeadersDelay(300, TimeUnit.MILLISECONDS)
+        }
+        val (ok, ms) = took { ask("http://localhost:${s.port}/", stepMs = 20_000, totalMs = 1_000) }
+        assertFalse(ok)
+        assertTrue("$ms", ms in 800..4_500)
+        assertTrue("${s.requestCount}", s.requestCount in 2..4)
+    }
+
+    @Test fun aBrokenLineIsNoAnswer() {
+        val s = server()
+        // Again and again: OkHttp may ask a dropped line once more.
+        repeat(4) { s.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        assertFalse(ask("http://localhost:${s.port}/"))
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        assertFalse(ask("http://localhost:$closed/"))
+    }
+
+    @Test fun cancelEndsItAtOnceAndForGood() {
+        val s = server()
+        s.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val probe = LeXiaSourceProbe("http://localhost:${s.port}/", emptyMap(), 30_000, 30_000, here)
+        val said = AtomicBoolean(true)
+        val t = Thread { said.set(probe.answers()) }.apply { start() }
+        s.asked()
+        val (_, ms) = took { probe.cancel(); t.join(10_000) }
+        assertFalse(t.isAlive)
+        assertFalse(said.get())
+        assertTrue("$ms", ms < 5_000)
+
+        // Cancelled before it began: nothing is asked.
+        s.enqueue(video())
+        val before = s.requestCount
+        assertFalse(LeXiaSourceProbe("http://localhost:${s.port}/", emptyMap(), 5_000, 5_000, here).run { cancel(); answers() })
+        assertEquals(before, s.requestCount)
+    }
+
+    // --- The page ------------------------------------------------------------------------------------
+
+    /** Leaving a race (a key, another film, a started source, the page closing) drops its questions. */
+    @Test fun thePageDropsItsQuestionsWithTheRace() {
+        val page = org.robolectric.Robolectric.buildActivity(MediaSourcePickerActivity::class.java).get()
+        val c = MediaSourcePickerActivity::class.java
+        fun method(name: String, vararg of: Class<*>) = c.getDeclaredMethod(name, *of).apply { isAccessible = true }
+        fun stream(s: MockWebServer) = MediaStream(addonName = "A", name = "N", description = "", url = "http://localhost:${s.port}/v",
+            headers = emptyMap(), subtitles = emptyList(), fileName = "", sizeBytes = 0)
+        c.getDeclaredField("status").apply { isAccessible = true }.set(page, android.widget.TextView(page))
+        val probes = c.getDeclaredField("probes").apply { isAccessible = true }.get(page) as List<*>
+        val a = server().apply { enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+        val b = server().apply { enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+        method("race", MediaStream::class.java, MediaStream::class.java).invoke(page, stream(a), stream(b))
+        a.asked()
+        b.asked()
+        val out = probes.toList().map { it as LeXiaSourceProbe }
+        assertEquals(2, out.size)
+        method("endRace").invoke(page)
+        assertTrue(probes.isEmpty())
+        val state = LeXiaSourceProbe::class.java.getDeclaredField("cancelled").apply { isAccessible = true }
+        val end = System.currentTimeMillis() + 5_000
+        while (out.any { !state.getBoolean(it) } && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertTrue(out.all { state.getBoolean(it) })
+        // Neither the dropped questions nor the race's own time limit starts a film now.
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS)
+        assertNull(c.getDeclaredField("playing").apply { isAccessible = true }.get(page))
+    }
+}

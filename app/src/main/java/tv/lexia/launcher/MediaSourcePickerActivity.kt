@@ -64,6 +64,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val GRID_COLUMNS = 6
         /** İki kaynak yarışı: how long the two sources get to answer before the better one is played anyway. */
         private const val RACE_MS = 2_500L
+        /** Yesterday's source asked again for "Devam et": its whole redirect chain, each step within [RACE_MS]. */
+        private const val OLD_SOURCE_MS = 10_000L
         /** Once the first sources are in, how long the rest get before the best so far is played. */
         private const val AUTO_WAIT_MS = 7_000L
         /** A source that shows no picture in this long is given up (slow first start of the TV included). */
@@ -314,6 +316,7 @@ class MediaSourcePickerActivity : Activity() {
         // lists) stayed in memory until the next film.
         if (isFinishing && LeXiaPlayerActivity.progress === progressRecord) LeXiaPlayerActivity.progress = null
         handler.removeCallbacksAndMessages(null)
+        endRace()
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -1076,7 +1079,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun cancelSearch() {
         // Answers still on their way belong to a search nobody is waiting for.
         generation++
-        raceId++
+        endRace()
         handler.removeCallbacks(autoDeadline)
         handler.removeCallbacks(tryNext)
         nextTry = null
@@ -1091,7 +1094,7 @@ class MediaSourcePickerActivity : Activity() {
         handler.removeCallbacks(autoDeadline)
         // A race of two sources still running starts nothing now: a key meant "I choose" (it used to
         // start the film a moment later all the same).
-        raceId++
+        endRace()
         // "Devam et" waiting for its last site: the viewer chose to look, so that site no longer starts by itself.
         resumeSite = ""
         auto = Auto.NO
@@ -1216,8 +1219,9 @@ class MediaSourcePickerActivity : Activity() {
             // Older than a few hours: many addresses still open the next day (a file, not a page).
             // Asked once, quietly, while the search runs; if it still gives video it starts at once.
             val old: MediaStream = last
+            val probe = probe(old, OLD_SOURCE_MS)
             worker.submit {
-                val ok = answers(old)
+                val ok = probe.answers()
                 runOnUiThread {
                     if (ok && mine == generation && !isFinishing && resumeSite.isNotEmpty() && playing == null) {
                         status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(old)}"
@@ -1524,31 +1528,31 @@ class MediaSourcePickerActivity : Activity() {
             play(s)
             autoChosen = true
         }
-        for (s in listOf(first, second)) Thread {
-            val ok = answers(s)
-            if (ok && settled.compareAndSet(false, true)) start(s)
-            else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
-        }.start()
+        for (s in listOf(first, second)) {
+            val probe = probe(s, RACE_MS)
+            Thread {
+                val ok = probe.answers()
+                if (ok && settled.compareAndSet(false, true)) start(s)
+                else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
+            }.start()
+        }
         handler.postDelayed({ if (settled.compareAndSet(false, true)) start(first) }, RACE_MS)
     }
 
-    /** Whether the source gives its first byte of video (not a web page) within [RACE_MS]. */
-    private fun answers(stream: MediaStream): Boolean {
-        var c: java.net.HttpURLConnection? = null
-        return try {
-            c = java.net.URL(stream.url).openConnection() as java.net.HttpURLConnection
-            c.connectTimeout = RACE_MS.toInt()
-            c.readTimeout = RACE_MS.toInt()
-            c.instanceFollowRedirects = true
-            stream.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.setRequestProperty("Range", "bytes=0-0")
-            val code = c.responseCode
-            code in 200..299 && !c.contentType.orEmpty().startsWith("text/html", ignoreCase = true)
-        } catch (_: Throwable) {
-            false
-        } finally {
-            try { c?.disconnect() } catch (_: Throwable) {}
-        }
+    /** The first-byte questions still out ([race], "Devam et"); main thread only. */
+    private val probes = ArrayList<com.nuvio.tv.LeXiaSourceProbe>()
+
+    private fun probe(stream: MediaStream, totalMs: Long) =
+        com.nuvio.tv.LeXiaSourceProbe(stream.url, stream.headers, RACE_MS, totalMs).also { probes.add(it) }
+
+    /** Nothing is waited for any more: a race starts nothing now, and its questions are dropped. */
+    private fun endRace() {
+        raceId++
+        if (probes.isEmpty()) return
+        val left = probes.toList()
+        probes.clear()
+        // Closing a connection is network work: not on the main thread.
+        Thread { left.forEach { it.cancel() } }.start()
     }
 
     /** The source's own subtitles, then the subtitle add-ons': the wanted language first, 24 at most. */
@@ -1574,7 +1578,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun play(stream: MediaStream) {
         playingByHand = byHand
         byHand = false
-        raceId++
+        endRace()
         handler.removeCallbacks(autoDeadline)
         resumeSite = ""
         handler.removeCallbacks(tryNext)
