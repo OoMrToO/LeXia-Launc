@@ -277,11 +277,12 @@ class MediaSourcePickerActivity : Activity() {
         fitSound()
     }
 
-    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses": the player's sound path fits them and the TV's output now. */
+    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
     private fun fitSound() {
         val app = applicationContext
         val character = prefs.playSoundCharacter
-        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character) }
+        val speaker = prefs.playSpeakerMode
+        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character, speaker) }
     }
 
     /**

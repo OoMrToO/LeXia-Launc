@@ -693,6 +693,13 @@ object LeXiaNuvio {
         store.setAudioOutputChannels(com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_2_0)
     }
 
+    /** The bass channel's share in the mix for two speakers: "off", "50" or "100". */
+    fun bassInMix(context: Context): String = playerSettings(context).downmixLfeLevel.settingValue
+
+    fun setBassInMix(context: Context, value: String) = kotlinx.coroutines.runBlocking {
+        playerSettingsStore(context).setDownmixLfeLevel(com.nuvio.tv.data.local.DownmixLfeLevel.fromSettingValue(value))
+    }
+
     /** A sound system on the optical cable (which cannot tell what it plays): Dolby and DTS go to it as they are. */
     fun opticalPassthrough(context: Context): Boolean = playerSettings(context).forceOpticalPassthrough
 

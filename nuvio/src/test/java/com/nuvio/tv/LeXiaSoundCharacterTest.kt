@@ -13,7 +13,12 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 class LeXiaSoundCharacterTest {
-    @After fun reset() { LeXiaSoundCharacter.mode = "" }
+    @After fun reset() {
+        LeXiaSoundCharacter.mode = ""
+        LeXiaSoundCharacter.speaker = false
+        LeXiaSoundCharacter.voiceDb = 0
+        LeXiaSoundCharacter.stereoSource = false
+    }
 
     private val stereoFloat = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
 
@@ -72,6 +77,44 @@ class LeXiaSoundCharacterTest {
         val mid = (tail until voice.size).map { abs(voice[it]) }.average()
         val sides = (tail until edge.size).map { abs(edge[it]) }.average()
         assertTrue("voice $mid vs side $sides", mid > sides * 1.3)
+    }
+
+    /** The loudness (rms) of the last half second of [out]. */
+    private fun level(out: FloatArray): Double =
+        kotlin.math.sqrt((out.size / 2 until out.size).map { out[it].toDouble() * out[it] }.average())
+
+    private fun gainAt(hz: Double, amp: Float = 0.1f): Double {
+        val out = run("", tone(hz, amp), tone(hz, amp), frames = 48000)
+        return level(out) / (amp / kotlin.math.sqrt(2.0))
+    }
+
+    @Test fun speakerModeDropsDeepBassAndClearsSpeech() {
+        LeXiaSoundCharacter.speaker = true
+        assertTrue("deep ${gainAt(30.0)}", gainAt(30.0) < 0.3)
+        assertTrue("bass ${gainAt(120.0)}", gainAt(120.0) in 0.85..1.05)
+        assertTrue("middle ${gainAt(500.0)}", gainAt(500.0) in 0.95..1.1)
+        assertTrue("clear ${gainAt(3200.0)}", gainAt(3200.0) in 1.25..1.4)
+    }
+
+    @Test fun voicesComeUpOnlyInAStereoFilm() {
+        LeXiaSoundCharacter.voiceDb = 6
+        assertEquals(1.0, gainAt(1500.0), 0.01)
+        LeXiaSoundCharacter.stereoSource = true
+        assertTrue("voice ${gainAt(1500.0)}", gainAt(1500.0) in 1.9..2.05)
+        // The edges stay as they are.
+        val edge = run("", tone(1500.0, 0.1f), { i -> -tone(1500.0, 0.1f)(i) }, frames = 48000)
+        assertEquals(0.1 / kotlin.math.sqrt(2.0), level(edge), 0.001)
+    }
+
+    @Test fun aLoudSceneIsHeldNotCut() {
+        LeXiaSoundCharacter.speaker = true
+        LeXiaSoundCharacter.voiceDb = 6
+        LeXiaSoundCharacter.stereoSource = true
+        val out = run("", tone(1500.0, 0.95f), tone(1500.0, 0.95f), frames = 48000)
+        assertTrue(out.all { it.isFinite() && it in -1f..1f })
+        // Still a clean tone: a cut one would be louder than a sine of this height.
+        val top = (out.size / 2 until out.size).maxOf { abs(out[it]) }
+        assertEquals(top / kotlin.math.sqrt(2.0), level(out), 0.03)
     }
 
     @Test fun neverOverFullScale() {

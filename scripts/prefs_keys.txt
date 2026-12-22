@@ -142,6 +142,7 @@ playAudioLang text
 playSubLang text
 playSubSmart bool
 playSoundCharacter bool
+playSpeakerMode bool
 playSubSize int
 playAutoSource bool
 playMinRes int

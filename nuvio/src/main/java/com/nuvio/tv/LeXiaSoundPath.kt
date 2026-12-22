@@ -7,32 +7,49 @@ import android.media.AudioManager
 import android.os.Build
 
 /**
- * Makes "Gece sesi", "Diyalog netleştirme" and "Filme göre ses" heard on the TV's own speakers
+ * Makes "Gece sesi", "Diyalog netleştirme", "Filme göre ses" and "TV hoparlörü modu" heard on the TV's own speakers
  * (22 Aralık). They need the film's sound decoded in the player and mixed to two channels: the
- * dialogue level is part of that mix, and Dolby handed to the TV as it is passes the other two by.
+ * dialogue level is part of that mix, and Dolby handed to the TV as it is passes the others by.
  * Only on the TV's own speakers, and only while one of them is chosen; a sound system keeps its
- * untouched Dolby, and with all three off the sound is played as before.
+ * untouched Dolby, and with all of them off the sound is played as before.
  */
 object LeXiaSoundPath {
     private const val WAS = "sound_path_was"
+    private const val BASS_WAS = "sound_bass_was"
 
     /** Whether the player should decode and mix the sound itself. */
-    fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean): Boolean =
-        speakers && !optical && (night || dialogueDb > 0 || character)
+    fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean): Boolean =
+        speakers && !optical && (night || dialogueDb > 0 || character || speakerMode)
+
+    /** How much voices come up in a stereo film: as "Diyalog netleştirme" says, and a little with the speaker mode alone. */
+    fun voiceDb(dialogueDb: Int, speakerMode: Boolean): Int = maxOf(dialogueDb.coerceIn(0, 6), if (speakerMode) 3 else 0)
 
     /**
      * Fits the player's sound path to the settings and to what the TV plays through now. Reads and
-     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses".
+     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses";
+     * [speakerMode]: "TV hoparlörü modu".
      */
     @Synchronized
-    fun fit(context: Context, character: Boolean) {
+    fun fit(context: Context, character: Boolean, speakerMode: Boolean) {
         val app = context.applicationContext
         val marks = app.getSharedPreferences("lexia_nuvio", Context.MODE_PRIVATE)
         val was = marks.getString(WAS, null)
+        val dialogue = LeXiaNuvio.dialogueBoost(app)
         val want = wanted(
             speakers(app), LeXiaNuvio.opticalPassthrough(app),
-            LeXiaNuvio.nightMode(app) != "off", LeXiaNuvio.dialogueBoost(app), character
+            LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode
         )
+        LeXiaSoundCharacter.speaker = want && speakerMode
+        LeXiaSoundCharacter.voiceDb = if (want) voiceDb(dialogue, speakerMode) else 0
+        // The bass channel of a 5.1 film is dropped in a mix for two speakers: half of it is kept.
+        val bassWas = marks.getString(BASS_WAS, null)
+        if (want && speakerMode && bassWas == null) {
+            marks.edit().putString(BASS_WAS, LeXiaNuvio.bassInMix(app)).commit()
+            LeXiaNuvio.setBassInMix(app, "50")
+        } else if (!(want && speakerMode) && bassWas != null) {
+            LeXiaNuvio.setBassInMix(app, bassWas)
+            marks.edit().remove(BASS_WAS).commit()
+        }
         if (want && !LeXiaNuvio.plainStereo(app)) {
             // Kept before the change, so what was there always comes back.
             if (was == null) marks.edit().putString(WAS, LeXiaNuvio.soundPath(app)).commit()
