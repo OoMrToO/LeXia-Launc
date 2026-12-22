@@ -1234,6 +1234,7 @@ class SettingsActivity : Activity() {
             Triple("ep", "Yaklaşan bölümler", "Listem'deki dizilerin yeni bölüm günleri."),
             Triple("season", "Yeni sezon geliyor", "İzlediğin bir dizinin yeni sezonu iki hafta içinde başlayacaksa."),
             Triple("trailer", "Yeni fragman çıktı", "Hatırlatma kurduğun ya da Listem'e eklediğin bir film veya diziye yeni fragman gelince."),
+            Triple("eptrailer", "Yeni bölüm fragmanı", "Listem'deki ya da izlediğin bir dizinin gelecek bölümünün fragmanı çıkınca."),
             Triple("rel", "Hatırlattığın filmler", "Hatırlat dediğin film vizyona girince."),
             Triple("soon", "Yakında vizyonda", "Önümüzdeki günlerde vizyona girecek filmler."),
             Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),

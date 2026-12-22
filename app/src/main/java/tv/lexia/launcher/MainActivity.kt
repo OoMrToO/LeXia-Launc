@@ -1819,7 +1819,8 @@ class MainActivity : Activity() {
         "soon" to "Yakında vizyonda", "plat" to "Platformlara yeni gelenler",
         "platsoon" to "Yarın platformda", "platrem" to "Hatırlattığın platform yapımları", "now" to "Listendeki yapım platforma geldi",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
-        "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı"
+        "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı",
+        "eptrailer" to "Yeni bölüm fragmanı"
     )
 
     /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
@@ -1924,6 +1925,12 @@ class MainActivity : Activity() {
             val p = inList[t.key] ?: continue
             out.add(Notice("trailer:${t.video}", R.drawable.ic_film, "Yeni fragman çıktı: ${p.title}",
                 t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.open(this, t.video, p.title) })
+        }
+        // The coming episode's trailer, of a series in Listem or one you watch (from the day's list).
+        for ((p, t) in EpisodeTrailers.news(this)) {
+            if (p.key in batching) continue
+            out.add(Notice("eptrailer:${t.video}", R.drawable.ic_tv, "${p.title}  ·  ${t.label} çıktı",
+                "İzlemek için OK'e bas", pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.openEpisode(this, p, t) })
         }
         for (p in prefs.reminders) {
             val d = daysUntil(p.release) ?: continue
@@ -2542,7 +2549,7 @@ class MainActivity : Activity() {
         // Coming soon from what you follow first, nearest on top; then related notices together
         // under TV-friendly headings.
         fun groupOf(n: Notice): String = if (n.days != null) "YAKLAŞANLAR" else when (n.id.substringBefore(':')) {
-            "ep", "new", "season" -> "DİZİLER"
+            "ep", "new", "season", "eptrailer" -> "DİZİLER"
             "rel", "soon", "night", "trailer" -> "FİLMLER"
             "plat", "now" -> "PLATFORMLAR"
             else -> "DİĞER"
@@ -5334,6 +5341,7 @@ class MainActivity : Activity() {
                     Pick.all(a).filterTo(dst) { !Remote.isHidden(it) }
                 }
                 Episodes.load(o)
+                EpisodeTrailers.load(o)
                 // Keşfet › Yerli TV: the morning's list, when the TV's own is missing or older.
                 YerliTv.daily(this, o)
                 SeasonWatch.load(this)

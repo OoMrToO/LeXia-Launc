@@ -515,7 +515,11 @@ class DetailActivity : Activity() {
             return b
         }
         val trailer = act("Fragman", R.drawable.ic_film) {
-            if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) {
+            // A series followed week by week: the coming episode's trailer first, its own in the page's menu.
+            val episode = EpisodeTrailers.shown(film, playback)
+            if (episode != null) {
+                TrailerActivity.openEpisode(this, film, episode)
+            } else if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) {
                 Glass.toast(this, "Fragman bulunamadı")
             } else {
                 try {
@@ -525,12 +529,13 @@ class DetailActivity : Activity() {
                 }
             }
         }
-        if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) trailer.visibility = View.GONE
+        if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null &&
+            EpisodeTrailers.shown(film, playback) == null) trailer.visibility = View.GONE
         // The remote on "Fragman": the trailer's video address is found now, so it starts at once.
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
-            if (f) TrailerActivity.warm(this, film)
+            if (f && EpisodeTrailers.shown(film, playback) == null) TrailerActivity.warm(this, film)
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
@@ -917,7 +922,7 @@ class DetailActivity : Activity() {
         val trailerStyle = introTrailer.onFocusChangeListener
         introTrailer.setOnFocusChangeListener { v, f ->
             trailerStyle?.onFocusChange(v, f)
-            if (f) TrailerActivity.warm(this, film)
+            if (f && EpisodeTrailers.shown(film, playback) == null) TrailerActivity.warm(this, film)
         }
         // LeXia's pick for tonight: another one is a press away here too.
         if (intent.getBooleanExtra(SURPRISE, false)) {

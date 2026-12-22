@@ -46,6 +46,9 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+      # The newest episode trailer of each Turkish series, from official YouTube pages: the TV asks nothing.
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
       - if: steps.day.outputs.needed == 'true'
         run: |
           git config user.name "github-actions"
