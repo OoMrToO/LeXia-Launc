@@ -334,7 +334,7 @@ class WatchHistoryActivity : Activity() {
         }
         sifts.visibility = View.VISIBLE
         fun chip(id: String, label: String, on: Boolean, press: () -> Unit) {
-            val b = ui.pill(label, 52, 19, primary = on)
+            val b = ui.pill(label, 52, 19, primary = on, onPicture = true)
             b.tag = "sift:$id"
             b.id = View.generateViewId()
             b.setOnClickListener { press() }
@@ -397,7 +397,7 @@ class WatchHistoryActivity : Activity() {
         val cols = 4
         var row: LinearLayout? = null
         list.forEachIndexed { i, e ->
-            if (i % cols == 0) row = ui.hbox().also {
+            if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
                 grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
