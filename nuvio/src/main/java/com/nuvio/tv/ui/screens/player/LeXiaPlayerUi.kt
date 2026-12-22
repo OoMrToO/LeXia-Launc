@@ -1779,13 +1779,15 @@ private fun LeXiaPauseAmbient(
     onLogoSlot: (Offset) -> Unit
 ) {
     val timeline by viewModel.playbackTimeline.collectAsState()
-    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
-    val zoom by drift.animateFloat(
-        initialValue = 1.0f, targetValue = 1.08f,
-        animationSpec = 
-androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "zoom"
-    )
+    // The picture breathes twice (under three minutes), then rests: a film paused for hours kept the TV
+    // drawing the whole screen on every frame.
+    val zooming = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(Unit) {
+        repeat(2) {
+            zooming.animateTo(1.08f, tween(40_000))
+            zooming.animateTo(1f, tween(40_000))
+        }
+    }
     var corner by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1805,7 +1807,7 @@ androidx.compose.animation.core.infiniteRepeatable(tween(40_000), androidx.compo
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.CenterEnd,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f) }
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zooming.value; scaleY = zooming.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f) }
             )
         }
         Box(

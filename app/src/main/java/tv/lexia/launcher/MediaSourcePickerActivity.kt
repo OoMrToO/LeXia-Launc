@@ -402,11 +402,9 @@ class MediaSourcePickerActivity : Activity() {
                 visibility = View.GONE
             }
             heading.addView(logo, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            LogoName.wait(titleText, logo)
             Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, skipDark = true) { ok ->
-                if (ok) {
-                    logo.visibility = View.VISIBLE
-                    titleText.visibility = View.GONE
-                }
+                if (ok) LogoName.came(titleText, logo) else LogoName.name(titleText, logo)
             }
         }
         heading.addView(titleText)

@@ -777,8 +777,11 @@ object Fx {
                 val b = Bitmap.createBitmap((v.width / scale).coerceAtLeast(1), (v.height / scale).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 android.view.PixelCopy.request(a.window, b, { result ->
                     if (result == android.view.PixelCopy.SUCCESS) {
-                        repeat(passes) { boxBlur(b, 3) }
-                        done(b)
+                        // The blur is worked out aside: the menu's own first frames are not held up.
+                        Thread {
+                            val blurred = try { repeat(passes) { boxBlur(b, 3) }; b } catch (_: Throwable) { null }
+                            v.post { done(blurred) }
+                        }.start()
                     } else {
                         done(try { snapshotBlur(v, scale, passes) } catch (_: Throwable) { null })
                     }
@@ -972,7 +975,11 @@ class WeatherLayer(ctx: Context) : View(ctx) {
             invalidate()
         }
 
+    /** When the last frame was drawn: the drops fall by the clock, not by how many frames the TV manages. */
+    private var lastAt = 0L
+
     fun start() {
+        if (!running) lastAt = 0L
         running = true
         invalidate()
     }
@@ -1001,6 +1008,10 @@ class WeatherLayer(ctx: Context) : View(ctx) {
         super.onDraw(canvas)
         if (kind == Kind.NONE || width == 0) return
         if (parts.isEmpty()) seed(width, height)
+        val now = android.os.SystemClock.uptimeMillis()
+        // In frames of a sixtieth; a long pause does not make them jump.
+        val step = if (lastAt == 0L) 1f else ((now - lastAt) / 16.67f).coerceIn(0f, 4f)
+        lastAt = now
         val rain = kind == Kind.RAIN
         paint.color = Color.argb(if (rain) 55 else 120, 255, 255, 255)
         paint.strokeWidth = if (rain) height / 900f else 0f
@@ -1008,8 +1019,8 @@ class WeatherLayer(ctx: Context) : View(ctx) {
             if (rain) canvas.drawLine(p.x, p.y, p.x - p.drift, p.y + p.size, paint)
             else canvas.drawCircle(p.x, p.y, p.size, paint)
             if (running) {
-                p.y += p.speed
-                p.x += if (rain) -p.drift / 6f else p.drift
+                p.y += p.speed * step
+                p.x += (if (rain) -p.drift / 6f else p.drift) * step
                 if (p.y > height + 20) {
                     val n = newP(width, height, false)
                     p.x = n.x; p.y = n.y; p.speed = n.speed; p.size = n.size; p.drift = n.drift
