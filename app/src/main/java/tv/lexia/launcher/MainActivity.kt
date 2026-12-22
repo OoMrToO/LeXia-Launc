@@ -4441,6 +4441,7 @@ class MainActivity : Activity() {
         level = target
         // Down in the rows the trailer stops; back on the film it starts again after a while.
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
+        weather(true)
         root.animate().translationY(-extraBelow(target).toFloat()).setDuration(450)
             .setInterpolator(DecelerateInterpolator(2f)).start()
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
@@ -4971,6 +4972,7 @@ class MainActivity : Activity() {
         stopHeroTrailer()
         if (::peek.isInitialized) peek.pause()
         idle = true
+        weather(true)
         saverKeys.watch(this, { idle && prefs.saverSound == 1 }) { if (::heroTrailer.isInitialized) heroTrailer else null }
         styleAmbient()
         // Screensaver plays films in cinemas and coming soon, one of each in turn; it starts on the
@@ -5131,6 +5133,7 @@ class MainActivity : Activity() {
             savedPicks = null
             showPick()
         }
+        weather(true)
         for (s in scrims) s.animate().alpha(1f).setDuration(500).start()
         boost.animate().alpha(boostLevel).setDuration(500).start()
         if (!wakeUp()) {
@@ -6010,6 +6013,18 @@ class MainActivity : Activity() {
         return "dubla" !in label && "altyaz" !in label && "türkçe" !in label
     }
 
+    /**
+     * Rain or snow falls only over the film at the top (or the screensaver's picture): down in the rows
+     * it drew the whole screen again on every frame, just while the cards need the TV.
+     */
+    private fun weather(wanted: Boolean) {
+        weatherLayer.animate().cancel()
+        if (wanted && (level <= 0 || idle)) {
+            weatherLayer.start()
+            weatherLayer.animate().alpha(1f).setDuration(600).start()
+        } else weatherLayer.animate().alpha(0f).setDuration(600).withEndAction { weatherLayer.stop() }.start()
+    }
+
     private fun trailerLight(on: Boolean) {
         if (scrims.size < 4) return
         val (vignette, left, bottom, top) = scrims
@@ -6017,12 +6032,7 @@ class MainActivity : Activity() {
         vignette.animate().alpha(if (on) 0f else 1f).setDuration(time).start()
         // Rain or snow only over the still picture: a trailer plays clean.
         if (::weatherLayer.isInitialized) {
-            weatherLayer.animate().cancel()
-            if (on) weatherLayer.animate().alpha(0f).setDuration(600).withEndAction { weatherLayer.stop() }.start()
-            else {
-                weatherLayer.start()
-                weatherLayer.animate().alpha(1f).setDuration(600).start()
-            }
+            weather(!on)
         }
         top.animate().alpha(if (on) 0.3f else 1f).setDuration(time).start()
         left.animate().alpha(if (on) 0.7f else 1f).setDuration(time).start()
@@ -6262,20 +6272,33 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** The picture the screen is going dark for; null while no dip is on its way. */
+    private var dip: Bitmap? = null
+
     private fun showBackdrop(bmp: Bitmap) {
         if (softToken == imageToken && front != null) {
             softToken = -1
-            reveal(bmp, keepMotion = true)
+            // Still going dark for the soft one: the sharp one takes its place there. (Shown at once, it
+            // was covered by the soft one a moment later, and the film stayed blurred.)
+            if (dip != null) dip = bmp else reveal(bmp, keepMotion = true)
             return
         }
         if (front == null || idle) {
+            if (dip != null) {
+                // The screensaver came in the middle of a dip: that one is over, the dark lifts.
+                dip = null
+                blackout.animate().cancel()
+                blackout.animate().alpha(0f).setDuration(380).start()
+            }
             reveal(bmp)
             return
         }
         // Dip to black, then open on the next film, like a cut in the cinema.
         blackout.animate().cancel()
+        dip = bmp
         blackout.animate().alpha(0.92f).setDuration(380).withEndAction {
-            reveal(bmp, instant = true)
+            dip?.let { reveal(it, instant = true) }
+            dip = null
             blackout.animate().alpha(0f).setDuration(1100).setInterpolator(DecelerateInterpolator(1.5f)).start()
         }.start()
     }
@@ -6745,7 +6768,7 @@ class MainActivity : Activity() {
         refreshReminder()
         updateBell()
         if (!prefs.ambience || Fx.lite) weatherLayer.kind = WeatherLayer.Kind.NONE
-        weatherLayer.start()
+        weather(true)
         handler.removeCallbacks(updateCheck)
         if (Updater.waitingForPermission && Updater.canInstall(this)) {
             startUpdate()
@@ -6856,10 +6879,12 @@ class MainActivity : Activity() {
         handler.removeCallbacks(risingWarm)
         handler.removeCallbacks(weekendToday)
         progressAnim?.cancel()
-        weatherLayer.stop()
         endMove()
         endRowMove()
         if (idle) exitIdle()
+        // After the screensaver's end, which brings the home screen's rain back.
+        weatherLayer.animate().cancel()
+        weatherLayer.stop()
         handler.removeCallbacks(idleTimer)
         // Last, since leaving the screensaver above turns the hold back on.
         handler.removeCallbacks(holdRelease)

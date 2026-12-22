@@ -189,14 +189,11 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         title.text = p.title
         // The name as on a cinema poster, in the film's light (when its logo does not come).
         HomeLook.tintTitle(title, c)
-        title.visibility = View.VISIBLE
+        LogoName.name(title, logo)
         logo.setImageDrawable(null)
-        logo.visibility = View.GONE
+        if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
         if (p.logo.isNotEmpty()) Img.load(a, "w500", p.logo, ui.u(620), logo, opaque = false, skipDark = true) { ok ->
-            if (ok && film === p) {
-                logo.visibility = View.VISIBLE
-                title.visibility = View.GONE
-            }
+            if (film === p) { if (ok) LogoName.came(title, logo) else LogoName.name(title, logo) }
         }
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year)

@@ -1263,19 +1263,22 @@ class TrailerActivity : Activity() {
         val p = film()
         infoLabel.text = if (flow != null) "FRAGMAN AKIŞI  ·  SANA GÖRE" else if (list.size > 1) "FRAGMAN MARATONU  ·  ${at + 1} / ${list.size}" else "FRAGMAN"
         infoTitle.text = p?.title ?: currentTitle
-        infoTitle.visibility = View.VISIBLE
-        infoLogo.visibility = View.GONE
+        LogoName.name(infoTitle, infoLogo)
         infoStory.text = p?.overview.orEmpty()
         infoStory.visibility = if (infoStory.text.isNullOrBlank()) View.GONE else View.VISIBLE
         p?.logo?.takeIf { it.isNotEmpty() }?.let { path ->
             val want = id
+            LogoName.wait(infoTitle, infoLogo)
             Thread {
                 val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(560), false)?.takeIf { !Img.isDark(it) }
                 runOnUiThread {
-                    if (b == null || isFinishing || id != want) return@runOnUiThread
+                    if (isFinishing || id != want) return@runOnUiThread
+                    if (b == null) {
+                        LogoName.name(infoTitle, infoLogo)
+                        return@runOnUiThread
+                    }
                     infoLogo.setImageBitmap(b)
-                    infoLogo.visibility = View.VISIBLE
-                    infoTitle.visibility = View.GONE
+                    LogoName.came(infoTitle, infoLogo)
                     fillMini()
                 }
             }.start()

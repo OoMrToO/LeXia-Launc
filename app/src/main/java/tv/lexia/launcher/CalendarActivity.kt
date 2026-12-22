@@ -466,8 +466,7 @@ class CalendarActivity : Activity() {
         if (shown.isEmpty()) {
             headTag.text = "ÖNÜMÜZDEKİ İKİ HAFTA"
             headTitle.text = if (filter.isEmpty()) "Takvim şimdilik boş" else "Bu seçimde bir şey yok"
-            headTitle.visibility = View.VISIBLE
-            headLogo.visibility = View.GONE
+            LogoName.name(headTitle, headLogo)
             headLine.text = ""
             val e = ui.emptyState(R.drawable.ic_calendar, "İki hafta sessiz görünüyor",
                 "Yakında vizyona girecek ve dijitale çıkacak filmler, takip ettiğin dizilerin yeni bölümleri burada görünür. " +
@@ -723,8 +722,7 @@ class CalendarActivity : Activity() {
         }
         headTag.text = (whenText + "  ·  " + item.line.substringBefore("  ·  ")).uppercase(tr)
         headTitle.text = p.title
-        headTitle.visibility = View.VISIBLE
-        headLogo.visibility = View.GONE
+        LogoName.name(headTitle, headLogo)
         applyTone(0)
         loadLogo(p)
         headLine.text = p.overview.ifEmpty { p.details() }
@@ -756,13 +754,17 @@ class CalendarActivity : Activity() {
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val want = p.key
+        LogoName.wait(headTitle, headLogo)
         Thread {
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(560), false)?.takeIf { !Img.isDark(it) }
             runOnUiThread {
-                if (b == null || isFinishing || current?.pick?.key != want) return@runOnUiThread
+                if (isFinishing || current?.pick?.key != want) return@runOnUiThread
+                if (b == null) {
+                    LogoName.name(headTitle, headLogo)
+                    return@runOnUiThread
+                }
                 headLogo.setImageBitmap(b)
-                headLogo.visibility = View.VISIBLE
-                headTitle.visibility = View.GONE
+                LogoName.came(headTitle, headLogo)
             }
         }.start()
     }

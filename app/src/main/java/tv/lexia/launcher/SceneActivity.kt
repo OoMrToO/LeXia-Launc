@@ -221,14 +221,11 @@ class SceneActivity : Activity() {
         words.animate().cancel()
         words.alpha = 0f
         title.text = p.title
-        title.visibility = View.VISIBLE
-        logo.visibility = View.GONE
+        LogoName.name(title, logo)
         logo.setImageDrawable(null)
+        if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
         if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(320), logo, opaque = false, skipDark = true) { ok ->
-            if (ok && shownFilm == f) {
-                logo.visibility = View.VISIBLE
-                title.visibility = View.GONE
-            }
+            if (shownFilm == f) { if (ok) LogoName.came(title, logo) else LogoName.name(title, logo) }
         }
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))

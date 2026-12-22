@@ -276,11 +276,11 @@ class DetailActivity : Activity() {
                 // The opening's İzle and the film's name take its light (HomeLook).
                 if (::introPlay.isInitialized) {
                     HomeLook.stylePlay(ui, introPlay, c)
-                    if (introTitle.visibility == View.VISIBLE) HomeLook.tintTitle(introTitle, c)
+                    if (introTitle.visibility != View.GONE) HomeLook.tintTitle(introTitle, c)
                 }
                 // The page's İzle and name too.
                 if (::playBtn.isInitialized) stylePlay(playBtn.isFocused)
-                pageTitle?.let { if (it.visibility == View.VISIBLE) HomeLook.tintTitle(it, c) }
+                pageTitle?.let { if (it.visibility != View.GONE) HomeLook.tintTitle(it, c) }
                 // Episode cards drawn before the picture came in take the film's colour now.
                 progressFills.forEach { it.setBackgroundColor(barColor()) }
                 accentTexts.forEach { it.setTextColor(barColor()) }
@@ -383,12 +383,12 @@ class DetailActivity : Activity() {
         showOriginalName()
         top.addView(original, ui.ll(w, w, top = 8))
         if (film.logo.isNotEmpty()) {
+            LogoName.wait(title, logo)
             Img.load(this, Img.logoSize(ui.u(640)), film.logo, ui.u(640), logo, opaque = false, skipDark = true) { ok ->
                 if (ok) {
-                    logo.visibility = View.VISIBLE
-                    title.visibility = View.GONE
+                    LogoName.came(title, logo)
                     logo.postDelayed({ Fx.shine(logo) }, 700)
-                }
+                } else LogoName.name(title, logo)
             }
         }
         if (film.tagline.isNotEmpty()) {
@@ -841,7 +841,7 @@ class DetailActivity : Activity() {
             col.addView(t, ui.ll(w, w, bottom = 18))
             introParts.add(t)
         }
-        // The film's logo; its name in large letters until (or unless) the logo comes.
+        // The film's logo; its name in large letters when there is none, or it is late (LogoName).
         val name = FrameLayout(this)
         val logo = ImageView(this)
         logo.adjustViewBounds = true
@@ -864,11 +864,9 @@ class DetailActivity : Activity() {
         introParts.add(name)
         if (film.logo.isNotEmpty()) {
             // The same picture as the page's own logo (one copy in the cache).
+            LogoName.wait(title, logo)
             Img.load(this, Img.logoSize(ui.u(720)), film.logo, ui.u(720), logo, opaque = false, skipDark = true) { ok ->
-                if (ok) {
-                    logo.visibility = View.VISIBLE
-                    title.visibility = View.GONE
-                }
+                if (ok) LogoName.came(title, logo) else LogoName.name(title, logo)
             }
         }
         if (film.tagline.isNotEmpty()) {
