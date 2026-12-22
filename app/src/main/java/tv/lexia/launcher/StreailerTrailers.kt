@@ -78,6 +78,8 @@ internal object StreailerTrailers {
     /** Replaced in tests; answers the add-on's text or null (no answer, error, too slow). */
     @Volatile internal var fetch: (String) -> String? = ::download
     @Volatile internal var now: () -> Long = System::currentTimeMillis
+    /** A film with TMDB's own trailers (network); replaced in tests. */
+    @Volatile internal var complete: (Pick) -> Pick? = { TmdbDiscover.complete(it) }
 
     private val http by lazy {
         OkHttpClient.Builder()
@@ -155,6 +157,7 @@ internal object StreailerTrailers {
                 remember(s, null, EMPTY_LIFE_MS)
             } else {
                 remember(s, found, FOUND_LIFE_MS)
+                if (found.origin == Origin.YOUTUBE_SEARCH) noteSearch(found.key, p)
                 try { disk?.edit()?.putString(s, toSaved(found))?.apply() } catch (_: Exception) {}
             }
             return found
@@ -213,6 +216,11 @@ internal object StreailerTrailers {
     /** Films whose trailer was an upload found by the add-on's YouTube search, by that key. */
     private val searchFilm = HashMap<String, Pick>()
 
+    private fun noteSearch(key: String, p: Pick) = synchronized(searchFilm) {
+        searchFilm[key] = p
+        while (searchFilm.size > 200) searchFilm.remove(searchFilm.keys.first())
+    }
+
     /**
      * [key], a search upload, is not on an official channel: the film's own trailer instead, else
      * its official one asked of TMDB (network: not on the main thread); null when there is none.
@@ -223,7 +231,34 @@ internal object StreailerTrailers {
         val p = synchronized(searchFilm) { searchFilm.remove(key) } ?: return null
         markBad(p, key)
         choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }?.let { return it }
-        return TmdbDiscover.complete(p)?.trailer?.takeIf { it != key && it.isNotBlank() }
+        val full = official(p) ?: return null
+        // TMDB lists the very same video: it was the film's own after all, and plays.
+        if (listed(full, key)) noteSearch(key, full)
+        return choose(full, null).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * [p] with its official trailers, asked of TMDB; null when there are none or TMDB cannot be
+     * reached. Network: not on the main thread.
+     */
+    fun official(p: Pick): Pick? =
+        try { complete(p) } catch (_: Exception) { null }?.takeIf { it.trailer.isNotBlank() }
+
+    /** [key] is in [p]'s own list (TMDB's trailers, or the day's list made from them). */
+    private fun listed(p: Pick, key: String) = p.trailer == key || p.trailers.any { it.key == key }
+
+    /**
+     * [key], playing on [channel], is just anyone's upload: the add-on's YouTube search found it,
+     * the channel is no studio's, and the film's own list ([film], else the one it was found for)
+     * does not have it. Never played (17 Aralık: "hayran videosu istemiyorum").
+     * Before (22 Aralık, "Ray Gunn") the film's own trailer was turned down too when the search
+     * found the same video.
+     */
+    fun unofficial(key: String, channel: String, film: Pick? = null): Boolean {
+        if (!fromSearch(key) || officialChannel(channel)) return false
+        if (film != null && listed(film, key)) return false
+        val found = synchronized(searchFilm) { searchFilm[key] }
+        return found == null || !listed(found, key)
     }
 
     /** [key] came from the add-on's YouTube search (anyone's upload, until its channel is seen). */
@@ -233,13 +268,14 @@ internal object StreailerTrailers {
 
     /**
      * Official trailers only (TV, 17 Aralık): a YouTube channel of a Turkish distributor or of a
-     * studio's or platform's Turkish arm ("UIP Türkiye", "Warner Bros. Türkiye", "Netflix Türkiye").
+     * studio's or platform's Turkish arm ("UIP Türkiye", "Warner Bros. Türkiye", "Netflix Türkiye"),
+     * or a studio's main channel by its whole name ("Netflix", 22 Aralık: "Ray Gunn" was turned down).
      */
     fun officialChannel(name: String): Boolean {
         val n = name.lowercase(TR).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
             .replace('ç', 'c').replace('ö', 'o').filter { it.isLetterOrDigit() }
         if (n.isEmpty()) return false
-        if (DISTRIBUTORS.any { it in n }) return true
+        if (n in CHANNELS || DISTRIBUTORS.any { it in n }) return true
         return "turkiye" in n && BRANDS.any { it in n }
     }
 
@@ -249,7 +285,30 @@ internal object StreailerTrailers {
     )
     private val BRANDS = listOf(
         "warner", "sony", "disney", "marvel", "pixar", "universal", "paramount", "netflix", "primevideo",
-        "amazon", "hbo", "max", "apple", "lionsgate", "focus", "a24", "dreamworks", "illumination", "20thcentury", "searchlight"
+        "amazon", "hbo", "max", "apple", "lionsgate", "focus", "a24", "dreamworks", "illumination", "20thcentury", "searchlight",
+        "mubi"
+    )
+    /**
+     * Studios', platforms' and television channels' own pages as YouTube names them (checked 22 Aralık 2026), written
+     * as [officialChannel] compares them. Matched whole: "Netflix Fan" is not Netflix.
+     */
+    private val CHANNELS = setOf(
+        "netflix", "netflixkcontent", "netflixanime", "netflixjr", "appletv", "primevideo", "amazonmgmstudios",
+        "disney", "disneyplus", "waltdisneyanimationstudios", "pixar", "marvelentertainment", "starwars",
+        "20thcenturystudios", "searchlightpictures", "warnerbros", "warnerbrosentertainment", "dc",
+        "universalpictures", "focusfeatures", "illumination", "paramountpictures", "paramountplus",
+        "sonypicturesentertainment", "sonypicturesclassics", "sonypicturesanimation", "lionsgatemovies", "a24", "lucasfilm", "legendary",
+        "hbo", "hbomax", "hulu", "fxnetworks", "starz", "showtime", "shudder", "bbc", "bbctrailers",
+        "mubi", "crunchyroll", "studiocanaluk", "studiocanalfrance", "vertigoreleasing", "peacock",
+        // Turkish distributors, platforms and television channels (the user's "fragman veren sayfalar").
+        "warnerbrosturkey", "ozenfilm", "besiktaskulturmerkezibkm", "tabiiresmi", "tabiiwatch", "exxen", "gain", "todtr",
+        "trt1", "atv", "kanald", "showtv", "startv", "now", "tv8", "kanal7", "trt2", "trtsinema", "trtbelgesel", "trtcocuk",
+        "fxturkiye", "sinematv", "puhutv", "digiturk", "tivibu", "cjenmturkiye", "fabulafilms", "calinosfilms",
+        // The makers of Turkish films and series, on their own pages.
+        "taffpictures", "avsarfilm", "pollproduction", "nulookproduction", "sugarworkz", "bocekfilms", "ayyapim", "medyapim",
+        "ogmpictures", "mfyapim", "surecfilm", "timsbiproductions",
+        // No studios, but they carry the distributors' own trailers: the user asked for them (22 Aralık).
+        "boxofficeturkiye", "biletinialfragman"
     )
 
     /** [key] would not play: it is forgotten for [p] and not offered again for a while. */
@@ -370,10 +429,7 @@ internal object StreailerTrailers {
             handedOut[key] = p
             while (handedOut.size > 200) handedOut.remove(handedOut.keys.first())
         }
-        if (f != null && key == f.key && f.origin == Origin.YOUTUBE_SEARCH) synchronized(searchFilm) {
-            searchFilm[key] = p
-            while (searchFilm.size > 200) searchFilm.remove(searchFilm.keys.first())
-        }
+        if (f != null && key == f.key && f.origin == Origin.YOUTUBE_SEARCH) noteSearch(key, p)
         return key
     }
 }

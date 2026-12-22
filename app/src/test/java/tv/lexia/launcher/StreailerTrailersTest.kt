@@ -36,11 +36,13 @@ class StreailerTrailersTest {
         StreailerTrailers.clearForTests()
         StreailerTrailers.now = { clock }
         StreailerTrailers.fetch = { asked++; answer }
+        StreailerTrailers.complete = { null }
     }
 
     @After fun tearDown() {
         StreailerTrailers.clearForTests()
         StreailerTrailers.now = System::currentTimeMillis
+        StreailerTrailers.complete = { TmdbDiscover.complete(it) }
     }
 
     // 1. A Turkish trailer is found and opens first.
@@ -69,6 +71,64 @@ class StreailerTrailersTest {
         StreailerTrailers.lookup(film(Video("CCCCCCCCCC3", "Orijinal fragman")))
         assertTrue(StreailerTrailers.fromSearch("AAAAAAAAAA1"))
         assertFalse(StreailerTrailers.fromSearch("CCCCCCCCCC3"))
+    }
+
+    // TV, 22 Aralık ("Ray Gunn"): its trailer on Netflix's main channel was turned down as a fan's.
+    @Test fun studiosMainChannelsAreOfficialToo() {
+        for (name in listOf("Netflix", "Netflix K-Content", "Apple TV", "Prime Video", "Disney Plus", "Warner Bros.",
+            "Sony Pictures Entertainment", "Universal Pictures", "MUBI", "MUBI Türkiye", "BBC Trailers", "HBO Max", "A24",
+            // Turkish distributors, platforms and channels as YouTube writes them, and the two the user asked for.
+            "WarnerBrosTurkey", "Sony Filmleri Türkiye", "Özen Film", "CGV MARS DAĞITIM", "Beşiktaş Kültür Merkezi (BKM)",
+            "tabii resmi", "EXXEN", "GAİN", "TODTR", "TRT 1", "atv", "KanalD", "Show TV", "STAR TV", "NOW", "TV8",
+            "Box Office Türkiye", "Biletinial Fragman", "CJ ENM Turkiye", "Fabula Films", "CalinosFilms", "TAFF Pictures",
+            "Avşar Film", "Poll Production", "NuLook Production", "Sugarworkz", "Böcek Films", "Ay Yapım", "Medyapım",
+            "OGM Pictures", "MF Yapım", "Süreç Film", "TİMSBİ Productions", "TRT Sinema", "TRT 2", "TRT Belgesel", "TRT Çocuk",
+            "Kanal 7", "FX Türkiye", "SinemaTV", "puhutv", "Digiturk", "tivibu", "United International Pictures"))
+            assertTrue(name, StreailerTrailers.officialChannel(name))
+        // Only the channel's whole name: anyone can put a studio's name in theirs.
+        for (name in listOf("Netflix Fragmanları", "Netflix Fan", "Apple TV Trailers TR", "Rotten Tomatoes Trailers",
+            "KinoCheck.com", "Eski Fragman Evreni", "Dizi Treni", "İzle ya da Geç?", "Mars Film", "Netflix Brasil"))
+            assertFalse(name, StreailerTrailers.officialChannel(name))
+    }
+
+    @Test fun theFilmsOwnListedTrailerIsNeverAFansUpload() {
+        answer = stream("🎬▶️ Trailer", "Ray Gunn | Official Trailer", "AAAAAAAAAA1")
+        val p = film(Video("CCCCCCCCCC3", "Orijinal fragman (1)"), Video("AAAAAAAAAA1", "Orijinal fragman (2)"))
+        // Found by the search in the background, after the page chose the film's own trailer.
+        StreailerTrailers.lookup(p)
+        assertFalse(StreailerTrailers.unofficial("AAAAAAAAAA1", "Bilinmeyen Kanal"))
+        assertFalse(StreailerTrailers.unofficial("CCCCCCCCCC3", "Bilinmeyen Kanal"))
+    }
+
+    @Test fun aSearchAnswerFromAnyoneIsStillAFansUpload() {
+        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        StreailerTrailers.lookup(film(main = ""))
+        assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", "Dizi Treni"))
+        assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", ""))
+        assertFalse(StreailerTrailers.unofficial("AAAAAAAAAA1", "Netflix"))
+    }
+
+    // Behind the pages (home, screensaver): the film's list from TMDB has the same video after all.
+    @Test fun aTurnedDownTrailerThatTmdbListsPlays() {
+        answer = stream("🎬▶️ Trailer", "Başlangıç | Trailer", "AAAAAAAAAA1")
+        val bare = film(main = "")
+        assertEquals("AAAAAAAAAA1", StreailerTrailers.choose(bare, StreailerTrailers.lookup(bare)))
+        StreailerTrailers.complete = { film(Video("AAAAAAAAAA1", "Orijinal fragman")) }
+        assertEquals("AAAAAAAAAA1", StreailerTrailers.officialInstead("AAAAAAAAAA1"))
+        assertFalse(StreailerTrailers.unofficial("AAAAAAAAAA1", "Bilinmeyen Kanal"))
+    }
+
+    @Test fun aTurnedDownTrailerGivesWayToTmdbs() {
+        answer = stream("🎬▶️ Trailer", "Başlangıç | Trailer", "AAAAAAAAAA1")
+        val bare = film(main = "")
+        StreailerTrailers.choose(bare, StreailerTrailers.lookup(bare))
+        StreailerTrailers.complete = { film(Video("DDDDDDDDDD4", "Orijinal fragman")) }
+        assertEquals("DDDDDDDDDD4", StreailerTrailers.officialInstead("AAAAAAAAAA1"))
+        // Nothing there either: no trailer, never the fan's.
+        StreailerTrailers.clearForTests()
+        StreailerTrailers.choose(bare, StreailerTrailers.lookup(bare))
+        StreailerTrailers.complete = { null }
+        assertNull(StreailerTrailers.officialInstead("AAAAAAAAAA1"))
     }
 
     @Test fun theFilmListsDubBeatsTheAddonsSubtitledOne() {
