@@ -492,6 +492,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** The trailer playing behind the showcase now, and where: "Fragman" carries on from there. */
     fun trailerAt(): Pair<String, Int>? = if (trailer.active) trailer.where() else null
 
+    /** A poster in the rows is about to play its own trailer: the showcase's waiting web player goes. */
+    fun restTrailer() = trailer.rest()
+
     /** The page is left (another page on top): no trailer, no turning. */
     fun pause() {
         zoom?.pause()

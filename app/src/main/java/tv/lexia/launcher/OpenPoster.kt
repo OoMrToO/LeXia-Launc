@@ -32,7 +32,11 @@ import android.widget.LinearLayout
  * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. One
  * trailer player, small picture; a TV it is heavy on keeps the opening and loses the trailer.
  */
-internal class OpenPoster(private val activity: Activity, private val ui: Ui, private val frame: FrameLayout, private val prefs: Prefs) {
+internal class OpenPoster(
+    private val activity: Activity, private val ui: Ui, private val frame: FrameLayout, private val prefs: Prefs,
+    /** Another trailer player waiting on the page is to give its memory back (a TV short of it). */
+    private val makeRoom: () -> Unit = {}
+) {
 
     /** The card: always its full size, showing only [shown] of itself. */
     private inner class Card : FrameLayout(activity) {
@@ -55,6 +59,11 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
 
         fun tint(c: Int) {
             edge.color = if (c != 0) Fx.blend(c, Color.WHITE, 0.15f) else Color.argb(220, 255, 255, 255)
+            // The glow is the whole card's now, as a lifted poster's is its own.
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                outlineSpotShadowColor = if (c != 0) c else Color.BLACK
+                outlineAmbientShadowColor = if (c != 0) c else Color.BLACK
+            }
         }
 
         override fun dispatchDraw(canvas: Canvas) {
@@ -67,6 +76,7 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
 
     private val main = Handler(Looper.getMainLooper())
     private val scenes = Workers.single()
+    private val clips = Workers.single()
     private val ease = DecelerateInterpolator(2f)
 
     private var card: Card? = null
@@ -80,6 +90,11 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
     private var film: Pick? = null
     private var poster: View? = null
     private var cell: View? = null
+    /** The poster under the card: it steps back, so its own glow does not stay below the card (TV photo, 22 Aralık). */
+    private var beneath: View? = null
+    /** The trailer to play in the card: null until looked up. */
+    private var clip: String? = null
+    private var clipDue = false
     private var asked = 0
     private var opened = 0f
     private var move: ValueAnimator? = null
@@ -102,6 +117,8 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         if (Fx.lite || p.backdrop.isBlank()) return
         poster = on
         film = p
+        clip = null
+        clipDue = false
         val mine = ++asked
         main.postDelayed({ if (mine == asked) load(p, mine) }, LOAD_MS)
     }
@@ -116,6 +133,8 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         asked++
         main.removeCallbacksAndMessages(null)
         stopTrailer()
+        // Short of memory: the web player does not wait here for the next poster.
+        if (Perf.tight) main.postDelayed({ trailer?.rest() }, 3_000)
         film = null
         if (card == null || opened == 0f && move == null) {
             poster = null
@@ -139,6 +158,7 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         trailer?.release()
         trailer = null
         scenes.shutdownNow()
+        clips.shutdownNow()
     }
 
     // ---------- Opening ----------
@@ -150,6 +170,11 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         if (!may(mine) || scenes.isShutdown) return
         val began = SystemClock.uptimeMillis()
         val size = Img.backdropSize(activity.resources.displayMetrics.widthPixels)
+        if (mayPlay()) clips.execute {
+            if (mine != asked) return@execute
+            val id = trailerOf(p)
+            main.post { if (mine == asked) { clip = id; if (clipDue) startTrailer(mine) } }
+        }
         scenes.execute {
             if (mine != asked) return@execute
             // The file the picture behind the page uses, when it is on disk already; else a small one of its own.
@@ -239,11 +264,12 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         // Its name stands inside the card now: the lines under the poster step back.
         under = (from.parent as? ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it !== from } }.orEmpty()
         cell = own
+        beneath = from
         c.visibility = View.VISIBLE
         frame.viewTreeObserver.addOnPreDrawListener(follow)
         place(0f)
         run(1f, GROW_MS)
-        main.postDelayed({ if (may(mine)) startTrailer(p, mine) }, TRAILER_MS)
+        main.postDelayed({ if (may(mine)) { clipDue = true; startTrailer(mine) } }, TRAILER_MS)
     }
 
     private var base = 0f to 0f
@@ -306,6 +332,7 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         cover.alpha = (1f - t * 1.7f).coerceIn(0f, 1f)
         for ((v, dx) in slid) v.translationX = dx * t
         for (v in under) v.alpha = 1f - t
+        beneath?.alpha = (1f - t * 2f).coerceIn(0f, 1f)
     }
 
     /** The list moved under the card: it goes with its poster (nothing is redrawn while it stands still). */
@@ -326,6 +353,7 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         slid = emptyList()
         under = emptyList()
         cell = null
+        beneath = null
         if (film == null) poster = null
         c.visibility = View.GONE
         // The pictures are let go; the empty card stays for the next poster.
@@ -335,11 +363,26 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
 
     // ---------- The silent trailer ----------
 
-    private fun startTrailer(p: Pick, mine: Int) {
-        // Two embedded players are too much for a TV short of memory: there the scene stays.
-        if (!prefs.heroTrailer || heavyUntil > SystemClock.elapsedRealtime() || Perf.tight && YouTubeStreams.blocked()) return
-        val id = p.homeTrailer
-        if (id.isBlank()) return
+    private fun mayPlay() = prefs.heroTrailer && heavyUntil <= SystemClock.elapsedRealtime() && !clips.isShutdown
+
+    /**
+     * The film's trailer, looked for now: a title of Keşfet's lists mostly comes without one (TV,
+     * 22 Aralık: a new series opened and stayed a picture). Off the main thread.
+     */
+    private fun trailerOf(p: Pick): String = try {
+        val whole = Preload.whole(p)
+        StreailerTrailers.lookup(whole)
+        whole.homeTrailer
+    } catch (_: Exception) {
+        ""
+    }
+
+    /** Starts once both are there: the card has been open a moment, and the trailer is found. */
+    private fun startTrailer(mine: Int) {
+        val id = clip ?: return
+        if (id.isBlank() || !mayPlay() || !may(mine)) return
+        // Two web players are too much for a TV short of memory: the page's other one goes first.
+        if (Perf.tight) makeRoom()
         val t = trailer ?: HeroTrailer(activity, filmStage).also {
             it.height = TRAILER_HEIGHT
             trailer = it
@@ -366,13 +409,14 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         val tick = object : Choreographer.FrameCallback {
             override fun doFrame(now: Long) {
                 if (watching !== this || mine != asked) return
-                if (last > 0L) {
+                // Its first moment is the player starting, not how the trailer runs.
+                if (last > 0L && SystemClock.uptimeMillis() - began > SETTLE_MS) {
                     frames++
                     if (now - last > 50_000_000L) late++
                 }
                 last = now
                 when {
-                    FilmMood.heavy(frames, late) -> {
+                    frames >= JUDGE_FRAMES && FilmMood.heavy(frames, late) -> {
                         heavyUntil = SystemClock.elapsedRealtime() + REST_MS
                         stopTrailer()
                     }
@@ -391,10 +435,12 @@ internal class OpenPoster(private val activity: Activity, private val ui: Ui, pr
         internal const val OPEN_MS = 1_000L
         private const val GROW_MS = 420L
         private const val CLOSE_MS = 220L
-        /** From the opening to the silent trailer. */
-        internal const val TRAILER_MS = 2_500L
+        /** From the opening to asking for the silent trailer, which itself takes a second or two to come. */
+        internal const val TRAILER_MS = 1_200L
         private const val TRAILER_HEIGHT = 480
-        private const val WATCH_MS = 4_000L
+        private const val WATCH_MS = 7_000L
+        private const val SETTLE_MS = 1_500L
+        private const val JUDGE_FRAMES = 90
         private const val REST_MS = 3L * 24 * 60 * 60 * 1000
         /** A lifted poster's height, in design units. */
         private const val HEIGHT = 324

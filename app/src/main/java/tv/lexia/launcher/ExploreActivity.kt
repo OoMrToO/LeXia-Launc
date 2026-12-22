@@ -314,7 +314,7 @@ class ExploreActivity : Activity() {
         // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
         frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
-        opener = OpenPoster(this, ui, frame, prefs)
+        opener = OpenPoster(this, ui, frame, prefs) { stage.restTrailer() }
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
