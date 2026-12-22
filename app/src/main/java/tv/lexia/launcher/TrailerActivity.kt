@@ -89,6 +89,25 @@ class TrailerActivity : Activity() {
             open(a, key, p.title)
         }
 
+        /** The page being opened plays a trailer chosen as it is: not changed for the film's Turkish one. */
+        private var pendingChosen = false
+
+        /** Opens [t], the trailer of [p]'s coming episode; the series' own trailers stay in its "Fragmanlar" menu. */
+        internal fun openEpisode(a: Activity, p: Pick, t: EpisodeTrailers.Found) {
+            val mine = ++finding
+            Thread {
+                val film = try { EpisodeTrailers.film(p, t) } catch (_: Exception) { p }
+                a.runOnUiThread {
+                    if (mine != finding || left(a)) return@runOnUiThread
+                    pendingFilms = listOf(film)
+                    pendingStart = 0
+                    pendingChosen = true
+                    open(a, t.video, p.title)
+                    if (!Prefs(a).trailerInApp) pendingChosen = false
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
         /** The last film asked for with [find]: an older answer opens nothing. */
         private var finding = 0
 
@@ -578,7 +597,9 @@ class TrailerActivity : Activity() {
             }
         }.start()
         // A film's main trailer asked for: its Turkish-dubbed one first, when it has one.
-        films.firstOrNull { it.trailer == id }?.let { id = bestTrailer(it) }
+        if (pendingChosen) films.forEach { switchedFor.add(it.key) }
+        else films.firstOrNull { it.trailer == id }?.let { id = bestTrailer(it) }
+        pendingChosen = false
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         list = intent.getStringArrayListExtra(EXTRA_LIST)?.filter { ID.matches(it) } ?: emptyList()
         titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: emptyList()
@@ -1348,8 +1369,10 @@ class TrailerActivity : Activity() {
                     "trailer" in l || "fragman" in l -> "FRAGMAN"
                     else -> ""
                 }
-                val badgeText = listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
-                if (badgeText.isNotEmpty() && language != "DİL BELİRTİLMEMİŞ") {
+                // An episode's trailer says whose: "79. BÖLÜM FRAGMANI".
+                val episode = Regex("^(\\d+\\. sezon )?\\d+\\. bölüm ").containsMatchIn(l)
+                val badgeText = if (episode) l.uppercase(java.util.Locale("tr", "TR")) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
+                if (episode || badgeText.isNotEmpty() && language != "DİL BELİRTİLMEMİŞ") {
                     val badge = ui.certBadge(badgeText)
                     badge.letterSpacing = 0.06f
                     infoMeta.addView(badge, ui.ll(ui.wrap, ui.wrap, left = 22))
