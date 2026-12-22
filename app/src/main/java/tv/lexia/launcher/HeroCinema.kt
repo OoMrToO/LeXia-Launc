@@ -49,7 +49,7 @@ internal class HeroCinema(
     private val top = View(activity)
     private val bottom = View(activity)
     private val caption = LinearLayout(activity)
-    /** A soft dark rise from the bottom, so the words read on any picture. */
+    /** A light dark rise from the bottom behind the logo and the lines; no more, or the film looks dimmed (22 Aralık). */
     private val shade = View(activity)
     private val logoView = ImageView(activity)
     private val title = ui.text("", 34, C.TEXT, 700)
@@ -73,11 +73,11 @@ internal class HeroCinema(
         }
         shade.background = GradientDrawable(
             GradientDrawable.Orientation.BOTTOM_TOP,
-            intArrayOf(Color.argb(190, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(0, 0, 0, 0))
+            intArrayOf(Color.argb(110, 0, 0, 0), Color.argb(35, 0, 0, 0), Color.argb(0, 0, 0, 0))
         )
         shade.alpha = 0f
         shade.visibility = View.GONE
-        frame.addView(shade, ui.fl(ui.match, ui.u(460), Gravity.BOTTOM))
+        frame.addView(shade, ui.fl(ui.match, ui.u(340), Gravity.BOTTOM))
         frame.addView(top, ui.fl(ui.match, bandH, Gravity.TOP))
         frame.addView(bottom, ui.fl(ui.match, bandH, Gravity.BOTTOM))
 
@@ -192,7 +192,7 @@ internal class HeroCinema(
             // On the screensaver there are no words of ours to read on the picture: nothing dark over it.
             val bare = nameShownElsewhere()
             left.animate().alpha(if (bare) 0f else 0.15f).setDuration(1400).start()
-            low.animate().alpha(if (bare) 0f else 0.35f).setDuration(1400).start()
+            low.animate().alpha(if (bare) 0f else 0.1f).setDuration(1400).start()
             high.animate().alpha(0f).setDuration(1400).start()
         }
         val clear = wordsInPicture()
