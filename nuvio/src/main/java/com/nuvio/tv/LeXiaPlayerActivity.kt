@@ -96,6 +96,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         // Settings an old live TV session changed (removed, 9 Aralık) come back for films.
         runCatching { restoreFrameRate() }
         val keep = progress
+        // An explanation kept from an earlier opening of this address is not this one's.
+        LeXiaWithheld.forget(arguments["streamUrl"])
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =

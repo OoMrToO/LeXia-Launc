@@ -8,7 +8,9 @@ import android.view.Choreographer
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.nuvio.tv.LeXiaPlaybackSecurity
 import com.nuvio.tv.LeXiaPlayerActivity
+import com.nuvio.tv.LeXiaWithheld
 import kotlinx.coroutines.CoroutineDispatcher
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -17,6 +19,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,7 +40,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 @Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
 class WithheldScreensTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
-    private val said = "example.com izin vermedi (HTTP 403)  ·  Güvenlik için gönderilmeyen başlık: Cookie"
+    private val said = "example.com (HTTP 403)  ·  Güvenlik nedeniyle gönderilmeyen başlık: Cookie. Bu durum hataya neden olmuş olabilir."
 
     /** Compose's one queue for the main thread, shared by every screen and test of the process. */
     private val screenWork: Any by lazy {
@@ -86,19 +89,33 @@ class WithheldScreensTest {
 
     /** The real player opens [path] of a home site that leads to another one; what it answers the source page. */
     private fun failed(status: Int): Intent {
-        val cdn = server { MockResponse().setResponseCode(status) }
-        val home = server { MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${cdn.port}/film.mp4?token=gizli-adres") }
+        lateinit var film: String
+        var opening = false
+        var oldNote: Boolean? = null
+        val cdn = server { MockResponse().setResponseCode(if (opening) status else 403) }
+        val home = server {
+            // The player's first question, before any answer of its own: what is still noted is an older opening's.
+            if (opening && oldNote == null) oldNote = LeXiaWithheld.of(film) != null
+            MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${cdn.port}/film.mp4?token=gizli-adres")
+        }
+        film = "http://localhost:${home.port}/film$status.mp4"
+        val cookie = mapOf("Cookie" to "sid=gizli-deger")
+        LeXiaPlaybackSecurity.httpClient(cookie).newCall(okhttp3.Request.Builder().url(film).build()).execute().close()
+        assertNotNull("no older note to begin with", LeXiaWithheld.of(film))
+        val before = cdn.requestCount
+        opening = true
         val intent = LeXiaPlayerActivity.intent(
-            app, streamUrl = "http://localhost:${home.port}/film$status.mp4", title = "Film", contentId = "tt1", contentType = "movie",
+            app, streamUrl = film, title = "Film", contentId = "tt1", contentType = "movie",
             videoId = "tt1", season = null, episode = null, episodeTitle = null, year = "2008", backdrop = null,
-            streamName = "Kaynak", addonName = "Eklenti", headers = mapOf("Cookie" to "sid=gizli-deger")
+            streamName = "Kaynak", addonName = "Eklenti", headers = cookie
         )
         try {
             ActivityScenario.launchActivityForResult<LeXiaPlayerActivity>(intent).use { scenario ->
                 // Off a TV the video engine never gets as far as its error message: the page's real
                 // player asks both sites, and the message it would give is given here.
-                settle(20_000) { cdn.requestCount > 0 }
-                assertTrue("the player did not ask", cdn.requestCount > 0)
+                settle(20_000) { cdn.requestCount > before }
+                assertTrue("the player did not ask", cdn.requestCount > before)
+                assertEquals("an older opening's note reached this one", false, oldNote)
                 settle(300)
                 scenario.onActivity { a ->
                     val answer = LeXiaPlayerActivity::class.java.declaredMethods.first { it.name == "answer" }.apply { isAccessible = true }
@@ -111,7 +128,7 @@ class WithheldScreensTest {
 
     @Test fun thePlayerTellsTheSourcePage() {
         val told = failed(403)
-        assertEquals("127.0.0.1 izin vermedi (HTTP 403)  ·  Güvenlik için gönderilmeyen başlık: Cookie", told.getStringExtra(LeXiaPlayerActivity.RESULT_WITHHELD))
+        assertEquals("127.0.0.1 (HTTP 403)  ·  Güvenlik nedeniyle gönderilmeyen başlık: Cookie. Bu durum hataya neden olmuş olabilir.", told.getStringExtra(LeXiaPlayerActivity.RESULT_WITHHELD))
         assertFalse(told.extras!!.keySet().any { "gizli" in told.extras!!.getString(it).orEmpty() })
     }
 
@@ -135,7 +152,7 @@ class WithheldScreensTest {
                 fun field(name: String) = MediaSourcePickerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
                 field("playing").set(a, stream)
                 val data = Intent().putExtra(LeXiaPlayerActivity.RESULT_REASON, "HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]")
-                if (withheld) data.putExtra(LeXiaPlayerActivity.RESULT_WITHHELD, said).putExtra(LeXiaPlayerActivity.RESULT_WITHHELD_SHORT, "example.com izin vermedi")
+                if (withheld) data.putExtra(LeXiaPlayerActivity.RESULT_WITHHELD, said).putExtra(LeXiaPlayerActivity.RESULT_WITHHELD_SHORT, "example.com (HTTP 403)")
                 val request = MediaSourcePickerActivity::class.java.declaredFields.first { it.name == "REQUEST_PLAY" }.apply { isAccessible = true }.getInt(null)
                 MediaSourcePickerActivity::class.java.getDeclaredMethod("onActivityResult", Int::class.java, Int::class.java, Intent::class.java)
                     .apply { isAccessible = true }.invoke(a, request, LeXiaPlayerActivity.RESULT_FAILED, data)
@@ -155,7 +172,7 @@ class WithheldScreensTest {
         assertNull(WithheldRecord.read(app))
         val now = back(withheld = true)
         assertEquals(said, now.status)
-        assertEquals("example.com izin vermedi", now.row)
+        assertEquals("example.com (HTTP 403)", now.row)
         assertTrue(WithheldRecord.read(app)!!.endsWith(said))
         assertTrue(before.siteBlamed && now.siteBlamed)
         assertEquals(before.auto, now.auto)

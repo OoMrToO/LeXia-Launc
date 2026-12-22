@@ -151,7 +151,7 @@ class WithheldHeaderTest {
         val home = site { to(cdn.other("/film")) }
         val film = home.home("/play")
         LeXiaPlaybackSecurity.walk(film, cookie)
-        assertNotNull(LeXiaWithheld.explains(film, "Kaynak oynatılamadı"))
+        assertNotNull(LeXiaWithheld.explains(film, "HTTP error 403 Forbidden"))
     }
 
     // --- Nothing is said when the rule is not the reason ----------------------------------------------
@@ -226,9 +226,79 @@ class WithheldHeaderTest {
         for (error in listOf(
             "HTTP 404 Not Found [ERROR_CODE_IO_BAD_HTTP_STATUS]", "HTTP error 500 Server Error",
             "Unable to connect [ERROR_CODE_IO_NETWORK_CONNECTION_FAILED]", "MediaCodecVideoRenderer [ERROR_CODE_DECODING_FAILED]",
-            LeXiaPlayerActivity.REASON_TIMEOUT, LeXiaPlayerActivity.REASON_WRONG, "", null
+            LeXiaPlayerActivity.REASON_TIMEOUT, LeXiaPlayerActivity.REASON_WRONG, "", null,
+            // Another refusal than the one noted, and messages that name no HTTP answer at all.
+            "HTTP 401 Unauthorized [ERROR_CODE_IO_BAD_HTTP_STATUS]", "Yedek motor bu kaynağı açamadı", "Kaynak oynatılamadı",
+            "SocketTimeoutException: timeout", "Decoder init failed: c2.test.avc.decoder",
+            // The first engine's refusal and then the other engine's own reason, in one message.
+            "HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]\n\nHTTP error 404 Not Found",
+            "HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]\n\nDecoder init failed [ERROR_CODE_DECODER_INIT_FAILED]",
+            "HTTP error 403 Forbidden\n\nconnection timed out"
         )) assertNull("$error", LeXiaWithheld.explains(film, error))
-        for (error in listOf(refused, "HTTP error 403 Forbidden", "Yedek motor bu kaynağı açamadı")) assertNotNull(error, LeXiaWithheld.explains(film, error))
+        for (error in listOf(refused, "HTTP error 403 Forbidden")) assertNotNull(error, LeXiaWithheld.explains(film, error))
+    }
+
+    // --- A note belongs to the film's last answer (22 Aralık) ---------------------------------------------
+
+    /** Refused elsewhere once, now refused at its own site, with every header given: another reason. */
+    @Test fun aLaterRefusalAtItsOwnSiteDropsTheOldNote() {
+        var leads = true
+        val cdn = site { code(403) }
+        val home = site { if (leads) to(cdn.other("/film")) else code(403) }
+        val film = home.home("/play")
+        val from = reader(cookie)
+        assertEquals(403, read(from, film))
+        assertNotNull(LeXiaWithheld.explains(film, refused))
+        leads = false
+        assertEquals(403, read(from, film))
+        assertNull(LeXiaWithheld.explains(film, refused))
+    }
+
+    /** The same for a later opening without any header: nothing was kept back this time. */
+    @Test fun aLaterOpeningWithNothingKeptBackDropsTheOldNote() {
+        val cdn = site { code(403) }
+        val home = site { to(cdn.other("/film")) }
+        val film = home.home("/play")
+        assertEquals(403, read(reader(cookie), film))
+        assertEquals(403, read(reader(harmless), film))
+        assertNull(LeXiaWithheld.explains(film, refused))
+    }
+
+    /** A later answer of another kind ends the note too, also when a 403 is reported afterwards. */
+    @Test fun aLaterOtherAnswerDropsTheOldNote() {
+        var n = 403
+        val cdn = site { code(n) }
+        val home = site { to(cdn.other("/film")) }
+        val film = home.home("/play")
+        assertEquals(403, read(reader(cookie), film))
+        n = 503
+        assertEquals(503, read(reader(cookie), film))
+        assertNull(LeXiaWithheld.of(film))
+    }
+
+    /** The way to the refusal (the redirect itself) is no answer: the note of a repeated refusal stays. */
+    @Test fun theSameRefusalAgainKeepsTheNote() {
+        val cdn = site { code(403) }
+        val home = site { to(cdn.other("/film")) }
+        val film = home.home("/play")
+        repeat(2) { assertEquals(403, read(reader(cookie), film)); says(film, "127.0.0.1", "Cookie") }
+    }
+
+    /** One film's note is neither shown for nor removed by another film that uses the same server. */
+    @Test fun filmsOnTheSameServerKeepTheirOwnNotes() {
+        val cdn = site { if (it.path == "/a") code(403) else code(404) }
+        val home = site { to(cdn.other(it.path!!)) }
+        assertEquals(403, read(reader(cookie), home.home("/a")))
+        assertEquals(404, read(reader(cookie), home.home("/b")))
+        says(home.home("/a"), "127.0.0.1", "Cookie")
+        assertNull(LeXiaWithheld.explains(home.home("/b"), refused))
+    }
+
+    /** What is known is said as known, the reason only as possible. */
+    @Test fun theReasonIsOnlySaidToBePossible() {
+        val note = LeXiaWithheld.Note("example.com", 403, listOf("Cookie"))
+        assertEquals("example.com (HTTP 403)  ·  Güvenlik nedeniyle gönderilmeyen başlık: Cookie. Bu durum hataya neden olmuş olabilir.", note.text)
+        assertEquals("example.com (HTTP 403)", note.short)
     }
 
     // --- Nothing secret is written, nothing else goes out -----------------------------------------------
