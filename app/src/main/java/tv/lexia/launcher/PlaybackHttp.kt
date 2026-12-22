@@ -2,6 +2,7 @@ package tv.lexia.launcher
 
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.nuvio.tv.LeXiaPlaybackSecurity
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -41,9 +42,6 @@ internal object PlaybackHttp {
     private const val MAX_HEADERS = 24
     private const val MAX_VALUE = 2048
 
-    /** Never sent over plain http after https; sign-in headers only to the source's own host. */
-    private val PRIVATE = setOf("authorization", "proxy-authorization", "cookie")
-
     /**
      * Blank names and values and any Range header are dropped (Nuvio's sanitizeHeaders). So is a
      * name or value OkHttp refuses (a line break, a non-ASCII letter): OkHttp throws on such a
@@ -64,30 +62,17 @@ internal object PlaybackHttp {
     /** OkHttp's Headers.checkValue: tab or visible ASCII and space. */
     internal fun validValue(value: String): Boolean = value.all { it == '\t' || it in '\u0020'..'\u007e' }
 
-    /**
-     * Whether a source header goes with this request. Every request carries the source's headers
-     * (redirects and HLS segments too, as Nuvio does), except that a sign-in header is not handed
-     * to another host a redirect leads to (OkHttp's own rule, which the re-adding undid), and
-     * neither it nor a cookie is sent in the clear after https.
-     */
-    internal fun sendsTo(name: String, original: okhttp3.HttpUrl, now: okhttp3.HttpUrl): Boolean {
-        if (name.lowercase() !in PRIVATE) return true
-        if (original.isHttps && !now.isHttps) return false
-        return name.equals("cookie", ignoreCase = true) || original.host.equals(now.host, ignoreCase = true)
-    }
-
+    /** The source's headers go with every request; to another site only as [LeXiaPlaybackSecurity] allows. */
     fun factory(headers: Map<String, String>): OkHttpDataSource.Factory {
         val clean = sanitize(headers)
         val withHeaders = if (clean.isEmpty()) client else client.newBuilder()
             .addNetworkInterceptor { chain ->
-                val now = chain.request()
-                val original = chain.call().request().url
-                val next = now.newBuilder()
-                clean.forEach { (key, value) ->
-                    if (sendsTo(key, original, now.url)) next.header(key, value) else next.removeHeader(key)
-                }
+                val next = chain.request().newBuilder()
+                LeXiaPlaybackSecurity.headersForHop(clean, chain).forEach { (key, value) -> next.header(key, value) }
                 chain.proceed(next.build())
             }
+            .addNetworkInterceptor(LeXiaPlaybackSecurity.headerGuard)
+            .also { LeXiaPlaybackSecurity.guardFilm(it) }
             .build()
         return OkHttpDataSource.Factory(withHeaders).apply {
             setDefaultRequestProperties(clean)

@@ -172,15 +172,18 @@ class ReliabilityTest {
     }
 
     @Test fun signInHeadersStayWithTheirHost() {
+        fun sends(name: String, from: okhttp3.HttpUrl, to: okhttp3.HttpUrl) =
+            com.nuvio.tv.LeXiaPlaybackSecurity.isHarmless(name, "x") || com.nuvio.tv.LeXiaPlaybackSecurity.keepsCredentials(from, to)
         val src = "https://a.example/v.m3u8".toHttpUrl()
-        assertTrue(PlaybackHttp.sendsTo("Authorization", src, "https://a.example/seg1.ts".toHttpUrl()))
-        assertFalse(PlaybackHttp.sendsTo("Authorization", src, "https://cdn.other/seg1.ts".toHttpUrl()))
-        assertFalse(PlaybackHttp.sendsTo("Authorization", src, "http://a.example/seg1.ts".toHttpUrl()))
-        assertFalse(PlaybackHttp.sendsTo("Cookie", src, "http://cdn.other/seg1.ts".toHttpUrl()))
-        // Kept as before, so video hosts that need them still play.
-        assertTrue(PlaybackHttp.sendsTo("Cookie", src, "https://cdn.other/seg1.ts".toHttpUrl()))
-        assertTrue(PlaybackHttp.sendsTo("Referer", src, "http://cdn.other/seg1.ts".toHttpUrl()))
-        assertTrue(PlaybackHttp.sendsTo("Authorization", "http://a.example/v".toHttpUrl(), "http://a.example/w".toHttpUrl()))
+        assertTrue(sends("Authorization", src, "https://a.example/seg1.ts".toHttpUrl()))
+        assertFalse(sends("Authorization", src, "https://cdn.other/seg1.ts".toHttpUrl()))
+        assertFalse(sends("Authorization", src, "http://a.example/seg1.ts".toHttpUrl()))
+        assertFalse(sends("Cookie", src, "http://cdn.other/seg1.ts".toHttpUrl()))
+        // 22 Aralık: a cookie is a sign-in too, and stays home like the others.
+        assertFalse(sends("Cookie", src, "https://cdn.other/seg1.ts".toHttpUrl()))
+        assertTrue(sends("Cookie", src, "https://a.example/seg1.ts".toHttpUrl()))
+        assertTrue(sends("Referer", src, "http://cdn.other/seg1.ts".toHttpUrl()))
+        assertTrue(sends("Authorization", "http://a.example/v".toHttpUrl(), "http://a.example/w".toHttpUrl()))
     }
 
     /** A redirect to another host still gets Referer and User-Agent, but not the sign-in header. */
@@ -201,7 +204,7 @@ class ReliabilityTest {
         source.close()
         assertEquals("https://site.example/", seen["referer"])
         assertNull("sign-in header went to another host", seen["authorization"])
-        assertEquals("sid=1", seen["cookie"])
+        assertNull("the cookie went to another host", seen["cookie"])
         assertTrue(seen["user-agent"].orEmpty().isNotBlank())
     }
 

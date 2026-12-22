@@ -26,7 +26,8 @@ class IPv4FirstDns(private val delegate: Dns = com.nuvio.tv.LeXiaDns)
 playbackHostnameVerifier: HostnameVerifier = com.nuvio.tv.LeXiaPlaybackSecurity.localOnlyHostnameVerifier
 3x .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
 if (!com.nuvio.tv.LeXiaPlaybackSecurity.insecureTlsAllowed(request.url)) throw e
-in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain.call().request().url, request.url)
+in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain)
+com.nuvio.tv.LeXiaPlaybackSecurity.guardFilm(builder)
 
 [ui/screens/player/RedirectPinningDataSource.kt]
 com.nuvio.tv.LeXiaPlaybackSecurity.isSensitiveHeader(key)
@@ -48,3 +49,24 @@ cached.copy(expiresAtMs = minOf(cached.expiresAtMs, System.currentTimeMillis() +
 
 [ui/screens/player/PlayerRuntimeControllerInitialization.kt]
 com.nuvio.tv.LeXiaSoundCharacter.newProcessor()
+com.nuvio.tv.LeXiaPlaybackSecurity.walk(url, headers)
+
+[ui/screens/player/PlayerRuntimeControllerMpv.kt]
+com.nuvio.tv.LeXiaPlaybackSecurity.walked(currentStreamUrl, currentHeaders)
+com.nuvio.tv.LeXiaPlaybackSecurity.walked(url, headers)
+2x view.setMedia(walked.url, walked.headers
+
+[ui/screens/player/PlayerMediaSourceFactory.kt]
+OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(playbackHttpClient, url))
+
+[core/network/StreamSpeedTester.kt]
+OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(PlayerPlaybackNetworking.playbackHttpClient, url))
+
+[core/player/FrameRateUtils.kt]
+com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
+
+[ui/screens/player/MatroskaChapterLoader.kt]
+.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+
+[ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
+.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)

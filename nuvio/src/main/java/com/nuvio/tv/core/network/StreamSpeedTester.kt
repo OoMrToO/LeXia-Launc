@@ -94,7 +94,7 @@ object StreamSpeedTester {
         var sampler: kotlinx.coroutines.Job? = null
         try {
             ParallelRangeDataSource.releaseRetainedSession()
-            val okHttpFactory = OkHttpDataSource.Factory(PlayerPlaybackNetworking.playbackHttpClient).apply {
+            val okHttpFactory = OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(PlayerPlaybackNetworking.playbackHttpClient, url)).apply { // LeXia: headers stay on the film's site
                 setDefaultRequestProperties(headers)
             }
             val dataSource = ParallelRangeDataSource(

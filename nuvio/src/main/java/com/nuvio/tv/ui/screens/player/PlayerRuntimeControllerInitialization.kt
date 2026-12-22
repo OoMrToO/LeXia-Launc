@@ -321,6 +321,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         message = context.getString(R.string.player_loading_buffering)
                     )
                     if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.LeXiaPlaybackSecurity.walk(url, headers) } // LeXia: where the film really opens, for that engine
+                    if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
                     initializeMpvPlayer(url = url, headers = headers, allowEngineFailover = allowEngineFailover)
                     fetchAddonSubtitles()
                 } finally {

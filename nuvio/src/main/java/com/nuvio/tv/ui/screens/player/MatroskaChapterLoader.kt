@@ -33,6 +33,7 @@ internal object MatroskaChapterLoader {
         .readTimeout(4, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: login headers stay on their site
         .build()
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {

@@ -1466,7 +1466,7 @@ object FrameRateUtils {
         return try {
             val uri = Uri.parse(sourceUrl)
             when (uri.scheme?.lowercase()) {
-                "http", "https" -> extractor.setDataSource(sourceUrl, safeHeaders)
+                "http", "https" -> com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders).let { extractor.setDataSource(it.url, it.headers) } // LeXia: it follows redirects itself
                 else -> extractor.setDataSource(context, uri, safeHeaders)
             }
 
