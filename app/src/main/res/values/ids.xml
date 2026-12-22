@@ -9,6 +9,7 @@
     <!-- A big film name's full size, before it was made smaller to fit its lines (HomeLook.fitLines). -->
     <item name="lexia_title_size" type="id" />
     <item name="lexia_lift_scale" type="id" />
+    <item name="lexia_logo_wait" type="id" />
     <item name="lexia_drift" type="id" />
     <item name="lexia_accent" type="id" />
     <item name="lexia_spot" type="id" />

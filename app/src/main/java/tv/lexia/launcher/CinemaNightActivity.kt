@@ -618,9 +618,9 @@ class CinemaNightActivity : Activity() {
 
     private fun fill(p: Pick) {
         title.text = p.title
-        title.visibility = View.VISIBLE
-        logo.visibility = View.GONE
+        LogoName.name(title, logo)
         logo.setImageDrawable(null)
+        if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
         meta.text = facts(p)
         // The IMDb box (HomeLook) before the facts, as on the film page.
         if (metaRow.childCount > 1) metaRow.removeViewAt(0)
@@ -648,7 +648,7 @@ class CinemaNightActivity : Activity() {
             if (c == 0) return@load
             accent = c
             HomeLook.stylePlay(ui, playBtn, c)
-            if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, c)
+            if (title.visibility != View.GONE) HomeLook.tintTitle(title, c)
             HomeLook.glow(poster, c)
         }
         poster.setImageDrawable(null)
@@ -658,11 +658,11 @@ class CinemaNightActivity : Activity() {
         // Above the poster, which stands out on its own shadow.
         for (i in 0 until posterBox.childCount) posterBox.getChildAt(i).let { if (it !== poster) it.translationZ = ui.uf(32) }
         if (p.logo.isNotEmpty()) Img.load(this, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, skipDark = true) { ok ->
-            if (ok && film?.key == p.key) {
-                logo.visibility = View.VISIBLE
+            if (film?.key != p.key) return@load
+            if (ok) {
+                LogoName.came(title, logo)
                 logo.postDelayed({ Fx.shine(logo) }, 600)
-                title.visibility = View.GONE
-            }
+            } else LogoName.name(title, logo)
         }
     }
 

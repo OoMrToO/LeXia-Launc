@@ -605,8 +605,8 @@ class WeekendActivity : Activity() {
         val cover = sections.getOrNull(page)?.cover == true && sections[page].items.firstOrNull() === item
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
-        logoView.visibility = View.GONE
-        title.visibility = View.VISIBLE
+        logoAsk++
+        LogoName.name(title, logoView)
         if (cover) {
             // The cover: the weekend's dates big, what is in it, the week's film behind.
             title.text = weekendDates().split(' ').joinToString(" ") { w -> w.lowercase(tr).replaceFirstChar { it.titlecase(tr) } }
@@ -669,16 +669,25 @@ class WeekendActivity : Activity() {
         }.start()
     }
 
+    /** Counts the films shown, so a late logo is not put over another one's words. */
+    private var logoAsk = 0
+
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val want = p.key
+        val ask = logoAsk
+        LogoName.wait(title, logoView)
         Thread {
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(620), false)?.takeIf { !Img.isDark(it) }
             runOnUiThread {
-                if (b == null || isFinishing || shown?.film?.key != want) return@runOnUiThread
+                // The week's cover may show the same film's picture with its own words: not over those.
+                if (isFinishing || shown?.film?.key != want || logoAsk != ask) return@runOnUiThread
+                if (b == null) {
+                    LogoName.name(title, logoView)
+                    return@runOnUiThread
+                }
                 logoView.setImageBitmap(b)
-                logoView.visibility = View.VISIBLE
-                title.visibility = View.GONE
+                LogoName.came(title, logoView)
             }
         }.start()
     }
