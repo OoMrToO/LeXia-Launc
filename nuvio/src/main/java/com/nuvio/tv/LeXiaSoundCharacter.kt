@@ -25,6 +25,15 @@ import kotlin.math.tanh
 object LeXiaSoundCharacter {
     @Volatile var mode: String = ""
 
+    /** "TV hoparlörü modu" is on and films are heard from the TV's own speakers ([LeXiaSoundPath]). */
+    @Volatile var speaker: Boolean = false
+
+    /** How much voices come up in a stereo film (dB, 0 as mixed); a 5.1 film has its own voice channel for it. */
+    @Volatile var voiceDb: Int = 0
+
+    /** The sound playing now is stereo in the file itself; not known: false, and voices stay as mixed. */
+    @Volatile var stereoSource: Boolean = false
+
     /** A processor for one audio sink (each player its own; they all follow [mode]). */
     fun newProcessor(): AudioProcessor = Processor()
 
@@ -57,6 +66,7 @@ object LeXiaSoundCharacter {
         private var mid = 1f
         private var side = 1f
         private var out = 1f
+        private val tone = LeXiaSpeakerTone()
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
             if (inputAudioFormat.channelCount != 2) return AudioProcessor.AudioFormat.NOT_SET
@@ -66,7 +76,7 @@ object LeXiaSoundCharacter {
             }
         }
 
-        override fun isActive(): Boolean = super.isActive() && gainsFor(mode) != null
+        override fun isActive(): Boolean = super.isActive() && (gainsFor(mode) != null || speaker || voiceDb > 0)
 
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
@@ -74,6 +84,8 @@ object LeXiaSoundCharacter {
             val target = gainsFor(mode) ?: Gains(1f, 1f, 1f)
             val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 48000
             lowCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / rate).toFloat()
+            // "dialogue" already brings the voices of the middle forward: not twice.
+            tone.set(rate, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0)
             inputBuffer.order(ByteOrder.nativeOrder())
             output.order(ByteOrder.nativeOrder())
             val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -88,8 +100,9 @@ object LeXiaSoundCharacter {
                 if (!l.isFinite()) l = 0f
                 if (!r.isFinite()) r = 0f
                 mid += dMid; side += dSide; out += dOut
-                val m = (l + r) * 0.5f
-                val s = (l - r) * 0.5f
+                tone.run((l + r) * 0.5f, (l - r) * 0.5f)
+                val m = tone.mid
+                val s = tone.side
                 lowSide += lowCoef * (s - lowSide)
                 val s2 = lowSide + (s - lowSide) * side
                 val m2 = m * mid
@@ -108,10 +121,12 @@ object LeXiaSoundCharacter {
 
         override fun onFlush() {
             lowSide = 0f
+            tone.reset()
         }
 
         override fun onReset() {
             lowSide = 0f
+            tone.reset()
             mid = 1f; side = 1f; out = 1f
         }
     }

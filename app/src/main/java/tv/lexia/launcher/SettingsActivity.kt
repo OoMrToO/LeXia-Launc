@@ -775,6 +775,10 @@ class SettingsActivity : Activity() {
         playerShown[key] = value
         try { playerWrites.execute { try { write() } catch (_: Exception) { } } } catch (_: Exception) { }
     }
+
+    /** The player's sound path follows the sound settings (on the writing thread, after the setting itself). */
+    private fun fitSound() = com.nuvio.tv.LeXiaSoundPath.fit(applicationContext, prefs.playSoundCharacter, prefs.playSpeakerMode)
+
     private var subBox: Int? = null
     private var subEdge: Int? = null
 
@@ -899,31 +903,37 @@ class SettingsActivity : Activity() {
                 { saveLater("nextCard", it) { LeXiaNuvio.setNextEpisodeCard(applicationContext, it) } }
             ),
             Header("SİNEMA SESİ"),
+            toggle(
+                "TV hoparlörü modu",
+                "Ses TV'nin küçük hoparlörlerine göre ayarlanır: konuşmalar netleşir, hoparlörü cızırdatan çok derin baslar azalır, " +
+                    "5.1 filmlerin kaybolan bas kanalı sese katılır. Ses sistemi ya da kulaklık bağlıyken kendiliğinden devre dışıdır.",
+                { prefs.playSpeakerMode }, { prefs.playSpeakerMode = it; saveLater("speaker", it) { fitSound() } }
+            ),
             choice(
                 "Gece sesi",
                 "Patlamalar ve müzik kısılır, fısıltılar yükselir: geceleri sesi açıp kısmadan izlersin. Yeni oynatıcıda çalışır.",
                 listOf("off", "light", "medium", "strong"), listOf("Kapalı", "Hafif", "Orta", "Güçlü"),
-                { shown("night") { LeXiaNuvio.nightMode(this) } }, { saveLater("night", it) { LeXiaNuvio.setNightMode(applicationContext, it) } }
+                { shown("night") { LeXiaNuvio.nightMode(this) } }, { saveLater("night", it) { LeXiaNuvio.setNightMode(applicationContext, it); fitSound() } }
             ),
             choice(
                 "Diyalog netleştirme",
-                "Konuşmalar müziğin ve efektlerin önüne çıkar (çok kanallı seslerde orta kanal yükseltilir). Yeni oynatıcıda çalışır.",
+                "Konuşmalar müziğin ve efektlerin önüne çıkar (5.1 seste konuşma kanalı, stereo seste konuşma tonları yükseltilir). Yeni oynatıcıda çalışır.",
                 listOf(0, 3, 6), listOf("Kapalı", "Hafif (+3 dB)", "Güçlü (+6 dB)"),
                 { shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } } },
-                { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it) } }
+                { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it); fitSound() } }
             ),
             toggle(
                 "Filme göre ses",
                 "Ses filmin karakterine bürünür: aksiyon ve bilim kurguda geniş, saran bir ses; dram ve dizilerde konuşmalar öne çıkar; " +
                     "belgesellerde olduğu gibi kalır. TV hoparlöründe ve kulaklıkta çalışır, ses sistemine olduğu gibi giden seste devre dışıdır.",
-                { prefs.playSoundCharacter }, { prefs.playSoundCharacter = it }
+                { prefs.playSoundCharacter }, { prefs.playSoundCharacter = it; saveLater("character", it) { fitSound() } }
             ),
             choice(
                 "Ses sistemi",
                 "HDMI ile bağlı soundbar ya da ev sineması Dolby Atmos, DTS ve TrueHD sesleri kendisi alır, TV çözmeden. " +
                     "Ses sistemin optik kabloyla bağlıysa “Optik kablo”yu seç: bu sesler ona olduğu gibi gönderilir.",
                 listOf(false, true), listOf("TV ya da HDMI (kendiliğinden)", "Optik kablo"),
-                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { saveLater("optical", it) { LeXiaNuvio.setOpticalPassthrough(applicationContext, it) } }
+                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { saveLater("optical", it) { LeXiaNuvio.setOpticalPassthrough(applicationContext, it); fitSound() } }
             ),
             Header("SES VE ALTYAZI"),
             choice(

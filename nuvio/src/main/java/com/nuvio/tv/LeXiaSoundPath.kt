@@ -1,0 +1,92 @@
+package com.nuvio.tv
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+
+/**
+ * Makes "Gece sesi", "Diyalog netleştirme", "Filme göre ses" and "TV hoparlörü modu" heard on the TV's own speakers
+ * (22 Aralık). They need the film's sound decoded in the player and mixed to two channels: the
+ * dialogue level is part of that mix, and Dolby handed to the TV as it is passes the others by.
+ * Only on the TV's own speakers, and only while one of them is chosen; a sound system keeps its
+ * untouched Dolby, and with all of them off the sound is played as before.
+ */
+object LeXiaSoundPath {
+    private const val WAS = "sound_path_was"
+    private const val BASS_WAS = "sound_bass_was"
+
+    /** "Diyalog netleştirme" for the voice channel of a 5.1 film (dB), as [fit] found it; the player applies it. */
+    @Volatile var centreDb: Int = 0
+        private set
+
+    /** Whether the player should decode and mix the sound itself. */
+    fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean): Boolean =
+        speakers && !optical && (night || dialogueDb > 0 || character || speakerMode)
+
+    /** How much voices come up in a stereo film: as "Diyalog netleştirme" says, and a little with the speaker mode alone. */
+    fun voiceDb(dialogueDb: Int, speakerMode: Boolean): Int = maxOf(dialogueDb.coerceIn(0, 6), if (speakerMode) 3 else 0)
+
+    /**
+     * Fits the player's sound path to the settings and to what the TV plays through now. Reads and
+     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses";
+     * [speakerMode]: "TV hoparlörü modu".
+     */
+    @Synchronized
+    fun fit(context: Context, character: Boolean, speakerMode: Boolean) {
+        val app = context.applicationContext
+        val marks = app.getSharedPreferences("lexia_nuvio", Context.MODE_PRIVATE)
+        val was = marks.getString(WAS, null)
+        val dialogue = LeXiaNuvio.dialogueBoost(app)
+        val want = wanted(
+            speakers(app), LeXiaNuvio.opticalPassthrough(app),
+            LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode
+        )
+        centreDb = if (want) dialogue else 0
+        LeXiaSoundCharacter.speaker = want && speakerMode
+        LeXiaSoundCharacter.voiceDb = if (want) voiceDb(dialogue, speakerMode) else 0
+        // The bass channel of a 5.1 film is dropped in a mix for two speakers: half of it is kept.
+        val bassWas = marks.getString(BASS_WAS, null)
+        if (want && speakerMode && bassWas == null) {
+            marks.edit().putString(BASS_WAS, LeXiaNuvio.bassInMix(app)).commit()
+            LeXiaNuvio.setBassInMix(app, "50")
+        } else if (!(want && speakerMode) && bassWas != null) {
+            LeXiaNuvio.setBassInMix(app, bassWas)
+            marks.edit().remove(BASS_WAS).commit()
+        }
+        if (want && !LeXiaNuvio.plainStereo(app)) {
+            // Kept before the change, so what was there always comes back.
+            if (was == null) marks.edit().putString(WAS, LeXiaNuvio.soundPath(app)).commit()
+            LeXiaNuvio.setPlainStereo(app)
+        } else if (!want && was != null) {
+            LeXiaNuvio.setSoundPath(app, was)
+            marks.edit().remove(WAS).commit()
+        }
+    }
+
+    /** True when films are heard from the TV's own speakers; false when not known. */
+    private fun speakers(context: Context): Boolean = try {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val routed = if (Build.VERSION.SDK_INT >= 33) am.getAudioDevicesForAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
+        ).map { it.type } else emptyList()
+        onSpeakers(routed, am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** [routed]: where films go now, when Android tells it (13+); else [all] the outputs that are there. */
+    internal fun onSpeakers(routed: List<Int>, all: List<Int>): Boolean =
+        if (routed.isNotEmpty()) routed.all { it == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        else AudioDeviceInfo.TYPE_BUILTIN_SPEAKER in all && all.none { it in OUTSIDE }
+
+    /** Sound systems and headphones (29: HDMI eARC, 26: BLE headset, 27: BLE speaker, by value for older TVs). */
+    private val OUTSIDE = setOf(
+        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, 29,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27,
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET
+    )
+}

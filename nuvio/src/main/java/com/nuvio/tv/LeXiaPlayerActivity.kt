@@ -89,6 +89,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LeXiaNuvio.applyPlayerDefaults(this)
         // "Filme göre ses": this film's character, or as mixed (every start sets it, nothing carries over).
         LeXiaSoundCharacter.mode = intent.getStringExtra(EXTRA_SOUND)?.takeIf { it == "wide" || it == "dialogue" }.orEmpty()
+        LeXiaSoundCharacter.stereoSource = false
         // What this TV plays, for the sound panel: read once, off the main thread.
         LeXiaSound.warm(this)
         // The last film's logo colour does not carry over.
@@ -131,6 +132,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 SoftSound(viewModel)
                 StartClock(viewModel)
                 StallWatch(viewModel)
+                SoundSource(viewModel)
                 SubtitleKeeper(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
@@ -465,6 +467,25 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     /** Takılma hafızası: how steadily the source this player was opened with plays ([LeXiaStalls]). */
+    /** Tells the sound work whether the sound chosen now is stereo in the file ([LeXiaSoundCharacter.stereoSource]). */
+    @androidx.compose.runtime.Composable
+    private fun SoundSource(viewModel: PlayerViewModel) {
+        LaunchedEffect(Unit) {
+            viewModel.uiState.collect { st ->
+                LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount == 2
+            }
+        }
+        LaunchedEffect(Unit) {
+            // The player starts every film with its voice channel as mixed and forgets the setting:
+            // it is given once, when a 5.1 sound is there to take it. What the viewer then picks stays.
+            viewModel.uiState.first { it.isCenterMixAvailable }
+            val db = LeXiaSoundPath.centreDb
+            if (db > 0 && viewModel.uiState.value.centerMixLevelDb == 0) {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSetCenterMixLevelDb(db))
+            }
+        }
+    }
+
     private val stalls = LeXiaStalls()
 
     @androidx.compose.runtime.Composable
