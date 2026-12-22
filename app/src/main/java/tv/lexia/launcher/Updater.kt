@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -47,16 +49,37 @@ object Updater {
     /** A self-started update that waited 12 hours without the home screen: not a download error. */
     internal class NotHome : java.io.IOException("not home")
 
+    /** The TV has no room for the new version: no other address helps. */
+    internal class NoSpace : java.io.IOException("no space")
+
+    /** [e] means the storage is full: our own check, the disk's answer while writing, or the installer's. */
+    internal fun noSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+        it is NoSpace ||
+            (it is android.system.ErrnoException && it.errno in listOf(android.system.OsConstants.ENOSPC, android.system.OsConstants.EDQUOT)) ||
+            (it is java.io.IOException && NO_SPACE_TEXT.any { t -> it.message.orEmpty().contains(t, ignoreCase = true) })
+    }
+
+    /** "Failed to allocate … only … allocatable" is Android's installer refusing the copy. */
+    private val NO_SPACE_TEXT = listOf("ENOSPC", "EDQUOT", "No space left", "Failed to allocate")
+
+    /** The notice after a failed try; null when nothing went wrong ([NotHome]). */
+    internal fun failedText(e: Exception): String? {
+        val why = why(e) ?: return null
+        return if (noSpace(e)) "Güncelleme kurulamadı: $why. Yer açıp “Tekrar dene”ye bas."
+        else "Güncelleme indirilemedi: $why. Birkaç dakika sonra “Tekrar dene”ye bas."
+    }
+
     /**
      * What a failed try tells the viewer; null for [NotHome] (nothing went wrong: it simply asks
      * again later, no "Bağlantı koptu" for an update that was never cut off).
      */
-    internal fun why(e: Exception): String? = when (e) {
-        is NotHome -> null
-        is ServerError -> "Sunucu şu an yanıt vermiyor"
-        is java.net.UnknownHostException -> "İnternet bağlantısı yok"
-        is java.net.SocketTimeoutException -> "Bağlantı çok yavaş"
-        is java.io.IOException -> if (e.message == "not an APK") "Sunucu yanlış dosya verdi" else "Bağlantı koptu"
+    internal fun why(e: Exception): String? = when {
+        e is NotHome -> null
+        noSpace(e) -> "TV'de yer yetersiz"
+        e is ServerError -> "Sunucu şu an yanıt vermiyor"
+        e is java.net.UnknownHostException -> "İnternet bağlantısı yok"
+        e is java.net.SocketTimeoutException -> "Bağlantı çok yavaş"
+        e is java.io.IOException -> if (e.message == "not an APK") "Sunucu yanlış dosya verdi" else "Bağlantı koptu"
         else -> "Kurulum hazırlanamadı"
     }
 
@@ -137,6 +160,53 @@ object Updater {
     }
 
     /**
+     * The page that started an update, let go when it closes. The update itself goes on (up to 12
+     * hours, waiting for the home screen), so its thread holds only this and the app: a home screen
+     * made anew meanwhile does not leave the old one in memory.
+     */
+    internal class Screen(activity: Activity, progress: (String) -> Unit) : android.app.Application.ActivityLifecycleCallbacks {
+        private val app = activity.application
+        private val main = Handler(Looper.getMainLooper())
+        @Volatile private var page: Activity? = activity
+        @Volatile private var progress: ((String) -> Unit)? = progress
+
+        init {
+            if (activity.isDestroyed) close() else app.registerActivityLifecycleCallbacks(this)
+        }
+
+        /** [text] is the update's state from now on; the page shows it while it is there. */
+        fun say(text: String) {
+            status = text
+            progress?.invoke(text)
+        }
+
+        fun post(work: () -> Unit) {
+            main.post(work)
+        }
+
+        /** For a notice: the page itself, or the app once it is gone (Glass finds the page in front). */
+        val context: Context get() = page ?: app
+
+        /** The page closed, or the update is over. */
+        fun close() {
+            page = null
+            progress = null
+            app.unregisterActivityLifecycleCallbacks(this)
+        }
+
+        override fun onActivityDestroyed(a: Activity) {
+            if (a === page) close()
+        }
+
+        override fun onActivityCreated(a: Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: Activity) {}
+        override fun onActivityResumed(a: Activity) {}
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivityStopped(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
+    }
+
+    /**
      * Downloads and installs the newest build. [progress] gets status text on the UI thread.
      * Android then shows its own "Update this app?" dialog.
      */
@@ -150,20 +220,22 @@ object Updater {
         waitingForPermission = false
         busy = true
         installNow = false
-        val said: (String) -> Unit = { text -> status = text; progress(text) }
-        said("İndiriliyor…")
+        // The thread below uses only these two, never the page itself (see [Screen]).
+        val app = activity.applicationContext
+        val screen = Screen(activity, progress)
+        screen.say("İndiriliyor…")
         Thread {
             // A session made but not handed to Android is given up at once (it holds a 100 MB copy).
             var session = -1
             try {
-                val apk = download(link, java.io.File(activity.cacheDir, "update.apk")) { pct -> activity.runOnUiThread { said("İndiriliyor %$pct") } }
+                val apk = download(link, java.io.File(app.cacheDir, "update.apk")) { pct -> screen.post { screen.say("İndiriliyor %$pct") } }
                 // An update that started by itself waits for the home screen: the install restarts LeXia,
                 // which must not happen under a film started while it was downloading (at most 12 hours).
                 if (auto) {
                     val until = System.currentTimeMillis() + 12 * 60 * 60 * 1000L
                     var homeSince = 0L
                     readyForHome = true
-                    activity.runOnUiThread { said(READY_TEXT) }
+                    screen.post { screen.say(READY_TEXT) }
                     try {
                         while (!installNow) {
                             val home = Glass.onHome && !com.nuvio.tv.LeXiaCinema.playing
@@ -177,9 +249,9 @@ object Updater {
                     }
                     // No longer waiting: Ayarlar and the home screen stop saying "ana ekranda kurulacak".
                     status = "Kuruluyor…"
-                    activity.runOnUiThread { said("Kuruluyor…") }
+                    screen.post { screen.say("Kuruluyor…") }
                 }
-                val installer = activity.packageManager.packageInstaller
+                val installer = app.packageManager.packageInstaller
                 // Clear sessions left behind by earlier failed tries.
                 for (old in installer.mySessions) {
                     try {
@@ -188,7 +260,7 @@ object Updater {
                     }
                 }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                params.setAppPackageName(activity.packageName)
+                params.setAppPackageName(app.packageName)
                 // Android 12+: an app that installed itself may update without the confirm dialog.
                 if (Build.VERSION.SDK_INT >= 31) {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
@@ -203,27 +275,29 @@ object Updater {
                     apk.delete()
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                    val intent = Intent(activity, InstallReceiver::class.java)
-                    val pi = PendingIntent.getBroadcast(activity, id, intent, flags)
+                    val intent = Intent(app, InstallReceiver::class.java)
+                    val pi = PendingIntent.getBroadcast(app, id, intent, flags)
                     s.commit(pi.intentSender)
                 }
                 session = -1
-                activity.runOnUiThread { said("Kuruluyor…") }
+                screen.post { screen.say("Kuruluyor…") }
             } catch (e: Exception) {
                 if (session >= 0) try {
-                    activity.packageManager.packageInstaller.abandonSession(session)
+                    app.packageManager.packageInstaller.abandonSession(session)
                 } catch (x: Exception) {
                 }
-                val why = why(e)
-                activity.runOnUiThread {
-                    said("Tekrar dene")
-                    if (why != null) Glass.toast(activity, "Güncelleme indirilemedi: $why. Birkaç dakika sonra “Tekrar dene”ye bas.", long = true)
+                val failed = failedText(e)
+                screen.post {
+                    screen.say("Tekrar dene")
+                    if (failed != null) Glass.toast(screen.context, failed, long = true)
                 }
             } finally {
                 busy = false
                 installNow = false
                 // A failed or finished try leaves no 100 MB file behind.
-                java.io.File(activity.cacheDir, "update.apk").delete()
+                java.io.File(app.cacheDir, "update.apk").delete()
+                // After the last word above (posted before this) was said.
+                screen.post { screen.close() }
             }
         }.start()
     }
@@ -240,7 +314,7 @@ object Updater {
     private fun download(link: String, target: java.io.File, percent: (Int) -> Unit): java.io.File {
         val file = if (link.endsWith("/apk/test.apk")) "/apk/test.apk" else "/apk/app.apk"
         val others = Net.hosts().map { it + file }.filter { it != link }
-        return downloadFrom(listOf(link) + others + link, target, percent)
+        return downloadFrom(listOf(link) + others + link, target, percent = percent)
     }
 
     /** Wait before the last try (shorter in tests). */
@@ -249,8 +323,16 @@ object Updater {
     /** A real LeXia APK is far bigger; anything smaller is an error page or a cut file. */
     internal const val MIN_APK_BYTES = 1L shl 20
 
-    /** Tries each address in turn; the first whole, real APK wins. */
-    internal fun downloadFrom(tries: List<String>, target: java.io.File, percent: (Int) -> Unit): java.io.File {
+    /**
+     * Tries each address in turn; the first whole, real APK wins. A file that cannot fit in the
+     * [free] bytes of the disk is not begun, and a full disk ends the tries ([NoSpace]).
+     */
+    internal fun downloadFrom(
+        tries: List<String>,
+        target: java.io.File,
+        free: () -> Long = { target.absoluteFile.parentFile?.usableSpace ?: 0L },
+        percent: (Int) -> Unit
+    ): java.io.File {
         var last: Exception = java.io.IOException("download failed")
         for ((attempt, address) in tries.withIndex()) {
             if (attempt == tries.size - 1 && attempt > 0) Thread.sleep(lastTryWaitMs)
@@ -268,6 +350,9 @@ object Updater {
                 if (code != HttpURLConnection.HTTP_OK) throw ServerError(code)
                 val total = c.contentLengthLong
                 target.delete()
+                // 0 is "not known", not "full": then the writing itself tells.
+                val room = free()
+                if (total > 0 && room in 1 until total) throw NoSpace()
                 var written = 0L
                 java.io.FileOutputStream(target).buffered(256 * 1024).use { out -> c.inputStream.use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -295,6 +380,7 @@ object Updater {
             } catch (e: Exception) {
                 last = e
                 target.delete()
+                if (noSpace(e)) throw e
             } finally {
                 c?.disconnect()
             }

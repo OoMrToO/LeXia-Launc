@@ -287,13 +287,14 @@ internal object PlayerPlaybackNetworking {
                 val request = chain.request()
                 val next = request.newBuilder()
                 val usingFallbackUa = request.tag(FallbackUserAgentTag::class.java) != null
-                for ((key, value) in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain.call().request().url, request.url)) { // LeXia:
+                for ((key, value) in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain)) { // LeXia:
                     if (usingFallbackUa && key.equals("User-Agent", ignoreCase = true)) continue
                     next.header(key, value)
                 }
                 chain.proceed(next.build())
             }
             builder.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: after the headers above
+            com.nuvio.tv.LeXiaPlaybackSecurity.guardFilm(builder) // LeXia: pieces asked where a redirect led
         }
         val http1Client = builder
             .let { NuvioExoPlayerPerformanceHelper.applyNetworkOptimizations(it) }

@@ -31,6 +31,9 @@ jobs:
       # Slow work where a page opens or is left makes the TV stutter (14 Aralık).
       - name: Main thread check
         run: python3 scripts/check_mainthread.py
+      # LeXia's own lines inside the copied player code must survive an update of the copy.
+      - name: LeXia lines check
+        run: python3 scripts/check_lexia_lines.py
       # The daily job's scripts (film list, Gemini data): fast, no network, no secrets.
       - name: Daily job script tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v

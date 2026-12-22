@@ -1,0 +1,72 @@
+# LeXia's own lines inside the copied player code (nuvio/). scripts/check_lexia_lines.py stops a PR
+# that loses one of them, for example when the copied code is brought up to date.
+# [file] under nuvio/src/main/java/com/nuvio/tv, then the code that must stay there (comments and
+# spaces do not count). "2x " in front: it must be there at least twice.
+
+[ui/screens/player/PlayerScreen.kt]
+LeXiaPauseOverlay(
+LeXiaEndPrompt(
+LeXiaSkipButton(
+LeXiaPostPlayOverlay(
+LeXiaCreditsCard(
+mayTakeFocus = LeXiaCreditsBack.mayTakeFocus(
+LeXiaParentalGuide(
+visible = false && showClockOverlay
+LeXiaPlayerControls(
+LeXiaAspectChip(
+LeXiaSeekOverlay(
+2x LeXiaGlassSide {
+LeXiaSoundPanel(
+visible = uiState.showAudioOverlay && LeXiaPanels.soundSettings
+
+[core/network/IPv4FirstDns.kt]
+class IPv4FirstDns(private val delegate: Dns = com.nuvio.tv.LeXiaDns)
+
+[ui/screens/player/PlayerPlaybackNetworking.kt]
+playbackHostnameVerifier: HostnameVerifier = com.nuvio.tv.LeXiaPlaybackSecurity.localOnlyHostnameVerifier
+3x .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+if (!com.nuvio.tv.LeXiaPlaybackSecurity.insecureTlsAllowed(request.url)) throw e
+in com.nuvio.tv.LeXiaPlaybackSecurity.headersForHop(proxyHeaders, chain)
+com.nuvio.tv.LeXiaPlaybackSecurity.guardFilm(builder)
+
+[ui/screens/player/RedirectPinningDataSource.kt]
+com.nuvio.tv.LeXiaPlaybackSecurity.isSensitiveHeader(key)
+
+[ui/screens/player/PlayerRuntimeControllerErrorRecovery.kt]
+2x val waitMs = retryDelayFor(error, attempt)
+return com.nuvio.tv.LeXiaRetry.retryable(
+com.nuvio.tv.LeXiaRetry.kind(
+return com.nuvio.tv.LeXiaRetry.delayMs(
+retryAfterMs = com.nuvio.tv.LeXiaRescue.retryAfterMs(retryAfter)
+isPermanentHttpStatus(code: Int): Boolean = com.nuvio.tv.LeXiaRetry.permanentHttp(code)
+
+[ui/screens/player/autosync/AutomaticSubtitleSync.kt]
+return LeXiaAutoSyncCutCheck.check(track.cues, fit, cancellationCheck)
+
+[data/repository/MetaRepositoryImpl.kt]
+addonMetaCache[cacheKey] = if (allMissing) cached else
+cached.copy(expiresAtMs = minOf(cached.expiresAtMs, System.currentTimeMillis() + MIN_META_TTL_MS))
+
+[ui/screens/player/PlayerRuntimeControllerInitialization.kt]
+com.nuvio.tv.LeXiaSoundCharacter.newProcessor()
+com.nuvio.tv.LeXiaPlaybackSecurity.walk(url, headers)
+
+[ui/screens/player/PlayerRuntimeControllerMpv.kt]
+com.nuvio.tv.LeXiaPlaybackSecurity.walked(currentStreamUrl, currentHeaders)
+com.nuvio.tv.LeXiaPlaybackSecurity.walked(url, headers)
+2x view.setMedia(walked.url, walked.headers
+
+[ui/screens/player/PlayerMediaSourceFactory.kt]
+OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(playbackHttpClient, url))
+
+[core/network/StreamSpeedTester.kt]
+OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(PlayerPlaybackNetworking.playbackHttpClient, url))
+
+[core/player/FrameRateUtils.kt]
+com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
+
+[ui/screens/player/MatroskaChapterLoader.kt]
+.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+
+[ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
+.addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)

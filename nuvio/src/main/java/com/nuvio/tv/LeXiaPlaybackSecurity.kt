@@ -4,6 +4,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import javax.net.ssl.HostnameVerifier
@@ -16,9 +17,10 @@ import javax.net.ssl.SSLException
  * - **Certificates.** A video server whose certificate cannot be checked is still opened when it is
  *   on the home network (a NAS, Plex, Jellyfin with a self-made certificate: [isLocalHost]); a server
  *   on the internet is not: its connection may be listened to or changed on the way.
- * - **Headers on redirects.** A provider's login headers (Authorization, Cookie, keys and tokens:
- *   [isSensitiveHeader]) go only to the provider's own site; a redirect to another site, or from
- *   https to http, gets the rest (User-Agent, Referer, Origin…), so the video still opens.
+ * - **Headers on redirects.** What a provider gives for its own site (Authorization, Cookie, keys,
+ *   tokens and any header of its own) goes only there; a redirect to another site, or from https to
+ *   http, gets the harmless ones (User-Agent, Referer, Origin…: [isHarmless]), so the video still
+ *   opens, and nothing after it gets the others again.
  *
  * Every request of the player (the video, HLS playlists and pieces, subtitles, test reads) passes
  * through the same client, so the same rules hold for all of them.
@@ -107,30 +109,170 @@ object LeXiaPlaybackSecurity {
     fun keepsCredentials(original: HttpUrl, hop: HttpUrl): Boolean =
         sameSite(original, hop) && !(original.isHttps && !hop.isHttps)
 
-    /** The headers to put on [hop] of a request first sent to [original]. */
-    fun headersForHop(headers: Map<String, String>, original: HttpUrl, hop: HttpUrl): Map<String, String> =
-        if (keepsCredentials(original, hop)) headers else headers.filterKeys { !isSensitiveHeader(it) }
+    // --- Redirects, 22 Aralık ----------------------------------------------------------------------
+    // Outside the provider's site only headers known to be harmless go along (a header with any other
+    // name may be a key); and a request that has left does not get them again, wherever it goes next.
+
+    private val HARMLESS = setOf(
+        "user-agent", "referer", "origin", "accept", "accept-language", "accept-encoding", "accept-charset",
+        "range", "if-range", "cache-control", "pragma", "connection", "keep-alive", "te", "dnt", "priority",
+        "upgrade-insecure-requests", "x-requested-with", "icy-metadata", "content-type", "content-length", "transfer-encoding"
+    )
+
+    /** May this header go to a site that is not the provider's? A Referer with a name and password in it may not. */
+    fun isHarmless(name: String, value: String): Boolean {
+        val n = name.trim().lowercase()
+        if (n !in HARMLESS && !n.startsWith("sec-") || isSensitiveHeader(n)) return false
+        return n != "referer" && n != "origin" || '@' !in value.substringAfter("//").substringBefore('/')
+    }
+
+    /** On a request to an address a redirect led to, away from the provider's site (see [FilmGuard]). */
+    private object Away
+
+    private class Walk(var at: HttpUrl) { var left = false }
+
+    /** Where each running request has been; an entry goes away with its request. */
+    private val walks = java.util.WeakHashMap<okhttp3.Call, Walk>()
+
+    private fun steps(original: HttpUrl, from: HttpUrl, to: HttpUrl) =
+        !keepsCredentials(original, to) || (from.isHttps && !to.isHttps)
+
+    /** Has this request left the provider's site (or https) on this step or on any before it? */
+    private fun left(chain: Interceptor.Chain): Boolean {
+        // The mark is on the running request: the call keeps the one from before the interceptors.
+        if (chain.request().tag(Away::class.java) != null) return true
+        val call = chain.call()
+        val original = call.request()
+        val hop = chain.request().url
+        return synchronized(walks) {
+            val walk = walks.getOrPut(call) { Walk(original.url) }
+            if (steps(original.url, walk.at, hop)) walk.left = true
+            walk.at = hop
+            walk.left
+        }
+    }
+
+    /** Those of the client's own [headers] that go on this step of the request. */
+    fun headersForHop(headers: Map<String, String>, chain: Interceptor.Chain): Map<String, String> =
+        if (left(chain)) headers.filter { (name, value) -> isHarmless(name, value) } else headers
 
     /**
-     * A network interceptor (it sees every redirect step): on a step outside the first address's
-     * site, the login headers the request was given are taken off. A header with another value
-     * than the first request's (a cookie the cookie jar keeps for that site) is that site's own
-     * and stays.
+     * A network interceptor (it sees every redirect step): once the request has left the first
+     * address's site, every header it was given is taken off, except the harmless ones. A header
+     * with another value than the first request's (a cookie the cookie jar keeps for that site) is
+     * that site's own and stays.
      */
     val headerGuard = Interceptor { chain ->
         val request = chain.request()
-        val original = chain.call().request()
-        if (keepsCredentials(original.url, request.url)) return@Interceptor chain.proceed(request)
-        var builder: okhttp3.Request.Builder? = null
+        if (!left(chain)) return@Interceptor chain.proceed(request)
+        val given = chain.call().request().headers
+        val next = request.newBuilder()
         for (name in request.headers.names()) {
-            if (!isSensitiveHeader(name)) continue
-            val given = original.headers.values(name)
             val now = request.headers.values(name)
-            if (given.isNotEmpty() && given == now) {
-                builder = (builder ?: request.newBuilder()).removeHeader(name)
-            }
+            if (now != given.values(name) || now.all { isHarmless(name, it) }) continue
+            if (name.equals("Host", ignoreCase = true)) next.header("Host", hostHeader(request.url)) else next.removeHeader(name)
         }
-        chain.proceed(builder?.build() ?: request)
+        chain.proceed(next.build())
+    }
+
+    private fun hostHeader(url: HttpUrl): String {
+        val host = if (':' in url.host) "[${url.host}]" else url.host
+        return if (url.port == HttpUrl.defaultPort(url.scheme)) host else "$host:${url.port}"
+    }
+
+    /**
+     * The later requests of the same film. The player asks the address a redirect led to directly (the
+     * pieces of a film, of an HLS list), a new request that has left nowhere by itself: it is marked
+     * [Away] here, and the guards above treat it as the redirect it continues. With [home] (the film's
+     * own address), every other site counts as such; without it only the places a redirect of this
+     * client led to, so another site the provider's own list names is asked as before.
+     */
+    private class FilmGuard(private val home: HttpUrl?) : Interceptor {
+        private val led: MutableSet<String> = if (home != null) ledFrom else java.util.Collections.synchronizedSet(HashSet())
+
+        private fun page(url: HttpUrl) = "${home ?: ""} $url"
+        private fun site(url: HttpUrl) = "${home ?: ""} ${url.scheme}://${runCatching { url.topPrivateDomain() }.getOrNull() ?: url.host}"
+
+        override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+            val request = chain.request()
+            if (request.tag(Away::class.java) != null) return chain.proceed(request)
+            val away = home != null && !keepsCredentials(home, request.url) || page(request.url) in led || site(request.url) in led
+            if (away) return chain.proceed(request.newBuilder().tag(Away::class.java, Away).build())
+            val response = chain.proceed(request)
+            val end = response.request.url
+            // Never the first address itself: it is the provider's own.
+            if (end != request.url && response.leftHome(request.url)) {
+                led += if (keepsCredentials(request.url, end)) page(end) else site(end)
+            }
+            return response
+        }
+    }
+
+    private fun okhttp3.Response.leftHome(original: HttpUrl): Boolean {
+        val way = generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().asReversed()
+        return way.any { !keepsCredentials(original, it) } || way.zipWithNext().any { (a, b) -> steps(original, a, b) }
+    }
+
+    /** For the readers that keep a film's end address from one opening to the next; the oldest go first. */
+    private val ledFrom: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 256
+        })
+    )
+
+    /** First on [builder], a client made for one film. */
+    fun guardFilm(builder: OkHttpClient.Builder) {
+        builder.interceptors().add(0, FilmGuard(null))
+    }
+
+    /** [client] for the film at [url] alone: its headers go to that address's site and nowhere else. */
+    fun homeOnly(client: OkHttpClient, url: String): OkHttpClient {
+        val home = url.toHttpUrlOrNull() ?: return client
+        return client.newBuilder().apply { interceptors().add(0, FilmGuard(home)) }.build()
+    }
+
+    /** Where a film really opens, and the headers that may go there. */
+    data class Opened(val url: String, val headers: Map<String, String>)
+
+    private val opened = java.util.Collections.synchronizedMap(object : LinkedHashMap<Opened, Opened>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Opened, Opened>?) = size > 8
+    })
+
+    /**
+     * For a reader that follows redirects by itself and takes every header along (the other engine, the
+     * system's own reader): the way is walked here first, with the player's client. A film that stays on
+     * its site, or has only harmless headers, is given as it is; one that leaves is given as its end
+     * address without the rest. When the way cannot be walked, the headers stay here. Not for the main thread.
+     */
+    fun walk(url: String, headers: Map<String, String>): Opened {
+        val asked = Opened(url, headers)
+        val address = url.toHttpUrlOrNull()
+        if (address == null || headers.all { (name, value) -> isHarmless(name, value) }) return asked
+        val harmless = headers.filter { (name, value) -> isHarmless(name, value) }
+        val result = try {
+            val client = httpClient(headers).newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+            val request = okhttp3.Request.Builder().url(address).header("Range", "bytes=0-0")
+                .apply { if (headers.keys.none { it.equals("User-Agent", true) }) header("User-Agent", com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory.DEFAULT_USER_AGENT) }
+                .build()
+            client.newCall(request).execute().use {
+                if (it.leftHome(address)) Opened(it.request.url.toString(), harmless) else asked
+            }
+        } catch (_: Exception) {
+            Opened(url, harmless)
+        }
+        opened[asked] = result
+        return result
+    }
+
+    /** What [walk] found for this film; never walked: without the headers that may be a key. */
+    fun walked(url: String, headers: Map<String, String>): Opened =
+        opened[Opened(url, headers)] ?: Opened(url, if (url.toHttpUrlOrNull() == null) headers else headers.filter { (n, v) -> isHarmless(n, v) })
+
+    /** The same for the system's reader, which is also told (Android's own switch) not to follow a redirect to another site. */
+    fun forSystemReader(url: String, headers: Map<String, String>): Opened {
+        val film = walk(url, headers)
+        if (film.headers.all { (name, value) -> isHarmless(name, value) }) return film
+        return film.copy(headers = film.headers + ("android-allow-cross-domain-redirect" to "false"))
     }
 
     /** The player's own client with [headers] (tests and LeXia's test reads use it). */

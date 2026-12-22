@@ -116,6 +116,7 @@ internal object EmbeddedSubtitleTimelineLoader {
         .callTimeout(5, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard) // LeXia: login headers stay on their site
         .build()
 
     private val cacheLock = Any()
