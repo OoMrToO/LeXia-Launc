@@ -1880,7 +1880,8 @@ class SettingsActivity : Activity() {
                 value = {
                     val f = App.crashFile(this)
                     if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var"
-                    else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı" else "Yok"
+                    else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı"
+                    else if (WithheldRecord.exists(this)) "Kaynak açılmadı" else "Yok"
                 },
                 action = { showCrash() }
             ),
@@ -1924,17 +1925,20 @@ class SettingsActivity : Activity() {
         val f = App.crashFile(this)
         // A background job's fault (LeXia stayed open) comes after the last close, when there is one.
         val quiet = java.io.File(filesDir, "last_background_fault.txt")
-        if (!f.exists() && !quiet.exists()) {
+        val withheld = WithheldRecord.read(this)
+        if (!f.exists() && !quiet.exists() && withheld == null) {
             Glass.toast(this, "Kayıtlı hata yok")
             return
         }
         val text = listOfNotNull(
             if (f.exists()) try { f.readText() } catch (e: Exception) { "" } else null,
-            if (quiet.exists()) try { "ARKA PLANDA (LeXia kapanmadı)\n" + quiet.readText() } catch (e: Exception) { null } else null
+            if (quiet.exists()) try { "ARKA PLANDA (LeXia kapanmadı)\n" + quiet.readText() } catch (e: Exception) { null } else null,
+            withheld?.let { "KAYNAK AÇILMADI (LeXia kapanmadı)\n$it" }
         ).joinToString("\n\n")
         Dialogs.message(this, "Son hata", text, primary = "Kapat", secondary = "Sil", onSecondary = {
             f.delete()
             quiet.delete()
+            WithheldRecord.delete(this)
             refreshValues()
         })
     }

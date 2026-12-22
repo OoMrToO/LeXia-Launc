@@ -398,6 +398,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun StartClock(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
+        val plays = state.isPlaying && !state.showLoadingOverlay
+        LaunchedEffect(plays, state.currentStreamUrl) { if (plays) LeXiaWithheld.forget(state.currentStreamUrl) }
         if (startMs < 0 && state.isPlaying && !state.showLoadingOverlay) {
             startMs = android.os.SystemClock.elapsedRealtime() - openedAt
         }
@@ -649,7 +651,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             onDispose { panelKeys = null }
         }
         val backdrop = intent.getStringExtra("backdrop")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-        com.nuvio.tv.ui.screens.player.LeXiaErrorCard(error, backdrop, chosen, labels)
+        com.nuvio.tv.ui.screens.player.LeXiaErrorCard(LeXiaWithheld.explains(state.currentStreamUrl, error)?.text ?: error, backdrop, chosen, labels)
     }
 
     /** The dark the film leaves into, its logo (or name) in the middle for a moment. */
@@ -1193,6 +1195,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
         if (isFinishing) return
         setResult(result, Intent().apply {
             reason?.takeIf { it.isNotBlank() }?.let { putExtra(RESULT_REASON, it.take(400)) }
+            if (result == RESULT_FAILED) LeXiaWithheld.explains(playerViewModel?.uiState?.value?.currentStreamUrl, reason)?.let {
+                putExtra(RESULT_WITHHELD, it.text)
+                putExtra(RESULT_WITHHELD_SHORT, it.short)
+            }
             if (suggestion >= 0) putExtra(RESULT_SUGGESTION, suggestion)
             videoId?.let { putExtra(RESULT_VIDEO_ID, it) }
             season?.let { putExtra(RESULT_SEASON, it) }
@@ -1225,6 +1231,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESULT_EPISODE = "lexia.player.episode"
         /** With [RESULT_FAILED]: why it would not play (the player's own message, or [REASON_TIMEOUT]). */
         const val RESULT_REASON = "lexia.player.reason"
+        /** The security rule kept a header at home and the other site refused: in words, no value ([LeXiaWithheld]). */
+        const val RESULT_WITHHELD = "lexia.player.withheld"
+        const val RESULT_WITHHELD_SHORT = "lexia.player.withheldShort"
         /** How many milliseconds the source took to start (absent when it never did). */
         const val RESULT_START_MS = "lexia.player.startMs"
         const val REASON_TIMEOUT = "lexia:timeout"

@@ -1887,7 +1887,14 @@ class MediaSourcePickerActivity : Activity() {
         if (renderHeld) { renderHeld = false; if (streams.isNotEmpty()) renderNow() }
         val wasAuto = autoChosen
         autoChosen = false
+        val withheld = if (failedNow) data?.getStringExtra(LeXiaPlayerActivity.RESULT_WITHHELD) else null
+        // Only the words change: what counts against the site and what is tried next stay as they were.
         val why = PlayFailure.of(data?.getStringExtra(LeXiaPlayerActivity.RESULT_REASON), failedNow && PlayFailure.online(this))
+            .let { if (withheld == null) it else PlayFailure(withheld, it.sourceFault, it.tryAnother) }
+        if (withheld != null) {
+            val app = applicationContext
+            Perf.later("withheld") { WithheldRecord.write(app, withheld) }
+        }
         // What LeXia learns about the site: it would not open, or it played. A dropped connection or
         // a picture this TV cannot show is not the site's fault.
         if (stream != null) {
@@ -1940,7 +1947,7 @@ class MediaSourcePickerActivity : Activity() {
             PlayerActivity.RESULT_FAILED -> {
                 lastFailure = why.text
                 if (stream != null) {
-                    failed[stream.url] = why.text
+                    failed[stream.url] = data?.getStringExtra(LeXiaPlayerActivity.RESULT_WITHHELD_SHORT) ?: why.text
                     lastFailedFile = stream
                     if (remembered("choices") == signature(stream)) remember("choices", "")
                 }
