@@ -427,8 +427,10 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         Thread {
             // The full picture on screens wider than 1280: no soft upscaling.
             val size = Img.backdropSize(activity.resources.displayMetrics.widthPixels)
-            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size" + p.backdrop, activity.resources.displayMetrics.widthPixels, true)
-                ?: if (size != "w1280" && pictureFor == key) Net.bitmap("https://image.tmdb.org/t/p/w1280" + p.backdrop, activity.resources.displayMetrics.widthPixels, true) else null
+            // Passed over while it downloaded: kept on disk, not decoded (about 8 MB each, as HomePeek).
+            val wanted = { pictureFor == key && !activity.isFinishing }
+            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size" + p.backdrop, activity.resources.displayMetrics.widthPixels, true, wanted = wanted)
+                ?: if (size != "w1280" && wanted()) Net.bitmap("https://image.tmdb.org/t/p/w1280" + p.backdrop, activity.resources.displayMetrics.widthPixels, true, wanted = wanted) else null
             val tone = if (b != null && pictureFor == key && !Fx.lite) Fx.accent(b) else 0
             activity.runOnUiThread {
                 if (b == null || activity.isFinishing || pictureFor != key) return@runOnUiThread

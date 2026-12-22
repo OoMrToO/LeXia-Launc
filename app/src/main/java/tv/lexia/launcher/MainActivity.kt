@@ -5225,20 +5225,25 @@ class MainActivity : Activity() {
         // Only a whole film list replaces the saved one: an error page or a cut-off answer from
         // the server keeps the last good list (and the screen) as it is. Taken apart once: the
         // check and the screen use the same reading (it was read twice), and only when it changed.
-        val freshBody = Net.fromHosts("/pick.json" + t)
+        // A list that has not changed is not even downloaded (Net.fresh).
+        val answer = Net.fresh("/pick.json" + t, saved, whole = oldRoot != null)
+        val freshBody = answer?.body
         val differs = freshBody != null &&
             (oldRoot == null || try { saved.readText() != freshBody } catch (e: Exception) { true })
+        if (answer != null && !differs) Net.keepTag(saved, answer)
         val freshRoot = if (!differs) null else freshBody?.let { body ->
             try { JSONObject(body).takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 } } catch (e: Exception) { null }
         }
         // Its companion: Turkish summaries, slogans and tags (scripts/enrich.py); kept when absent.
-        Net.fromHosts("/ai.json" + t)?.takeIf { body ->
+        val aiFile = java.io.File(filesDir, "ai.json")
+        val ai = Net.fresh("/ai.json" + t, aiFile, whole = true)
+        ai?.body?.takeIf { body ->
             try { JSONObject(body).optJSONObject("m") != null } catch (e: Exception) { false }
         }?.let { body ->
             try {
                 val tmp = java.io.File(filesDir, "ai.json.tmp")
                 tmp.writeText(body)
-                tmp.renameTo(java.io.File(filesDir, "ai.json"))
+                if (tmp.renameTo(aiFile)) ai?.let { Net.keepTag(aiFile, it) }
                 Smart.reload()
             } catch (e: Exception) {
             }
@@ -5250,6 +5255,7 @@ class MainActivity : Activity() {
                 tmp.writeText(freshBody)
                 if (!tmp.renameTo(saved)) saved.writeText(freshBody)
                 PickFile.wrote(this, freshRoot)
+                answer?.let { Net.keepTag(saved, it) }
             } catch (e: Exception) {
             }
             usePicks(freshRoot, logoWidth, last = true)
