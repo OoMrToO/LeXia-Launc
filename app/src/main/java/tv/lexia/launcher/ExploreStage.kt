@@ -425,7 +425,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val key = p.key
         Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(620), false)?.takeIf { !Img.isDark(it) }
+            val b = Img.logo(path, ui.u(620))
             activity.runOnUiThread {
                 // The words of a film may still wait for its picture: not over the last film's name.
                 if (activity.isFinishing || current?.key != key || textPending != null) return@runOnUiThread

@@ -178,7 +178,8 @@ class SceneActivity : Activity() {
         v.removeCallbacks(next)
         old?.removeCallbacks(next)
         count.text = "KARELER  ·  ${f + 1} / ${films.size}"
-        Img.load(this, "w1280", path, resources.displayMetrics.widthPixels, v) { ok ->
+        val wide = resources.displayMetrics.widthPixels
+        Img.load(this, Img.backdropSize(wide), path, wide, v) { ok ->
             if (isFinishing || at != i) return@load
             if (!ok) {
                 // A picture that would not come: on to the next, not a black screen.

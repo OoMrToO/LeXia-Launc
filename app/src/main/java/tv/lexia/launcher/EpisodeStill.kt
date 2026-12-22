@@ -18,6 +18,9 @@ import android.widget.TextView
 internal object EpisodeStill {
     enum class Kind { STILL, BACKDROP, CARD }
 
+    /** Enough for the widest card (the source page's, 512 px on a Full HD screen; w300 was stretched there). */
+    private const val SIZE = "w780"
+
     /** Which picture an episode gets, from what is known. */
     fun kind(thumbnail: String, backdrop: String): Kind = when {
         thumbnail.isNotBlank() -> Kind.STILL
@@ -27,14 +30,13 @@ internal object EpisodeStill {
 
     fun fill(
         a: Activity, ui: Ui, frame: FrameLayout, still: ImageView, width: Int,
-        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float,
-        size: String = "w300"
+        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float
     ) {
         when (kind(thumbnail, backdrop)) {
             // An add-on's picture address that leads nowhere (16 Aralık, TV: a new series' episodes
             // were empty boxes; the add-on gives an address before the picture exists): the
             // series' picture instead.
-            Kind.STILL -> Img.load(a, size, thumbnail, width, still) { ok ->
+            Kind.STILL -> Img.load(a, SIZE, thumbnail, width, still) { ok ->
                 if (!ok && !a.isFinishing && !a.isDestroyed) {
                     still.setImageDrawable(null)
                     fill(a, ui, frame, still, width, number, "", backdrop, poster, accent, radius)
@@ -42,7 +44,7 @@ internal object EpisodeStill {
             }
             Kind.BACKDROP -> {
                 still.alpha = 0.5f
-                Img.load(a, "w300", backdrop, width, still) { ok ->
+                Img.load(a, SIZE, backdrop, width, still) { ok ->
                     if (!ok && !a.isFinishing && !a.isDestroyed) {
                         still.setImageDrawable(null)
                         fill(a, ui, frame, still, width, number, "", "", poster, accent, radius)
@@ -59,7 +61,7 @@ internal object EpisodeStill {
                 ).apply { cornerRadius = radius }
                 if (poster.isNotBlank()) {
                     still.alpha = 0.28f
-                    Img.load(a, "w185", poster, width / 2, still) { ok -> if (!ok) still.setImageDrawable(null) }
+                    Img.load(a, "w342", poster, width, still) { ok -> if (!ok) still.setImageDrawable(null) }
                 }
                 // The film's light from a corner, over the poster.
                 frame.addView(android.view.View(a).apply {

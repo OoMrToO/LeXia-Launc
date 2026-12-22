@@ -719,7 +719,8 @@ class WatchHistoryActivity : Activity() {
             return
         }
         val width = resources.displayMetrics.widthPixels
-        val sharp = "https://image.tmdb.org/t/p/w1280$path"
+        val size = Img.backdropSize(width)
+        val sharp = "https://image.tmdb.org/t/p/$size$path"
         // While the sharp picture is not on disk yet, the card's own (w780, already in memory) stands
         // in behind the page at once; the sharp one then fades in over it (bulanıktan nete).
         if (!Fx.lite && !Net.onDisk(sharp)) Img.anyCached("https://image.tmdb.org/t/p/w780$path")?.let { card ->
@@ -727,11 +728,12 @@ class WatchHistoryActivity : Activity() {
             showBack(card, fade = false)
             standIn = path
         }
-        // The page's picture in full (w1280, as on a big TV it shows large): downloaded only once the
+        // The page's picture in full (as the other pages' own): downloaded only once the
         // remote has stayed on the title 220 ms, and not at all for a title passed meanwhile.
         pictureSoon.postDelayed({ if (!isFinishing && !isDestroyed && backFor == path) pictures.execute {
             if (backFor != path) return@execute
-            val b = Net.bitmap(sharp, width / 2, true) { backFor == path }
+            val b = Net.bitmap(sharp, width, true) { backFor == path }
+                ?: if (size != "w1280" && backFor == path) Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) { backFor == path } else null
             val c = b?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
                 if (isFinishing || backFor != path) return@runOnUiThread
