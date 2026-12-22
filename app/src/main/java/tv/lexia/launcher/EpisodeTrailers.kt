@@ -20,9 +20,12 @@ internal object EpisodeTrailers {
     private val ID = Regex("^[A-Za-z0-9_-]{11}$")
     private val EPISODE_KEY = Regex("^(.+):\\d+:\\d+$")
 
-    /** A trailer: its YouTube id, whose episode, which one of that episode's (1, 2…) and when it came out. */
-    class Found(val video: String, val episode: Int, val part: Int, val posted: Long) {
-        val label: String get() = if (part > 1) "$episode. bölüm $part. fragmanı" else "$episode. bölüm fragmanı"
+    /**
+     * A trailer: its YouTube id, whose episode, which one of that episode's (1, 2…) and when it came out.
+     * [season]: a foreign series' (Turkish ones count their episodes from the first season on), else 0.
+     */
+    class Found(val video: String, val episode: Int, val part: Int, val posted: Long, val season: Int = 0) {
+        val label: String get() = (if (season > 0) "$season. sezon " else "") + "$episode. bölüm " + (if (part > 1) "$part. " else "") + "fragmanı"
     }
 
     /** By the series' TMDB id. */
@@ -34,40 +37,48 @@ internal object EpisodeTrailers {
         val out = HashMap<Int, Found>()
         for (i in 0 until a.length()) {
             val e = a.optJSONObject(i) ?: continue
-            val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"))
+            val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"), e.optInt("season"))
             if (e.optInt("id") > 0 && t.episode > 0 && ID.matches(t.video)) out[e.optInt("id")] = t
         }
         found = out
     }
 
     /**
-     * The trailer of [p]'s coming episode, or null: none, too old, its episode is out by now, or the owner
-     * watches the series in LeXia and has not seen the last episode yet (it would give that one away).
+     * The trailer of [p]'s coming episode, or null: none, too old, its episode is out by now, or [p] is not one
+     * the owner follows ("takip etmediğim dizinin niye fragmanını göreyim"). Followed: watched in LeXia up to its
+     * last episode; and a Turkish one in Listem ([listed]), unless it is being watched from behind (it may be
+     * followed on television). A foreign one in Listem may be there to be started one day: it would give it away.
      */
-    fun shown(p: Pick, store: MediaPlaybackStore): Found? {
+    fun shown(p: Pick, store: MediaPlaybackStore, listed: Boolean): Found? {
         if (!p.isSeries || p.id <= 0) return null
         val t = found[p.id] ?: return null
         if (System.currentTimeMillis() - t.posted > FRESH_MS) return null
-        val last = Episodes.recent(p, 60) ?: return t
-        if (last.date > dayOf(t.posted)) return null
-        val watched = EPISODE_KEY.find(store.last(p.key))?.groupValues?.get(1) ?: return t
-        if (last.season <= 0 || last.episode <= 0) return t
-        val episode = "$watched:${last.season}:${last.episode}"
-        val seen = store.isFinished(episode) || (store.progress(episode) ?: 0f) >= WatchMarks.NEARLY_DONE
-        return t.takeIf { seen }
+        if (Episodes.recent(p, 60)?.let { it.date > dayOf(t.posted) } == true) return null
+        val seen = seenLast(p, store)
+        return t.takeIf { if (listed && t.season == 0) seen != false else seen == true }
+    }
+
+    /** Whether [p]'s last episode out was watched in LeXia; null when it was never played here or that is not known. */
+    private fun seenLast(p: Pick, store: MediaPlaybackStore): Boolean? {
+        val last = Episodes.recent(p, 60)?.takeIf { it.season > 0 && it.episode > 0 } ?: return null
+        val id = EPISODE_KEY.find(store.last(p.key))?.groupValues?.get(1) ?: return null
+        val episode = "$id:${last.season}:${last.episode}"
+        return store.isFinished(episode) || (store.progress(episode) ?: 0f) >= WatchMarks.NEARLY_DONE
     }
 
     /** The day in Türkiye, as TMDB writes an episode's. */
     private fun dayOf(at: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("Europe/Istanbul") }.format(Date(at))
 
-    /** For the bell: the series in Listem and the ones watched, with their new trailers (off the main thread). */
+    /** For the bell: the series followed that have a new trailer ([shown]); off the main thread. */
     fun news(ctx: Context): List<Pair<Pick, Found>> {
         if (found.isEmpty()) return emptyList()
         val store = MediaPlaybackStore(ctx)
-        return (Prefs(ctx).watchlist + WatchHistory(ctx).entries().map { it.pick })
+        val listem = Prefs(ctx).watchlist
+        val listed = listem.map { it.key }.toSet()
+        return (listem + WatchHistory(ctx).entries().map { it.pick })
             .filter { it.isSeries && it.id > 0 }.distinctBy { it.id }
-            .mapNotNull { p -> shown(p, store)?.let { p to it } }
+            .mapNotNull { p -> shown(p, store, p.key in listed)?.let { p to it } }
     }
 
     /** [p] with [t] first among its trailers, its own after it for the "Fragmanlar" menu (off the main thread: JSON). */

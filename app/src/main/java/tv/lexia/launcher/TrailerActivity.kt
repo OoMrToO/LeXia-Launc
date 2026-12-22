@@ -1370,7 +1370,7 @@ class TrailerActivity : Activity() {
                     else -> ""
                 }
                 // An episode's trailer says whose: "79. BÖLÜM FRAGMANI".
-                val episode = Regex("^\\d+\\. bölüm ").containsMatchIn(l)
+                val episode = Regex("^(\\d+\\. sezon )?\\d+\\. bölüm ").containsMatchIn(l)
                 val badgeText = if (episode) l.uppercase(java.util.Locale("tr", "TR")) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
                 if (episode || badgeText.isNotEmpty() && language != "DİL BELİRTİLMEMİŞ") {
                     val badge = ui.certBadge(badgeText)

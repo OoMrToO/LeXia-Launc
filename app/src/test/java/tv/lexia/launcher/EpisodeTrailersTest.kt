@@ -80,33 +80,50 @@ class EpisodeTrailersTest {
     @Test fun theDaysListTellsASeriesTrailer() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p))
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store)?.video)
-        assertEquals("79. bölüm fragmanı", EpisodeTrailers.shown(p, store)?.label)
-        assertNull(EpisodeTrailers.shown(series("Yeraltı"), store))
+        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
+        assertEquals("79. bölüm fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
+        assertNull(EpisodeTrailers.shown(series("Yeraltı"), store, listed = true))
         EpisodeTrailers.load(list(p, part = 2))
-        assertEquals("79. bölüm 2. fragmanı", EpisodeTrailers.shown(p, store)?.label)
+        assertEquals("79. bölüm 2. fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
+    }
+
+    /** The day's list with a foreign series' trailer, "2x09" (it says its season). */
+    private fun foreign(p: Pick) = list(p, "DEXTER209aa", 9).also {
+        it.getJSONArray("episode_trailers").getJSONObject(0).put("season", 3)
+    }
+
+    @Test fun aForeignSeriesTrailerSaysItsSeasonAndComesOnceCaughtUp() {
+        val p = series("Dexter: Diriliş", "US")
+        EpisodeTrailers.load(foreign(p))
+        // In Listem to be watched one day: its new episode's trailer would give it away.
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        watched(p, 7)
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        watched(p, 8)
+        assertEquals("3. sezon 9. bölüm fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
+        assertEquals("DEXTER209aa", EpisodeTrailers.shown(p, store, listed = false)?.video)
     }
 
     @Test fun aFilmWithTheSameNumberHasNone() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p))
-        assertNull(EpisodeTrailers.shown(series("Uzak Şehir", kind = "movie"), store))
+        assertNull(EpisodeTrailers.shown(series("Uzak Şehir", kind = "movie"), store, listed = true))
     }
 
     @Test fun anOldListsTrailerIsNoNews() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p, ago = 12 * day))
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
     }
 
     @Test fun anUnexpectedListIsNothing() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p, video = "javascript:x"))
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
         EpisodeTrailers.load(list(p, episode = 0))
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
         EpisodeTrailers.load(JSONObject().put("episode_trailers", "yok"))
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
     }
 
     // ---------- No spoilers ----------
@@ -118,7 +135,7 @@ class EpisodeTrailersTest {
         val p = series("Uzak Şehir")
         Episodes.own(p.id, Episodes.Next(date(2), 3, 8), null)
         EpisodeTrailers.load(list(p))
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store)?.video)
+        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
     }
 
     @Test fun oneWatchedFromBehindShowsItOnlyOnceCaughtUp() {
@@ -127,18 +144,18 @@ class EpisodeTrailersTest {
         EpisodeTrailers.load(list(p))
         store.saveLast(p.key, "${p.imdbId}:3:7")
         store.markFinished("${p.imdbId}:3:7")
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
         store.markFinished("${p.imdbId}:3:8")
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store)?.video)
+        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
     }
 
     @Test fun theTrailerGoesOnceItsEpisodeIsOut() {
         val p = series("Yeraltı")
         EpisodeTrailers.load(list(p, "OWN28_1aaaa", 28, ago = 5 * day))
         Episodes.own(p.id, Episodes.Next(date(7), 2, 7), null)
-        assertNotNull(EpisodeTrailers.shown(p, store))
+        assertNotNull(EpisodeTrailers.shown(p, store, listed = true))
         Episodes.own(p.id, Episodes.Next(date(1), 2, 8), null)
-        assertNull(EpisodeTrailers.shown(p, store))
+        assertNull(EpisodeTrailers.shown(p, store, listed = true))
     }
 
     // ---------- The bell ----------
@@ -147,15 +164,30 @@ class EpisodeTrailersTest {
         o.forEach { put(it.getJSONArray("episode_trailers").getJSONObject(0)) }
     })
 
-    @Test fun theBellTellsOfSeriesInListemAndOnesWatched() {
+    /** [p] watched in LeXia up to its [episode]th; its last one out is the 8th. */
+    private fun watched(p: Pick, episode: Int) = p.also {
+        WatchHistory(app).played(p)
+        store.saveLast(p.key, "${p.imdbId}:3:$episode")
+        store.markFinished("${p.imdbId}:3:$episode")
+        Episodes.own(p.id, Episodes.Next(date(2), 3, 8), null)
+    }
+
+    @Test fun theBellTellsOnlyOfSeriesFollowed() {
         val listed = series("Uzak Şehir")
-        val watched = series("Yeraltı")
-        val neither = series("Teşkilat Dizisi")
+        val upToDate = watched(series("Yeraltı"), 8)
+        val stranger = series("Teşkilat Dizisi")
         Prefs(app).watchlist = listOf(listed)
-        WatchHistory(app).played(watched)
-        EpisodeTrailers.load(lists(list(listed), list(watched, "OWN28_2aaaa", 28, 2), list(neither, "TRT199aaaaa", 199)))
-        assertEquals(setOf(listed.key to "OWN79aaaaaa", watched.key to "OWN28_2aaaa"),
+        EpisodeTrailers.load(lists(list(listed), list(upToDate, "OWN28_2aaaa", 28, 2), list(stranger, "TRT199aaaaa", 199)))
+        assertEquals(setOf(listed.key to "OWN79aaaaaa", upToDate.key to "OWN28_2aaaa"),
             EpisodeTrailers.news(app).map { it.first.key to it.second.video }.toSet())
+    }
+
+    // The owner, 22 Aralık: "takip etmediğim dizinin niye fragmanını göreyim".
+    @Test fun aSeriesTriedAndLeftIsNotTold() {
+        val left = watched(series("Yeraltı"), 1)
+        val unknown = series("Kızılcık Şerbeti").also { WatchHistory(app).played(it) }
+        EpisodeTrailers.load(lists(list(left), list(unknown)))
+        assertEquals(emptyList<String>(), EpisodeTrailers.news(app).map { it.first.title })
     }
 
     @Test fun aSeriesBothInListemAndWatchedIsToldOnce() {
@@ -200,8 +232,8 @@ class EpisodeTrailersTest {
         }
     }
 
-    @Test fun theSeriesPagesFragmanOpensTheNewestEpisodesTrailer() {
-        val p = series("Uzak Şehir", trailer = "GENERALaaaa")
+    /** What "Fragman" on [p]'s page opens. */
+    private fun fragmanOpens(p: Pick): String? {
         EpisodeTrailers.load(list(p))
         val intent = Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)
         ActivityScenario.launch<DetailActivity>(intent).use { scenario ->
@@ -209,12 +241,21 @@ class EpisodeTrailersTest {
             var page: DetailActivity? = null
             scenario.onActivity { page = it }
             page!!.onWindowFocusChanged(true)
-            val button = views(page!!.window.decorView).first { v ->
+            views(page!!.window.decorView).first { v ->
                 v.hasOnClickListeners() && views(v).any { it is TextView && it.text.toString() == "Fragman" }
-            }
-            button.performClick()
+            }.performClick()
             until("the trailer page opens") { shadowOf(page).peekNextStartedActivity() != null }
-            assertEquals("OWN79aaaaaa", shadowOf(page).nextStartedActivity.getStringExtra("id"))
+            return shadowOf(page).nextStartedActivity.getStringExtra("id")
         }
+    }
+
+    @Test fun onAFollowedSeriesPageFragmanOpensTheNewestEpisodesTrailer() {
+        val p = series("Uzak Şehir", trailer = "GENERALaaaa")
+        Prefs(app).watchlist = listOf(p)
+        assertEquals("OWN79aaaaaa", fragmanOpens(p))
+    }
+
+    @Test fun onAnotherSeriesPageFragmanOpensTheSeriesOwnTrailer() {
+        assertEquals("GENERALaaaa", fragmanOpens(series("Uzak Şehir", trailer = "GENERALaaaa")))
     }
 }

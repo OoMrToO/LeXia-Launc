@@ -3,12 +3,17 @@
 Turkish channels put a trailer of every coming episode on YouTube; TMDB does not carry them (TV, 22 Aralık:
 "bölüm bölüm fragman veriyorlar, göremiyorum"). Looked for here once a day, so the TV itself asks nothing.
 Only from official pages: the series' own, its channel's or its maker's (fans upload made-up "2. fragman"s).
+
+Foreign series (kullanıcı, 22 Aralık: "yabancı dizi için de yap", Türkçe altyazıyla): American networks do not put
+episode promos on their own pages; "TV Promos" gathers the networks' own. Only that one page, by its id. LeXia's
+trailer player shows their English captions in Turkish (HeroWeb.SUBS_JS).
 """
 import concurrent.futures
 import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +32,12 @@ AGE = re.compile(r"(\d+)\s*(saniye|dakika|saat|gün)\s+önce")
 EPISODE = re.compile(r"(\d{1,4})\s*\.\s*bölüm\s+(?:(\d)\s*\.\s*)?(?:final\s+)?(?:fragman|tanıtım)")
 SEASON = re.compile(r"\d+\s*\.\s*sezon\s*$")
 ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+# "TV Promos" (youtube.com/channel/…), its "Videolar" tab; "9-1-1 10x07 Promo (HD)".
+PROMOS = "UCDR8cvjALazMm2j9hOar8_g"
+PROMO_PAGES = 4
+PROMO = re.compile(r"^(.+?)\s+(\d{1,2})x(\d{1,3})\b.*?\bpromo\b", re.I)
 
 
 def lower(s):
@@ -63,16 +74,24 @@ def all_official(title, channel):
     return any(official(title, channel[:m.start()]) and official(title, channel[m.end():]) for m in re.finditer(" ve ", channel))
 
 
-def videos(o):
+def every(o, key):
+    """Every [key] object anywhere in an answer."""
     if isinstance(o, dict):
         for k, v in o.items():
-            if k == "videoRenderer" and isinstance(v, dict):
+            if k == key and isinstance(v, dict):
                 yield v
             else:
-                yield from videos(v)
+                yield from every(v, key)
     elif isinstance(o, list):
         for v in o:
-            yield from videos(v)
+            yield from every(v, key)
+
+
+def age_ms(s):
+    """How long ago "22 saat önce" is; None when it is not said, or longer than [MAX_DAYS] ago."""
+    m = AGE.search(s or "")
+    ago = int(m.group(1)) * AGE_MS[m.group(2)] if m else None
+    return ago if ago is not None and ago <= MAX_DAYS * AGE_MS["gün"] else None
 
 
 def text(v, key):
@@ -82,15 +101,14 @@ def text(v, key):
 def newest(title, answer, now):
     """The trailer of [title]'s latest episode (its last one when it has several), or None."""
     best = None
-    for v in videos(answer):
+    for v in every(answer, "videoRenderer"):
         name = lower(text(v, "title"))
         m = EPISODE.search(name)
-        age = AGE.search((v.get("publishedTimeText") or {}).get("simpleText") or "")
-        if not m or not age or not ID.match(v.get("videoId") or ""):
+        ago = age_ms((v.get("publishedTimeText") or {}).get("simpleText"))
+        if not m or ago is None or not ID.match(v.get("videoId") or ""):
             continue
-        ago = int(age.group(1)) * AGE_MS[age.group(2)]
         # The channel's other series come up too: the name must stand right before the episode.
-        if ago > MAX_DAYS * AGE_MS["gün"] or not plain(SEASON.sub("", name[:m.start()].rstrip())).endswith(plain(title)):
+        if not plain(SEASON.sub("", name[:m.start()].rstrip())).endswith(plain(title)):
             continue
         if not all_official(title, text(v, "ownerText")):
             continue
@@ -117,12 +135,23 @@ def series(d):
     return out
 
 
-def search(title):
-    body = {"context": {"client": {"clientName": "WEB", "clientVersion": "2.20261215.01.00", "hl": "tr", "gl": "TR"}},
-            "query": title + " yeni bölüm fragmanı"}
-    req = urllib.request.Request("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", json.dumps(body).encode(),
-                                 {"Content-Type": "application/json", "User-Agent": "LeXia", "X-Goog-FieldMask": FIELDS})
+def youtube(what, body, fields=None):
+    body["context"] = {"client": {"clientName": "WEB", "clientVersion": "2.20261215.01.00", "hl": "tr", "gl": "TR"}}
+    headers = {"Content-Type": "application/json", "User-Agent": "LeXia"}
+    if fields:
+        headers["X-Goog-FieldMask"] = fields
+    req = urllib.request.Request(f"https://www.youtube.com/youtubei/v1/{what}?prettyPrint=false", json.dumps(body).encode(), headers)
     with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def search(title):
+    return youtube("search", {"query": title + " yeni bölüm fragmanı"}, FIELDS)
+
+
+def tmdb(path, **q):
+    q["api_key"] = os.environ["TMDB_KEY"]
+    with urllib.request.urlopen(f"https://api.themoviedb.org/3/{path}?{urllib.parse.urlencode(q)}", timeout=20) as r:
         return json.loads(r.read())
 
 
@@ -143,13 +172,85 @@ def fill(d, now, search=search):
     return len(d["episode_trailers"]), sum(g is not None for g in got)
 
 
+def more(answer):
+    """The next page of a video list (an answer carries other lists' keys too)."""
+    for c in every(answer, "continuationItemRenderer"):
+        for t in every(c, "continuationCommand"):
+            if t.get("token"):
+                return t["token"]
+    return None
+
+
+def promo_pages():
+    """The latest videos of "TV Promos", page by page."""
+    answer = youtube("browse", {"browseId": PROMOS, "params": "EgZ2aWRlb3PyBgQKAjoA"})
+    for i in range(PROMO_PAGES):
+        yield answer
+        key = more(answer)
+        if not key or i == PROMO_PAGES - 1:
+            return
+        answer = youtube("browse", {"continuation": key})
+
+
+def promos(pages, now):
+    """{series, as the page writes it: its newest episode's promo}."""
+    out = {}
+    for answer in pages:
+        for v in every(answer, "lockupViewModel"):
+            meta = (v.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+            m = PROMO.search((meta.get("title") or {}).get("content") or "")
+            ago = next((a for t in every(meta, "text") for a in [age_ms(t.get("content"))] if a is not None), None)
+            if not m or ago is None or not ID.match(v.get("contentId") or ""):
+                continue
+            t = {"video": v["contentId"], "season": int(m.group(2)), "episode": int(m.group(3)), "part": 1, "at": now - ago}
+            old = out.get(m.group(1))
+            if old is None or (t["season"], t["episode"], t["at"]) > (old["season"], old["episode"], old["at"]):
+                out[m.group(1)] = t
+    return out
+
+
+def identify(name, season, tmdb=tmdb):
+    """(TMDB id, Turkish title) of the series called exactly [name] that is in its [season]. season now, or None."""
+    found = tmdb("search/tv", query=name, language="tr-TR").get("results") or []
+    same = [r for r in found if plain(name) in (plain(r.get("name") or ""), plain(r.get("original_name") or ""))]
+    for r in same[:3]:
+        last = (tmdb(f'tv/{r["id"]}', language="tr-TR").get("last_episode_to_air") or {}).get("season_number") or 0
+        if last <= season <= last + 1:
+            return r["id"], r.get("name") or name
+    return None
+
+
+def fill_foreign(d, now, pages=promo_pages, tmdb=tmdb):
+    """Adds the foreign series' promos to "episode_trailers"; how many."""
+    have = {t["id"] for t in d["episode_trailers"]}
+    added = 0
+    for name, t in promos(pages(), now).items():
+        try:
+            who = identify(name, t["season"], tmdb)
+        except Exception as e:
+            # The address carries the key: only what kind of failure it was.
+            print("  TMDB yanıtı yok:", name, type(e).__name__)
+            continue
+        if who and who[0] not in have:
+            have.add(who[0])
+            d["episode_trailers"].append({"id": who[0], "title": who[1], **t})
+            added += 1
+    return added
+
+
 def main():
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
     found, answered = fill(d, int(time.time() * 1000))
-    print(f"Bölüm fragmanı: {found} dizi ({answered} dizi yanıt aldı)")
+    foreign = 0
+    if os.environ.get("TMDB_KEY"):
+        try:
+            foreign = fill_foreign(d, int(time.time() * 1000))
+        except Exception as e:
+            print("::warning::Yabancı bölüm tanıtımları alınamadı:", type(e).__name__)
+    print(f"Bölüm fragmanı: {found} Türk dizisi ({answered} dizi yanıt aldı), {foreign} yabancı dizi")
     for t in d["episode_trailers"]:
-        print(f'  {t["title"]}: {t["episode"]}. bölüm, {t["part"]}. fragman')
+        print(f'  {t["title"]}: {t.get("season", "")} {t["episode"]}. bölüm, {t["part"]}. fragman')
     if not answered:
         print("::warning::Bölüm fragmanları alınamadı; YouTube yanıt vermedi.")
     with open(PICK, "w", encoding="utf-8") as f:

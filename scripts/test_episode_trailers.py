@@ -101,5 +101,74 @@ class EpisodeTrailersTest(unittest.TestCase):
         self.assertEqual([], d["episode_trailers"])
 
 
+def page(*videos, more=None):
+    """A page of the channel's videos as YouTube gives it: (title, age, id)."""
+    items = [{"richItemRenderer": {"content": {"lockupViewModel": {"contentId": vid, "metadata": {"lockupMetadataViewModel": {
+        "title": {"content": title}, "metadata": {"contentMetadataViewModel": {"metadataRows": [{"metadataParts": [
+            {"text": {"content": "37\xa0B görüntüleme"}}, {"text": {"content": ago}}]}]}}}}}}}} for title, ago, vid in videos]
+    if more:
+        items.append({"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": more}}}})
+    return {"contents": items, "chips": {"continuationCommand": {"token": "ANOTHER"}}}
+
+
+# "TV Promos" on 22 Aralık 2026.
+PROMOS = [
+    ("The Pitt Season 3 Trailer (HD) Noah Wyle medical drama", "1 gün önce", "PITTs3aaaaa"),
+    ("Dexter: Resurrection 2x09 Promo \"Credit Where Credit Is Due\" (HD)", "4 gün önce", "DEXTER209aa"),
+    ("Dexter: Resurrection 2x08 Promo \"Rule Number One\" (HD)", "7 gün önce", "DEXTER208aa"),
+    ("9-1-1 10x07 Promo (HD)", "2 gün önce", "NINE1007aaa"),
+    ("Georgie & Mandy's First Marriage 3x10 / 3x11 Promo (HD) Young Sheldon spinoff series", "3 gün önce", "GEORGIE310a"),
+    ("FBI 9x10 Promo (HD)", "12 gün önce", "FBI910aaaaa"),
+]
+
+
+def tmdb(path, **q):
+    """TMDB's answers for them; two series are called "FBI"-like names to choose between."""
+    shows = {10: ("Dexter: Diriliş", "Dexter: Resurrection", 2), 20: ("9-1-1", "9-1-1", 10), 21: ("9-1-1: Lone Star", "9-1-1: Lone Star", 5),
+             30: ("Georgie & Mandy's First Marriage", "Georgie & Mandy's First Marriage", 3)}
+    if path == "search/tv":
+        words = et.plain(q["query"])
+        return {"results": [{"id": i, "name": n, "original_name": o} for i, (n, o, _) in sorted(shows.items(), reverse=True) if words in et.plain(o)]}
+    return {"last_episode_to_air": {"season_number": shows[int(path.split("/")[1])][2]}}
+
+
+class PromosTest(unittest.TestCase):
+    """Yabancı diziler (kullanıcı, 22 Aralık: "yabancı dizi için de yap"): the networks' episode promos, gathered by "TV Promos"."""
+
+    def test_each_series_newest_episode_promo(self):
+        got = et.promos([page(*PROMOS)], NOW)
+        self.assertEqual({"video": "DEXTER209aa", "season": 2, "episode": 9, "part": 1, "at": NOW - 96 * HOUR}, got["Dexter: Resurrection"])
+        self.assertEqual("NINE1007aaa", got["9-1-1"]["video"])
+        self.assertEqual((3, 10), (got["Georgie & Mandy's First Marriage"]["season"], got["Georgie & Mandy's First Marriage"]["episode"]))
+        # Season trailers (TMDB has them) and old promos are not episode news.
+        self.assertEqual(3, len(got))
+
+    def test_the_next_page_is_followed_not_another_list(self):
+        self.assertEqual("NEXT", et.more(page(*PROMOS, more="NEXT")))
+        self.assertIsNone(et.more(page(*PROMOS)))
+
+    def test_the_series_is_found_by_its_whole_name(self):
+        self.assertEqual((20, "9-1-1"), et.identify("9-1-1", 10, tmdb))
+        self.assertEqual((10, "Dexter: Diriliş"), et.identify("Dexter: Resurrection", 2, tmdb))
+        self.assertIsNone(et.identify("Boston Blue", 2, tmdb))
+        # An old series of the same name is far from this season.
+        self.assertIsNone(et.identify("9-1-1", 1, tmdb))
+
+    def test_they_join_the_turkish_ones(self):
+        d = {"episode_trailers": [{"id": 1, "video": "OWN79aaaaaa"}, {"id": 20, "video": "KEEPaaaaaaa"}]}
+        self.assertEqual(2, et.fill_foreign(d, NOW, lambda: [page(*PROMOS)], tmdb))
+        self.assertEqual([(1, "OWN79aaaaaa"), (20, "KEEPaaaaaaa"), (10, "DEXTER209aa"), (30, "GEORGIE310a")],
+                         [(t["id"], t["video"]) for t in d["episode_trailers"]])
+        self.assertEqual(("Dexter: Diriliş", 2, 9), tuple(d["episode_trailers"][2][k] for k in ("title", "season", "episode")))
+
+    def test_tmdb_failing_for_one_leaves_the_others(self):
+        def shaky(path, **q):
+            if "Dexter" in q.get("query", ""):
+                raise OSError("yok")
+            return tmdb(path, **q)
+        d = {"episode_trailers": []}
+        self.assertEqual(2, et.fill_foreign(d, NOW, lambda: [page(*PROMOS)], shaky))
+
+
 if __name__ == "__main__":
     unittest.main()

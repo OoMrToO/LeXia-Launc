@@ -516,7 +516,7 @@ class DetailActivity : Activity() {
         }
         val trailer = act("Fragman", R.drawable.ic_film) {
             // A series followed week by week: the coming episode's trailer first, its own in the page's menu.
-            val episode = EpisodeTrailers.shown(film, playback)
+            val episode = episodeTrailer()
             if (episode != null) {
                 TrailerActivity.openEpisode(this, film, episode)
             } else if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) {
@@ -530,12 +530,12 @@ class DetailActivity : Activity() {
             }
         }
         if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null &&
-            EpisodeTrailers.shown(film, playback) == null) trailer.visibility = View.GONE
+            episodeTrailer() == null) trailer.visibility = View.GONE
         // The remote on "Fragman": the trailer's video address is found now, so it starts at once.
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
-            if (f && EpisodeTrailers.shown(film, playback) == null) TrailerActivity.warm(this, film)
+            if (f && episodeTrailer() == null) TrailerActivity.warm(this, film)
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
@@ -922,7 +922,7 @@ class DetailActivity : Activity() {
         val trailerStyle = introTrailer.onFocusChangeListener
         introTrailer.setOnFocusChangeListener { v, f ->
             trailerStyle?.onFocusChange(v, f)
-            if (f && EpisodeTrailers.shown(film, playback) == null) TrailerActivity.warm(this, film)
+            if (f && episodeTrailer() == null) TrailerActivity.warm(this, film)
         }
         // LeXia's pick for tonight: another one is a press away here too.
         if (intent.getBooleanExtra(SURPRISE, false)) {
@@ -1870,6 +1870,9 @@ class DetailActivity : Activity() {
     }
 
     private fun inList() = prefs.watchlist.any { it.key == film.key }
+
+    /** The coming episode's trailer, when this is a series the owner follows. */
+    private fun episodeTrailer() = if (film.isSeries) EpisodeTrailers.shown(film, playback, inList()) else null
 
     private fun toggleList() {
         val list = prefs.watchlist
