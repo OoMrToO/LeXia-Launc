@@ -43,9 +43,14 @@ class PicksMissedTest {
         Net.onlyHosts = listOf(dead)
     }
 
+    /** The film list being read by a thread the app started. */
+    private fun readers() = Thread.getAllStackTraces().filterValues { t -> t.any { it.methodName.startsWith("startPicks") || it.methodName == "readPicks" } }.keys
+
     @After
     fun stop() {
+        val left = readers()
         Net.onlyHosts = null
+        assertTrue("left running for the next test: $left", left.isEmpty())
     }
 
     @Test
@@ -79,7 +84,11 @@ class PicksMissedTest {
     @Test
     fun aListMissedWhileTheInternetCameIsAskedAtOnce() {
         field("netCame").setInt(home, 1)
+        val before = Thread.getAllStackTraces().keys
         missed(0)
+        // The read it began ends here, on the dead host: later it would go on to the real ones and
+        // hand their list to the next test's screen.
+        (Thread.getAllStackTraces().keys - before).forEach { it.join(20_000) }
         assertTrue(field("loadingPicks").getBoolean(home))
         assertFalse(field("picksMissed").getBoolean(home))
     }
