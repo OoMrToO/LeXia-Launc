@@ -17,6 +17,10 @@ object LeXiaSoundPath {
     private const val WAS = "sound_path_was"
     private const val BASS_WAS = "sound_bass_was"
 
+    /** "Diyalog netleştirme" for the voice channel of a 5.1 film (dB), as [fit] found it; the player applies it. */
+    @Volatile var centreDb: Int = 0
+        private set
+
     /** Whether the player should decode and mix the sound itself. */
     fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean): Boolean =
         speakers && !optical && (night || dialogueDb > 0 || character || speakerMode)
@@ -39,6 +43,7 @@ object LeXiaSoundPath {
             speakers(app), LeXiaNuvio.opticalPassthrough(app),
             LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode
         )
+        centreDb = if (want) dialogue else 0
         LeXiaSoundCharacter.speaker = want && speakerMode
         LeXiaSoundCharacter.voiceDb = if (want) voiceDb(dialogue, speakerMode) else 0
         // The bass channel of a 5.1 film is dropped in a mix for two speakers: half of it is kept.

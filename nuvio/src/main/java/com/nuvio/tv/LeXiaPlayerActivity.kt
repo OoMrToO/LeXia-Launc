@@ -475,6 +475,15 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount == 2
             }
         }
+        LaunchedEffect(Unit) {
+            // The player starts every film with its voice channel as mixed and forgets the setting:
+            // it is given once, when a 5.1 sound is there to take it. What the viewer then picks stays.
+            viewModel.uiState.first { it.isCenterMixAvailable }
+            val db = LeXiaSoundPath.centreDb
+            if (db > 0 && viewModel.uiState.value.centerMixLevelDb == 0) {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSetCenterMixLevelDb(db))
+            }
+        }
     }
 
     private val stalls = LeXiaStalls()
