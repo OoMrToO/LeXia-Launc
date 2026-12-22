@@ -83,7 +83,10 @@ class StreailerTrailersTest {
             "Box Office Türkiye", "Biletinial Fragman", "CJ ENM Turkiye", "Fabula Films", "CalinosFilms", "TAFF Pictures",
             "Avşar Film", "Poll Production", "NuLook Production", "Sugarworkz", "Böcek Films", "Ay Yapım", "Medyapım",
             "OGM Pictures", "MF Yapım", "Süreç Film", "TİMSBİ Productions", "TRT Sinema", "TRT 2", "TRT Belgesel", "TRT Çocuk",
-            "Kanal 7", "FX Türkiye", "SinemaTV", "puhutv", "Digiturk", "tivibu", "United International Pictures"))
+            "Kanal 7", "FX Türkiye", "SinemaTV", "puhutv", "Digiturk", "tivibu", "United International Pictures",
+            "Avşar Sinemaları", "Biletinial", "TMC FİLM", "Bozdağ Film", "Kanal D Arşiv", "TRT Nostalji", "Kanal 7 Dizileri",
+            "Cartoon Network Türkiye", "TLC Turkiye", "Minika", "D-Smart", "LionsgateTV", "GKIDS Films",
+            "Samuel Goldwyn Films", "Paramount Movies", "CBS", "ABC", "BritBox"))
             assertTrue(name, StreailerTrailers.officialChannel(name))
         // Only the channel's whole name: anyone can put a studio's name in theirs.
         for (name in listOf("Netflix Fragmanları", "Netflix Fan", "Apple TV Trailers TR", "Rotten Tomatoes Trailers",
@@ -106,6 +109,24 @@ class StreailerTrailersTest {
         assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", "Dizi Treni"))
         assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", ""))
         assertFalse(StreailerTrailers.unofficial("AAAAAAAAAA1", "Netflix"))
+    }
+
+    // A Turkish series' trailers are on its own page ("Uzak Şehir"), which bears its name.
+    @Test fun aTurkishTitlesOwnPageIsOfficial() {
+        fun title(name: String, country: String) = Pick(
+            title = name, meta = "", overview = "", backdrop = "/$name.jpg", reason = "", trailer = "", logo = "",
+            imdb = 0.0, year = "2026", genres = emptyList(), runtime = 0, id = 77, kind = "tv",
+            imdbId = "tt7777777", countries = listOf(country)
+        )
+        answer = stream("🎬▶️ Trailer", "Uzak Şehir 79. Bölüm Fragmanı", "AAAAAAAAAA1")
+        StreailerTrailers.lookup(title("Uzak Şehir", "TR"))
+        assertFalse(StreailerTrailers.unofficial("AAAAAAAAAA1", "Uzak Şehir"))
+        assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", "Uzak Şehir Fan"))
+        assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", ""))
+        // Not for foreign ones: there a page of the same name was a fan's ("Living The Dream").
+        StreailerTrailers.clearForTests()
+        StreailerTrailers.lookup(title("Living the Dream", "GB"))
+        assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", "Living The Dream"))
     }
 
     // Behind the pages (home, screensaver): the film's list from TMDB has the same video after all.

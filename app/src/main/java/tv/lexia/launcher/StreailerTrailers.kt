@@ -256,10 +256,16 @@ internal object StreailerTrailers {
      */
     fun unofficial(key: String, channel: String, film: Pick? = null): Boolean {
         if (!fromSearch(key) || officialChannel(channel)) return false
-        if (film != null && listed(film, key)) return false
         val found = synchronized(searchFilm) { searchFilm[key] }
-        return found == null || !listed(found, key)
+        return listOfNotNull(film, found).none { listed(it, key) || ownPage(it, channel) }
     }
+
+    /**
+     * [channel] is a Turkish title's own page, bearing just its name ("Uzak Şehir", "Teşkilat"): that is
+     * where its trailers come out (checked 22 Aralık 2026). Not for foreign titles, where it was a fan's.
+     */
+    private fun ownPage(p: Pick, channel: String): Boolean =
+        "TR" in p.countries && plain(channel).let { it.isNotEmpty() && it == plain(p.title) }
 
     /** [key] came from the add-on's YouTube search (anyone's upload, until its channel is seen). */
     fun fromSearch(key: String): Boolean = synchronized(memory) {
@@ -272,12 +278,16 @@ internal object StreailerTrailers {
      * or a studio's main channel by its whole name ("Netflix", 22 Aralık: "Ray Gunn" was turned down).
      */
     fun officialChannel(name: String): Boolean {
-        val n = name.lowercase(TR).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
-            .replace('ç', 'c').replace('ö', 'o').filter { it.isLetterOrDigit() }
+        val n = plain(name)
         if (n.isEmpty()) return false
         if (n in CHANNELS || DISTRIBUTORS.any { it in n }) return true
         return "turkiye" in n && BRANDS.any { it in n }
     }
+
+    /** A name as it is compared: small letters and digits only, Turkish letters as plain ones. */
+    private fun plain(name: String): String =
+        name.lowercase(TR).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
+            .replace('ç', 'c').replace('ö', 'o').filter { it.isLetterOrDigit() }
 
     private val DISTRIBUTORS = listOf(
         "uipturkiye", "tmefilms", "cgvmars", "marsdagitim", "paribucineverse", "birfilm", "chantierfilms",
@@ -300,15 +310,17 @@ internal object StreailerTrailers {
         "sonypicturesentertainment", "sonypicturesclassics", "sonypicturesanimation", "lionsgatemovies", "a24", "lucasfilm", "legendary",
         "hbo", "hbomax", "hulu", "fxnetworks", "starz", "showtime", "shudder", "bbc", "bbctrailers",
         "mubi", "crunchyroll", "studiocanaluk", "studiocanalfrance", "vertigoreleasing", "peacock",
+        "lionsgatetv", "gkidsfilms", "samuelgoldwynfilms", "paramountmovies", "cbs", "abc", "britbox",
         // Turkish distributors, platforms and television channels (the user's "fragman veren sayfalar").
         "warnerbrosturkey", "ozenfilm", "besiktaskulturmerkezibkm", "tabiiresmi", "tabiiwatch", "exxen", "gain", "todtr",
         "trt1", "atv", "kanald", "showtv", "startv", "now", "tv8", "kanal7", "trt2", "trtsinema", "trtbelgesel", "trtcocuk",
         "fxturkiye", "sinematv", "puhutv", "digiturk", "tivibu", "cjenmturkiye", "fabulafilms", "calinosfilms",
+        "kanaldarsiv", "trtnostalji", "kanal7dizileri", "cartoonnetworkturkiye", "tlcturkiye", "minika", "dsmart",
         // The makers of Turkish films and series, on their own pages.
         "taffpictures", "avsarfilm", "pollproduction", "nulookproduction", "sugarworkz", "bocekfilms", "ayyapim", "medyapim",
-        "ogmpictures", "mfyapim", "surecfilm", "timsbiproductions",
+        "ogmpictures", "mfyapim", "surecfilm", "timsbiproductions", "tmcfilm", "bozdagfilm",
         // No studios, but they carry the distributors' own trailers: the user asked for them (22 Aralık).
-        "boxofficeturkiye", "biletinialfragman"
+        "boxofficeturkiye", "biletinialfragman", "biletinial", "avsarsinemalari"
     )
 
     /** [key] would not play: it is forgotten for [p] and not offered again for a while. */
