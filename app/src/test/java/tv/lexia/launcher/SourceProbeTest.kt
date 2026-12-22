@@ -213,6 +213,39 @@ class SourceProbeTest {
         }
     }
 
+    /** Which headers another site may see: the question and the player agree on every one. */
+    @Test fun anotherSiteSeesTheSameHeadersAsFromThePlayer() {
+        val given = secrets + harmless + mapOf("X-Requested-With" to "XMLHttpRequest", "Sec-Fetch-Mode" to "no-cors",
+            "Accept" to "*/*", "Accept-Language" to "tr", "Cache-Control" to "no-cache", "X-Playback-Session-Id" to "s-1", "Sec-Auth" to "a-1")
+        fun atTheOther(ask: (String) -> Unit): Map<String, String?> {
+            val cdn = server().apply { enqueue(video()) }
+            val provider = server().apply { enqueue(redirect("http://other.net:${cdn.port}/film.mp4")) }
+            ask("http://www.example.com:${provider.port}/play")
+            provider.asked().has(given)
+            val got = cdn.asked().also { it.nothingSecret() }
+            return given.keys.associateWith { got.getHeader(it) }
+        }
+        val asked = atTheOther { assertTrue(ask(it, given)) }
+        val played = atTheOther {
+            com.nuvio.tv.LeXiaPlaybackSecurity.httpClient(given).newBuilder().dns(here).build()
+                .newCall(okhttp3.Request.Builder().url(it).build()).execute().close()
+        }
+        assertEquals(played, asked)
+        assertEquals("XMLHttpRequest", asked["X-Requested-With"])
+        assertNull(asked["Sec-Auth"])
+    }
+
+    /** http → https → http: once it was secure, the secrets do not go back into the clear, as in the player. */
+    @Test fun aSecureStepIsNotUndone() {
+        val last = server().apply { enqueue(video()) }
+        val secure = server(selfSigned()).apply { enqueue(redirect("http://127.0.0.1:${last.port}/film.mp4")) }
+        val first = server().apply { enqueue(redirect("https://127.0.0.1:${secure.port}/s")) }
+        assertTrue(ask("http://127.0.0.1:${first.port}/play"))
+        first.asked().has(secrets)
+        secure.asked().has(secrets)
+        last.asked().nothingSecret()
+    }
+
     /** A cookie a site sets while redirecting is not carried on. */
     @Test fun aCookieSetOnTheWayIsNotPassedOn() {
         val cdn = server().apply { enqueue(video()) }

@@ -20,7 +20,7 @@ import javax.net.ssl.SSLException
  * Every redirect step is walked here, one request each, because the headers are decided anew on
  * each: the provider's headers go to the provider's own site only ([LeXiaPlaybackSecurity.sameSite],
  * never from https down to http). Once the chain left that site, every later step gets only
- * [EVERYWHERE], even back on the first site: the step back was another site's choice.
+ * the harmless ones ([LeXiaPlaybackSecurity.isHarmless]), even back on the first site: the step back was another site's choice.
  *
  * [stepMs] bounds each connection and wait, [totalMs] the whole chain. One use: [answers] once,
  * off the main thread; [cancel] ends it from any thread. [dns] is for tests.
@@ -62,9 +62,11 @@ class LeXiaSourceProbe(
         val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMs)
         val first = url.toHttpUrlOrNull() ?: return false
         var at: HttpUrl = first
+        var before = first
         var home = true
         repeat(MAX_STEPS) {
-            home = home && LeXiaPlaybackSecurity.keepsCredentials(first, at)
+            home = home && !LeXiaPlaybackSecurity.leaves(first, before, at)
+            before = at
             var next: HttpUrl? = null
             open(at, headersFor(first, at, home), end).use { response ->
                 if (response.code !in REDIRECTS) {
@@ -83,10 +85,7 @@ class LeXiaSourceProbe(
         when {
             // Names one server: wrong on any other, even of the same site.
             key.equals("Host", ignoreCase = true) -> home && at.host == first.host
-            home -> true
-            key.lowercase() !in EVERYWHERE -> false
-            // An address with a user name and password in it stays home as well.
-            else -> value.toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() } ?: true
+            else -> home || LeXiaPlaybackSecurity.isHarmless(key, value)
         }
     }
 
@@ -131,9 +130,6 @@ class LeXiaSourceProbe(
     }
 
     companion object {
-        /** What any site may see (lower case): how the video is asked for, not who asks. */
-        val EVERYWHERE = setOf("user-agent", "referer", "origin", "accept", "accept-language", "accept-encoding")
-
         private val REDIRECTS = setOf(300, 301, 302, 303, 307, 308)
 
         /** As many as OkHttp follows for the player. */

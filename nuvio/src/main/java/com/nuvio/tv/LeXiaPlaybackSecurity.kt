@@ -134,7 +134,8 @@ object LeXiaPlaybackSecurity {
     /** Where each running request has been; an entry goes away with its request. */
     private val walks = java.util.WeakHashMap<okhttp3.Call, Walk>()
 
-    private fun steps(original: HttpUrl, from: HttpUrl, to: HttpUrl) =
+    /** Does the step from [from] to [to] leave the site of [original], or https? */
+    internal fun leaves(original: HttpUrl, from: HttpUrl, to: HttpUrl) =
         !keepsCredentials(original, to) || (from.isHttps && !to.isHttps)
 
     /** Has this request left the provider's site (or https) on this step or on any before it? */
@@ -146,7 +147,7 @@ object LeXiaPlaybackSecurity {
         val hop = chain.request().url
         return synchronized(walks) {
             val walk = walks.getOrPut(call) { Walk(original.url) }
-            if (steps(original.url, walk.at, hop)) walk.left = true
+            if (leaves(original.url, walk.at, hop)) walk.left = true
             walk.at = hop
             walk.left
         }
@@ -210,7 +211,7 @@ object LeXiaPlaybackSecurity {
 
     private fun okhttp3.Response.leftHome(original: HttpUrl): Boolean {
         val way = generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().asReversed()
-        return way.any { !keepsCredentials(original, it) } || way.zipWithNext().any { (a, b) -> steps(original, a, b) }
+        return way.any { !keepsCredentials(original, it) } || way.zipWithNext().any { (a, b) -> leaves(original, a, b) }
     }
 
     /** For the readers that keep a film's end address from one opening to the next; the oldest go first. */
