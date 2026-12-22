@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /** The update's note in the top bar (TV, 22 Aralık: "saçma bir çizgi çiziyor etrafında ve bu basit kalıyor"). */
@@ -46,6 +47,15 @@ class UpdateCapsuleTest {
     @After fun back() { Fx.lite = false }
 
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    /** Frames come every 16 ms of the clock [pass] moves; by default each frame moves it itself and an animation is over at once. */
+    private fun realFrames() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
+
+    /** How visible the note is over the next moments. */
+    private fun seen() = (1..12).map { pass(100); view.alpha }
 
     private fun picture(): Bitmap {
         val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -117,6 +127,68 @@ class UpdateCapsuleTest {
         assertEquals(1f, view.alpha)
         assertEquals(C.INK, view.currentTextColor)
         assertEquals(Color.WHITE, picture().getPixel(view.width / 2, view.height / 2))
+    }
+
+    @Test fun leavingWhileInstallingStopsTheBreath() {
+        realFrames()
+        capsule.progress("Kuruluyor…", 260)
+        pass(600)
+        assertTrue("does not breathe", view.alpha < 1f)
+        capsule.rest()
+        assertEquals(1f, view.alpha)
+        // Stopped, not only set back: nothing moves later either, the note still says the same.
+        assertEquals(setOf(1f), seen().toSet())
+        assertEquals("Kuruluyor…\nSürüm 260", view.text.toString())
+        assertEquals(View.VISIBLE, view.visibility)
+        assertFalse(view.isFocusable)
+    }
+
+    /** Updater says "Kuruluyor…" once more when the file is handed over, maybe with another app in front by then. */
+    @Test fun theSameWordsAgainDoNotStartItBehindAnotherApp() {
+        realFrames()
+        capsule.progress("Kuruluyor…", 260)
+        pass(300)
+        capsule.rest()
+        capsule.progress("Kuruluyor…", 260)
+        assertEquals(setOf(1f), seen().toSet())
+        // A new try is a new installation: it breathes again.
+        capsule.progress("Tekrar dene", 260)
+        capsule.progress("Kuruluyor…", 260)
+        assertTrue("does not breathe", seen().any { it < 1f })
+        capsule.hide()
+        assertEquals(1f, view.alpha)
+    }
+
+    @Test fun everyStateStillWorksAfterResting() {
+        realFrames()
+        capsule.progress("Kuruluyor…", 260)
+        pass(600)
+        capsule.rest()
+        capsule.progress("İndiriliyor %42", 260)
+        assertEquals("Güncelleme indiriliyor\nSürüm 260  ·  %42", view.text.toString())
+        capsule.waiting(260)
+        assertTrue(view.isFocusable)
+        view.isFocusableInTouchMode = true
+        assertTrue(view.requestFocus())
+        assertEquals(C.INK, view.currentTextColor)
+        view.clearFocus()
+        assertEquals(C.TEXT, view.currentTextColor)
+        pass(600)
+        assertEquals(1f, view.alpha)
+        capsule.hide()
+        assertEquals(View.GONE, view.visibility)
+        capsule.rest()
+        assertEquals(View.GONE, view.visibility)
+        assertEquals(1f, view.alpha)
+    }
+
+    @Test fun lightModeDoesNotBreathe() {
+        realFrames()
+        Fx.lite = true
+        capsule.progress("Kuruluyor…", 260)
+        assertEquals(setOf(1f), seen().toSet())
+        capsule.rest()
+        assertEquals(1f, view.alpha)
     }
 
     @Test fun lightModeDoesNotMove() {

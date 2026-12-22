@@ -37,6 +37,9 @@ class UpdateCapsule(private val ui: Ui) {
     private var coming: Animator? = null
     private var breath: Animator? = null
 
+    /** Home was left while this installation breathed: it does not begin again when the same words come once more. */
+    private var rested = false
+
     val view: TextView = ui.text("", 20, C.TEXT, 600).apply {
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
@@ -65,6 +68,7 @@ class UpdateCapsule(private val ui: Ui) {
     /** A new version waits to be started: a button. */
     fun waiting(version: Int) {
         still()
+        rested = false
         view.isFocusable = true
         mark.ring = null
         words("Güncelleme geldi", numbered(version))
@@ -78,6 +82,8 @@ class UpdateCapsule(private val ui: Ui) {
         coming?.end()
         still()
         view.visibility = View.VISIBLE
+        val installing = status.startsWith("Kuruluyor")
+        if (!installing) rested = false
         val percent = Regex("%(\\d+)").find(status)?.groupValues?.get(1)?.toIntOrNull()
         if (status.startsWith("Tekrar")) {
             view.isFocusable = true
@@ -96,10 +102,10 @@ class UpdateCapsule(private val ui: Ui) {
                 mark.ring = percent / 100f
                 words("Güncelleme indiriliyor", listOf(numbered(version), "%$percent").filter { it.isNotEmpty() }.joinToString("  ·  "))
             }
-            percent != null || status.startsWith("Kuruluyor") -> {
+            percent != null || installing -> {
                 mark.ring = 1f
                 words("Kuruluyor…", numbered(version))
-                if (!Fx.lite) breath = ObjectAnimator.ofFloat(view, View.ALPHA, 1f, 0.65f).apply {
+                if (!Fx.lite && !rested) breath = ObjectAnimator.ofFloat(view, View.ALPHA, 1f, 0.65f).apply {
                     duration = 1100
                     repeatCount = ValueAnimator.INFINITE // loop-ok: only the seconds of installing
                     repeatMode = ValueAnimator.REVERSE
@@ -116,12 +122,15 @@ class UpdateCapsule(private val ui: Ui) {
     fun hide() {
         coming?.end()
         still()
+        rested = false
         view.visibility = View.GONE
     }
 
     /** The home screen is left: nothing moves behind another app. */
     fun rest() {
         coming?.end()
+        if (breath != null) rested = true
+        still()
     }
 
     private fun still() {
