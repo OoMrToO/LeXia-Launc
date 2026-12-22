@@ -26,17 +26,17 @@ import javax.net.ssl.SSLException
  * off the main thread; [cancel] ends it from any thread. [dns] is for tests.
  */
 class LeXiaSourceProbe(
-    private val url: String,
+    url: String,
     headers: Map<String, String>,
     private val stepMs: Long,
     private val totalMs: Long,
     private val dns: Dns? = null
 ) {
-    private val headers = headers.mapNotNull { (k, v) ->
-        (k.trim() to v.trim()).takeIf { (key, value) ->
-            key.isNotEmpty() && value.isNotEmpty() && !key.equals("Range", ignoreCase = true)
-        }
-    }.toMap()
+    /**
+     * The address and headers as the player itself cleans them before it opens a source: a name and
+     * password in the address become its sign-in header, what no header can carry is mended or left out.
+     */
+    private val source by lazy { PlayerMediaSourceFactory.normalizePlaybackRequest(url, headers) }
 
     private val lock = Any()
     private var cancelled = false
@@ -60,7 +60,7 @@ class LeXiaSourceProbe(
 
     private fun walk(): Boolean {
         val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMs)
-        val first = url.toHttpUrlOrNull() ?: return false
+        val first = source.url.toHttpUrlOrNull() ?: return false
         var at: HttpUrl = first
         var before = first
         var home = true
@@ -83,7 +83,7 @@ class LeXiaSourceProbe(
 
     /** As in the player: all of them (a given Host too) on the provider's own site, elsewhere the harmless ones. */
     private fun headersFor(home: Boolean): Map<String, String> =
-        if (home) headers else headers.filter { (key, value) -> LeXiaPlaybackSecurity.isHarmless(key, value) }
+        if (home) source.headers else source.headers.filter { (key, value) -> LeXiaPlaybackSecurity.isHarmless(key, value) }
 
     private fun open(at: HttpUrl, headers: Map<String, String>, end: Long): Response {
         val request = Request.Builder().url(at).header("Range", "bytes=0-0").apply {

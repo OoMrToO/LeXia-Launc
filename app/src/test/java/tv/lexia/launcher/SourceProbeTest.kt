@@ -346,6 +346,82 @@ class SourceProbeTest {
         cdn.asked().also { assertNull(it.getHeader("Referer")); assertFalse(it.headers.toString().contains("gizli")) }
     }
 
+    // --- An address and headers as add-ons write them ------------------------------------------------
+
+    /** What the player makes of [url] and [given] before it opens them (PlayerMediaSourceFactory.normalizePlaybackRequest). */
+    @Suppress("UNCHECKED_CAST")
+    private fun asThePlayerCleans(url: String, given: Map<String, String>): Pair<String, Map<String, String>> {
+        val factory = Class.forName("com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory").getField("Companion").get(null)
+        val clean = factory.javaClass.methods.first { it.name.startsWith("normalizePlaybackRequest") }.invoke(factory, url, given)
+        fun part(name: String) = clean.javaClass.getMethod(name).invoke(clean)
+        return part("getUrl") as String to part("getHeaders") as Map<String, String>
+    }
+
+    private fun plays(url: String, given: Map<String, String>): Boolean {
+        val (address, headers) = asThePlayerCleans(url, given)
+        return com.nuvio.tv.LeXiaPlaybackSecurity.httpClient(headers).newBuilder().dns(here).build()
+            .newCall(okhttp3.Request.Builder().url(address).build()).execute().use { it.isSuccessful }
+    }
+
+    /** A letter no header can carry: a Referer is written as an address, another header is left out, the film opens. */
+    @Test fun turkishLettersInAHeaderAreCleanedAsInThePlayer() {
+        val s = server().apply { repeat(2) { enqueue(video()) } }
+        val url = "http://www.example.com:${s.port}/play"
+        val given = mapOf("Referer" to "https://provider.example/şahin", "X-Title" to "Şahin", "X-Kept" to "ok", "User-Agent" to "LeXiaTest/1")
+        assertTrue(plays(url, given))
+        val played = s.asked()
+        assertTrue(ask(url, given))
+        val asked = s.asked()
+        assertEquals("https://provider.example/%C5%9Fahin", asked.getHeader("Referer"))
+        assertNull(asked.getHeader("X-Title"))
+        assertEquals("ok", asked.getHeader("X-Kept"))
+        for (name in given.keys) assertEquals(name, played.getHeader(name), asked.getHeader(name))
+    }
+
+    /** A name and password in the address are the sign-in, as in the player; they are not in what is asked. */
+    @Test fun aNameAndPasswordInTheAddressSignInAsInThePlayer() {
+        val s = server()
+        s.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.getHeader("Authorization") == okhttp3.Credentials.basic("ali", "gi:zli")) video() else MockResponse().setResponseCode(401)
+        }
+        val url = "http://ali:gi%3Azli@www.example.com:${s.port}/play?a=1"
+        assertTrue(plays(url, harmless))
+        s.asked()
+        assertTrue(ask(url, harmless))
+        s.asked().also { it.has(harmless); assertEquals("/play?a=1", it.path) }
+        // A sign-in the provider gave itself goes before the address's, in both.
+        val own = mapOf("Authorization" to "Bearer own")
+        assertFalse(plays(url, own))
+        s.asked()
+        assertFalse(ask(url, own))
+        assertEquals("Bearer own", s.asked().getHeader("Authorization"))
+    }
+
+    /** That sign-in is a secret like the others: not to another site, not after it, not from https to http. */
+    @Test fun aSignInFromTheAddressStaysHome() {
+        fun RecordedRequest.noSignIn() {
+            assertNull(getHeader("Authorization"))
+            assertNull(getHeader("Cookie"))
+            assertFalse(headers.toString().contains("gizli"))
+        }
+        val signIn = okhttp3.Credentials.basic("ali", "gizli")
+        val given = harmless + ("Cookie" to "sid=abc")
+        val back = server().apply { enqueue(video()) }
+        val other = server().apply { enqueue(redirect("http://www.example.com:${back.port}/film.mp4")) }
+        val provider = server().apply { enqueue(redirect("http://other.net:${other.port}/x")) }
+        assertTrue(ask("http://ali:gizli@www.example.com:${provider.port}/play", given))
+        assertEquals(signIn, provider.asked().getHeader("Authorization"))
+        other.asked().also { it.noSignIn(); it.has(harmless) }
+        back.asked().noSignIn()
+
+        val plain = server().apply { enqueue(video()) }
+        val secure = server(selfSigned()).apply { enqueue(redirect("http://127.0.0.1:${plain.port}/film.mp4")) }
+        assertTrue(ask("https://ali:gizli@127.0.0.1:${secure.port}/play", given))
+        assertEquals(signIn, secure.asked().getHeader("Authorization"))
+        plain.asked().noSignIn()
+    }
+
     // --- What counts as an answer ------------------------------------------------------------------
 
     @Test fun onlyVideoCounts() {
