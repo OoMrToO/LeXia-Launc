@@ -235,7 +235,11 @@ object LeXiaPlaybackSecurity {
     /** [client] for the film at [url] alone: its headers go to that address's site and nowhere else. */
     fun homeOnly(client: OkHttpClient, url: String): OkHttpClient {
         val home = url.toHttpUrlOrNull() ?: return client
-        return client.newBuilder().apply { interceptors().add(0, FilmGuard(home)) }.build()
+        // Outermost, so it counts a piece until the player has read it ([LeXiaLineLimit]).
+        return client.newBuilder().apply {
+            interceptors().add(0, FilmGuard(home))
+            interceptors().add(0, LeXiaLineLimit())
+        }.build()
     }
 
     /** Where a film really opens, and the headers that may go there. */

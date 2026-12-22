@@ -133,6 +133,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 StartClock(viewModel)
                 StallWatch(viewModel)
                 SoundSource(viewModel)
+                FourK(viewModel)
                 SubtitleKeeper(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
@@ -486,6 +487,32 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
+    private val wifi by lazy { LeXiaFourK.Wifi(this) }
+    @Volatile private var fourK = false
+
+    /**
+     * What only a 4K film gets ([LeXiaFourK]): told by the picture itself, not by the source's label.
+     * By then the player has fitted the refresh rate. Another source in the player is looked at again.
+     */
+    @androidx.compose.runtime.Composable
+    private fun FourK(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        LaunchedEffect(state.currentStreamUrl) {
+            var turns = 0
+            while (turns++ < 600) {
+                val f = runCatching { viewModel.exoPlayer?.videoFormat }.getOrNull()
+                if (f != null && f.width > 0 && f.height > 0) {
+                    fourK = LeXiaFourK.isFourK(f.width, f.height)
+                    // Only while the player is the page in front ([onPause] lets go).
+                    wifi.hold(fourK && LeXiaCinema.playing)
+                    if (fourK) LeXiaFourK.screen(this@LeXiaPlayerActivity)
+                    return@LaunchedEffect
+                }
+                kotlinx.coroutines.delay(100)
+            }
+        }
+    }
+
     private val stalls = LeXiaStalls()
 
     @androidx.compose.runtime.Composable
@@ -704,11 +731,13 @@ class LeXiaPlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LeXiaCinema.playing = true
+        if (fourK) wifi.hold(true)
     }
 
     override fun onPause() {
         super.onPause()
         LeXiaCinema.playing = false
+        if (fourK) wifi.hold(false)
     }
 
     override fun onDestroy() {

@@ -1446,7 +1446,28 @@ class MediaSourcePickerActivity : Activity() {
                     .thenBy { it.index }
             )
             .map { it.value }
+            .let { order ->
+                // A 4K copy too heavy for the line waits behind a light one that is as good a choice.
+                LineFit.lightFirst(
+                    order,
+                    heavy = { heavy(it) },
+                    stands = { s ->
+                        val site = sourceName(s)
+                        honestTier(s) >= 3 && site.trim().lowercase() !in failedSites &&
+                            !memory.unreliable(site) && !memory.penalized(site) && !memory.shaky(site)
+                    },
+                    dubbed = { it.tags.turkish == "Dublaj" },
+                    fourK = { it.tags.resolution >= 2160 }
+                )
+            }
     }
+
+    /** The film's (or the chosen episode's) length in minutes; 0 when not known. */
+    private val runtimeMinutes: Int get() = if (film.isSeries) episodes.getOrNull(episodeIndex)?.runtime ?: 0 else film.runtime
+
+    /** "İnternetine ağır": a 4K copy the home line cannot bring as fast as it plays ([LineFit]). */
+    private fun heavy(stream: MediaStream): Boolean =
+        LineFit.heavy(stream.tags.resolution, stream.tags.sizeBytes, runtimeMinutes, film.isSeries)
 
     /**
      * Akıllı başlangıç (10 Aralık, "hız istiyorum"): from what LeXia knows of each add-on, the film
@@ -1517,7 +1538,7 @@ class MediaSourcePickerActivity : Activity() {
     /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
     private fun raceable(a: MediaStream, b: MediaStream): Boolean =
         a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
-            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b)
+            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b) && heavy(a) == heavy(b)
 
     /**
      * İki kaynak yarışı: the two sources LeXia would start are asked for their first bytes at the
@@ -1729,6 +1750,10 @@ class MediaSourcePickerActivity : Activity() {
                 isStreamProvided = i < stream.subtitles.size
             )
         }
+        // More pieces at once for a 4K film only; in the background, the player opens meanwhile.
+        val app = applicationContext
+        val fourK = stream.tags.resolution >= 2160
+        Thread { try { com.nuvio.tv.LeXiaFourK.fitLines(app, fourK) } catch (_: Exception) { } }.start()
         val intent = LeXiaPlayerActivity.intent(
             this,
             streamUrl = stream.url,
@@ -1835,7 +1860,7 @@ class MediaSourcePickerActivity : Activity() {
 
     /** What the player checks for LeXia: the known length (another film or episode), the site's subtitle timing. */
     private fun watchdog(intent: Intent, stream: MediaStream) {
-        val minutes = if (film.isSeries) episodes.getOrNull(episodeIndex)?.runtime ?: 0 else film.runtime
+        val minutes = runtimeMinutes
         if (minutes >= 20) intent.putExtra(LeXiaPlayerActivity.EXTRA_EXPECT_MIN, minutes.toString())
         val delay = memory.usualSubtitleDelay(sourceName(stream))
         if (delay != 0) intent.putExtra(LeXiaPlayerActivity.EXTRA_SITE_SUB_DELAY, delay.toString())
@@ -2378,7 +2403,7 @@ class MediaSourcePickerActivity : Activity() {
         // the page opened on "Bitince uyu").
         val hero = if (streams.size < 2 || sourceFilter.isNotEmpty()) null else streams.firstOrNull { it.url == bestUrl && it.url !in failed }
             ?: streams.filter { it.url !in failed && !unreliable(it) && it.tags.troubleOn(tv).isEmpty() }
-                .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
+                .maxWithOrNull(compareBy<MediaStream> { dub(it) }.thenBy { tier(it) >= 2 && !heavy(it) }.thenBy { tier(it) }.thenBy { proven(it) }.thenBy { fast(it) }.thenBy { score(it) })
         if (hero != null) {
             val card = recommendedCard(hero)
             content.addView(card, fullWidthParams(top = 4, bottom = 20))
@@ -2408,7 +2433,7 @@ class MediaSourcePickerActivity : Activity() {
             if (list.isEmpty()) return@forEach
             val ordered = (
                 if (sortByQuality) list.sortedWith(
-                    compareByDescending<MediaStream> { it.tags.troubleOn(tv).isEmpty() }.thenByDescending { dub(it) }.thenByDescending { tier(it) }
+                    compareByDescending<MediaStream> { it.tags.troubleOn(tv).isEmpty() }.thenByDescending { dub(it) }.thenByDescending { tier(it) }.thenBy { heavy(it) }
                         .thenByDescending { proven(it) }.thenByDescending { fast(it) }.thenByDescending { score(it) }
                 ) else list.sortedBy { it.name.lowercase(tr) }
             )
@@ -2725,7 +2750,7 @@ class MediaSourcePickerActivity : Activity() {
                 s.tags.turkish == "Altyazılı" || s.subtitles.isNotEmpty() -> "Altyazılı"
                 else -> "Orijinal"
             }
-            sound to listOf(s.tags.troubleOn(tv), failed[s.url].orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
+            sound to listOf(s.tags.troubleOn(tv), failed[s.url].orEmpty(), if (heavy(s)) LineFit.HEAVY else "").filter { it.isNotBlank() }.joinToString("  ·  ")
         }
         val marks = bundle.map { s -> listOfNotNull(QualityBadges.picture(s.tags)) + QualityBadges.rest(s.tags, tv) }
         Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play, badges = { marks[it] }) { i ->
@@ -2804,6 +2829,7 @@ class MediaSourcePickerActivity : Activity() {
             memory.unreliable(site) -> "Sık açılmıyor"
             memory.penalized(site) -> "Bir süre denenmiyor"
             memory.shaky(site) -> "Sık takılıyor"
+            heavy(stream) -> LineFit.HEAVY
             else -> ""
         }
         val line = TextView(this).apply {
@@ -2932,7 +2958,7 @@ class MediaSourcePickerActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // "LeXia Referans" (21 Aralık): nothing left to wish for on this TV; gold, as the 4K badge.
         val site = sourceName(stream)
-        val reference = Reference.earns(stream.tags, tv, memory.proven(site), memory.fast(site), memory.unreliable(site))
+        val reference = !heavy(stream) && Reference.earns(stream.tags, tv, memory.proven(site), memory.fast(site), memory.unreliable(site))
         col.addView(TextView(this).apply {
             text = if (reference) "LEXIA REFERANS  ·  BU TV'DE EN İYİSİ" else "SENİN İÇİN EN İYİ KAYNAK"
             textSize = 12f
