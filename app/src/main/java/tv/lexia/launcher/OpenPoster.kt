@@ -90,8 +90,12 @@ internal class OpenPoster(
     private var film: Pick? = null
     private var poster: View? = null
     private var cell: View? = null
-    /** The poster under the card: it steps back, so its own glow does not stay below the card (TV photo, 22 Aralık). */
+    /**
+     * The poster under the card: it is let down, so its own glow does not stay below the card (TV
+     * photo, 22 Aralık). Never made invisible: it is the one that has the remote.
+     */
     private var beneath: View? = null
+    private var beneathZ = 0f
     /** The trailer to play in the card: null until looked up. */
     private var clip: String? = null
     private var clipDue = false
@@ -265,6 +269,7 @@ internal class OpenPoster(
         under = (from.parent as? ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it !== from } }.orEmpty()
         cell = own
         beneath = from
+        beneathZ = from.translationZ
         c.visibility = View.VISIBLE
         frame.viewTreeObserver.addOnPreDrawListener(follow)
         place(0f)
@@ -332,7 +337,8 @@ internal class OpenPoster(
         cover.alpha = (1f - t * 1.7f).coerceIn(0f, 1f)
         for ((v, dx) in slid) v.translationX = dx * t
         for (v in under) v.alpha = 1f - t
-        beneath?.alpha = (1f - t * 2f).coerceIn(0f, 1f)
+        // Once the remote has left it, its own way down (Ui.lift) is not touched.
+        beneath?.let { if (it.isFocused) it.translationZ = beneathZ * (1f - t * 2f).coerceIn(0f, 1f) }
     }
 
     /** The list moved under the card: it goes with its poster (nothing is redrawn while it stands still). */

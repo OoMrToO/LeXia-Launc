@@ -103,7 +103,8 @@ class SixFeaturesPageTest {
                 assertEquals("the row was laid out again", width, line.width)
                 assertTrue("the neighbours stood still", (0 until line.childCount).any { line.getChildAt(it).translationX != 0f })
                 assertTrue("the remote left the poster", poster.isFocused)
-                assertEquals("the poster's glow stays under the card", 0f, poster.alpha, 0f)
+                assertEquals("the poster's glow stays under the card", 0f, poster.translationZ, 0f)
+                assertEquals("the chosen poster is invisible", 1f, poster.alpha, 0f)
                 // Drawing moves a list still gliding: draw once, then look where things stand.
                 a.window.decorView.captureRoboImage("build/shots/acilan-afis.png")
                 a.window.decorView.viewTreeObserver.dispatchOnPreDraw()
