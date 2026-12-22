@@ -138,7 +138,7 @@ class MainActivity : Activity() {
     private lateinit var tempView: TextView
     private lateinit var netImg: ImageView
     private lateinit var gear: View
-    private lateinit var updatePill: TextView
+    private lateinit var updateCapsule: UpdateCapsule
 
     // Hero
     private lateinit var hero: LinearLayout
@@ -351,7 +351,6 @@ class MainActivity : Activity() {
     private var shelfSig = "-"
     private var lastPicks = 0L
     private var lastWeather = 0L
-    private var updatePulse: Animator? = null
     /** The film print's grain over the picture; gone in light mode (which can come on later). */
     private var grain: View? = null
     /** Looks for a new version every 30 minutes while the home screen is open. */
@@ -809,7 +808,7 @@ class MainActivity : Activity() {
         barTools = tools
 
         // The bar's notes as dark glass capsules with a coloured dot (pink: a plan or a new episode,
-        // blue: the Home button, green: an update); chosen, white with dark words.
+        // blue: the Home button); chosen, white with dark words.
         remindPill = barCapsule("", Color.parseColor("#FF4D8D"))
         remindPill.visibility = View.GONE
         cluster.addView(remindPill)
@@ -828,18 +827,10 @@ class MainActivity : Activity() {
         }
         cluster.addView(homePill)
 
-        updatePill = barCapsule("Güncelleme geldi", Color.parseColor("#34C759"))
-        updatePill.visibility = View.GONE
-        updatePill.setOnClickListener { startUpdate() }
-        val pillStyle = updatePill.onFocusChangeListener
-        updatePill.setOnFocusChangeListener { v, f ->
-            pillStyle?.onFocusChange(v, f)
-            // The dot holds still while selected; it breathes again when focus leaves.
-            if (f) updatePulse?.pause() else updatePulse?.resume()
-        }
-
         // An update waiting: in sight even at rest.
-        cluster.addView(updatePill)
+        updateCapsule = UpdateCapsule(ui)
+        updateCapsule.view.setOnClickListener { startUpdate() }
+        cluster.addView(updateCapsule.view)
 
         // No internet: the network button shows (it opens the TV's network settings); online it is not needed.
         val net = ui.iconButton(R.drawable.ic_wifi, 60)
@@ -6543,51 +6534,25 @@ class MainActivity : Activity() {
 
     private fun showUpdatePill() {
         if (Updater.available && !Updater.busy) {
-            updatePill.text = "Güncelleme geldi"
-            updatePill.visibility = View.VISIBLE
-            restoreBarCapsule(updatePill)
-            if (updatePulse == null && !Fx.lite) {
-                // The green dot breathes softly so the new version gets noticed (the words stay still).
-                updatePill.compoundDrawables[0]?.let { dot ->
-                    val a = ObjectAnimator.ofInt(dot, "alpha", 255, 70)
-                    a.duration = 1100
-                    // A few breaths, then still: breathing on and on had the whole home screen drawn
-                    // 60 times a second for as long as an update waited (kasma while moving in the rows).
-                    a.repeatCount = 9
-                    a.repeatMode = ValueAnimator.REVERSE
-                    a.start()
-                    updatePulse = a
-                }
-            }
-        } else if (Updater.busy && updatePill.visibility != View.VISIBLE && Updater.status.isNotEmpty()) {
+            updateCapsule.waiting(Updater.latest)
+        } else if (Updater.busy && updateCapsule.view.visibility != View.VISIBLE && Updater.status.isNotEmpty()) {
             // A home screen made anew while an update downloads or waits: it shows where it is.
-            updatePill.visibility = View.VISIBLE
             showUpdateProgress(Updater.status)
         } else if (!Updater.busy) {
-            updatePulse?.cancel()
-            updatePulse = null
-            updatePill.alpha = 1f
-            updatePill.visibility = View.GONE
+            updateCapsule.hide()
         }
     }
 
     private fun startUpdate() {
         if (!Updater.available) return
-        updatePulse?.cancel()
-        updatePulse = null
-        updatePill.alpha = 1f
-        updatePill.visibility = View.VISIBLE
         // Started by itself (not by a key): installed only while the home screen is in front, never
         // in the middle of a film or a page the download outlasted.
         Updater.install(this, auto = true) { showUpdateProgress(it) }
     }
 
-    /** Each capsule's own dot, padding and plates, to come back to after the download look. */
-    private class CapsuleLook(val dot: android.graphics.drawable.Drawable, val off: android.graphics.drawable.Drawable, val on: android.graphics.drawable.Drawable)
-
     /**
      * A note in the top bar as dark glass with a coloured dot before the words; chosen, the white
-     * plate with dark words (as every chosen button), growing a little.
+     * plate with dark words (as every chosen button), growing a little. No rim: a line round it looked cheap (TV, 22 Aralık).
      */
     private fun barCapsule(label: String, dotColor: Int): TextView {
         val t = ui.text(label, 20, C.TEXT, 600)
@@ -6601,14 +6566,13 @@ class MainActivity : Activity() {
         dot.shape = GradientDrawable.OVAL
         dot.setColor(dotColor)
         dot.setBounds(0, 0, ui.u(10), ui.u(10))
-        val look = CapsuleLook(dot, ui.round(Color.argb(172, 18, 20, 26), 28, 1, Color.argb(52, 255, 255, 255)), ui.round(Color.WHITE, 28))
-        t.setTag(R.id.lexia_capsule, look)
+        val glass = ui.round(Color.argb(172, 18, 20, 26), 28)
+        val white = ui.round(Color.WHITE, 28)
         t.setCompoundDrawables(dot, null, null, null)
         t.compoundDrawablePadding = ui.u(12)
         t.setPadding(ui.u(20), 0, ui.u(24), 0)
         fun style(f: Boolean) {
-            if (t.compoundDrawables[0] == null) return
-            t.background = if (f) look.on else look.off
+            t.background = if (f) white else glass
             t.setTextColor(if (f) C.INK else C.TEXT)
         }
         style(false)
@@ -6620,96 +6584,11 @@ class MainActivity : Activity() {
         return t
     }
 
-    /** Back to the capsule look (its dot and glass) after the download's line. */
-    private fun restoreBarCapsule(t: TextView) {
-        val look = t.getTag(R.id.lexia_capsule) as? CapsuleLook ?: return
-        if (t.compoundDrawables[0] == null) {
-            t.setCompoundDrawables(look.dot, null, null, null)
-            t.setPadding(ui.u(20), 0, ui.u(24), 0)
-        }
-        t.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        t.background = if (t.isFocused) look.on else look.off
-        t.setTextColor(if (t.isFocused) C.INK else C.TEXT)
-    }
-
-    /** The bar under the words while the update downloads (its level follows the percent). */
-    private var updateFill: android.graphics.drawable.ClipDrawable? = null
-    private var updateDot: ObjectAnimator? = null
-
-    /**
-     * While the update comes: a quiet dark glass capsule beside the weather and the clock, not a
-     * button (TV, 1 Aralık: a white "İndiriliyor %100" looked chosen and stood still while it was
-     * being installed). "Güncelleme indiriliyor · %42" with a thin bar filling under it, then
-     * "Kuruluyor…" breathing softly; only "Tekrar dene" is a button again.
-     */
+    /** While the update comes: where it is, not a button (only "Tekrar dene" is one again). */
     private fun showUpdateProgress(status: String) {
-        val pct = Regex("%(\\d+)").find(status)?.groupValues?.get(1)?.toIntOrNull()
-        val retry = status.startsWith("Tekrar")
-        updateDot?.cancel()
-        updateDot = null
-        updatePill.alpha = 1f
-        if (retry) {
-            // A button again: the capsule look with its dot, it takes the remote.
-            updateFill = null
-            updatePill.isFocusable = true
-            updatePill.text = "Güncelleme · Tekrar dene"
-            restoreBarCapsule(updatePill)
-            return
-        }
-        if (updatePill.isFocusable) {
-            val had = updatePill.isFocused
-            updatePill.isFocusable = false
-            if (had) focusFirst()
-        }
-        if (updateFill == null) {
-            // A thin green line under the words, filling with the percent, on dark glass with no rim
-            // (TV photo, 16 Aralık: the rim drew an extra ring round the capsule).
-            val fill = android.graphics.drawable.ClipDrawable(ui.round(Color.parseColor("#34C759"), 2), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-            updateFill = fill
-            val layers = android.graphics.drawable.LayerDrawable(arrayOf(
-                ui.round(Color.argb(172, 18, 20, 26), 28),
-                ui.round(Color.argb(46, 255, 255, 255), 2), fill
-            ))
-            for (i in 1..2) {
-                layers.setLayerGravity(i, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-                layers.setLayerHeight(i, maxOf(2, ui.u(3)))
-                layers.setLayerInset(i, ui.u(20), 0, ui.u(20), ui.u(7))
-            }
-            // No shadow outline either: only the glass and the line.
-            updatePill.outlineProvider = null
-            updatePill.background = layers
-            updatePill.setCompoundDrawables(null, null, null, null)
-            updatePill.setPadding(ui.u(26), 0, ui.u(26), 0)
-            updatePill.setTextColor(C.TEXT)
-            updatePill.scaleX = 1f
-            updatePill.scaleY = 1f
-            updatePill.translationZ = 0f
-        }
-        when {
-            // Downloaded, waiting for the home screen (it installs within seconds once home is in front).
-            status == Updater.READY_TEXT -> {
-                updatePill.text = "Güncelleme hazır  ·  birazdan kurulacak"
-                updateFill?.level = 10_000
-            }
-            pct != null && pct < 100 -> {
-                updatePill.text = "Güncelleme indiriliyor  ·  %$pct"
-                updateFill?.level = pct * 100
-            }
-            pct != null || status.startsWith("Kuruluyor") -> {
-                updatePill.text = "Kuruluyor…"
-                updateFill?.level = 10_000
-                if (!Fx.lite) updateDot = ObjectAnimator.ofFloat(updatePill, View.ALPHA, 1f, 0.65f).apply {
-                    duration = 1100
-                    repeatCount = ValueAnimator.INFINITE // loop-ok: only the seconds of installing
-                    repeatMode = ValueAnimator.REVERSE
-                    start()
-                }
-            }
-            else -> {
-                updatePill.text = "Güncelleme hazırlanıyor…"
-                updateFill?.level = 0
-            }
-        }
+        val had = updateCapsule.view.isFocused
+        updateCapsule.progress(status, Updater.latest)
+        if (had && !updateCapsule.view.isFocusable) focusFirst()
     }
 
     // ---------- Lifecycle ----------
@@ -6845,8 +6724,6 @@ class MainActivity : Activity() {
             handler.postDelayed(updateCheck, 30 * 60 * 1000L)
         } else {
             showUpdatePill()
-            // Stopped while LeXia was away (onPause); breathing again unless the pill has the focus.
-            if (!updatePill.isFocused) updatePulse?.resume()
             handler.post(updateCheck)
         }
         handler.removeCallbacks(remoteTick)
@@ -6915,8 +6792,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        // Nothing breathes while another app is on screen (it ran on at 60 fps behind Netflix).
-        updatePulse?.pause()
+        // Nothing moves while another app is on screen (it ran on at 60 fps behind Netflix).
+        if (::updateCapsule.isInitialized) updateCapsule.rest()
         // Another LeXia page left alone shows these films too (PageSaver). Worked out on the quiet
         // lane: "Karışık" asks the taste, Senin için, Listem and every genre row, and doing it here on
         // the main thread made every page opened from home stutter as it slid in (TV, 14 Aralık).
