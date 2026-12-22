@@ -142,9 +142,16 @@ internal class HomePeek(
         kicker.text = row.uppercase(tr)
         kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
         title.text = p.title
-        title.visibility = View.VISIBLE
-        HomeLook.tintTitle(title, 0)
-        logo.visibility = View.GONE
+        tone = 0
+        // A film with a logo keeps its place for it a moment, so its name is not written first and
+        // then swapped; none, or a late one: the name.
+        handler.removeCallbacks(nameLate)
+        if (p.logo.isEmpty()) name()
+        else {
+            title.visibility = View.GONE
+            logo.visibility = View.INVISIBLE
+            handler.postDelayed(nameLate, LOGO_WAIT_MS)
+        }
         meta.text = facts(p)
         meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
         score.removeAllViews()
@@ -163,9 +170,9 @@ internal class HomePeek(
         kicker.text = "${TrailerActivity.locative(name)} yeni".uppercase(tr)
         kicker.visibility = View.VISIBLE
         title.text = name
-        title.visibility = View.VISIBLE
-        HomeLook.tintTitle(title, 0)
-        logo.visibility = View.GONE
+        tone = 0
+        handler.removeCallbacks(nameLate)
+        name()
         score.removeAllViews()
         score.visibility = View.GONE
         val films2 = films.count { it.isSeries }
@@ -246,6 +253,17 @@ internal class HomePeek(
     /** Year, length (or seasons), the main genre: IMDb is in its own box beside it. */
     private fun facts(p: Pick): String = p.details(1)
 
+    /** The picture's own light, for the name (0 until it is in). */
+    private var tone = 0
+    private val nameLate = Runnable { name() }
+
+    /** The name in letters, instead of a logo. */
+    private fun name() {
+        logo.visibility = View.GONE
+        title.visibility = View.VISIBLE
+        HomeLook.tintTitle(title, tone)
+    }
+
     private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val want = p.key
@@ -255,10 +273,18 @@ internal class HomePeek(
             if (key != want) return@Thread
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false) { key == want }?.takeIf { !Img.isDark(it) }
             activity.runOnUiThread {
-                if (b == null || activity.isFinishing || key != want) return@runOnUiThread
+                if (activity.isFinishing || key != want) return@runOnUiThread
+                handler.removeCallbacks(nameLate)
+                if (b == null) {
+                    if (title.visibility != View.VISIBLE) name()
+                    return@runOnUiThread
+                }
                 logo.setImageBitmap(b)
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
+                logo.animate().cancel()
+                logo.alpha = if (Fx.lite) 1f else 0f
+                if (!Fx.lite) logo.animate().alpha(1f).setDuration(D.MED).start()
             }
         }.start()
     }
@@ -290,6 +316,7 @@ internal class HomePeek(
                 Fx.vibrant(kicker, C.TEXT2, tone)
                 Fx.vibrant(meta, C.TEXT2, tone)
                 // The name in the picture's own light.
+                this.tone = tone
                 if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, tone)
             }
         }.start()
@@ -355,6 +382,8 @@ internal class HomePeek(
     companion object {
         /** How long the remote rests on a poster before its trailer starts. */
         private const val TRAILER_AFTER_MS = 3_500L
+        /** How long a film's logo is waited for before its name is written instead. */
+        private const val LOGO_WAIT_MS = 600L
 
         /** Atmospheres already made, by picture: about 60 KB each, so a whole row stays cheap. */
         private val glowCache = android.util.LruCache<String, Bitmap>(24)

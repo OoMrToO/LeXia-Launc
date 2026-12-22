@@ -6094,8 +6094,6 @@ class MainActivity : Activity() {
                 logoView.setImageBitmap(logo)
                 logoView.visibility = View.VISIBLE
                 titleView.visibility = View.GONE
-                // A thin light crosses the film's logo as it comes.
-                logoView.postDelayed({ Fx.shine(logoView) }, 500)
             } else {
                 logoView.visibility = View.GONE
                 titleView.visibility = View.VISIBLE

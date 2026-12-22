@@ -96,10 +96,13 @@ internal object Ticket {
         val ui = Ui(a)
         val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         val root = FrameLayout(a)
-        val blur = if (Fx.lite) null else try { Fx.snapshotBlur(a.window.decorView, 16, 3) } catch (e: Exception) { null }
-        root.background = if (blur != null) android.graphics.drawable.LayerDrawable(
-            arrayOf(android.graphics.drawable.BitmapDrawable(a.resources, blur), ColorDrawable(Color.argb(140, 0, 0, 0)))
-        ) else ColorDrawable(Color.argb(170, 0, 0, 0))
+        // Dim at once; the blurred page comes a frame later (as Dialogs: no freeze while it opens).
+        root.background = ColorDrawable(Color.argb(170, 0, 0, 0))
+        Fx.blurWindow(a, 16, 3) { blur ->
+            if (blur != null) root.background = android.graphics.drawable.LayerDrawable(
+                arrayOf(android.graphics.drawable.BitmapDrawable(a.resources, blur), ColorDrawable(Color.argb(140, 0, 0, 0)))
+            )
+        }
         val box = ui.vbox()
         box.gravity = Gravity.CENTER_HORIZONTAL
         box.clipChildren = false
