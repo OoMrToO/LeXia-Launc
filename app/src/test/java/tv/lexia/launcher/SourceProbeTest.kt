@@ -172,6 +172,56 @@ class SourceProbeTest {
         cdn.asked().also { it.has(secrets + harmless); assertEquals("cdn.example.com:${cdn.port}", it.getHeader("Host")) }
     }
 
+    /**
+     * Where one site ends (the public suffix list): the same answer from the question asked here and from
+     * the player's own client, for every pair. Shared hosts whose customers get a name each are apart.
+     */
+    @Test fun theBorderOfASiteIsThePlayersBorder() {
+        val pairs = listOf(
+            Triple("www.example.com", "cdn.example.com", true),
+            Triple("example.com", "a.b.example.com", true),
+            Triple("www.site.com.tr", "cdn.site.com.tr", true),
+            Triple("WWW.Example.COM", "cdn.example.com", true),
+            Triple("a.one.github.io", "b.one.github.io", true),
+            Triple("site.com.tr", "com.tr", false),
+            Triple("one.co.uk", "two.co.uk", false),
+            Triple("one.vercel.app", "two.vercel.app", false),
+            Triple("one.workers.dev", "two.workers.dev", false),
+            Triple("one.pages.dev", "two.pages.dev", false),
+            Triple("one.r2.dev", "two.r2.dev", false),
+            Triple("one.duckdns.org", "two.duckdns.org", false),
+            Triple("d1.cloudfront.net", "d2.cloudfront.net", false),
+            Triple("one.herokuapp.com", "herokuapp.com", false),
+            Triple("example.com", "xn--exmple-cua.com", false),
+            Triple("example.com", "127.0.0.1", false),
+            Triple("nas", "nas2", false)
+        )
+        for ((mine, other, same) in pairs) {
+            fun cookieAt(ask: (String) -> Unit): String? {
+                val cdn = server().apply { enqueue(video()) }
+                val provider = server().apply { enqueue(redirect("http://$other:${cdn.port}/film.mp4")) }
+                ask("http://$mine:${provider.port}/play")
+                assertEquals("sid=abc", provider.asked().getHeader("Cookie"))
+                return cdn.asked().getHeader("Cookie")
+            }
+            val expected = if (same) "sid=abc" else null
+            assertEquals("$mine to $other, asked", expected, cookieAt { assertTrue(ask(it)) })
+            assertEquals("$mine to $other, played", expected, cookieAt {
+                com.nuvio.tv.LeXiaPlaybackSecurity.httpClient(secrets + harmless).newBuilder().dns(here).build()
+                    .newCall(okhttp3.Request.Builder().url(it).build()).execute().close()
+            })
+        }
+    }
+
+    /** A cookie a site sets while redirecting is not carried on. */
+    @Test fun aCookieSetOnTheWayIsNotPassedOn() {
+        val cdn = server().apply { enqueue(video()) }
+        val provider = server()
+        provider.enqueue(redirect("http://cdn.example.com:${cdn.port}/film.mp4").addHeader("Set-Cookie", "way=1; Domain=example.com"))
+        assertTrue(ask("http://www.example.com:${provider.port}/play", emptyMap()))
+        assertNull(cdn.asked().getHeader("Cookie"))
+    }
+
     /** provider → another site → provider: the way back was the other site's choice. */
     @Test fun secretsDoNotComeBackAfterAnotherSite() {
         val provider = server()
