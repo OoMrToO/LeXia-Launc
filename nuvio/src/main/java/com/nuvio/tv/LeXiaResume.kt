@@ -17,6 +17,14 @@ object LeXiaResume {
         length = durationMs
     }
 
+    /**
+     * Where a player starts its file: at the kept place ([kept], 0 when none), else at the place it
+     * was asked to go to ([asked]). A player built anew while opening (a slow site, a switched
+     * source) has only the second: started at 0, it played the film's beginning behind the dark
+     * opening and then jumped (TV, 22 Aralık).
+     */
+    fun startAt(kept: Long, asked: Long?): Long = if (kept > 0L) kept else (asked ?: 0L).coerceAtLeast(0L)
+
     /** What was offered, once: the next film or episode starts afresh. */
     fun take(): Pair<Long, Long> = (place to length).also { place = 0L; length = 0L }
 

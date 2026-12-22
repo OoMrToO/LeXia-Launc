@@ -25,6 +25,9 @@ object LeXiaFourK {
     const val USUAL_LINES = 2
     const val USUAL_PIECE_KB = 16 * 1024
 
+    /** The film waits for the screen this long at most. */
+    const val LONGEST_HOLD_MS = 3_000L
+
     /** A film as wide or as tall as 4K ones are (a 3840×1600 cinema picture too). */
     fun isFourK(width: Int, height: Int): Boolean = width >= 3200 || height >= 1700
 
@@ -50,8 +53,12 @@ object LeXiaFourK {
      * Puts the screen in 4K for this film. The window asks for it, so it ends with the player. Should
      * the TV draw its pages in 4K too (they would come out half their size), the old mode comes back
      * and this TV is not asked again.
+     *
+     * [hold] keeps the film waiting (called again and again, a player built anew meanwhile waits
+     * too) and [go] lets it play: once the screen has settled, or after [LONGEST_HOLD_MS] whatever
+     * the TV does. Neither is called when the screen has nothing to change.
      */
-    suspend fun screen(activity: Activity) {
+    suspend fun screen(activity: Activity, hold: () -> Unit = {}, go: () -> Unit = {}) {
         if (Build.VERSION.SDK_INT < 23) return
         val marks = withContext(Dispatchers.IO) {
             activity.applicationContext.getSharedPreferences(MARKS, Context.MODE_PRIVATE).also { it.getBoolean(SCREEN_OFF, false) }
@@ -63,12 +70,18 @@ object LeXiaFourK {
             fun of(m: android.view.Display.Mode) = Mode(m.modeId, m.physicalWidth, m.physicalHeight, m.refreshRate)
             val next = screenMode(display.supportedModes.map { of(it) }, of(before)) ?: return
             val pageWidth = activity.resources.configuration.screenWidthDp
+            hold()
             ask(activity, next.id)
-            var turns = 0
-            while (display.mode.modeId != next.id && turns++ < 50) delay(100)
-            // The page's new size, if it has one, comes just after the mode.
-            repeat(10) {
+            var waited = 0L
+            suspend fun turn(settled: Boolean) {
                 delay(100)
+                waited += 100
+                if (settled || waited >= LONGEST_HOLD_MS) go() else hold()
+            }
+            while (display.mode.modeId != next.id && waited < 5_000L) turn(false)
+            // The page's new size, if it has one, comes just after the mode.
+            repeat(10) { i ->
+                turn(settled = i >= 4)
                 if (activity.resources.configuration.screenWidthDp > pageWidth * 1.2f) {
                     ask(activity, before.modeId)
                     marks.edit().putBoolean(SCREEN_OFF, true).apply()

@@ -154,7 +154,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     /**
      * The sound never bursts in: when the film starts, and when it plays again after a pause or a
-     * stall, it rises from quiet to full in half a second.
+     * stall, it rises from quiet to full in half a second. The player is made quiet beforehand,
+     * while nothing plays: made quiet only once the sound was heard, every start was a moment at
+     * full level cut down at once, a pop (TV, 22 Aralık).
      */
     @androidx.compose.runtime.Composable
     private fun SoftSound(viewModel: PlayerViewModel) {
@@ -164,18 +166,33 @@ class LeXiaPlayerActivity : ComponentActivity() {
         // that level is the top of the rise, and it is put back whatever happens (cila, 10 Aralık:
         // the soft start worked only in the film player).
         val mpvSound = remember { MpvSound() }
-        LaunchedEffect(playing) {
-            if (!playing) return@LaunchedEffect
+        // The film player now; one built anew starts quiet too.
+        var film by remember { mutableStateOf<androidx.media3.common.Player?>(null) }
+        LaunchedEffect(Unit) {
+            viewModel.uiState.collect {
+                val now = viewModel.exoPlayer
+                if (now !== film) {
+                    film = now
+                    if (now != null && !now.isPlaying) runCatching { now.volume = QUIET }
+                }
+            }
+        }
+        LaunchedEffect(playing, film) {
+            if (!playing) {
+                // On its way out the sound is faded by [leaveSoftly].
+                if (!leaving) runCatching { film?.takeIf { !it.isPlaying }?.volume = QUIET }
+                return@LaunchedEffect
+            }
             val mpv = runCatching { if (viewModel.controller.isUsingMpvEngine()) viewModel.controller.mpvView else null }.getOrNull()
             if (mpv != null) {
                 mpvSound.rise(mpv)
                 return@LaunchedEffect
             }
-            val exo = viewModel.exoPlayer ?: return@LaunchedEffect
-            val steps = 10
+            val exo = film ?: viewModel.exoPlayer ?: return@LaunchedEffect
+            val steps = 20
             for (i in 0..steps) {
-                runCatching { exo.volume = 0.15f + 0.85f * i / steps }
-                kotlinx.coroutines.delay(50)
+                runCatching { exo.volume = QUIET + (1f - QUIET) * i / steps }
+                kotlinx.coroutines.delay(25)
             }
         }
         // Leaving in the middle of a rise: full again.
@@ -478,8 +495,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) {
             // The player starts every film with its voice channel as mixed and forgets the setting:
-            // it is given once, when a 5.1 sound is there to take it. What the viewer then picks stays.
-            viewModel.uiState.first { it.isCenterMixAvailable }
+            // it is given once, as soon as the player has set its own, so the sound begins at that
+            // level (given while it played, the voices jumped). What the viewer then picks stays.
+            while (!viewModel.controller.hasInitializedCenterMixForSession) kotlinx.coroutines.delay(20)
             val db = LeXiaSoundPath.centreDb
             if (db > 0 && viewModel.uiState.value.centerMixLevelDb == 0) {
                 viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSetCenterMixLevelDb(db))
@@ -499,16 +517,24 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val state by viewModel.uiState.collectAsState()
         LaunchedEffect(state.currentStreamUrl) {
             var turns = 0
-            while (turns++ < 600) {
+            while (turns++ < 1200) {
                 val f = runCatching { viewModel.exoPlayer?.videoFormat }.getOrNull()
                 if (f != null && f.width > 0 && f.height > 0) {
                     fourK = LeXiaFourK.isFourK(f.width, f.height)
                     // Only while the player is the page in front ([onPause] lets go).
                     wifi.hold(fourK && LeXiaCinema.playing)
-                    if (fourK) LeXiaFourK.screen(this@LeXiaPlayerActivity)
+                    if (!fourK) return@LaunchedEffect
+                    // The film waits while the screen changes: starting in the middle of it, the
+                    // picture froze and the sound broke up (TV, 22 Aralık).
+                    val hold = LeXiaHold { LeXiaCinema.playing && !viewModel.controller.userPausedManually }
+                    try {
+                        LeXiaFourK.screen(this@LeXiaPlayerActivity, { hold.follow(viewModel.exoPlayer) }, { hold.letGo() })
+                    } finally {
+                        hold.letGo()
+                    }
                     return@LaunchedEffect
                 }
-                kotlinx.coroutines.delay(100)
+                kotlinx.coroutines.delay(50)
             }
         }
     }
@@ -1274,6 +1300,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESULT_FAILED = Activity.RESULT_FIRST_USER
         /** The next episode's sources are looked for this long before the end. */
         private const val NEXT_SOON_MS = 5 * 60 * 1000L
+        /** The sound before a start, as a share of full ([SoftSound]). */
+        private const val QUIET = 0.1f
         const val RESULT_NEXT = Activity.RESULT_FIRST_USER + 1
         /** A film offered during the credits was chosen; its place in the list is [RESULT_SUGGESTION]. */
         const val RESULT_SUGGEST = Activity.RESULT_FIRST_USER + 2
