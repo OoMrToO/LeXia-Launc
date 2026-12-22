@@ -26,8 +26,11 @@ object Net {
     @Volatile private var siteFailedAt = 0L
     private const val SITE_RETRY_MS = 30 * 60 * 1000L
 
+    /** Tests: these hosts instead of the real ones. */
+    @Volatile internal var onlyHosts: List<String>? = null
+
     /** The site and the copy, the one more likely to answer first. */
-    fun hosts(): List<String> =
+    fun hosts(): List<String> = onlyHosts ?:
         if (siteFailedAt != 0L && System.currentTimeMillis() - siteFailedAt in 0 until SITE_RETRY_MS) listOf(MIRROR, SITE)
         else listOf(SITE, MIRROR)
 
@@ -36,15 +39,45 @@ object Net {
         if (host == SITE) siteFailedAt = if (ok) 0L else System.currentTimeMillis()
     }
 
-    /** A small file ("/pick.json?t=1") from the site, or from the copy when the site does not answer. */
-    fun fromHosts(path: String): String? {
-        for (h in hosts()) {
-            val body = get(h + path)
-            answered(h, body != null)
-            if (body != null) return body
+    /** An answer of [fresh]: the file's new [body], or none when the kept copy is still the newest. */
+    internal class Fresh(val body: String?, val host: String, val tag: String?) {
+        val same: Boolean get() = body == null
+    }
+
+    /**
+     * [path] from the first host that answers, unless [kept] is already that file: the server is told
+     * its tag and says "not changed" without sending it (the film list is over 1 MB, and every start
+     * downloaded it whole). [whole]: the kept copy could be read; otherwise the file is asked for as
+     * if there were none. Null: no host answered.
+     */
+    internal fun fresh(path: String, kept: File, whole: Boolean, from: List<String> = hosts()): Fresh? {
+        for (h in from) {
+            val r = ask(h + path, if (whole) tagOf(kept, h) else null)
+            answered(h, r != null)
+            if (r != null) return Fresh(r.data?.toString(Charsets.UTF_8), h, r.tag)
         }
         return null
     }
+
+    private fun tagFile(kept: File) = File(kept.path + ".tag")
+
+    /** Remembers which version [kept] is, once [f]'s body is written there (or found to be the same). */
+    internal fun keepTag(kept: File, f: Fresh) {
+        if (f.same) return
+        try {
+            if (f.tag.isNullOrBlank()) tagFile(kept).delete()
+            else tagFile(kept).writeText(listOf(f.host, f.tag, stampOf(kept)).joinToString("\n"))
+        } catch (e: Exception) {
+        }
+    }
+
+    /** The kept tag, only for the same host and the very file it was kept for. */
+    private fun tagOf(kept: File, host: String): String? {
+        val t = try { tagFile(kept).takeIf { it.exists() }?.readText()?.split("\n") } catch (e: Exception) { null } ?: return null
+        return if (t.size == 3 && t[0] == host && kept.exists() && t[2] == stampOf(kept)) t[1] else null
+    }
+
+    private fun stampOf(f: File) = "${f.length()}|${f.lastModified()}"
 
     /** Folder for pictures kept on disk, so the screen fills even before the internet is up. */
     @Volatile var diskCache: File? = null
@@ -56,21 +89,34 @@ object Net {
      * is not, so an offline TV does not wait twice. An answer bigger than [MAX_BYTES] is refused before
      * it is read: a wrong address that serves a video must not fill the memory of a weak TV.
      */
-    fun bytes(address: String): ByteArray? {
+    fun bytes(address: String): ByteArray? = ask(address, null)?.data
+
+    /** A server's good answer; no [data] when it said the file with the given tag has not changed. */
+    private class Reply(val data: ByteArray?, val tag: String?)
+
+    /** [bytes], telling the server the [tag] of the copy we have, if any. */
+    private fun ask(address: String, tag: String?): Reply? {
         for (attempt in 0..1) {
             val c = try { URL(address).openConnection() as HttpURLConnection } catch (e: Exception) { return null }
             try {
                 c.connectTimeout = 10000
                 c.readTimeout = 15000
                 c.setRequestProperty("User-Agent", "LeXia")
+                if (tag != null) c.setRequestProperty("If-None-Match", tag)
                 val code = c.responseCode
+                if (tag != null && code == HttpURLConnection.HTTP_NOT_MODIFIED) return Reply(null, tag)
                 if (code == HttpURLConnection.HTTP_OK) {
                     if (c.contentLengthLong > MAX_BYTES) {
                         c.disconnect()
                         return null
                     }
                     // Read whole and closed: the connection goes back to the pool for the next ask.
-                    return c.inputStream.use { readCapped(it) }.also { if (it == null) c.disconnect() }
+                    val data = c.inputStream.use { readCapped(it) }
+                    if (data == null) {
+                        c.disconnect()
+                        return null
+                    }
+                    return Reply(data, c.getHeaderField("ETag"))
                 }
                 // An error answer: its socket is let go now, not left open until collected.
                 try { c.errorStream?.close() } catch (e: Exception) { }
@@ -171,7 +217,8 @@ object Net {
         val f = diskFile(dir, address)
         if (f.exists()) {
             f.setLastModified(System.currentTimeMillis())
-            return try { f.readBytes() } catch (e: Exception) { null }
+            // Dropped by [trim] this very moment, or unreadable: downloaded, not left blank.
+            try { return f.readBytes() } catch (e: Exception) { }
         }
         // The same picture asked twice at once (the home screen's peek, then Preload, then the film
         // page opened meanwhile: a multi-megabyte "original" each) is downloaded once; the others
