@@ -16,9 +16,9 @@ import org.robolectric.annotation.Config
 class BackupListsTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
-    private fun t(title: String, id: Int) = Pick(
+    private fun t(title: String, id: Int, genres: List<String> = emptyList()) = Pick(
         title = title, meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
-        imdb = 7.0, year = "2020", genres = emptyList(), runtime = 100, id = id
+        imdb = 7.0, year = "2020", genres = genres, runtime = 100, id = id
     )
 
     private fun lists(p: Prefs) = p.myLists.map { it.first to it.second.map { f -> f.title } }
@@ -46,12 +46,57 @@ class BackupListsTest {
         assertEquals(2, Follow.people(app).size)
     }
 
+    private fun wipe(file: String) = app.getSharedPreferences(file, 0).edit().clear().commit()
+
+    @Test
+    fun whatWasLearnedComesBack() {
+        val p = Prefs(app)
+        wipe("taste"); wipe("source_memory")
+        val film = t("A", 1, listOf("Korku"))
+        Taste.played(app, film)
+        Taste.sound(app, film, "Dublaj")
+        Taste.fix(app, "Korku", 1)
+        Taste.fix(app, "Dram", 1)
+        val sites = SourceMemory(app)
+        repeat(3) { sites.played("İyi Site") }
+        sites.started("İyi Site", 2_000L)
+        p.sitesOff = setOf("Kötü Site")
+        val text = Backup.payload(app, p)
+
+        // After a reset of the TV, with a little learned since.
+        wipe("taste"); wipe("source_memory")
+        p.sitesOff = setOf("Başka Site")
+        Taste.fix(app, "Dram", -1)
+        SourceMemory(app).started("İyi Site", 5_000L)
+        assertTrue(Backup.apply(app, p, text))
+        assertTrue(Backup.apply(app, p, text))
+
+        assertEquals(1, Taste.plays(app).size)
+        assertEquals(listOf("Korku"), Taste.plays(app).single().genres)
+        assertEquals(mapOf("Korku" to 1, "Dram" to -1), Taste.fixes(app))
+        assertTrue(SourceMemory(app).proven("İyi Site"))
+        assertEquals(5_000L, SourceMemory(app).startMs("İyi Site"))
+        assertEquals(setOf("Kötü Site", "Başka Site"), p.sitesOff)
+    }
+
+    @Test
+    fun aTasteResetHereIsNotUndone() {
+        wipe("taste")
+        Taste.played(app, t("A", 1))
+        val text = Backup.payload(app, Prefs(app))
+        Thread.sleep(5)
+        Taste.reset(app)
+        assertTrue(Backup.apply(app, Prefs(app), text))
+        assertEquals(0, Taste.plays(app).size)
+    }
+
     @Test
     fun anOlderBackupLeavesThemAsTheyAre() {
         val p = Prefs(app)
         p.myLists = listOf("Cuma" to listOf(t("A", 1)))
         Follow.toggle(app, Follow.Person(525, "Christopher Nolan", true))
-        val old = JSONObject(Backup.payload(app, p)).apply { remove("lists"); remove("follow") }.toString()
+        val old = JSONObject(Backup.payload(app, p))
+            .apply { listOf("lists", "follow", "taste", "sites", "sitesOff").forEach { remove(it) } }.toString()
         assertTrue(Backup.apply(app, p, old))
         assertEquals(listOf("Cuma" to listOf("A")), lists(p))
         assertEquals(1, Follow.people(app).size)

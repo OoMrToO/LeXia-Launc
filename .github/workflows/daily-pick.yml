@@ -2,27 +2,52 @@ name: Daily pick
 
 on:
   schedule:
+    # GitHub starts these hours late (5 to 9 as a rule): several tries through the Turkish night, the
+    # first that gets a turn makes the day's list and the others stop at once.
+    - cron: "7 21 * * *"
+    - cron: "37 22 * * *"
+    - cron: "37 0 * * *"
     - cron: "17 2 * * *"
+    # Always runs: what the platforms added during the morning.
+    - cron: "47 9 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# One after another, so a late try sees the list the one before it made.
+concurrency:
+  group: daily-pick
+  cancel-in-progress: false
+
 jobs:
   pick:
     runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.day.outputs.needed }}
     steps:
+      # main as it is now, not as it was when this run was queued.
       - uses: actions/checkout@v4
-      - run: python3 scripts/pick.py
+        with:
+          ref: main
+      - id: day
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: python3 scripts/day_needed.py >> "$GITHUB_OUTPUT"
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/pick.py
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       # Fills what TMDB left empty (other countries' ratings, trailers, logos; Turkish summaries,
       # slogans, tags with Gemini's free key). A failure here never stops the day's list.
-      - run: python3 scripts/enrich.py || echo "::warning::Düzeltme adımı çalışmadı; liste olduğu gibi."
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/enrich.py || echo "::warning::Düzeltme adımı çalışmadı; liste olduğu gibi."
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
-      - run: |
+      - if: steps.day.outputs.needed == 'true'
+        run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add pick.json platform_seen.json
@@ -33,5 +58,6 @@ jobs:
 
   publish:
     needs: pick
+    if: needs.pick.outputs.needed == 'true'
     uses: ./.github/workflows/publish.yml
     secrets: inherit

@@ -1635,7 +1635,7 @@ class SettingsActivity : Activity() {
             Header("LİSTE YEDEĞİ"),
             Row(
                 "Listemi yedekle",
-                "Listem, kendi listelerin, takip ettiklerin, izlediklerin, beğendiklerin ve hatırlatmaların bir kodla saklanır. Yeni TV'de ya da sıfırladıktan sonra kodu gir, hepsi geri gelsin. İsim ya da hesap yok; yedek şifreli, kodu bilmeyen içini göremez. LeXia 3 ay hiç açılmazsa yedek silinir; TV'yi kullandıkça yedeğin kendiliğinden yenilenir.",
+                "Listem, kendi listelerin, takip ettiklerin, izlediklerin, beğendiklerin, hatırlatmaların ve LeXia'nın öğrendikleri (zevkin, iyi çalışan siteler) bir kodla saklanır. Yeni TV'de ya da sıfırladıktan sonra kodu gir, hepsi geri gelsin. İsim ya da hesap yok; yedek şifreli, kodu bilmeyen içini göremez. LeXia 3 ay hiç açılmazsa yedek silinir; TV'yi kullandıkça yedeğin kendiliğinden yenilenir.",
                 value = { Backup.code(this) ?: "Kapalı" },
                 action = { backupNow() }
             ),
@@ -1732,7 +1732,7 @@ class SettingsActivity : Activity() {
             Dialogs.list(
                 this, "Neler gelsin?", listOf(
                     "Yalnızca kaynaklar" to "Eklentiler, kaynak depoları ve favori kaynak. Listem, izlenenler ve ayarlar gelmez; başka birinin TV'si için.",
-                    "Hepsi" to "Listem, kendi listelerin, takip ettiklerin, izlediklerin, kaldığın yerler, beğendiklerin ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
+                    "Hepsi" to "Listem, kendi listelerin, takip ettiklerin, izlediklerin, kaldığın yerler, beğendiklerin, LeXia'nın öğrendikleri ve kaynaklar; bu TV o yedeği kullanmaya devam eder."
                 ), subtitle = code, icon = R.drawable.ic_cloud
             ) { which ->
                 Glass.toast(this, "Yedek aranıyor…")

@@ -162,7 +162,8 @@ object Backup {
     /**
      * What is kept: Listem, reminders, watched, liked, turned down, lately opened, when each Listem
      * film came in; and (v2) where each film was left, İzlediklerim, the favourite source, the
-     * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed (22 Aralık).
+     * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed; what was
+     * learned of the owner's taste and of the sites, and the sites left out (22 Aralık).
      */
     internal fun payload(ctx: Context, p: Prefs, full: Boolean = true): String = JSONObject()
         .put("v", 2)
@@ -184,6 +185,9 @@ object Backup {
             JSONObject().put("name", name).put("items", JSONArray(items.map { it.toJson() }))
         }))
         .put("follow", Follow.toJson(Follow.people(ctx)))
+        .put("taste", Taste.backup(ctx))
+        .put("sites", SourceMemory(ctx).backup())
+        .put("sitesOff", JSONArray(p.sitesOff.sorted()))
         .toString()
 
     private fun repos(ctx: Context): List<String> = try {
@@ -212,12 +216,15 @@ object Backup {
         p.liked = likedHere + genres("liked").filterKeys { it !in likedHere && it !in dislikedHere }
         p.disliked = dislikedHere + genres("disliked").filterKeys { it !in likedHere && it !in dislikedHere }
         p.recent = union(p.recent, picks("recent"))
-        // Older backups have neither.
+        // Older backups have none of these.
         o.optJSONArray("lists")?.let { a ->
             p.myLists = unionLists(p.myLists, (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .map { it.optString("name") to Pick.all(it.optJSONArray("items")) }.filter { it.first.isNotBlank() })
         }
         Follow.add(ctx, Follow.fromJson(o.optJSONArray("follow")))
+        o.optJSONArray("sitesOff")?.let { a -> p.sitesOff = p.sitesOff + (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
+        o.optJSONObject("sites")?.let { SourceMemory(ctx).restore(it) }
+        o.optJSONObject("taste")?.let { Taste.restore(ctx, it) }
         applyMedia(ctx, p, o)
         true
     } catch (e: Exception) {
