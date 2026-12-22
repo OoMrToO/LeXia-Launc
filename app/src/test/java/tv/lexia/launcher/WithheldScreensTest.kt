@@ -4,18 +4,22 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
+import android.view.Choreographer
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.nuvio.tv.LeXiaPlayerActivity
+import kotlinx.coroutines.CoroutineDispatcher
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +27,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.net.InetAddress
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** 22 Aralık: the explanation of [com.nuvio.tv.LeXiaWithheld] from the player to the source page and "Son hata". */
 @RunWith(RobolectricTestRunner::class)
@@ -31,6 +38,24 @@ import java.net.InetAddress
 class WithheldScreensTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private val said = "example.com izin vermedi (HTTP 403)  ·  Güvenlik için gönderilmeyen başlık: Cookie"
+
+    /** Compose's one queue for the main thread, shared by every screen and test of the process. */
+    private val screenWork: Any by lazy {
+        val main = Class.forName("androidx.compose.ui.platform.AndroidUiDispatcher").getDeclaredField("Main\$delegate").apply { isAccessible = true }.get(null) as Lazy<*>
+        (main.value as CoroutineContext)[ContinuationInterceptor]!!
+    }
+
+    private fun screenField(name: String) = screenWork.javaClass.getDeclaredField(name).apply { isAccessible = true }
+
+    /**
+     * Between two tests Robolectric empties the main thread's queue. When a test ends with screen work
+     * still to run (a film that played), the call that would run it is lost while Compose goes on
+     * believing it is on its way: no later screen of the process runs anything, and the player here
+     * asked no site at all. That one lost call is made here. (In an app the queue is never emptied.)
+     */
+    @Before @After fun runTheScreenWorkLostBetweenTests() {
+        (screenField("dispatchCallback").get(screenWork) as Choreographer.FrameCallback).doFrame(System.nanoTime())
+    }
 
     private fun settle(ms: Long, until: () -> Boolean = { false }) {
         val end = System.currentTimeMillis() + ms
@@ -43,6 +68,20 @@ class WithheldScreensTest {
     private fun server(answer: (RecordedRequest) -> MockResponse) = MockWebServer().apply {
         dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = answer(request) }
         start(InetAddress.getByName("127.0.0.1"), 0)
+    }
+
+    @Test fun screenWorkLostByAnEarlierTestStillRuns() {
+        // As an earlier test leaves it: work waits, its call was dropped, and Compose counts on it.
+        screenField("scheduledTrampolineDispatch").set(screenWork, true)
+        var ran = 0
+        (screenWork as CoroutineDispatcher).dispatch(EmptyCoroutineContext, Runnable { ran++ })
+        settle(200)
+        assertEquals("the fault this test is about is gone: the hook may go too", 0, ran)
+        runTheScreenWorkLostBetweenTests()
+        assertEquals(1, ran)
+        (screenWork as CoroutineDispatcher).dispatch(EmptyCoroutineContext, Runnable { ran++ })
+        settle(200)
+        assertEquals("later work does not run", 2, ran)
     }
 
     /** The real player opens [path] of a home site that leads to another one; what it answers the source page. */
