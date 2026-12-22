@@ -271,7 +271,7 @@ internal class HomePeek(
         // a film already left is skipped before any work.
         Thread {
             if (key != want) return@Thread
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(600), false) { key == want }?.takeIf { !Img.isDark(it) }
+            val b = Img.logo(path, ui.u(640)) { key == want }
             activity.runOnUiThread {
                 if (activity.isFinishing || key != want) return@runOnUiThread
                 handler.removeCallbacks(nameLate)

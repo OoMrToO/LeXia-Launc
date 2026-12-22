@@ -472,7 +472,8 @@ class PlatformMonthActivity : Activity() {
                 backdrop.alpha = 0f
                 backdrop.setImageDrawable(null)
             }
-            Img.load(this, "w1280", p.backdrop, resources.displayMetrics.widthPixels, backdrop, opaque = false) { ok ->
+            val wide = resources.displayMetrics.widthPixels
+            Img.load(this, Img.backdropSize(wide), p.backdrop, wide, backdrop, opaque = false) { ok ->
                 if (turn != pictureTurn) return@load
                 val b = Img.bitmapOf(backdrop)
                 if (ok && backdrop.alpha < 1f) backdrop.animate().alpha(1f).setDuration(D.SLOW).start()

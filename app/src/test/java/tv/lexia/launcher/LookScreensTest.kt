@@ -84,6 +84,9 @@ class LookScreensTest {
     @Test fun screens() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         File("build/shots").mkdirs()
+        // No silent trailer: it came from YouTube itself, and when that answered in time its video
+        // view (TextureView) was on the page, which cannot be drawn here: the result depended on the network.
+        Prefs(app).heroTrailer = false
         val dune = film("Dune: Çöl Gezegeni Bölüm İki", "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg", "/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg", 8.5, listOf("Bilim-Kurgu", "Macera"), "2024", 693134, provider = "Netflix", tagline = "Uzun zamandır beklenen geliyor.")
         val opp = film("Oppenheimer", "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg", "/nb3xI8XI3w4pMVZ38VijbsyBqP4.jpg", 8.3, listOf("Dram", "Tarih"), "2023", 872585, provider = "Netflix")
         val wick = film("John Wick: Bölüm 4", "/vZloFAK7NmvMGKE7VkF5UHaz0I.jpg", "/7I6VUdPj6tQECNHdviJkUHD2u89.jpg", 7.7, listOf("Aksiyon", "Gerilim"), "2023", 603692, provider = "Amazon Prime Video")

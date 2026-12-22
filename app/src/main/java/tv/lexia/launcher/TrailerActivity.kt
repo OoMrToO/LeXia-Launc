@@ -492,9 +492,8 @@ class TrailerActivity : Activity() {
     private fun showStill() {
         val path = film()?.backdrop?.takeIf { it.isNotEmpty() } ?: return
         val mine = ++stillGeneration
-        val wpx = resources.displayMetrics.widthPixels
         Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w1280$path", wpx / 2, true) { mine == stillGeneration }
+            val b = screenPicture(path) { mine == stillGeneration }
             runOnUiThread {
                 if (b == null || isFinishing || isDestroyed || mine != stillGeneration || playing) return@runOnUiThread
                 still.setImageBitmap(b)
@@ -504,6 +503,16 @@ class TrailerActivity : Activity() {
                 if (!card.showing) openCurtain()
             }
         }.start()
+    }
+
+    /**
+     * The film's picture for the whole screen: the full one when it is on disk already (the film
+     * page's own), else the 1280 one, which comes sooner. Call it off the main thread.
+     */
+    private fun screenPicture(path: String, wanted: () -> Boolean = { true }): android.graphics.Bitmap? {
+        val w = resources.displayMetrics.widthPixels
+        val full = "https://image.tmdb.org/t/p/" + Img.backdropSize(w) + path
+        return Net.bitmap(if (Net.onDisk(full)) full else "https://image.tmdb.org/t/p/w1280$path", w, true, wanted = wanted)
     }
 
     private fun hideStill() {
@@ -575,7 +584,7 @@ class TrailerActivity : Activity() {
         pauseBox.gravity = Gravity.CENTER_HORIZONTAL
         pauseLogo = ImageView(this)
         pauseLogo.adjustViewBounds = true
-        pauseLogo.maxWidth = ui.u(900)
+        pauseLogo.maxWidth = ui.u(500)
         pauseLogo.maxHeight = ui.u(330)
         pauseLogo.scaleType = ImageView.ScaleType.FIT_CENTER
         pauseBox.addView(pauseLogo, ui.ll(ui.wrap, ui.wrap))
@@ -1270,7 +1279,7 @@ class TrailerActivity : Activity() {
             val want = id
             LogoName.wait(infoTitle, infoLogo)
             Thread {
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(560), false)?.takeIf { !Img.isDark(it) }
+                val b = Img.logo(path, ui.u(560))
                 runOnUiThread {
                     if (isFinishing || id != want) return@runOnUiThread
                     if (b == null) {
@@ -2022,9 +2031,8 @@ class TrailerActivity : Activity() {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             img.alpha = 0f
             box.addView(img, ui.fl(ui.match, ui.match))
-            val wpx = resources.displayMetrics.widthPixels
             Thread {
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w1280" + p.backdrop, wpx / 2, true)
+                val b = screenPicture(p.backdrop)
                 runOnUiThread {
                     if (b != null && !isFinishing) {
                         img.setImageBitmap(b)

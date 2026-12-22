@@ -164,8 +164,10 @@ object Img {
             if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
             var bmp = fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
-            if (bmp == null && size == "original" && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
-                bmp = fetch("https://image.tmdb.org/t/p/" + (if (opaque) "w1280" else "w500") + path, width, opaque) { !a.isFinishing && into.tag === ask }
+            // A logo's larger copy did not: the usual one.
+            val less = if (size == "original") "w1280" else if (skipDark && size != "w500") "w500" else ""
+            if (bmp == null && less.isNotEmpty() && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
+                bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)
@@ -219,10 +221,26 @@ object Img {
     val homeFullColour: Boolean get() = !Perf.tight
 
     /**
-     * The TMDB size for a title logo drawn [widthPx] wide: w500 is the largest below the original,
-     * and a logo drawn wider than that came out soft on the film page (cila, 10 Aralık).
+     * The TMDB size for a title logo drawn [widthPx] wide: never one that has to be stretched. TMDB
+     * lists nothing between w500 and the original (up to 11 MB) for logos, but gives w780 and w1280
+     * for every one of them (all 252 of the day's list, 22 Aralık): a fifth of the original's bytes.
      */
-    fun logoSize(widthPx: Int): String = if (widthPx > 560) "original" else "w500"
+    fun logoSize(widthPx: Int): String = when {
+        widthPx <= 500 -> "w500"
+        widthPx <= 780 -> "w780"
+        else -> "w1280"
+    }
+
+    /**
+     * The title logo [path], sharp when drawn [width] wide; null when it does not come or is too dark
+     * to see. Call it off the main thread.
+     */
+    fun logo(path: String, width: Int, wanted: () -> Boolean = { true }): Bitmap? {
+        val size = logoSize(width)
+        val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, false, wanted = wanted)
+            ?: if (size != "w500" && wanted()) Net.bitmap("https://image.tmdb.org/t/p/w500$path", width, false, wanted = wanted) else null
+        return b?.takeIf { !isDark(it) }
+    }
 
     /** True for logos so dark they would vanish on the dark hero. */
     fun isDark(b: Bitmap): Boolean {

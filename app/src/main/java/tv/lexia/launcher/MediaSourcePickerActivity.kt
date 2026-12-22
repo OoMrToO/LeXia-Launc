@@ -1767,7 +1767,8 @@ class MediaSourcePickerActivity : Activity() {
             year = film.year.takeIf { it.isNotBlank() },
             poster = image(film.poster, "w500"),
             backdrop = image(film.backdrop, "w1280"),
-            logo = image(film.logo, "w500"),
+            // Sharp on the pause screen, where it is largest (560 dp wide).
+            logo = image(film.logo, Img.logoSize(dp(560))),
             headers = stream.headers,
             streamName = stream.name,
             addonName = stream.addonName,
@@ -2234,7 +2235,8 @@ class MediaSourcePickerActivity : Activity() {
         val lp = ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START)
         lp.leftMargin = ui.u(110)
         box.addView(col, lp)
-        Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture) { ok ->
+        val wide = resources.displayMetrics.widthPixels
+        Img.load(this, Img.backdropSize(wide), film.backdrop, wide, picture) { ok ->
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(600).start()
             // Also while it still fades in over its placeholder (the colour was lost then).

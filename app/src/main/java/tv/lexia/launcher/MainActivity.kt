@@ -1181,7 +1181,8 @@ class MainActivity : Activity() {
         shelf.visibility = View.GONE
         val label = ui.label(title)
         shelf.addView(label, ui.ll(ui.wrap, ui.wrap, top = 40))
-        val row = ui.hbox()
+        // All pictures start at the same height: centred, one with no line under it stood 13 px lower.
+        val row = ui.posterRow()
         val sc = rowScroller(row)
         sc.setPadding(ui.u(30), ui.u(24), ui.u(30), ui.u(4))
         val lp = ui.ll(ui.match, ui.wrap)
@@ -4222,12 +4223,15 @@ class MainActivity : Activity() {
         shelfRow.removeAllViews()
         list.forEachIndexed { i, p -> shelfRow.addView(shelfCard(p, next = i == 0 && p.key == prefs.listNext)) }
         if (list.isEmpty()) shelfRow.addView(emptyListCard())
-        shelfRow.addView(libraryCard())
+        shelfRow.addView(libraryCard(beside = list.isNotEmpty()))
         showTopRows()
     }
 
-    /** The row's last card: Kütüphanem (what was watched, Listem and reminders together). */
-    private fun libraryCard(): View {
+    /**
+     * The row's last card: Kütüphanem (what was watched, Listem and reminders together). [beside]
+     * film cards it keeps the room of their name under it, so it stands level with their pictures.
+     */
+    private fun libraryCard(beside: Boolean): View {
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
@@ -4259,6 +4263,7 @@ class MainActivity : Activity() {
         }
         card.setOnClickListener { openHistory() }
         col.addView(card, ui.ll(ui.u(300), ui.u(169)))
+        if (beside) col.addView(ui.text("", 20, C.TEXT, 500).also { it.visibility = View.INVISIBLE }, ui.ll(ui.u(300), ui.wrap, top = 16))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
         return col
     }
@@ -4337,7 +4342,7 @@ class MainActivity : Activity() {
             it.background = ui.round(Color.argb(200, 20, 20, 24), 20)
             card.addView(it, FrameLayout.LayoutParams(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { leftMargin = ui.u(14); topMargin = ui.u(14) })
         } else null
-        loadThumb(p.backdrop, img) { b ->
+        loadThumb(p.backdrop, img, ui.u(if (next) 420 else 300)) { b ->
             if (tag == null) return@loadThumb
             val c = Fx.accent(b).takeIf { it != 0 } ?: Color.WHITE
             tag.background = ui.round(c, 20)
@@ -4400,21 +4405,22 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun loadThumb(path: String, into: ImageView, done: ((Bitmap) -> Unit)? = null) {
+    private fun loadThumb(path: String, into: ImageView, width: Int, done: ((Bitmap) -> Unit)? = null) {
         if (path.isEmpty()) return
-        thumbs[path]?.let {
+        // By width too: the wide "Sıradaki" card never takes a small card's copy, stretched.
+        val key = "$path@$width"
+        thumbs[key]?.let {
             into.setImageBitmap(it)
             done?.invoke(it)
             return
         }
-        val width = ui.u(300)
         into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         Img.run(this) {
             Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/w780$path", into) { true }
             val bmp = Net.bitmap("https://image.tmdb.org/t/p/w780$path", width, true)
             runOnUiThread {
                 if (bmp != null) {
-                    thumbs[path] = bmp
+                    thumbs[key] = bmp
                     Fx.fadeIn(into, bmp)
                     done?.invoke(bmp)
                 }

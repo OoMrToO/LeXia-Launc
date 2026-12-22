@@ -320,7 +320,12 @@ object Net {
             // Full colour (no banding in skies and dark scenes); 16-bit colour only in light mode,
             // where memory is short.
             if (opaque && Fx.lite && !fullColour) d.inPreferredConfig = Bitmap.Config.RGB_565
-            BitmapFactory.decodeByteArray(data, 0, data.size, d).also { if (it == null && o.outWidth <= 0) forget(raster(address)) }
+            BitmapFactory.decodeByteArray(data, 0, data.size, d).also {
+                if (it == null && o.outWidth <= 0) forget(raster(address))
+                // Shrunk above through the density fields, which stay on the picture: a view that takes
+                // its size from it (a title logo) then drew it 320 wide whatever its real width (22 Aralık).
+                it?.density = Bitmap.DENSITY_NONE
+            }
         } catch (e: Throwable) {
             null
         }

@@ -175,8 +175,8 @@ class PictureRaceTest {
 
     @Test
     fun aLatePictureNeverColoursTheFilmChosenSince() {
-        val urlA = "https://image.tmdb.org/t/p/w1280/pa.jpg"
-        val urlB = "https://image.tmdb.org/t/p/w1280/pb.jpg"
+        val urlA = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/pa.jpg"
+        val urlB = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/pb.jpg"
         val picB = solid(1280, 720, Color.rgb(40, 120, 230))
         pictures[urlA] = { solid(1280, 720, Color.rgb(230, 120, 20)) }
         pictures[urlB] = { picB }
@@ -205,7 +205,7 @@ class PictureRaceTest {
 
     @Test
     fun aLatePictureNeverColoursAFilmWithoutOne() {
-        val urlA = "https://image.tmdb.org/t/p/w1280/pa.jpg"
+        val urlA = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/pa.jpg"
         pictures[urlA] = { solid(1280, 720, Color.rgb(230, 120, 20)) }
         platforms(film("Geç gelen", "/pa.jpg", 311), film("Resimsiz", "", 312))
         ActivityScenario.launch(PlatformMonthActivity::class.java).use { scenario ->

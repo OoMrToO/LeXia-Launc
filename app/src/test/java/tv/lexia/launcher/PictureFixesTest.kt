@@ -212,7 +212,7 @@ class PictureFixesTest {
             JSONObject().put("platforms", JSONArray().apply { listOf(a, none, c).forEach { put(it.toJson()) } }).toString()
         )
         // The first film's picture is already in memory: it shows at once, in its colour.
-        Img.keep("https://image.tmdb.org/t/p/w1280/pa.jpg", solid(1280, 720), 0)
+        Img.keep("https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/pa.jpg", solid(1280, 720), 0)
         ActivityScenario.launch(PlatformMonthActivity::class.java).use { scenario ->
             settle(1500)
             lateinit var posters: List<View>
