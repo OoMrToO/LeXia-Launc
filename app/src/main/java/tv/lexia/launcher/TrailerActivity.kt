@@ -89,6 +89,35 @@ class TrailerActivity : Activity() {
             open(a, key, p.title)
         }
 
+        /** The last film asked for with [find]: an older answer opens nothing. */
+        private var finding = 0
+
+        /**
+         * As [open], for a title that may have come without its trailer (Keşfet's lists, Listem):
+         * it is looked for first, on TMDB and then with the add-on, off the main thread. Before (22
+         * Aralık) such a title was turned away at once though it had one.
+         */
+        fun find(a: Activity, p: Pick, at: Pair<String, Int>? = null) {
+            val known = Preload.better(p)
+            val mine = ++finding
+            if (at != null || known.trailer.isNotEmpty() || StreailerTrailers.cached(known) != null) {
+                open(a, known, at)
+                return
+            }
+            Glass.toast(a, "Fragman aranıyor…")
+            Thread {
+                val full = StreailerTrailers.official(known)?.also { Preload.keep(it) } ?: known
+                if (full.trailer.isEmpty()) try { StreailerTrailers.lookup(full) } catch (_: Exception) {}
+                a.runOnUiThread {
+                    // Another page is open by now, or another film was asked for: nothing comes over it.
+                    if (mine != finding || left(a)) return@runOnUiThread
+                    if (ID.matches(bestTrailer(full))) open(a, full) else Glass.toast(a, "Fragman bulunamadı")
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        private fun left(a: Activity) = a.isFinishing || a.isDestroyed || !a.hasWindowFocus()
+
         /** The second the next trailer page starts at (a preview carried on); read once. */
         @Volatile private var pendingStart = 0
 
@@ -701,12 +730,8 @@ class TrailerActivity : Activity() {
                     // None of them opens: YouTube is not answering LeXia now; the embedded player, as a last resort.
                     webOnly()
                     playInWeb(startSec)
-                } else if (StreailerTrailers.fromSearch(wanted) && !StreailerTrailers.officialChannel(source.channel)) {
-                    // Anyone's upload found by a YouTube search (TV, 17 Aralık: "hayran videosu istemiyorum"):
-                    // never played; the film's own trailer, its next one, or nothing.
-                    if (leaveAddonTrailer(film()) || anotherTrailer()) return@runOnUiThread
-                    Glass.toast(this, "Resmî fragman bulunamadı")
-                    finish()
+                } else if (StreailerTrailers.unofficial(wanted, source.channel, film())) {
+                    leaveUnofficial()
                 } else {
                     playNative(source, startSec)
                 }
@@ -1031,12 +1056,9 @@ class TrailerActivity : Activity() {
                             // Now the video itself is known: its badge says what it really is (as in LeXia's player).
                             if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
                         }
-                        if (StreailerTrailers.fromSearch(id) && !StreailerTrailers.officialChannel(channel)) {
+                        if (StreailerTrailers.unofficial(id, channel, film())) {
                             view.evaluateJavascript("if(player)player.stopVideo();", null)
-                            if (!leaveAddonTrailer(film()) && !anotherTrailer()) {
-                                Glass.toast(this@TrailerActivity, "Resmî fragman bulunamadı")
-                                finish()
-                            }
+                            leaveUnofficial()
                         } else {
                             onPlaying()
                             HeroWeb.watch(frame)
@@ -1071,7 +1093,8 @@ class TrailerActivity : Activity() {
             </head><body><div class="f" id="w0"><div id="p0"></div></div><div class="f" id="w1" style="visibility:hidden"><div id="p1"></div></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0;
+            // want: a trailer asked for while YouTube's player was still loading; it plays, not the first (it was lost, 22 Aralık).
+            var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
             // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
@@ -1084,7 +1107,7 @@ class TrailerActivity : Activity() {
               P[i]=new YT.Player('p'+i,{videoId:v,playerVars:pv,
                 events:{
                   onReady:function(e){ready[i]=true;subs(e.target);
-                    if(i===cur){player=e.target;e.target.setVolume(0);e.target.playVideo();}
+                    if(i===cur){player=e.target;e.target.setVolume(0);if(want&&want!==v)e.target.loadVideoById(want);else e.target.playVideo();want='';}
                     else if(cued[i]&&cued[i]!==v){e.target.cueVideoById(cued[i]);}},
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){if(i!==cur)return;
@@ -1095,7 +1118,7 @@ class TrailerActivity : Activity() {
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
-            function onYouTubeIframeAPIReady(){mk(0,'${jsId(id)}',$start);}
+            function onYouTubeIframeAPIReady(){if(want)mk(0,want,0);else mk(0,'${jsId(id)}',$start);}
             // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};
@@ -1112,7 +1135,7 @@ class TrailerActivity : Activity() {
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
-              else{if(!player)return;player.setVolume(0);player.loadVideoById(v);}}
+              else{if(!player){want=v;return;}player.setVolume(0);player.loadVideoById(v);}}
             function prep(v){var o=1-cur;if(cued[o]===v)return;cued[o]=v;if(!P[o]){mk(o,v,0);}else if(ready[o]){P[o].cueVideoById(v);}}
             </script></body></html>
         """.trimIndent()
@@ -1871,6 +1894,57 @@ class TrailerActivity : Activity() {
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, 15000)
         return true
+    }
+
+    /**
+     * The trailer on screen is anyone's upload (TV, 17 Aralık: "hayran videosu istemiyorum"): never
+     * played. The film's own trailer, its next one, or its official one asked of TMDB; only then
+     * nothing (22 Aralık: the page closed without asking).
+     */
+    private fun leaveUnofficial() {
+        // Kept before the add-on's answer is forgotten: a film with no list of its own is known only by it.
+        val p = film()
+        if (leaveAddonTrailer(p) || anotherTrailer()) return
+        handler.removeCallbacks(giveUp)
+        if (p == null || !askedOfficial.add(p.key)) {
+            noOfficialTrailer()
+            return
+        }
+        val was = id
+        finder.execute {
+            val full = StreailerTrailers.official(p)
+            runOnUiThread {
+                if (done || isFinishing || isDestroyed || id != was) return@runOnUiThread
+                // The very video turned down may be in TMDB's list: official after all, not barred.
+                val bad = triedBad + addonBad - was
+                val next = full?.let { StreailerTrailers.choose(it, null, bad) }?.takeIf { ID.matches(it) && it !in bad }
+                if (full == null || next == null) {
+                    noOfficialTrailer()
+                    return@runOnUiThread
+                }
+                films = films.map { if (it.key == p.key) full else it }
+                id = next
+                shownSource = null
+                playing = false
+                bindFilm()
+                startTrailer(0)
+                handler.removeCallbacks(giveUp)
+                handler.postDelayed(giveUp, 15000)
+            }
+        }
+    }
+
+    /** Films whose official trailer was asked of TMDB on this page: once each. */
+    private val askedOfficial = HashSet<String>()
+
+    private fun noOfficialTrailer() {
+        // A marathon goes on with its next film.
+        if (at < list.size - 1) {
+            nextTrailer()
+            return
+        }
+        Glass.toast(this, "Resmî fragman bulunamadı")
+        finish()
     }
 
     private fun releasePhase(p: Pick): TrailerReleasePhase =

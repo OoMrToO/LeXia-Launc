@@ -261,9 +261,7 @@ class ExploreActivity : Activity() {
         // Behind everything, the film's own picture; on top of the page, the showcase.
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> MediaSourcePickerActivity.open(this, p) }
-        stage.onTrailer = { p ->
-            if (p.trailer.isNotBlank()) TrailerActivity.open(this, p, stage.trailerAt()) else Glass.toast(this, "Bu yapımın fragmanı yok")
-        }
+        stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
         stage.onDetails = { p -> DetailActivity.open(this, p, full = true) }
 
         val page = ui.vbox()

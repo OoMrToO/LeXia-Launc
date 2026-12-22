@@ -153,8 +153,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             }
             // Anyone's upload found by a YouTube search is not played: the film's own trailer, or
             // its official one, instead (looked up here, off the main thread).
-            val rejected = source != null && StreailerTrailers.fromSearch(youtubeId) &&
-                !StreailerTrailers.officialChannel(source.channel)
+            val rejected = source != null && StreailerTrailers.unofficial(youtubeId, source.channel)
             val official = if (rejected) try { StreailerTrailers.officialInstead(youtubeId) } catch (_: Exception) { null } else null
             activity.runOnUiThread {
                 if (mine != token || activity.isFinishing) return@runOnUiThread
@@ -180,7 +179,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         web.onPlaying = playing@{ channel ->
             if (mine != token) return@playing
             // Anyone's upload found by a YouTube search: only from an official channel (17 Aralık).
-            if (StreailerTrailers.fromSearch(id) && !StreailerTrailers.officialChannel(channel)) {
+            if (StreailerTrailers.unofficial(id, channel)) {
                 web.stop()
                 val mineNow = mine
                 finder.execute {

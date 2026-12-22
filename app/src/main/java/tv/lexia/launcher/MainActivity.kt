@@ -4192,8 +4192,7 @@ class MainActivity : Activity() {
     private fun trailer(p: Pick) {
         // The home screen's trailer is playing this film: the trailer page carries on from there.
         val at = if (::heroTrailer.isInitialized && heroTrailer.active && picks.getOrNull(pickIndex)?.key == p.key) heroTrailer.where() else null
-        if (p.trailer.isNotEmpty()) TrailerActivity.open(this, p, at)
-        else Glass.toast(this, "Fragman bulunamadı")
+        TrailerActivity.find(this, p, at)
     }
 
     // ---------- Watchlist ----------

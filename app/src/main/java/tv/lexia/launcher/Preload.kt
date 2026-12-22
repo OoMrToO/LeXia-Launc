@@ -33,6 +33,9 @@ object Preload {
     /** The fuller copy of [p] when one was readied, else [p] itself. */
     fun better(p: Pick): Pick = full.get(p.key) ?: p
 
+    /** [whole], completed elsewhere: the next page of this title need not ask again. */
+    internal fun keep(whole: Pick) { full.put(whole.key, whole) }
+
     /** [p] with its trailer, asked of TMDB when it came without one (network: not on the main thread). */
     internal fun whole(p: Pick): Pick {
         val known = better(p)
