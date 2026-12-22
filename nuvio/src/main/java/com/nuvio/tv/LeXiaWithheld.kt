@@ -7,19 +7,21 @@ import okhttp3.Request
 import okhttp3.Response
 
 /**
- * Why a source did not open, when [LeXiaPlaybackSecurity] kept a header at home (22 Aralık): the site
- * that refused (401/403) and the *names* of the headers it did not get. It only watches: no request,
+ * What may be why a source did not open, when [LeXiaPlaybackSecurity] kept a header at home (22 Aralık):
+ * the site that refused (401/403) and the *names* of the headers it did not get. That the missing header
+ * is the reason is never certain, so it is only said to be possible. It only watches: no request,
  * answer, retry or choice of source depends on it.
  *
  * No value, address, query or password is kept in a note, and nothing is logged. Notes live in memory,
- * one per film, and go away when the same address opens after all or when the film plays.
+ * one per film, for its last answer only: they go away when the same address opens after all, when the
+ * film is refused in any other way, when it plays and when a player opens it anew.
  */
 object LeXiaWithheld {
 
     /** [site]: the registered name alone (cdn.example.com is example.com). */
     class Note(val site: String, val code: Int, val headers: List<String>) {
-        val short get() = "$site izin vermedi"
-        val text get() = "$short (HTTP $code)  ·  Güvenlik için gönderilmeyen başlık: ${headers.joinToString()}"
+        val short get() = "$site (HTTP $code)"
+        val text get() = "$short  ·  Güvenlik nedeniyle gönderilmeyen başlık: ${headers.joinToString()}. Bu durum hataya neden olmuş olabilir."
         override fun toString() = text
     }
 
@@ -51,6 +53,11 @@ object LeXiaWithheld {
                 synchronized(notes) { if (notes.isNotEmpty()) notes.values.removeAll { it.asked == asked.url } }
                 return
             }
+            // A step on the way, not the answer.
+            if (response.code in 300..399) return
+            val film = sent.tag(Film::class.java)?.url ?: asked.url
+            // Refused for another reason than last time: what was noted then says nothing about it.
+            synchronized(notes) { if (notes.isNotEmpty()) notes.remove(key(film)) }
             if (!left || response.code != 401 && response.code != 403) return
             // Also those OkHttp itself takes off on the way (Authorization).
             val lost = asked.headers.names().filter { name ->
@@ -60,9 +67,8 @@ object LeXiaWithheld {
             }
             val names = names(synchronized(held) { held[call]?.toList() }.orEmpty() + lost)
             if (names.isEmpty()) return
-            val film = sent.tag(Film::class.java)?.url ?: asked.url
             val note = Note(siteName(sent.url.host), response.code, names)
-            synchronized(notes) { key(film).let { notes.remove(it); notes[it] = Kept(note, asked.url) } }
+            synchronized(notes) { notes[key(film)] = Kept(note, asked.url) }
         } catch (_: Exception) {
             // Only an explanation: never in the film's way.
         }
@@ -75,25 +81,28 @@ object LeXiaWithheld {
         return synchronized(notes) { notes[key(url)]?.note }
     }
 
-    /** It plays: whatever stops it later has another reason. */
+    /** It plays, or a player opens it anew: whatever stops it from now on has a reason of its own. */
     fun forget(film: String?) {
         val url = film?.toHttpUrlOrNull() ?: return
         synchronized(notes) { if (notes.isNotEmpty()) notes.remove(key(url)) }
     }
 
     private val HTTP = Regex("""(?i)\bHTTP(?:\s+error)?\s*:?\s*(\d{3})\b""")
+    private val ERROR_NAME = Regex("ERROR_CODE_[A-Z_]+")
+    private val OTHER_REASON = Regex("(?i)time[d]?[ -]?out|decod(er|ing)|unable to resolve|unknownhost|connection (reset|refused)|failed to connect")
 
     /**
-     * The note of [film] when it explains [error], the player's last message. A message that names
-     * another reason (another HTTP code, the connection, the decoder, LeXia's own time limit) wins;
-     * the other engine, tried after a refusal, often names none.
+     * The note of [film] when it may explain [error], the player's last message: only when that message
+     * reports the very refusal that was noted. One that names another reason beside it or instead
+     * (another HTTP code, the connection, a time limit, the decoder), or none at all, stays as it is.
      */
     fun explains(film: String?, error: String?): Note? {
         if (error.isNullOrBlank() || error == LeXiaPlayerActivity.REASON_TIMEOUT || error == LeXiaPlayerActivity.REASON_WRONG) return null
-        val code = HTTP.find(error)?.groupValues?.get(1)
-        if (code != null && code != "401" && code != "403") return null
-        if (code == null && "ERROR_CODE_" in error) return null
-        return of(film)
+        val note = of(film) ?: return null
+        val codes = HTTP.findAll(error).map { it.groupValues[1] }.toSet()
+        if (codes != setOf(note.code.toString())) return null
+        if (ERROR_NAME.findAll(error).any { it.value != "ERROR_CODE_IO_BAD_HTTP_STATUS" }) return null
+        return note.takeUnless { OTHER_REASON.containsMatchIn(error) }
     }
 
     /** The name in front of the registered one can carry a user's key: it is left out. */
