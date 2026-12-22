@@ -189,8 +189,10 @@ internal class HeroCinema(
         if (scrims.size >= 4) {
             val (vignette, left, low, high) = scrims
             vignette.animate().alpha(0f).setDuration(1400).start()
-            left.animate().alpha(0.15f).setDuration(1400).start()
-            low.animate().alpha(0.35f).setDuration(1400).start()
+            // On the screensaver there are no words of ours to read on the picture: nothing dark over it.
+            val bare = nameShownElsewhere()
+            left.animate().alpha(if (bare) 0f else 0.15f).setDuration(1400).start()
+            low.animate().alpha(if (bare) 0f else 0.35f).setDuration(1400).start()
             high.animate().alpha(0f).setDuration(1400).start()
         }
         val clear = wordsInPicture()
@@ -221,8 +223,10 @@ internal class HeroCinema(
             caption.layoutParams = it
         }
         shade.animate().cancel()
-        shade.visibility = View.VISIBLE
-        shade.animate().alpha(1f).setStartDelay(600).setDuration(1200).start()
+        if (!nameShownElsewhere()) {
+            shade.visibility = View.VISIBLE
+            shade.animate().alpha(1f).setStartDelay(600).setDuration(1200).start()
+        }
         caption.animate().cancel()
         caption.alpha = 0f
         caption.translationY = ui.uf(20)
