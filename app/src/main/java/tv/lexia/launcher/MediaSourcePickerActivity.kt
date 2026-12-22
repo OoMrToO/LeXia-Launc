@@ -3000,7 +3000,7 @@ class MediaSourcePickerActivity : Activity() {
         col.addView(TextView(this).apply {
             // Why this one (the reasons LeXia chose it), then the site (no size: 17 Aralık).
             val why = whyChosen(stream, badges = !badges.isEmpty).takeIf { it.isNotBlank() }?.let { "★ $it" }
-            text = listOfNotNull(why ?: memoryBadge(stream), sourceName(stream)).joinToString("  ·  ")
+            text = listOfNotNull(LineFit.HEAVY.takeIf { heavy(stream) } ?: why ?: memoryBadge(stream), sourceName(stream)).joinToString("  ·  ")
             textSize = 16f
             setTextColor(Color.argb(195, 255, 255, 255))
             typeface = ui.font(500)
