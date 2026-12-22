@@ -259,8 +259,9 @@ object Press {
         v.getLocationInWindow(at)
         val w = v.width * v.scaleX
         val h = v.height * v.scaleY
-        val cx = at[0] + (v.width - w) / 2f + w / 2f
-        val cy = at[1] + (v.height - h) / 2f + h / 2f
+        // The place in the window already has the card's lift in it.
+        val cx = at[0] + w / 2f
+        val cy = at[1] + h / 2f
         val size = (minOf(w, h) * 0.42f).coerceIn(60f, 150f)
         val d = RingDrawable(size / 14f)
         d.setBounds((cx - size / 2).toInt(), (cy - size / 2).toInt(), (cx + size / 2).toInt(), (cy + size / 2).toInt())

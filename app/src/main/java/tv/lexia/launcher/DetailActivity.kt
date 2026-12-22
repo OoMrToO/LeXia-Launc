@@ -477,7 +477,7 @@ class DetailActivity : Activity() {
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
             ui.lift(playBtn, f, D.GROW_CARD, 26)
-            if (f && !Fx.held) playBtn.post { Fx.shine(playBtn) }
+            if (f && !Fx.held) playBtn.post { Fx.shine(playBtn, ui.uf(38)) }
             // The remote stays on "İzle": the film's sources are looked up now, so a press starts it at once.
             playBtn.removeCallbacks(readySources)
             if (f) playBtn.postDelayed(readySources, 2_000)

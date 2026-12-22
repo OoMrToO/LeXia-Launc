@@ -382,12 +382,34 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         kicker.visibility = if (!compact && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         title.text = p.title
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, if (compact) titleBig * 44f / 64f else titleBig)
-        title.visibility = View.VISIBLE
-        logo.visibility = View.GONE
+        logo.layoutParams = logo.layoutParams.also { it.height = ui.u(if (compact) 110 else 170) }
+        // Its logo is here already (only the size changed): it stays. One on its way: its place is
+        // kept a moment, so the name is not written first and then swapped. None: the name.
+        val here = !fresh && logoFor == p.key
+        handler.removeCallbacks(nameLate)
+        if (!here) {
+            logoFor = ""
+            if (p.logo.isEmpty()) name()
+            else if (fresh || title.visibility != View.VISIBLE) {
+                title.visibility = View.GONE
+                logo.visibility = View.INVISIBLE
+                handler.postDelayed(nameLate, LOGO_WAIT_MS)
+            }
+        }
         meta.text = facts(p)
         story.text = p.overview
         story.visibility = if (p.overview.isBlank()) View.GONE else View.VISIBLE
-        loadLogo(p, compact)
+        if (!here) loadLogo(p)
+    }
+
+    /** The film whose logo is shown; empty while its name is written, or neither is in yet. */
+    private var logoFor = ""
+    private val nameLate = Runnable { name() }
+
+    /** The name in letters, instead of a logo. */
+    private fun name() {
+        logo.visibility = View.GONE
+        title.visibility = View.VISIBLE
     }
 
     /** "2024 · 2 sa 12 dk · Bilim Kurgu, Macera · IMDb 8.1". */
@@ -399,15 +421,21 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         return parts.joinToString("   ·   ")
     }
 
-    private fun loadLogo(p: Pick, compact: Boolean) {
+    private fun loadLogo(p: Pick) {
         val path = p.logo.takeIf { it.isNotEmpty() } ?: return
         val key = p.key
         Thread {
             val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(620), false)?.takeIf { !Img.isDark(it) }
             activity.runOnUiThread {
-                if (b == null || activity.isFinishing || current?.key != key) return@runOnUiThread
+                // The words of a film may still wait for its picture: not over the last film's name.
+                if (activity.isFinishing || current?.key != key || textPending != null) return@runOnUiThread
+                handler.removeCallbacks(nameLate)
+                if (b == null) {
+                    if (title.visibility != View.VISIBLE) name()
+                    return@runOnUiThread
+                }
+                logoFor = key
                 logo.setImageBitmap(b)
-                logo.layoutParams = logo.layoutParams.also { it.height = ui.u(if (compact) 110 else 170) }
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
                 logo.animate().cancel()
@@ -525,6 +553,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         private const val TRAILER_AFTER_MS = 5_000L
         /** How long a new film's words wait for its picture. */
         private const val TEXT_WAIT_MS = 700L
+        /** How long a film's logo is waited for before its name is written instead. */
+        private const val LOGO_WAIT_MS = 600L
         /** How long the trailer plays before the facts and story step back. */
         private const val QUIET_MS = 2_500L
         private const val FILL_STEP_MS = 100L
