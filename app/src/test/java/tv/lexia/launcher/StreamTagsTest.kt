@@ -52,4 +52,18 @@ class StreamTagsTest {
         assertTrue(StreamTags.of("Film 1080p Hi10P").tenBit)
         assertEquals(false, StreamTags.of("Film 1080p HDR10 x265").tenBit)
     }
+
+    /** The sound only decides between copies whose dub and picture are the same. */
+    @Test
+    fun soundBreaksTiesOnTheTvSpeakers() {
+        fun score(name: String, tv: TvAbility.Ability = plainTv) = StreamTags.of(name).score(tv, true)
+        assertTrue(score("Film 1080p WEB-DL DDP5.1") > score("Film 1080p WEB-DL DTS"))
+        assertTrue(score("Film 1080p BluRay AAC") > score("Film 1080p BluRay TrueHD"))
+        assertTrue(score("Film 1080p REMUX TrueHD") > score("Film 1080p WEB-DL DDP5.1"))
+        assertTrue(score("Film 2160p TrueHD") > score("Film 1080p WEB-DL DDP5.1"))
+        assertTrue(score("Film 1080p Dublaj DTS") > score("Film 1080p WEB-DL DDP5.1"))
+        val arc = TvAbility.Ability(2160, true, false, false, false, true, false,
+            TvAbility.Sound(setOf("ac3", "eac3", "dts", "truehd"), setOf("eac3"), "HDMI ARC"))
+        assertEquals(score("Film 1080p WEB-DL DTS", arc), score("Film 1080p WEB-DL DDP5.1", arc))
+    }
 }

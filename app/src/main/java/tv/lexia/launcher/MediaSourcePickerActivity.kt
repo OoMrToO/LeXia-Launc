@@ -274,6 +274,14 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaRescue.report = rescueReport
         // The player readied while the sources are looked for.
         com.nuvio.tv.LeXiaWarmUp.player()
+        fitSound()
+    }
+
+    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses": the player's sound path fits them and the TV's output now. */
+    private fun fitSound() {
+        val app = applicationContext
+        val character = prefs.playSoundCharacter
+        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character) }
     }
 
     /**
@@ -1850,6 +1858,7 @@ class MediaSourcePickerActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PLAY) return
         hideCurtain()
+        fitSound()
         val failedNow = resultCode == PlayerActivity.RESULT_FAILED
         if (!failedNow) resumeChain = false
         val startMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_START_MS, -1L) ?: -1L

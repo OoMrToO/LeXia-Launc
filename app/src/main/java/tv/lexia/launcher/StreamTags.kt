@@ -88,7 +88,22 @@ internal class StreamTags(
             "WEBRip" -> 4
             else -> 0
         }
-        return score
+        return score + soundFit(tv)
+    }
+
+    /**
+     * Between copies with the same dub and picture (22 Aralık), 0 to 3: on the TV's own speakers the
+     * light, everyday sounds first; the big studio ones (TrueHD, DTS-HD) sound no better there and
+     * only make the file heavier. Small enough never to outweigh a better picture. With a sound
+     * system on HDMI ARC nothing is preferred.
+     */
+    internal fun soundFit(tv: TvAbility.Ability): Int = when {
+        tv.sound.output.endsWith("ARC") -> 0
+        audio == "TrueHD" || audio == "DTS-HD" -> 0
+        // On a disc copy Atmos usually rides on TrueHD.
+        audio == "Atmos" && (source == "REMUX" || source == "BluRay") -> 0
+        audio == "DTS" || audio.isEmpty() -> 1
+        else -> 3
     }
 
     /**
