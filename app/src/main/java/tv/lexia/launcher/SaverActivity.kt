@@ -70,9 +70,10 @@ class SaverActivity : Activity() {
         val film = FrameLayout(this)
         stage.addView(film, FrameLayout.LayoutParams(-1, -1))
         // The words sit on a soft dark fall at the bottom, as on the home screen.
-        stage.addView(View(this).apply {
+        val fall = View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT))
-        }, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
+        }
+        stage.addView(fall, FrameLayout.LayoutParams(-1, ui.u(560), Gravity.BOTTOM))
         // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
         val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity")
         val lasts = if (noTrailers) 0L else SaverTurn.lasts(prefs.saverStyle, 30 * 60_000L)
@@ -97,6 +98,8 @@ class SaverActivity : Activity() {
                 if (!on) currentCues = emptyList()
                 renderCaptions()
                 words.animate().alpha(if (on) 0f else 1f).setDuration(500).start()
+                // It goes with the words: a trailer plays clean.
+                fall.animate().alpha(if (on) 0f else 1f).setDuration(500).start()
             }
             // No Turkish subtitles at all on the original: the film's Turkish trailer instead, once a film
             // (as the trailer page does; TV, 17 Aralık).
