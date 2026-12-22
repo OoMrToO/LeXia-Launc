@@ -63,9 +63,10 @@ internal object TrailerAmbience {
             line.scaleY = 0f
             box.visibility = View.VISIBLE
             box.animate().cancel()
-            box.animate().alpha(1f).setDuration(300).withEndAction {
+            // The waits of the last goodbye (hide) stay on the animators: taken off here.
+            box.animate().alpha(1f).setStartDelay(0).setDuration(300).withEndAction {
                 if (!showing) return@withEndAction
-                line.animate().scaleY(1f).setDuration(400).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).withEndAction {
+                line.animate().scaleY(1f).setStartDelay(0).setDuration(400).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).withEndAction {
                     for (i in 0 until rows.childCount) {
                         rows.getChildAt(i).animate().alpha(1f).setStartDelay(80L * (i + 1)).setDuration(200).start()
                     }

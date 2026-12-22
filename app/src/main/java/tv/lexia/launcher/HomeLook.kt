@@ -176,7 +176,7 @@ internal object HomeLook {
         b.setOnFocusChangeListener { _, f ->
             stylePlay(ui, b, color(), f)
             ui.lift(b, f, D.GROW_CARD, 26)
-            if (f && !Fx.held) b.post { Fx.shine(b) }
+            if (f && !Fx.held) b.post { Fx.shine(b, ui.uf(38)) }
         }
         return b
     }

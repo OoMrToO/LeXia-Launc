@@ -674,7 +674,10 @@ class SettingsActivity : Activity() {
                 "Stremio eklentileri ve sağlayıcı depoları: ekle, aç ya da kapat, dene, kaldır.",
                 chevron = true,
                 value = { sourcesCount },
-                action = { startActivity(Intent(this, MediaAddonsActivity::class.java)) }
+                action = {
+                    startActivity(Intent(this, MediaAddonsActivity::class.java))
+                    overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+                }
             ),
             sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
                 value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),

@@ -478,15 +478,15 @@ object Fx {
             black.animate().alpha(1f).setDuration(D.FAST).withEndAction { go() }.start()
             return
         }
-        // Where the card is drawn now, including its focus lift.
+        // Where the card is drawn now: the place in the window already has its focus lift in it.
         val at = IntArray(2)
         val rootAt = IntArray(2)
         from.getLocationInWindow(at)
         root.getLocationInWindow(rootAt)
         val w0 = from.width * from.scaleX
         val h0 = from.height * from.scaleY
-        val x0 = at[0] - rootAt[0] + (from.width - w0) / 2f
-        val y0 = at[1] - rootAt[1] + (from.height - h0) / 2f
+        val x0 = (at[0] - rootAt[0]).toFloat()
+        val y0 = (at[1] - rootAt[1]).toFloat()
         val img = android.widget.ImageView(ctx)
         img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
         img.setImageDrawable(picture.constantState?.newDrawable(ctx.resources) ?: picture)
@@ -496,7 +496,11 @@ object Fx {
         root.addView(black, FrameLayout.LayoutParams(-1, -1))
         img.translationX = x0
         img.translationY = y0
-        zoomFrom[root] = floatArrayOf(x0, y0, w0, h0)
+        // It comes back to the card at rest in its lift, not pushed in by OK as it may be this moment.
+        val rest = (from.getTag(R.id.lexia_lift_scale) as? Float) ?: from.scaleX
+        val w1 = from.width * rest
+        val h1 = from.height * rest
+        zoomFrom[root] = floatArrayOf(x0 + (w0 - w1) / 2f, y0 + (h0 - h1) / 2f, w1, h1)
         val fullW = root.width.toFloat()
         val fullH = root.height.toFloat()
         val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
@@ -589,14 +593,17 @@ object Fx {
     /**
      * A single thin band of light passes over [v] (a film's logo or title), only where it is drawn:
      * the band is painted on top with SRC_ATOP inside the view's own layer, so empty space stays empty.
+     * A filled button gives its corner [radius] in pixels instead: the band keeps to that shape and needs
+     * no layer (Ui.lift takes the layer away when the button has grown, and the light ran over its corners).
      */
-    fun shine(v: View) {
+    fun shine(v: View, radius: Float = -1f) {
         if (lite || v.width == 0 || v.visibility != View.VISIBLE) return
         val w = v.width.toFloat()
         val band = object : android.graphics.drawable.Drawable() {
             var x = -w
+            private val shape = android.graphics.RectF(0f, 0f, w, v.height.toFloat())
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                if (radius < 0f) xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
             }
             // One gradient, made once and moved (as Shimmer): not a new one on every frame.
             private val move = android.graphics.Matrix()
@@ -608,7 +615,8 @@ object Fx {
                 ).also { paint.shader = it }
                 move.setTranslate(x, 0f)
                 shader.setLocalMatrix(move)
-                canvas.drawRect(bounds, paint)
+                if (radius < 0f) canvas.drawRect(bounds, paint)
+                else canvas.drawRoundRect(shape, radius, radius, paint)
             }
             override fun setAlpha(alpha: Int) {}
             override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
@@ -616,7 +624,7 @@ object Fx {
             override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
         band.setBounds(0, 0, v.width, v.height)
-        v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        if (radius < 0f) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         v.overlay.add(band)
         val a = android.animation.ValueAnimator.ofFloat(-w * 0.3f, w * 1.1f)
         a.duration = 1100
@@ -630,7 +638,7 @@ object Fx {
         a.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 v.overlay.remove(band)
-                v.setLayerType(View.LAYER_TYPE_NONE, null)
+                if (radius < 0f) v.setLayerType(View.LAYER_TYPE_NONE, null)
             }
         })
         a.start()

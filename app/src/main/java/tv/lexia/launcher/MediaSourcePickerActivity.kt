@@ -2446,6 +2446,7 @@ class MediaSourcePickerActivity : Activity() {
         val button = action("Eklenti yöneticisini aç", primary = true).apply {
             setOnClickListener {
                 startActivity(Intent(this@MediaSourcePickerActivity, MediaAddonsActivity::class.java))
+                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }
         content.addView(button, fullWidthParams(top = 14))
@@ -2459,6 +2460,7 @@ class MediaSourcePickerActivity : Activity() {
         val manager = action("Kaynakları yönet").apply {
             setOnClickListener {
                 startActivity(Intent(this@MediaSourcePickerActivity, MediaAddonsActivity::class.java))
+                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }
         content.addView(manager, fullWidthParams(top = 14))
@@ -2990,7 +2992,7 @@ class MediaSourcePickerActivity : Activity() {
             view.background = look(focused)
             HomeLook.stylePlay(ui, play, filmAccent, focused)
             ui.lift(play, focused, D.GROW_CARD, 26)
-            if (focused && !Fx.held) play.post { Fx.shine(play) }
+            if (focused && !Fx.held) play.post { Fx.shine(play, ui.uf(38)) }
             grow(view, focused, 1.02f)
             if (focused) focusedUrl = stream.url
         }

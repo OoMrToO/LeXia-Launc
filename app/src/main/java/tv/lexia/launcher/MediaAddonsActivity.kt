@@ -59,6 +59,11 @@ class MediaAddonsActivity : Activity() {
         moveMisplacedRepositories()
     }
 
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+    }
+
     override fun onDestroy() {
         worker.shutdownNow()
         tester.shutdownNow()
