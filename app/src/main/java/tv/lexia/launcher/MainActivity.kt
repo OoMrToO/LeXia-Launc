@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     companion object {
         /** Hero title logos waited for before the first rows; the rest load after. */
         private const val FIRST_LOGOS = 4
+        /** The film list is asked for again this long after it was last. */
+        private const val PICKS_EVERY_MS = 3 * 60 * 60 * 1000L
         /** [readyFirst] ran in this run of LeXia. */
         @Volatile private var readied = false
 
@@ -357,6 +359,7 @@ class MainActivity : Activity() {
     private val updateCheck = object : Runnable {
         override fun run() {
             Housekeeping.refreshRepos(this@MainActivity)
+            if (picksMissed && prefs.showPicks) startPicks()
             // Their "asked today?" checks read their stored lists: off the main thread (every return home).
             val self = this@MainActivity
             Thread {
@@ -396,6 +399,10 @@ class MainActivity : Activity() {
         }
     }
     private var loadingPicks = false
+    /** The last film list could not be asked for (no internet yet): asked again once there is. */
+    private var picksMissed = false
+    /** Times the internet came (back) since this screen was made. */
+    private var netCame = 0
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
     /** Time between films: the screensaver has its own pace. */
@@ -5195,12 +5202,14 @@ class MainActivity : Activity() {
         if (loadingPicks) return
         loadingPicks = true
         lastPicks = System.currentTimeMillis()
+        picksMissed = false
+        val came = netCame
         val logoWidth = ui.u(700)
         Thread {
             // An unexpected fault must not leave "loading" on: the list would never be asked again. It
             // still goes on to the app's own fault record.
             try {
-                readPicks(logoWidth)
+                if (!readPicks(logoWidth)) runOnUiThread { missedPicks(came) }
             } catch (e: Exception) {
                 runOnUiThread { loadingPicks = false }
                 throw e
@@ -5208,8 +5217,21 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    /** The saved list, then the fresh one (on a background thread). */
-    private fun readPicks(logoWidth: Int) {
+    /**
+     * No host gave the film list: a TV switched on starts LeXia before its Wi-Fi is up, and the
+     * saved (yesterday's) list then counted as fresh for three hours. Asked again when the internet
+     * comes ([came]: how often it had come when this try began), at the half-hourly check, or on a
+     * return home ten minutes later.
+     */
+    private fun missedPicks(came: Int) {
+        if (isFinishing || isDestroyed) return
+        picksMissed = true
+        lastPicks = System.currentTimeMillis() - PICKS_EVERY_MS + 10 * 60_000L
+        if (netCame != came && prefs.showPicks) startPicks()
+    }
+
+    /** The saved list, then the fresh one (on a background thread); false when no host answered. */
+    private fun readPicks(logoWidth: Int): Boolean {
         // Show the last saved list at once, then refresh it from the internet. The file is
         // already being read since the app started (PickFile), and is read once for all pages.
         val saved = PickFile.file(this)
@@ -5264,6 +5286,7 @@ class MainActivity : Activity() {
         } else {
             runOnUiThread { loadingPicks = false }
         }
+        return answer != null
     }
 
     /** Shows a parsed pick.json (on a background thread). */
@@ -6487,9 +6510,10 @@ class MainActivity : Activity() {
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
+                    netCame++
                     updateNet()
                     // Came back online: fill anything that failed to load.
-                    if (prefs.showPicks && picks.isEmpty()) startPicks()
+                    if (prefs.showPicks && (picks.isEmpty() || picksMissed)) startPicks()
                     if (prefs.weather && weatherBox.visibility != View.VISIBLE) loadWeather()
                 }
             }
@@ -6710,7 +6734,7 @@ class MainActivity : Activity() {
         applyGenres()
         FocusKeep.restore(this, spot)
         val now = System.currentTimeMillis()
-        if (prefs.showPicks && (allPicks.isEmpty() || now - lastPicks > 3 * 60 * 60 * 1000L)) startPicks()
+        if (prefs.showPicks && (allPicks.isEmpty() || now - lastPicks > PICKS_EVERY_MS)) startPicks()
         val wsig = "${prefs.weather}|${prefs.city}|${prefs.ambience}|${prefs.lite}"
         if (!prefs.weather) weatherBox.visibility = View.GONE
         if (prefs.weather && (wsig != weatherSig || now - lastWeather > 30 * 60 * 1000L)) {

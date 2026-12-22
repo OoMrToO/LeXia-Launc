@@ -26,8 +26,11 @@ object Net {
     @Volatile private var siteFailedAt = 0L
     private const val SITE_RETRY_MS = 30 * 60 * 1000L
 
+    /** Tests: these hosts instead of the real ones. */
+    @Volatile internal var onlyHosts: List<String>? = null
+
     /** The site and the copy, the one more likely to answer first. */
-    fun hosts(): List<String> =
+    fun hosts(): List<String> = onlyHosts ?:
         if (siteFailedAt != 0L && System.currentTimeMillis() - siteFailedAt in 0 until SITE_RETRY_MS) listOf(MIRROR, SITE)
         else listOf(SITE, MIRROR)
 
