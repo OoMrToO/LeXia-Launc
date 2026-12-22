@@ -5068,6 +5068,10 @@ class MainActivity : Activity() {
         } else saverTag?.hide()
         ambient.animate().cancel()
         ambient.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(if (on) 900L else 600L).start()
+        // The trailer plays clean from its first second: no rain or snow, no shade over it.
+        weather(!on)
+        if (::boost.isInitialized) boost.animate().alpha(if (on) 0f else boostLevel).setDuration(if (on) 900L else 600L).start()
+        if (on) for (s in scrims) s.animate().alpha(0f).setDuration(900).start()
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
