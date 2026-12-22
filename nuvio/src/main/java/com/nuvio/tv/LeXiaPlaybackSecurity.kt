@@ -155,7 +155,8 @@ object LeXiaPlaybackSecurity {
 
     /** Those of the client's own [headers] that go on this step of the request. */
     fun headersForHop(headers: Map<String, String>, chain: Interceptor.Chain): Map<String, String> =
-        if (left(chain)) headers.filter { (name, value) -> isHarmless(name, value) } else headers
+        if (left(chain)) headers.filter { (name, value) -> isHarmless(name, value) }
+            .also { LeXiaWithheld.hold(chain.call(), headers.keys - it.keys) } else headers
 
     /**
      * A network interceptor (it sees every redirect step): once the request has left the first
@@ -165,7 +166,7 @@ object LeXiaPlaybackSecurity {
      */
     val headerGuard = Interceptor { chain ->
         val request = chain.request()
-        if (!left(chain)) return@Interceptor chain.proceed(request)
+        if (!left(chain)) return@Interceptor chain.proceed(request).also { LeXiaWithheld.answered(chain.call(), request, it, left = false) }
         val given = chain.call().request().headers
         val next = request.newBuilder()
         for (name in request.headers.names()) {
@@ -173,7 +174,8 @@ object LeXiaPlaybackSecurity {
             if (now != given.values(name) || now.all { isHarmless(name, it) }) continue
             if (name.equals("Host", ignoreCase = true)) next.header("Host", hostHeader(request.url)) else next.removeHeader(name)
         }
-        chain.proceed(next.build())
+        val sent = next.build()
+        chain.proceed(sent).also { LeXiaWithheld.answered(chain.call(), sent, it, left = true) }
     }
 
     private fun hostHeader(url: HttpUrl): String {
@@ -191,12 +193,16 @@ object LeXiaPlaybackSecurity {
     private class FilmGuard(private val home: HttpUrl?) : Interceptor {
         private val led: MutableSet<String> = if (home != null) ledFrom else java.util.Collections.synchronizedSet(HashSet())
 
+        /** The film this client is for, only for the explanation ([LeXiaWithheld]): its first address. */
+        @Volatile private var film: LeXiaWithheld.Film? = home?.let { LeXiaWithheld.Film(it) }
+
         private fun page(url: HttpUrl) = "${home ?: ""} $url"
         private fun site(url: HttpUrl) = "${home ?: ""} ${url.scheme}://${runCatching { url.topPrivateDomain() }.getOrNull() ?: url.host}"
 
         override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
-            val request = chain.request()
-            if (request.tag(Away::class.java) != null) return chain.proceed(request)
+            val asked = chain.request()
+            if (asked.tag(Away::class.java) != null) return chain.proceed(asked)
+            val request = asked.newBuilder().tag(LeXiaWithheld.Film::class.java, film ?: LeXiaWithheld.Film(asked.url).also { film = it }).build()
             val away = home != null && !keepsCredentials(home, request.url) || page(request.url) in led || site(request.url) in led
             if (away) return chain.proceed(request.newBuilder().tag(Away::class.java, Away).build())
             val response = chain.proceed(request)
