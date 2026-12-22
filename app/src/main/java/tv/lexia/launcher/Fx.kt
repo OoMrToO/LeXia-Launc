@@ -90,7 +90,18 @@ object Fx {
         if (lite) return
         s.isHorizontalFadingEdgeEnabled = true
         s.setFadingEdgeLength(ui.u(120))
+        // Rows draw outside themselves (glow, lift), but past the right end nothing fades any more: a
+        // poster faded out and then showed again as a bright line (TV photo, 22 Aralık). Cut only there.
+        s.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val now = v.clipBounds
+            if (now == null || now.right != v.width || now.bottom != v.height + OUTSIDE) {
+                v.clipBounds = android.graphics.Rect(-OUTSIDE, -OUTSIDE, v.width, v.height + OUTSIDE)
+            }
+        }
     }
+
+    /** Room left for what a row draws beyond its other three sides, in pixels. */
+    private const val OUTSIDE = 4_000
 
     /**
      * At a row's last poster, right does nothing: the row stretches a little and springs back,

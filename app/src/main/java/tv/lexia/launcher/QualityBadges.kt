@@ -116,7 +116,9 @@ internal class QualityBadges(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val mode = MeasureSpec.getMode(widthMeasureSpec)
-        val room = if (mode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(widthMeasureSpec)
+        // On glass (a poster's corner) it has a padding: left out of the count, it cut both ends (TV photo, 22 Aralık: "DOLB").
+        val padX = paddingLeft + paddingRight
+        val room = if (mode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(widthMeasureSpec) - padX
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         var x = 0
         var tall = 0
@@ -131,18 +133,18 @@ internal class QualityBadges(
                 fits++
             }
         }
-        val w = if (mode == MeasureSpec.EXACTLY) room else x
-        setMeasuredDimension(w, resolveSize(tall, heightMeasureSpec))
+        val w = if (mode == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else x + padX
+        setMeasuredDimension(w, resolveSize(tall + paddingTop + paddingBottom, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        var x = 0
-        val h = b - t
+        var x = paddingLeft
+        val h = b - t - paddingTop - paddingBottom
         for (i in 0 until childCount) {
             val c = getChildAt(i)
             // Left out: laid out empty (no visibility change, which would ask for another layout).
             if (i >= fits) { c.layout(0, 0, 0, 0); continue }
-            val y = (h - c.measuredHeight) / 2
+            val y = paddingTop + (h - c.measuredHeight) / 2
             c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
             x += c.measuredWidth + px(gap)
         }

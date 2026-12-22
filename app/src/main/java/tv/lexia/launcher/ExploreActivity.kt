@@ -314,7 +314,7 @@ class ExploreActivity : Activity() {
         // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
         frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
-        opener = OpenPoster(this, ui, frame, prefs)
+        opener = OpenPoster(this, ui, frame, prefs) { stage.restTrailer() }
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -1448,7 +1448,7 @@ class ExploreActivity : Activity() {
             runOnUiThread {
                 if (found.isEmpty() || isFinishing || g != gen || !channels) return@runOnUiThread
                 addRowTitle("Kanalların uygulamaları")
-                val line = ui.hbox()
+                val line = ui.posterRow()
                 line.clipChildren = false
                 line.clipToPadding = false
                 line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
@@ -1564,7 +1564,7 @@ class ExploreActivity : Activity() {
             Style.RANK -> rankCard(p, ++rank)
             Style.POSTER -> card(p)
         }
-        val line = ui.hbox()
+        val line = ui.posterRow()
         line.clipChildren = false
         line.clipToPadding = false
         line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
@@ -1725,7 +1725,7 @@ class ExploreActivity : Activity() {
         var first: View? = null
         for (i in from until to) {
             if (i % cols == 0) {
-                row = ui.hbox().also {
+                row = ui.posterRow().also {
                     it.clipChildren = false
                     it.clipToPadding = false
                     grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
@@ -1748,7 +1748,7 @@ class ExploreActivity : Activity() {
         more = null
         if (found.size <= shown && tmdbDone) return
         if (shown % 7 == 0 || row == null) {
-            row = ui.hbox().also { grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30)) }
+            row = ui.posterRow().also { grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30)) }
         }
         val m = moreCard(if (found.size > shown) minOf(MAX, found.size - shown) else 0)
         (m.tag as? View)?.setOnClickListener {
@@ -1947,7 +1947,8 @@ class ExploreActivity : Activity() {
             else if (tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
             when {
                 from(p, "cinema") -> bits.add("Sinemada")
-                d != null && d >= -30 -> bits.add(dateText(p))
+                // "18 Aralık", without "'ta çıktı": beside the score it fell to a line of its own (TV photo, 22 Aralık).
+                d != null && d >= -30 -> bits.add(dateText(p).substringBefore("'").removeSuffix(" çıktı"))
                 p.year.isNotEmpty() -> bits.add(p.year)
             }
         }

@@ -46,7 +46,7 @@ class SixFeaturesPageTest {
     }
 
     private fun film(n: Int, runtime: Int = 100, kind: String = "movie", scene: String = "/s$n.jpg") = Pick(
-        title = "Film $n", meta = "", overview = "Konu", backdrop = scene, reason = "", trailer = "", logo = "",
+        title = if (n % 3 == 2) "Adı iki satıra taşan uzun film $n" else "Film $n", meta = "", overview = "Konu", backdrop = scene, reason = "", trailer = "", logo = "",
         imdb = 5.0 + n % 5, year = "2024", genres = listOf("Dram"), runtime = runtime, poster = "/p$n.jpg", id = 900 + n, kind = kind
     )
 
@@ -103,9 +103,15 @@ class SixFeaturesPageTest {
                 assertEquals("the row was laid out again", width, line.width)
                 assertTrue("the neighbours stood still", (0 until line.childCount).any { line.getChildAt(it).translationX != 0f })
                 assertTrue("the remote left the poster", poster.isFocused)
+                assertEquals("the poster's glow stays under the card", 0f, poster.translationZ, 0f)
+                assertEquals("the chosen poster is invisible", 1f, poster.alpha, 0f)
                 // Drawing moves a list still gliding: draw once, then look where things stand.
                 a.window.decorView.captureRoboImage("build/shots/acilan-afis.png")
                 a.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+                // TV photo, 22 Aralık: a poster whose name takes two lines stood higher than the others.
+                val tops = views(line).filter { it.getTag(R.id.lexia_pick) != null && it !== poster }
+                    .map { v -> IntArray(2).also { v.getLocationInWindow(it) }[1] }.toSet()
+                assertEquals("posters at different heights: $tops", 1, tops.size)
                 val here = IntArray(2).also { poster.getLocationInWindow(it) }
                 val there = IntArray(2).also { card.getLocationInWindow(it) }
                 assertEquals("the card does not lie over its poster", here[1].toFloat(), there[1].toFloat(), 3f)
@@ -115,6 +121,7 @@ class SixFeaturesPageTest {
             settle(700)
             scenario.onActivity {
                 assertNull(opener.open)
+                assertEquals("the poster did not come back", 1f, poster.alpha, 0f)
                 assertTrue("a neighbour stayed aside", (0 until line.childCount).all { line.getChildAt(it).translationX == 0f })
                 val card = OpenPoster::class.java.getDeclaredField("card").apply { isAccessible = true }.get(opener) as View
                 assertEquals(View.GONE, card.visibility)

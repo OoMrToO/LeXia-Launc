@@ -298,7 +298,7 @@ class PersonActivity : Activity() {
         var row: LinearLayout? = null
         var first: View? = null
         works.forEachIndexed { i, p ->
-            if (i % cols == 0) row = ui.hbox().also {
+            if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
                 grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))

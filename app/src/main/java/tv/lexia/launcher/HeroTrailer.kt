@@ -403,6 +403,11 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         view = null
     }
 
+    /** Lets the waiting web player go at once (a TV short of memory keeps one, not two); the next trailer makes it again. */
+    fun rest() {
+        if (!active) web.release()
+    }
+
     fun release() {
         // Leaving for good: no fade, the player goes at once.
         player?.volume = 0f

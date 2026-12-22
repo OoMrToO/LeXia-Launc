@@ -33,6 +33,13 @@ object Preload {
     /** The fuller copy of [p] when one was readied, else [p] itself. */
     fun better(p: Pick): Pick = full.get(p.key) ?: p
 
+    /** [p] with its trailer, asked of TMDB when it came without one (network: not on the main thread). */
+    internal fun whole(p: Pick): Pick {
+        val known = better(p)
+        if (known.trailer.isNotEmpty() || p.id <= 0 || full.get(p.key) != null) return known
+        return (try { TmdbDiscover.complete(p) } catch (_: Exception) { null })?.also { full.put(p.key, it) } ?: p
+    }
+
     private fun go(app: android.content.Context, p: Pick, width: Int) {
         if (!busy.compareAndSet(false, true)) return
         Thread {

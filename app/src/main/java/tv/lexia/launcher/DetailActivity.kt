@@ -674,7 +674,7 @@ class DetailActivity : Activity() {
             col.addView(seriesNote, ui.ll(w, w, top = 4))
             seasonRow = ui.hbox()
             col.addView(rowOf(seasonRow), rowParams())
-            episodeRow = ui.hbox()
+            episodeRow = ui.posterRow()
             episodeNote = ui.text("Bölümler yükleniyor…", 18, C.TEXT2, 500)
             episodeRow.addView(episodeNote)
             col.addView(rowOf(episodeRow), rowParams())
@@ -684,7 +684,7 @@ class DetailActivity : Activity() {
             val castLabel = label(if (film.director.isNotEmpty()) "YÖNETMEN VE OYUNCULAR" else "OYUNCULAR")
             parts.add("Oyuncular" to castLabel)
             col.addView(castLabel, ui.ll(w, w, top = if (hasEpisodes) 40 else 10))
-            val row = ui.hbox()
+            val row = ui.posterRow()
             // The director first (each name of a few), then the cast.
             film.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(2).forEach { d ->
                 row.addView(castCard(CastMember(d, if (film.isSeries) "Yaratıcı" else "Yönetmen", "")))
@@ -696,7 +696,7 @@ class DetailActivity : Activity() {
             val similarLabel = label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER")
             parts.add("Benzerleri" to similarLabel)
             col.addView(similarLabel, ui.ll(w, w, top = 40))
-            val row = ui.hbox()
+            val row = ui.posterRow()
             for (s in film.similar) row.addView(similarCard(s))
             col.addView(rowOf(row), rowParams())
         }
@@ -1156,7 +1156,7 @@ class DetailActivity : Activity() {
                 }
                 if (x.parts.isNotEmpty()) {
                     seriesBox.addView(label("SERİNİN FİLMLERİ" + if (x.collection.isNotBlank()) "  ·  " + x.collection.uppercase(Locale("tr", "TR")) else ""), ui.ll(ui.wrap, ui.wrap, top = 40))
-                    val row = ui.hbox()
+                    val row = ui.posterRow()
                     for (p in x.parts) {
                         val card = similarCard(p)
                         // This film among them: shown where it stands, a little quieter.

@@ -31,6 +31,21 @@ class QualityBadgeWidthTest {
     @Test
     fun theWholeWordShowsInARowOfFacts() = check("1080p", "FULL HD")
 
+    /** TV photo, 22 Aralık: on the glass in a poster's corner both ends were cut. */
+    @Test
+    fun onGlassNothingIsCut() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val ui = Ui(a)
+        val b = QualityBadges(a, ui, listOf(QualityBadges.Badge(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN)), ui.uf(1), 17f)
+        b.setPadding(8, 5, 8, 5)
+        b.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.AT_MOST))
+        b.layout(0, 0, b.measuredWidth, b.measuredHeight)
+        val box = b.getChildAt(0)
+        assertTrue("empty", box.width > 0)
+        assertTrue("cut left or top", box.left >= 8 && box.top >= 5)
+        assertTrue("cut right or bottom", box.right <= b.width - 8 && box.bottom <= b.height - 5)
+    }
+
     private fun check(big: String, small: String) {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         val ui = Ui(a)

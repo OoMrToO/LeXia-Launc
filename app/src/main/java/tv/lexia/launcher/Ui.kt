@@ -190,6 +190,15 @@ class Ui(private val ctx: Context) {
         return l
     }
 
+    /**
+     * A row of posters with their names under them: all start at the same height. Centred, a poster
+     * whose name takes two lines stood higher than its neighbours (TV photo, 22 Aralık).
+     */
+    fun posterRow(): LinearLayout = hbox().apply {
+        gravity = Gravity.TOP
+        isBaselineAligned = false
+    }
+
     /** Linear layout params. Width/height are pixels (or match/wrap); margins are design units. */
     fun ll(w: Int, h: Int, left: Int = 0, top: Int = 0, right: Int = 0, bottom: Int = 0, weight: Float = 0f): LinearLayout.LayoutParams {
         val p = LinearLayout.LayoutParams(w, h, weight)
@@ -245,7 +254,7 @@ class Ui(private val ctx: Context) {
     }
 
     /** Rounded text button. Primary is a light plate, the rest glass; focus turns both white. */
-    fun pill(label: String, height: Int = 72, size: Int = 26, primary: Boolean = false): TextView {
+    fun pill(label: String, height: Int = 72, size: Int = 26, primary: Boolean = false, onPicture: Boolean = false): TextView {
         val t = text(label, size, C.TEXT, 600)
         t.gravity = Gravity.CENTER
         t.setPadding(u(height * 0.6f), 0, u(height * 0.6f), 0)
@@ -253,7 +262,9 @@ class Ui(private val ctx: Context) {
         t.isClickable = true
         // Made once per button and swapped on focus (not built anew at every move of the remote).
         val on = round(Color.WHITE, height / 2)
-        val off = if (primary) glass(Color.argb(64, 255, 255, 255), height / 2, 2, 1.25f) else glass(C.GLASS, height / 2, 2, 0.8f)
+        val clear = if (primary) glass(Color.argb(64, 255, 255, 255), height / 2, 2, 1.25f) else glass(C.GLASS, height / 2, 2, 0.8f)
+        // Right on a bright picture the words need a darker ground under the glass.
+        val off = if (onPicture) android.graphics.drawable.LayerDrawable(arrayOf(round(Color.argb(if (primary) 70 else 120, 0, 0, 0), height / 2), clear)) else clear
         fun style(f: Boolean) {
             // Only the selected button is white: a "main" one is a brighter glass with a white rim
             // (a near-white plate looked selected, and the remote's place was lost; TV, 24 Kasım).
