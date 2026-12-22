@@ -5206,55 +5206,67 @@ class MainActivity : Activity() {
         lastPicks = System.currentTimeMillis()
         val logoWidth = ui.u(700)
         Thread {
-            // Show the last saved list at once, then refresh it from the internet. The file is
-            // already being read since the app started (PickFile), and is read once for all pages.
-            val saved = PickFile.file(this)
-            val oldRoot = PickFile.json(this)
-            // The owner's hidden films and featured film apply to the saved list too.
-            Remote.loadSaved(this)
-            val sigBefore = Remote.filmSig()
-            if (oldRoot != null && allPicks.isEmpty()) usePicks(oldRoot, logoWidth, last = false)
-            // The owner's settings for every TV (message, lowest version, features off, films).
-            Remote.refresh(this)
-            runOnUiThread { applyRemote() }
-            val t = "?t=" + System.currentTimeMillis()
-            // Only a whole film list replaces the saved one: an error page or a cut-off answer from
-            // the server keeps the last good list (and the screen) as it is. Taken apart once: the
-            // check and the screen use the same reading (it was read twice), and only when it changed.
-            val freshBody = Net.fromHosts("/pick.json" + t)
-            val differs = freshBody != null &&
-                (oldRoot == null || try { saved.readText() != freshBody } catch (e: Exception) { true })
-            val freshRoot = if (!differs) null else freshBody?.let { body ->
-                try { JSONObject(body).takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 } } catch (e: Exception) { null }
-            }
-            // Its companion: Turkish summaries, slogans and tags (scripts/enrich.py); kept when absent.
-            Net.fromHosts("/ai.json" + t)?.takeIf { body ->
-                try { JSONObject(body).optJSONObject("m") != null } catch (e: Exception) { false }
-            }?.let { body ->
-                try {
-                    val tmp = java.io.File(filesDir, "ai.json.tmp")
-                    tmp.writeText(body)
-                    tmp.renameTo(java.io.File(filesDir, "ai.json"))
-                    Smart.reload()
-                } catch (e: Exception) {
-                }
-            }
-            // Unchanged since the saved copy (the same text): nothing is drawn again.
-            if (freshBody != null && freshRoot != null) {
-                try {
-                    val tmp = java.io.File(filesDir, "pick.json.tmp")
-                    tmp.writeText(freshBody)
-                    if (!tmp.renameTo(saved)) saved.writeText(freshBody)
-                    PickFile.wrote(this, freshRoot)
-                } catch (e: Exception) {
-                }
-                usePicks(freshRoot, logoWidth, last = true)
-            } else if (oldRoot != null && Remote.filmSig() != sigBefore) {
-                usePicks(oldRoot, logoWidth, last = true)
-            } else {
+            // An unexpected fault must not leave "loading" on: the list would never be asked again. It
+            // still goes on to the app's own fault record.
+            try {
+                readPicks(logoWidth)
+            } catch (e: Exception) {
                 runOnUiThread { loadingPicks = false }
+                throw e
             }
         }.start()
+    }
+
+    /** The saved list, then the fresh one (on a background thread). */
+    private fun readPicks(logoWidth: Int) {
+        // Show the last saved list at once, then refresh it from the internet. The file is
+        // already being read since the app started (PickFile), and is read once for all pages.
+        val saved = PickFile.file(this)
+        val oldRoot = PickFile.json(this)
+        // The owner's hidden films and featured film apply to the saved list too.
+        Remote.loadSaved(this)
+        val sigBefore = Remote.filmSig()
+        if (oldRoot != null && allPicks.isEmpty()) usePicks(oldRoot, logoWidth, last = false)
+        // The owner's settings for every TV (message, lowest version, features off, films).
+        Remote.refresh(this)
+        runOnUiThread { applyRemote() }
+        val t = "?t=" + System.currentTimeMillis()
+        // Only a whole film list replaces the saved one: an error page or a cut-off answer from
+        // the server keeps the last good list (and the screen) as it is. Taken apart once: the
+        // check and the screen use the same reading (it was read twice), and only when it changed.
+        val freshBody = Net.fromHosts("/pick.json" + t)
+        val differs = freshBody != null &&
+            (oldRoot == null || try { saved.readText() != freshBody } catch (e: Exception) { true })
+        val freshRoot = if (!differs) null else freshBody?.let { body ->
+            try { JSONObject(body).takeIf { (it.optJSONArray("picks")?.length() ?: 0) > 0 } } catch (e: Exception) { null }
+        }
+        // Its companion: Turkish summaries, slogans and tags (scripts/enrich.py); kept when absent.
+        Net.fromHosts("/ai.json" + t)?.takeIf { body ->
+            try { JSONObject(body).optJSONObject("m") != null } catch (e: Exception) { false }
+        }?.let { body ->
+            try {
+                val tmp = java.io.File(filesDir, "ai.json.tmp")
+                tmp.writeText(body)
+                tmp.renameTo(java.io.File(filesDir, "ai.json"))
+                Smart.reload()
+            } catch (e: Exception) {
+            }
+        }
+        // Unchanged since the saved copy (the same text): nothing is drawn again.
+        if (freshBody != null && freshRoot != null) {
+            try {
+                val tmp = java.io.File(filesDir, "pick.json.tmp")
+                tmp.writeText(freshBody)
+                if (!tmp.renameTo(saved)) saved.writeText(freshBody)
+                PickFile.wrote(this, freshRoot)
+            } catch (e: Exception) {
+            }
+            usePicks(freshRoot, logoWidth, last = true)
+        } else if (oldRoot != null && Remote.filmSig() != sigBefore) {
+            usePicks(oldRoot, logoWidth, last = true)
+        } else {
+            runOnUiThread { loadingPicks = false }
+        }
     }
 
     /** Shows a parsed pick.json (on a background thread). */
