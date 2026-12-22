@@ -8,7 +8,8 @@ import kotlin.math.exp
 import kotlin.math.tanh
 
 /**
- * What LeXia has learned about the owner, kept on the TV only (file "taste"), nothing sent anywhere.
+ * What LeXia has learned about the owner, kept on the TV (file "taste"); it leaves only inside
+ * the owner's own locked backup, when that is on ([Backup]).
  *
  * - Plays: each start of a film or episode, with its genres, the weekday and the hour.
  * - Opens: film pages looked at lately (from the search, the rows): "anında tepki", for six hours.
@@ -393,6 +394,41 @@ internal object Taste {
             .commit()
         changed()
     }
+
+    /** For the backup: what took long to learn. What is only about these days (pages opened, offers) stays out. */
+    fun backup(ctx: Context): JSONObject {
+        val o = JSONObject().put("tasteSince", since(ctx))
+        for (k in LEARNED) prefs(ctx).getString(k, null)?.let { o.put(k, it) }
+        return o
+    }
+
+    /**
+     * From a backup, added to what this TV learned: plays of both, by time (none from before a reset
+     * here); this TV's word on a genre stays; of the uncounted records the longer one.
+     */
+    fun restore(ctx: Context, o: JSONObject) = synchronized(LOCK) {
+        val sp = prefs(ctx)
+        val e = sp.edit()
+        val since = maxOf(since(ctx), o.optLong("tasteSince"))
+        fun rows(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        fun theirs(k: String) = try { JSONArray(o.optString(k, "[]")) } catch (x: Exception) { JSONArray() }
+        val plays = (rows(read(ctx, "tastePlays")) + rows(theirs("tastePlays")))
+            .filter { it.optLong("at") >= since }
+            .distinctBy { it.optString("key") to it.optLong("at") }
+            .sortedBy { it.optLong("at") }.takeLast(MAX_PLAYS)
+        e.putString("tastePlays", JSONArray(plays).toString())
+        val sound = theirs("tasteSound")
+        if (sound.length() > read(ctx, "tasteSound").length()) e.putString("tasteSound", sound.toString())
+        val fix = try { JSONObject(o.optString("tasteFix", "{}")) } catch (x: Exception) { JSONObject() }
+        fixes(ctx).forEach { (g, v) -> fix.put(g, v) }
+        if (fix.length() > 0) e.putString("tasteFix", fix.toString())
+        if (!sp.contains("tasteExplore")) o.optString("tasteExplore").takeIf { it.isNotBlank() }?.let { e.putString("tasteExplore", it) }
+        if (since > 0L) e.putLong("tasteSince", since)
+        e.commit()
+        changed()
+    }
+
+    private val LEARNED = listOf("tastePlays", "tasteSound", "tasteFix", "tasteExplore")
 
     /** When the taste was last reset (0: never); history from before it is not learned from. */
     fun since(ctx: Context): Long = prefs(ctx).getLong("tasteSince", 0L)

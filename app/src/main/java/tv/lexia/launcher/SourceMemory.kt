@@ -16,6 +16,27 @@ internal class SourceMemory(context: Context) {
     private val preferences = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val dir = File(app.cacheDir, "sources").apply { mkdirs() }
 
+    // ---------- The backup ----------
+
+    /** What was learned of the sites; time outs and the last hours' stops are only about now and stay out. */
+    fun backup(): JSONObject {
+        val o = JSONObject()
+        for (k in LEARNED) preferences.getString(k, null)?.let { o.put(k, it) }
+        return o
+    }
+
+    /** From a backup: sites this TV knows nothing of get their record; its own records stay. */
+    fun restore(o: JSONObject) = synchronized(LOCK) {
+        val e = preferences.edit()
+        for (k in LEARNED) {
+            val theirs = try { JSONObject(o.optString(k, "{}")) } catch (x: Exception) { continue }
+            val all = fresh(k)
+            for (site in theirs.keys()) if (!all.has(site)) all.put(site, theirs.get(site))
+            if (all.length() > 0) e.putString(k, all.toString())
+        }
+        e.commit()
+    }
+
     // ---------- Which sites play ----------
 
     private fun stats(): JSONObject = obj(KEY_STATS)
@@ -608,6 +629,7 @@ internal class SourceMemory(context: Context) {
         private const val KEY_SUBDELAY = "subdelay"
         private const val KEY_ANSWERED = "answered"
         private const val KEY_ADDONS = "addons"
+        private val LEARNED = listOf(KEY_STATS, KEY_KIND, KEY_SPEED, KEY_HONESTY, KEY_SUBDELAY, KEY_STEADY, KEY_ADDONS)
         /** An add-on that answers later than this on average keeps the viewer waiting. */
         const val SLOW_ADDON_MS = 15_000L
         /** "Son 10 aramada sonuç vermeyen sağlayıcı beklenmez." */

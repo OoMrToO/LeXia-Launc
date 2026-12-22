@@ -150,12 +150,22 @@ object Backup {
         return here + backup.filter { keys.add(it.key) }
     }
 
+    /** Named lists as one: a list on both sides has the titles of both, one only in the backup comes after. */
+    internal fun unionLists(
+        here: List<Pair<String, List<Pick>>>, backup: List<Pair<String, List<Pick>>>
+    ): List<Pair<String, List<Pick>>> {
+        val out = LinkedHashMap<String, List<Pick>>()
+        for ((name, items) in here + backup) out[name] = out[name]?.let { union(it, items) } ?: items
+        return out.toList()
+    }
+
     /**
      * What is kept: Listem, reminders, watched, liked, turned down, lately opened, when each Listem
      * film came in; and (v2) where each film was left, İzlediklerim, the favourite source, the
-     * Stremio add-ons and the Nuvio repositories.
+     * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed; what was
+     * learned of the owner's taste and of the sites, and the sites left out (22 Aralık).
      */
-    private fun payload(ctx: Context, p: Prefs, full: Boolean = true): String = JSONObject()
+    internal fun payload(ctx: Context, p: Prefs, full: Boolean = true): String = JSONObject()
         .put("v", 2)
         .put("play", dump(ctx, MediaPlaybackStore.FILE_NAME))
         .put("hist", if (full) dump(ctx, WatchHistory.FILE) else null)
@@ -171,6 +181,13 @@ object Backup {
         .put("disliked", JSONObject(p.disliked.mapValues { JSONArray(it.value) }))
         .put("recent", JSONArray(p.recent.map { it.toJson() }))
         .put("added", JSONObject(p.listAdded))
+        .put("lists", JSONArray(p.myLists.map { (name, items) ->
+            JSONObject().put("name", name).put("items", JSONArray(items.map { it.toJson() }))
+        }))
+        .put("follow", Follow.toJson(Follow.people(ctx)))
+        .put("taste", Taste.backup(ctx))
+        .put("sites", SourceMemory(ctx).backup())
+        .put("sitesOff", JSONArray(p.sitesOff.sorted()))
         .toString()
 
     private fun repos(ctx: Context): List<String> = try {
@@ -179,7 +196,7 @@ object Backup {
         emptyList()
     }
 
-    private fun apply(ctx: Context, p: Prefs, text: String): Boolean = try {
+    internal fun apply(ctx: Context, p: Prefs, text: String): Boolean = try {
         val o = JSONObject(text)
         fun picks(n: String) = o.optJSONArray(n)?.let { a -> (0 until a.length()).map { Pick.from(a.getJSONObject(it)) } } ?: emptyList()
         fun genres(n: String): Map<String, List<String>> = o.optJSONObject(n)?.let { m ->
@@ -199,6 +216,15 @@ object Backup {
         p.liked = likedHere + genres("liked").filterKeys { it !in likedHere && it !in dislikedHere }
         p.disliked = dislikedHere + genres("disliked").filterKeys { it !in likedHere && it !in dislikedHere }
         p.recent = union(p.recent, picks("recent"))
+        // Older backups have none of these.
+        o.optJSONArray("lists")?.let { a ->
+            p.myLists = unionLists(p.myLists, (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .map { it.optString("name") to Pick.all(it.optJSONArray("items")) }.filter { it.first.isNotBlank() })
+        }
+        Follow.add(ctx, Follow.fromJson(o.optJSONArray("follow")))
+        o.optJSONArray("sitesOff")?.let { a -> p.sitesOff = p.sitesOff + (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
+        o.optJSONObject("sites")?.let { SourceMemory(ctx).restore(it) }
+        o.optJSONObject("taste")?.let { Taste.restore(ctx, it) }
         applyMedia(ctx, p, o)
         true
     } catch (e: Exception) {

@@ -1254,6 +1254,10 @@ def entry(c, names, full):
     return e
 
 
+# Spare titles behind each Top 10: enrich.py puts them in for the ones its check takes off, then drops the rest.
+RESERVE = 5
+
+
 def main():
     cands = candidates()
     shows = []
@@ -1263,7 +1267,7 @@ def main():
                 shows.append(info(m, "tv"))
     except Exception as e:
         print("Diziler alınamadı:", e)
-    shows = shows[:10]
+    shows = shows[:10 + RESERVE]
     for c in cands + shows:
         c["imdb_id"] = imdb_id_of(c)
     ratings = imdb_ratings(c["imdb_id"] for c in cands + shows)
@@ -1304,15 +1308,19 @@ def main():
     today = now.strftime("%Y-%m-%d")
     week_ago = (now - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     soon = sorted((e for e in soon if e.get("release", "") > today), key=lambda e: e["release"])
+    # Most watched means out: a film still coming to Turkey (TMDB's trending lists the much-awaited
+    # ones too) stays out of it; the next ones in TMDB's order fill its place.
+    top_films = [e for e in (full(c) for c in top) if not e.get("release") or e["release"] <= today]
+    top_shows = [full(c) for c in shows]
     out = {
         "date": now.strftime("%Y-%m-%d"),
         # Today's films are suggestions to watch: none whose Turkish release is still ahead
         # (those are in "soon"); TMDB's worldwide date can come months before Turkey's.
         "picks": [e for e in (full(c) for c in picks) if not e.get("release") or e["release"] <= today][:COUNT],
-        # Most watched means out: a film still coming to Turkey (TMDB's trending lists the much-awaited
-        # ones too) stays out of it; the next ones in TMDB's order fill its place.
-        "top10": [e for e in (full(c) for c in top) if not e.get("release") or e["release"] <= today][:10],
-        "top10tv": [full(c) for c in shows],
+        "top10": top_films[:10],
+        "top10tv": top_shows[:10],
+        "top10_more": top_films[10:10 + RESERVE],
+        "top10tv_more": top_shows[10:10 + RESERVE],
         "cinema": [full(c) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.

@@ -212,6 +212,87 @@ class GeminiFailureTest(unittest.TestCase):
 
 
 
+class TopTenTest(unittest.TestCase):
+    """What the morning check takes off a Top 10 is replaced from pick.py's spares."""
+    def row(self, kind, n, start=1):
+        return [{"type": kind, "id": i, "title": f"{kind} {i}", "next_ep": {"date": "2026-12-25"}} for i in range(start, start + n)]
+
+    def day(self):
+        return {"top10": self.row("movie", 10), "top10_more": self.row("movie", 5, 11),
+                "top10tv": self.row("tv", 10), "top10tv_more": self.row("tv", 5, 11),
+                "episodes": [{"id": i} for i in range(1, 11)]}
+
+    def run_day(self, d, cache):
+        enrich.take_reserves(d)
+        out = enrich.apply_check(d, cache, "2026-12-22")
+        enrich.cut_tops(d, "2026-12-22")
+        return out
+
+    def test_taken_off_titles_are_replaced_in_order(self):
+        d = self.day()
+        bad = {"ok": False, "why": "yeni"}
+        dropped, _ = self.run_day(d, {"chk:top10:movie:2": bad, "chk:top10:movie:5": bad, "chk:top10tv:tv:1": bad,
+                                      "chk:top10:movie:14": bad})
+        self.assertEqual(3, dropped)
+        self.assertEqual([1, 3, 4, 6, 7, 8, 9, 10, 11, 12], [x["id"] for x in d["top10"]])
+        self.assertEqual(list(range(2, 12)), [x["id"] for x in d["top10tv"]])
+        self.assertNotIn("top10_more", d)
+        self.assertNotIn("top10tv_more", d)
+        self.assertEqual({"date": "2026-12-25"}, d["episodes"][-1]["next"])
+        self.assertEqual(list(range(1, 12)), [e["id"] for e in d["episodes"]])
+
+    def test_a_good_day_stays_as_it_is(self):
+        d = self.day()
+        self.assertEqual((0, 0), self.run_day(d, {}))
+        self.assertEqual(list(range(1, 11)), [x["id"] for x in d["top10"]])
+        self.assertEqual(10, len(d["episodes"]))
+
+    def test_an_older_list_without_spares(self):
+        d = {"top10": self.row("movie", 8)}
+        self.run_day(d, {})
+        self.assertEqual(8, len(d["top10"]))
+
+
+class LooksWaitTest(unittest.TestCase):
+    """A passing refusal is waited out; the day's allowance is not."""
+    def setUp(self):
+        self.saved = (enrich.ask_pictures, enrich.nap, enrich.look_waits, enrich.look_calls)
+        self.naps = []
+        enrich.nap = self.naps.append
+        enrich.look_waits = enrich.look_calls = 0
+
+    def tearDown(self):
+        enrich.ask_pictures, enrich.nap, enrich.look_waits, enrich.look_calls = self.saved
+
+    def refuse(self, times, code, body=b""):
+        left = [times]
+
+        def ask(parts):
+            if left[0]:
+                left[0] -= 1
+                raise enrich.urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(body))
+            return ["tamam"]
+        enrich.ask_pictures = ask
+
+    def test_a_minute_limit_or_busy_server_is_asked_again(self):
+        for code in (429, 503):
+            self.refuse(1, code, b"PerMinute")
+            self.assertEqual(["tamam"], enrich.gemini_looks([]))
+        self.assertEqual([enrich.LOOK_WAIT] * 2, self.naps)
+
+    def test_the_days_limit_stops_at_once(self):
+        self.refuse(1, 429, b"GenerateRequestsPerDayPerProject")
+        with self.assertRaises(enrich.Enough):
+            enrich.gemini_looks([])
+        self.assertEqual([], self.naps)
+
+    def test_waiting_has_an_end(self):
+        self.refuse(99, 429)
+        with self.assertRaises(enrich.Enough):
+            enrich.gemini_looks([])
+        self.assertEqual(enrich.LOOK_WAITS, len(self.naps))
+
+
 class LooksTest(unittest.TestCase):
     def setUp(self):
         self.saved = (enrich.look_paths, enrich.image_bytes, enrich.gemini_looks, enrich.look_calls)

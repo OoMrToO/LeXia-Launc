@@ -259,7 +259,12 @@ def gemini(rows, prompt=None, schema=None):
 # ---------- 3. Looks: which backdrop shows which genre ----------
 
 LOOK_LISTS = ("picks", "top10", "top10tv", "cinema", "local", "digital")
-MAX_LOOK_CALLS = int(os.environ.get("GEMINI_LOOK_CALLS", "12"))
+MAX_LOOK_CALLS = int(os.environ.get("GEMINI_LOOK_CALLS", "24"))
+# The free key also has a limit per minute: questions go LOOK_GAP seconds apart, and a passing refusal
+# (429 per minute, 5xx) is waited out LOOK_WAIT seconds, at most LOOK_WAITS times a day.
+LOOK_GAP = 6
+LOOK_WAIT = 65
+LOOK_WAITS = 3
 LOOK_IMAGES = 4
 LOOK_PROMPT = (
     "Sana bir filmin ya da dizinin birkaç sahne görseli (sırayla 0, 1, 2…) ve türleri veriliyor. "
@@ -277,6 +282,8 @@ LOOK_SCHEMA = {
     },
 }
 look_calls = 0
+look_waits = 0
+nap = time.sleep
 
 
 def look_key(x):
@@ -311,8 +318,35 @@ def image_bytes(path):
     return pick.fetch(f"https://image.tmdb.org/t/p/w300{path}")
 
 
+def passing(code, why):
+    """A refusal worth waiting out: too many a minute or a busy server, not the day's allowance."""
+    return code >= 500 or (code == 429 and "PerDay" not in why)
+
+
 def gemini_looks(parts):
-    """One question with pictures; the same models and limits as [gemini]."""
+    """One question with pictures; a passing refusal is waited out and asked again."""
+    global look_waits
+    while True:
+        if look_calls:
+            nap(LOOK_GAP)
+        try:
+            return ask_pictures(parts)
+        except urllib.error.HTTPError as e:
+            try:
+                why = e.read().decode("utf-8", "replace")
+            except Exception:
+                why = ""
+            if passing(e.code, why) and look_waits < LOOK_WAITS:
+                look_waits += 1
+                nap(LOOK_WAIT)
+                continue
+            if e.code in (400, 401, 403, 429):
+                raise Enough(f"Gemini {e.code} {why[:300]}")
+            raise
+
+
+def ask_pictures(parts):
+    """The request itself, with the same models as [gemini]."""
     global look_calls
     if look_calls >= MAX_LOOK_CALLS:
         raise Enough("görsel tavanı")
@@ -337,8 +371,6 @@ def gemini_looks(parts):
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 continue
-            if e.code in (400, 401, 403, 429):
-                raise Enough(f"Gemini {e.code}")
             raise
         text = "".join(p.get("text", "") for c in answer.get("candidates") or []
                        for p in (c.get("content") or {}).get("parts") or [])
@@ -503,6 +535,8 @@ ROWS = {
     "soon": "Yakında vizyona girecek filmler (henüz çıkmamış)",
     "platform_soon": "Platformlara yakında gelecek yapımlar",
 }
+TOP_ROWS = ("top10", "top10tv")
+TOP_SIZE = 10
 OUT_ROWS = ("top10", "top10tv", "picks")  # pick.py lets nothing unreleased in; checked again here
 BANDS = ["Genel", "7+", "13+", "16+", "18+"]
 CHECK_BATCH = 40
@@ -569,6 +603,26 @@ def check(d, cache, today, ask=True):
     return asked
 
 
+def take_reserves(d):
+    """Puts pick.py's spare titles behind their Top 10, so they are fixed and checked like the rest."""
+    for row in TOP_ROWS:
+        more = d.pop(row + "_more", None) or []
+        have = {kid(x) for x in d.get(row) or []}
+        d[row] = (d.get(row) or []) + [x for x in more if kid(x) not in have]
+
+
+def cut_tops(d, today):
+    """Back to ten each; a series that came in from the spares gets its line in the new-episode dates."""
+    for row in TOP_ROWS:
+        d[row] = (d.get(row) or [])[:TOP_SIZE]
+    eps = d.setdefault("episodes", [])
+    have = {e.get("id") for e in eps}
+    for x in d["top10tv"]:
+        if x.get("id") not in have:
+            eps.append({"id": x["id"], "title": x.get("title", ""), "backdrop": x.get("backdrop", ""), "seen": today,
+                        "next": x.get("next_ep") or {}, "last": x.get("last_ep") or {}})
+
+
 def apply_check(d, cache, today):
     """Takes off rows what plainly does not belong there; raises a too-low age badge. Never empties a row."""
     gone, certs = [], 0
@@ -577,6 +631,8 @@ def apply_check(d, cache, today):
         keep = []
         drops = 0
         for x in films:
+            if row in TOP_ROWS and len(keep) == TOP_SIZE:
+                break  # full: the spares left over are not needed
             v = cache.get(f"chk:{row}:{kid(x)}") or {}
             late = row in OUT_ROWS and (x.get("release") or "") > today
             wrong_kind = (row == "top10" and kid(x).startswith("tv:")) or (row == "top10tv" and kid(x).startswith("movie:"))
@@ -628,24 +684,26 @@ def main():
     today = datetime.date.today().isoformat()
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
+    take_reserves(d)
     fixed = free_fixes(d) if pick.TMDB else 0
     try:
         with open(CACHE, encoding="utf-8") as f:
             cache = json.load(f)
     except Exception:
         cache = {}
-    asked = checked = looked = 0
+    asked = looked = 0
+    checked = check(d, cache, today, ask=bool(KEY))
+    # Before the other questions: none is spent on a title that leaves its row or on an unused spare.
+    dropped, certs = apply_check(d, cache, today)
+    cut_tops(d, today)
     if KEY:
-        checked = check(d, cache, today)
         asked = ask_all(d, cache, today)
         if pick.TMDB:
             looked = ask_looks(d, cache, today)
     else:
-        check(d, cache, today, ask=False)
         print("GEMINI_KEY yok: yalnızca TMDB düzeltmeleri.")
     applied = apply(d, cache)
     looks = apply_looks(d, cache)
-    dropped, certs = apply_check(d, cache, today)
     cut = (datetime.date.today() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     cache = {k: v for k, v in cache.items() if v.get("seen", "") >= cut}
     save(CACHE, cache)
