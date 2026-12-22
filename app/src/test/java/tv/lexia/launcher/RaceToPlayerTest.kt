@@ -207,7 +207,9 @@ class RaceToPlayerTest {
             val p = model.exoPlayer
             said = "state=${p?.playbackState} playing=${p?.isPlaying} at=${p?.currentPosition} of=${p?.duration} " +
                 "heard=${heard.get()} error=${p?.playerError} said=${model.uiState.value.error}"
-            p != null && p.playbackState == Player.STATE_READY && p.isPlaying && p.currentPosition > 3_000 && heard.get() > 8_000
+            // On a slow machine the short film may be over between two looks: played to its end counts as well.
+            p != null && p.playerError == null && p.currentPosition > 3_000 && heard.get() > 8_000 &&
+                (p.playbackState == Player.STATE_READY && p.isPlaying || p.playbackState == Player.STATE_ENDED)
         }
         assertTrue("it does not play: $said", plays)
         assertEquals(addresses[winner], model.exoPlayer!!.currentMediaItem!!.localConfiguration!!.uri.toString())
