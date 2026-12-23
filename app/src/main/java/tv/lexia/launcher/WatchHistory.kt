@@ -38,6 +38,15 @@ internal class WatchHistory(context: Context) {
         return list
     }
 
+    /**
+     * "Yarım kalanlar", the same on every page: what was left half way or between two episodes, but for what the
+     * owner took out by hand ([off]: [Prefs.contOff]); last played first. Those left for a month are ABANDONED.
+     */
+    fun going(store: MediaPlaybackStore, off: Map<String, Long>): List<Pair<Pick, WatchState>> = entries()
+        .filter { e -> !Remote.isHidden(e.pick) && (off[e.pick.key] ?: -1L) < e.playedAt }
+        .map { e -> e.pick to WatchState.of(store, e, e.pick) }
+        .filter { it.second.continues }
+
     /** The records as written, a title kept twice still twice ([TitleIds] brings them together). */
     internal fun entriesAsKept(): List<Entry> {
         val a = read(KEY_TITLES)

@@ -1,0 +1,280 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.app.Application
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.text.SimpleDateFormat
+import java.time.Duration
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * The pages that did not know what the owner watches (kullanıcı, 23 Aralık: "hepsini yap"): Takvim, Hafta sonu,
+ * Arama, Afiş duvarı, Keşfet and the screensaver, each opened with a few titles watched.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class OwnerPagesTest {
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+    private val store get() = MediaPlaybackStore(app)
+    private val min = 60_000L
+    private val day = 24 * 60 * min
+
+    private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    private fun settle(times: Int = 20) { for (i in 1..times) { Thread.sleep(40); idle(40) } }
+    private fun views(root: View): List<View> =
+        listOf(root) + if (root is ViewGroup) (0 until root.childCount).flatMap { views(root.getChildAt(it)) } else emptyList()
+    private fun texts(root: View) = views(root).filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }
+    private fun said(root: View) = texts(root).map { it.text.toString() }
+    private fun cut(root: View) = texts(root)
+        .filter { t -> t.layout?.let { l -> (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } } == true }.map { it.text.toString() }
+    private val Activity.page: View get() = window.decorView
+
+    private fun date(inDays: Int): String = Calendar.getInstance().let { c ->
+        c.add(Calendar.DAY_OF_YEAR, inDays)
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
+    }
+
+    private fun next(inDays: Int, season: Int, episode: Int) = Episodes.Next(date(inDays), season, episode)
+
+    private fun title(n: Int, name: String, kind: String, digital: String = "") = Pick(
+        title = name, meta = "", overview = "", backdrop = "/sahip$n.jpg", reason = "", trailer = "", logo = "", imdb = 7.5, year = "2025",
+        genres = listOf("Dram"), runtime = 100, kind = kind, id = 770_000 + n, imdbId = "tt7700$n", poster = "/afis$n.jpg", digital = digital
+    )
+
+    /** A series watched up to its 12th episode of the 10th season. */
+    private fun series(n: Int, name: String) = title(n, name, "tv").also { p ->
+        for (e in 11..12) { store.finish("tt7700$n:10:$e"); store.saveLast(p.key, "tt7700$n:10:$e") }
+    }
+
+    private fun film(n: Int, name: String, digital: String = "") = title(n, name, "movie", digital)
+
+    private fun finished(p: Pick) = p.also { store.finish(it.imdbId); store.saveLast(it.key, it.imdbId) }
+
+    private fun halfway(p: Pick) = p.also { store.save(it.imdbId, 40 * min, 100 * min); store.saveLastPlayed(it.key, it.imdbId, 40 * min) }
+
+    /** In İzlediklerim, played [days] ago. */
+    private fun played(vararg titles: Pair<Pick, Int>) = WatchHistory::class.java.getDeclaredMethod("write", List::class.java).apply { isAccessible = true }
+        .invoke(WatchHistory(app), titles.map { (p, days) -> WatchHistory.Entry(p, System.currentTimeMillis() - days * day, 0L) })
+
+    private fun prefix(key: String) = MediaPlaybackStore::class.java.getDeclaredMethod("prefix", String::class.java).apply { isAccessible = true }.invoke(store, key) as String
+
+    private fun list(vararg rows: Pair<String, List<Pick>>, shows: List<Pair<Pick, Episodes.Next>> = emptyList()) {
+        val o = JSONObject().put("date", date(0))
+        for ((name, films) in rows) o.put(name, JSONArray(films.map { it.toJson() }))
+        o.put("episodes", JSONArray(shows.map { (p, n) -> JSONObject().put("id", p.id).put("title", p.title).put("backdrop", p.backdrop)
+            .put("next", JSONObject().put("date", n.date).put("season", n.season).put("episode", n.episode)) }))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+    }
+
+    private fun <T : Activity> open(page: Class<T>): Pair<ActivityController<T>, T> {
+        val c = Robolectric.buildActivity(page)
+        c.create().start().postCreate(null).resume()
+        val a = c.get()
+        Activity::class.java.getDeclaredField("mDecor").apply { isAccessible = true }.set(a, a.window.decorView)
+        Activity::class.java.getDeclaredMethod("makeVisible").apply { isAccessible = true }.invoke(a)
+        settle()
+        return c to a
+    }
+
+    private fun close(c: ActivityController<*>) { c.get().finish(); c.pause().stop().destroy() }
+
+    private fun clean() {
+        for (file in listOf("launcher", MediaPlaybackStore.FILE_NAME, WatchHistory.FILE)) app.getSharedPreferences(file, 0).edit().clear().commit()
+        SeasonWatch.remember(JSONObject())
+        PageSaver.films = emptyList()
+        SearchActivity.pool = emptyList()
+    }
+
+    @Before fun setUp() {
+        // As on the TV: a remote, no touch.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        clean()
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        Prefs(app).heroTrailer = false
+    }
+
+    @After fun tearDown() {
+        Net.onlyHosts = null
+        clean()
+    }
+
+    /** The card of [name] in the calendar: its words, the date first. */
+    private fun card(root: View, name: String): List<String>? =
+        texts(root).firstOrNull { it.text.toString() == name && it.parent !== null && (it.parent as ViewGroup).childCount == 3 }
+            ?.let { said(it.parent as View) }
+
+    @Test fun theCalendarKnowsTheSeriesWatchedAndWhatWasMissed() {
+        // Watched in LeXia only: in no list of the day, nor in Listem.
+        val coming = series(1, "İzlenen Dizi").also { Episodes.own(it.id, next(-3, 10, 12), next(4, 10, 13)) }
+        val missed = series(2, "Kaçan Dizi").also { Episodes.own(it.id, next(-1, 10, 14), next(6, 10, 15)) }
+        val begun = series(3, "Bu Akşamki Dizi").also {
+            Episodes.own(it.id, next(-7, 10, 12), next(0, 10, 13))
+            store.save("tt77003:10:13", 10 * min, 45 * min)
+        }
+        // Three new ones not opened: it is not told any more.
+        val quiet = series(4, "Bırakılan Dizi").also { Episodes.own(it.id, next(-1, 10, 15), null) }
+        SeasonWatch.remember(JSONObject().put("${quiet.id}", JSONObject().put("past", JSONArray(listOf("10:12", "10:13", "10:14")))))
+        val listem = title(5, "Listedeki Dizi", "tv").also { Episodes.own(it.id, null, next(20, 1, 1)) }
+        Prefs(app).watchlist = listOf(listem)
+        played(coming to 3, missed to 8, begun to 0, quiet to 30)
+        val today = title(6, "Günün Dizisi", "tv")
+        val seen = finished(film(7, "İzlenmiş Film", digital = date(-2)))
+        list("digital" to listOf(seen, film(8, "Yeni Film", digital = date(-2))), shows = listOf(today to next(4, 3, 2), begun to next(0, 10, 13)))
+
+        val (c, a) = open(CalendarActivity::class.java)
+        val said = said(a.page)
+        assertTrue("$said", card(a.page, "İzlenen Dizi")!!.last() == "10. sezon 13. bölüm  ·  İzliyorsun")
+        assertTrue("$said", card(a.page, "Günün Dizisi")!!.last() == "3. sezon 2. bölüm")
+        assertTrue("$said", card(a.page, "Listedeki Dizi")!!.last() == "1. sezon 1. bölüm  ·  Listem'de")
+        assertTrue("yours first on its day: $said", said.indexOf("İzlenen Dizi") < said.indexOf("Günün Dizisi"))
+        assertTrue("$said", card(a.page, "Kaçan Dizi")!!.last() == "2 bölüm seni bekliyor")
+        assertTrue("missed, before a film: $said", said.indexOf("Kaçan Dizi") < said.indexOf("Yeni Film"))
+        for (gone in listOf("Bu Akşamki Dizi", "Bırakılan Dizi", "İzlenmiş Film")) assertTrue("$gone: $said", gone !in said)
+        assertEquals(emptyList<String>(), cut(a.page).filter { "bölüm" in it })
+
+        // "Seninkiler": only these.
+        texts(a.page).first { it.text.toString() == "Seninkiler" }.performClick()
+        settle(5)
+        val mine = said(a.page)
+        assertTrue("$mine", "İzlenen Dizi" in mine && "Kaçan Dizi" in mine && "Listedeki Dizi" in mine && "Günün Dizisi" !in mine && "Yeni Film" !in mine)
+
+        // Both watched from its page: gone when the calendar is back, the remote still on a card.
+        fun cardOf(name: String) = (texts(a.page).first { it.text.toString() == name && (it.parent as ViewGroup).childCount == 3 }.parent as ViewGroup)
+        assertTrue(cardOf("Kaçan Dizi").getChildAt(0).requestFocus())
+        c.pause()
+        for (e in 13..14) { store.finish("tt77002:10:$e"); store.saveLast(missed.key, "tt77002:10:$e") }
+        c.resume()
+        settle()
+        val back = said(a.page)
+        assertTrue("$back", card(a.page, "Kaçan Dizi")!!.last() == "10. sezon 15. bölüm  ·  İzliyorsun")
+        assertTrue("$back", back.none { "KAÇIRDIKLARIN" in it })
+        assertTrue("the same series: ${a.currentFocus}", cardOf("Kaçan Dizi").getChildAt(0).isFocused)
+        close(c)
+    }
+
+    @Test fun theWeekendPageHasEverythingLeftHalfWay() {
+        val own = halfway(film(11, "Listede Olmayan Film"))
+        val listed = halfway(film(12, "Günün Yarım Filmi"))
+        val off = halfway(film(13, "Çıkarılan Film"))
+        val old = halfway(film(14, "Unutulan Film"))
+        val series = series(15, "Süren Dizi").also { store.saveSeasons(it.key, mapOf(10 to 20)) }
+        // Left two months ago: "Eskiler", not for this weekend.
+        app.getSharedPreferences(MediaPlaybackStore.FILE_NAME, 0).let { sp ->
+            val at = store.updatedAt(old.imdbId) - 60 * day
+            sp.edit().putLong(sp.all.keys.first { it.endsWith("_updated") && it.startsWith(prefix(old.imdbId)) }, at).commit()
+        }
+        played(own to 1, listed to 2, off to 3, series to 1, old to 60)
+        Prefs(app).contOff = mapOf(off.key to System.currentTimeMillis())
+        list("picks" to listOf(listed, off, film(16, "Yeni Film")))
+        val (c, a) = open(WeekendActivity::class.java)
+        val sections = WeekendActivity::class.java.getDeclaredField("sections").apply { isAccessible = true }.get(a) as List<*>
+        fun field(o: Any, name: String) = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o)
+        val left = sections.firstOrNull { field(it!!, "label") == "YARIM KALANLAR" }?.let { field(it, "items") as List<*> }.orEmpty()
+            .map { (field(it!!, "film") as Pick).title to field(it, "line") }
+        assertEquals(setOf("Listede Olmayan Film" to "Yarım kaldı  ·  %40 izlendi", "Günün Yarım Filmi" to "Yarım kaldı  ·  %40 izlendi",
+            "Süren Dizi" to "Sıradaki  ·  S10 · B13"), left.toSet())
+        close(c)
+    }
+
+    @Test fun searchAndTheWallSayWhatWasWatched() {
+        val seen = finished(film(21, "Biten Film"))
+        val byHand = film(22, "İzledim Denen Film")
+        Prefs(app).watched = setOf(byHand.key)
+        val half = halfway(film(23, "Yarım Film"))
+        val new = film(24, "Yeni Film")
+        SearchActivity.pool = listOf(seen, byHand, half, new)
+        val (c, a) = open(SearchActivity::class.java)
+        assertEquals(2, said(a.page).count { it == "İzledin" })
+        // Finished from its page: the mark is there when the page is back.
+        c.pause()
+        finished(half)
+        c.resume()
+        settle(3)
+        assertEquals(3, said(a.page).count { it == "İzledin" })
+        close(c)
+
+        val going = series(25, "Süren Dizi").also { store.saveSeasons(it.key, mapOf(10 to 20)) }
+        list("picks" to listOf(seen, byHand, new), "top10tv" to listOf(going))
+        val (c2, wall) = open(PosterWallActivity::class.java)
+        assertEquals("${said(wall.page)}", 2, said(wall.page).count { it == "İzledin" })
+        c2.pause()
+        finished(new)
+        c2.resume()
+        settle(3)
+        assertEquals(3, said(wall.page).count { it == "İzledin" })
+        texts(wall.page).first { it.text.toString() == "Diziler" }.performClick()
+        settle(5)
+        assertTrue("${said(wall.page)}", "Sırada  S10 · B13" in said(wall.page))
+        close(c2)
+    }
+
+    @Test fun exploreSaysWhatWasWatched() {
+        val seen = finished(film(31, "Biten Film"))
+        val films = listOf(seen) + (32..42).map { film(it, "Film $it") }
+        list("picks" to films, "top10" to films.take(10), "platforms" to films)
+        val (c, a) = open(ExploreActivity::class.java)
+        settle(30)
+        assertTrue("${said(a.page)}", said(a.page).any { it == "İzledin" })
+        close(c)
+    }
+
+    /** "KAÇIRMA" over a film watched to its end. */
+    @Test fun theScreensaverLeavesOutWhatWasWatched() {
+        val seen = finished(film(51, "Biten Film"))
+        val byHand = film(52, "İzledim Denen Film")
+        Prefs(app).watched = setOf(byHand.key)
+        Prefs(app).saverContent = "mix"
+        val half = halfway(film(53, "Yarım Film"))
+        val new = film(54, "Yeni Film")
+        val over = series(55, "Biten Dizi").also { store.saveSeasons(it.key, mapOf(10 to 12)) }
+        val all = listOf(seen, byHand, half, new)
+        val home = Robolectric.buildActivity(MainActivity::class.java).create().get()
+        settle(5)
+        fun set(name: String, v: Any) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(home, v)
+        set("cinema", all)
+        set("top10tv", listOf(over))
+        set("genrePools", listOf("Dram" to all))
+        @Suppress("UNCHECKED_CAST")
+        val films = MainActivity::class.java.getDeclaredMethod("saverFilms").apply { isAccessible = true }.invoke(home) as List<Pick>
+        assertEquals(setOf("Yarım Film", "Yeni Film"), films.map { it.title }.toSet())
+        home.finish()
+
+        // Over another page: a film finished since the home screen was left.
+        PageSaver.films = all
+        val (c, saver) = open(SaverActivity::class.java)
+        @Suppress("UNCHECKED_CAST")
+        val shown = SaverActivity::class.java.getDeclaredField("films").apply { isAccessible = true }.get(saver) as List<Pick>
+        assertEquals(setOf("Yarım Film", "Yeni Film"), shown.map { it.title }.toSet())
+        close(c)
+        // All watched: they come as before, not a black screen.
+        PageSaver.films = listOf(seen, byHand)
+        val (c2, last) = open(SaverActivity::class.java)
+        assertEquals(2, (SaverActivity::class.java.getDeclaredField("films").apply { isAccessible = true }.get(last) as List<*>).size)
+        close(c2)
+    }
+}

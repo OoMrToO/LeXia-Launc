@@ -443,6 +443,21 @@ class SearchActivity : Activity() {
     // ---------- Genres ----------
 
     private var prefsCache: Prefs? = null
+
+    private val playback by lazy { MediaPlaybackStore(this) }
+    private var seenChanges = MediaPlaybackStore.changes
+    /** Titles marked "İzledim", for the posters. */
+    private var watchedKeys: Set<String> = emptySet()
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the player or a film's page: the posters say what was watched since.
+        val watched = prefs().watched
+        if (MediaPlaybackStore.changes == seenChanges && watched == watchedKeys) return
+        seenChanges = MediaPlaybackStore.changes
+        watchedKeys = watched
+        WatchMarks.dressAgain(ui, titlesRow, playback, watched)
+    }
     private fun prefs() = prefsCache ?: Prefs(this).also { prefsCache = it }
 
     private fun showGenres(on: Boolean) {
@@ -581,9 +596,8 @@ class SearchActivity : Activity() {
             posterTones[p.key] = c
             if (peekFor == p.key && c != 0) HomeLook.tintTitle(peekTitle, c)
         }
-        ui.risingBadge(poster, p)
-        // "4K UHD" top right and "TR Dublaj" bottom right, as in Keşfet (17 Aralık).
-        TrMarks.addBadge(ui, poster, p)
+        // "4K UHD" top right and "TR Dublaj" bottom right, as in Keşfet (17 Aralık); watched, or where it was left.
+        if (!WatchMarks.dress(ui, poster, p, playback, watchedKeys)) ui.risingBadge(poster, p)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The name and facts show under the row for the chosen one (showPeek), not under each poster.
         poster.contentDescription = p.title

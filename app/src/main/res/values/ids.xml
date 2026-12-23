@@ -19,4 +19,6 @@
     <item name="lexia_anim" type="id" />
     <item name="lexia_idle_ink" type="id" />
     <item name="focus_guard" type="id" />
+    <!-- A poster's marks (İzledin, where it was left, its badges), and on the poster itself how to draw them (WatchMarks.dress). -->
+    <item name="lexia_mark" type="id" />
 </resources>

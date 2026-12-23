@@ -90,6 +90,9 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         return Episodes.recent(p, OUT_DAYS) to coming
     }
 
+    /** The last episode of [p] out in the last two months, and the one coming (null once it is opened or on the sources). */
+    fun airing(p: Pick): Pair<Episodes.Next?, Episodes.Next?> = if (!p.isSeries) null to null else dates(p, ids(p))
+
     /** Where [p] was left, or null when no episode of it was opened in LeXia. */
     fun place(p: Pick): Place? = if (!p.isSeries) null else ids(p).let { place(p, it, Ep.of(dates(p, it).first)) }
 
