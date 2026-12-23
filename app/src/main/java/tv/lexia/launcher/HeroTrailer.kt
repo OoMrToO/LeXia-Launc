@@ -214,7 +214,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     private fun play(source: TrailerSource, mine: Int) {
         onWeb = false
-        cutAt = source.endAt.takeIf { it > 0 } ?: if ("netflix" in source.channel.lowercase()) -13_000L else 0L
+        shownSource = source
         val texture = TextureView(activity).apply { alpha = 0f }
         stage.addView(texture, FrameLayout.LayoutParams(-1, -1))
         view = texture
@@ -296,7 +296,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             if (withSound && source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
             else picture
         )
-        if (resumeAt > 0L) exo.seekTo(resumeAt)
+        // Past the channel's own logo (Box Office Türkiye).
+        val from = maxOf(resumeAt, TrailerTrim.start(source.channel, source.title))
+        if (from > 0L) exo.seekTo(from)
         exo.prepare()
         exo.playWhenReady = true
     }
@@ -312,11 +314,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 if (mine != token) return
                 val p = player ?: return
                 // The end card ("SUBSCRIBE", "abone ol") is not shown: the trailer ends where it starts.
-                val end = when {
-                    cutAt > 0 -> minOf(cutAt, p.duration)
-                    cutAt < 0 && p.duration > 60_000 -> p.duration + cutAt
-                    else -> p.duration
-                }
+                val end = shownSource?.let { TrailerTrim.end(it.channel, it.title, p.duration, it.endAt) }
+                    ?.takeIf { it > 0 }?.coerceAtMost(p.duration) ?: p.duration
                 val left = end - p.currentPosition
                 if (p.duration > 10_000 && left <= END_FADE_MS) {
                     endSoftly(mine)
@@ -327,8 +326,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         }, 1_000)
     }
 
-    /** Where this trailer ends (ms; 0 its real end; negative: that much before the end). */
-    private var cutAt = 0L
+    /** The trailer in LeXia's own player: its channel, title and end screen say where it ends ([TrailerTrim]). */
+    private var shownSource: TrailerSource? = null
 
     private fun endSoftly(mine: Int) {
         if (onWeb) {
