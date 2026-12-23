@@ -314,10 +314,24 @@ def imdb_ratings(ids):
     return found
 
 
+# TMDB's own words for where a story comes from; LeXia writes "Gerçek olaylardan" and "Kitaptan uyarlama".
+BASED = {
+    "true": {"based on true story", "based on true events", "based on memoir or autobiography"},
+    "book": {"based on novel or book", "based on young adult novel", "based on children's book"},
+}
+
+
+def based_on(d):
+    """["true", "book"], from the keywords of a TMDB record (films keep them under "keywords", series under "results")."""
+    kw = d.get("keywords") or {}
+    names = {(k.get("name") or "").strip().lower() for k in kw.get("keywords") or kw.get("results") or []}
+    return [kind for kind, words in BASED.items() if names & words]
+
+
 def details_of(c):
     """Runtime, tagline, director, cast and similar films for the detail page."""
     try:
-        extra = "credits,recommendations,watch/providers,external_ids" + (",release_dates" if c["type"] == "movie" else ",content_ratings")
+        extra = "credits,recommendations,watch/providers,external_ids,keywords" + (",release_dates" if c["type"] == "movie" else ",content_ratings")
         d = tmdb(f'{c["type"]}/{c["id"]}', language="tr-TR", append_to_response=extra)
     except Exception:
         return {}
@@ -374,6 +388,9 @@ def details_of(c):
         "seasons": d.get("number_of_seasons") or 0,
         # A series that has finished (ended or cancelled): all of it can be watched now.
         "ended": c["type"] == "tv" and d.get("status") in ("Ended", "Canceled"),
+        # Stopped, not finished: LeXia says so before it is started, and it is not among the finished ones.
+        "canceled": c["type"] == "tv" and d.get("status") == "Canceled",
+        "based": based_on(d),
         "tagline": d.get("tagline") or "",
         "director": director,
         "cast": cast,
@@ -1085,6 +1102,8 @@ def yerli_tv(today, full):
         pick = dict(full(info(m, "tv")))
         pick["seasons"] = d.get("number_of_seasons") or 0
         pick["ended"] = not d.get("in_production", True)
+        if d.get("status") == "Canceled":
+            pick["canceled"] = True
         pick["provider"] = channel
         shows.append({"pick": pick, "channel": channel, "first": d.get("first_air_date") or "",
                       "last": yerli_episode(d.get("last_episode_to_air")),
@@ -1320,6 +1339,11 @@ def entry(c, names, full):
     e["seasons"] = d.get("seasons", 0)
     if d.get("ended"):
         e["ended"] = True
+    if d.get("canceled"):
+        e["canceled"] = True
+    # Written even when empty: the TV does not ask again. Left out when TMDB did not answer.
+    if "based" in d:
+        e["based"] = d["based"]
     e["release"] = d.get("release") or c.get("release_date", "")
     e["tagline"] = d.get("tagline", "")
     e["cert"] = d.get("cert", "")

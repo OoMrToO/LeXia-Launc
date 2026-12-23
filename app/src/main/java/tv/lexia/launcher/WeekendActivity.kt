@@ -428,7 +428,7 @@ class WeekendActivity : Activity() {
 
         // A series that has finished, short enough for one weekend.
         val all = (list("top10tv") + list("platforms") + list("picks") + list("local")).distinctBy { it.key }
-        val finish = all.filter { it.isSeries && it.ended && it.seasons in 1..2 && it.key !in skip }
+        val finish = all.filter { it.isSeries && it.whole && it.seasons in 1..2 && it.key !in skip }
             .sortedByDescending { it.imdb }
             .map { Item(it, "Tamamı yayında  ·  ${it.seasons} sezon") }
         if (finish.isNotEmpty()) out.add(Section("BU HAFTA SONU BİTİR", "Bitir", finish.take(8)))

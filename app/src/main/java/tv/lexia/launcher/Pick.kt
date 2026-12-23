@@ -70,7 +70,11 @@ class Pick(
      */
     val ownBackdrop: String = "",
     /** The title's pictures and the genre each shows (pick.json "looks"); empty for most titles. */
-    val looks: List<Looks.Look> = emptyList()
+    val looks: List<Looks.Look> = emptyList(),
+    /** A series that was stopped, not finished (cancelled on TMDB); [ended] is set as well. */
+    val canceled: Boolean = false,
+    /** Where the story comes from: "true" (real events), "book"; empty when neither, null when not known yet. */
+    val based: List<String>? = null
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
@@ -78,6 +82,15 @@ class Pick(
 
     /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
     val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
+
+    /** A series told to its end: finished and not cancelled. */
+    val whole: Boolean get() = ended && !canceled
+
+    /** "Gerçek olaylardan", "Kitaptan uyarlama" or both; empty when neither or not known. */
+    val origin: String get() = listOfNotNull(
+        "Gerçek olaylardan".takeIf { based?.contains("true") == true },
+        "Kitaptan uyarlama".takeIf { based?.contains("book") == true }
+    ).joinToString("   ·   ")
 
     /** The picture this title is known by (keys, records, matching): its own, whatever is shown. */
     val identityBackdrop: String get() = ownBackdrop.ifEmpty { givenBackdrop }
@@ -138,6 +151,8 @@ class Pick(
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
+        .also { o -> if (canceled) o.put("canceled", true) }
+        .also { o -> based?.let { o.put("based", JSONArray(it)) } }
         .also { o -> if (looks.isNotEmpty()) o.put("looks", JSONArray(looks.map { JSONObject().put("b", it.path).put("g", it.raw) })) }
 
     /**
@@ -227,7 +242,9 @@ class Pick(
                 x.optBoolean("season_new", false),
                 x.optDouble("tmdb", 0.0),
                 if (shown != own) own else "",
-                looks
+                looks,
+                x.optBoolean("canceled", false),
+                x.optJSONArray("based")?.let { a -> strings(a).filter { it == "true" || it == "book" }.distinct() }
             )
         }
     }

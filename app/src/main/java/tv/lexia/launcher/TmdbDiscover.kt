@@ -577,6 +577,45 @@ internal object TmdbDiscover {
         return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
+    /** What TMDB calls a story from real events, or from a book; pick.py's BASED has the same words. */
+    private val TRUE_STORY = setOf("based on true story", "based on true events", "based on memoir or autobiography")
+    private val FROM_BOOK = setOf("based on novel or book", "based on young adult novel", "based on children's book")
+
+    /** Into [out]: where the story of [o] (a TMDB record with its keywords) comes from, and whether it was cancelled. */
+    private fun putOrigins(p: Pick, o: JSONObject, out: JSONObject) {
+        if (p.isSeries && o.optString("status") == "Canceled") out.put("ended", true).put("canceled", true)
+        if (p.based != null) return
+        // Films keep them under "keywords", series under "results". No list at all: not known.
+        val list = o.optJSONObject("keywords")?.let { it.optJSONArray("keywords") ?: it.optJSONArray("results") } ?: return
+        val names = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("name")?.trim()?.lowercase(java.util.Locale.ROOT) }
+        out.put("based", org.json.JSONArray(listOfNotNull(
+            "true".takeIf { names.any { it in TRUE_STORY } },
+            "book".takeIf { names.any { it in FROM_BOOK } }
+        )))
+    }
+
+    /** [p] with only that ([putOrigins]): one small answer, for a title that has everything else. */
+    fun origins(p: Pick): Pick? {
+        if (p.id <= 0) return null
+        val o = get("${if (p.isSeries) "tv" else "movie"}/${p.id}", mapOf("append_to_response" to "keywords")) ?: return null
+        val out = p.toJson()
+        putOrigins(p, o, out)
+        return try { Pick.from(out) } catch (e: Exception) { null }
+    }
+
+    @Volatile private var trueStoryId = 0
+
+    /** Films or series told from real events, the popular ones first (Keşfet's "Gerçek hikâyeler"). */
+    fun trueStories(kind: String, page: Int): List<Pick> {
+        if (trueStoryId <= 0) trueStoryId = SpecialDays.keyword("based on true story") ?: return emptyList()
+        return discover(kind, page, mapOf(
+            "sort_by" to "popularity.desc",
+            "vote_count.gte" to if (kind == "tv") "80" else "400",
+            "with_keywords" to "$trueStoryId",
+            (if (kind == "tv") "first_air_date.lte" else "primary_release_date.lte") to today()
+        ))
+    }
+
     /** A scene in the film's credits, from TMDB's keywords: 1 = during them, 2 = after them, 3 = both. */
     fun creditsScene(p: Pick): Int {
         if (p.id <= 0 || p.isSeries) return 0
@@ -695,7 +734,7 @@ internal object TmdbDiscover {
         if (p.id <= 0) return null
         val kind = if (p.isSeries) "tv" else "movie"
         val o = get("$kind/${p.id}", mapOf(
-            "append_to_response" to "videos,images,external_ids,credits",
+            "append_to_response" to "videos,images,external_ids,credits,keywords",
             // Not only Turkish and English: a new Korean or Spanish film often has only its own (17 Aralık).
             "include_video_language" to "tr,en,null,ko,es,ja,fr,de,it,hi,pt,zh,da,sv,no,pl",
             "include_image_language" to "tr,en,null"
@@ -788,6 +827,7 @@ internal object TmdbDiscover {
         if (kind == "tv" && !p.ended) {
             if (o.optString("status") in setOf("Ended", "Canceled")) out.put("ended", true)
         }
+        putOrigins(p, o, out)
         if (kind == "tv" && p.seasons <= 0) out.put("seasons", o.optInt("number_of_seasons"))
         if (p.imdbId.isBlank()) {
             o.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { it.startsWith("tt") }?.let { out.put("imdb_id", it) }

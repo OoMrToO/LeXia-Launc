@@ -192,7 +192,10 @@ class OwnerPagesTest {
         }
         played(own to 1, listed to 2, off to 3, series to 1, old to 60)
         Prefs(app).contOff = mapOf(off.key to System.currentTimeMillis())
-        list("picks" to listOf(listed, off, film(16, "Yeni Film")))
+        // One season each: told to its end, and cancelled half way.
+        fun short(n: Int, name: String, canceled: Boolean) =
+            Pick.from(title(n, name, "tv").toJson().put("seasons", 1).put("ended", true).put("canceled", canceled))
+        list("picks" to listOf(listed, off, film(16, "Yeni Film"), short(17, "Biten Dizi", false), short(18, "İptal Edilen Dizi", true)))
         val (c, a) = open(WeekendActivity::class.java)
         val sections = WeekendActivity::class.java.getDeclaredField("sections").apply { isAccessible = true }.get(a) as List<*>
         fun field(o: Any, name: String) = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o)
@@ -200,6 +203,8 @@ class OwnerPagesTest {
             .map { (field(it!!, "film") as Pick).title to field(it, "line") }
         assertEquals(setOf("Listede Olmayan Film" to "Yarım kaldı  ·  %40 izlendi", "Günün Yarım Filmi" to "Yarım kaldı  ·  %40 izlendi",
             "Süren Dizi" to "Sıradaki  ·  S10 · B13"), left.toSet())
+        val whole = sections.firstOrNull { field(it!!, "label") == "BU HAFTA SONU BİTİR" }?.let { field(it, "items") as List<*> }.orEmpty()
+        assertEquals(listOf("Biten Dizi"), whole.map { (field(it!!, "film") as Pick).title })
         close(c)
     }
 
