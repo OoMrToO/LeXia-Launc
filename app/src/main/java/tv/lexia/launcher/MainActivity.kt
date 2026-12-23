@@ -1892,7 +1892,7 @@ class MainActivity : Activity() {
             out.add(Notice("trailer:${t.video}", R.drawable.ic_film, "Yeni fragman çıktı: ${p.title}",
                 t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.open(this, t.video, p.title) })
         }
-        for (p in prefs.reminders) {
+        for (p in openReminders()) {
             val d = daysUntil(p.release) ?: continue
             if (d !in -3..7) continue
             val t = if (d < 0) "Vizyonda: " else daysAhead(d, "vizyonda")
@@ -1903,7 +1903,7 @@ class MainActivity : Activity() {
         val remindedKeys = prefs.reminders.map { it.key }.toSet()
         val seenFilms = prefs.watched
         for (p in prefs.watchlist) {
-            if (p.isSeries || p.key in remindedKeys || p.key in seenFilms) continue
+            if (p.isSeries || p.key in remindedKeys || filmSeen(p)) continue
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..7) continue
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
@@ -1984,7 +1984,7 @@ class MainActivity : Activity() {
         listNudge()?.let { out.add(it) }
         pausedSeries()?.takeIf { n -> out.none { it.series && it.pick?.key == n.pick?.key } }?.let { out.add(it) }
         val reminded = prefs.reminders.map { it.key }.toSet()
-        for (p in soon.filter { it.key !in reminded }.take(12)) {
+        for (p in soon.filter { it.key !in reminded && !filmSeen(it) }.take(12)) {
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..3) continue
             val t = when (d) { 0 -> "Bugün vizyonda: "; 1 -> "Yarın vizyonda: "; else -> "$d gün sonra vizyonda: " }
@@ -2264,7 +2264,7 @@ class MainActivity : Activity() {
             if (episodeToday(p) != null) lines.add(R.drawable.ic_tv to "Bugün yeni bölüm: ${p.title}")
         }
         val out = soon.filter { daysUntil(it.release) == 0 }.map { it.title } +
-            prefs.reminders.filter { daysUntil(it.release) == 0 }.map { it.title }
+            openReminders().filter { daysUntil(it.release) == 0 }.map { it.title }
         if (out.isNotEmpty()) lines.add(R.drawable.ic_film to "Bugün vizyonda: " + out.distinct().take(3).joinToString(", "))
         MovieNight.get(prefs)?.takeIf { it.at > System.currentTimeMillis() && MovieNight.day(it.at).startsWith("Bu akşam") }?.let {
             lines.add(R.drawable.ic_moon to "Akşam planı ${MovieNight.time(it.at)}: ${it.film.title}")
@@ -3329,6 +3329,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** A film watched, or begun: its day in the cinemas is no news any more. */
+    private fun filmSeen(p: Pick) = p.key in prefs.watched || playback.isBegun(p.key)
+
+    /** The films to be reminded of, but for those watched since ("Vizyonda: …" came for them too, 23 Aralık); the reminder is kept. */
+    private fun openReminders(): List<Pick> = prefs.reminders.filterNot { filmSeen(it) }
+
     /** Shows "Bugün vizyonda: …" for reminded films from release day for three days. */
     private fun refreshReminder() {
         remindPill.tag = null
@@ -3339,7 +3345,7 @@ class MainActivity : Activity() {
             remindPill.setOnClickListener { openDetail(plan.film, null, null) }
             return
         }
-        val due = prefs.reminders.firstOrNull { val n = daysUntil(it.release); n != null && n in -3..0 }
+        val due = openReminders().firstOrNull { val n = daysUntil(it.release); n != null && n in -3..0 }
         if (due == null) {
             showEpisodeNotice()
             return

@@ -277,4 +277,94 @@ class OwnerPagesTest {
         assertEquals(2, (SaverActivity::class.java.getDeclaredField("films").apply { isAccessible = true }.get(last) as List<*>).size)
         close(c2)
     }
+
+    /** "Benzer filmler" on the film page, and "Platformlarda yeni" (kullanıcı, 23 Aralık: "bu 4 fikri de yap"). */
+    @Test fun similarFilmsAndPlatformsSayWhatWasWatched() {
+        val seen = finished(film(61, "Biten Film"))
+        val half = halfway(film(62, "Yarım Film"))
+        val going = series(63, "Süren Dizi").also { store.saveSeasons(it.key, mapOf(10 to 20)) }
+        val new = film(64, "Yeni Film")
+        val page = Pick.from(film(60, "Açılan Film").toJson().put("similar", JSONArray(listOf(seen, half, going, new).map { it.toJson() })))
+        val c = Robolectric.buildActivity(DetailActivity::class.java, android.content.Intent(app, DetailActivity::class.java)
+            .putExtra("film", page.toJson().toString()).putExtra("full", true))
+        c.create().start().postCreate(null).resume()
+        val a = c.get()
+        settle(30)
+        fun marks(name: String) = generateSequence(views(a.page).filterIsInstance<TextView>().first { it.text.toString() == name } as View) { it.parent as? View }
+            .drop(1).first().let { card -> views(card).filterIsInstance<TextView>().map { it.text.toString() } }
+        assertTrue("${marks("Biten Film")}", "İzledin" in marks("Biten Film"))
+        assertTrue("${marks("Süren Dizi")}", "Sırada  S10 · B13" in marks("Süren Dizi"))
+        assertTrue("${marks("Yarım Film")}", "İzledin" !in marks("Yarım Film"))
+        assertTrue("${marks("Yeni Film")}", "İzledin" !in marks("Yeni Film"))
+        // Finished meanwhile: said when the page is back, once.
+        c.pause()
+        finished(half)
+        c.resume()
+        settle(20)
+        assertEquals(1, marks("Yarım Film").count { it == "İzledin" })
+        assertEquals(1, marks("Biten Film").count { it == "İzledin" })
+        c.pause()
+        store.unfinish(seen.imdbId)
+        c.resume()
+        settle(20)
+        assertTrue("${marks("Biten Film")}", "İzledin" !in marks("Biten Film"))
+        close(c)
+
+        fun on(p: Pick) = p.toJson().put("provider", "Netflix").put("added", date(-2))
+        finished(seen)
+        val o = JSONObject().put("date", date(0)).put("platforms", JSONArray(listOf(seen, going, new).map { on(it) }))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.file(app).setLastModified(System.currentTimeMillis() + 5_000)
+        PickFile.wrote(app, o)
+        val (c2, platforms) = open(PlatformMonthActivity::class.java)
+        settle(20)
+        assertEquals("${said(platforms.page)}", 1, said(platforms.page).count { it == "İzledin" })
+        assertTrue("${said(platforms.page)}", said(platforms.page).any { "S10 · B13" in it })
+        assertEquals(emptyList<String>(), cut(platforms.page).filter { "B13" in it || "İzledin" in it })
+        c2.pause()
+        finished(new)
+        c2.resume()
+        settle(10)
+        assertEquals(2, said(platforms.page).count { it == "İzledin" })
+        close(c2)
+    }
+
+    /** Keşfet › Rastgele, series: one watched to its last episode is not offered. */
+    @Test fun theDiceLeavesOutASeriesAllWatched() {
+        val over = series(71, "Biten Dizi").also { store.saveSeasons(it.key, mapOf(10 to 12)) }
+        val byHand = title(72, "İzledim Denen Dizi", "tv")
+        Prefs(app).watched = setOf(byHand.key)
+        val going = series(73, "Süren Dizi").also { store.saveSeasons(it.key, mapOf(10 to 20)) }
+        val new = title(74, "Yeni Dizi", "tv")
+        val a = Robolectric.buildActivity(Activity::class.java).create().get()
+        fun offered() = shadowOf(a).nextStartedActivity?.getStringExtra("film")?.let { Pick.from(JSONObject(it)).title }
+        val given = HashSet<String?>()
+        Surprise.start(a, listOf(over, byHand, going, new), "Keşfet seçimlerine göre")
+        given.add(offered())
+        repeat(12) { Surprise.next(a); given.add(offered()) }
+        assertEquals(setOf<String?>("Süren Dizi", "Yeni Dizi"), given)
+        // All of them watched: nothing opens.
+        Surprise.start(a, listOf(over, byHand), "Keşfet seçimlerine göre")
+        assertEquals(null, offered())
+        a.finish()
+    }
+
+    /** "Vizyonda: …" of a film watched already (a reminder put weeks before). */
+    @Test fun aReminderEndsWhenTheFilmIsWatched() {
+        fun today(n: Int, name: String) = Pick.from(film(n, name).toJson().put("release", date(0)).put("imdb_id", "tt77000$n"))
+        val seen = finished(today(81, "Biten Film"))
+        val new = today(82, "Yeni Film")
+        Prefs(app).reminders = listOf(seen, new)
+        val home = Robolectric.buildActivity(MainActivity::class.java).create().get()
+        settle(5)
+        fun call(name: String): Any? = MainActivity::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(home)
+        fun told() = (call("notices") as List<*>).map { n -> n!!.javaClass.getDeclaredField("title").apply { isAccessible = true }.get(n) as String }
+        assertTrue("${told()}", told().any { "Yeni Film" in it } && told().none { "Biten Film" in it })
+        call("refreshReminder")
+        val pill = MainActivity::class.java.getDeclaredField("remindPill").apply { isAccessible = true }.get(home) as TextView
+        assertEquals("Bugün vizyonda: Yeni Film", pill.text.toString())
+        // Kept, not deleted: the mark taken back, it is told again.
+        assertEquals(2, Prefs(app).reminders.size)
+        home.finish()
+    }
 }
