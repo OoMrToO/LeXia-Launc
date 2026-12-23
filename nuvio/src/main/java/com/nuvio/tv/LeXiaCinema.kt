@@ -58,7 +58,7 @@ object LeXiaCinema {
     }
 
     /** "00:50'de", "23:40'ta", "21:00'de": the ending follows the last number said. */
-    internal fun clockAt(hour: Int, minute: Int): String {
+    fun clockAt(hour: Int, minute: Int): String {
         val said = if (minute > 0) minute else hour
         val end = when {
             said == 0 -> "da"
