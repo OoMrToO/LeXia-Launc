@@ -30,8 +30,6 @@ internal object WatchMarks {
         val over: Boolean get() = finished && episode == null
     }
 
-    /** From here on a film or episode closed counts as watched (the credits). */
-    const val NEARLY_DONE = 0.92f
     private const val LONG_CREDITS = 0.85f
     private const val LONG_CREDITS_MS = 10 * 60_000L
 
@@ -44,13 +42,13 @@ internal object WatchMarks {
         val last = store.last(p.key)
         if (last.isBlank()) return null
         val kept = store.progress(last)
-        // "Neredeyse bitirdin": closed in the credits (92 % and on) counts as watched; a film also
+        // "Neredeyse bitirdin": closed in the credits ([MediaPlaybackStore.atEnd]) counts as watched; a film also
         // in a long roll of credits (16 Aralık, TV: a film watched to the end stayed in "Yarım
-        // kalanlar"): 85 % and on with ten minutes or less to go.
-        val credits = kept != null && !p.isSeries && kept >= LONG_CREDITS &&
+        // kalanlar"): 85 % and on with ten minutes or less to go, unless it is known where they start.
+        val credits = store.atEnd(last) || kept != null && !p.isSeries && kept >= LONG_CREDITS && store.creditsMs(last) == 0L &&
             store.durationMs(last).let { it > 0L && it - store.resumePositionMs(last) <= LONG_CREDITS_MS }
-        val finished = store.isFinished(last) || (kept != null && kept >= NEARLY_DONE) || credits
-        val fraction = kept?.takeIf { it > 0.01f && it < NEARLY_DONE && !credits }
+        val finished = store.isFinished(last) || credits
+        val fraction = kept?.takeIf { it > 0.01f && !credits }
         if (fraction == null && !finished) {
             // An episode only looked at after one watched to its end (the next one starts by itself): the
             // series is between the two, not gone from "Yarım kalanlar" (23 Aralık).

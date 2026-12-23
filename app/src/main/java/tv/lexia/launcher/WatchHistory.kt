@@ -40,10 +40,10 @@ internal class WatchHistory(context: Context) {
 
     /**
      * "Yarım kalanlar", the same on every page: what was left half way or between two episodes, but for what the
-     * owner took out by hand ([off]: [Prefs.contOff]); last played first. Those left for a month are ABANDONED.
+     * owner took out by hand ([off]: [Prefs.contOff]) or let go of ("Diziyi bıraktım"); last played first. Those left for a month are ABANDONED.
      */
     fun going(store: MediaPlaybackStore, off: Map<String, Long>): List<Pair<Pick, WatchState>> = entries()
-        .filter { e -> !Remote.isHidden(e.pick) && (off[e.pick.key] ?: -1L) < e.playedAt }
+        .filter { e -> !Remote.isHidden(e.pick) && (off[e.pick.key] ?: -1L) < e.playedAt && !store.isLeft(e.pick.key) }
         .map { e -> e.pick to WatchState.of(store, e, e.pick) }
         .filter { it.second.continues }
 

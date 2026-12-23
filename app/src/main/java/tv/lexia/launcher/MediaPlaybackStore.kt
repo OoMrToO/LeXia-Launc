@@ -29,13 +29,14 @@ internal class MediaPlaybackStore(context: Context) {
     /**
      * Remembers where the viewer is. Answers true when that is the end of the film (the closing
      * credits count as the end): nothing is kept then, so the next start is from the beginning.
+     * [creditsMs]: where they start, when the player knows; 0: the last minutes count ([tailMs]).
      */
-    fun save(mediaKey: String, positionMs: Long, durationMs: Long): Boolean {
+    fun save(mediaKey: String, positionMs: Long, durationMs: Long, creditsMs: Long = 0L): Boolean {
         if (mediaKey.isBlank()) return false
         changes++
         val position = positionMs.coerceAtLeast(0L)
         val duration = durationMs.coerceAtLeast(0L)
-        if (duration > 0L && position >= duration - maxOf(COMPLETION_MARGIN_MS, duration * CREDITS_PERCENT / 100)) {
+        if (duration > 0L && position >= endFrom(mediaKey, duration, creditsMs)) {
             setAside(mediaKey)
             clear(mediaKey)
             return true
@@ -50,8 +51,30 @@ internal class MediaPlaybackStore(context: Context) {
             .putLong("${key}_position", position)
             .putLong("${key}_duration", duration)
             .putLong("${key}_updated", System.currentTimeMillis())
+            .apply {
+                if (creditsMs > 0L) putLong("${key}_credits", creditsMs)
+                else if (preferences.contains("${key}_credits")) remove("${key}_credits")
+            }
             .apply()
         return false
+    }
+
+    /** From here on [mediaKey] was watched: its credits when known, else its last minutes. */
+    private fun endFrom(mediaKey: String, duration: Long, creditsMs: Long): Long =
+        if (creditsMs in 1 until duration) minOf(creditsMs, duration - COMPLETION_MARGIN_MS) else duration - tailMs(mediaKey, duration)
+
+    /** Where the credits of [mediaKey] start, as the player knew when its place was kept; 0 when not known. */
+    fun creditsMs(mediaKey: String): Long {
+        if (mediaKey.isBlank()) return 0L
+        val key = prefix(mediaKey)
+        return preferences.getLong("${key}_credits", 0L)
+    }
+
+    /** The place kept for [mediaKey] is in its credits (kept before LeXia knew where they start, or before 23 Aralık). */
+    fun atEnd(mediaKey: String): Boolean {
+        val position = resumePositionMs(mediaKey)
+        val duration = durationMs(mediaKey)
+        return position > 0L && duration > 0L && position >= endFrom(mediaKey, duration, creditsMs(mediaKey))
     }
 
     /** How far into it the viewer is, 0..1; null when nothing is kept (not started, or finished). */
@@ -157,6 +180,8 @@ internal class MediaPlaybackStore(context: Context) {
     fun saveLastPlayed(watchKey: String, mediaKey: String, positionMs: Long) {
         val now = last(watchKey)
         if (now != mediaKey && positionMs < WATCHED_MS && (isFinished(now) || resumePositionMs(now) >= WATCHED_MS)) return
+        // Watched again: a series let go of is followed as before.
+        if (positionMs >= WATCHED_MS && isLeft(watchKey)) takeUp(watchKey)
         saveLast(watchKey, mediaKey)
     }
 
@@ -168,6 +193,31 @@ internal class MediaPlaybackStore(context: Context) {
         if (watchKey.isBlank() || mediaKey.isBlank()) return
         val key = prefix(watchKey)
         preferences.edit().putString("${key}_last", mediaKey).apply()
+    }
+
+    /**
+     * "Diziyi bıraktım" (kullanıcı, 23 Aralık): LeXia says nothing more of the series [watchKey] and it leaves "Yarım
+     * kalanlar" and Takvim. Every place and finish stays; an episode watched brings it back ([saveLastPlayed]).
+     */
+    fun letGo(watchKey: String) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        preferences.edit().putLong("${key}_left", System.currentTimeMillis()).apply()
+        changes++
+    }
+
+    /** [letGo] taken back. */
+    fun takeUp(watchKey: String) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        preferences.edit().remove("${key}_left").apply()
+        changes++
+    }
+
+    fun isLeft(watchKey: String): Boolean {
+        if (watchKey.isBlank()) return false
+        val key = prefix(watchKey)
+        return preferences.getLong("${key}_left", 0L) > 0L
     }
 
     /** Nothing of this title is started any more (its only "İzlendi" was a mistake). */
@@ -365,6 +415,7 @@ internal class MediaPlaybackStore(context: Context) {
             .remove("${key}_position")
             .remove("${key}_duration")
             .remove("${key}_updated")
+            .remove("${key}_credits")
             .apply()
     }
 
@@ -386,11 +437,13 @@ internal class MediaPlaybackStore(context: Context) {
         if (now.ready == 0L && old.ready > 0L) e.putLong("${key}_ready", old.ready)
         if (now.noDub == 0L && old.noDub > 0L) e.putLong("${key}_nodub", old.noDub)
         if (now.dub == 0L && old.dub > 0L) e.putLong("${key}_dub", old.dub)
+        // Let go of under its old name, and not watched since under the new one.
+        if (now.left == 0L && old.left > updatedAt(now.last)) e.putLong("${key}_left", old.left)
         e.apply()
         changes++
     }
 
-    private class TitleRecords(val last: String, val seasons: String, val found: Long, val ready: Long, val noDub: Long, val dub: Long)
+    private class TitleRecords(val last: String, val seasons: String, val found: Long, val ready: Long, val noDub: Long, val dub: Long, val left: Long)
 
     private fun titleRecords(watchKey: String): TitleRecords {
         val key = prefix(watchKey)
@@ -400,7 +453,8 @@ internal class MediaPlaybackStore(context: Context) {
             preferences.getLong("${key}_found", 0L),
             preferences.getLong("${key}_ready", 0L),
             preferences.getLong("${key}_nodub", 0L),
-            preferences.getLong("${key}_dub", 0L)
+            preferences.getLong("${key}_dub", 0L),
+            preferences.getLong("${key}_left", 0L)
         )
     }
 
@@ -427,5 +481,13 @@ internal class MediaPlaybackStore(context: Context) {
         const val COMPLETION_MARGIN_MS = 15_000L
         /** The last part of a film is its credits; leaving there (92 % and on) is having watched it. */
         const val CREDITS_PERCENT = 8L
+        /** But no more than this: 8 % of a 140-minute episode was its last 11 minutes, story and all (23 Aralık). */
+        const val EPISODE_TAIL_MS = 4 * 60_000L
+        const val FILM_TAIL_MS = 10 * 60_000L
+        private val EPISODE = Regex(":\\d+:\\d+$")
+
+        /** How much of the end of [mediaKey] is taken for its credits when nobody knows where they start. */
+        fun tailMs(mediaKey: String, durationMs: Long): Long = maxOf(COMPLETION_MARGIN_MS,
+            minOf(durationMs * CREDITS_PERCENT / 100, if (EPISODE.containsMatchIn(mediaKey)) EPISODE_TAIL_MS else FILM_TAIL_MS))
     }
 }

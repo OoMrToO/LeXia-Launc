@@ -1720,7 +1720,7 @@ class MediaSourcePickerActivity : Activity() {
                 store.resumePositionMs(local(key)).takeIf { it > 0L } ?: store.resumePositionMs(key)
             override fun durationMs(key: String): Long =
                 store.durationMs(local(key)).takeIf { it > 0L } ?: store.durationMs(key)
-            override fun save(key: String, positionMs: Long, durationMs: Long) {
+            override fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long): Boolean {
                 val own = local(key)
                 // It plays: the picture came; a minute in, it was watched (the next episode played on in place too).
                 if (opened != null) {
@@ -1733,9 +1733,11 @@ class MediaSourcePickerActivity : Activity() {
                 // 24 Kasım: "kaynak değiştirince bölüm baştan açılıyor"). However old the place is: a
                 // "Devam et" a day later whose source stalls must not lose yesterday's minute. A real
                 // restart from the beginning saves its true place a few seconds later anyway.
-                if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return
-                if (store.save(own, positionMs, durationMs)) finished(own) else store.saveLastPlayed(watchKey, own, positionMs)
+                if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return false
+                val over = store.save(own, positionMs, durationMs, creditsMs)
+                if (over) finished(own) else store.saveLastPlayed(watchKey, own, positionMs)
                 if (film.isSeries) DozeWatch.at(store, watchKey, own, positionMs)
+                return over
             }
             override fun finished(key: String) = finished(local(key))
         }
@@ -1997,7 +1999,9 @@ class MediaSourcePickerActivity : Activity() {
         }
         val resumed = resumeTry
         resumeTry = null
-        when (resultCode) {
+        // The player calls 90 % the end; a place still kept says it was left before its credits.
+        val stopped = resultCode == RESULT_OK && MediaPlaybackStore(this).resumePositionMs(mediaKey) > 0L
+        when (if (stopped) RESULT_CANCELED else resultCode) {
             PlayerActivity.RESULT_FAILED -> {
                 lastFailure = why.text
                 if (stream != null) {

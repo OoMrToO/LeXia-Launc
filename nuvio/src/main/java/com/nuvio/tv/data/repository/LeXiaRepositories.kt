@@ -23,12 +23,21 @@ import kotlinx.coroutines.flow.flowOf
 interface LeXiaProgress {
     fun positionMs(key: String): Long
     fun durationMs(key: String): Long
-    fun save(key: String, positionMs: Long, durationMs: Long)
+    /** [creditsMs]: where its closing credits start, 0 when not known. Answers true when this is its end. */
+    fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long = 0L): Boolean
     fun finished(key: String)
 }
 
 /** Nuvio's watch history, kept in LeXia's record ([progress]); with none, it stays empty. */
 class LeXiaWatchProgressRepository(private val progress: LeXiaProgress? = null) : WatchProgressRepository {
+    /** Where the credits of what plays start, for its length; set with the player ([com.nuvio.tv.LeXiaNuvio]). */
+    var credits: (durationMs: Long) -> Long = { 0L }
+    /** Told whether what was just kept is the end: the player stops keeping places from there on, and only there. */
+    var ended: (WatchProgress, Boolean) -> Unit = { _, _ -> }
+
+    private fun keep(p: WatchProgress): Boolean =
+        progress?.save(key(p.contentId, p.season, p.episode), p.position, p.duration, credits(p.duration)) == true
+
     private fun key(contentId: String, season: Int?, episode: Int?): String =
         if (season != null && episode != null) "$contentId:$season:$episode" else contentId
 
@@ -52,7 +61,9 @@ class LeXiaWatchProgressRepository(private val progress: LeXiaProgress? = null) 
             episodeTitle = null,
             position = position,
             duration = store.durationMs(key),
-            lastWatched = System.currentTimeMillis()
+            lastWatched = System.currentTimeMillis(),
+            // A place is kept only while it is not over: gone on from past 90 % too, which the player calls the end.
+            completionThresholdOverride = 1f
         )
     }
 
@@ -73,14 +84,18 @@ class LeXiaWatchProgressRepository(private val progress: LeXiaProgress? = null) 
     override suspend fun getWatchedShowEpisodes(): Map<String, Set<Pair<Int, Int>>> = emptyMap()
     override suspend fun getShowIdSiblings(): Map<String, Set<String>> = emptyMap()
     override suspend fun saveProgress(progress: WatchProgress, syncRemote: Boolean) {
-        this.progress?.save(key(progress.contentId, progress.season, progress.episode), progress.position, progress.duration)
+        if (keep(progress)) ended(progress, true)
     }
     override suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean) =
         progressList.forEach { saveProgress(it, syncRemote) }
     override suspend fun removeProgress(contentId: String, season: Int?, episode: Int?) = Unit
     override suspend fun removeFromHistory(contentId: String, videoId: String?, season: Int?, episode: Int?) = Unit
     override suspend fun markAsCompleted(progress: WatchProgress, broadcastTrackingHistory: Boolean) {
-        this.progress?.finished(key(progress.contentId, progress.season, progress.episode))
+        // The player says so at 90 % already: 14 minutes before the end of a 140-minute episode. LeXia decides
+        // by the credits, and the place is kept until then (23 Aralık).
+        if (progress.duration <= 0L || progress.position >= progress.duration)
+            this.progress?.finished(key(progress.contentId, progress.season, progress.episode))
+        else if (!keep(progress)) ended(progress, false)
     }
     override suspend fun markAsCompletedBatch(progressList: List<WatchProgress>) =
         progressList.forEach { markAsCompleted(it, true) }

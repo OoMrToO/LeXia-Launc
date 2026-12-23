@@ -67,7 +67,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
 
     private fun done(ids: List<String>, e: Ep) = ids.any {
         val key = "$it:${e.season}:${e.number}"
-        store.isFinished(key) || (store.progress(key) ?: 0f) >= WatchMarks.NEARLY_DONE
+        store.isFinished(key) || store.atEnd(key)
     }
 
     /** Watched for a minute at least, as "İzlediklerim" counts it: one looked at for a moment is not started. */
@@ -123,12 +123,15 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
      */
     fun status(p: Pick, batching: Boolean = false): String? {
         if (!p.isSeries) return null
+        if (store.isLeft(p.key)) return "Bıraktın"
+        val again = if (again(p)) "Yeniden izliyorsun" else null
         val ids = ids(p)
         val (out, coming) = dates(p, ids)
-        if (out == null && coming == null) return null
-        val place = place(p, ids, Ep.of(out)) ?: return null
+        if (out == null && coming == null) return again
+        val place = place(p, ids, Ep.of(out)) ?: return again
         val soon = coming?.let { n -> Episodes.day(n).takeIf { it.isNotEmpty() }?.let { "  ·  ${Episodes.what(n).lowercase(TR)} $it" } }.orEmpty()
         return when {
+            again != null -> again + if (place.behind > 0 && !place.quiet) "  ·  ${place.behind} yeni bölüm var" else ""
             batching && place.behind > 0 -> "Biriktiriyorsun  ·  ${place.behind} bölüm oldu"
             place.quiet && place.far -> "${place.behind} bölüm geridesin, haber vermiyorum"
             place.quiet -> "${place.missed} bölümdür açmadın, haber vermiyorum"
@@ -145,6 +148,18 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
     fun keys(p: Pick, episodes: List<Ep>): List<String> {
         val id = ids(p).firstOrNull() ?: return emptyList()
         return episodes.sorted().map { "$id:${it.season}:${it.number}" }
+    }
+
+    /**
+     * The owner is on a second round of [p]: the episode to go on with was watched before, and it is not simply the
+     * last one watched opened again. The marks of the first round stay, and say so (kullanıcı, 23 Aralık).
+     */
+    fun again(p: Pick): Boolean {
+        if (!p.isSeries) return false
+        val last = store.last(p.key).ifBlank { return false }
+        val here = if (store.resumePositionMs(last) > 0L) last else WatchMarks.next(store, p, last) ?: return false
+        if (!store.isFinished(here)) return false
+        return here != last || WatchMarks.next(store, p, here)?.let { store.isFinished(it) } != false
     }
 
     /** [episodes] of [p] were watched somewhere else (on its channel, in another app): watched here too. Their ids. */
@@ -166,7 +181,9 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         val finished = done(ids, e)
         val previous = before(e)
         val regular = previous != null && done(ids, previous) && (finished || before(previous)?.let { done(ids, it) } == true)
-        if (newest == null || newest <= e) return Place(e, finished, newest, 0, quiet = false, regular = regular, next = e)
+        // "Diziyi bıraktım": nothing is told of it, whatever comes out.
+        val left = store.isLeft(p.key)
+        if (newest == null || newest <= e) return Place(e, finished, newest, 0, quiet = left, regular = regular, next = e)
         val rest = if (e.season == newest.season) newest.number - e.number else maxOf(0, (sizes[e.season] ?: 0) - e.number)
         val behind = if (e.season == newest.season) rest
             else rest + (e.season + 1 until newest.season).sumOf { sizes[it] ?: 0 } + newest.number
@@ -190,7 +207,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
                 if ((facts?.since?.let { Episodes.daysUntil(it) } ?: 0) <= -SEASON_NEWS_DAYS) newest.number else 1
             else -> behind
         }
-        return Place(e, finished, newest, behind, quiet = missed >= MISSED, regular = regular, next = next,
+        return Place(e, finished, newest, behind, quiet = left || missed >= MISSED, regular = regular, next = next,
             waiting = waiting, missed = missed, far = airings.first() > e && !fromSeasonEnd)
     }
 
@@ -206,7 +223,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         return if (upToDate(place, listed)) EpisodeTrailers.coming(p, out) else null
     }
 
-    private fun upToDate(place: Place, listed: Boolean) = place.behind == 0 && place.done && (listed || place.regular)
+    private fun upToDate(place: Place, listed: Boolean) = !place.quiet && place.behind == 0 && place.done && (listed || place.regular)
 
     /** A new trailer of [p] itself (a season's) is worth telling: the same rule as [trailer]. */
     fun wantsTrailers(p: Pick, listed: Boolean): Boolean = place(p)?.let { upToDate(it, listed) } == true
@@ -299,6 +316,10 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         /** An episode out is news for a week. */
         private const val NEWS_DAYS = 7
         private const val LOOK_BACK = 12
+        const val LET_GO = "Diziyi bıraktım"
+
+        fun letGoLine(p: Pick) = "“${p.title}” bırakıldı, artık haber vermem. İzlediğin yer silinmedi; bir bölümünü izlersen geri gelir."
+
         /** This many new episodes in a row not opened: the series falls quiet until it is opened again. */
         private const val MISSED = 3
         private const val SEASON_NEWS_DAYS = 14

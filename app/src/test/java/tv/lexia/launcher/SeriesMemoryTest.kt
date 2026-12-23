@@ -536,4 +536,82 @@ class SeriesMemoryTest {
         watched(r, 1 to 7, 1 to 8)
         assertEquals("Güncelsin  ·  yeni sezon yarın", memory.status(r))
     }
+
+    // ---------- "Diziyi bıraktım" ----------
+
+    @Test fun aSeriesLetGoOfIsSilentAndNothingOfItIsLost() {
+        val p = series()
+        watched(p, 3 to 14, 3 to 15)
+        Episodes.own(p.id, next(-1, 3, 16), next(6, 3, 17))
+        prefs.watchlist = listOf(p)
+        store.saveSeasons(p.key, mapOf(3 to 16))
+        val list = { ComingEpisodes(JSONObject(), prefs, listOf(p), store) }
+        assertTrue(told(p).isNotEmpty() && memory.fresh(p) != null)
+        assertEquals(1, list().coming(10).size + list().missed().size - 1)
+        assertEquals(1, WatchHistory(app).going(store, emptyMap()).count { it.first.key == p.key })
+
+        store.letGo(p.key)
+        assertEquals(emptyList<String>(), told(p))
+        assertNull(memory.fresh(p))
+        assertEquals("Bıraktın", memory.status(p))
+        assertEquals(0, list().coming(10).size + list().missed().size)
+        assertEquals(0, WatchHistory(app).going(store, emptyMap()).count { it.first.key == p.key })
+        assertTrue(store.isFinished("${p.imdbId}:3:15") && store.last(p.key) == "${p.imdbId}:3:15")
+        // Not only opened for a moment: watched.
+        started(p, 3, 16, at = 20_000L)
+        assertTrue(store.isLeft(p.key))
+        started(p, 3, 16, at = 2 * min)
+        assertFalse(store.isLeft(p.key))
+        assertEquals(1, WatchHistory(app).going(store, emptyMap()).count { it.first.key == p.key })
+    }
+
+    /** Up to date with it: its trailers and the coming season are not told either; taken back, they are. */
+    @Test fun theTrailersOfASeriesLetGoOfAreNotTold() {
+        val p = series()
+        watched(p, 3 to 14, 3 to 15)
+        Episodes.own(p.id, next(-3, 3, 15), next(4, 3, 16))
+        trailer(p, next(4, 3, 16))
+        assertTrue(memory.trailer(p, true) != null && memory.wantsTrailers(p, true))
+        store.letGo(p.key)
+        assertNull(memory.trailer(p, true))
+        assertFalse(memory.wantsTrailers(p, true))
+        assertEquals(emptyList<String>(), told(p))
+        store.takeUp(p.key)
+        assertTrue(memory.trailer(p, true) != null && told(p).isNotEmpty())
+    }
+
+    // ---------- A second round ----------
+
+    @Test fun aSeriesStartedAgainIsKnownAsSuch() {
+        val p = series()
+        store.saveSeasons(p.key, mapOf(1 to 3))
+        fun state() = WatchState.of(store, null, p)
+        watched(p, 1 to 1)
+        started(p, 1, 2)
+        assertFalse("the first round", memory.again(p))
+        watched(p, 1 to 2)
+        // The last one watched opened again, for a scene: still the first round.
+        started(p, 1, 2)
+        assertFalse(memory.again(p))
+        assertEquals(WatchState.RESUMABLE, state())
+        watched(p, 1 to 3)
+        assertEquals(WatchState.FINISHED, state())
+        assertFalse(memory.again(p))
+
+        started(p, 1, 1)
+        assertTrue(memory.again(p))
+        assertEquals("Yeniden izliyorsun", memory.status(p))
+        assertEquals(WatchState.REWATCHING, state())
+        assertTrue("the first round's marks stay", store.isFinished("${p.imdbId}:1:3"))
+        watched(p, 1 to 1)
+        assertTrue("between two episodes", memory.again(p))
+        assertEquals("S1 · B2", WatchMarks.of(store, p)?.episode)
+        // A new season meanwhile: said beside it.
+        Episodes.own(p.id, next(-1, 2, 1), null)
+        assertEquals("Yeniden izliyorsun  ·  1 yeni bölüm var", memory.status(p))
+        Episodes.own(p.id, null, null)
+        watched(p, 1 to 2, 1 to 3)
+        assertFalse("watched to its end again", memory.again(p))
+        assertEquals(WatchState.FINISHED, state())
+    }
 }
