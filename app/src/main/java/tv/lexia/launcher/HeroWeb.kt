@@ -154,6 +154,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             <script>
             var subsOn=$subtitles,want={v:'$key',s:$startSec};
             ${SUBS_JS}
+            ${TrailerTrim.JS}
             ${PAGE_JS}
             </script></body></html>
         """.trimIndent()
@@ -226,7 +227,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
          * another film while the first page loaded, and the first film's trailer came up behind it).
          * Tested in scripts/test_heroweb.js.
          */
-        const val PAGE_JS = """var pl=null,ready=false,said=false,cut=0,fading=null,tick=null,seq=0;
+        const val PAGE_JS = """var pl=null,ready=false,said=false,begun=false,cut=0,fading=null,tick=null,seq=0;
             function say(m){document.title=m+'#'+(++seq);}
             function onYouTubeIframeAPIReady(){
               var w=want||{v:'',s:0};
@@ -238,15 +239,20 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){
                     if(e.data===1&&!said){if(!want){try{pl.stopVideo();}catch(x){}return;}
-                      said=true;var d={};try{d=pl.getVideoData()||{};}catch(x){}
-                      var a=String(d.author||'');var len=0;try{len=pl.getDuration();}catch(x){}
-                      // Netflix and a few others draw a "SUBSCRIBE" card into the last seconds.
-                      cut=(/netflix/i.test(a)&&len>60)?len-13:0;
-                      say('p|'+a);subs(pl);setTimeout(function(){subs(pl);},2000);}
+                      var d={};try{d=pl.getVideoData()||{};}catch(x){}
+                      var a=String(d.author||'');var len=0,now=0;try{len=pl.getDuration();now=pl.getCurrentTime()||0;}catch(x){}
+                      // What the channel puts around the trailer ([TrailerTrim]): its logo first, a card at the end.
+                      var tr=lexiaTrim(a,d.title,len);cut=tr.to;
+                      if(!begun){begun=true;
+                        // Past the logo before anything is shown; told once the film itself plays.
+                        if(now<tr.from-0.3){var w=want;pl.seekTo(tr.from,true);
+                          setTimeout(function(){try{if(want===w&&!said&&pl.getPlayerState()===1)shown(a);}catch(x){}},900);return;}}
+                      shown(a);}
                     else if(e.data===0&&said){said=false;clearInterval(tick);say('end');}},
                   onError:function(e){say('e:'+e.data);}
                 }});
             }
+            function shown(a){said=true;say('p|'+a);subs(pl);setTimeout(function(){subs(pl);},2000);}
             // Every two seconds while a trailer plays, nothing while stopped (the TV is not kept busy).
             function run(){clearInterval(tick);
               tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
@@ -257,7 +263,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
             function subs(p){lexiaSubs(p,subsOn);}
             function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
-            function go(v,s){said=false;cut=0;subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function go(v,s){said=false;begun=false;cut=0;subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
             function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}

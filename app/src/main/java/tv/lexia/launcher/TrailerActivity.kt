@@ -518,19 +518,33 @@ class TrailerActivity : Activity() {
 
     /**
      * The studio's end card ("SUBSCRIBE", "abone ol") drawn into the last seconds is not shown: the
-     * trailer ends where YouTube's end screen starts, or 13 seconds early on Netflix's channel.
+     * trailer ends where YouTube's end screen starts, or before the channel's own card ([TrailerTrim]).
      */
     private fun cutEndCard() {
         if (!nativeMode || !playing || paused || endCard != null || done) return
         val p = exo ?: return
         val src = shownSource ?: return
         val length = p.duration
-        if (length <= 60_000) return
-        val end = src.endAt.takeIf { it > 0 } ?: if ("netflix" in src.channel.lowercase()) length - 13_000 else return
-        if (p.currentPosition >= end) {
+        if (length <= 60_000 && !TrailerTrim.framed(src.channel, src.title)) return
+        val end = TrailerTrim.end(src.channel, src.title, length, src.endAt)
+        if (end <= 0 || length <= 0) return
+        val left = end - p.currentPosition
+        handler.removeCallbacks(cutSoon)
+        if (left <= 0) {
             p.playWhenReady = false
             showEnd()
-        }
+        } else if (left < 500) handler.postDelayed(cutSoon, left)
+    }
+
+    /** Just as the card would come up: the clock looks twice a second only. */
+    private val cutSoon = Runnable { cutEndCard() }
+
+    /** Within the channel's own frame, where the film's trailer starts and ends in LeXia's player (ms); null for the rest. */
+    private fun ownFrame(p: Player): LongRange? {
+        val src = shownSource ?: return null
+        if (p.duration <= 0 || !TrailerTrim.framed(src.channel, src.title)) return null
+        val end = TrailerTrim.end(src.channel, src.title, p.duration, src.endAt).takeIf { it > 0 } ?: p.duration
+        return TrailerTrim.start(src.channel, src.title)..end
     }
 
     /** The film's picture while its trailer loads: never a black screen in between; it fades as the trailer plays. */
@@ -916,7 +930,8 @@ class TrailerActivity : Activity() {
         pendingStart = startSec
         volumeFade?.cancel()
         player.volume = 0f
-        player.setMediaSource(media, startSec * 1000L)
+        // Past the channel's own logo (Box Office Türkiye).
+        player.setMediaSource(media, maxOf(startSec * 1000L, TrailerTrim.start(source.channel, source.title)))
         player.prepare()
         player.playWhenReady = true
         handler.removeCallbacks(giveUp)
@@ -1116,12 +1131,17 @@ class TrailerActivity : Activity() {
             <script>
             // want: a trailer asked for while YouTube's player was still loading; it plays, not the first (it was lost, 22 Aralık).
             var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
-            // Netflix draws its "SUBSCRIBE" card into the last seconds: the trailer ends before it (TV photo, 20 Aralık).
+            // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part inside its frame.
+            ${TrailerTrim.JS}
+            var begun=false,from=0,to=0,turn=0,soon=null;
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
             // ending: the pause made here to cut the end card is not the viewer's (it would draw the pause look over the end).
             var ending=false;
-            setInterval(function(){try{if(cut>0&&player&&player.getPlayerState()===1&&player.getCurrentTime()>=cut){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}},1000);
+            function left(){return cut>0&&player&&player.getPlayerState()===1?cut-player.getCurrentTime():99;}
+            function atEnd(){try{if(left()<=0.05){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}}
+            // Looked at once a second; in the last one, just as the card would come up.
+            setInterval(function(){atEnd();try{var l=left();clearTimeout(soon);if(l<1.1)soon=setTimeout(atEnd,l*1000);}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
@@ -1133,12 +1153,18 @@ class TrailerActivity : Activity() {
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){if(i!==cur)return;
                     if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
-                      var len=0;try{len=e.target.getDuration();}catch(x){}cut=(/netflix/i.test(a)&&len>60)?len-13:0;
-                      document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
-                    else if(e.data===0)document.title='end';else if(e.data===2&&!ending)document.title='pause';},
+                      var len=0,now=0;try{len=e.target.getDuration();now=e.target.getCurrentTime()||0;}catch(x){}
+                      var tr=lexiaTrim(a,d.title,len);cut=tr.to;from=tr.from;to=tr.framed?tr.to:0;
+                      if(!begun){begun=true;
+                        // Past the channel's logo while the film's picture still covers the screen; told once the film itself plays.
+                        if(now<from-0.3||(to>0&&now>=to-1)){var n=turn;e.target.seekTo(from,true);
+                          setTimeout(function(){try{if(n===turn&&!faded&&e.target.getPlayerState()===1)shown(e,a,d);}catch(x){}},900);return;}}
+                      shown(e,a,d);}
+                    else if(e.data===0)document.title='end';else if(e.data===2&&!ending&&(faded||!begun))document.title='pause';},
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
+            function shown(e,a,d){document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
             function onYouTubeIframeAPIReady(){if(want)mk(0,want,0);else mk(0,'${jsId(id)}',$start);}
             // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
@@ -1151,8 +1177,10 @@ class TrailerActivity : Activity() {
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
-            function seek(s){if(!player)return;player.seekTo(Math.max(0,player.getCurrentTime()+s),true);}
-            function play(v){document.title='';faded=false;cut=0;ending=false;subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
+            function seek(s){if(!player)return;var t=Math.max(from,player.getCurrentTime()+s);if(to>0)t=Math.min(t,to-1);player.seekTo(t,true);}
+            // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
+            function place(){return (player&&player.getDuration)?(player.getCurrentTime()+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
+            function play(v){document.title='';faded=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1643,16 +1671,18 @@ class TrailerActivity : Activity() {
     private fun readTime() {
         if (nativeMode) {
             val p = exo ?: return
-            showTime(p.currentPosition / 1000.0, p.duration / 1000.0)
+            val own = ownFrame(p) ?: 0L..p.duration
+            showTime((p.currentPosition - own.first).coerceAtLeast(0L) / 1000.0, (own.last - own.first) / 1000.0)
             return
         }
         val w = web ?: return
-        w.evaluateJavascript("(player&&player.getDuration)?(player.getCurrentTime()+'|'+player.getDuration()+'|'+player.getPlayerState()):''") { r ->
+        w.evaluateJavascript("place()") { r ->
             val parts = r?.trim('"')?.split('|') ?: return@evaluateJavascript
             if (parts.size < 3) return@evaluateJavascript
             val now = parts[0].toDoubleOrNull() ?: return@evaluateJavascript
             val all = parts[1].toDoubleOrNull() ?: return@evaluateJavascript
-            showTime(now, all)
+            val from = parts.getOrNull(3)?.toDoubleOrNull() ?: 0.0
+            showTime((now - from).coerceAtLeast(0.0), all - from)
         }
     }
 
@@ -1830,10 +1860,11 @@ class TrailerActivity : Activity() {
     private fun skip(s: Int) {
         val target = if (nativeMode) {
             val p = exo ?: return
-            val last = (p.duration - 1000L).coerceAtLeast(0L)
-            val next = (p.currentPosition + s * 1000L).coerceIn(0L, last)
+            val own = ownFrame(p) ?: 0L..p.duration
+            val last = (own.last - 1000L).coerceAtLeast(own.first)
+            val next = (p.currentPosition + s * 1000L).coerceIn(own.first, last)
             p.seekTo(next)
-            next / 1000L
+            (next - own.first) / 1000L
         } else {
             val next = (seekTargetSeconds.takeIf { it >= 0L } ?: 0L) + s
             seekTargetSeconds = next.coerceAtLeast(0L)
@@ -2464,11 +2495,11 @@ class TrailerActivity : Activity() {
         }
         if (nativeMode) {
             val p = exo ?: return
-            if (nativeStarted) keep(p.currentPosition / 1000.0, p.duration / 1000.0)
+            if (nativeStarted) keep(p.currentPosition / 1000.0, (ownFrame(p)?.last ?: p.duration) / 1000.0)
             return
         }
         val w = web ?: return
-        w.evaluateJavascript("(player&&player.getDuration)?(player.getCurrentTime()+'|'+player.getDuration()):''") { r ->
+        w.evaluateJavascript("place()") { r ->
             val parts = r?.trim('"')?.split('|') ?: return@evaluateJavascript
             val now = parts.getOrNull(0)?.toDoubleOrNull() ?: return@evaluateJavascript
             val all = parts.getOrNull(1)?.toDoubleOrNull() ?: return@evaluateJavascript

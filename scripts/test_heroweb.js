@@ -17,8 +17,16 @@ function constant(name) {
 const SUBS = constant("SUBS_JS");
 const PAGE = constant("PAGE_JS");
 
+/** TrailerTrim.JS with its Kotlin numbers filled in. */
+const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
+const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
+  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = (\\d+)`))[1]);
+
 /** A page as HeroWeb loads it with [first], and a fake YouTube that becomes ready when told. */
-function page(first, start = 0) {
+function page(first, start = 0, video = {}) {
+  const v = { author: "UIP Türkiye", title: "Fragman", length: 120, now: 0, ...video };
+  const timers = [];
+  let tick = null;
   const calls = [];
   const titles = [];
   let player = null;
@@ -42,9 +50,11 @@ function page(first, start = 0) {
     playVideo() { calls.push(["play"]); }
     stopVideo() { calls.push(["stop"]); }
     loadVideoById(o) { calls.push(["load", o.videoId, o.startSeconds]); }
-    getVideoData() { return { author: "UIP Türkiye", title: "Fragman" }; }
-    getDuration() { return 120; }
-    getCurrentTime() { return 0; }
+    getVideoData() { return { author: v.author, title: v.title }; }
+    getDuration() { return v.length; }
+    getCurrentTime() { return v.now; }
+    getPlayerState() { return v.state; }
+    seekTo(t) { v.now = t; calls.push(["seek", t]); }
     getPlaybackQuality() { return ""; }
     getOption() { return []; }
     setOption() {}
@@ -54,12 +64,12 @@ function page(first, start = 0) {
   const ctx = {
     document: doc,
     YT: { Player },
-    setInterval: () => 0,
-    clearInterval: () => {},
-    setTimeout: () => 0,
+    setInterval: (f) => { tick = f; return 1; },
+    clearInterval: () => { tick = null; },
+    setTimeout: (f) => { timers.push(f); return timers.length; },
   };
   vm.createContext(ctx);
-  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${PAGE}`, ctx);
+  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${TRIM}\n${PAGE}`, ctx);
   return {
     ctx,
     calls,
@@ -67,7 +77,10 @@ function page(first, start = 0) {
     run: (js) => vm.runInContext(js, ctx),
     apiReady: () => vm.runInContext("onYouTubeIframeAPIReady()", ctx),
     playerReady: () => player.opts.events.onReady({ target: player }),
-    state: (n) => player.opts.events.onStateChange({ target: player, data: n }),
+    state: (n) => { v.state = n; player.opts.events.onStateChange({ target: player, data: n }); },
+    v,
+    tick: () => tick && tick(),
+    later: () => timers.splice(0).forEach((f) => f()),
   };
 }
 
@@ -213,4 +226,76 @@ test("a dubbed trailer gets no captions and stays tall", () => {
   c.subs(true);
   c.tick();
   assert.strictEqual(c.box.style.height, "140vh");
+});
+
+// kullanıcı, 23 Aralık: Box Office Türkiye's logo opens its trailers and a coloured screen closes them.
+const ZELDA = { author: "Box Office Türkiye", title: "The Legend of Zelda | Altyazılı Fragman - 30 Nisan 2027'de Sinemalarda", length: 161 };
+function playing(video, start = 0) {
+  const p = page("L6lmu3Sl3EI", start, video);
+  p.apiReady();
+  p.playerReady();
+  p.state(1);
+  return p;
+}
+const told = (p) => p.titles.filter((t) => t.startsWith("p|"));
+
+test("Box Office Türkiye: the logo is passed before anything shows, the end comes before the coloured screen", () => {
+  const p = playing(ZELDA);
+  assert.deepStrictEqual(p.calls.at(-1), ["seek", 2]);
+  assert.deepStrictEqual(told(p), [], "nothing shows while the logo is on");
+  p.state(3);
+  p.state(1);
+  assert.deepStrictEqual(told(p), ["p|Box Office Türkiye"]);
+  assert.strictEqual(p.calls.filter((c) => c[0] === "seek").length, 1, "passed once");
+  p.v.now = 10;
+  p.tick();
+  while (p.v.now < 161 && !p.titles.includes("end")) { p.v.now += 2; p.tick(); }
+  // The picture melts away in 1.6 seconds more.
+  assert.ok(p.v.now >= 134 && p.v.now + 1.6 <= 141, `ended at ${p.v.now}`);
+});
+
+test("Box Office Türkiye: YouTube says nothing after the jump: shown all the same", () => {
+  const p = playing(ZELDA);
+  p.later();
+  assert.deepStrictEqual(told(p), ["p|Box Office Türkiye"]);
+});
+
+test("a jump of a trailer already left does not show the next one early", () => {
+  const p = playing(ZELDA);
+  p.run("go('BBBBBBBBBBB',0)");
+  p.later();
+  assert.deepStrictEqual(told(p), []);
+});
+
+test("picked up further on, nothing is passed", () => {
+  const p = playing({ ...ZELDA, now: 40 }, 40);
+  assert.ok(!p.calls.some((c) => c[0] === "seek"));
+  assert.strictEqual(told(p).length, 1);
+});
+
+test("the others play as they are: distributors, Netflix's card, Box Office Türkiye's old videos", () => {
+  for (const video of [{ author: "WarnerBrosTurkey", title: "F1 | Türkçe Alt Yazılı Fragman" }, { author: "Netflix", title: "X | Trailer" },
+    { author: "Box Office Türkiye", title: "Ayla - Fragman" }, { author: "Box Office Türkiye", title: "Venom 3'e Bir Bakış | Bilmeniz Gerekenler" }]) {
+    const p = playing({ ...video, length: 120 });
+    assert.ok(!p.calls.some((c) => c[0] === "seek"), video.title);
+    assert.strictEqual(told(p).length, 1);
+    p.v.now = 102;
+    p.tick();
+    assert.ok(!p.titles.includes("end"), video.title);
+    p.v.now = 104;
+    p.tick();
+    assert.strictEqual(p.titles.includes("end"), video.author === "Netflix", video.title);
+  }
+});
+
+test("the next trailer in the same player: its logo is passed too", () => {
+  const p = playing(ZELDA);
+  p.state(1);
+  p.run("go('BBBBBBBBBBB',0)");
+  p.v.now = 0;
+  p.state(1);
+  assert.strictEqual(p.calls.filter((c) => c[0] === "seek").length, 2);
+  assert.strictEqual(told(p).length, 1);
+  p.state(1);
+  assert.strictEqual(told(p).length, 2);
 });
