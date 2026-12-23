@@ -36,6 +36,7 @@ internal class MediaPlaybackStore(context: Context) {
         val position = positionMs.coerceAtLeast(0L)
         val duration = durationMs.coerceAtLeast(0L)
         if (duration > 0L && position >= duration - maxOf(COMPLETION_MARGIN_MS, duration * CREDITS_PERCENT / 100)) {
+            setAside(mediaKey)
             clear(mediaKey)
             return true
         }
@@ -83,6 +84,15 @@ internal class MediaPlaybackStore(context: Context) {
         return preferences.getBoolean("${key}_done", false)
     }
 
+    /**
+     * What was last played of the title [watchKey] was watched to its end. (A film's own record is under its IMDb
+     * id, not under the title's key: asked with that key [isFinished] was always no, 23 Aralık.)
+     */
+    fun isDone(watchKey: String): Boolean = isFinished(last(watchKey))
+
+    /** The title [watchKey] was finished, or watched for a minute at least. */
+    fun isBegun(watchKey: String): Boolean = last(watchKey).let { isFinished(it) || resumePositionMs(it) >= WATCHED_MS }
+
     /** "İzlendi" put by mistake: taken back. */
     fun unmarkFinished(mediaKey: String) {
         changes++
@@ -98,6 +108,58 @@ internal class MediaPlaybackStore(context: Context) {
         preferences.edit().putBoolean("${key}_done", true).apply()
     }
 
+    /** Watched to its end now, seen so by the player or said so by the owner: nothing is left to go on with. */
+    fun finish(mediaKey: String) {
+        setAside(mediaKey)
+        clear(mediaKey)
+        markFinished(mediaKey)
+    }
+
+    /** "İzlendi" was a mistake: it is as before, left where it was when that is known. */
+    fun unfinish(mediaKey: String) {
+        unmarkFinished(mediaKey)
+        val position = placeAside(mediaKey)
+        if (position <= 0L || resumePositionMs(mediaKey) > 0L) return
+        val key = prefix(mediaKey)
+        val duration = preferences.getLong("${key}_asidelen", 0L)
+        preferences.edit()
+            // Not in the credits, where it would count as watched again ([WatchMarks]).
+            .putLong("${key}_position", if (duration > 0L) minOf(position, duration * 84 / 100) else position)
+            .putLong("${key}_duration", duration)
+            .putLong("${key}_updated", System.currentTimeMillis())
+            .remove("${key}_asidepos")
+            .remove("${key}_asidelen")
+            .apply()
+    }
+
+    /** Where a finished film or episode was before it was finished ([unfinish] goes back there); 0 when not known. */
+    fun placeAside(mediaKey: String): Long {
+        if (mediaKey.isBlank()) return 0L
+        val key = prefix(mediaKey)
+        return preferences.getLong("${key}_asidepos", 0L)
+    }
+
+    private fun setAside(mediaKey: String) {
+        val position = resumePositionMs(mediaKey)
+        if (position <= 0L) return
+        val key = prefix(mediaKey)
+        preferences.edit()
+            .putLong("${key}_asidepos", position)
+            .putLong("${key}_asidelen", preferences.getLong("${key}_duration", 0L))
+            .apply()
+    }
+
+    /**
+     * [mediaKey] of the title [watchKey] is playing, at [positionMs]: "Devam et" goes on from it. An episode
+     * looked at for less than a minute (the next one starts by itself, or a wrong one was opened) does not
+     * take the series from where it really was (23 Aralık).
+     */
+    fun saveLastPlayed(watchKey: String, mediaKey: String, positionMs: Long) {
+        val now = last(watchKey)
+        if (now != mediaKey && positionMs < WATCHED_MS && (isFinished(now) || resumePositionMs(now) >= WATCHED_MS)) return
+        saveLast(watchKey, mediaKey)
+    }
+
     /**
      * The film or episode last played of a title ([watchKey] is the title's own key): the film
      * page offers to continue it.
@@ -106,6 +168,14 @@ internal class MediaPlaybackStore(context: Context) {
         if (watchKey.isBlank() || mediaKey.isBlank()) return
         val key = prefix(watchKey)
         preferences.edit().putString("${key}_last", mediaKey).apply()
+    }
+
+    /** Nothing of this title is started any more (its only "İzlendi" was a mistake). */
+    fun forgetLast(watchKey: String) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        preferences.edit().remove("${key}_last").apply()
+        changes++
     }
 
     fun last(watchKey: String): String {
@@ -279,6 +349,8 @@ internal class MediaPlaybackStore(context: Context) {
 
         const val FILE_NAME = "media_playback"
         const val MIN_RESUME_MS = 5_000L
+        /** From a minute on it was watched, not only looked at. */
+        const val WATCHED_MS = 60_000L
         const val COMPLETION_MARGIN_MS = 15_000L
         /** The last part of a film is its credits; leaving there (92 % and on) is having watched it. */
         const val CREDITS_PERCENT = 8L

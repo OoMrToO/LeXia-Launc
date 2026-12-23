@@ -89,6 +89,21 @@ internal class WatchHistory(context: Context) {
         write(all.filter { it.pick.key != p.key } + Entry(p, old?.playedAt?.takeIf { it > 0 } ?: now, now))
     }
 
+    /** The finish of [mediaKey] was a mistake: it is not counted, and [p] is finished when it was before that. */
+    fun unfinished(p: Pick, mediaKey: String) = synchronized(LOCK) {
+        val list = finishes()
+        val wrong = list.lastOrNull { it.mediaKey == mediaKey }
+        val rest = list.filter { it !== wrong }
+        if (wrong != null) {
+            val a = JSONArray()
+            rest.forEach { a.put(JSONObject().put("key", it.key).put("media", it.mediaKey).put("at", it.at)) }
+            preferences.edit().putString(KEY_FINISHES, a.toString()).apply()
+        }
+        val all = entries()
+        val old = all.firstOrNull { it.pick.key == p.key } ?: return@synchronized
+        write(all.filter { it !== old } + Entry(old.pick, old.playedAt, rest.filter { it.key == p.key }.maxOfOrNull { it.at } ?: 0L))
+    }
+
     /** Titles played before the history was kept: those still in the day's list are added once. */
     fun adopt(picks: List<Pick>, store: MediaPlaybackStore) = synchronized(LOCK) {
         val all = entries()

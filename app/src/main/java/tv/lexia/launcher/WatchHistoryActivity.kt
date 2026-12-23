@@ -279,7 +279,8 @@ class WatchHistoryActivity : Activity() {
      * cinemas, or in cinemas but not at home yet), the nearest first; the ones already out last.
      */
     private fun reminded(): List<WatchHistory.Entry> {
-        val waiting = prefs.watchlist.filter { p -> !p.isSeries && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
+        val seen = prefs.watched
+        val waiting = prefs.watchlist.filter { p -> !p.isSeries && p.key !in seen && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
         return (prefs.allReminders + waiting).distinctBy { it.key }
             .sortedBy { nextDate(it) ?: 9999 }
             .map { WatchHistory.Entry(it, 0L, 0L) }
@@ -533,10 +534,9 @@ class WatchHistoryActivity : Activity() {
             val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
             if (c != 0) bar.background = ui.round(Fx.blend(c, Color.WHITE, 0.2f), 3)
         }
-        // A series with a new episode out this week, not watched yet.
+        // A series with a new episode out this week, not started yet.
         if (tab == "series") Episodes.recent(p)?.let { r ->
-            val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
-            if (id.isNotEmpty() && !store.isFinished("$id:${r.season}:${r.episode}")) {
+            if (!SeriesMemory(store).opened(p, r)) {
                 val b = ui.text("Yeni bölüm çıktı", 13, C.INK, 800)
                 b.background = ui.round(Color.argb(240, 255, 255, 255), D.BADGE)
                 b.setPadding(ui.u(9), ui.u(4), ui.u(9), ui.u(4))
@@ -608,16 +608,17 @@ class WatchHistoryActivity : Activity() {
             val acts = ArrayList<() -> Unit>()
             fun add(title: String, sub: String, act: () -> Unit) { rows.add(title to sub); acts.add(act) }
             add("Film sayfasını aç", "") { DetailActivity.open(this, p) }
-            if (finished) add("İzlendi işaretini geri al", "Yarım kalanlara döner") {
-                store.unmarkFinished(last)
+            if (finished) add("İzlendi işaretini geri al", if (p.isSeries) "Son bölüm izlenmedi sayılır"
+                else if (store.placeAside(last) > 0) "Yarım kalanlara döner" else "Bitirdiklerim'den çıkar") {
+                store.unfinish(last)
+                history.unfinished(p, last)
                 if (!p.isSeries) prefs.watched = prefs.watched - p.key
             }
-            if (last.isNotBlank() && store.resumePositionMs(last) > 0) add("Baştan başlat", "Kaldığın yer sıfırlanır") { store.clear(last) }
+            if (last.isNotBlank() && store.resumePositionMs(last) > 0) add("Baştan başlat", "Kaldığın yer sıfırlanır") { store.clear(last); resume(p) }
             if (!finished) add("İzlendi say", if (p.isSeries) "Son izlediğin bölüm bitti sayılır" else "Bitirdiklerim'e geçer") {
                 val key = last.ifBlank { p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" } }
                 if (key.isNotBlank()) {
-                    store.clear(key)
-                    store.markFinished(key)
+                    store.finish(key)
                     store.saveLast(p.key, key)
                     history.finished(p, key)
                 }

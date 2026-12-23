@@ -104,8 +104,13 @@ class MediaSourcePickerActivity : Activity() {
      * ([finished]). Only what really played is learned: a source that never opened, or one
      * looked at for a moment, leaves no "İzlediklerim" entry, no taste and no "Devam et" source.
      */
-    private class Session(val key: String, val film: Pick, @Volatile var stream: MediaStream, val from: Long) {
+    private class Session(val key: String, val film: Pick, @Volatile var stream: MediaStream, val from: Long, val done: Boolean) {
         val opened = System.currentTimeMillis()
+
+        /** At [place] a minute of it was watched: on from where it began, or anew after going back towards the beginning. */
+        fun minuteAt(place: Long) = place >= from + 60_000L ||
+            place in 60_000L..from - 60_000L && System.currentTimeMillis() - opened >= 60_000L
+
         @Volatile var seen = false
         @Volatile var watched = false
         @Volatile var finished = false
@@ -1613,7 +1618,7 @@ class MediaSourcePickerActivity : Activity() {
         auto = Auto.NO
         autoChosen = false
         // Learned only once it really plays ([seen], [watched]).
-        session = Session(mediaKey, film, stream, playback.resumePositionMs(mediaKey))
+        session = Session(mediaKey, film, stream, playback.resumePositionMs(mediaKey), playback.isFinished(mediaKey))
         com.nuvio.tv.LeXiaCinema.enabled = prefs.cinemaMode
         com.nuvio.tv.LeXiaCinema.accent = filmAccent
         com.nuvio.tv.LeXiaCinema.light = Fx.lite
@@ -1669,15 +1674,11 @@ class MediaSourcePickerActivity : Activity() {
         startActivityForResult(intent, REQUEST_PLAY)
     }
 
-    /**
-     * NuvioTV's own player screen for [stream]. Where the film was left goes to LeXia's record
-     * (the "Devam et" button reads it); its subtitles and the add-ons' go with it.
-     */
-    private fun playInNuvio(stream: MediaStream) {
+    /** Where the film stops, for the player to write in LeXia's record while it plays [opened]. */
+    private fun record(opened: Session?): LeXiaProgress {
         val store = MediaPlaybackStore(this)
         val watchKey = film.key
         val markWatched = !film.isSeries
-        val opened = session
         // The player names an episode "<series id>:<season>:<episode>"; LeXia's record keeps it
         // under the episode list's own id when an add-on names it otherwise ("tmdb:…:1:2"), so the
         // list, the poster and "Devam et" find it.
@@ -1690,8 +1691,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         fun finished(key: String) {
             opened?.let { it.finished = true; watched(it) }
-            store.clear(key)
-            store.markFinished(key)
+            store.finish(key)
             store.saveLast(watchKey, key)
             // The lists are read and written again off the main thread: the player calls this
             // while the credits play, and a hitch there is seen.
@@ -1707,7 +1707,7 @@ class MediaSourcePickerActivity : Activity() {
             Sleep.playbackFinished(applicationContext)
             if (markWatched) justFinished = true
         }
-        progressRecord = object : LeXiaProgress {
+        return object : LeXiaProgress {
             // A place kept before episodes were named by the list's id stays under the player's name.
             override fun positionMs(key: String): Long =
                 store.resumePositionMs(local(key)).takeIf { it > 0L } ?: store.resumePositionMs(key)
@@ -1717,9 +1717,9 @@ class MediaSourcePickerActivity : Activity() {
                 val own = local(key)
                 // It plays: the picture came; a minute in, it was watched (the next episode played on in place too).
                 if (opened != null) {
-                    val from = if (own == opened.key) opened.from else 0L
-                    if (positionMs > from + 5_000L) seen(opened)
-                    if (positionMs >= from + 60_000L) watched(opened)
+                    val same = own == opened.key
+                    if (positionMs > (if (same) opened.from else 0L) + 5_000L) seen(opened)
+                    if (if (same) opened.minuteAt(positionMs) else positionMs >= 60_000L) watched(opened)
                 }
                 // Another source chosen in the player starts at 0 while it loads, and the player may
                 // save that 0: it must not wipe the place just left (a switch resumes from it, TV
@@ -1727,10 +1727,18 @@ class MediaSourcePickerActivity : Activity() {
                 // "Devam et" a day later whose source stalls must not lose yesterday's minute. A real
                 // restart from the beginning saves its true place a few seconds later anyway.
                 if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return
-                if (store.save(own, positionMs, durationMs)) finished(own) else store.saveLast(watchKey, own)
+                if (store.save(own, positionMs, durationMs)) finished(own) else store.saveLastPlayed(watchKey, own, positionMs)
             }
             override fun finished(key: String) = finished(local(key))
         }
+    }
+
+    /**
+     * NuvioTV's own player screen for [stream]. Where the film was left goes to LeXia's record
+     * (the "Devam et" button reads it); its subtitles and the add-ons' go with it.
+     */
+    private fun playInNuvio(stream: MediaStream) {
+        progressRecord = record(session)
         LeXiaPlayerActivity.progress = progressRecord
         publishCredits()
         // The audio and subtitle languages chosen in LeXia's settings, for Nuvio's player too.
@@ -1897,10 +1905,10 @@ class MediaSourcePickerActivity : Activity() {
             val place = store.resumePositionMs(opened.key)
             val savedNow = store.updatedAt(opened.key) >= opened.opened
             if (startMs > 0 || (savedNow && place > opened.from + 5_000L)) seen(opened)
-            if (savedNow && place >= opened.from + 60_000L) watched(opened)
+            if (savedNow && opened.minuteAt(place)) watched(opened)
             // Watched to the end now (the player said it ended): İzlediklerim counts it. Not an old
             // "İzlendi" of a film opened again for a minute, nor a source that would not open.
-            if (!opened.finished && (resultCode == RESULT_OK || resultCode == PlayerActivity.RESULT_NEXT) &&
+            if (!opened.finished && (resultCode == RESULT_OK || resultCode == PlayerActivity.RESULT_NEXT || !opened.done) &&
                 store.isFinished(opened.key)) {
                 opened.finished = true
                 watched(opened)

@@ -96,7 +96,7 @@ class TrailerActivity : Activity() {
         internal fun openEpisode(a: Activity, p: Pick, t: EpisodeTrailers.Found) {
             val mine = ++finding
             Thread {
-                val film = try { EpisodeTrailers.film(p, t) } catch (_: Exception) { p }
+                val film = try { EpisodeTrailers.film(p, t).also { EpisodeTrailers.watched(a, t.video) } } catch (_: Exception) { p }
                 a.runOnUiThread {
                     if (mine != finding || left(a)) return@runOnUiThread
                     pendingFilms = listOf(film)

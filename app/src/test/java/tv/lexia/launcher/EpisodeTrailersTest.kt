@@ -77,125 +77,71 @@ class EpisodeTrailersTest {
 
     // ---------- The day's list ----------
 
+    private fun date(daysAgo: Int): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("Europe/Istanbul") }.format(Date(System.currentTimeMillis() - daysAgo * day))
+
+    private fun shown(p: Pick, out: Episodes.Next? = null) = EpisodeTrailers.coming(p, out)
+
+    /** [list] with the series' season (a foreign one's), or the same episode as TMDB counts it. */
+    private fun JSONObject.with(name: String, value: Any) = also { it.getJSONArray("episode_trailers").getJSONObject(0).put(name, value) }
+
     @Test fun theDaysListTellsASeriesTrailer() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p))
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
-        assertEquals("79. bölüm fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
-        assertNull(EpisodeTrailers.shown(series("Yeraltı"), store, listed = true))
+        assertEquals("OWN79aaaaaa", shown(p)?.video)
+        assertEquals("79. bölüm fragmanı", shown(p)?.label)
+        assertNull(shown(series("Yeraltı")))
         EpisodeTrailers.load(list(p, part = 2))
-        assertEquals("79. bölüm 2. fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
-    }
-
-    /** The day's list with a foreign series' trailer, "2x09" (it says its season). */
-    private fun foreign(p: Pick) = list(p, "DEXTER209aa", 9).also {
-        it.getJSONArray("episode_trailers").getJSONObject(0).put("season", 3)
-    }
-
-    @Test fun aForeignSeriesTrailerSaysItsSeasonAndComesOnceCaughtUp() {
-        val p = series("Dexter: Diriliş", "US")
-        EpisodeTrailers.load(foreign(p))
-        // In Listem to be watched one day: its new episode's trailer would give it away.
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
-        watched(p, 7)
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
-        watched(p, 8)
-        assertEquals("3. sezon 9. bölüm fragmanı", EpisodeTrailers.shown(p, store, listed = true)?.label)
-        assertEquals("DEXTER209aa", EpisodeTrailers.shown(p, store, listed = false)?.video)
+        assertEquals("79. bölüm 2. fragmanı", shown(p)?.label)
+        EpisodeTrailers.load(list(p, "DEXTER209aa", 9).with("season", 3))
+        assertEquals("3. sezon 9. bölüm fragmanı", shown(p)?.label)
     }
 
     @Test fun aFilmWithTheSameNumberHasNone() {
-        val p = series("Uzak Şehir")
-        EpisodeTrailers.load(list(p))
-        assertNull(EpisodeTrailers.shown(series("Uzak Şehir", kind = "movie"), store, listed = true))
+        EpisodeTrailers.load(list(series("Uzak Şehir")))
+        assertNull(shown(series("Uzak Şehir", kind = "movie")))
     }
 
     @Test fun anOldListsTrailerIsNoNews() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p, ago = 12 * day))
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        assertNull(shown(p))
     }
 
     @Test fun anUnexpectedListIsNothing() {
         val p = series("Uzak Şehir")
         EpisodeTrailers.load(list(p, video = "javascript:x"))
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        assertNull(shown(p))
         EpisodeTrailers.load(list(p, episode = 0))
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        assertNull(shown(p))
         EpisodeTrailers.load(JSONObject().put("episode_trailers", "yok"))
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
-    }
-
-    // ---------- No spoilers ----------
-
-    private fun date(daysAgo: Int): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        .apply { timeZone = TimeZone.getTimeZone("Europe/Istanbul") }.format(Date(System.currentTimeMillis() - daysAgo * day))
-
-    @Test fun aSeriesNotWatchedHereShowsItsTrailer() {
-        val p = series("Uzak Şehir")
-        Episodes.own(p.id, Episodes.Next(date(2), 3, 8), null)
-        EpisodeTrailers.load(list(p))
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
-    }
-
-    @Test fun oneWatchedFromBehindShowsItOnlyOnceCaughtUp() {
-        val p = series("Uzak Şehir")
-        Episodes.own(p.id, Episodes.Next(date(2), 3, 8), null)
-        EpisodeTrailers.load(list(p))
-        store.saveLast(p.key, "${p.imdbId}:3:7")
-        store.markFinished("${p.imdbId}:3:7")
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
-        store.markFinished("${p.imdbId}:3:8")
-        assertEquals("OWN79aaaaaa", EpisodeTrailers.shown(p, store, listed = true)?.video)
+        assertNull(shown(p))
     }
 
     @Test fun theTrailerGoesOnceItsEpisodeIsOut() {
         val p = series("Yeraltı")
+        // By the days alone: posted five days ago, an episode out since.
         EpisodeTrailers.load(list(p, "OWN28_1aaaa", 28, ago = 5 * day))
-        Episodes.own(p.id, Episodes.Next(date(7), 2, 7), null)
-        assertNotNull(EpisodeTrailers.shown(p, store, listed = true))
-        Episodes.own(p.id, Episodes.Next(date(1), 2, 8), null)
-        assertNull(EpisodeTrailers.shown(p, store, listed = true))
+        assertNotNull(shown(p, Episodes.Next(date(7), 2, 7)))
+        assertNull(shown(p, Episodes.Next(date(1), 2, 8)))
+        // By the season it says.
+        EpisodeTrailers.load(list(p, "DEXTER209aa", 9).with("season", 3))
+        assertNotNull(shown(p, Episodes.Next(date(1), 3, 8)))
+        assertNull(shown(p, Episodes.Next(date(0), 3, 9)))
+        // As TMDB counts the channel's 79th: still coming, out by the list, and its day passed.
+        fun of(daysAgo: Int) = JSONObject().put("season", 3).put("episode", 16).put("date", date(daysAgo))
+        EpisodeTrailers.load(list(p).with("of", of(-3)))
+        assertNotNull(shown(p, Episodes.Next(date(4), 3, 15)))
+        assertNull(shown(p, Episodes.Next(date(0), 3, 16)))
+        EpisodeTrailers.load(list(p).with("of", of(1)))
+        assertNull(shown(p, Episodes.Next(date(8), 3, 15)))
     }
 
-    // ---------- The bell ----------
-
-    private fun lists(vararg o: JSONObject) = JSONObject().put("episode_trailers", JSONArray().apply {
-        o.forEach { put(it.getJSONArray("episode_trailers").getJSONObject(0)) }
-    })
-
-    /** [p] watched in LeXia up to its [episode]th; its last one out is the 8th. */
-    private fun watched(p: Pick, episode: Int) = p.also {
-        WatchHistory(app).played(p)
-        store.saveLast(p.key, "${p.imdbId}:3:$episode")
-        store.markFinished("${p.imdbId}:3:$episode")
+    /** [p] watched in LeXia to the end of its last episode out. */
+    private fun caughtUp(p: Pick) = p.also {
+        store.finish("${p.imdbId}:3:8")
+        store.saveLast(p.key, "${p.imdbId}:3:8")
         Episodes.own(p.id, Episodes.Next(date(2), 3, 8), null)
-    }
-
-    @Test fun theBellTellsOnlyOfSeriesFollowed() {
-        val listed = series("Uzak Şehir")
-        val upToDate = watched(series("Yeraltı"), 8)
-        val stranger = series("Teşkilat Dizisi")
-        Prefs(app).watchlist = listOf(listed)
-        EpisodeTrailers.load(lists(list(listed), list(upToDate, "OWN28_2aaaa", 28, 2), list(stranger, "TRT199aaaaa", 199)))
-        assertEquals(setOf(listed.key to "OWN79aaaaaa", upToDate.key to "OWN28_2aaaa"),
-            EpisodeTrailers.news(app).map { it.first.key to it.second.video }.toSet())
-    }
-
-    // The owner, 22 Aralık: "takip etmediğim dizinin niye fragmanını göreyim".
-    @Test fun aSeriesTriedAndLeftIsNotTold() {
-        val left = watched(series("Yeraltı"), 1)
-        val unknown = series("Kızılcık Şerbeti").also { WatchHistory(app).played(it) }
-        EpisodeTrailers.load(lists(list(left), list(unknown)))
-        assertEquals(emptyList<String>(), EpisodeTrailers.news(app).map { it.first.title })
-    }
-
-    @Test fun aSeriesBothInListemAndWatchedIsToldOnce() {
-        val p = series("Uzak Şehir")
-        Prefs(app).watchlist = listOf(p)
-        WatchHistory(app).played(p)
-        EpisodeTrailers.load(list(p))
-        assertEquals(1, EpisodeTrailers.news(app).size)
     }
 
     // ---------- The pages ----------
@@ -219,6 +165,7 @@ class EpisodeTrailersTest {
     @Test fun theTrailerPageOpensWithTheEpisodesTrailerAndKeepsTheSeriesOwnInItsMenu() {
         val p = series("Uzak Şehir", trailer = "GENERALaaaa")
         val from = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
+        Prefs(app).noticeSeenAt = ""
         TrailerActivity.openEpisode(from, p, EpisodeTrailers.Found("OWN79aaaaaa", 79, 1, System.currentTimeMillis()))
         until("the trailer page opens") { shadowOf(from).peekNextStartedActivity() != null }
         val intent: Intent = shadowOf(from).nextStartedActivity
@@ -230,6 +177,9 @@ class EpisodeTrailersTest {
                 assertTrue("both trailers to choose from", says(a, "Fragmanlar"))
             }
         }
+        // Watched: the bell does not tell it any more.
+        val told = JSONObject(Prefs(app).noticeSeenAt).optLong("eptrailer:OWN79aaaaaa")
+        assertTrue(told > 0 && System.currentTimeMillis() - told > 3 * day)
     }
 
     /** What "Fragman" on [p]'s page opens. */
@@ -250,9 +200,16 @@ class EpisodeTrailersTest {
     }
 
     @Test fun onAFollowedSeriesPageFragmanOpensTheNewestEpisodesTrailer() {
-        val p = series("Uzak Şehir", trailer = "GENERALaaaa")
+        val p = caughtUp(series("Uzak Şehir", trailer = "GENERALaaaa"))
         Prefs(app).watchlist = listOf(p)
         assertEquals("OWN79aaaaaa", fragmanOpens(p))
+    }
+
+    /** "Dizileri açmadan fragman vermesi mantıklı değil" (kullanıcı, 23 Aralık). */
+    @Test fun onAListemSeriesNeverOpenedFragmanOpensTheSeriesOwnTrailer() {
+        val p = series("Uzak Şehir", trailer = "GENERALaaaa")
+        Prefs(app).watchlist = listOf(p)
+        assertEquals("GENERALaaaa", fragmanOpens(p))
     }
 
     @Test fun onAnotherSeriesPageFragmanOpensTheSeriesOwnTrailer() {

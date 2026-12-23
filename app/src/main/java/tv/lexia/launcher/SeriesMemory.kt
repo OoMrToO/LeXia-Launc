@@ -1,0 +1,247 @@
+package tv.lexia.launcher
+
+import java.util.Calendar
+
+/** An episode by its season and number, in the order they are watched. */
+internal data class Ep(val season: Int, val number: Int) : Comparable<Ep> {
+    override fun compareTo(other: Ep): Int = compareValuesBy(this, other, { it.season }, { it.number })
+
+    /** "3. sezon 15. bölüm" */
+    val label: String get() = "$season. sezon $number. bölüm"
+
+    companion object {
+        private val KEY = Regex(":(\\d+):(\\d+)$")
+
+        /** Of "tt123:3:15"; null for a film's key. */
+        fun of(key: String): Ep? = KEY.find(key)?.let { make(it.groupValues[1].toIntOrNull(), it.groupValues[2].toIntOrNull()) }
+
+        fun of(n: Episodes.Next?): Ep? = n?.let { make(it.season, it.episode) }
+
+        private fun make(season: Int?, number: Int?): Ep? =
+            if (season != null && number != null && season > 0 && number > 0) Ep(season, number) else null
+    }
+}
+
+/**
+ * Dizi hafızası (kullanıcı, 23 Aralık: "uygulamayı kullananı takip etmeli"): where the owner is in a series,
+ * worked out from what LeXia already keeps, and the one thing worth telling about it now. It changes as they
+ * watch: the episode's day, the episode out, nothing once it is started, the next one's trailer once it is
+ * finished. Nothing is asked of the internet and nothing new is kept; cheap enough for the main thread.
+ */
+internal class SeriesMemory(private val store: MediaPlaybackStore, private val now: Long = System.currentTimeMillis()) {
+    /**
+     * Where [p] was left: [at] the furthest episode opened, [done] watched to its end; [newest] the last one out
+     * and [behind] how many came out after [at]; [quiet]: three new episodes in a row were not opened, or the
+     * series is being watched from far behind; [regular]: two episodes in a row were watched.
+     */
+    class Place(val at: Ep, val done: Boolean, val newest: Ep?, val behind: Int, val quiet: Boolean, val regular: Boolean, internal val next: Ep)
+
+    /**
+     * What to tell about [pick] ([kind] is the bell's: "ep", "season", "new", "ready", "eptrailer", "trailer").
+     * [days]: days left for something coming. [badge] and [unit] go on the card ("3" "GÜN", "YENİ").
+     * [episode] opens the sources, [trailer] or [video] a trailer; none of them: the series' page.
+     */
+    class News(
+        val kind: String, val id: String, val pick: Pick, val title: String, val tag: String, val sub: String,
+        val badge: String, val unit: String = "", val days: Int? = null, val episode: String = "",
+        val trailer: EpisodeTrailers.Found? = null, val video: String = ""
+    )
+
+    /** [p]'s episode ids as LeXia keeps them: "tt…" and "tmdb:…". */
+    private fun ids(p: Pick): List<String> = listOfNotNull(
+        EPISODE_ID.find(store.last(p.key))?.groupValues?.get(1),
+        p.imdbId.takeIf { it.isNotBlank() },
+        "tmdb:${p.id}".takeIf { p.id > 0 }
+    ).distinct()
+
+    private fun done(ids: List<String>, e: Ep) = ids.any {
+        val key = "$it:${e.season}:${e.number}"
+        store.isFinished(key) || (store.progress(key) ?: 0f) >= WatchMarks.NEARLY_DONE
+    }
+
+    /** Watched for a minute at least, as "İzlediklerim" counts it: one looked at for a moment is not started. */
+    private fun opened(ids: List<String>, e: Ep) = ids.any {
+        val key = "$it:${e.season}:${e.number}"
+        store.isFinished(key) || store.resumePositionMs(key) >= MediaPlaybackStore.WATCHED_MS
+    }
+
+    /** The episode [n] of [p] was started (or finished) in LeXia. */
+    fun opened(p: Pick, n: Episodes.Next): Boolean = Ep.of(n)?.let { opened(ids(p), it) } == true
+
+    /** When [e] was first found on the sources (0: not yet). */
+    private fun readyAt(ids: List<String>, e: Ep) = ids.maxOfOrNull { store.readyAt("$it:${e.season}:${e.number}") } ?: 0L
+
+    /** The last episode out, and the one coming after it. One already on the sources or opened is out. */
+    private fun dates(p: Pick, ids: List<String>): Pair<Episodes.Next?, Episodes.Next?> {
+        val coming = Episodes.of(p)
+        val e = Ep.of(coming)
+        if (e != null && (opened(ids, e) || readyAt(ids, e) > 0L)) return coming to null
+        return Episodes.recent(p, OUT_DAYS) to coming
+    }
+
+    /** Where [p] was left, or null when no episode of it was opened in LeXia. */
+    fun place(p: Pick): Place? = if (!p.isSeries) null else ids(p).let { place(p, it, Ep.of(dates(p, it).first)) }
+
+    private fun place(p: Pick, ids: List<String>, newest: Ep?): Place? {
+        val facts = SeasonWatch.facts(p.id)
+        val sizes = store.seasons(p.key) + facts?.sizes.orEmpty()
+        fun before(x: Ep): Ep? = if (x.number > 1) Ep(x.season, x.number - 1) else sizes[x.season - 1]?.let { Ep(x.season - 1, it) }
+        /** The last one opened of [from] and the [LOOK_BACK] before it. */
+        fun furthest(from: Ep?): Ep? = generateSequence(from) { before(it) }.take(LOOK_BACK + 1).firstOrNull { opened(ids, it) }
+        // An old episode opened again, or episodes marked by hand: the furthest one counts.
+        val e = listOfNotNull(furthest(Ep.of(store.last(p.key))), furthest(newest)).maxOrNull() ?: return null
+        val finished = done(ids, e)
+        val previous = before(e)
+        val regular = previous != null && done(ids, previous) && (finished || before(previous)?.let { done(ids, it) } == true)
+        if (newest == null || newest <= e) return Place(e, finished, newest, 0, quiet = false, regular = regular, next = e)
+        val rest = if (e.season == newest.season) newest.number - e.number else maxOf(0, (sizes[e.season] ?: 0) - e.number)
+        val behind = if (e.season == newest.season) rest
+            else rest + (e.season + 1 until newest.season).sumOf { sizes[it] ?: 0 } + newest.number
+        val next = when {
+            !finished -> e
+            e.season == newest.season || rest > 0 -> Ep(e.season, e.number + 1)
+            else -> Ep(e.season + 1, 1)
+        }
+        // How many times something new came out since: a whole season on one day is one time.
+        val airings = (facts?.past.orEmpty() + newest).distinct().sorted()
+        val missed = when {
+            airings.first() <= e -> airings.count { it > e }
+            rest == 0 && newest.season == e.season + 1 ->
+                if ((facts?.since?.let { Episodes.daysUntil(it) } ?: 0) <= -SEASON_NEWS_DAYS) newest.number else 1
+            else -> behind
+        }
+        return Place(e, finished, newest, behind, quiet = missed >= MISSED, regular = regular, next = next)
+    }
+
+    /**
+     * [p]'s coming episode has a trailer to show: only of a series opened in LeXia, watched to the end of its last
+     * episode, and in Listem or watched two episodes in a row (kullanıcı: "dizileri açmadan vermesi mantıklı değil").
+     */
+    fun trailer(p: Pick, listed: Boolean): EpisodeTrailers.Found? {
+        if (!p.isSeries || !EpisodeTrailers.has(p)) return null
+        val ids = ids(p)
+        val out = dates(p, ids).first
+        val place = place(p, ids, Ep.of(out)) ?: return null
+        return if (upToDate(place, listed)) EpisodeTrailers.coming(p, out) else null
+    }
+
+    private fun upToDate(place: Place, listed: Boolean) = place.behind == 0 && place.done && (listed || place.regular)
+
+    /** A new trailer of [p] itself (a season's) is worth telling: the same rule as [trailer]. */
+    fun wantsTrailers(p: Pick, listed: Boolean): Boolean = place(p)?.let { upToDate(it, listed) } == true
+
+    /**
+     * What can be told about [p] now, the most useful first (the bell takes the first one it may tell).
+     * [listed]: it is in Listem; [fresh]: a new trailer TMDB has for it.
+     */
+    fun news(p: Pick, listed: Boolean, fresh: TrailerWatch.Fresh? = null): List<News> {
+        if (!p.isSeries) return emptyList()
+        // Most series have nothing on: known from the dates alone.
+        if (Episodes.of(p) == null && Episodes.recent(p) == null && fresh == null && !EpisodeTrailers.has(p)) return emptyList()
+        val ids = ids(p)
+        val (out, coming) = dates(p, ids)
+        val newest = Ep.of(out)
+        val place = place(p, ids, newest)
+        if (place == null && !listed || place?.quiet == true) return emptyList()
+        val follows = listed || place?.regular == true
+        val news = ArrayList<News>()
+        val left = coming?.let { Episodes.daysUntil(it.date) }
+        if (coming != null && left == 0 && follows) news.add(countdown(p, coming, 0))
+        waiting(p, listed, ids, place, out, newest)?.let { news.add(it) }
+        if (place != null && upToDate(place, listed)) {
+            EpisodeTrailers.coming(p, out)?.let { t ->
+                val day = coming?.let { Episodes.day(it) }.orEmpty()
+                news.add(News("eptrailer", "eptrailer:${t.video}", p, "${p.title}  ·  ${t.label} çıktı", "YENİ FRAGMAN",
+                    t.episodeLabel + (if (day.isEmpty()) "" else "  ·  $day"), "FRAGMAN", trailer = t))
+            }
+            fresh?.let { news.add(News("trailer", "trailer:${it.video}", p, "Yeni fragman çıktı: ${p.title}", "YENİ FRAGMAN",
+                it.name.ifBlank { "Fragman" }, "FRAGMAN", video = it.video)) }
+        }
+        if (coming != null && left != null && left > 0) {
+            val season = coming.kind == "premiere" && coming.season > 1
+            when {
+                // Started and not finished: the next one can wait until its eve.
+                follows && left <= (if (place != null && place.behind == 0 && !place.done) 1 else 7) -> news.add(countdown(p, coming, left))
+                season && !listed && place != null && place.behind == 0 && place.done && left <= 14 ->
+                    news.add(News("season", "season:${p.key}:${coming.season}:${stage(left)}", p, ahead(left, "yeni sezon") + p.title, "YENİ SEZON",
+                        "${coming.season}. sezon", number(left), unit(left), left))
+            }
+        }
+        return news
+    }
+
+    /** The episode out and not opened, or how many of them; the next one to watch opens. */
+    private fun waiting(p: Pick, listed: Boolean, ids: List<String>, place: Place?, out: Episodes.Next?, newest: Ep?): News? {
+        if (out == null || newest == null || ids.isEmpty() || (Episodes.daysUntil(out.date) ?: -99) !in -7..0) return null
+        val found = readyAt(ids, newest)
+        val ready = found > 0L
+        if (ready && now - found > READY_DAYS * DAY_MS) return null
+        // Never opened: only its very first episode is news.
+        if (place == null) return if (ready && newest == Ep(1, 1)) episode(p, "ready", ids, newest, newest, 1) else null
+        if (place.behind == 0 || !(listed || place.regular || place.done)) return null
+        return episode(p, if (ready) "ready" else "new", ids, newest, place.next, place.behind)
+    }
+
+    private fun episode(p: Pick, kind: String, ids: List<String>, newest: Ep, next: Ep, count: Int): News {
+        val season = next.number == 1 && next.season > 1
+        val title = when {
+            season -> "Yeni sezon çıktı: "
+            count > 1 -> "$count yeni bölüm seni bekliyor: "
+            kind == "ready" -> "Artık izlenebilir: "
+            else -> "Yeni bölüm çıktı: "
+        }
+        val sub = when {
+            next == newest -> next.label
+            season -> next.label + "den başla"
+            else -> next.label + "den devam"
+        }
+        return News(kind, "$kind:${p.key}:${newest.season}:${newest.number}", p, title + p.title, if (season) "YENİ SEZON" else if (kind == "ready") "İZLENEBİLİR" else "YENİ BÖLÜM", sub,
+            if (count > 1) "$count" else "YENİ", if (count > 1) "BÖLÜM" else "", episode = "${ids[0]}:${next.season}:${next.number}")
+    }
+
+    private fun countdown(p: Pick, n: Episodes.Next, left: Int): News {
+        val what = Episodes.what(n)
+        // A channel's series comes in the evening.
+        val tonight = left == 0 && YerliTv.shows.any { it.pick.id == p.id }
+        return News("ep", "ep:${p.key}:${n.date}:${stage(left)}", p,
+            (if (tonight) "Bu akşam ${what.lowercase(TR)}: " else ahead(left, what.lowercase(TR))) + p.title, what.uppercase(TR),
+            Ep.of(n)?.label ?: what, if (tonight) "BU AKŞAM" else number(left), unit(left), left)
+    }
+
+    private fun number(d: Int) = when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" }
+    private fun unit(d: Int) = if (d > 1) "GÜN" else ""
+
+    companion object {
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+        private const val OUT_DAYS = 60
+        private const val LOOK_BACK = 12
+        /** This many new episodes in a row not opened: the series falls quiet until it is opened again. */
+        private const val MISSED = 3
+        private const val SEASON_NEWS_DAYS = 14
+        private const val READY_DAYS = 3
+        private val EPISODE_ID = Regex("^(.+):\\d+:\\d+$")
+        private val TR = java.util.Locale("tr", "TR")
+
+        /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
+        fun stage(d: Int) = if (d <= 3) "$d" else "w"
+
+        fun ahead(d: Int, what: String) = when (d) {
+            0 -> "Bugün $what: "
+            1 -> "Yarın $what: "
+            else -> "$d gün sonra $what: "
+        }
+
+        /**
+         * How often [key] was played at about this hour on this weekday in the last two months; after midnight
+         * still counts as the evening before. Two or more: it is what the owner watches now.
+         */
+        fun habit(plays: List<Taste.Play>, key: String, at: Calendar = Calendar.getInstance()): Int {
+            fun evening(dow: Int, hour: Int) = if (hour < 5) (dow + 5) % 7 + 1 to hour + 24 else dow to hour
+            val (day, hour) = evening(at.get(Calendar.DAY_OF_WEEK), at.get(Calendar.HOUR_OF_DAY))
+            return plays.count {
+                val (d, h) = evening(it.dow, it.hour)
+                it.key == key && d == day && kotlin.math.abs(h - hour) <= 2 && at.timeInMillis - it.at in 0..60 * DAY_MS
+            }
+        }
+    }
+}

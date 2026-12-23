@@ -479,7 +479,7 @@ class ExploreActivity : Activity() {
     private fun matchesState(p: Pick): Boolean {
         if (state.isEmpty()) return true
         val mark = WatchMarks.of(playback, p)
-        val done = p.key in prefs.watched || mark?.finished == true
+        val done = p.key in prefs.watched || mark?.over == true
         return when (state) {
             "unwatched" -> !done && mark == null
             "half" -> mark != null && (mark.fraction != null || mark.episode != null) && !done

@@ -22,7 +22,10 @@ internal object WatchMarks {
         val finished: Boolean,
         /** When it was last played (epoch ms). */
         val at: Long
-    )
+    ) {
+        /** All of it is watched: a film to its end, a series up to its last episode out (not one episode of it). */
+        val over: Boolean get() = finished && episode == null
+    }
 
     /** From here on a film or episode closed counts as watched (the credits). */
     const val NEARLY_DONE = 0.92f
@@ -45,7 +48,12 @@ internal object WatchMarks {
             store.durationMs(last).let { it > 0L && it - store.resumePositionMs(last) <= LONG_CREDITS_MS }
         val finished = store.isFinished(last) || (kept != null && kept >= NEARLY_DONE) || credits
         val fraction = kept?.takeIf { it > 0.01f && it < NEARLY_DONE && !credits }
-        if (fraction == null && !finished) return null
+        if (fraction == null && !finished) {
+            // An episode only looked at after one watched to its end (the next one starts by itself): the
+            // series is between the two, not gone from "Yarım kalanlar" (23 Aralık).
+            val before = if (p.isSeries) previous(store, p.key, last) else null
+            return if (before != null && store.isFinished(before)) State(null, label(last), true, store.updatedAt(last)) else null
+        }
         val m = EPISODE.find(last)
         val episode = if (p.isSeries && m != null) {
             if (finished && fraction == null) next(store, p.key, last)?.takeIf { !comingLater(p, it) }?.let { label(it) }
@@ -112,6 +120,16 @@ internal object WatchMarks {
         if (number < size) return "$base:$season:${number + 1}"
         val following = sizes.keys.filter { it > season }.minOrNull() ?: return null
         return "$base:$following:1"
+    }
+
+    /** The episode before [key] ("…:2:1" → the first season's last one), or null when there is none known. */
+    private fun previous(store: MediaPlaybackStore, watchKey: String, key: String): String? {
+        val m = EPISODE.find(key) ?: return null
+        val season = m.groupValues[1].toInt()
+        val number = m.groupValues[2].toInt()
+        val base = key.substring(0, m.range.first)
+        if (number > 1) return "$base:$season:${number - 1}"
+        return store.seasons(watchKey)[season - 1]?.let { "$base:${season - 1}:$it" }
     }
 
     /**

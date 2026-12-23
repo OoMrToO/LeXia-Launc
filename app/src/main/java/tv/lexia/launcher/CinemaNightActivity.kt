@@ -170,7 +170,7 @@ class CinemaNightActivity : Activity() {
         top = given.take(10).map { it.key }.toSet()
         // Genres known to be disliked stay out (Listem's own films still come: the owner saved them).
         val down = taste.disliked
-        pool = candidates(saved, given, prefs.watched, prefs.disliked.keys, { store.isFinished(it) }, { Remote.isHidden(it) })
+        pool = candidates(saved, given, prefs.watched, prefs.disliked.keys, { store.isDone(it) }, { Remote.isHidden(it) })
             .filter { p -> p.key in listem || p.genres.none { it in down } }
         allPool = pool
 

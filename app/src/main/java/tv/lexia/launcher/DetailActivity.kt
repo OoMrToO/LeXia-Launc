@@ -1625,10 +1625,11 @@ class DetailActivity : Activity() {
         val done = playback.isFinished(e.id)
         val before = episodeList.filter { it.season == e.season && it.episode in 1 until e.episode && !isUnaired(it) }
         val rows = ArrayList<Pair<String, () -> Unit>>()
-        if (done) rows.add("İzlenmedi yap" to { playback.unmarkFinished(e.id) })
-        else rows.add("İzlendi olarak işaretle" to { playback.markFinished(e.id); playback.clear(e.id) })
+        if (done) rows.add("İzlenmedi yap" to { playback.unfinish(e.id); notWatchedByHand(e) })
+        else rows.add("İzlendi olarak işaretle" to { playback.finish(e.id); watchedByHand(e) })
         if (before.isNotEmpty()) rows.add("${e.season}. sezonda buraya kadar izlendi" to {
-            for (x in before + e) { playback.markFinished(x.id); playback.clear(x.id) }
+            for (x in before + e) playback.finish(x.id)
+            watchedByHand(e)
         })
         Dialogs.list(this, if (e.episode > 0) "${e.season}. sezon ${e.episode}. bölüm" else e.title, rows.map { it.first to "" }) { i ->
             rows[i].second()
@@ -1636,6 +1637,39 @@ class DetailActivity : Activity() {
             if (episodeList.isNotEmpty()) showEpisodeSummary()
             updatePlayBtn()
         }
+    }
+
+    /**
+     * [e] was marked watched: "Devam et" goes on after it when it is further than where the series was left, and
+     * İzlediklerim knows it (before, 23 Aralık, the mark stayed on the episode alone).
+     */
+    private fun watchedByHand(e: MediaEpisode) {
+        val at = Ep.of(e.id) ?: return
+        if (Ep.of(playback.last(film.key))?.let { it > at } != true) playback.saveLast(film.key, e.id)
+        val app = applicationContext
+        val p = film
+        Thread { try { WatchHistory(app).finished(p, e.id) } catch (_: Throwable) { } }.start()
+    }
+
+    /** [e]'s "İzlendi" was taken back: the series is where it was before it, or not started at all. */
+    private fun notWatchedByHand(e: MediaEpisode) {
+        var nothing = false
+        if (playback.last(film.key) == e.id && playback.resumePositionMs(e.id) <= 0L) {
+            val at = Ep.of(e.id)
+            val before = episodeList.filter { x -> Ep.of(x.id)?.let { at != null && it < at } == true && (playback.isFinished(x.id) || playback.progress(x.id) != null) }
+                .maxByOrNull { Ep.of(it.id)!! }
+            nothing = before == null
+            if (before != null) playback.saveLast(film.key, before.id) else playback.forgetLast(film.key)
+        }
+        val app = applicationContext
+        val p = film
+        Thread {
+            try {
+                WatchHistory(app).unfinished(p, e.id)
+                if (nothing) WatchHistory(app).remove(p.key)
+            } catch (_: Throwable) {
+            }
+        }.start()
     }
 
     private fun similarCard(p: Pick): View {
@@ -1841,6 +1875,19 @@ class DetailActivity : Activity() {
         // A film you liked is one you watched; un-watching drops the like too.
         if (!on && liked()) prefs.liked = prefs.liked - film.key
         updateMarks()
+        // Played in LeXia: "Yarım kalanlar" and İzlediklerim follow the mark, and go back with it (23 Aralık).
+        val last = playback.last(film.key)
+        if (film.isSeries || if (on) playback.resumePositionMs(last) <= 0L else !playback.isFinished(last)) return
+        if (on) playback.finish(last) else playback.unfinish(last)
+        val app = applicationContext
+        val p = film
+        Thread {
+            try {
+                if (on) WatchHistory(app).finished(p, last) else WatchHistory(app).unfinished(p, last)
+            } catch (_: Throwable) {
+            }
+        }.start()
+        updatePlayBtn()
     }
 
     private fun toggleLike() {
@@ -1872,7 +1919,7 @@ class DetailActivity : Activity() {
     private fun inList() = prefs.watchlist.any { it.key == film.key }
 
     /** The coming episode's trailer, when this is a series the owner follows. */
-    private fun episodeTrailer() = if (film.isSeries) EpisodeTrailers.shown(film, playback, inList()) else null
+    private fun episodeTrailer() = SeriesMemory(playback).trailer(film, inList())
 
     private fun toggleList() {
         val list = prefs.watchlist

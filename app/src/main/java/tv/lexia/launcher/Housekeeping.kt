@@ -146,9 +146,7 @@ internal object Housekeeping {
                 val nuvio = NuvioJsRepository(app)
                 if (addons.installedAddons().isEmpty() && nuvio.installedRepositories().isEmpty()) return@Thread
                 val store = MediaPlaybackStore(app)
-                val films = prefs.watchlist
-                    .filter { !it.isSeries && Surprise.watchable(it) && !store.isFinished(it.key) }
-                    .take(PREFETCH_FILMS)
+                val films = filmsToFind(prefs, store).take(PREFETCH_FILMS)
                 for (film in films) {
                     if (stop || LeXiaCinema.playing) break
                     val first = !store.everFound(film.key)
@@ -170,15 +168,23 @@ internal object Housekeeping {
         }.start()
     }
 
+    /** Listem's films out and not watched yet: those whose sources are looked for while the TV rests. */
+    internal fun filmsToFind(prefs: Prefs, store: MediaPlaybackStore): List<Pick> =
+        prefs.watched.let { seen -> prefs.watchlist.filter { !it.isSeries && Surprise.watchable(it) && it.key !in seen && !store.isDone(it.key) } }
+
     /**
-     * The followed series' (Listem and İzlediklerim) episodes out this week, not watched and not
-     * found on the sources yet: (series, "tt…:2:5").
+     * The followed series' (Listem and İzlediklerim) episodes out this week, not started and not
+     * found on the sources yet: (series, "tt…:2:5"). Only what the bell would tell of ([SeriesMemory]):
+     * no search for a series never opened (but its first episode) or fallen quiet.
      */
     fun freshEpisodes(ctx: Context, prefs: Prefs, store: MediaPlaybackStore): List<Pair<Pick, String>> {
         val series = (prefs.watchlist.filter { it.isSeries } + WatchHistory(ctx).entries().map { it.pick }.filter { it.isSeries })
             .distinctBy { it.key }
+        val memory = SeriesMemory(store)
         return series.mapNotNull { p ->
             val r = Episodes.recent(p) ?: return@mapNotNull null
+            val place = memory.place(p)
+            if (if (place == null) Ep.of(r) != Ep(1, 1) else place.quiet || place.behind == 0) return@mapNotNull null
             val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
             if (id.isEmpty() || r.season <= 0 || r.episode <= 0) return@mapNotNull null
             val episode = "$id:${r.season}:${r.episode}"
