@@ -104,18 +104,29 @@ object Surprise {
 
     /** Opens another film from the same choice, without repeats until all were shown. */
     fun next(a: Activity) {
-        if (pool.isEmpty()) {
-            Glass.toast(a, "Film listesi henüz yüklenmedi")
-            return
-        }
-        var left = pool.filter { it.key !in seen }
-        if (left.isEmpty()) {
-            seen.clear()
-            left = pool
-        }
         val taste = Taste.cached(a)
         val tired = Taste.fatigue(a)
-        val p = weighted(left) { taste.fit(it) * tired(it.key) }
+        val store = MediaPlaybackStore(a)
+        val watched = Prefs(a).watched
+        var allWatched = false
+        var p: Pick
+        while (true) {
+            if (pool.isEmpty()) {
+                Glass.toast(a, if (allWatched) "Bu seçimdekilerin hepsini izledin" else "Film listesi henüz yüklenmedi")
+                return
+            }
+            var left = pool.filter { it.key !in seen }
+            if (left.isEmpty()) {
+                seen.clear()
+                left = pool
+            }
+            p = weighted(left) { taste.fit(it) * tired(it.key) }
+            if (!WatchMarks.seen(store, watched, p)) break
+            // Watched to its end: another one (asked only of the one chosen, this is a key press; 23 Aralık).
+            val key = p.key
+            pool = pool.filter { it.key != key }
+            allWatched = true
+        }
         seen.add(p.key)
         // Written off the main thread: this is a key press.
         val app = a.applicationContext
