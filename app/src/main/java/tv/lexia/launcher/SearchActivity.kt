@@ -318,7 +318,7 @@ class SearchActivity : Activity() {
                     local.firstOrNull { Wish.norm(it.title) == t || Wish.norm(it.originalTitle) == t }
                         ?: try { TmdbDiscover.search(t).firstNotNullOfOrNull { it.pick } } catch (e: Exception) { null }
                 }
-                Wish.rank(wish, local.filter { !store.isFinished(it.key) && !Remote.isHidden(it) && it.genres.none { g -> g in taste.disliked } },
+                Wish.rank(wish, local.filter { !store.isDone(it.key) && !Remote.isHidden(it) && it.genres.none { g -> g in taste.disliked } },
                     last, skip, like) { taste.fit(it) * tired(it.key) }.take(20)
             } catch (e: Exception) { emptyList() }
             val found: List<TmdbDiscover.Found>? = if (BuildConfig.TMDB_API_KEY.isBlank()) {

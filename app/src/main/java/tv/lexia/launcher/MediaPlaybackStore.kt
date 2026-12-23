@@ -84,6 +84,15 @@ internal class MediaPlaybackStore(context: Context) {
         return preferences.getBoolean("${key}_done", false)
     }
 
+    /**
+     * What was last played of the title [watchKey] was watched to its end. (A film's own record is under its IMDb
+     * id, not under the title's key: asked with that key [isFinished] was always no, 23 Aralık.)
+     */
+    fun isDone(watchKey: String): Boolean = isFinished(last(watchKey))
+
+    /** The title [watchKey] was finished, or watched for a minute at least. */
+    fun isBegun(watchKey: String): Boolean = last(watchKey).let { isFinished(it) || resumePositionMs(it) >= WATCHED_MS }
+
     /** "İzlendi" put by mistake: taken back. */
     fun unmarkFinished(mediaKey: String) {
         changes++

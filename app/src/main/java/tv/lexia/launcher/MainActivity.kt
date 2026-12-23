@@ -1891,8 +1891,9 @@ class MainActivity : Activity() {
         }
         // A Listem film not out yet: the week before, it comes to the top with its countdown.
         val remindedKeys = prefs.reminders.map { it.key }.toSet()
+        val seenFilms = prefs.watched
         for (p in prefs.watchlist) {
-            if (p.isSeries || p.key in remindedKeys) continue
+            if (p.isSeries || p.key in remindedKeys || p.key in seenFilms) continue
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..7) continue
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
@@ -1925,6 +1926,7 @@ class MainActivity : Activity() {
         }
         // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {
+            if (!p.isSeries && (p.key in seenFilms || playback.isBegun(p.key))) continue
             out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
                 "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
         }
@@ -1953,19 +1955,19 @@ class MainActivity : Activity() {
                 openDetail(p, null, null)
             })
         }
-        // A Listem film whose sources were found for the first time while the TV rested: three days.
+        // A Listem film whose sources were found for the first time while the TV rested: three days, or until it is begun.
         for (p in prefs.watchlist) {
-            if (p.isSeries) continue
+            if (p.isSeries || p.key in seenFilms) continue
             val at = playback.readyAt(p.key)
-            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(p.key)) continue
+            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isBegun(p.key)) continue
             out.add(Notice("ready:${p.key}", R.drawable.ic_film, "Artık izlenebilir: ${p.title}",
                 "Kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
         }
         // A Listem film whose sources had no Türkçe dublaj and now have one: three days.
         for (p in prefs.watchlist) {
-            if (p.isSeries) continue
+            if (p.isSeries || p.key in seenFilms) continue
             val at = playback.dubAt(p.key)
-            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(p.key)) continue
+            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isDone(p.key)) continue
             out.add(Notice("dub:${p.key}", R.drawable.ic_film, "Türkçe dublajı çıktı: ${p.title}",
                 "Dublajlı kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
         }
@@ -2163,7 +2165,7 @@ class MainActivity : Activity() {
         // One film once: Listem's copy and the day's list's may carry different pictures (their key),
         // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
         val pool = oneEach(prefs.watchlist + allPicks)
-            .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isFinished(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
+            .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isDone(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
             .filter { p -> p.genres.none { it in taste.disliked } }
         if (pool.size < 3) return
         val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
@@ -5659,9 +5661,10 @@ class MainActivity : Activity() {
             arrangeRows()
         }
         val seasons = ArrayList<Pair<Pick, String>>()
+        val memory = SeriesMemory(playback)
         for (p in entries.map { it.pick }.filter { it.isSeries }.distinctBy { it.key }) {
             if (Remote.isHidden(p)) continue
-            val out = Episodes.recent(p, 30)?.takeIf { it.kind == "premiere" && it.season > 1 }
+            val out = Episodes.recent(p, 30)?.takeIf { it.kind == "premiere" && it.season > 1 && !memory.opened(p, it) }
             val next = Episodes.of(p)?.takeIf { it.kind == "premiere" && it.season > 1 && (daysUntil(it.date) ?: 99) in 0..30 }
             when {
                 out != null -> seasons.add(p to "${out.season}. sezon çıktı")

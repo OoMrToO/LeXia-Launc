@@ -361,4 +361,31 @@ class SeriesMemoryTest {
         assertEquals(emptyList<Any?>(), bell(a).filter { it.get("series") == true }.map { it.get("id") })
         prefs.noticeOff = emptySet()
     }
+
+    // ---------- Films in the bell and on the other pages ----------
+
+    private fun film(n: Int, title: String) = Pick(
+        title = title, meta = "", overview = "", backdrop = "/hafizafilm$number-$n.jpg", reason = "", trailer = "", logo = "", imdb = 7.0,
+        year = "2025", genres = emptyList(), runtime = 120, id = 880_000 + number * 100 + n, imdbId = "tt88${number}0$n", release = date(-200))
+
+    /** Films are kept under their IMDb id, the title under its own key: a film begun was still told as "Artık izlenebilir". */
+    @Test fun aFilmBegunOrWatchedIsNotToldAsNew() {
+        val waiting = film(1, "Bekleyen")
+        val begun = film(2, "Başlanan")
+        val done = film(3, "Biten")
+        val glimpsed = film(4, "Bakılan")
+        for (p in listOf(waiting, begun, done, glimpsed)) { store.markReady(p.key); store.noteDub(p.key, false); store.noteDub(p.key, true) }
+        store.save(begun.imdbId, 40 * min, 120 * min); store.saveLastPlayed(begun.key, begun.imdbId, 40 * min)
+        store.finish(done.imdbId); store.saveLast(done.key, done.imdbId)
+        store.save(glimpsed.imdbId, 20_000L, 120 * min); store.saveLastPlayed(glimpsed.key, glimpsed.imdbId, 20_000L)
+        prefs.watchlist = listOf(waiting, begun, done, glimpsed)
+        fun titles(kind: String) = bell(home()).filter { (it.get("id") as String).startsWith("$kind:") }.map { (it.get("pick") as Pick).title }.toSet()
+        assertEquals(setOf("Bekleyen", "Bakılan"), titles("ready"))
+        // Half way with subtitles: that it is dubbed now is still news.
+        assertEquals(setOf("Bekleyen", "Başlanan", "Bakılan"), titles("dub"))
+        // Its sources are looked for in the night only while it may still be watched.
+        assertEquals(setOf("Bekleyen", "Başlanan", "Bakılan"), Housekeeping.filmsToFind(prefs, store).map { it.title }.toSet())
+        assertTrue(store.isDone(done.key))
+        assertFalse(store.isDone(begun.key))
+    }
 }

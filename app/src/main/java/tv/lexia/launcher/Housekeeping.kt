@@ -146,9 +146,7 @@ internal object Housekeeping {
                 val nuvio = NuvioJsRepository(app)
                 if (addons.installedAddons().isEmpty() && nuvio.installedRepositories().isEmpty()) return@Thread
                 val store = MediaPlaybackStore(app)
-                val films = prefs.watchlist
-                    .filter { !it.isSeries && Surprise.watchable(it) && !store.isFinished(it.key) }
-                    .take(PREFETCH_FILMS)
+                val films = filmsToFind(prefs, store).take(PREFETCH_FILMS)
                 for (film in films) {
                     if (stop || LeXiaCinema.playing) break
                     val first = !store.everFound(film.key)
@@ -169,6 +167,10 @@ internal object Housekeeping {
             }
         }.start()
     }
+
+    /** Listem's films out and not watched yet: those whose sources are looked for while the TV rests. */
+    internal fun filmsToFind(prefs: Prefs, store: MediaPlaybackStore): List<Pick> =
+        prefs.watched.let { seen -> prefs.watchlist.filter { !it.isSeries && Surprise.watchable(it) && it.key !in seen && !store.isDone(it.key) } }
 
     /**
      * The followed series' (Listem and İzlediklerim) episodes out this week, not started and not

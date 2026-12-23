@@ -279,7 +279,8 @@ class WatchHistoryActivity : Activity() {
      * cinemas, or in cinemas but not at home yet), the nearest first; the ones already out last.
      */
     private fun reminded(): List<WatchHistory.Entry> {
-        val waiting = prefs.watchlist.filter { p -> !p.isSeries && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
+        val seen = prefs.watched
+        val waiting = prefs.watchlist.filter { p -> !p.isSeries && p.key !in seen && ((until(p.release) ?: -1) > 0 || (until(p.digital) ?: -1) > 0) }
         return (prefs.allReminders + waiting).distinctBy { it.key }
             .sortedBy { nextDate(it) ?: 9999 }
             .map { WatchHistory.Entry(it, 0L, 0L) }
