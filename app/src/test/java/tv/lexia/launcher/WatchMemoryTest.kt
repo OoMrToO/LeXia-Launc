@@ -293,4 +293,46 @@ class WatchMemoryTest {
         store.saveLast(film.key, film.imdbId)
         assertEquals(setOf(series.key, film.key), watched())
     }
+
+    // ---------- "Diziyi bıraktım" ----------
+
+    @Test fun aSeriesIsLetGoOfAndTakenUpInTheLibrary() {
+        store.saveSeasons(series.key, mapOf(1 to 8))
+        store.finish(ep(3)); store.saveLast(series.key, ep(3)); history.played(series)
+        history("series") { page ->
+            hold(page, cards(page).single()); choose("Diziyi bıraktım")
+            assertTrue(store.isLeft(series.key))
+            assertTrue(views(page.window.decorView).any { it is TextView && it.text.toString() == "Bıraktın" })
+            hold(page, cards(page).single()); choose("Bırakmadım, izliyorum")
+            assertFalse(store.isLeft(series.key))
+        }
+    }
+
+    @Test fun theSeriesPageHasTheButtonOnceAnEpisodeWasOpened() {
+        val intent = { p: Pick -> Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true) }
+        fun button(page: Activity) = DetailActivity::class.java.getDeclaredField("leftBtn").apply { isAccessible = true }.get(page) as View
+        fun words(v: View) = views(v).filterIsInstance<TextView>().map { it.text.toString() }
+        open(DetailActivity::class.java, intent(series)) { page -> assertEquals(View.GONE, button(page).visibility) }
+        store.finish(ep(3)); store.saveLast(series.key, ep(3))
+        open(DetailActivity::class.java, intent(series)) { page ->
+            assertEquals(View.VISIBLE, button(page).visibility)
+            assertTrue("${words(button(page))}", "Diziyi bıraktım" in words(button(page)))
+            button(page).performClick()
+            assertTrue(store.isLeft(series.key) && "Bıraktın" in words(button(page)))
+            button(page).performClick()
+            assertFalse(store.isLeft(series.key))
+        }
+        store.save(film.imdbId, 50 * min, 120 * min); store.saveLast(film.key, film.imdbId)
+        open(DetailActivity::class.java, intent(film)) { page -> assertEquals("not for a film", View.GONE, button(page).visibility) }
+    }
+
+    /** The player says "watched" from 90 % on; the page goes by what was kept. */
+    @Test fun theLastScenesOfAFilmAreStillToWatch() = playing(film, film.imdbId) { page, record ->
+        assertFalse(record.save(film.imdbId, 109 * min, 120 * min, 115 * min))
+        assertEquals(109 * min, record.positionMs(film.imdbId))
+        assertEquals(WatchState.RESUMABLE, state(film))
+        assertTrue(record.save(film.imdbId, 115 * min, 120 * min, 115 * min))
+        until("the finish is kept") { history.finishes().any { it.mediaKey == film.imdbId } }
+        assertTrue(store.isFinished(film.imdbId))
+    }
 }

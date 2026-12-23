@@ -29,6 +29,7 @@ internal enum class WatchState {
 
         fun of(store: MediaPlaybackStore, history: WatchHistory.Entry?, p: Pick, now: Long = System.currentTimeMillis()): WatchState =
             of(WatchMarks.of(store, p), history?.playedAt ?: 0L, history?.finishedAt ?: 0L, p.isSeries, now)
+                .let { if ((it == WATCHING || it == RESUMABLE) && SeriesMemory(store).again(p)) REWATCHING else it }
 
         /** [of] from plain data (tested without a TV). */
         internal fun of(marks: WatchMarks.State?, playedAt: Long, finishedAt: Long, series: Boolean, now: Long): WatchState {

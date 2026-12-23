@@ -17,7 +17,10 @@ internal class ComingEpisodes(o: JSONObject, prefs: Prefs, history: List<Pick>, 
     private val listem = prefs.watchlist.filter { it.isSeries }
     private val listed = listem.map { it.key }.toSet()
     private val batching = prefs.batchSeries
-    private val followed = (listem + history.filter { it.isSeries }).distinctBy { it.key }.filter { !Remote.isHidden(it) }
+    private val known = (listem + history.filter { it.isSeries }).distinctBy { it.key }.filter { !Remote.isHidden(it) }
+    /** "Diziyi bıraktım": not here at all, not even among the day's others. */
+    private val left = known.filter { store.isLeft(it.key) }
+    private val followed = known - left.toSet()
     private val find = Episodes.finder(o, followed)
 
     private val own: List<Own> = SeriesMemory(store).let { memory ->
@@ -31,13 +34,15 @@ internal class ComingEpisodes(o: JSONObject, prefs: Prefs, history: List<Pick>, 
     /** The day's own record of [p] is fuller (trailer, logo), when it is the same title. */
     private fun full(p: Pick, n: Episodes.Next) = find(Episodes.Show(p.id, p.title, p.identityBackdrop, n)).takeIf { it.key == p.key } ?: p
 
+    private fun same(p: Pick, s: Episodes.Show) = p.id > 0 && p.id == s.id || p.identityBackdrop == s.backdrop
+
     /** What comes within [days] days ([ownDays] for the owner's series), soonest first, the owner's first on a day. */
     fun coming(days: Int, ownDays: Int = days): List<One> {
         val mine = own.mapNotNull { s ->
             s.coming?.takeIf { (Episodes.daysUntil(it.date) ?: -1) in 0..ownDays }?.let { One(full(s.pick, it), it, true, s.pick.key in listed) }
         }
         val others = Episodes.upcoming(days)
-            .filter { s -> s.backdrop.isNotEmpty() && own.none { it.pick.id > 0 && it.pick.id == s.id || it.pick.identityBackdrop == s.backdrop } }
+            .filter { s -> s.backdrop.isNotEmpty() && own.none { same(it.pick, s) } && left.none { same(it, s) } }
             .map { One(find(it), it.next, false) }
         return (mine + others).sortedWith(compareBy({ it.next.date }, { if (it.mine) 0 else 1 }))
     }

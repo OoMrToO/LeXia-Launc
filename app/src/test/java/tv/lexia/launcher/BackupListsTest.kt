@@ -121,4 +121,24 @@ class BackupListsTest {
         p.batchSeries = emptySet()
         p.contOff = emptyMap()
     }
+
+    /** "Diziyi bıraktım" comes back on a new TV; taken back on this one, an old backup does not say it again. */
+    @Test
+    fun aSeriesLetGoOfComesBackSo() {
+        val p = Prefs(app)
+        wipe(MediaPlaybackStore.FILE_NAME)
+        val store = MediaPlaybackStore(app)
+        store.save("tt1:1:2", 40 * 60_000L, 45 * 60_000L, 43 * 60_000L)
+        store.saveLast("dizi", "tt1:1:2")
+        store.letGo("dizi")
+        val text = Backup.payload(app, p)
+        wipe(MediaPlaybackStore.FILE_NAME)
+        assertTrue(Backup.apply(app, p, text))
+        assertTrue(store.isLeft("dizi"))
+        assertEquals("the credits go with the place", 43 * 60_000L, store.creditsMs("tt1:1:2"))
+        store.takeUp("dizi")
+        assertTrue(Backup.apply(app, p, text))
+        assertTrue(!store.isLeft("dizi"))
+        wipe(MediaPlaybackStore.FILE_NAME)
+    }
 }

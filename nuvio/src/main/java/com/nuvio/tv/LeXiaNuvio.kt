@@ -733,7 +733,7 @@ object LeXiaNuvio {
         val watchProgress = LeXiaWatchProgressRepository(progress)
         val watchedItems = single { WatchedItemsPreferences(stores, profileManager) }
         val layout = LayoutPreferenceDataStore()
-        return PlayerViewModel(
+        val model = PlayerViewModel(
             context = app,
             watchProgressRepository = watchProgress,
             metaRepository = metaRepository(app),
@@ -798,6 +798,13 @@ object LeXiaNuvio {
             profileManager = profileManager,
             savedStateHandle = SavedStateHandle(arguments)
         )
+        val player = model.controller
+        watchProgress.credits = { LeXiaCredits.startMs(player.skipIntervals, it) }
+        watchProgress.ended = { p, over ->
+            // Not for the episode before, when the next one already plays.
+            if (p.season == player.currentSeason && p.episode == player.currentEpisode) player.hasMarkedCurrentEpisodeCompleted = over
+        }
+        return model
     }
 
     /** Nuvio's plugin screen asks before switching on such a scraper (PluginSafety is internal to this module). */

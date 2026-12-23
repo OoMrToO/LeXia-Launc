@@ -140,6 +140,8 @@ ${key}_found long
 ${key}_ready long
 ${key}_nodub long
 ${key}_dub long
+${key}_credits long
+${key}_left long
 playAudioLang text
 playSubLang text
 playSubSmart bool

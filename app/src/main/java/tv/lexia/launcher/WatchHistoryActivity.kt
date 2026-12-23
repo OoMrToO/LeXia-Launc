@@ -536,7 +536,7 @@ class WatchHistoryActivity : Activity() {
         }
         // A series with a new episode out this week, not started yet.
         if (tab == "series") Episodes.recent(p)?.let { r ->
-            if (!SeriesMemory(store).opened(p, r)) {
+            if (!store.isLeft(p.key) && !SeriesMemory(store).opened(p, r)) {
                 val b = ui.text("Yeni bölüm çıktı", 13, C.INK, 800)
                 b.background = ui.round(Color.argb(240, 255, 255, 255), D.BADGE)
                 b.setPadding(ui.u(9), ui.u(4), ui.u(9), ui.u(4))
@@ -625,6 +625,10 @@ class WatchHistoryActivity : Activity() {
                     history.finished(p, key)
                 }
                 if (!p.isSeries) prefs.watched = prefs.watched + p.key
+            }
+            if (p.isSeries && last.isNotBlank()) {
+                if (store.isLeft(p.key)) add("Bırakmadım, izliyorum", "Yeni bölümlerini yine haber veririm") { store.takeUp(p.key) }
+                else add(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { store.letGo(p.key) }
             }
             add("Listeden kaldır", "Kaldığın yer de silinir") {
                 if (last.isNotBlank()) store.clear(last)

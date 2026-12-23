@@ -139,12 +139,14 @@ class OwnerPagesTest {
         // Three new ones not opened: it is not told any more.
         val quiet = series(4, "Bırakılan Dizi").also { Episodes.own(it.id, next(-1, 10, 15), null) }
         SeasonWatch.remember(JSONObject().put("${quiet.id}", JSONObject().put("past", JSONArray(listOf("10:12", "10:13", "10:14")))))
+        // "Diziyi bıraktım", though it is in Listem and in the day's list too.
+        val dropped = series(9, "Bıraktığım Dizi").also { Episodes.own(it.id, next(-2, 10, 13), next(5, 10, 14)); store.letGo(it.key) }
         val listem = title(5, "Listedeki Dizi", "tv").also { Episodes.own(it.id, null, next(20, 1, 1)) }
-        Prefs(app).watchlist = listOf(listem)
-        played(coming to 3, missed to 8, begun to 0, quiet to 30)
+        Prefs(app).watchlist = listOf(listem, dropped)
+        played(coming to 3, missed to 8, begun to 0, quiet to 30, dropped to 9)
         val today = title(6, "Günün Dizisi", "tv")
         val seen = finished(film(7, "İzlenmiş Film", digital = date(-2)))
-        list("digital" to listOf(seen, film(8, "Yeni Film", digital = date(-2))), shows = listOf(today to next(4, 3, 2), begun to next(0, 10, 13)))
+        list("digital" to listOf(seen, film(8, "Yeni Film", digital = date(-2))), shows = listOf(today to next(4, 3, 2), begun to next(0, 10, 13), dropped to next(5, 10, 14)))
 
         val (c, a) = open(CalendarActivity::class.java)
         val said = said(a.page)
@@ -154,7 +156,7 @@ class OwnerPagesTest {
         assertTrue("yours first on its day: $said", said.indexOf("İzlenen Dizi") < said.indexOf("Günün Dizisi"))
         assertTrue("$said", card(a.page, "Kaçan Dizi")!!.last() == "2 bölüm seni bekliyor")
         assertTrue("missed, before a film: $said", said.indexOf("Kaçan Dizi") < said.indexOf("Yeni Film"))
-        for (gone in listOf("Bu Akşamki Dizi", "Bırakılan Dizi", "İzlenmiş Film")) assertTrue("$gone: $said", gone !in said)
+        for (gone in listOf("Bu Akşamki Dizi", "Bırakılan Dizi", "Bıraktığım Dizi", "İzlenmiş Film")) assertTrue("$gone: $said", gone !in said)
         assertEquals(emptyList<String>(), cut(a.page).filter { "bölüm" in it })
 
         // "Seninkiler": only these.
@@ -366,5 +368,26 @@ class OwnerPagesTest {
         // Kept, not deleted: the mark taken back, it is told again.
         assertEquals(2, Prefs(app).reminders.size)
         home.finish()
+    }
+
+    /** "Diziyi bıraktım" beside the others on the series' page: with the longest words on "İzle" the row still fits. */
+    @Test fun theSeriesPageHasRoomForItsButtons() {
+        val p = Pick.from(series(95, "Uzun Süren Dizi").toJson().put("trailer", "aaaaaaaaaaa"))
+        store.save("tt770095:10:12", 20 * min, 45 * min)
+        val intent = android.content.Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)
+        val c = Robolectric.buildActivity(DetailActivity::class.java, intent)
+        c.create().start().postCreate(null).resume()
+        val a = c.get()
+        Activity::class.java.getDeclaredField("mDecor").apply { isAccessible = true }.set(a, a.window.decorView)
+        Activity::class.java.getDeclaredMethod("makeVisible").apply { isAccessible = true }.invoke(a)
+        settle()
+        val left = DetailActivity::class.java.getDeclaredField("leftBtn").apply { isAccessible = true }.get(a) as View
+        val row = left.parent as ViewGroup
+        val buttons = (0 until row.childCount).map { row.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
+        val at = IntArray(2).also { left.getLocationOnScreen(it) }
+        val screen = a.resources.displayMetrics.widthPixels
+        assertTrue("${at[0] + left.width} / $screen", left.width > 0 && at[0] + left.width < screen - screen / 40)
+        assertEquals(emptyList<String>(), cut(row))
+        close(c)
     }
 }

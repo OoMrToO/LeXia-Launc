@@ -41,7 +41,7 @@ class ResumeStartTest {
         val kept = object : LeXiaProgress {
             override fun positionMs(key: String) = place
             override fun durationMs(key: String) = 3_000_000L
-            override fun save(key: String, positionMs: Long, durationMs: Long) = Unit
+            override fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long) = false
             override fun finished(key: String) = Unit
         }
         viewModel = LeXiaNuvio.playerViewModel(
