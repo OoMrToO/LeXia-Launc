@@ -135,6 +135,10 @@ ${key}_done bool
 ${key}_asidepos long
 ${key}_asidelen long
 ${key}_last text
+${key}_dozekey text
+${key}_dozepos long
+${key}_dozeat long
+${key}_dozepast text
 ${key}_seasons text
 ${key}_found long
 ${key}_ready long

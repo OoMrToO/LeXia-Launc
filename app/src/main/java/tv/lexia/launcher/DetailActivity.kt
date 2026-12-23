@@ -155,6 +155,10 @@ class DetailActivity : Activity() {
     private var playIcon: android.graphics.drawable.Drawable? = null
     private lateinit var remindBtn: LinearLayout
     private lateinit var nightBtn: LinearLayout
+    /** "Uyuduğun yer": where the remote was last touched before the series played on by itself ([DozeWatch]). */
+    private lateinit var dozeBtn: LinearLayout
+    private lateinit var dozeLine: TextView
+    private var introDoze: View? = null
     private lateinit var watchedBtn: LinearLayout
     private lateinit var likeBtn: LinearLayout
     private lateinit var notBtn: LinearLayout
@@ -542,6 +546,7 @@ class DetailActivity : Activity() {
         // Or one Gemini was not asked about yet (Smart): its Turkish summary and family note, once.
         if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) ||
                 (Smart.enabled && Smart.get(film) == null)) && film.id > 0) completeFromTmdb()
+        dozeBtn = act("Uyuduğun yer", R.drawable.ic_history) { wakeUp() }
         listBtn = act("", R.drawable.ic_plus) { toggleList() }
         // Held: kendi listeler ("Cuma geceleri"), apart from Listem.
         listBtn.setOnLongClickListener { MyLists.addTo(this, film); true }
@@ -569,7 +574,7 @@ class DetailActivity : Activity() {
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         if (!surprise) another.visibility = View.GONE
-        for (b in listOf(playBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, remindBtn, another)) {
+        for (b in listOf(playBtn, dozeBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, remindBtn, another)) {
             val own = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 own?.onFocusChange(v, f)
@@ -578,7 +583,7 @@ class DetailActivity : Activity() {
         }
         buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
         // A film LeXia picked for tonight: "Başka öner" right beside "İzle", no scrolling to it.
-        for (b in listOf(another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
+        for (b in listOf(dozeBtn, another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
         val marks = listOf(nightBtn, watchedBtn, likeBtn, notBtn, remindBtn)
         if (marks.any { it.visibility == View.VISIBLE }) {
             val line = View(this)
@@ -591,7 +596,10 @@ class DetailActivity : Activity() {
         tonight = ui.text("", 18, C.TEXT2, 500)
         top.addView(tonight, ui.ll(w, w, top = 18))
         updateTonight()
+        dozeLine = ui.text("", 18, C.TEXT2, 500)
+        top.addView(dozeLine, ui.ll(w, w, top = 12))
         top.addView(resumeLine, ui.ll(w, w, top = 12))
+        updateDoze()
         // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
         val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
         if (platforms.isNotEmpty()) {
@@ -918,6 +926,8 @@ class DetailActivity : Activity() {
             playBtn.removeCallbacks(readySources)
             if (f) playBtn.postDelayed(readySources, 2_000)
         }
+        introDoze = button("Uyuduğun yer", R.drawable.ic_history) { wakeUp() }
+        introDoze?.visibility = dozeBtn.visibility
         introTrailer = button("Fragman", R.drawable.ic_film) { trailerBtn.performClick() }
         val trailerStyle = introTrailer.onFocusChangeListener
         introTrailer.setOnFocusChangeListener { v, f ->
@@ -1625,6 +1635,9 @@ class DetailActivity : Activity() {
         val done = playback.isFinished(e.id)
         val before = episodeList.filter { it.season == e.season && it.episode in 1 until e.episode && !isUnaired(it) }
         val rows = ArrayList<Pair<String, () -> Unit>>()
+        // The marks as they are, for "Geri al".
+        val marks = playback.snapshot(film.key, e.id, *before.map { it.id }.toTypedArray())
+        val known = playback.last(film.key).isNotBlank()
         if (done) rows.add("İzlenmedi yap" to { playback.unfinish(e.id); notWatchedByHand(e) })
         else rows.add("İzlendi olarak işaretle" to { playback.finish(e.id); watchedByHand(e) })
         if (before.isNotEmpty()) rows.add("${e.season}. sezonda buraya kadar izlendi" to {
@@ -1632,10 +1645,20 @@ class DetailActivity : Activity() {
             watchedByHand(e)
         })
         Dialogs.list(this, if (e.episode > 0) "${e.season}. sezon ${e.episode}. bölüm" else e.title, rows.map { it.first to "" }) { i ->
+            fun redraw() {
+                renderEpisodes()
+                if (episodeList.isNotEmpty()) showEpisodeSummary()
+                updatePlayBtn()
+            }
             rows[i].second()
-            renderEpisodes()
-            if (episodeList.isNotEmpty()) showEpisodeSummary()
-            updatePlayBtn()
+            redraw()
+            // "İzlenmedi yap" is itself a taking back.
+            if (!(done && i == 0)) Glass.undo(this, if (i == 0) "${e.season}. sezon ${e.episode}. bölüm izlendi sayıldı" else "${before.size + 1} bölüm izlendi sayıldı") {
+                marks()
+                if (!done) uncount(listOf(e.id))
+                if (!known) { val app = applicationContext; val key = film.key; Thread { try { WatchHistory(app).remove(key) } catch (_: Throwable) { } }.start() }
+                redraw()
+            }
         }
     }
 
@@ -1852,9 +1875,14 @@ class DetailActivity : Activity() {
             prefs.disliked = prefs.disliked - film.key
             Glass.toast(this, "Yine önerilebilir")
         } else {
+            val like = prefs.liked[film.key]
             prefs.disliked = prefs.disliked + (film.key to film.genres)
-            if (liked()) prefs.liked = prefs.liked - film.key
-            Glass.toast(this, "Bu film bir daha önerilmez; benzerleri geride kalır", long = true)
+            if (like != null) prefs.liked = prefs.liked - film.key
+            Glass.undo(this, "Bir daha önerilmez, benzerleri geride kalır") {
+                prefs.disliked = prefs.disliked - film.key
+                if (like != null) prefs.liked = prefs.liked + (film.key to like)
+                updateMarks()
+            }
         }
         updateMarks()
     }
@@ -1871,7 +1899,21 @@ class DetailActivity : Activity() {
 
     private fun toggleWatched() {
         val on = !watched()
+        val listed = inList()
+        val list = prefs.keepList()
+        val place = playback.snapshot(film.key, playback.last(film.key))
         setWatched(on)
+        if (on) Glass.undo(this, if (listed) "İzledim olarak işaretlendi, Listem'den çıkarıldı" else "İzledim olarak işaretlendi") {
+            prefs.watched = prefs.watched - film.key
+            if (listed) list()
+            val key = playback.last(film.key)
+            val counted = !film.isSeries && key.isNotBlank() && playback.isFinished(key)
+            place()
+            if (counted && !playback.isFinished(key)) uncount(listOf(key))
+            updateListBtn()
+            updateMarks()
+            updatePlayBtn()
+        }
         // A film you liked is one you watched; un-watching drops the like too.
         if (!on && liked()) prefs.liked = prefs.liked - film.key
         updateMarks()
@@ -1888,6 +1930,14 @@ class DetailActivity : Activity() {
             }
         }.start()
         updatePlayBtn()
+    }
+
+    /** These finishes were a mistake: İzlediklerim forgets them too. */
+    private fun uncount(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val app = applicationContext
+        val p = film
+        Thread { try { val h = WatchHistory(app); for (k in keys) h.unfinished(p, k) } catch (_: Throwable) { } }.start()
     }
 
     private fun toggleLike() {
@@ -2440,7 +2490,30 @@ class DetailActivity : Activity() {
             else -> "İzle"
         }
         syncIntro()
+        updateDoze()
         showResume(if (position > 0L) last else "")
+    }
+
+    /** "Uyuduğun yer" beside "Devam et", and which place it is; gone when there is none. */
+    private fun updateDoze() {
+        if (!::dozeLine.isInitialized) return
+        val doze = if (film.isSeries) playback.doze(film.key) else null
+        val on = if (doze != null) View.VISIBLE else View.GONE
+        dozeBtn.visibility = on
+        introDoze?.visibility = on
+        dozeLine.visibility = on
+        if (doze == null) return
+        val at = Ep.of(doze.mediaKey) ?: return
+        val minute = doze.positionMs / 60_000L
+        dozeLine.text = "Son tuşa bastığın yer: ${at.label}" + if (minute > 0) ", $minute. dakika" else ""
+    }
+
+    /** Back to where the viewer fell asleep: what played on by itself is not watched, and it goes on from there. */
+    private fun wakeUp() {
+        val doze = playback.doze(film.key) ?: return updateDoze()
+        val back = playback.wake(film.key)
+        uncount(back)
+        MediaSourcePickerActivity.open(this, film, resumeEpisode = doze.mediaKey)
     }
 
     /** "KALDIĞIN KAYNAK" and its badges under the buttons, while the button says "Devam et" (17 Aralık). */

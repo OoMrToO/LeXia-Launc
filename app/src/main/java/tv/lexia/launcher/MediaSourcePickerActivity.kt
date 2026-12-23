@@ -336,7 +336,10 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) lastKeyAt = android.os.SystemClock.uptimeMillis()
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = android.os.SystemClock.uptimeMillis()
+            DozeWatch.touched(lastKeyAt)
+        }
         // "Nasıldı?" is up: Geri leaves without an answer.
         if (likedScreen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) finish()
@@ -1051,6 +1054,9 @@ class MediaSourcePickerActivity : Activity() {
         runOnUiThread {
             // Not out yet (a weekly series' next episode): nothing to look for.
             if (!isFinishing && !isDestroyed && s > 0 && e > 0 && episodes.none { it.season == s && it.episode == e && isUnreleased(it) }) {
+                // Its own length, for "00:50'de biter" on the next-episode card.
+                com.nuvio.tv.LeXiaCinema.nextMinutes = episodes.firstOrNull { it.season == s && it.episode == e }?.runtime ?: 0
+                com.nuvio.tv.LeXiaCinema.nextOf = "$s:$e"
                 val videoId = episodes.firstOrNull { it.season == s && it.episode == e }?.id
                     ?: "${imdb.ifBlank { "tmdb:${film.id}" }}:$s:$e"
                 val app = applicationContext
@@ -1691,6 +1697,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         fun finished(key: String) {
             opened?.let { it.finished = true; watched(it) }
+            if (film.isSeries) DozeWatch.finished(watchKey, key)
             store.finish(key)
             store.saveLast(watchKey, key)
             // The lists are read and written again off the main thread: the player calls this
@@ -1728,6 +1735,7 @@ class MediaSourcePickerActivity : Activity() {
                 // restart from the beginning saves its true place a few seconds later anyway.
                 if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return
                 if (store.save(own, positionMs, durationMs)) finished(own) else store.saveLastPlayed(watchKey, own, positionMs)
+                if (film.isSeries) DozeWatch.at(store, watchKey, own, positionMs)
             }
             override fun finished(key: String) = finished(local(key))
         }

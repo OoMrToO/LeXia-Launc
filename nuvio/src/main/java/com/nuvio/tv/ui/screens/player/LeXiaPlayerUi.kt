@@ -2075,6 +2075,14 @@ internal fun LeXiaPostPlayOverlay(
                     style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.66f)),
                     modifier = Modifier.padding(top = 4.dp)
                 )
+                // "Bir bölüm daha?" is answered at a glance: when it would be over.
+                val ends = remember(next.videoId) { if (next.hasAired && !next.isOtherType) com.nuvio.tv.LeXiaCinema.nextEnds(next.season, next.episode) else null }
+                if (ends != null) Text(
+                    ends,
+                    maxLines = 1,
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val firstLabel = when {
                         still -> "Devam et"

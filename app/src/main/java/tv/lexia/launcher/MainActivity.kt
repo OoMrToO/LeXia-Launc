@@ -193,6 +193,10 @@ class MainActivity : Activity() {
     private lateinit var bdayShelf: LinearLayout
     private lateinit var bdayRow: LinearLayout
     private var bdayList: List<Pick> = emptyList()
+    /** Netflix's own weekly list for Turkey (pick.json "netflix"): films, then series, each with its place. */
+    private lateinit var netflixShelf: LinearLayout
+    private lateinit var netflixRow: LinearLayout
+    private var netflixList: List<Pick> = emptyList()
     /** The special day's films (Yılbaşı…, [SpecialDays]); the row goes by itself when the day is over. */
     private lateinit var specialShelf: LinearLayout
     private lateinit var specialRow: LinearLayout
@@ -623,6 +627,10 @@ class MainActivity : Activity() {
         tvShelf = series.first
         tvRow = series.second
         root.addView(tvShelf, ui.ll(m, ui.u(TOP_H)))
+        val netflix = topBlock("NETFLIX TÜRKİYE'DE EN ÇOK İZLENENLER")
+        netflixShelf = netflix.first
+        netflixRow = netflix.second
+        root.addView(netflixShelf, ui.ll(m, ui.u(TOP_H)))
         val now = topBlock("ŞU AN SİNEMALARDA")
         cinemaShelf = now.first
         cinemaRow = now.second
@@ -1230,7 +1238,7 @@ class MainActivity : Activity() {
             if (f) {
                 shiftTo(levelOf(rowId))
                 tintTo(0)
-                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "foryou") forYouWhy[p.key].orEmpty() else rowWhy[rowId]?.get(p.key).orEmpty())
+                peek.film(p, rowTitle(rowId).orEmpty(), if (rowId == "netflix") netflixLine(p) else rowWhy[rowId]?.get(p.key).orEmpty())
             }
         }
         poster.setTag(R.id.lexia_pick, p)
@@ -1246,11 +1254,18 @@ class MainActivity : Activity() {
         return box
     }
 
+    /** "Geçen hafta Türkiye'de Netflix'in 1. filmi · 3 haftadır listede" */
+    private fun netflixLine(p: Pick): String =
+        "Geçen hafta Netflix Türkiye'de ${if (p.isSeries) "diziler" else "filmler"} arasında ${p.place}. sırada" +
+            (if (p.placeWeeks > 1) "  ·  ${p.placeWeeks} haftadır listede" else "")
+
     private fun refreshTop() {
         topRow.removeAllViews()
         top10.forEachIndexed { i, p -> topRow.addView(topCard(i + 1, p, "top")) }
         tvRow.removeAllViews()
         top10tv.forEachIndexed { i, p -> tvRow.addView(topCard(i + 1, p, "tv")) }
+        netflixRow.removeAllViews()
+        for (p in netflixList) netflixRow.addView(topCard(p.place, p, "netflix"))
         cinemaRow.removeAllViews()
         for (p in cinema) cinemaRow.addView(posterCard(p, "cinema", "", p.genres.take(2).joinToString(", ")))
         soonRow.removeAllViews()
@@ -1273,6 +1288,7 @@ class MainActivity : Activity() {
         fun vis(id: String, has: Boolean) = if (has && id !in hidden && !Remote.rowOff(id)) View.VISIBLE else View.GONE
         topShelf.visibility = vis("top", top10.isNotEmpty() && on)
         tvShelf.visibility = vis("tv", top10tv.isNotEmpty() && on)
+        netflixShelf.visibility = vis("netflix", netflixList.isNotEmpty() && on)
         cinemaShelf.visibility = vis("cinema", cinema.isNotEmpty() && on && prefs.cinema)
         soonShelf.visibility = vis("soon", soon.isNotEmpty() && on && prefs.cinema)
         for (i in 0 until 3) genreShelves[i].visibility = vis("g${i + 1}", genreShown.size > i && on)
@@ -1568,6 +1584,7 @@ class MainActivity : Activity() {
     private fun shelfOf(id: String): Pair<View, Int> = when (id) {
         "top" -> topShelf to ui.u(TOP_H)
         "tv" -> tvShelf to ui.u(TOP_H)
+        "netflix" -> netflixShelf to ui.u(TOP_H)
         "cinema" -> cinemaShelf to ui.u(POSTER_H)
         "soon" -> soonShelf to ui.u(POSTER_H)
         "g1" -> genreShelves[0] to ui.u(POSTER_H)
@@ -2058,7 +2075,9 @@ class MainActivity : Activity() {
      * to the one after them, on every page (kullanıcı, 23 Aralık). Taken back on the series' page: "İzlenmedi yap".
      */
     private fun watchedElsewhere(p: Pick, episodes: List<Ep>) {
-        val ids = SeriesMemory(playback).watchedElsewhere(p, episodes)
+        val memory = SeriesMemory(playback)
+        val back = playback.snapshot(p.key, *memory.keys(p, episodes).toTypedArray())
+        val ids = memory.watchedElsewhere(p, episodes)
         if (ids.isEmpty()) return
         val app = applicationContext
         Thread {
@@ -2074,7 +2093,22 @@ class MainActivity : Activity() {
                 updateBell()
             }
         }.start()
-        Glass.toast(this, if (episodes.size == 1) "${episodes[0].label} izlendi sayıldı" else "${episodes.size} bölüm izlendi sayıldı")
+        Glass.undo(this, if (episodes.size == 1) "${episodes[0].label} izlendi sayıldı" else "${episodes.size} bölüm izlendi sayıldı") {
+            back()
+            Thread {
+                try {
+                    val history = WatchHistory(app)
+                    for (id in ids) history.unfinished(p, id)
+                } catch (_: Throwable) {
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    refreshMarks()
+                    refreshContinue()
+                    updateBell()
+                }
+            }.start()
+        }
     }
 
     /** [p]'s episode of today while it is still news: not started, the series not fallen quiet. */
@@ -3177,12 +3211,21 @@ class MainActivity : Activity() {
 
     /** Takes [p] out of "Yarım kalanlar" (its history and place stay; played again, it comes back). */
     private fun dropFromContinue(p: Pick) {
+        val before = prefs.contOff[p.key]
         prefs.contOff = prefs.contOff + (p.key to System.currentTimeMillis())
         contSig = "-"
         refreshContinue()
-        Glass.toast(this, "“${p.title}” Yarım kalanlar'dan çıkarıldı. İzlediğin yer silinmedi; yeniden açınca geri gelir.", long = true)
-        val c = contRow.getChildAt(0)
-        if (contShelf.visibility == View.VISIBLE && c != null) ((c as? ViewGroup)?.getChildAt(0) ?: c).requestFocus() else focusFirst()
+        fun first() {
+            val c = contRow.getChildAt(0)
+            if (contShelf.visibility == View.VISIBLE && c != null) ((c as? ViewGroup)?.getChildAt(0) ?: c).requestFocus() else focusFirst()
+        }
+        first()
+        Glass.undo(this, "“${p.title}” Yarım kalanlar'dan çıkarıldı") {
+            prefs.contOff = if (before == null) prefs.contOff - p.key else prefs.contOff + (p.key to before)
+            contSig = "-"
+            refreshContinue()
+            first()
+        }
     }
 
     /** After "İzledim"/"Beğendim" changed on a film page, redraw what depends on them. */
@@ -4423,15 +4466,7 @@ class MainActivity : Activity() {
                     "Fragmanı izle" to { closeMenu(); trailer(p) },
                     "Listeden çıkar" to {
                         closeMenu(false)
-                        prefs.watchlist = prefs.watchlist.filter { it.key != p.key }
-                        refreshShelf()
-                        updateListBtn()
-                        if (shelf.visibility == View.VISIBLE) {
-                            val c = shelfRow.getChildAt(0)
-                            if (prefs.watchlist.isEmpty()) c?.requestFocus() else (c as? ViewGroup)?.getChildAt(0)?.requestFocus()
-                        } else {
-                            focusFirst()
-                        }
+                        dropFromList(listOf(p))
                     },
                     "Satır seçenekleri" to { closeMenu(false); rowMenu("list", card) }
                 ),
@@ -4556,14 +4591,21 @@ class MainActivity : Activity() {
 
     private fun dropFromList(films: List<Pick>) {
         val keys = films.map { it.key }.toSet()
+        val back = prefs.keepList()
         prefs.watchlist = prefs.watchlist.filter { it.key !in keys }
-        refreshShelf()
-        updateListBtn()
-        Glass.toast(this, "${films.size} yapım Listem'den çıkarıldı")
-        val c = shelfRow.getChildAt(0)
-        if (shelf.visibility == View.VISIBLE && c != null) {
-            if (prefs.watchlist.isEmpty()) c.requestFocus() else (c as? ViewGroup)?.getChildAt(0)?.requestFocus()
-        } else focusFirst()
+        fun redraw() {
+            refreshShelf()
+            updateListBtn()
+            val c = shelfRow.getChildAt(0)
+            if (shelf.visibility == View.VISIBLE && c != null) {
+                if (prefs.watchlist.isEmpty()) c.requestFocus() else (c as? ViewGroup)?.getChildAt(0)?.requestFocus()
+            } else focusFirst()
+        }
+        redraw()
+        Glass.undo(this, if (films.size == 1) "“${films[0].title}” Listem'den çıkarıldı" else "${films.size} yapım Listem'den çıkarıldı") {
+            back()
+            redraw()
+        }
     }
 
     private fun startRowMove(id: String, owner: View) {
@@ -5371,6 +5413,7 @@ class MainActivity : Activity() {
             val localTitles = ArrayList<Pick>()
             val digital = ArrayList<Pick>()
             val past = ArrayList<Pick>()
+            val netflix = ArrayList<Pick>()
             try {
                 val o = root
                 for ((k, dst) in listOf("cinema" to nowList, "soon" to soonList)) {
@@ -5401,6 +5444,10 @@ class MainActivity : Activity() {
             try {
                 val pa = root.optJSONArray("platforms")
                 Pick.all(pa).filterTo(plat) { !Remote.isHidden(it) && it.backdrop.isNotEmpty() }
+            } catch (e: Exception) {
+            }
+            try {
+                Pick.all(root.optJSONArray("netflix")).filterTo(netflix) { !Remote.isHidden(it) && it.poster.isNotEmpty() && it.place > 0 }
             } catch (e: Exception) {
             }
             try {
@@ -5444,7 +5491,10 @@ class MainActivity : Activity() {
                     refreshDock()
                 }
                 if (localTitles.isNotEmpty()) localList = localTitles
-                if (date.isNotEmpty()) bdayList = bday
+                if (date.isNotEmpty()) {
+                    bdayList = bday
+                    netflixList = netflix
+                }
                 if (digital.isNotEmpty()) digitalList = digital.sortedBy { it.digital }
                 refreshPlatforms()
                 mine = have

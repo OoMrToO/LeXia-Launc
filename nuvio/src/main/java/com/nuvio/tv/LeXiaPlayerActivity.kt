@@ -252,6 +252,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val near = next != null && next.hasAired && !next.isOtherType && !timeline.isLive &&
             timeline.duration > 2 * NEXT_SOON_MS && left in 1..NEXT_SOON_MS
         var asked by remember { mutableStateOf("") }
+        LaunchedEffect(timeline.duration) { LeXiaCinema.episodeMs = if (timeline.isLive) 0L else timeline.duration.coerceAtLeast(0L) }
         LaunchedEffect(near, next?.videoId) {
             if (!near || next == null || asked == next.videoId) return@LaunchedEffect
             asked = next.videoId
@@ -626,6 +627,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private var panelKeys: ((android.view.KeyEvent) -> Boolean)? = null
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        lastKeyAt = android.os.SystemClock.uptimeMillis()
         if (panelKeys?.invoke(event) == true) return true
         // Geri on the "Jenerik" card closes the card, not the film.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack &&
@@ -1301,6 +1303,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        /** When the remote was last touched in the player (uptime ms): LeXia tells by it where the viewer fell asleep. */
+        @Volatile
+        var lastKeyAt = 0L
         /** How much picture ahead fills the opening's logo to the top (the player starts about there). */
         private const val START_BUFFER_MS = 4_000L
         const val RESULT_FAILED = Activity.RESULT_FIRST_USER

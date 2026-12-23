@@ -48,7 +48,7 @@ TOPICS = ["soygun", "zaman yolculuğu", "gerçek hikâye", "uzay", "hayatta kalm
 FAMILY = ["uygun", "dikkat", "uygun değil"]
 
 # Lists whose titles are worth a question, in order (similar films inside them are not asked).
-LISTS = ("picks", "top10", "top10tv", "platforms", "local", "cinema", "digital", "soon", "platform_soon")
+LISTS = ("picks", "top10", "top10tv", "platforms", "local", "cinema", "digital", "soon", "platform_soon", "netflix")
 
 
 def items(d):

@@ -33,6 +33,7 @@ class Prefs(ctx: Context) {
             "platnew" to "Platformlara yeni gelenler",
             "top" to "Top 10 film",
             "tv" to "Top 10 dizi",
+            "netflix" to "Netflix Türkiye'de en çok izlenenler",
             "cinema" to "Şu an sinemalarda",
             "soon" to "Yakında vizyonda",
             "bday" to "Bugün yaş günü",
@@ -510,6 +511,18 @@ class Prefs(ctx: Context) {
             val now = System.currentTimeMillis()
             listAdded = v.associate { it.key to (old[it.key] ?: now) }
         }
+
+    /** Listem as it is now, with when each came in and the one put first; the answer puts it back ("Geri al"). */
+    fun keepList(): () -> Unit {
+        val list = watchlist
+        val added = listAdded
+        val next = listNext
+        return {
+            listNext = next
+            listAdded = added
+            watchlist = list
+        }
+    }
 
     /** Kendi listeler ("Cuma geceleri", "Annemle"): each a name and its titles, in the order made. */
     var myLists: List<Pair<String, List<Pick>>>
