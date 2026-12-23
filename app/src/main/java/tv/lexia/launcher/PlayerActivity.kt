@@ -509,15 +509,14 @@ class PlayerActivity : Activity() {
         if (mediaKey.isBlank()) return
         val duration = p.duration.takeIf { it > 0L } ?: 0L
         val finished = ended || store.save(mediaKey, p.currentPosition, duration)
-        store.saveLast(watchKey, mediaKey)
         if (finished) {
-            store.clear(mediaKey)
+            store.saveLast(watchKey, mediaKey)
             markAsWatched()
-        }
+        } else store.saveLastPlayed(watchKey, mediaKey, p.currentPosition)
     }
 
     private fun markAsWatched() {
-        store.markFinished(mediaKey)
+        store.finish(mediaKey)
         if (!markWatched || watchKey.isBlank()) return
         if (watchKey !in prefs.watched) prefs.watched = prefs.watched + watchKey
     }
@@ -531,7 +530,6 @@ class PlayerActivity : Activity() {
     }
 
     private fun onEnded() {
-        store.clear(mediaKey)
         markAsWatched()
         if (nextTitle.isBlank()) finishWith(RESULT_OK) else showNextCard()
     }

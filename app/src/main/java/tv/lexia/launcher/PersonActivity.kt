@@ -43,7 +43,7 @@ class PersonActivity : Activity() {
     private var name_: TextView? = null
     /** Their initials in the photo's place, until the photo comes (or for good, when there is none). */
     private var initials: TextView? = null
-    /** Titles watched to the end (İzlediklerim and the "İzledim" mark on a film's page). */
+    /** Films watched to the end (İzlediklerim) and titles marked "İzledim"; a series only when all of it is watched ([WatchMarks.State.over]). */
     private var watched: Set<String> = emptySet()
 
     private lateinit var followBtn: TextView
@@ -191,7 +191,7 @@ class PersonActivity : Activity() {
             val person = try { TmdbDiscover.person(name, directing) } catch (e: Exception) { null }
             val works = person?.let { TmdbDiscover.works(it, directing) }.orEmpty()
             val seen = try {
-                WatchHistory(applicationContext).entries().filter { it.finishedAt > 0 }.mapTo(HashSet()) { it.pick.key } + Prefs(applicationContext).watched
+                WatchHistory(applicationContext).entries().filter { it.finishedAt > 0 && !it.pick.isSeries }.mapTo(HashSet()) { it.pick.key } + Prefs(applicationContext).watched
             } catch (e: Exception) { emptySet() }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -292,7 +292,7 @@ class PersonActivity : Activity() {
             return
         }
         // How many of them the viewer has watched to the end (the posters carry "İzledin").
-        val seen = works.count { it.key in watched || WatchMarks.of(playback, it)?.finished == true }
+        val seen = works.count { it.key in watched || WatchMarks.of(playback, it)?.over == true }
         if (seen > 0) label.text = "FİLMLERİ VE DİZİLERİ  ·  $seen TANESİNİ İZLEDİN"
         val cols = 7
         var row: LinearLayout? = null
@@ -325,7 +325,7 @@ class PersonActivity : Activity() {
         Img.load(this, "w500", p.poster, ui.u(cw), img)
         // Watched to the end: a small mark; left half way: the bar the home screen shows.
         val mark = WatchMarks.of(playback, p)
-        val seen = p.key in watched || mark?.finished == true
+        val seen = p.key in watched || mark?.over == true
         if (seen) addSeen(poster) else WatchMarks.add(ui, poster, mark)
         // "4K UHD" / "TR Dublaj" corners, as on the other posters (17 Aralık).
         if (mark?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = !seen && mark?.fraction != null, topFree = !seen)

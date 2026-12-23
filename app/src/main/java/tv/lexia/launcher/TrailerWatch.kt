@@ -5,7 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * "Yeni fragman çıktı": the films with a reminder and the titles in Listem, asked of TMDB once a day for their trailers.
+ * "Yeni fragman çıktı": films with a reminder, Listem's films not out yet and the series being watched, asked of
+ * TMDB once a day for their trailers.
  * The first answer for a title is only remembered; a trailer that comes after it is told in the bell
  * for [SHOW_DAYS] days (Ayarlar › Bildirimler › "Yeni fragman çıktı"). At most [MAX] titles.
  */
@@ -48,9 +49,24 @@ internal object TrailerWatch {
     internal fun added(known: Set<String>?, now: Map<String, String>): Map<String, String> =
         if (known == null) emptyMap() else now.filterKeys { it !in known }
 
-    /** The titles watched for new trailers: films with a reminder (not out yet) first, then Listem. */
-    internal fun watched(p: Prefs): List<Pick> =
-        (p.reminders + p.watchlist).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+    /**
+     * The titles watched for new trailers (kullanıcı, 23 Aralık: "hepsine değil"): films with a reminder, then of
+     * Listem only the films not out yet and the series being watched ([SeriesMemory.wantsTrailers]).
+     */
+    internal fun watched(p: Prefs, memory: SeriesMemory): List<Pick> =
+        (p.reminders + p.watchlist.filter { wanted(it, p, memory) }).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+
+    /** A new trailer of [t], in Listem, is worth telling. */
+    private fun wanted(t: Pick, p: Prefs, memory: SeriesMemory): Boolean =
+        if (t.isSeries) memory.wantsTrailers(t, listed = true) else t.notOutYet() && t.key !in p.watched
+
+    /** For the bell: each title's newest trailer found, by the title's key ([watched]'s titles only). */
+    fun news(ctx: Context, p: Prefs, memory: SeriesMemory): Map<String, Pair<Pick, Fresh>> {
+        val fresh = fresh(ctx)
+        if (fresh.isEmpty()) return emptyMap()
+        val titles = watched(p, memory).associateBy { it.key }
+        return fresh.distinctBy { it.key }.mapNotNull { f -> titles[f.key]?.let { f.key to (it to f) } }.toMap()
+    }
 
     /** Asks TMDB again when the last answer is a day old and the notice is on; [done] runs after (on its thread). */
     fun refresh(ctx: Context, done: () -> Unit = {}) {
@@ -61,7 +77,7 @@ internal object TrailerWatch {
         busy = true
         Thread {
             try {
-                val titles = watched(Prefs(app))
+                val titles = watched(Prefs(app), SeriesMemory(MediaPlaybackStore(app)))
                 val ids = old.optJSONObject("ids") ?: JSONObject()
                 val fresh = old.optJSONArray("fresh") ?: JSONArray()
                 val now = System.currentTimeMillis()

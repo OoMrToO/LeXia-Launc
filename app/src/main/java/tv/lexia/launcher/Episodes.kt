@@ -123,7 +123,16 @@ object Episodes {
     /** The episode of [p] that came out in the last [days] days, or null. */
     fun recent(p: Pick, days: Int = 7): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) lastById[p.id] ?: extraLast[p.id] ?: ownLast[p.id] else null) ?: lastByBackdrop[p.identityBackdrop] } ?: return null
+        val n = synchronized(this) {
+            val last = (if (p.id > 0) lastById[p.id] ?: extraLast[p.id] ?: ownLast[p.id] else null) ?: lastByBackdrop[p.identityBackdrop]
+            // The list is made in the night and still calls last evening's episode "coming" (TV, 23 Aralık: its
+            // trailer was told after it was watched): once its day has passed, it is the last one out.
+            val coming = nexts(p)
+            val passed = coming.filter { n -> (daysUntil(n.date) ?: 0) < 0 &&
+                // Put off since, as another list knows.
+                coming.none { it.season == n.season && it.episode == n.episode && (daysUntil(it.date) ?: -1) >= 0 } }.maxByOrNull { it.date }
+            if (passed != null && (last == null || passed.date > last.date)) passed else last
+        } ?: return null
         val d = daysUntil(n.date) ?: return null
         return if (d in -days..0) n else null
     }
@@ -131,10 +140,13 @@ object Episodes {
     /** The coming episode of [p], or null if none is announced or it is already out. */
     fun of(p: Pick): Next? {
         if (!p.isSeries) return null
-        val n = synchronized(this) { (if (p.id > 0) byId[p.id] ?: extraNext[p.id] ?: ownNext[p.id] else null) ?: byBackdrop[p.identityBackdrop] } ?: return null
-        val d = daysUntil(n.date) ?: return null
-        return if (d >= 0) n else null
+        return synchronized(this) { nexts(p) }.firstOrNull { (daysUntil(it.date) ?: -1) >= 0 }
     }
+
+    /** [p]'s next episode as each list has it, the day's list first. */
+    private fun nexts(p: Pick): List<Next> =
+        listOfNotNull(if (p.id > 0) byId[p.id] else null, if (p.id > 0) extraNext[p.id] else null, if (p.id > 0) ownNext[p.id] else null)
+            .ifEmpty { listOfNotNull(byBackdrop[p.identityBackdrop]) }
 
     /** Series whose next episode comes within [days] days, soonest first. */
     fun upcoming(days: Int): List<Show> = synchronized(this) {
@@ -186,6 +198,17 @@ object Episodes {
             else -> ""
         }
         return "${what(n)}: $whenText$which"
+    }
+
+    /** Its day after a name: "bugün", "yarın", "Cuma", "4 Oca"; empty when not known. */
+    fun day(n: Next): String {
+        val d = daysUntil(n.date) ?: return ""
+        return when {
+            d < 0 -> ""
+            d == 0 -> "bugün"
+            d == 1 -> "yarın"
+            else -> dayName(n.date, if (d < 7) "EEEE" else "d MMM")
+        }
     }
 
     private fun dayName(date: String, pattern: String): String = try {

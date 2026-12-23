@@ -84,6 +84,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android closed LeXia in the background and opens this page alone: the record of where the film stops
+        // went with it, so the film would begin anew and nothing of it be kept. The source page goes on instead.
+        if (savedInstanceState != null && progress == null) {
+            finish()
+            return
+        }
         val extras = intent.extras
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)

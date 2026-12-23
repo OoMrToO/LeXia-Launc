@@ -1549,7 +1549,7 @@ class MainActivity : Activity() {
         }
         if (p.isSeries && m != null) {
             if (state?.fraction == null) {
-                val next = WatchMarks.next(playback, p.key, last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p.key, last) else last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
                 if (next != null) return "Sıradaki  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
             }
             return listOfNotNull("${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText).joinToString("  ·  ")
@@ -1703,14 +1703,12 @@ class MainActivity : Activity() {
 
     /**
      * A series' episode strip: a coming episode ("Bugün yeni bölüm", "Yeni bölüm · Perşembe"),
-     * else one that came out this week and is not watched to the end ("Yeni bölüm çıktı").
+     * else one that came out this week and is not started ("Yeni bölüm çıktı").
      */
     private fun episodeBadge(p: Pick): String? {
-        Episodes.of(p)?.let { return Episodes.badge(it) }
-        val recent = Episodes.recent(p) ?: return null
-        val id = p.imdbId.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
-        if (id.isNotEmpty() && playback.isFinished("$id:${recent.season}:${recent.episode}")) return null
-        return "Yeni bölüm çıktı"
+        val memory = SeriesMemory(playback)
+        Episodes.of(p)?.takeIf { !memory.opened(p, it) }?.let { return Episodes.badge(it) }
+        return if (Episodes.recent(p)?.let { memory.opened(p, it) } == false) "Yeni bölüm çıktı" else null
     }
 
     private val playback by lazy { MediaPlaybackStore(this) }
@@ -1806,11 +1804,13 @@ class MainActivity : Activity() {
     /** [days]: something you follow that is coming (a film's release, a series' episode), days left; it goes on top. */
     /**
      * [pick]: the film or series it is about (its poster in the row, its picture on a countdown card);
-     * [films]: a platform's new titles, opened in place under the row; [tag]: a countdown card's kicker.
+     * [films]: a platform's new titles, opened in place under the row; [tag]: a card's kicker.
+     * [series]: a series' own card ([SeriesMemory]), [badge] and [unit] in its corner, pink when [hot].
      */
     private class Notice(
         val id: String, val icon: Int, val title: String, val sub: String, val days: Int? = null,
-        val pick: Pick? = null, val films: List<Pick> = emptyList(), val tag: String = "", val open: () -> Unit
+        val pick: Pick? = null, val films: List<Pick> = emptyList(), val tag: String = "",
+        val series: Boolean = false, val badge: String = "", val unit: String = "", val hot: Boolean = false, val open: () -> Unit
     )
 
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
@@ -1823,14 +1823,9 @@ class MainActivity : Activity() {
         "eptrailer" to "Yeni bölüm fragmanı"
     )
 
-    /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
-    private fun stage(d: Int) = if (d <= 3) "$d" else "w"
+    private fun stage(d: Int) = SeriesMemory.stage(d)
 
-    private fun daysAhead(d: Int, what: String) = when (d) {
-        0 -> "Bugün $what: "
-        1 -> "Yarın $what: "
-        else -> "$d gün sonra $what: "
-    }
+    private fun daysAhead(d: Int, what: String) = SeriesMemory.ahead(d, what)
 
     /** {id: when} kept in settings; entries older than a month drop out. */
     private fun noticeTimes(json: String): MutableMap<String, Long> {
@@ -1855,8 +1850,7 @@ class MainActivity : Activity() {
     }
 
     /**
-     * What's worth knowing now: new episodes of Listem series (today, tomorrow) and of series you
-     * watch (out this week, not seen yet), reminded films
+     * What's worth knowing now: one thing for each series you follow ([seriesNotices]), reminded films
      * on release, films coming to cinemas in the next three days, and a new version.
      */
     private fun notices(): List<Notice> {
@@ -1878,59 +1872,15 @@ class MainActivity : Activity() {
         }
         // Biriktir: those series speak only once three episodes have piled up (below).
         val batching = prefs.batchSeries
-        for (p in prefs.watchlist) {
-            if (p.key in batching) continue
-            val n = Episodes.of(p) ?: continue
-            val d = Episodes.daysUntil(n.date) ?: continue
-            if (d > 7) continue
-            val which = if (n.season > 0 && n.episode > 0) "${n.season}. sezon ${n.episode}. bölüm" else Episodes.what(n)
-            val w = Episodes.what(n).lowercase(tr)
-            out.add(Notice("ep:${p.key}:${n.date}:${stage(d)}", R.drawable.ic_tv,
-                daysAhead(d, w) + p.title, which, days = d, pick = p, tag = Episodes.what(n).uppercase(tr)) { openDetail(p, null, null) })
-        }
-        // A series you watch in LeXia has a new episode out (this week) that you have not finished:
-        // OK opens it straight on its sources.
         val today = todayIndex()
-        val listed = prefs.watchlist.map { it.key }.toSet()
-        for (e in WatchHistory(this).entries().filter { it.pick.isSeries }) {
-            val p = today[e.pick.key] ?: e.pick
-            val r = Episodes.recent(p) ?: continue
-            if (p.key in listed && Episodes.of(p) != null) continue
-            val id = p.imdbId.ifBlank { e.pick.imdbId }.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
-            if (id.isEmpty() || r.season <= 0 || r.episode <= 0) continue
-            val episode = "$id:${r.season}:${r.episode}"
-            if (playback.isFinished(episode) || p.key in batching) continue
-            // Found on the sources since: the "artık izlenebilir" notice says it instead.
-            if (playback.readyAt(episode) > 0L) continue
-            val premiere = r.episode == 1 && r.season > 1
-            out.add(Notice("new:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, (if (premiere) "Yeni sezon çıktı: " else "Yeni bölüm çıktı: ") + p.title,
-                "${r.season}. sezon ${r.episode}. bölüm  ·  İzlemek için OK'e bas", pick = p) {
-                MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)
-            })
-        }
-        // A new season of a series you watched (not in Listem: those have their own countdown) is on its way.
-        for (e in WatchHistory(this).entries().filter { it.pick.isSeries }) {
-            val p = today[e.pick.key] ?: e.pick
-            if (p.key in listed) continue
-            val n = Episodes.of(p) ?: continue
-            if (n.kind != "premiere" || n.season <= 1) continue
-            val d = Episodes.daysUntil(n.date) ?: continue
-            if (d > 14) continue
-            out.add(Notice("season:${p.key}:${n.season}:${stage(d)}", R.drawable.ic_tv, daysAhead(d, "yeni sezon") + p.title,
-                "${n.season}. sezon  ·  ${releaseLabel(n.date)}", days = d, pick = p, tag = "YENİ SEZON") { openDetail(p, null, null) })
-        }
-        // A new trailer of a title in Listem (TrailerWatch): it plays from the bell.
-        val inList = prefs.watchlist.associateBy { it.key }
-        for (t in TrailerWatch.fresh(this)) {
-            val p = inList[t.key] ?: continue
+        val memory = SeriesMemory(playback)
+        val trailers = TrailerWatch.news(this, prefs, memory)
+        out.addAll(seriesNotices(memory, today, batching, trailers))
+        // A new trailer of a film you wait for (TrailerWatch): it plays from the bell.
+        for ((p, t) in trailers.values) {
+            if (p.isSeries) continue
             out.add(Notice("trailer:${t.video}", R.drawable.ic_film, "Yeni fragman çıktı: ${p.title}",
                 t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.open(this, t.video, p.title) })
-        }
-        // The coming episode's trailer, of a series in Listem or one you watch (from the day's list).
-        for ((p, t) in EpisodeTrailers.news(this)) {
-            if (p.key in batching) continue
-            out.add(Notice("eptrailer:${t.video}", R.drawable.ic_tv, "${p.title}  ·  ${t.label} çıktı",
-                "İzlemek için OK'e bas", pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.openEpisode(this, p, t) })
         }
         for (p in prefs.reminders) {
             val d = daysUntil(p.release) ?: continue
@@ -1978,23 +1928,8 @@ class MainActivity : Activity() {
             out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
                 "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
         }
-        // A followed series' new episode found on the sources for the first time while the TV rested.
         val followed = (prefs.watchlist.filter { it.isSeries } + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries })
             .distinctBy { it.key }
-        for (series in followed) {
-            val p = today[series.key] ?: series
-            if (p.key in batching) continue
-            val r = Episodes.recent(p) ?: continue
-            val id = p.imdbId.ifBlank { series.imdbId }.ifBlank { if (p.id > 0) "tmdb:${p.id}" else "" }
-            if (id.isEmpty() || r.season <= 0 || r.episode <= 0) continue
-            val episode = "$id:${r.season}:${r.episode}"
-            val at = playback.readyAt(episode)
-            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isFinished(episode)) continue
-            out.add(Notice("ready:$episode", R.drawable.ic_tv, "Artık izlenebilir: ${p.title}",
-                "${r.season}. sezon ${r.episode}. bölüm kaynağa düştü  ·  İzlemek için OK'e bas", pick = p, tag = "YENİ BÖLÜM") {
-                MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)
-            })
-        }
         // Biriktir: three or more episodes out and not watched: the marathon can start.
         for (series in followed.filter { it.key in batching }) {
             val p = today[series.key] ?: series
@@ -2013,7 +1948,8 @@ class MainActivity : Activity() {
             val piled = r.episode - watched
             if (piled < 3) continue
             out.add(Notice("batch:${p.key}:${r.season}:${r.episode}", R.drawable.ic_tv, "$piled bölüm birikti: ${p.title}",
-                "${r.season}. sezon ${watched + 1}–${r.episode}. bölümler hazır  ·  Maraton zamanı", pick = p, tag = "BİRİKTİ") {
+                "${r.season}. sezon ${watched + 1}–${r.episode}. bölümler", pick = p, tag = "BİRİKTİ",
+                series = true, badge = "$piled", unit = "BÖLÜM", hot = true) {
                 openDetail(p, null, null)
             })
         }
@@ -2034,7 +1970,7 @@ class MainActivity : Activity() {
                 "Dublajlı kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
         }
         listNudge()?.let { out.add(it) }
-        pausedSeries()?.let { out.add(it) }
+        pausedSeries()?.takeIf { n -> out.none { it.series && it.pick?.key == n.pick?.key } }?.let { out.add(it) }
         val reminded = prefs.reminders.map { it.key }.toSet()
         for (p in soon.filter { it.key !in reminded }.take(12)) {
             val d = daysUntil(p.release) ?: continue
@@ -2056,6 +1992,52 @@ class MainActivity : Activity() {
             kind !in off && !(onlyMine && kind == "soon") && it.id !in hidden &&
                 (it.days != null || kind in setOf("msg", "home", "upd", "night") || (seen[it.id] ?: Long.MAX_VALUE) > stale)
         }
+    }
+
+    /**
+     * Dizi hafızası: for each series followed, the one thing that matters now ([SeriesMemory.news]). First what
+     * is usually watched at this hour of the week, then tonight's, the episodes waiting, trailers, coming days.
+     */
+    private fun seriesNotices(
+        memory: SeriesMemory, today: Map<String, Pick>, batching: Set<String>, trailers: Map<String, Pair<Pick, TrailerWatch.Fresh>>
+    ): List<Notice> {
+        val listem = prefs.watchlist.filter { it.isSeries }
+        val listed = listem.map { it.key }.toSet()
+        val off = prefs.noticeOff
+        val seen = noticeTimes(prefs.noticeSeenAt)
+        val stale = System.currentTimeMillis() - 3 * 86400_000L
+        val plays = Taste.plays(this)
+        return (listem + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries }).distinctBy { it.key }
+            .filter { it.key !in batching }
+            .mapNotNull { series ->
+                val p = today[series.key]?.takeIf { it.imdbId.isNotBlank() || series.imdbId.isBlank() } ?: series
+                // Turned off, or read three days ago: the next thing about it.
+                memory.news(p, series.key in listed, trailers[series.key]?.second)
+                    .firstOrNull { it.kind !in off && (it.days != null || (seen[it.id] ?: Long.MAX_VALUE) > stale) }
+            }
+            .sortedWith(compareBy(
+                { if (SeriesMemory.habit(plays, it.pick.key) >= 2) 0 else 1 },
+                { if (it.days == 0) 0 else if (it.episode.isNotEmpty()) 1 else if (it.days == null) 2 else 3 },
+                { it.days ?: 0 }
+            ))
+            .map { n ->
+                Notice(n.id, R.drawable.ic_tv, n.title, n.sub, days = n.days, pick = n.pick, tag = n.tag, series = true,
+                    badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1) {
+                    when {
+                        n.episode.isNotEmpty() -> MediaSourcePickerActivity.open(this, n.pick, resumeEpisode = n.episode)
+                        n.trailer != null -> TrailerActivity.openEpisode(this, n.pick, n.trailer)
+                        n.video.isNotEmpty() -> TrailerActivity.open(this, n.video, n.pick.title)
+                        else -> openDetail(n.pick, null, null)
+                    }
+                }
+            }
+    }
+
+    /** [p]'s episode of today while it is still news: not started, the series not fallen quiet. */
+    private fun episodeToday(p: Pick): Episodes.Next? {
+        val n = Episodes.of(p)?.takeIf { Episodes.daysUntil(it.date) == 0 } ?: return null
+        val memory = SeriesMemory(playback)
+        return n.takeIf { !memory.opened(p, it) && memory.place(p)?.quiet != true }
     }
 
     /**
@@ -2131,7 +2113,7 @@ class MainActivity : Activity() {
         if (!weekend) return null
         val added = prefs.listAdded
         val now = System.currentTimeMillis()
-        val old = prefs.watchlist.filter { it.key !in watchedNow }
+        val old = prefs.watchlist.filter { it.key !in watchedNow && playback.last(it.key).isBlank() }
             .mapNotNull { p -> added[p.key]?.let { p to (now - it) / (7 * 86400_000L) } }
             .filter { it.second >= 2 }.maxByOrNull { it.second } ?: return null
         val (p, weeks) = old
@@ -2233,8 +2215,7 @@ class MainActivity : Activity() {
                 (if (weatherCode in 51..99) ", şemsiyeni unutma" else ""))
         }
         for (p in prefs.watchlist) {
-            val n = Episodes.of(p) ?: continue
-            if (Episodes.daysUntil(n.date) == 0) lines.add(R.drawable.ic_tv to "Bugün yeni bölüm: ${p.title}")
+            if (episodeToday(p) != null) lines.add(R.drawable.ic_tv to "Bugün yeni bölüm: ${p.title}")
         }
         val out = soon.filter { daysUntil(it.release) == 0 }.map { it.title } +
             prefs.reminders.filter { daysUntil(it.release) == 0 }.map { it.title }
@@ -2546,15 +2527,14 @@ class MainActivity : Activity() {
         box.clipToPadding = false
         box.setPadding(ui.u(12), ui.u(8), ui.u(12), ui.u(8))
         scroll.addView(box)
-        // Coming soon from what you follow first, nearest on top; then related notices together
-        // under TV-friendly headings.
-        fun groupOf(n: Notice): String = if (n.days != null) "YAKLAŞANLAR" else when (n.id.substringBefore(':')) {
-            "ep", "new", "season", "eptrailer" -> "DİZİLER"
+        // Your series first, a card for each; then what is coming, nearest on top; then related
+        // notices together under TV-friendly headings.
+        fun groupOf(n: Notice): String = if (n.series) "DİZİLERİN" else if (n.days != null) "YAKLAŞANLAR" else when (n.id.substringBefore(':')) {
             "rel", "soon", "night", "trailer" -> "FİLMLER"
             "plat", "now" -> "PLATFORMLAR"
             else -> "DİĞER"
         }
-        val groupOrder = listOf("YAKLAŞANLAR", "DİZİLER", "FİLMLER", "PLATFORMLAR", "DİĞER")
+        val groupOrder = listOf("DİZİLERİN", "YAKLAŞANLAR", "FİLMLER", "PLATFORMLAR", "DİĞER")
         lateinit var fill: (Boolean) -> Unit
         // Put away, then the list is drawn again with the focus where it was.
         fun after(index: Int) {
@@ -2666,8 +2646,8 @@ class MainActivity : Activity() {
             strip.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() }
         }
         /**
-         * What you follow, coming soon: its picture, its name (logo when there is one) and a large
-         * countdown; pink on its last two days.
+         * What you follow: its picture, its name (logo when there is one) and a large countdown, pink on
+         * its last two days; a series' card says "YENİ", "2 BÖLÜM" or "FRAGMAN" there as it changes.
          */
         fun countdownCard(n: Notice, unread: Boolean, w: Int): FrameLayout {
             val p = n.pick
@@ -2686,10 +2666,12 @@ class MainActivity : Activity() {
             val cd = ui.vbox()
             cd.gravity = Gravity.CENTER_HORIZONTAL
             cd.setPadding(ui.u(18), ui.u(10), ui.u(18), ui.u(12))
-            cd.background = ui.round(if (d <= 1) Color.parseColor("#FF4D8D") else Color.argb(150, 0, 0, 0), 16)
-            cd.addView(ui.text(when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" }, if (d > 1) 44 else 24, C.TEXT, 800))
-            if (d > 1) {
-                val lab = ui.text("GÜN", 14, C.TEXT, 700)
+            val badge = n.badge.ifEmpty { when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" } }
+            val unit = if (n.series) n.unit else if (d > 1) "GÜN" else ""
+            cd.background = ui.round(if (if (n.series) n.hot else d <= 1) Color.parseColor("#FF4D8D") else Color.argb(150, 0, 0, 0), 16)
+            cd.addView(ui.text(badge, if (unit.isNotEmpty()) 44 else 24, C.TEXT, 800))
+            if (unit.isNotEmpty()) {
+                val lab = ui.text(unit, 14, C.TEXT, 700)
                 lab.letterSpacing = 0.18f
                 cd.addView(lab, ui.ll(ui.wrap, ui.wrap, top = -4))
             }
@@ -2700,6 +2682,8 @@ class MainActivity : Activity() {
             val kicker = ui.text(listOf(n.tag, n.sub).filter { it.isNotBlank() }.joinToString("  ·  "), 15,
                 if (unread) Color.parseColor("#FF7AA8") else C.TEXT2, 700)
             kicker.letterSpacing = 0.05f
+            // Too long for the card: what the corner already says goes, nothing is cut.
+            if (n.sub.isNotBlank() && kicker.paint.measureText(kicker.text.toString()) > w - ui.u(46)) kicker.text = n.sub
             kicker.maxLines = 1
             kicker.ellipsize = TextUtils.TruncateAt.END
             info.addView(kicker)
@@ -2744,7 +2728,7 @@ class MainActivity : Activity() {
                 heading.letterSpacing = 0.12f
                 heading.setPadding(ui.u(18), ui.u(18), ui.u(18), ui.u(8))
                 box.addView(heading, ui.ll(ui.match, ui.wrap))
-                if (group == "YAKLAŞANLAR") {
+                if (group == "YAKLAŞANLAR" || group == "DİZİLERİN") {
                     // One card fills the width; more of them slide sideways.
                     val one = items.size == 1
                     val w = if (one) ui.u(530) else ui.u(440)
@@ -3164,14 +3148,13 @@ class MainActivity : Activity() {
     }
 
     private fun refreshMarks() {
-        watchedNow = prefs.watched
-        // Films watched to the end (also those finished only in the player) stay off the home screen.
+        // Films watched to the end (also those finished only in the player) stay off the home screen, and so
+        // does a series between two episodes; only what is all watched carries the "İzledim" check.
         val finished = (allPicks + top10 + top10tv + cinema + soon + localList + platformList + genrePools.flatMap { it.second })
             .asSequence().distinctBy { it.key }
-            .filter { playback.isFinished(playback.last(it.key)) }
-            .map { it.key }.toSet()
-        watchedNow = watchedNow + finished
-        skipNow = watchedNow + prefs.disliked.keys
+            .filter { playback.isFinished(playback.last(it.key)) }.toList()
+        watchedNow = prefs.watched + finished.filter { !it.isSeries || WatchMarks.of(playback, it)?.over == true }.map { it.key }
+        skipNow = watchedNow + finished.map { it.key } + prefs.disliked.keys
         val sig = skipNow.sorted().joinToString("|") + "#" + prefs.liked.keys.sorted().joinToString("|") +
             "#" + MediaPlaybackStore.changes
         if (sig == markSig) return
@@ -3326,9 +3309,9 @@ class MainActivity : Activity() {
         val seen = prefs.episodesSeen
         var mark = ""
         val show = prefs.watchlist.firstOrNull { p ->
-            val n = Episodes.of(p) ?: return@firstOrNull false
+            val n = episodeToday(p) ?: return@firstOrNull false
             mark = "${p.key}:${n.date}"
-            Episodes.daysUntil(n.date) == 0 && mark !in seen
+            mark !in seen
         }
         if (show == null) {
             remindPill.visibility = View.GONE
@@ -6589,7 +6572,7 @@ class MainActivity : Activity() {
         MovieNight.get(prefs)?.takeIf { it.at > System.currentTimeMillis() }?.let { plan ->
             return "${MovieNight.day(plan.at)}  ·  ${plan.film.title}"
         }
-        prefs.watchlist.firstOrNull { p -> Episodes.of(p)?.let { Episodes.daysUntil(it.date) == 0 } == true }?.let { p ->
+        prefs.watchlist.firstOrNull { p -> episodeToday(p) != null }?.let { p ->
             val n = Episodes.of(p)
             return "Bugün ${n?.let { Episodes.what(it).lowercase(tr) } ?: "yeni bölüm"}  ·  ${p.title}"
         }

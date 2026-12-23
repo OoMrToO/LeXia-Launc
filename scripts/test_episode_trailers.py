@@ -170,5 +170,61 @@ class PromosTest(unittest.TestCase):
         self.assertEqual(2, et.fill_foreign(d, NOW, lambda: [page(*PROMOS)], shaky))
 
 
+def show(last, following=None, *sizes):
+    """A series as TMDB tells it: its last and next episode (season, number, day), episodes in each season."""
+    def ep(e):
+        return e and {"season_number": e[0], "episode_number": e[1], "air_date": e[2]}
+    return {"last_episode_to_air": ep(last), "next_episode_to_air": ep(following),
+            "seasons": [{"season_number": 0, "episode_count": 9}] + [{"season_number": i + 1, "episode_count": n} for i, n in enumerate(sizes)]}
+
+
+class WhichEpisodeTest(unittest.TestCase):
+    """TV, 23 Aralık: the trailer of an episode already being watched was told. The list says which episode it is for,
+    as TMDB counts it (the channel's "79. bölüm" is the third season's 16th there), with its day."""
+
+    def of(self, number, s, **more):
+        got = et.placed({"episode": number, **more}, s)
+        return got and (got["season"], got["episode"], got["date"])
+
+    def test_the_channels_number_is_found_in_its_season(self):
+        uzak = show((3, 15, "2026-12-21"), (3, 16, "2027-01-04"), 28, 35, 20)
+        self.assertEqual((3, 16, "2027-01-04"), self.of(79, uzak))
+        # The one already out, and one two ahead (a series on every day), whose day is not known.
+        self.assertEqual((3, 15, "2026-12-21"), self.of(78, uzak))
+        self.assertEqual((3, 17, ""), self.of(80, uzak))
+        self.assertEqual((3, 13, ""), self.of(76, uzak))
+
+    def test_a_series_that_counts_each_season_from_one(self):
+        self.assertEqual((2, 9, "2026-12-27"), self.of(9, show((2, 8, "2026-12-20"), (2, 9, "2026-12-27"), 12, 12)))
+
+    def test_the_first_of_a_new_season(self):
+        self.assertEqual((2, 1, "2026-12-27"), self.of(14, show((1, 13, "2026-06-20"), (2, 1, "2026-12-27"), 13, 12)))
+
+    def test_no_next_day_known(self):
+        self.assertEqual((1, 26, ""), self.of(26, show((1, 25, "2026-12-17"), None, 25)))
+
+    def test_a_series_not_begun(self):
+        self.assertEqual((1, 1, "2026-12-27"), self.of(1, show(None, (1, 1, "2026-12-27"), 8)))
+
+    def test_numbers_that_do_not_fit_are_left_unsaid(self):
+        self.assertIsNone(self.of(457, show((15, 9, "2026-12-19"), None, *[30] * 15)))
+        self.assertIsNone(self.of(5, {}))
+
+    def test_a_foreign_series_says_its_season_itself(self):
+        s = show((2, 8, "2026-12-20"), (2, 9, "2026-12-27"), 10, 10)
+        self.assertEqual((2, 9, "2026-12-27"), self.of(9, s, season=2))
+        self.assertEqual((2, 8, "2026-12-20"), self.of(8, s, season=2))
+
+    def test_the_list_carries_it_and_one_failure_spoils_nothing(self):
+        def answers(path, **q):
+            if path == "tv/2":
+                raise OSError("yok")
+            return show((3, 15, "2026-12-21"), (3, 16, "2027-01-04"), 28, 35, 20)
+        d = {"episode_trailers": [{"id": 1, "episode": 79}, {"id": 2, "episode": 4}]}
+        self.assertEqual(1, et.place(d, answers))
+        self.assertEqual({"season": 3, "episode": 16, "date": "2027-01-04"}, d["episode_trailers"][0]["of"])
+        self.assertNotIn("of", d["episode_trailers"][1])
+
+
 if __name__ == "__main__":
     unittest.main()

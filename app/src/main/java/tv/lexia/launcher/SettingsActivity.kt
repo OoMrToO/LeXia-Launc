@@ -1230,18 +1230,18 @@ class SettingsActivity : Activity() {
                 Glass.toast(this, "Gizlenen bildirimler geri geldi")
             }))
         val kinds = listOf(
-            Triple("new", "Yeni bölüm çıktı", "İzlediğin dizilerin bu hafta çıkan bölümleri."),
-            Triple("ep", "Yaklaşan bölümler", "Listem'deki dizilerin yeni bölüm günleri."),
+            Triple("new", "Yeni bölüm çıktı", "İzlediğin dizinin başlamadığın yeni bölümü çıkınca."),
+            Triple("ep", "Yaklaşan bölümler", "Listem'deki ve düzenli izlediğin dizilerin yeni bölüm günleri."),
             Triple("season", "Yeni sezon geliyor", "İzlediğin bir dizinin yeni sezonu iki hafta içinde başlayacaksa."),
-            Triple("trailer", "Yeni fragman çıktı", "Hatırlatma kurduğun ya da Listem'e eklediğin bir film veya diziye yeni fragman gelince."),
-            Triple("eptrailer", "Yeni bölüm fragmanı", "Listem'deki ya da son bölümüne kadar izlediğin bir dizinin yeni bölüm fragmanı çıkınca."),
+            Triple("trailer", "Yeni fragman çıktı", "Hatırlattığın ya da Listem'de çıkmasını beklediğin filme, izlediğin diziye yeni fragman gelince."),
+            Triple("eptrailer", "Yeni bölüm fragmanı", "İzlediğin dizinin son bölümünü bitirince, sıradaki bölümün fragmanı."),
             Triple("rel", "Hatırlattığın filmler", "Hatırlat dediğin film vizyona girince."),
             Triple("soon", "Yakında vizyonda", "Önümüzdeki günlerde vizyona girecek filmler."),
             Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),
             Triple("platsoon", "Yarın platformda", "Seçtiğin platformlara yarın gelecek diziler ve yeni sezonlar."),
             Triple("platrem", "Hatırlattığın platform yapımları", "Yakında'da Hatırlat dediğin yapım platforma geldiği gün."),
             Triple("now", "Listendeki yapım platforma geldi", "Listem'deki bir yapım seçtiğin bir platforma gelince."),
-            Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin kaynağı ilk kez bulununca."),
+            Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin ya da izlediğin dizinin yeni bölümünün kaynağı ilk kez bulununca."),
             Triple("dub", "Türkçe dublajı çıktı", "Listem'deki bir filme dublajlı kaynak gelince."),
             Triple("night", "Akşam planı", "Bu akşam izlemeyi planladığın filme kalan süre."),
             Triple("listold", "Listende bekleyenler", "Hafta sonu, Listem'de uzun süredir bekleyen bir film."),

@@ -238,6 +238,51 @@ def fill_foreign(d, now, pages=promo_pages, tmdb=tmdb):
     return added
 
 
+def placed(t, show):
+    """Which episode the trailer [t] is for, as TMDB counts it ([show]: its answer), with its day when known:
+    {"season", "episode", "date"}, or None when the numbers do not fit. Channels mostly count from the first
+    season on ("79. bölüm" is the third season's 16th), some from each season's start."""
+    last = show.get("last_episode_to_air") or {}
+    coming = show.get("next_episode_to_air") or {}
+    season, number = last.get("season_number") or 0, last.get("episode_number") or 0
+    following = (coming.get("season_number") or 0, coming.get("episode_number") or 0)
+    if t.get("season"):
+        at = (t["season"], t["episode"])
+    elif not number:
+        at = (1, t["episode"]) if following == (1, t["episode"]) else None
+    else:
+        before = sum(x.get("episode_count") or 0 for x in show.get("seasons") or [] if 0 < (x.get("season_number") or 0) < season)
+        # A trailer is for an episode about to come: a few ahead at most, or just out.
+        ahead = next((n for n in (t["episode"] - before - number, t["episode"] - number) if -3 <= n <= 4), None)
+        if ahead is None or number + ahead < 1:
+            at = None
+        elif ahead > 0 and following[0] == season + 1:
+            at = (following[0], following[1] + ahead - 1)
+        else:
+            at = (season, number + ahead)
+    if not at:
+        return None
+    day = coming.get("air_date") if at == following else last.get("air_date") if at == (season, number) else ""
+    return {"season": at[0], "episode": at[1], "date": day or ""}
+
+
+def place(d, tmdb=tmdb):
+    """Says of each trailer in the list which episode it is for ("of"); how many are known."""
+    def one(t):
+        try:
+            return placed(t, tmdb(f'tv/{t["id"]}'))
+        except Exception as e:
+            print("  TMDB yanıtı yok:", t.get("title"), type(e).__name__)
+            return None
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(one, d["episode_trailers"]))
+    for t, of in zip(d["episode_trailers"], got):
+        if of:
+            t["of"] = of
+    return sum(1 for of in got if of)
+
+
 def main():
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
@@ -248,9 +293,11 @@ def main():
             foreign = fill_foreign(d, int(time.time() * 1000))
         except Exception as e:
             print("::warning::Yabancı bölüm tanıtımları alınamadı:", type(e).__name__)
-    print(f"Bölüm fragmanı: {found} Türk dizisi ({answered} dizi yanıt aldı), {foreign} yabancı dizi")
+    known = place(d) if os.environ.get("TMDB_KEY") else 0
+    print(f"Bölüm fragmanı: {found} Türk dizisi ({answered} dizi yanıt aldı), {foreign} yabancı dizi; {known} tanesinin bölümü belli")
     for t in d["episode_trailers"]:
-        print(f'  {t["title"]}: {t.get("season", "")} {t["episode"]}. bölüm, {t["part"]}. fragman')
+        of = t.get("of")
+        print(f'  {t["title"]}: {t["episode"]}. bölüm, {t["part"]}. fragman', f'= {of["season"]}x{of["episode"]} {of["date"]}' if of else "= ?")
     if not answered:
         print("::warning::Bölüm fragmanları alınamadı; YouTube yanıt vermedi.")
     with open(PICK, "w", encoding="utf-8") as f:
