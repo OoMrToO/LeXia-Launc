@@ -22,7 +22,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -363,7 +366,7 @@ class MainActivity : Activity() {
             // Their "asked today?" checks read their stored lists: off the main thread (every return home).
             val self = this@MainActivity
             Thread {
-                SeasonWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
+                SeasonWatch.refresh(self) { runOnUiThread { if (!isFinishing) { updateBell(); drawRowsAgain() } } }
                 TrailerWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
                 Follow.refresh(self) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
             }.start()
@@ -1427,9 +1430,10 @@ class MainActivity : Activity() {
     /**
      * A scene card (16:9) for "Yarım kalanlar", as Apple TV's "Sıradaki": the film's picture with a
      * thin white bar where it was left, and under it its name and what is left ("2. Sezon 5. Bölüm ·
-     * 23 dk kaldı"). A title that came without a scene picture gets it from TMDB.
+     * 23 dk kaldı"), or that something new came ([fresh]: "YENİ BÖLÜM · 3. Sezon 16. Bölüm"). A title
+     * that came without a scene picture gets it from TMDB.
      */
-    private fun wideCard(p: Pick, rowId: String): View {
+    private fun wideCard(p: Pick, rowId: String, fresh: SeriesMemory.Fresh? = null): View {
         val col = ui.vbox()
         col.clipChildren = false
         val box = FrameLayout(this)
@@ -1475,7 +1479,11 @@ class MainActivity : Activity() {
         name.ellipsize = TextUtils.TruncateAt.END
         // Where it goes on, and beside it the Turkish sound or subtitles as a small badge ("TR DUBLAJ";
         // 17 Aralık), from the source it last played from. No picture quality on the home screen.
-        val text = ui.text(continueLine(p, state), 19, C.TEXT3, 500)
+        val text = ui.text("", 19, C.TEXT3, 500)
+        text.text = if (fresh == null) continueLine(p, state) else SpannableString("${fresh.label}  ·  ${fresh.next.season}. Sezon ${fresh.next.number}. Bölüm").apply {
+            setSpan(ForegroundColorSpan(Color.parseColor("#FF7AA8")), 0, fresh.label.length, 0)
+            setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, fresh.label.length, 0)
+        }
         text.maxLines = 1
         text.ellipsize = TextUtils.TruncateAt.END
         val info = LinearLayout(this)
@@ -1549,7 +1557,7 @@ class MainActivity : Activity() {
         }
         if (p.isSeries && m != null) {
             if (state?.fraction == null) {
-                val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p.key, last) else last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p, last) else last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
                 if (next != null) return "Sıradaki  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
             }
             return listOfNotNull("${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText).joinToString("  ·  ")
@@ -1805,12 +1813,14 @@ class MainActivity : Activity() {
     /**
      * [pick]: the film or series it is about (its poster in the row, its picture on a countdown card);
      * [films]: a platform's new titles, opened in place under the row; [tag]: a card's kicker.
-     * [series]: a series' own card ([SeriesMemory]), [badge] and [unit] in its corner, pink when [hot].
+     * [series]: a series' own card ([SeriesMemory]), [badge] and [unit] in its corner, pink when [hot];
+     * [waiting]: the episodes it is about, which may have been watched somewhere else.
      */
     private class Notice(
         val id: String, val icon: Int, val title: String, val sub: String, val days: Int? = null,
         val pick: Pick? = null, val films: List<Pick> = emptyList(), val tag: String = "",
-        val series: Boolean = false, val badge: String = "", val unit: String = "", val hot: Boolean = false, val open: () -> Unit
+        val series: Boolean = false, val badge: String = "", val unit: String = "", val hot: Boolean = false,
+        val waiting: List<Ep> = emptyList(), val open: () -> Unit
     )
 
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
@@ -2024,7 +2034,7 @@ class MainActivity : Activity() {
             ))
             .map { n ->
                 Notice(n.id, R.drawable.ic_tv, n.title, n.sub, days = n.days, pick = n.pick, tag = n.tag, series = true,
-                    badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1) {
+                    badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1, waiting = n.waiting) {
                     when {
                         n.episode.isNotEmpty() -> MediaSourcePickerActivity.open(this, n.pick, resumeEpisode = n.episode)
                         n.trailer != null -> TrailerActivity.openEpisode(this, n.pick, n.trailer)
@@ -2033,6 +2043,38 @@ class MainActivity : Activity() {
                     }
                 }
             }
+    }
+
+    /** The rows that say [waiting] was watched somewhere else: the first of them, and all: (name, line under it, episodes). */
+    private fun elsewhere(waiting: List<Ep>): List<Triple<String, String, List<Ep>>> {
+        val first = waiting.firstOrNull() ?: return emptyList()
+        val one = Triple("Bunu başka yerde izledim", "${first.label} izlenmiş sayılır", listOf(first))
+        return if (waiting.size == 1) listOf(one)
+            else listOf(one, Triple("Hepsini başka yerde izledim", "Çıkan ${waiting.size} bölüm izlenmiş sayılır", waiting))
+    }
+
+    /**
+     * [episodes] of [p] were watched on its channel or in another app, which LeXia cannot see: the series moves on
+     * to the one after them, on every page (kullanıcı, 23 Aralık). Taken back on the series' page: "İzlenmedi yap".
+     */
+    private fun watchedElsewhere(p: Pick, episodes: List<Ep>) {
+        val ids = SeriesMemory(playback).watchedElsewhere(p, episodes)
+        if (ids.isEmpty()) return
+        val app = applicationContext
+        Thread {
+            try {
+                val history = WatchHistory(app)
+                for (id in ids) history.finished(p, id)
+            } catch (_: Throwable) {
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshMarks()
+                refreshContinue()
+                updateBell()
+            }
+        }.start()
+        Glass.toast(this, if (episodes.size == 1) "${episodes[0].label} izlendi sayıldı" else "${episodes.size} bölüm izlendi sayıldı")
     }
 
     /** [p]'s episode of today while it is still news: not started, the series not fallen quiet. */
@@ -2131,10 +2173,12 @@ class MainActivity : Activity() {
      */
     private fun pausedSeries(): Notice? {
         val now = System.currentTimeMillis()
+        val memory = SeriesMemory(playback)
         val e = WatchHistory(this).entries().firstOrNull { e ->
             val age = now - e.playedAt
             e.pick.isSeries && !Remote.isHidden(e.pick) && age in 14 * 86400_000L..90 * 86400_000L &&
-                WatchMarks.of(playback, e.pick)?.episode != null
+                // The series took the break, not the owner.
+                WatchMarks.of(playback, e.pick)?.episode != null && !memory.wasUpToDate(e.pick)
         } ?: return null
         val p = e.pick
         val ep = WatchMarks.of(playback, p)?.episode ?: return null
@@ -2446,7 +2490,8 @@ class MainActivity : Activity() {
         clear.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         head.addView(clear, ui.ll(ui.wrap, ui.u(56), right = 12))
         panel.addView(head, ui.ll(ui.match, ui.wrap, left = 26))
-        val tip = ui.text("Gizlemek için OK'e basılı tut", 17, C.TEXT3, 500)
+        val tip = ui.text(if (list.any { it.waiting.isNotEmpty() }) "Gizlemek ya da izledim demek için OK'e basılı tut"
+            else "Gizlemek için OK'e basılı tut", 17, C.TEXT3, 500)
         panel.addView(tip, ui.ll(ui.wrap, ui.wrap, left = 26, top = 6, bottom = 26))
 
         var first: View? = null
@@ -2548,17 +2593,19 @@ class MainActivity : Activity() {
         }
         fun noticeMenu(n: Notice, index: Int) {
             val kind = n.id.substringBefore(':')
-            val acts = ArrayList<Pair<String, () -> Unit>>()
-            acts.add("Bunu gizle" to { hideNotices(listOf(n.id)) })
+            val acts = ArrayList<Triple<String, String, () -> Unit>>()
+            if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
+            acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n.id)) })
+            val again = "Ayarlar › Bildirimler'den geri açabilirsin."
             if (kind == "plat") {
                 val name = n.id.removePrefix("plat:").substringBeforeLast(':')
-                acts.add("$name bildirimlerini kapat" to { prefs.noticePlatOff = prefs.noticePlatOff + name })
+                acts.add(Triple("$name bildirimlerini kapat", again) { prefs.noticePlatOff = prefs.noticePlatOff + name })
             }
             noticeKinds[kind]?.let { k ->
-                acts.add("Tümünü kapat: $k" to { prefs.noticeOff = prefs.noticeOff + kind })
+                acts.add(Triple("Tümünü kapat: $k", again) { prefs.noticeOff = prefs.noticeOff + kind })
             }
-            Dialogs.list(this, n.title, acts.map { it.first to "" }, subtitle = "Ayarlar › Bildirimler'den geri açabilirsin.") { i ->
-                acts[i].second()
+            Dialogs.list(this, n.title, acts.map { it.first to it.second }) { i ->
+                acts[i].third()
                 after(index)
                 updateBell()
             }
@@ -3018,14 +3065,20 @@ class MainActivity : Activity() {
             .filter { e -> !Remote.isHidden(e.pick) && e.pick.poster.isNotEmpty() && (off[e.pick.key] ?: -1L) < e.playedAt }
             .map { e -> e.pick to WatchState.of(playback, e, e.pick) }
             .filter { it.second.continues }
+        // Watched up to date and a new episode came: first in the row, however long ago it was left (23 Aralık).
+        // One being let to pile up ("Biriktir") waits for its three episodes.
+        val memory = SeriesMemory(playback)
+        val batching = prefs.batchSeries
+        val news = HashMap<String, SeriesMemory.Fresh>()
+        for ((p, _) in states) memory.fresh(p)?.takeIf { p.key !in batching || it.count >= 3 }?.let { news[p.key] = it }
         // Left untouched for a month: under "Eskiler", shown only when asked; nothing is removed by itself.
-        val fresh = states.filter { it.second != WatchState.ABANDONED }.map { it.first }
-        val old = states.filter { it.second == WatchState.ABANDONED }.map { it.first }
+        val fresh = states.filter { it.second != WatchState.ABANDONED || it.first.key in news }.map { it.first }
+        val old = states.filter { it.second == WatchState.ABANDONED && it.first.key !in news }.map { it.first }
         if (old.isEmpty()) contOld = false
         // What is usually watched at this hour comes first (a Thursday-night series, a weekend film).
-        val list = Taste.byHabit(this, fresh).take(12)
+        val list = Taste.byHabit(this, fresh).sortedBy { if (it.key in news) 0 else 1 }.take(12)
         readyFirst(list.firstOrNull())
-        val sig = list.joinToString("|") { it.key } + "#" + old.joinToString("|") { it.key } + "#" + contOld + "#" + MediaPlaybackStore.changes
+        val sig = list.joinToString("|") { it.key + news[it.key]?.let { n -> " ${n.label} ${n.next}" }.orEmpty() } + "#" + old.joinToString("|") { it.key } + "#" + contOld + "#" + MediaPlaybackStore.changes
         if (sig == contSig) return
         contSig = sig
         // OK on "Eskiler" rebuilds the row: the remote stays on the tile.
@@ -3035,7 +3088,7 @@ class MainActivity : Activity() {
         // name stayed over the row).
         val inRow = contRow.findFocus() != null && !onTile
         contRow.removeAllViews()
-        for (p in list) contRow.addView(wideCard(p, "cont"))
+        for (p in list) contRow.addView(wideCard(p, "cont", news[p.key]))
         if (old.isNotEmpty()) {
             val tile = oldTile(old.size)
             contRow.addView(tile)
@@ -3062,7 +3115,7 @@ class MainActivity : Activity() {
         val app = applicationContext
         val last = playback.last(p.key)
         val episode = if (!p.isSeries) "" else
-            (if (playback.isFinished(last)) WatchMarks.next(playback, p.key, last) else last).orEmpty()
+            (if (playback.isFinished(last)) WatchMarks.next(playback, p, last) else last).orEmpty()
         contRow.postDelayed({
             Thread {
                 try {
@@ -4473,6 +4526,9 @@ class MainActivity : Activity() {
         val tidy = ArrayList<Pair<String, () -> Unit>>()
         if (id == "cont") {
             (owner.getTag(R.id.lexia_pick) as? Pick)?.let { p ->
+                val memory = SeriesMemory(playback)
+                val waiting = if (memory.fresh(p) != null) memory.place(p)?.waiting.orEmpty() else emptyList()
+                for ((title, _, eps) in elsewhere(waiting)) tidy.add(title to { closeMenu(); watchedElsewhere(p, eps) })
                 tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
             }
         }
@@ -5406,6 +5462,8 @@ class MainActivity : Activity() {
                 if (past.isNotEmpty()) history = past
 
                 updateBell()
+                // The episodes' days are known now: a series with a new one goes first in "Yarım kalanlar".
+                drawRowsAgain()
                 if (genres.isNotEmpty()) {
                     genrePools = genres
                     refreshGenreRows()
@@ -5517,7 +5575,7 @@ class MainActivity : Activity() {
         val last = playback.last(p.key)
         val m = Regex(":(\\d+):(\\d+)$").find(last)
         val episode = if (p.isSeries && m != null) {
-            if (playback.isFinished(last) && playback.resumePositionMs(last) <= 0) WatchMarks.next(playback, p.key, last).orEmpty()
+            if (playback.isFinished(last) && playback.resumePositionMs(last) <= 0) WatchMarks.next(playback, p, last).orEmpty()
             else last
         } else ""
         MediaSourcePickerActivity.open(this, p, resumeEpisode = episode)
@@ -5957,6 +6015,12 @@ class MainActivity : Activity() {
         refreshRecent()
         refreshShelf()
         if (spot != null && FocusKeep.save(this)?.key != spot.key) FocusKeep.restore(this, spot)
+    }
+
+    /** The rows that follow what was watched, a moment later (once, when asked again meanwhile). */
+    private fun drawRowsAgain() {
+        handler.removeCallbacks(rowsAgain)
+        handler.postDelayed(rowsAgain, 220L)
     }
 
     private fun autoNext() {
@@ -6707,8 +6771,7 @@ class MainActivity : Activity() {
         Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).
-        handler.removeCallbacks(rowsAgain)
-        handler.postDelayed(rowsAgain, 220L)
+        drawRowsAgain()
         // Films put in Listem by older versions get a date now, for "Listende 3 haftadır bekliyor".
         if (prefs.listAdded.isEmpty() && prefs.watchlist.isNotEmpty()) prefs.watchlist = prefs.watchlist
         handler.removeCallbacks(morningCheck)

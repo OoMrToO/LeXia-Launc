@@ -2419,7 +2419,7 @@ class DetailActivity : Activity() {
                     "Devam et  ·  $season. Sezon $number. Bölüm"
                 } else {
                     // After a season's last episode the next season's first; every episode out watched: the list.
-                    val next = WatchMarks.next(store, film.key, last)
+                    val next = WatchMarks.next(store, film, last)
                     val n = next?.let { Regex(":(\\d+):(\\d+)$").find(it) }
                     val waiting = next?.let { id -> episodeList.firstOrNull { it.id == id || (n != null && it.season == n.groupValues[1].toInt() && it.episode == n.groupValues[2].toInt()) } }
                         ?.takeIf { isUnaired(it) }

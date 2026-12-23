@@ -56,7 +56,7 @@ internal object WatchMarks {
         }
         val m = EPISODE.find(last)
         val episode = if (p.isSeries && m != null) {
-            if (finished && fraction == null) next(store, p.key, last)?.takeIf { !comingLater(p, it) }?.let { label(it) }
+            if (finished && fraction == null) next(store, p, last)?.takeIf { !comingLater(store, p, it) }?.let { label(it) }
             else "S${m.groupValues[1]} · B${m.groupValues[2]}"
         } else null
         return State(fraction, episode, finished && fraction == null, store.updatedAt(last))
@@ -66,11 +66,13 @@ internal object WatchMarks {
      * [episodeKey] ("…:2:6") is the series' announced next episode, not out yet: every episode out
      * is watched (16 Aralık, TV: a weekly series watched up to date stayed in "Yarım kalanlar").
      */
-    private fun comingLater(p: Pick, episodeKey: String): Boolean {
+    private fun comingLater(store: MediaPlaybackStore, p: Pick, episodeKey: String): Boolean {
         val m = EPISODE.find(episodeKey) ?: return false
         val season = m.groupValues[1].toInt()
         val number = m.groupValues[2].toInt()
         val n = Episodes.of(p) ?: return false
+        // Its day is today or later, but it is on the sources already.
+        if (SeriesMemory(store).newest(p)?.let { it >= Ep(season, number) } == true) return false
         return n.season > season || (n.season == season && n.episode >= number)
     }
 
@@ -120,6 +122,18 @@ internal object WatchMarks {
         if (number < size) return "$base:$season:${number + 1}"
         val following = sizes.keys.filter { it > season }.minOrNull() ?: return null
         return "$base:$following:1"
+    }
+
+    /**
+     * [next] of the series [p], also when it came out after its episode list was last seen: the day's list knows
+     * (23 Aralık: a series watched up to date stayed "izlendi" and out of "Yarım kalanlar" until its page was opened).
+     */
+    fun next(store: MediaPlaybackStore, p: Pick, last: String): String? {
+        next(store, p.key, last)?.let { return it }
+        val e = Ep.of(last) ?: return null
+        val out = SeriesMemory(store).newest(p)?.takeIf { it > e } ?: return null
+        val more = out.season == e.season || (SeasonWatch.facts(p.id)?.sizes?.get(e.season) ?: 0) > e.number
+        return EPISODE.replace(last, if (more) ":${e.season}:${e.number + 1}" else ":${e.season + 1}:1")
     }
 
     /** The episode before [key] ("…:2:1" → the first season's last one), or null when there is none known. */
