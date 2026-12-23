@@ -17,9 +17,11 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -45,6 +47,7 @@ class LeXiaMetaEpisodeCacheTest {
         val bCalls = AtomicInteger()
         val api = mockk<AddonApi>()
         coEvery { api.getMeta(any()) } coAnswers {
+            onceUnderWay()
             if (firstArg<String>().startsWith("https://a.")) Response.success(MetaResponseDto(meta = withoutEpisodes))
             else if (bCalls.incrementAndGet() == 1) throw IOException("timeout")
             else Response.success(MetaResponseDto(meta = withEpisodes))
@@ -70,6 +73,7 @@ class LeXiaMetaEpisodeCacheTest {
         val bCalls = AtomicInteger()
         val api = mockk<AddonApi>()
         coEvery { api.getMeta(any()) } coAnswers {
+            onceUnderWay()
             if (firstArg<String>().startsWith("https://a.")) Response.success(MetaResponseDto(meta = withoutEpisodes))
             else if (bCalls.incrementAndGet() == 1) Response.error(503, "".toResponseBody("application/json".toMediaType()))
             else Response.success(MetaResponseDto(meta = withEpisodes))
@@ -88,6 +92,7 @@ class LeXiaMetaEpisodeCacheTest {
     fun `when every addon answered without episodes the result stays cached`() = runTest {
         val api = mockk<AddonApi>()
         coEvery { api.getMeta(any()) } coAnswers {
+            onceUnderWay()
             if (firstArg<String>().startsWith("https://a.")) Response.success(MetaResponseDto(meta = withoutEpisodes))
             else Response.error(404, "".toResponseBody("application/json".toMediaType()))
         }
@@ -110,6 +115,18 @@ class LeXiaMetaEpisodeCacheTest {
         repository.getMetaFromAllAddons("series", contentId).last()
         repository.getMetaFromAllAddons("series", contentId).last()
         coVerify(exactly = 1) { api.getMeta(any()) }
+    }
+
+    private var asked: MetaRepositoryImpl? = null
+
+    /**
+     * An answer never comes before its request is noted as under way; a fake one can, within
+     * microseconds, and the finished request is then noted for good and answers the next lookup too
+     * (pr-build, 23 Aralık).
+     */
+    private suspend fun onceUnderWay() {
+        val field = MetaRepositoryImpl::class.java.getDeclaredField("inFlightAddonMeta").apply { isAccessible = true }
+        withTimeout(10_000) { while ((field.get(asked) as Map<*, *>).isEmpty()) delay(1) }
     }
 
     private fun cacheEntry(repository: MetaRepositoryImpl): Any {
@@ -155,5 +172,6 @@ class LeXiaMetaEpisodeCacheTest {
             every { getInstalledAddons() } returns flowOf(addons.toList())
         }
         return MetaRepositoryImpl(context = context, api = api, addonRepository = addonRepository, serverCatalog = mockk(relaxed = true))
+            .also { asked = it }
     }
 }
