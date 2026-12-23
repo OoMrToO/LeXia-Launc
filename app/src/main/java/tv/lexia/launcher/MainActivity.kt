@@ -1556,11 +1556,14 @@ class MainActivity : Activity() {
             if (min >= 60) "${min / 60} sa ${min % 60} dk kaldı" else "$min dk kaldı"
         }
         if (p.isSeries && m != null) {
+            val again = SeriesMemory(playback).again(p)
             if (state?.fraction == null) {
                 val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p, last) else last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
-                if (next != null) return "Sıradaki  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
+                if (next != null) return "${if (again) "Yeniden izliyorsun" else "Sıradaki"}  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
             }
-            return listOfNotNull("${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText).joinToString("  ·  ")
+            // A second round: said in place of the minutes, which the bar shows.
+            return listOfNotNull("Yeniden izliyorsun".takeIf { again }, "${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText.takeIf { !again })
+                .joinToString("  ·  ")
         }
         return leftText ?: (listOf(p.year) + p.genres.take(1)).filter { it.isNotBlank() }.joinToString("  ·  ")
     }
@@ -1715,6 +1718,7 @@ class MainActivity : Activity() {
      */
     private fun episodeBadge(p: Pick): String? {
         val memory = SeriesMemory(playback)
+        if (playback.isLeft(p.key)) return null
         Episodes.of(p)?.takeIf { !memory.opened(p, it) }?.let { return Episodes.badge(it) }
         return if (Episodes.recent(p)?.let { memory.opened(p, it) } == false) "Yeni bölüm çıktı" else null
     }
@@ -1943,7 +1947,7 @@ class MainActivity : Activity() {
         val followed = (prefs.watchlist.filter { it.isSeries } + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries })
             .distinctBy { it.key }
         // Biriktir: three or more episodes out and not watched: the marathon can start.
-        for (series in followed.filter { it.key in batching }) {
+        for (series in followed.filter { it.key in batching && !playback.isLeft(it.key) }) {
             val p = today[series.key] ?: series
             val r = Episodes.recent(p, 120) ?: continue
             if (r.season <= 0 || r.episode <= 0) continue
@@ -2176,7 +2180,7 @@ class MainActivity : Activity() {
         val memory = SeriesMemory(playback)
         val e = WatchHistory(this).entries().firstOrNull { e ->
             val age = now - e.playedAt
-            e.pick.isSeries && !Remote.isHidden(e.pick) && age in 14 * 86400_000L..90 * 86400_000L &&
+            e.pick.isSeries && !Remote.isHidden(e.pick) && !playback.isLeft(e.pick.key) && age in 14 * 86400_000L..90 * 86400_000L &&
                 // The series took the break, not the owner.
                 WatchMarks.of(playback, e.pick)?.episode != null && !memory.wasUpToDate(e.pick)
         } ?: return null
@@ -2596,6 +2600,8 @@ class MainActivity : Activity() {
             val acts = ArrayList<Triple<String, String, () -> Unit>>()
             if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
             acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n.id)) })
+            if (n.pick?.isSeries == true && playback.last(n.pick.key).isNotEmpty())
+                acts.add(Triple(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { letGo(n.pick) })
             val again = "Ayarlar › Bildirimler'den geri açabilirsin."
             if (kind == "plat") {
                 val name = n.id.removePrefix("plat:").substringBeforeLast(':')
@@ -3181,8 +3187,22 @@ class MainActivity : Activity() {
         contSig = "-"
         refreshContinue()
         Glass.toast(this, "“${p.title}” Yarım kalanlar'dan çıkarıldı. İzlediğin yer silinmedi; yeniden açınca geri gelir.", long = true)
+        focusContinue()
+    }
+
+    private fun focusContinue() {
         val c = contRow.getChildAt(0)
         if (contShelf.visibility == View.VISIBLE && c != null) ((c as? ViewGroup)?.getChildAt(0) ?: c).requestFocus() else focusFirst()
+    }
+
+    /** "Diziyi bıraktım": out of "Yarım kalanlar", the bell and Takvim at once ([MediaPlaybackStore.letGo]). */
+    private fun letGo(p: Pick) {
+        playback.letGo(p.key)
+        contSig = "-"
+        refreshContinue()
+        refreshMarks()
+        updateBell()
+        Glass.toast(this, SeriesMemory.letGoLine(p), long = true)
     }
 
     /** After "İzledim"/"Beğendim" changed on a film page, redraw what depends on them. */
@@ -4532,6 +4552,7 @@ class MainActivity : Activity() {
                 val waiting = if (memory.fresh(p) != null) memory.place(p)?.waiting.orEmpty() else emptyList()
                 for ((title, _, eps) in elsewhere(waiting)) tidy.add(title to { closeMenu(); watchedElsewhere(p, eps) })
                 tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
+                if (p.isSeries) tidy.add(SeriesMemory.LET_GO to { closeMenu(false); letGo(p); focusContinue() })
             }
         }
         if (id == "list") {
@@ -5549,7 +5570,7 @@ class MainActivity : Activity() {
     private fun leftHalfWay(): Pick? = WatchHistory(this).entries().firstOrNull { e ->
         System.currentTimeMillis() - e.playedAt < 14L * 24 * 60 * 60 * 1000 &&
             WatchMarks.of(playback, e.pick)?.let { it.fraction != null || (e.pick.isSeries && it.episode != null) } == true &&
-            !Remote.isHidden(e.pick) && e.pick.backdrop.isNotEmpty()
+            !Remote.isHidden(e.pick) && e.pick.backdrop.isNotEmpty() && !playback.isLeft(e.pick.key)
     }?.pick
 
     /** "Devam et · 42 dk kaldı", "Devam et · S2 · B5", "Sıradaki · S2 · B6". */
@@ -5723,7 +5744,7 @@ class MainActivity : Activity() {
         val seasons = ArrayList<Pair<Pick, String>>()
         val memory = SeriesMemory(playback)
         for (p in entries.map { it.pick }.filter { it.isSeries }.distinctBy { it.key }) {
-            if (Remote.isHidden(p)) continue
+            if (Remote.isHidden(p) || playback.isLeft(p.key)) continue
             val out = Episodes.recent(p, 30)?.takeIf { it.kind == "premiere" && it.season > 1 && !memory.opened(p, it) }
             val next = Episodes.of(p)?.takeIf { it.kind == "premiere" && it.season > 1 && (daysUntil(it.date) ?: 99) in 0..30 }
             when {

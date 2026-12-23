@@ -201,4 +201,50 @@ class BellCardTest {
         a.finish()
         page.pause().stop().destroy()
     }
+
+    /** "Diziyi bıraktım" on its card in the bell and in "Yarım kalanlar"; a second round is said there (kullanıcı, 23 Aralık). */
+    @Test fun aSeriesLetGoOfLeavesTheBellAndTheRow() {
+        fun shown(n: Int, name: String) = series(n, name).let { Pick.from(it.toJson().put("poster", "/afis.jpg")) }
+        val dropped = shown(31, "Bırakılacak Dizi").also { store.saveSeasons(it.key, mapOf(10 to 12)); Episodes.own(it.id, next(-1, 10, 13), next(6, 10, 14)) }
+        val other = shown(32, "Öbür Dizi").also { store.saveSeasons(it.key, mapOf(10 to 20)) }
+        val again = shown(33, "Baştan İzlenen Dizi").also { p ->
+            store.saveSeasons(p.key, mapOf(10 to 12))
+            store.save("tt550033:10:11", 20 * 60_000L, 45 * 60_000L)
+            store.saveLastPlayed(p.key, "tt550033:10:11", 20 * 60_000L)
+        }
+        played(again to 0, other to 1, dropped to 2)
+        val (home, a) = home()
+        val row = a.view("contRow") as LinearLayout
+        fun names() = (0 until row.childCount).flatMap { words(row.getChildAt(it)) }.map { it.text.toString() }
+        assertTrue("${names()}", "Yeniden izliyorsun  ·  10. Sezon 11. Bölüm" in names())
+        assertEquals(emptyList<String>(), cut((0 until row.childCount).flatMap { words(row.getChildAt(it)) }).filter { "Yeniden" in it })
+        assertTrue("${names()}", "Bırakılacak Dizi" in names())
+
+        fun press(root: View, text: String) =
+            generateSequence(words(root).first { it.text.toString() == text } as View) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick()
+        a.call("openNotices")
+        idle(1_500)
+        val bell = a.view("menu")
+        generateSequence(words(bell).first { it.text.toString() == "Bırakılacak Dizi" } as View) { it.parent as? View }.first { it.isLongClickable }.performLongClick()
+        idle(400)
+        press(ShadowDialog.getLatestDialog()!!.window!!.decorView, "Diziyi bıraktım")
+        idle(400)
+        assertTrue(store.isLeft(dropped.key))
+        for (i in 1..20) { Thread.sleep(30); idle(30) }
+        assertTrue("${names()}", "Bırakılacak Dizi" !in names() && "Öbür Dizi" in names())
+        assertTrue("${words(bell).map { it.text }}", words(bell).none { it.text.toString() == "Bırakılacak Dizi" })
+
+        // In the row: OK held down on its card, once the bell is closed.
+        MainActivity::class.java.getDeclaredMethod("closeMenu", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(a, true)
+        idle(1_000)
+        val card = (0 until row.childCount).map { row.getChildAt(it) }.first { c -> words(c).any { it.text.toString() == "Öbür Dizi" } }
+        views(card).first { it.isLongClickable }.performLongClick()
+        idle(600)
+        press(a.view("menu"), "Diziyi bıraktım")
+        for (i in 1..20) { Thread.sleep(30); idle(30) }
+        assertTrue(store.isLeft(other.key))
+        assertTrue("${names()}", "Öbür Dizi" !in names() && "Baştan İzlenen Dizi" in names())
+        a.finish()
+        home.pause().stop().destroy()
+    }
 }

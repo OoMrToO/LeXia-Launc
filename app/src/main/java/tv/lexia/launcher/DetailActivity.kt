@@ -149,6 +149,8 @@ class DetailActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var film: Pick
     private lateinit var listBtn: LinearLayout
+    /** "Diziyi bıraktım" / "Bıraktın": only for a series an episode of which was opened. */
+    private lateinit var leftBtn: LinearLayout
     private lateinit var trailerBtn: View
     private lateinit var playBtn: TextView
     /** İzle's play mark (away while it shows a cinema release). */
@@ -549,6 +551,7 @@ class DetailActivity : Activity() {
         watchedBtn = act("İzledim", R.drawable.ic_eye) { toggleWatched() }
         likeBtn = act("Beğendim", R.drawable.ic_heart_outline) { toggleLike() }
         notBtn = act("Bana önerme", R.drawable.ic_not) { toggleNot() }
+        leftBtn = act("", R.drawable.ic_close) { toggleLeft() }
         updateMarks()
         if (upcoming) {
             // Not out yet in Turkey: nothing to have watched.
@@ -569,7 +572,7 @@ class DetailActivity : Activity() {
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
         if (!surprise) another.visibility = View.GONE
-        for (b in listOf(playBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, remindBtn, another)) {
+        for (b in listOf(playBtn, trailer, listBtn, nightBtn, watchedBtn, likeBtn, notBtn, leftBtn, remindBtn, another)) {
             val own = b.onFocusChangeListener
             b.setOnFocusChangeListener { v, f ->
                 own?.onFocusChange(v, f)
@@ -579,7 +582,7 @@ class DetailActivity : Activity() {
         buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
         // A film LeXia picked for tonight: "Başka öner" right beside "İzle", no scrolling to it.
         for (b in listOf(another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
-        val marks = listOf(nightBtn, watchedBtn, likeBtn, notBtn, remindBtn)
+        val marks = listOf(nightBtn, watchedBtn, likeBtn, notBtn, leftBtn, remindBtn)
         if (marks.any { it.visibility == View.VISIBLE }) {
             val line = View(this)
             line.setBackgroundColor(Color.argb(46, 255, 255, 255))
@@ -1868,6 +1871,7 @@ class DetailActivity : Activity() {
         HomeLook.relabel(watchedBtn, if (watched()) "İzlendi" else "İzledim", if (watched()) R.drawable.ic_check else R.drawable.ic_eye)
         HomeLook.relabel(likeBtn, if (liked()) "Beğendin" else "Beğendim", if (liked()) R.drawable.ic_heart else R.drawable.ic_heart_outline)
         HomeLook.relabel(notBtn, if (notForMe()) "Önerilmiyor" else "Bana önerme", R.drawable.ic_not)
+        updateLeft()
     }
 
     /** Never suggested again; its genres move back. Liking it undoes this, and the other way round. */
@@ -1891,6 +1895,23 @@ class DetailActivity : Activity() {
             updateListBtn()
             Glass.toast(this, "Listem'den çıkarıldı")
         }
+    }
+
+    private fun updateLeft() {
+        val left = playback.isLeft(film.key)
+        HomeLook.relabel(leftBtn, if (left) "Bıraktın" else SeriesMemory.LET_GO, if (left) R.drawable.ic_replay else R.drawable.ic_close)
+        leftBtn.visibility = if (film.isSeries && playback.last(film.key).isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleLeft() {
+        if (playback.isLeft(film.key)) {
+            playback.takeUp(film.key)
+            Glass.toast(this, "“${film.title}” geri geldi, yeni bölümlerini haber veririm")
+        } else {
+            playback.letGo(film.key)
+            Glass.toast(this, SeriesMemory.letGoLine(film), long = true)
+        }
+        updateLeft()
     }
 
     private fun toggleWatched() {
@@ -2282,6 +2303,7 @@ class DetailActivity : Activity() {
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()
+        updateLeft()
         markSimilar()
         // On an episode card, back from the player that went on to later episodes: that one, in its season.
         val returned = EpisodeReturn.target(window.decorView.findFocus()?.tag as? String, lastAtPause, playback.last(film.key), episodeList)

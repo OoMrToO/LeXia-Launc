@@ -117,7 +117,8 @@ object Backup {
         for (k in o.keys()) {
             val item = o.optJSONObject(k) ?: continue
             val place = PLACE.find(k)
-            val take = if (place == null) k !in here else {
+            val take = if (k.endsWith("_left") && "${k.removeSuffix("_left")}_last" in here) false // "Diziyi bıraktım": played here, this TV knows better.
+            else if (place == null) k !in here else {
                 val id = place.groupValues[1]
                 placeWins((here["${id}_updated"] as? Long) ?: 0L, backupLong("${id}_updated"), here["${id}_done"] == true)
             }
@@ -135,7 +136,7 @@ object Backup {
     }
 
     /** A place in a film (position, length, when) is one record: its three keys. */
-    private val PLACE = Regex("^(.+)_(position|duration|updated)$")
+    private val PLACE = Regex("^(.+)_(position|duration|updated|credits)$")
 
     /**
      * The backup's place in a film is taken when it was left later than the one here; never over a
