@@ -237,7 +237,14 @@ def netflix_match(title, kind):
         if on_netflix(kind, m["id"]):
             return m["id"]
     # TMDB may not know yet that Netflix has it: only when no other title goes by that name.
-    return same[0]["id"] if len(same) == 1 else None
+    if len(same) == 1:
+        return same[0]["id"]
+    # Netflix's name is not always TMDB's first one ("Special Ops: Lioness" is "Lioness" there): its other names.
+    for m in [] if same else found[:5]:
+        other = tmdb(f"{kind}/{m['id']}/alternative_titles")
+        if want in [plain_title(x.get("title")) for x in other.get("titles") or other.get("results") or []] and on_netflix(kind, m["id"]):
+            return m["id"]
+    return None
 
 
 def netflix_lines(country="TR"):
