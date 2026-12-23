@@ -324,11 +324,8 @@ class PersonActivity : Activity() {
         poster.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w500", p.poster, ui.u(cw), img)
         // Watched to the end: a small mark; left half way: the bar the home screen shows.
-        val mark = WatchMarks.of(playback, p)
-        val seen = p.key in watched || mark?.over == true
-        if (seen) addSeen(poster) else WatchMarks.add(ui, poster, mark)
         // "4K UHD" / "TR Dublaj" corners, as on the other posters (17 Aralık).
-        if (mark?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = !seen && mark?.fraction != null, topFree = !seen)
+        WatchMarks.dress(ui, poster, p, playback, watched)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding (TV, 16 Aralık).
         val title = ui.text(p.title, 19, C.TEXT2, 500)
@@ -351,23 +348,6 @@ class PersonActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         col.tag = poster
         return col
-    }
-
-    /** "İzledin", top right of the poster. */
-    private fun addSeen(poster: FrameLayout) {
-        val pill = LinearLayout(this)
-        pill.orientation = LinearLayout.HORIZONTAL
-        pill.gravity = Gravity.CENTER_VERTICAL
-        pill.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)
-        pill.setPadding(ui.u(7), ui.u(3), ui.u(9), ui.u(3))
-        val tick = ImageView(this)
-        tick.setImageResource(R.drawable.ic_check)
-        tick.setColorFilter(C.TEXT)
-        pill.addView(tick, ui.ll(ui.u(14), ui.u(14)))
-        pill.addView(ui.text("İzledin", 13, C.TEXT, 700), ui.ll(ui.wrap, ui.wrap, left = 4))
-        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
-        lp.setMargins(0, ui.u(10), ui.u(10), 0)
-        poster.addView(pill, lp)
     }
 
     override fun finish() {

@@ -3060,11 +3060,7 @@ class MainActivity : Activity() {
 
     /** "Yarım kalanlar": films and series left half way (İzlediklerim's first tab), last played first. */
     private fun refreshContinue() {
-        val off = prefs.contOff
-        val states = WatchHistory(this).entries()
-            .filter { e -> !Remote.isHidden(e.pick) && e.pick.poster.isNotEmpty() && (off[e.pick.key] ?: -1L) < e.playedAt }
-            .map { e -> e.pick to WatchState.of(playback, e, e.pick) }
-            .filter { it.second.continues }
+        val states = WatchHistory(this).going(playback, prefs.contOff).filter { it.first.poster.isNotEmpty() }
         // Watched up to date and a new episode came: first in the row, however long ago it was left (23 Aralık).
         // One being let to pile up ("Biriktir") waits for its three episodes.
         val memory = SeriesMemory(playback)
@@ -5887,7 +5883,11 @@ class MainActivity : Activity() {
      * What the screensaver plays: films in cinemas and coming soon, films that came out on this
      * day in earlier years, both in turn ("mix"), or empty to keep today's films.
      */
-    private fun saverFilms(): List<Pick> = (countdownFilms() + saverRest()).distinctBy { it.key }
+    private fun saverFilms(): List<Pick> {
+        // Never the trailer of what is all watched ("KAÇIRMA" stood over a film just finished, 23 Aralık).
+        val watched = prefs.watched
+        return (countdownFilms() + saverRest()).distinctBy { it.key }.filterNot { WatchMarks.seen(playback, watched, it) }
+    }
 
     /** Films you asked to be reminded of, coming within 30 days: first in the screensaver, with a countdown. */
     private fun countdownFilms(): List<Pick> = if (prefs.saverContent == "picks") emptyList() else

@@ -142,8 +142,8 @@ class WeekendActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
-        // The film list read off the main thread when it is not kept (PickFile.load).
-        PickFile.load(this, { load() }) { got ->
+        // The film list and the watch records read off the main thread.
+        PickFile.loadAway(this, { load() }) { got ->
             sections = got
             build()
         }
@@ -412,17 +412,18 @@ class WeekendActivity : Activity() {
                 else -> (Calendar.SUNDAY + 7 - c.get(Calendar.DAY_OF_WEEK)) % 7
             }
         }
-        val find = Episodes.finder(o, prefs.watchlist)
-        val episodes = Episodes.upcoming(days).filter { it.backdrop.isNotEmpty() }.map { s ->
-            val p = find(s)
+        val store = MediaPlaybackStore(this)
+        val history = WatchHistory(this)
+        // The owner's series first, also those the day's list does not have.
+        val episodes = ComingEpisodes(o, prefs, history.entries().map { it.pick }, store).coming(days).sortedBy { if (it.mine) 0 else 1 }.map { e ->
             val what = when {
-                s.next.kind == "finale" -> "Sezon finali"
-                s.next.kind == "premiere" -> "Yeni sezon"
-                s.next.season > 0 && s.next.episode > 0 -> "${s.next.season}. sezon ${s.next.episode}. bölüm"
+                e.next.kind == "finale" -> "Sezon finali"
+                e.next.kind == "premiere" -> "Yeni sezon"
+                e.next.season > 0 && e.next.episode > 0 -> "${e.next.season}. sezon ${e.next.episode}. bölüm"
                 else -> "Yeni bölüm"
             }
-            Item(p, "$what  ·  ${dayName(s.next.date)}")
-        }.filter { suits(it.film) }
+            Item(e.pick, "$what  ·  ${dayName(e.next.date)}")
+        }.filter { it.film.backdrop.isNotEmpty() && suits(it.film) }
         if (episodes.isNotEmpty()) out.add(Section("HAFTA SONU YENİ BÖLÜMLER", "Dizilerde", episodes.take(10)))
 
         // A series that has finished, short enough for one weekend.
@@ -432,10 +433,15 @@ class WeekendActivity : Activity() {
             .map { Item(it, "Tamamı yayında  ·  ${it.seasons} sezon") }
         if (finish.isNotEmpty()) out.add(Section("BU HAFTA SONU BİTİR", "Bitir", finish.take(8)))
 
-        // What was left half way: films and series to finish.
-        val store = MediaPlaybackStore(this)
+        // What was left half way: films and series to finish. As the home screen's "Yarım kalanlar", not only what
+        // the day's list or Listem has (23 Aralık); without "Eskiler" and what was taken out of it.
         val everything = (all + list("top10") + list("cinema") + prefs.watchlist).distinctBy { it.key }
-        val left = everything.mapNotNull { p ->
+        val known = history.entries().map { it.pick.key }.toSet()
+        val memory = SeriesMemory(store)
+        val fuller = everything.associateBy { it.key }
+        val going = history.going(store, prefs.contOff).filter { (p, s) -> s != WatchState.ABANDONED || memory.fresh(p) != null }
+            .map { (p, _) -> fuller[p.key] ?: p }.filter { it.backdrop.isNotEmpty() }
+        val left = (going + everything.filter { it.key !in known }).mapNotNull { p ->
             WatchMarks.of(store, p)?.takeIf { it.fraction != null || it.episode != null }?.let { m ->
                 // The episode to go on with was not begun: it is next, not left half way.
                 Triple(p, m.at, (if (m.finished) "Sıradaki  ·  " else "Yarım kaldı  ·  ") +

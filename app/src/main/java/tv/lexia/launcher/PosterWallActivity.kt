@@ -69,6 +69,11 @@ class PosterWallActivity : Activity() {
     private var glowColor = Color.TRANSPARENT
     private var glowAnim: ValueAnimator? = null
 
+    private val playback by lazy { MediaPlaybackStore(this) }
+    private var seenChanges = MediaPlaybackStore.changes
+    /** Titles marked "İzledim", for the posters. */
+    private var watchedKeys: Set<String> = emptySet()
+
     private class Card(val pick: Pick, val box: FrameLayout, val img: ImageView) {
         var loaded = false
     }
@@ -281,8 +286,8 @@ class PosterWallActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        // The same corner badges as Keşfet (best quality found, TR), from what was saved (17 Aralık).
-        TrMarks.addBadge(ui, box, p)
+        // The same corners as Keşfet (watched or where it was left, best quality found, TR), from what was saved.
+        WatchMarks.dress(ui, box, p, playback, watchedKeys)
         val c = Card(p, box, img)
         // The same focus as Keşfet's posters (a little growth, the white edge).
         val fx = Fx.decorate(ui, box, D.CARD)
@@ -419,6 +424,12 @@ class PosterWallActivity : Activity() {
         super.onResume()
         // Back from a film page: the wall's pictures as they were (the cache usually still has them).
         if (rows.isNotEmpty()) queueSync()
+        // What was watched since.
+        val watched = prefs.watched
+        if (MediaPlaybackStore.changes == seenChanges && watched == watchedKeys) return
+        seenChanges = MediaPlaybackStore.changes
+        watchedKeys = watched
+        WatchMarks.dressAgain(ui, wall, playback, watched)
     }
 
     override fun onDestroy() {

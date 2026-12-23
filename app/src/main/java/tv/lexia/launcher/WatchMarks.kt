@@ -4,7 +4,10 @@ import android.graphics.Color
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 
 /**
  * Where a title was left, on its poster: a thin bar showing how much of the film (or of the
@@ -144,6 +147,60 @@ internal object WatchMarks {
         val base = key.substring(0, m.range.first)
         if (number > 1) return "$base:$season:${number - 1}"
         return store.seasons(watchKey)[season - 1]?.let { "$base:${season - 1}:$it" }
+    }
+
+    /** [p] is all watched: marked "İzledim" ([watched]: Prefs.watched), a film to its end, a series to its last episode out. */
+    fun seen(store: MediaPlaybackStore, watched: Set<String>, p: Pick): Boolean = p.key in watched || of(store, p)?.over == true
+
+    /**
+     * A poster's corners, the same on every page: "İzledin" for what is all watched, else where it was left; and
+     * what was found for it ([TrMarks]; its quality only where the top right is [topFree]). Done again, the old
+     * ones go ([dressAgain]). True when it is all watched: "Yükselişte" has no place beside it.
+     */
+    fun dress(ui: Ui, card: FrameLayout, p: Pick, store: MediaPlaybackStore, watched: Set<String>, topFree: Boolean = true): Boolean {
+        val mark = of(store, p)
+        val seen = p.key in watched || mark?.over == true
+        for (i in card.childCount - 1 downTo 0) {
+            val kind = card.getChildAt(i).getTag(R.id.lexia_mark)
+            if (kind == MARK || seen && kind == RISING) card.removeViewAt(i)
+        }
+        val from = card.childCount
+        if (seen) addSeen(ui, card) else add(ui, card, mark)
+        if (seen || mark?.episode == null) TrMarks.addBadge(ui, card, p, aboveLine = !seen && mark?.fraction != null, topFree = topFree && !seen)
+        for (i in from until card.childCount) card.getChildAt(i).setTag(R.id.lexia_mark, MARK)
+        card.setTag(R.id.lexia_mark, topFree)
+        return seen
+    }
+
+    /** Back from the player or a film's page: the posters under [root] dressed anew, in their places. */
+    fun dressAgain(ui: Ui, root: View, store: MediaPlaybackStore, watched: Set<String>) {
+        val p = root.getTag(R.id.lexia_pick) as? Pick
+        val topFree = root.getTag(R.id.lexia_mark) as? Boolean
+        if (root is FrameLayout && p != null && topFree != null) {
+            dress(ui, root, p, store, watched, topFree)
+            return
+        }
+        if (root is ViewGroup) for (i in 0 until root.childCount) dressAgain(ui, root.getChildAt(i), store, watched)
+    }
+
+    private const val MARK = "mark"
+    /** [Ui.risingBadge]. */
+    const val RISING = "rising"
+
+    /** "✓ İzledin" at the top right. */
+    private fun addSeen(ui: Ui, card: FrameLayout) {
+        val pill = LinearLayout(card.context)
+        pill.gravity = Gravity.CENTER_VERTICAL
+        pill.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)
+        pill.setPadding(ui.u(7), ui.u(3), ui.u(9), ui.u(3))
+        val tick = ImageView(card.context)
+        tick.setImageResource(R.drawable.ic_check)
+        tick.setColorFilter(C.TEXT)
+        pill.addView(tick, ui.ll(ui.u(14), ui.u(14)))
+        pill.addView(ui.text("İzledin", 13, C.TEXT, 700), ui.ll(ui.wrap, ui.wrap, left = 4))
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
+        lp.setMargins(0, ui.u(10), ui.u(10), 0)
+        card.addView(pill, lp)
     }
 
     /**

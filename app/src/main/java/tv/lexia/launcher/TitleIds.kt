@@ -197,6 +197,13 @@ internal object TitleIds {
         val disliked = prefs.disliked
         val newDisliked = joined.filter { it.first in disliked && it.second !in disliked }.associate { it.second to disliked.getValue(it.first) }
         if (newDisliked.isNotEmpty()) prefs.disliked = disliked + newDisliked
+        // "Biriktir", and what was taken out of "Yarım kalanlar" (the later of the two dates).
+        val batch = prefs.batchSeries
+        val newBatch = joined.filter { it.first in batch && it.second !in batch }.map { it.second }
+        if (newBatch.isNotEmpty()) prefs.batchSeries = batch + newBatch
+        val off = prefs.contOff
+        val newOff = joined.filter { (from, to) -> (off[from] ?: 0L) > (off[to] ?: 0L) }.associate { (from, to) -> to to off.getValue(from) }
+        if (newOff.isNotEmpty()) prefs.contOff = off + newOff
         val added = prefs.listAdded
         val moved = joined.filter { it.first in added }
             .associate { (from, to) -> to to minOf(added.getValue(from), added[to] ?: Long.MAX_VALUE) }

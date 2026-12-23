@@ -95,6 +95,8 @@ class TitleIdsTest {
         prefs.watchlist = listOf(new, pick("Başka", "/x.jpg", id = 9))
         prefs.listAdded = mapOf("/new.jpg" to 1000L, "/x.jpg" to 2000L)
         prefs.liked = mapOf("/old.jpg" to listOf("Bilim-Kurgu"))
+        prefs.batchSeries = setOf("/new.jpg")
+        prefs.contOff = mapOf("/old.jpg" to 5L, "/new.jpg" to 9L)
         prefs.watched = setOf("/new.jpg")
         app.getSharedPreferences("title_ids", Context.MODE_PRIVATE).edit().clear().commit()
 
@@ -106,6 +108,8 @@ class TitleIdsTest {
         assertTrue(WatchMarks.of(store, new)?.fraction != null)
         // Marks under either key now count for the title.
         assertTrue(new.key in prefs.watched)
+        assertTrue(new.key in prefs.batchSeries)
+        assertEquals(9L, prefs.contOff[new.key])
         assertTrue(new.key in prefs.liked)
         assertEquals(1000L, prefs.listAdded[new.key])
         // Nothing deleted: the old records are still there.

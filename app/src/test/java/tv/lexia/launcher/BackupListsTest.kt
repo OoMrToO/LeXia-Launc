@@ -101,4 +101,24 @@ class BackupListsTest {
         assertEquals(listOf("Cuma" to listOf("A")), lists(p))
         assertEquals(1, Follow.people(app).size)
     }
+
+    /** "Biriktir" and what was taken out of "Yarım kalanlar" were lost with the TV (kullanıcı, 23 Aralık: "hepsini yap"). */
+    @Test
+    fun choicesOfASeriesComeBack() {
+        val p = Prefs(app)
+        p.batchSeries = setOf("biriken")
+        p.contOff = mapOf("çıkarılan" to 1_000L, "ikisinde" to 5_000L)
+        val text = Backup.payload(app, p)
+        p.batchSeries = setOf("buradaki")
+        p.contOff = mapOf("ikisinde" to 9_000L)
+        assertTrue(Backup.apply(app, p, text))
+        assertEquals(setOf("biriken", "buradaki"), p.batchSeries)
+        assertEquals(mapOf("çıkarılan" to 1_000L, "ikisinde" to 9_000L), p.contOff)
+        // An older backup has neither: nothing here is lost.
+        assertTrue(Backup.apply(app, p, JSONObject(text).apply { remove("batch"); remove("contOff") }.toString()))
+        assertEquals(setOf("biriken", "buradaki"), p.batchSeries)
+        assertEquals(2, p.contOff.size)
+        p.batchSeries = emptySet()
+        p.contOff = emptyMap()
+    }
 }

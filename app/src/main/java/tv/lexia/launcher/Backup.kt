@@ -162,7 +162,8 @@ object Backup {
     /**
      * What is kept: Listem, reminders, watched, liked, turned down, lately opened, when each Listem
      * film came in; and (v2) where each film was left, İzlediklerim, the favourite source, the
-     * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed; what was
+     * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed; the series let to pile up
+     * ("Biriktir") and what was taken out of "Yarım kalanlar" (23 Aralık); what was
      * learned of the owner's taste and of the sites, and the sites left out (22 Aralık).
      */
     internal fun payload(ctx: Context, p: Prefs, full: Boolean = true): String = JSONObject()
@@ -185,6 +186,8 @@ object Backup {
             JSONObject().put("name", name).put("items", JSONArray(items.map { it.toJson() }))
         }))
         .put("follow", Follow.toJson(Follow.people(ctx)))
+        .put("batch", JSONArray(p.batchSeries.sorted()))
+        .put("contOff", JSONObject(p.contOff))
         .put("taste", Taste.backup(ctx))
         .put("sites", SourceMemory(ctx).backup())
         .put("sitesOff", JSONArray(p.sitesOff.sorted()))
@@ -222,6 +225,11 @@ object Backup {
                 .map { it.optString("name") to Pick.all(it.optJSONArray("items")) }.filter { it.first.isNotBlank() })
         }
         Follow.add(ctx, Follow.fromJson(o.optJSONArray("follow")))
+        o.optJSONArray("batch")?.let { a -> p.batchSeries = p.batchSeries + (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
+        o.optJSONObject("contOff")?.let { m ->
+            val here = p.contOff
+            p.contOff = here + m.keys().asSequence().associateWith { k -> maxOf(m.optLong(k), here[k] ?: 0L) }
+        }
         o.optJSONArray("sitesOff")?.let { a -> p.sitesOff = p.sitesOff + (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
         o.optJSONObject("sites")?.let { SourceMemory(ctx).restore(it) }
         o.optJSONObject("taste")?.let { Taste.restore(ctx, it) }

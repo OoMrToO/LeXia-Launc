@@ -358,6 +358,7 @@ class Ui(private val ctx: Context) {
         t.setPadding(u(10), u(5), u(10), u(5))
         t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
         t.elevation = uf(4)
+        t.setTag(R.id.lexia_mark, WatchMarks.RISING)
         val lp = fl(wrap, wrap, gravity)
         lp.setMargins(u(10), u(10), u(10), 0)
         card.addView(t, lp)

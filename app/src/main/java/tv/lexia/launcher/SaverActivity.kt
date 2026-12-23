@@ -50,7 +50,10 @@ class SaverActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        films = PageSaver.showable()
+        // One watched since the home screen was left is not shown again (all of them watched: they stay).
+        val store = MediaPlaybackStore(this)
+        val watched = prefs.watched
+        films = PageSaver.showable().let { all -> all.filterNot { WatchMarks.seen(store, watched, it) }.ifEmpty { all } }
         if (films.isEmpty()) return finish()
         // Trailers shown lately wait at the back (SaverMemory); the first film stays the one on screen.
         films = (films.take(1) + SaverMemory.order(prefs, films.drop(1))).distinctBy { it.key }

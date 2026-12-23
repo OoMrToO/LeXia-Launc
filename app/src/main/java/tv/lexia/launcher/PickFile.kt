@@ -56,6 +56,11 @@ internal object PickFile {
             done(read())
             return
         }
+        loadAway(a, read, done)
+    }
+
+    /** [load] for a page whose data also asks the watch records: never on the main thread, kept or not. */
+    fun <T> loadAway(a: android.app.Activity, read: () -> T, done: (T) -> Unit) {
         Thread({
             val got = read()
             a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) done(got) }

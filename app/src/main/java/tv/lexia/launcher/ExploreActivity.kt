@@ -336,13 +336,21 @@ class ExploreActivity : Activity() {
     }
 
     private var seenChanges = MediaPlaybackStore.changes
+    /** Titles marked "İzledim", for the posters. */
+    private var watchedKeys: Set<String> = emptySet()
 
     override fun onResume() {
         super.onResume()
         if (resumedOnce && ::stage.isInitialized) stage.resume()
         resumedOnce = true
+        val watched = prefs.watched
+        val marked = watched != watchedKeys
+        watchedKeys = watched
+        val played = MediaPlaybackStore.changes != seenChanges
+        // The page stays as it is (the list of a filter, or only "İzledim" pressed): its posters alone say it.
+        if (all.isNotEmpty() && ::grid.isInitialized && (if (played) filtering() else marked)) WatchMarks.dressAgain(ui, grid, playback, watched)
         // Back from the player: "Kaldığın yerden" and the bars show the new place.
-        if (MediaPlaybackStore.changes != seenChanges && all.isNotEmpty()) {
+        if (played && all.isNotEmpty()) {
             seenChanges = MediaPlaybackStore.changes
             val focus = currentFocus
             if (!filtering()) {
@@ -1925,9 +1933,7 @@ class ExploreActivity : Activity() {
             val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
             runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
         }
-        val marks = WatchMarks.of(playback, p)
-        WatchMarks.add(ui, poster, marks)
-        if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = marks?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
+        val seen = WatchMarks.dress(ui, poster, p, playback, watchedKeys, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
         // "Hayatımın En Kötü Günü" slid as "n Kötü Günü", cut on both sides).
@@ -1954,7 +1960,7 @@ class ExploreActivity : Activity() {
         sub.maxLines = 2
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
-        ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
+        if (!seen) ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
@@ -2028,11 +2034,9 @@ class ExploreActivity : Activity() {
                 }
             }
         }
-        val wm = WatchMarks.of(playback, p)
-        WatchMarks.add(ui, box, wm)
+        val seen = WatchMarks.dress(ui, box, p, playback, watchedKeys, topFree = !tvChannel.containsKey(seenKey(p)))
         channelBadge(box, p)
-        ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
-        if (wm?.episode == null) TrMarks.addBadge(ui, box, p, aboveLine = wm?.fraction != null, topFree = !tvChannel.containsKey(seenKey(p)))
+        if (!seen) ui.risingBadge(box, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(subtitle ?: subline(p), 17, C.TEXT3, 500)
         sub.maxLines = 2

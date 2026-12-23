@@ -24,7 +24,7 @@ import java.util.Locale
  * The next sixty days in one place: films coming to Turkish cinemas, coming out digitally and new
  * episodes of series, day by day, with the last seven days' "Kaçırdıkların" first. On top the
  * chosen card's logo, facts, "Hatırlat" and "Fragman", its silent trailer behind; under it a strip
- * of the fourteen days and chips to narrow the list (Listem, Sinema, Dijital, a platform). The
+ * of the fourteen days and chips to narrow the list (Seninkiler, Sinema, Dijital, a platform). The
  * month view lays the same dates out as a calendar.
  */
 class CalendarActivity : Activity() {
@@ -208,8 +208,8 @@ class CalendarActivity : Activity() {
         setContentView(frame)
         Sound.attach(this)
         frame.alpha = 0f
-        // The film list read off the main thread when it is not kept (PickFile.load).
-        PickFile.load(this, { items() }) { got ->
+        // The film list and the watch records read off the main thread.
+        PickFile.loadAway(this, { items() }) { got ->
             all = got
             buildStrip()
             buildChips()
@@ -229,10 +229,35 @@ class CalendarActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateButtons()
+        if (all.isNotEmpty() && MediaPlaybackStore.changes != seenChanges) {
+            seenChanges = MediaPlaybackStore.changes
+            PickFile.loadAway(this, { items() }) { watchedSince(it) }
+        }
         if (current != null && !Fx.lite && prefs.heroTrailer) {
             handler.removeCallbacks(trailerSoon)
             handler.postDelayed(trailerSoon, 3_000L)
         }
+    }
+
+    private var seenChanges = MediaPlaybackStore.changes
+
+    /**
+     * Back from the player: what was watched since has left the list, or moved on to its next episode ([got]). The
+     * remote stays where it was: on a button, on the same title, else on the card that took its place.
+     */
+    private fun watchedSince(got: List<Item>) {
+        val was = current
+        val inList = col.hasFocus()
+        val inMonth = month.hasFocus()
+        val at = cards.indexOfFirst { it.first === was }
+        all = got
+        buildStrip()
+        buildChips()
+        buildList()
+        if (monthOn) buildMonth(focus = inMonth)
+        if (monthOn || cards.isEmpty()) return
+        val same = cards.firstOrNull { it.first.pick.key == was?.pick?.key && it.first.kind == was.kind } ?: cards[at.coerceIn(0, cards.size - 1)]
+        if (inList) same.second.requestFocus() else showHead(same.first)
     }
 
     override fun onDestroy() {
@@ -272,13 +297,17 @@ class CalendarActivity : Activity() {
         Remote.loadSaved(this)
         val reminded = prefs.allReminders.map { it.key }.toSet()
         val listedFilms = prefs.watchlist.map { it.key }.toSet()
+        // A film watched (or begun) is neither coming nor missed.
+        val store = MediaPlaybackStore(this)
+        val watched = prefs.watched
+        fun seenFilm(p: Pick) = p.key in watched || store.isBegun(p.key)
         val seen = HashSet<String>()
         // In cinemas: coming soon, and out in the last week.
         for (name in listOf("soon", "cinema")) {
             val a = o.optJSONArray(name)
             for (p in Pick.all(a)) {
                 val d = Episodes.daysUntil(p.release) ?: continue
-                if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || !seen.add("c:" + p.key)) continue
+                if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p) || !seen.add("c:" + p.key)) continue
                 val mine = p.key in reminded || p.key in listedFilms
                 val what = if (d < 0) "Vizyona girdi" else "Vizyona giriyor"
                 out.add(Item(p, p.release, if (p.key in reminded && d >= 0) "$what  ·  Hatırlatılacak" else what, mine, "cinema", emptyList()))
@@ -288,32 +317,32 @@ class CalendarActivity : Activity() {
         val dig = o.optJSONArray("digital")
         for (p in Pick.all(dig)) {
             val d = Episodes.daysUntil(p.digital) ?: continue
-            if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p)) continue
+            if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p)) continue
             val whereNames = PlatformCatalog.validNames(p.where)
             val where = if (whereNames.isNotEmpty()) "Dijitalde  ·  " + whereNames.joinToString(", ") else "Dijital çıkış"
             out.add(Item(p, p.digital, where, p.key in reminded || p.key in listedFilms, "digital", whereNames))
         }
-        // Series: the full entries we have (Top 10, Listem), else a simple one from the calendar.
+        // Series: yours (watched in LeXia, or in Listem) wherever their days are known from, then the day's list.
         Episodes.load(o)
-        val listed = prefs.watchlist.filter { it.isSeries }
-        val find = Episodes.finder(o, listed)
-        val listedKeys = listed.map { it.identityBackdrop }.toSet()
-        for (s in Episodes.upcoming(14)) {
-            if (s.backdrop.isEmpty()) continue
-            val p = find(s)
+        SeasonWatch.load(this)
+        fun where(p: Pick) = PlatformCatalog.validNames(listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where)
+        val episodes = ComingEpisodes(o, prefs, WatchHistory(this).entries().map { it.pick }, store)
+        for (e in episodes.coming(14, 60)) {
             val which = when {
-                s.next.kind == "finale" -> "Sezon finali" + if (s.next.season > 0) "  ·  ${s.next.season}. sezon" else ""
-                s.next.kind == "premiere" -> "Yeni sezon" + if (s.next.season > 0) "  ·  ${s.next.season}. sezon başlıyor" else ""
-                s.next.season > 0 && s.next.episode > 0 -> "${s.next.season}. sezon ${s.next.episode}. bölüm"
+                e.next.kind == "finale" -> "Sezon finali" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon" else ""
+                e.next.kind == "premiere" -> "Yeni sezon" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon başlıyor" else ""
+                e.next.season > 0 && e.next.episode > 0 -> "${e.next.season}. sezon ${e.next.episode}. bölüm"
                 else -> "Yeni bölüm"
             }
-            val mine = s.backdrop in listedKeys
-            val where = PlatformCatalog.validNames(
-                listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where
-            )
-            out.add(Item(p, s.next.date, if (mine) "$which  ·  Listem'de" else which, mine, "episode", where))
+            out.add(Item(e.pick, e.next.date, which + if (e.listed) "  ·  Listem'de" else if (e.mine) "  ·  İzliyorsun" else "", e.mine, "episode", where(e.pick)))
         }
-        // Your own (Listem, reminders) first within a day.
+        // Out and not watched: "Kaçırdıkların" (only films were there, 23 Aralık).
+        for (e in episodes.missed()) {
+            val which = if (e.waiting > 1) "${e.waiting} bölüm seni bekliyor" else Ep.of(e.next)?.label ?: "Yeni bölüm"
+            out.add(Item(e.pick, e.next.date, which, true, "episode", where(e.pick)))
+        }
+        out.removeAll { it.pick.backdrop.isEmpty() && it.pick.poster.isEmpty() }
+        // Your own (watched, Listem, reminders) first within a day.
         return out.sortedWith(compareBy({ it.date }, { if (it.mine) 0 else 1 }))
     }
 
@@ -384,12 +413,12 @@ class CalendarActivity : Activity() {
         for ((d, chip) in dayChips) styleDay(chip, d, chip.isFocused)
     }
 
-    /** Tümü, Listem, Sinema, Dijital, Yeni bölüm, the platforms that come up; and the month view. */
+    /** Tümü, Seninkiler, Sinema, Dijital, Yeni bölüm, the platforms that come up; and the month view. */
     private fun buildChips() {
         chips.removeAllViews()
         val platforms = all.flatMap { it.where }.filter { PlatformCatalog.valid(it) }.groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }.map { it.key }.take(5)
-        val options = listOf("" to "Tümü", "mine" to "Listem", "cinema" to "Sinema", "digital" to "Dijital", "episode" to "Yeni bölüm") +
+        val options = listOf("" to "Tümü", "mine" to "Seninkiler", "cinema" to "Sinema", "digital" to "Dijital", "episode" to "Yeni bölüm") +
             platforms.map { it to it }
         for ((value, label) in options) {
             if (value.isNotEmpty() && value != "mine" && all.none { it.kind == value || value in it.where }) continue
@@ -441,6 +470,7 @@ class CalendarActivity : Activity() {
     /** Kaçırdıkların first, then one row per day; returns the first card. */
     private fun buildList(): View? {
         firstItem = null
+        cards.clear()
         col.removeAllViews()
         dayRows.clear()
         val w = ui.wrap
@@ -449,7 +479,7 @@ class CalendarActivity : Activity() {
         // The remote starts on what is coming (today's row), not on what was missed.
         var first: View? = null
         var missedFirst: View? = null
-        val missed = shown.filter { (Episodes.daysUntil(it.date) ?: 0) < 0 }.sortedByDescending { it.date }
+        val missed = shown.filter { (Episodes.daysUntil(it.date) ?: 0) < 0 }.sortedByDescending { it.date }.sortedBy { if (it.kind == "episode") 0 else 1 }
         if (missed.isNotEmpty()) {
             col.addView(ui.label("KAÇIRDIKLARIN  ·  SON 7 GÜNDE ÇIKANLAR"), ui.ll(w, w, left = 30))
             missedFirst = addRow(missed)
@@ -469,8 +499,8 @@ class CalendarActivity : Activity() {
             LogoName.name(headTitle, headLogo)
             headLine.text = ""
             val e = ui.emptyState(R.drawable.ic_calendar, "İki hafta sessiz görünüyor",
-                "Yakında vizyona girecek ve dijitale çıkacak filmler, takip ettiğin dizilerin yeni bölümleri burada görünür. " +
-                    "Bir diziyi Listem'e eklersen bölüm günleri buraya gelir.")
+                "Yakında vizyona girecek ve dijitale çıkacak filmler, yeni bölümler burada görünür. " +
+                    "İzlediğin ve Listem'e eklediğin dizilerin bölüm günleri buraya gelir.")
             col.addView(e, ui.ll(m, w, top = 40))
         }
         scroll.scrollTo(0, 0)
@@ -531,6 +561,8 @@ class CalendarActivity : Activity() {
     /** A card: the picture, its date ("27 KAS") and what it is (Sinema, Dijital, Yeni bölüm) as badges. */
     /** The first card the list drew: its words stand above before the remote has moved. */
     private var firstItem: Item? = null
+    /** Every card of the list with what it is, in order. */
+    private val cards = ArrayList<Pair<Item, View>>()
 
     private fun card(item: Item): View {
         if (firstItem == null) firstItem = item
@@ -538,12 +570,13 @@ class CalendarActivity : Activity() {
         val card = FrameLayout(this)
         card.isFocusable = true
         card.isClickable = true
+        cards.add(item to card)
         card.background = ui.round(C.CARD, D.CARD)
         card.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(320), img)
+        Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(320), img)
         val shade = View(this)
         shade.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(120, 0, 0, 0), Color.TRANSPARENT)
         card.addView(shade, ui.fl(ui.match, ui.u(70), Gravity.TOP))
@@ -619,7 +652,7 @@ class CalendarActivity : Activity() {
      * The month as a calendar: seven columns, Monday first; a day with something coming shows its
      * first picture and how many more. OK on a day opens the list at that day.
      */
-    private fun buildMonth() {
+    private fun buildMonth(focus: Boolean = true) {
         monthGrid.removeAllViews()
         val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val byDate = all.filter { passes(it) }.groupBy { it.date }
@@ -661,7 +694,7 @@ class CalendarActivity : Activity() {
                 img.scaleType = ImageView.ScaleType.CENTER_CROP
                 img.alpha = 0.85f
                 box.addView(img, ui.fl(ui.match, ui.match))
-                Img.load(this, "w300", list.first().pick.backdrop, ui.u(220), img)
+                Img.load(this, "w300", list.first().pick.let { it.backdrop.ifEmpty { it.poster } }, ui.u(220), img)
                 val shade = View(this)
                 shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
                 box.addView(shade, ui.fl(ui.match, ui.match))
@@ -701,7 +734,7 @@ class CalendarActivity : Activity() {
             flush()
         }
         month.scrollTo(0, 0)
-        firstDay?.post { firstDay?.requestFocus() }
+        if (focus) firstDay?.post { firstDay?.requestFocus() }
     }
 
     // ---------- The top ----------
@@ -733,7 +766,7 @@ class CalendarActivity : Activity() {
         if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
         val target = if (front === backA) backB else backA
         val old = front
-        Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop, resources.displayMetrics.widthPixels, target) { ok ->
+        Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop.ifEmpty { p.poster }, resources.displayMetrics.widthPixels, target) { ok ->
             if (!ok) return@load
             if (current === item) applyTone(Img.bitmapOf(target)?.let { Fx.accent(it) } ?: 0)
             // Both pictures sit under the shades; one fades in as the other fades out.
