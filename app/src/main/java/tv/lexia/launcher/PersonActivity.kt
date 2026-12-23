@@ -26,8 +26,13 @@ class PersonActivity : Activity() {
         private const val NAME = "name"
         private const val DIRECTING = "directing"
 
-        fun open(activity: Activity, name: String, directing: Boolean = false) {
-            activity.startActivity(Intent(activity, PersonActivity::class.java).putExtra(NAME, name).putExtra(DIRECTING, directing))
+        private const val FROM_KIND = "fromKind"
+        private const val FROM_ID = "fromId"
+
+        /** [from]: the film or series whose page they were opened on; what they made with its people gets rows of its own. */
+        fun open(activity: Activity, name: String, directing: Boolean = false, from: Pick? = null) {
+            activity.startActivity(Intent(activity, PersonActivity::class.java).putExtra(NAME, name).putExtra(DIRECTING, directing)
+                .putExtra(FROM_KIND, from?.kind).putExtra(FROM_ID, from?.id ?: 0))
             activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
     }
@@ -47,6 +52,8 @@ class PersonActivity : Activity() {
     private var watched: Set<String> = emptySet()
 
     private lateinit var followBtn: TextView
+    /** "Birlikte yaptıkları": their other work with the people of the film they were opened from. */
+    private lateinit var together: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -170,6 +177,10 @@ class PersonActivity : Activity() {
         head.addView(photo, ui.ll(ui.u(240), ui.u(360)))
         page.addView(head, ui.ll(m, w))
 
+        together = ui.vbox()
+        together.clipChildren = false
+        together.clipToPadding = false
+        page.addView(together, ui.ll(m, w))
         label = ui.label("FİLMLERİ VE DİZİLERİ")
         page.addView(label, ui.ll(w, w, top = 40, bottom = 18))
         grid = ui.vbox()
@@ -187,12 +198,24 @@ class PersonActivity : Activity() {
     /** Asks TMDB for the person; on failure the page says so and offers "Tekrar dene". */
     private fun load(name: String, directing: Boolean, img: ImageView, facts: TextView, bio: TextView) {
         bio.text = "Hazırlanıyor…"
+        val fromKind = intent.getStringExtra(FROM_KIND).orEmpty()
+        val fromId = intent.getIntExtra(FROM_ID, 0)
+        // Asked beside the person's own page, so the page does not wait for two answers in a row.
+        val partners = java.util.concurrent.FutureTask {
+            try { TmdbDiscover.partners(fromKind, fromId, name) } catch (e: Exception) { emptyList() }
+        }
+        if (fromId > 0) Thread(partners).start()
         Thread {
             val person = try { TmdbDiscover.person(name, directing) } catch (e: Exception) { null }
             val works = person?.let { TmdbDiscover.works(it, directing) }.orEmpty()
             val seen = try {
                 WatchHistory(applicationContext).entries().filter { it.finishedAt > 0 && !it.pick.isSeries }.mapTo(HashSet()) { it.pick.key } + Prefs(applicationContext).watched
             } catch (e: Exception) { emptySet() }
+            // A slow answer is left out rather than pushing the page down under the remote.
+            val shared = if (person == null || fromId <= 0) emptyList() else try {
+                partners.get(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .map { it to TmdbDiscover.together(person, directing, it, "$fromKind:$fromId") }.filter { it.second.isNotEmpty() }
+            } catch (e: Exception) { emptyList() }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (person == null) {
@@ -225,6 +248,7 @@ class PersonActivity : Activity() {
                 bio.text = person.optString("biography").ifBlank { "Hakkında bir yazı yok." }
                 watched = seen
                 showBehind(works)
+                showTogether(shared)
                 show(works)
             }
         }.start()
@@ -285,6 +309,19 @@ class PersonActivity : Activity() {
         }
     }
 
+    /** One row for each: "BİRLİKTE YAPTIKLARI · Christopher Nolan". */
+    private fun showTogether(shared: List<Pair<TmdbDiscover.Partner, List<Pick>>>) {
+        together.removeAllViews()
+        for ((who, films) in shared) {
+            together.addView(ui.label("BİRLİKTE YAPTIKLARI  ·  ${who.name}"), ui.ll(ui.wrap, ui.wrap, top = 40, bottom = 18))
+            val row = ui.posterRow()
+            row.clipChildren = false
+            row.clipToPadding = false
+            for (p in films.take(7)) row.addView(card(p))
+            together.addView(row, ui.ll(ui.match, ui.wrap, left = -10))
+        }
+    }
+
     private fun show(works: List<Pick>) {
         grid.removeAllViews()
         if (works.isEmpty()) {
@@ -307,7 +344,7 @@ class PersonActivity : Activity() {
             if (first == null) first = c.tag as View
             row!!.addView(c)
         }
-        first?.requestFocus()
+        ((together.getChildAt(1) as? LinearLayout)?.getChildAt(0)?.tag as? View ?: first)?.requestFocus()
     }
 
     private fun card(p: Pick): View {

@@ -131,6 +131,11 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".LookActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".SceneActivity"
             android:exported="false"
             android:screenOrientation="landscape" />

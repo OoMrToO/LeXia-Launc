@@ -144,6 +144,7 @@ ${key}_found long
 ${key}_ready long
 ${key}_nodub long
 ${key}_dub long
+ownLooks text
 playAudioLang text
 playSubLang text
 playSubSmart bool

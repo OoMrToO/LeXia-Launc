@@ -6063,10 +6063,19 @@ class MainActivity : Activity() {
     /** When a key was last pressed: the hero waits on Fragman/Listem only while someone is choosing. */
     private var lastKeyAt = 0L
 
+    private var looksSeen = Looks.version
+
     private val rowsAgain = Runnable {
         if (isFinishing) return@Runnable
         val spot = FocusKeep.save(this)
         refreshMarks()
+        if (looksSeen != Looks.version) {
+            // A picture chosen by hand on a film page: the wide cards and the film above take it.
+            looksSeen = Looks.version
+            contSig = "-"
+            shelfSig = "-"
+            if (level == 0 && !idle) showPick()
+        }
         refreshContinue()
         refreshRecent()
         refreshShelf()

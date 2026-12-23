@@ -7,6 +7,8 @@ import org.json.JSONObject
 /** Launcher settings, stored on the device. */
 class Prefs(ctx: Context) {
     companion object {
+        private val OWN_LOOK = Regex("^/[A-Za-z0-9_-]+\\.(jpg|jpeg|png)$")
+
         /** The old "recent" films setting was looked for in this run (see [recent]). */
         @Volatile private var recentMoved = false
 
@@ -511,6 +513,16 @@ class Prefs(ctx: Context) {
             val now = System.currentTimeMillis()
             listAdded = v.associate { it.key to (old[it.key] ?: now) }
         }
+
+    /** Pictures chosen by hand on film pages ([Looks]): "movie:438631" to the picture's path. */
+    var ownLooks: Map<String, String>
+        get() = try {
+            val o = JSONObject(p.getString("ownLooks", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { OWN_LOOK.matches(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(v) = putStr("ownLooks", JSONObject(v).toString())
 
     /** Listem as it is now, with when each came in and the one put first; the answer puts it back ("Geri al"). */
     fun keepList(): () -> Unit {

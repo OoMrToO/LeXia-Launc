@@ -704,6 +704,7 @@ class DetailActivity : Activity() {
             }
             for (c in film.cast) row.addView(castCard(c))
             col.addView(rowOf(row), rowParams())
+            showFamiliar()
         }
         if (film.similar.isNotEmpty()) {
             val similarLabel = label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER")
@@ -728,6 +729,17 @@ class DetailActivity : Activity() {
                 scroll.smoothScrollTo(0, y)
             }
             // The tabs stand on the first screen: choosing one brings the name back into full view.
+            val own = chip.onFocusChangeListener
+            chip.setOnFocusChangeListener { v, f ->
+                own?.onFocusChange(v, f)
+                if (f) heroInView()
+            }
+            tabs.addView(chip, ui.ll(w, ui.u(48), right = 4))
+        }
+        // Not a place on the page: the film's picture, chosen by hand ([LookActivity]).
+        if (film.id > 0) {
+            val chip = HomeLook.segment(ui, "Resmini seç", false, 18)
+            chip.setOnClickListener { LookActivity.open(this, film) }
             val own = chip.onFocusChangeListener
             chip.setOnFocusChangeListener { v, f ->
                 own?.onFocusChange(v, f)
@@ -1264,6 +1276,26 @@ class DetailActivity : Activity() {
         }
     }
 
+    private val familiar = ArrayList<Pair<String, TextView>>()
+
+    /** "Nereden tanıyorum?": under each photo, the watched title they were last seen in. */
+    private fun showFamiliar() {
+        if (familiar.isEmpty()) return
+        val app = applicationContext
+        val p = film
+        Perf.later("familiar-${p.key}") {
+            val known = try { Familiar.of(app, p) } catch (_: Exception) { emptyMap() }
+            if (known.isNotEmpty()) runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                for ((name, line) in familiar) {
+                    val title = known[name] ?: continue
+                    line.text = "İzledin: $title"
+                    line.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
     private fun castCard(c: CastMember): View {
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
@@ -1296,7 +1328,7 @@ class DetailActivity : Activity() {
         }
         // Their page: photo, a few lines, everything they made.
         photo.isClickable = true
-        photo.setOnClickListener { PersonActivity.open(this, c.name, directing = c.role == "Yönetmen" || c.role == "Yaratıcı") }
+        photo.setOnClickListener { PersonActivity.open(this, c.name, directing = c.role == "Yönetmen" || c.role == "Yaratıcı", from = film) }
         col.addView(photo, ui.ll(ui.u(140), ui.u(140)))
         val name = ui.text(c.name, 18, C.TEXT2, 600)
         nameView = name
@@ -1311,6 +1343,14 @@ class DetailActivity : Activity() {
         role.ellipsize = TextUtils.TruncateAt.END
         if (c.role.isEmpty()) role.visibility = View.INVISIBLE
         col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
+        // "İzledin: Dexter", where the viewer knows them from; filled once looked up (showFamiliar).
+        val from = ui.text("", 16, C.TEXT, 600)
+        from.gravity = Gravity.CENTER
+        from.maxLines = 2
+        from.ellipsize = TextUtils.TruncateAt.END
+        from.visibility = View.GONE
+        col.addView(from, ui.ll(ui.u(170), ui.wrap, top = 6))
+        familiar.add(Familiar.name(c.name) to from)
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
         return col
     }
@@ -2330,6 +2370,11 @@ class DetailActivity : Activity() {
         updateTonight()
         if (::frame.isInitialized) Fx.zoomReset(frame)
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
+        if (looksSeen != Looks.version) {
+            looksSeen = Looks.version
+            freshPicture()
+            Glass.toast(this, if (Looks.picked(film.kind, film.id) != null) "Resmi artık her yerde bu" else "Resmini yine LeXia seçiyor")
+        }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()
         markSimilar()
@@ -2517,6 +2562,27 @@ class DetailActivity : Activity() {
         syncIntro()
         updateDoze()
         showResume(if (position > 0L) last else "")
+    }
+
+    private var looksSeen = Looks.version
+
+    /** Another picture was chosen for the film: it comes in over the old one, with the frost behind the rows. */
+    private fun freshPicture() {
+        val w = resources.displayMetrics.widthPixels
+        sceneViews.forEach { it.animate().alpha(0f).setDuration(D.MED).start() }
+        sceneAt = -1
+        sceneFront = -1
+        Img.load(this, Img.backdropSize(w), film.backdrop, w, back) { ok ->
+            if (!ok || isFinishing) return@load
+            back.alpha = 1f
+            val bmp = when (val d = back.drawable) {
+                is android.graphics.drawable.BitmapDrawable -> d.bitmap
+                is android.graphics.drawable.TransitionDrawable ->
+                    (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                else -> null
+            }
+            bmp?.let { Fx.blurred(it) }?.let { frost.setImageBitmap(it) }
+        }
     }
 
     /** "Uyuduğun yer" beside "Devam et", and which place it is; gone when there is none. */

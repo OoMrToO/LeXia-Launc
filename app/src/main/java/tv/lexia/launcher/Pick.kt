@@ -13,7 +13,7 @@ class Pick(
     val title: String,
     val meta: String,
     val overview: String,
-    val backdrop: String,
+    backdrop: String,
     val reason: String,
     val trailer: String,
     val logo: String,
@@ -74,8 +74,13 @@ class Pick(
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
+    private val givenBackdrop = backdrop
+
+    /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
+    val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
+
     /** The picture this title is known by (keys, records, matching): its own, whatever is shown. */
-    val identityBackdrop: String get() = ownBackdrop.ifEmpty { backdrop }
+    val identityBackdrop: String get() = ownBackdrop.ifEmpty { givenBackdrop }
 
     /**
      * The trailer the home screen plays by itself: the Turkish dubbed one when the film has it
