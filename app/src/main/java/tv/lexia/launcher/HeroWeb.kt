@@ -227,7 +227,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
          * another film while the first page loaded, and the first film's trailer came up behind it).
          * Tested in scripts/test_heroweb.js.
          */
-        const val PAGE_JS = """var pl=null,ready=false,said=false,begun=false,cut=0,fading=null,tick=null,seq=0;
+        const val PAGE_JS = """var pl=null,ready=false,said=false,begun=false,over=false,who='',what='',fading=null,tick=null,soon=null,seq=0;
             function say(m){document.title=m+'#'+(++seq);}
             function onYouTubeIframeAPIReady(){
               var w=want||{v:'',s:0};
@@ -238,17 +238,20 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                     if(want.v!==w.v||want.s!==w.s)start(want);else{run();e.target.playVideo();}},
                   onApiChange:function(e){subs(e.target);},
                   onStateChange:function(e){
+                    // Melting away already ("end" told): not a start.
+                    if(e.data===1&&over)return;
                     if(e.data===1&&!said){if(!want){try{pl.stopVideo();}catch(x){}return;}
                       var d={};try{d=pl.getVideoData()||{};}catch(x){}
                       var a=String(d.author||'');var len=0,now=0;try{len=pl.getDuration();now=pl.getCurrentTime()||0;}catch(x){}
                       // What the channel puts around the trailer ([TrailerTrim]): its logo first, a card at the end.
-                      var tr=lexiaTrim(a,d.title,len);cut=tr.to;
+                      who=a;what=d.title;var tr=lexiaTrim(a,d.title,len);
                       if(!begun){begun=true;
                         // Past the logo before anything is shown; told once the film itself plays.
                         if(now<tr.from-0.3){var w=want;pl.seekTo(tr.from,true);
                           setTimeout(function(){try{if(want===w&&!said&&pl.getPlayerState()===1)shown(a);}catch(x){}},900);return;}}
                       shown(a);}
-                    else if(e.data===0&&said){said=false;clearInterval(tick);say('end');}},
+                    // YouTube's own end shows its other videos: covered.
+                    else if(e.data===0){veil(true);if(said)ended();}},
                   onError:function(e){say('e:'+e.data);}
                 }});
             }
@@ -258,16 +261,24 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
               tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=pl.getCurrentTime();}catch(x){return;}
                 var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
                 say('t:'+Math.floor(t)+':'+q);
-                // The end comes a little early so the picture can melt into the film's still.
-                var len=0;try{len=pl.getDuration();}catch(x){}var stopAt=cut>0?cut:len;
-                if(stopAt>10&&t>=stopAt-3.5){said=false;clearInterval(tick);say('end');}},2000);}
+                if(left()<2.2)last();},2000);}
+            // To its last moment ("şu tarihte sinemalarda" stands there; 23 Aralık: it went 3.5 seconds early):
+            // up to the channel's own card, else to the end but for the blink the picture melts away in.
+            // The length is asked each time: YouTube knows it exactly only once the trailer plays.
+            function left(){var len=0,t=0;try{len=pl.getDuration();t=pl.getCurrentTime();}catch(x){}if(!(len>10))return 99;
+              var to=lexiaTrim(who,what,len).to;return (to>0?to:len-0.4)-t;}
+            function last(){clearTimeout(soon);if(!said)return;var l=left();if(l>0.05){soon=setTimeout(last,Math.max(150,l*1000));return;}
+              // Its last frames go on slowly while it melts away; paused or over, YouTube would draw on it.
+              try{pl.setPlaybackRate(0.25);}catch(x){}ended();}
+            function ended(){said=false;over=true;clearInterval(tick);clearTimeout(soon);say('end');}
+            function veil(on){try{document.getElementById('w').style.opacity=on?0:1;}catch(x){}}
             function subs(p){lexiaSubs(p,subsOn);}
             function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
-            function go(v,s){said=false;begun=false;cut=0;subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function go(v,s){said=false;begun=false;over=false;clearTimeout(soon);veil(false);subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
             function vol(t,ms){clearInterval(fading);if(!pl||!pl.setVolume)return;if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
-            function halt(){said=false;want=null;clearInterval(tick);clearInterval(fading);try{if(pl)pl.stopVideo();}catch(x){}}"""
+            function halt(){said=false;want=null;clearInterval(tick);clearTimeout(soon);clearInterval(fading);try{if(pl)pl.stopVideo();}catch(x){}}"""
 
         /**
          * How much smaller than its place an embedded player is drawn, then enlarged (1 = full

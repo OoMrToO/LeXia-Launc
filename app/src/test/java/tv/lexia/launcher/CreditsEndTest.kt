@@ -8,6 +8,7 @@ import com.nuvio.tv.LeXiaNuvio
 import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,6 +28,8 @@ class CreditsEndTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private val store get() = MediaPlaybackStore(app)
     private val min = 60_000L
+
+    @After fun close() = PlayerStores.forget()
 
     private fun credits(from: Double, to: Double, type: String = "outro") = SkipInterval(from * 60, to * 60, type, "introdb")
 

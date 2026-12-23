@@ -20,17 +20,19 @@ const PAGE = constant("PAGE_JS");
 /** TrailerTrim.JS with its Kotlin numbers filled in. */
 const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
 const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
-  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = (\\d+)`))[1]);
+  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = ([\\d_]+)`))[1].replace(/_/g, ""));
 
 /** A page as HeroWeb loads it with [first], and a fake YouTube that becomes ready when told. */
 function page(first, start = 0, video = {}) {
   const v = { author: "UIP Türkiye", title: "Fragman", length: 120, now: 0, ...video };
   const timers = [];
+  const waits = [];
   let tick = null;
   const calls = [];
   const titles = [];
   let player = null;
-  const doc = {};
+  const box = { style: {} };
+  const doc = { getElementById: (id) => (id === "w" ? box : null) };
   Object.defineProperty(doc, "title", {
     get: () => titles[titles.length - 1] || "",
     set: (t) => titles.push(String(t).replace(/#\d+$/, "")),
@@ -56,6 +58,7 @@ function page(first, start = 0, video = {}) {
     getPlayerState() { return v.state; }
     seekTo(t) { v.now = t; calls.push(["seek", t]); }
     getPlaybackQuality() { return ""; }
+    setPlaybackRate(r) { calls.push(["rate", r]); }
     getOption() { return []; }
     setOption() {}
     loadModule() {}
@@ -66,7 +69,8 @@ function page(first, start = 0, video = {}) {
     YT: { Player },
     setInterval: (f) => { tick = f; return 1; },
     clearInterval: () => { tick = null; },
-    setTimeout: (f) => { timers.push(f); return timers.length; },
+    setTimeout: (f, ms) => { timers.push(f); waits.push([f, ms]); return waits.length; },
+    clearTimeout: (n) => { if (waits[n - 1]) waits[n - 1] = null; },
   };
   vm.createContext(ctx);
   vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${TRIM}\n${PAGE}`, ctx);
@@ -79,7 +83,19 @@ function page(first, start = 0, video = {}) {
     playerReady: () => player.opts.events.onReady({ target: player }),
     state: (n) => { v.state = n; player.opts.events.onStateChange({ target: player, data: n }); },
     v,
+    box,
     tick: () => tick && tick(),
+    /** The trailer runs on by [sec], its clock and the page's own timers with it. */
+    play(sec) {
+      const from = v.now;
+      for (let i = 1; i <= Math.round(sec * 20); i++) {
+        v.now = Math.round((from + i / 20) * 100) / 100;
+        for (let k = 0; k < waits.length; k++) if (waits[k] && (waits[k][1] -= 50) <= 0) { const f = waits[k][0]; waits[k] = null; f(); }
+        if (i % 40 === 0 && tick) tick();
+        if (titles.includes("end")) return v.now;
+      }
+      return v.now;
+    },
     later: () => timers.splice(0).forEach((f) => f()),
   };
 }
@@ -248,10 +264,86 @@ test("Box Office Türkiye: the logo is passed before anything shows, the end com
   assert.deepStrictEqual(told(p), ["p|Box Office Türkiye"]);
   assert.strictEqual(p.calls.filter((c) => c[0] === "seek").length, 1, "passed once");
   p.v.now = 10;
+  const at = p.play(151);
+  // The channel's screen comes in the last 20 to 20.4 seconds (measured, 23 Aralık).
+  assert.ok(at >= 140.5 && at <= 140.8, `ended at ${at}`);
+});
+
+// kullanıcı, 23 Aralık: "sonu gelmeden kapanıyor, şu tarihte sinemalarda diyemeden ekrandan kayboluyor".
+test("a trailer plays to its last moment, wherever the page's clock stands", () => {
+  for (const begin of [0, 0.3, 0.75, 1.2, 1.95]) {
+    const p = playing({ length: 159.6 });
+    p.v.now = begin;
+    const at = p.play(170);
+    assert.ok(at >= 159.1 && at < 159.6, `begun at ${begin}, ended at ${at}`);
+    assert.deepStrictEqual(p.calls.at(-1), ["rate", 0.25], "its last frames stay while it melts away: YouTube's own end never shows");
+    assert.strictEqual(p.titles.filter((t) => t === "end").length, 1);
+  }
+});
+
+test("the length known exactly only later: the end follows it", () => {
+  const p = playing({ ...ZELDA, length: 162 });
+  p.later();
+  p.v.length = 160.5;
+  p.v.now = 100;
+  const at = p.play(60);
+  assert.ok(at >= 140 && at <= 140.3, `ended at ${at}`);
+});
+
+test("it stops to load just before its end: the end waits for it", () => {
+  const p = playing({ length: 120 });
+  p.v.now = 118;
   p.tick();
-  while (p.v.now < 161 && !p.titles.includes("end")) { p.v.now += 2; p.tick(); }
-  // The picture melts away in 1.6 seconds more.
-  assert.ok(p.v.now >= 134 && p.v.now + 1.6 <= 141, `ended at ${p.v.now}`);
+  for (let i = 0; i < 5; i++) p.later();
+  assert.ok(!p.titles.includes("end"), "still 1.6 seconds of the trailer to come");
+  p.v.now = 119.7;
+  p.tick();
+  assert.strictEqual(p.titles.at(-1), "end");
+});
+
+test("a trailer left just before its end does not end the next one", () => {
+  const p = playing({ length: 120 });
+  p.v.now = 118;
+  p.tick();
+  p.run("go('BBBBBBBBBBB',0)");
+  p.v.now = 0;
+  p.state(1);
+  p.play(5);
+  assert.ok(!p.titles.includes("end"));
+  p.run("halt()");
+  p.v.now = 119.9;
+  p.play(3);
+  assert.ok(!p.titles.includes("end"), "nor does it speak once stopped");
+});
+
+test("over, it is not told as playing again while it melts away", () => {
+  const p = playing({ length: 120 });
+  p.v.now = 119.8;
+  p.tick();
+  p.state(3);
+  p.state(1);
+  assert.strictEqual(told(p).length, 1);
+  assert.strictEqual(p.titles.at(-1), "end");
+  p.run("go('BBBBBBBBBBB',0)");
+  p.v.now = 0;
+  p.state(1);
+  assert.strictEqual(told(p).length, 2, "the next one is");
+});
+
+test("YouTube's own end (its other videos) never shows; the next trailer does", () => {
+  const p = playing({ length: 120 });
+  p.v.now = 119.8;
+  p.tick();
+  p.state(0);
+  assert.strictEqual(p.box.style.opacity, 0);
+  assert.strictEqual(p.titles.filter((t) => t === "end").length, 1);
+  p.run("go('BBBBBBBBBBB',0)");
+  assert.strictEqual(p.box.style.opacity, 1);
+  const q = playing({ length: 8 });
+  q.v.now = 8;
+  q.state(0);
+  assert.strictEqual(q.titles.at(-1), "end", "a very short video ends with YouTube's word");
+  assert.strictEqual(q.box.style.opacity, 0);
 });
 
 test("Box Office Türkiye: YouTube says nothing after the jump: shown all the same", () => {
@@ -279,12 +371,10 @@ test("the others play as they are: distributors, Netflix's card, Box Office Tür
     const p = playing({ ...video, length: 120 });
     assert.ok(!p.calls.some((c) => c[0] === "seek"), video.title);
     assert.strictEqual(told(p).length, 1);
-    p.v.now = 102;
-    p.tick();
-    assert.ok(!p.titles.includes("end"), video.title);
-    p.v.now = 104;
-    p.tick();
-    assert.strictEqual(p.titles.includes("end"), video.author === "Netflix", video.title);
+    p.v.now = 100;
+    const at = p.play(30);
+    const want = video.author === "Netflix" ? 107.6 : 119.6;
+    assert.ok(Math.abs(at - want) <= 0.15, `${video.title} ended at ${at}`);
   }
 });
 

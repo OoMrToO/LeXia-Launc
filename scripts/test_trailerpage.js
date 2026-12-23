@@ -20,7 +20,7 @@ const SUBS = cut(heroWeb, 'const val SUBS_JS = """', '"""');
 /** TrailerTrim.JS with its Kotlin numbers filled in. */
 const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
 const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
-  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = (\\d+)`))[1]);
+  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = ([\\d_]+)`))[1].replace(/_/g, ""));
 
 /** The page as the TV loads it with [first] at [start], and a fake YouTube that is ready when told. */
 function open(first, start = 0, video = {}) {
@@ -151,14 +151,14 @@ test("Box Office Türkiye: the logo is passed while the picture still covers the
 test("Box Office Türkiye: it ends just as the coloured screen would come up", () => {
   const p = playing(ZELDA);
   p.state(1);
-  p.v.now = 138.7;
+  p.v.now = 139.3;
   p.tick();
   assert.ok(!p.calls.some((c) => c[0] === "pause"));
-  p.v.now = 139.7;
+  p.v.now = 140.3;
   p.tick();
   const soon = p.timers.filter(([, ms]) => ms > 250 && ms < 350);
   assert.strictEqual(soon.length, 1, "the last look is timed");
-  p.v.now = 140;
+  p.v.now = 140.6;
   soon[0][0]();
   assert.strictEqual(p.title(), "end");
   assert.deepStrictEqual(p.calls.at(-1), ["pause", "p0"]);
@@ -170,12 +170,24 @@ test("Box Office Türkiye: the bar knows the film's own part, and skipping stays
   const p = playing(ZELDA);
   p.state(1);
   p.v.now = 10;
-  assert.strictEqual(p.run("place()"), "10|140|1|2");
+  assert.strictEqual(p.run("place()"), "10|140.6|1|2");
   p.run("seek(-30)");
   assert.strictEqual(p.v.now, 2);
   p.v.now = 135;
   p.run("seek(10)");
-  assert.strictEqual(p.v.now, 139);
+  assert.strictEqual(p.v.now, 139.6);
+});
+
+test("the length known exactly only later: the cut and the bar follow it", () => {
+  const p = playing({ ...ZELDA, length: 162 });
+  p.state(1);
+  p.v.now = 100;
+  p.v.length = 160.5;
+  p.tick();
+  assert.strictEqual(p.run("place()"), "100|140.1|1|2");
+  p.v.now = 140.1;
+  p.tick();
+  assert.strictEqual(p.title(), "end");
 });
 
 test("Box Office Türkiye: picked up where it was left; left in the coloured screen, from the start", () => {
@@ -204,7 +216,10 @@ test("the others play as they did", () => {
     assert.strictEqual(p.run("place()"), "100|120|1|0");
     p.tick();
     assert.notStrictEqual(p.title(), "end");
-    p.v.now = 107.5;
+    p.v.now = 107;
+    p.tick();
+    assert.notStrictEqual(p.title(), "end");
+    p.v.now = 107.6;
     p.tick();
     assert.strictEqual(p.title() === "end", video.author === "Netflix", video.title);
   }

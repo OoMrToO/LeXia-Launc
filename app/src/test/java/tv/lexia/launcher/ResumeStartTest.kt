@@ -34,6 +34,7 @@ class ResumeStartTest {
     private lateinit var viewModel: PlayerViewModel
 
     @Before fun open() {
+        Thread.setDefaultUncaughtExceptionHandler { _, t -> thrown.add(t) }
         site.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
         }
@@ -56,8 +57,10 @@ class ResumeStartTest {
     }
 
     @After fun close() {
+        Thread.setDefaultUncaughtExceptionHandler(before)
         runCatching { viewModel.exoPlayer?.release() }
         runCatching { site.shutdown() }
+        PlayerStores.forget()
     }
 
     private fun until(what: () -> Boolean) {
@@ -78,8 +81,14 @@ class ResumeStartTest {
     private fun stood() = viewModel.uiState.value.let {
         "error=${it.error}, step=${it.loadingMessage}, engine=${it.internalPlayerEngine}, $rounds rounds, the longest $longest ms, waiting: " +
             Thread.getAllStackTraces().filterKeys { t -> t.name.startsWith("DefaultDispatcher") }.values
-                .mapNotNull { at -> at.firstOrNull { l -> "nuvio" in l.className || "datastore" in l.className }?.toString() }.distinct()
+                .mapNotNull { at -> at.firstOrNull { l -> "nuvio" in l.className || "datastore" in l.className }?.toString() }.distinct() +
+            ", thrown: ${thrown.map { t -> android.util.Log.getStackTraceString(t).take(1500) }}, last said: " +
+            org.robolectric.shadows.ShadowLog.getLogs().takeLast(25).joinToString("\n") { l -> "${l.tag}: ${l.msg.take(200)} ${l.throwable ?: ""}" }
     }
+
+    /** An error no one catches ends the opening without a word: kept for [stood]. */
+    private val thrown = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+    private val before = Thread.getDefaultUncaughtExceptionHandler()
 
     // Internal to the player module, so reached by name (name$nuvio_…).
     private fun buildAgain(fromMs: Long) {
