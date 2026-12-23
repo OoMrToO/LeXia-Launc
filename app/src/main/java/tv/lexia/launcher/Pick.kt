@@ -13,7 +13,7 @@ class Pick(
     val title: String,
     val meta: String,
     val overview: String,
-    val backdrop: String,
+    backdrop: String,
     val reason: String,
     val trailer: String,
     val logo: String,
@@ -37,6 +37,9 @@ class Pick(
     val cert: String = "",
     /** For "Sinema tarihinde bugün": how many years ago it came out today; 0 otherwise. */
     val years: Int = 0,
+    /** On Netflix Turkey's own weekly list: its place among films (or series), and how many weeks it has been there. */
+    val place: Int = 0,
+    val placeWeeks: Int = 0,
     /** Platform name from the current TMDB provider snapshot; empty otherwise. */
     val provider: String = "",
     /** Where it streams in Turkey with a subscription ("Netflix", "Prime Video"); empty if unknown. */
@@ -75,6 +78,11 @@ class Pick(
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
+    private val givenBackdrop = backdrop
+
+    /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
+    val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
+
     /** A series told to its end: finished and not cancelled. */
     val whole: Boolean get() = ended && !canceled
 
@@ -85,7 +93,7 @@ class Pick(
     ).joinToString("   ·   ")
 
     /** The picture this title is known by (keys, records, matching): its own, whatever is shown. */
-    val identityBackdrop: String get() = ownBackdrop.ifEmpty { backdrop }
+    val identityBackdrop: String get() = ownBackdrop.ifEmpty { givenBackdrop }
 
     /**
      * The trailer the home screen plays by itself: the Turkish dubbed one when the film has it
@@ -136,7 +144,7 @@ class Pick(
         .put("cast", JSONArray(cast.map { JSONObject().put("name", it.name).put("role", it.role).put("photo", it.photo) }))
         .put("similar", JSONArray(similar.map { it.toJson() }))
         .put("type", kind).put("seasons", seasons).put("release", release)
-        .put("id", id).put("cert", cert).put("years", years).put("provider", provider)
+        .put("id", id).put("cert", cert).put("years", years).put("place", place).put("weeks", placeWeeks).put("provider", provider)
         .put("where", JSONArray(where)).put("digital", digital)
         .put("trailers", JSONArray(trailers.map { JSONObject().put("k", it.key).put("n", it.label) }))
         .put("free", JSONArray(free)).put("imdb_id", imdbId)
@@ -212,6 +220,8 @@ class Pick(
                 x.optInt("id", 0),
                 safe(x.optString("cert"), certText),
                 x.optInt("years", 0).coerceIn(0, 150),
+                x.optInt("place", 0).coerceIn(0, 10),
+                x.optInt("weeks", 0).coerceIn(0, 999),
                 PlatformCatalog.canonical(x.optString("provider").take(40)).orEmpty(),
                 PlatformCatalog.validNames(strings(x.optJSONArray("where"))).take(4),
                 x.optString("digital").takeIf { dayPattern.matches(it) } ?: "",

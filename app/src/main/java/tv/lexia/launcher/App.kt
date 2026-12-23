@@ -37,6 +37,8 @@ class App : Application() {
         Guard.started(this)
         // Before any page reads a title's key: the kept titles, under one lasting key each.
         TitleIds.init(this)
+        // The pictures chosen by hand, before the first title is drawn.
+        Looks.init(Prefs(this))
         // The daily file of Turkish summaries and tags, and what this TV asked Gemini itself.
         // Then the taste profile (it uses those tags): the home screen asks for it as its first films are
         // chosen, and with none worked out yet it was computed there, on the main thread, at every start.

@@ -86,6 +86,84 @@ object Glass {
         }, if (long) 3600L else 2200L)
     }
 
+    /** The strip with "Geri al" on screen, its button, and where the remote was before it. */
+    private class Undo(val strip: View, val button: View, val from: View?)
+    private var undo: Undo? = null
+
+    /**
+     * What was just done, with "Geri al" under the remote for a few seconds: OK takes it back ([back]);
+     * any other key puts the remote back where it was and does what it always does, no press is lost.
+     */
+    fun undo(a: Activity, text: CharSequence, back: () -> Unit) {
+        val root = a.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout ?: return
+        if (a.isFinishing || a.isDestroyed) return
+        closeUndo(true)
+        shown?.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val ui = Ui(a)
+        val strip = ui.hbox()
+        strip.gravity = Gravity.CENTER_VERTICAL
+        strip.clipChildren = false
+        strip.setPadding(ui.u(32), ui.u(12), ui.u(14), ui.u(12))
+        strip.background = ui.round(Color.argb(232, 24, 24, 31), 46, 1, Color.argb(56, 255, 255, 255))
+        strip.elevation = ui.uf(30)
+        val t = ui.text(text, 23, C.TEXT, 600)
+        t.maxWidth = ui.u(1050)
+        t.maxLines = 2
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        strip.addView(t, ui.ll(ui.wrap, ui.wrap, right = 28))
+        val button = ui.text("Geri al", 23, C.TEXT, 700)
+        button.gravity = Gravity.CENTER
+        button.setPadding(ui.u(32), 0, ui.u(32), 0)
+        button.isFocusable = true
+        button.isClickable = true
+        button.background = ui.round(Color.argb(40, 255, 255, 255), 32)
+        strip.addView(button, ui.ll(ui.wrap, ui.u(60)))
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        lp.bottomMargin = ui.u(60)
+        root.addView(strip, lp)
+        shown = WeakReference(strip)
+        val u = Undo(strip, button, a.currentFocus)
+        undo = u
+        button.setOnFocusChangeListener { _, f ->
+            button.background = ui.round(if (f) Color.WHITE else Color.argb(40, 255, 255, 255), 32)
+            button.setTextColor(if (f) C.INK else C.TEXT)
+            // The page put the remote somewhere else itself.
+            if (!f && undo === u) closeUndo(false)
+        }
+        button.setOnClickListener {
+            if (undo !== u) return@setOnClickListener
+            closeUndo(true)
+            back()
+        }
+        strip.alpha = 0f
+        strip.translationY = ui.uf(40)
+        strip.animate().alpha(1f).translationY(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2f)).start()
+        button.requestFocus()
+        strip.postDelayed({ if (undo === u) closeUndo(true) }, 5_000L)
+    }
+
+    private fun closeUndo(giveBack: Boolean) {
+        val u = undo ?: return
+        undo = null
+        if (giveBack && u.button.isFocused) u.from?.takeIf { it.isAttachedToWindow && it.isShown }?.requestFocus()
+        // Never left holding the remote as it fades.
+        if (!u.button.isFocused) u.button.isFocusable = false
+        u.strip.animate().alpha(0f).setDuration(D.MED)
+            .withEndAction { (u.strip.parent as? ViewGroup)?.removeView(u.strip) }.start()
+    }
+
+    /** Before any key reaches a page: one that is not OK ends "Geri al" first. */
+    internal fun key(a: Activity, e: android.view.KeyEvent) {
+        val u = undo ?: return
+        if (e.action != android.view.KeyEvent.ACTION_DOWN || u.strip.context !== a) return
+        when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+            android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+            android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> {}
+            else -> closeUndo(true)
+        }
+    }
+
     /**
      * A new bell notice, said once: a small glass capsule slides down at the top of the screen
      * (as iPhone's island), stays three and a half seconds and goes back up. Not while a film plays.

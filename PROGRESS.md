@@ -47,3 +47,16 @@ Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); he
 2. Kategoriler: satır temizliği, Keşfet › Süz'e "Ruh hali" ve "Konu" (ai.json'daki etiketlerle).
 3. Keşif: akıllı arama, "Senin için"de gerekçe, akıllı benzerler, doğru fragman.
 4. Platformlar (yalnızca gelenler, gelecekler değil): #212 sonucuna bakılır; TOD/Tabii/Exxen/Gain'de eksik kalırsa sitelerini okuma denemesi (önce token'sız).
+
+## Öneri listesi (23 Aralık, kullanıcı onayladı: "Onunu da yap"; üç güncelleme: 1-2-9-10, 3-4-7, 5-6-8)
+
+1. (Yapıldı) **Türkiye'de Netflix'in en çok izlenenleri:** ana ekrana satır. Kaynak: Netflix'in haftalık açık dosyası `netflix.com/tudum/top10/data/all-weeks-countries.tsv` (34 MB; `country_iso2` = TR, film ve dizi 10'ar; 23 Aralık'ta denendi, son hafta 20 Aralık). Günlük iş okur, `pick.json`'a yalnızca liste girer. Şimdiki Top 10 TMDB `trending`.
+2. (Yapıldı) **Uyuyakaldığın yer:** kumandaya son basılan bölüm ve dakika saklanır; ertesi gün "Devam et"in yanında önerilir, uyurken geçen bölümler izlendi sayılmaz. Film sırasında soru yok.
+3. (Yapıldı) **Nereden tanıyorum?:** film sayfasında oyuncunun altında "Dexter'da izledin" (yalnızca izlenenlerden; oynatıcıda yok).
+4. (Yapıldı) **Resmini sen seç:** film/dizinin büyük resmi TMDB sahneleri arasından elle seçilir, her yerde o görünür (şimdi `Looks` kendisi seçiyor).
+5. (Yapıldı) **Rakamla arama:** rakam tuşlarıyla (3-8-6-3 = Dune), en bilinen birkaç bin yapımda. Önce kumandada rakam tuşu var mı sorulur.
+6. (Yapıldı) **Kendi satırın:** Keşfet › Süz'de yapılan seçim (ör. Kore, gerilim, IMDb 7+) ana ekrana kendini yenileyen satır olarak eklenir.
+7. (Yapıldı) **Birlikte yaptıkları:** kişi sayfasında, gelinen filmin yönetmeni/oyuncusuyla ortak yapımları (TMDB `discover`, iki kişi birden).
+8. (Yapıldı) **Öğrenen "Girişi atla":** giriş zamanı bilinmeyen dizide elle atlanan yer öğrenilir, sonraki bölümde düğme çıkar; emin değilse çıkmaz.
+9. (Yapıldı) **Bir bölüm daha?:** sonraki bölüm kartında bitiş saati ("00.50'de biter").
+10. (Yapıldı) **Geri al:** "Bana önerme", "Listeden kaldır", "İzlendi say" sonrası cam kapsülde birkaç saniye "Geri al".

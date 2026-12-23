@@ -572,10 +572,10 @@ class WatchHistoryActivity : Activity() {
                 Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", "Son baktıklarından çıkar" to "")) { i ->
                     if (i == 0) DetailActivity.open(this, p)
                     else {
-                        prefs.recent = prefs.recent.filter { it.key != p.key }
-                        buildTabs()
-                        show()
-                        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+                        val old = prefs.recent
+                        prefs.recent = old.filter { it.key != p.key }
+                        redrawTab()
+                        Glass.undo(this, "“${p.title}” çıkarıldı") { prefs.recent = old; redrawTab() }
                     }
                 }
                 return@setOnLongClickListener true
@@ -594,11 +594,11 @@ class WatchHistoryActivity : Activity() {
                         show()
                         tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
                     } else {
+                        val back = prefs.keepList()
                         if (mine) prefs.watchlist = prefs.watchlist.filter { it.key != p.key }
                         else prefs.dropReminder(p)
-                        buildTabs()
-                        show()
-                        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+                        redrawTab()
+                        if (mine) Glass.undo(this, "“${p.title}” Listem'den çıkarıldı") { back(); redrawTab() }
                     }
                 }
                 return@setOnLongClickListener true
@@ -606,8 +606,24 @@ class WatchHistoryActivity : Activity() {
             // Fixing a wrong record: what was marked by mistake goes back.
             val last = store.last(p.key)
             val finished = last.isNotBlank() && store.isFinished(last)
+            // As it is now, for "Geri al".
+            val marks = store.snapshot(p.key, last, p.imdbId, "tmdb:${p.id}")
+            val seen = p.key in prefs.watched
             val rows = ArrayList<Pair<String, String>>()
             val acts = ArrayList<() -> Unit>()
+            fun redraw() {
+                entries = history.entries()
+                summary.text = monthLine()
+                buildTabs()
+                show()
+            }
+            fun undo(text: String, back: () -> Unit) = Glass.undo(this, text) {
+                marks()
+                back()
+                redraw()
+                tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
+            }
+            var after: (() -> Unit)? = null
             fun add(title: String, sub: String, act: () -> Unit) { rows.add(title to sub); acts.add(act) }
             add("Film sayfasını aç", "") { DetailActivity.open(this, p) }
             if (finished) add("İzlendi işaretini geri al", if (p.isSeries) "Son bölüm izlenmedi sayılır"
@@ -625,6 +641,13 @@ class WatchHistoryActivity : Activity() {
                     history.finished(p, key)
                 }
                 if (!p.isSeries) prefs.watched = prefs.watched + p.key
+                after = {
+                    undo("“${p.title}” izlendi sayıldı") {
+                        if (key.isNotBlank()) history.unfinished(p, key)
+                        history.putBack(e)
+                        if (!p.isSeries && !seen) prefs.watched = prefs.watched - p.key
+                    }
+                }
             }
             if (p.isSeries && last.isNotBlank()) {
                 if (store.isLeft(p.key)) add("Bırakmadım, izliyorum", "Yeni bölümlerini yine haber veririm") { store.takeUp(p.key) }
@@ -633,15 +656,12 @@ class WatchHistoryActivity : Activity() {
             add("Listeden kaldır", "Kaldığın yer de silinir") {
                 if (last.isNotBlank()) store.clear(last)
                 history.remove(p.key)
+                after = { undo("“${p.title}” kaldırıldı") { history.putBack(e) } }
             }
             Dialogs.list(this, p.title, rows) { i ->
                 acts[i]()
-                if (i > 0) {
-                    entries = history.entries()
-                    summary.text = monthLine()
-                    buildTabs()
-                    show()
-                }
+                if (i > 0) redraw()
+                after?.invoke()
             }
             true
         }
@@ -671,6 +691,13 @@ class WatchHistoryActivity : Activity() {
         }
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
+    }
+
+    /** The tab again after one of its titles went or came back, the remote on its name. */
+    private fun redrawTab() {
+        buildTabs()
+        show()
+        tabBar.findViewWithTag<View>("tab:$tab")?.requestFocus()
     }
 
     /** Series the owner lets pile up ("Biriktir"). */

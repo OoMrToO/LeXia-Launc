@@ -500,7 +500,8 @@ internal object TmdbDiscover {
      */
     fun filtered(
         kind: String, page: Int, from: Int, to: Int, genre: String = "", platform: String = "",
-        minScore: Double = 0.0, minMinutes: Int = 0, maxMinutes: Int = 0, newest: Boolean = true
+        minScore: Double = 0.0, minMinutes: Int = 0, maxMinutes: Int = 0, newest: Boolean = true,
+        country: String = "", language: String = ""
     ): List<Pick> {
         val date = if (kind == "tv") "first_air_date" else "primary_release_date"
         val params = HashMap<String, String>()
@@ -514,6 +515,8 @@ internal object TmdbDiscover {
         if (minScore > 0) params["vote_average.gte"] = minScore.toString()
         if (minMinutes > 0) params["with_runtime.gte"] = minMinutes.toString()
         if (maxMinutes > 0) params["with_runtime.lte"] = maxMinutes.toString()
+        if (country.isNotEmpty()) params["with_origin_country"] = country
+        if (language.isNotEmpty()) params["with_original_language"] = language
         if (platform.isNotEmpty()) {
             val ids = platformIds(kind)[platform.lowercase(java.util.Locale.ROOT)] ?: return emptyList()
             params["watch_region"] = "TR"
@@ -865,7 +868,7 @@ internal object TmdbDiscover {
     }
 
     /** What they made (as an actor, or as a director), each title once, best known first, 42 at most. */
-    fun works(o: org.json.JSONObject, directing: Boolean): List<Pick> {
+    fun works(o: org.json.JSONObject, directing: Boolean, max: Int = 42): List<Pick> {
         val credits = o.optJSONObject("combined_credits") ?: return emptyList()
         val list = ArrayList<Pair<Pick, Double>>()
         fun take(name: String, keep: (org.json.JSONObject) -> Boolean) {
@@ -882,7 +885,41 @@ internal object TmdbDiscover {
         }
         if (directing) take("crew") { it.optString("job") == "Director" || it.optString("job") == "Creator" }
         take("cast") { true }
-        return list.sortedByDescending { it.second }.map { it.first }.distinctBy { "${it.kind}:${it.id}" }.take(42)
+        return list.sortedByDescending { it.second }.map { it.first }.distinctBy { "${it.kind}:${it.id}" }.take(max)
+    }
+
+    /** Someone who worked on a film beside the person whose page is open, and everything they made. */
+    class Partner(val name: String, val directing: Boolean, val credits: org.json.JSONObject)
+
+    /**
+     * Who to look for common work with, for [name] reached from the film [kind]:[id]: its director for an
+     * actor, and its leads; two at most. By TMDB's own numbers, so no namesake comes in.
+     */
+    fun partners(kind: String, id: Int, name: String): List<Partner> {
+        if (id <= 0) return emptyList()
+        val o = get(if (kind == "tv") "tv/$id" else "movie/$id", mapOf("append_to_response" to "credits")) ?: return emptyList()
+        return partnersOf(o, name).mapNotNull { (pid, who, directing) ->
+            get("person/$pid", mapOf("append_to_response" to "combined_credits"))?.let { Partner(who, directing, it) }
+        }
+    }
+
+    /** (TMDB number, name, director or not) of the two to ask about in a film's own record. */
+    internal fun partnersOf(o: org.json.JSONObject, name: String): List<Triple<Int, String, Boolean>> {
+        fun all(a: org.json.JSONArray?) = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }
+        val credits = o.optJSONObject("credits")
+        val makers = all(o.optJSONArray("created_by")) + all(credits?.optJSONArray("crew")).filter { it.optString("job") == "Director" }
+        val leads = all(credits?.optJSONArray("cast")).sortedBy { it.optInt("order", 99) }.take(4)
+        return (makers.take(1).map { it to true } + leads.map { it to false })
+            .map { (p, d) -> Triple(p.optInt("id"), p.optString("name"), d) }
+            .filter { it.first > 0 && it.second.isNotBlank() && !it.second.equals(name, true) }
+            .distinctBy { it.first }.take(2)
+    }
+
+    /** What the person of [own] made with [other], best known first; [except] (the film come from) and documentaries left out. */
+    fun together(own: org.json.JSONObject, directing: Boolean, other: Partner, except: String): List<Pick> {
+        val theirs = works(other.credits, other.directing, Int.MAX_VALUE).mapTo(HashSet()) { "${it.kind}:${it.id}" }
+        return works(own, directing, Int.MAX_VALUE)
+            .filter { "${it.kind}:${it.id}" in theirs && "${it.kind}:${it.id}" != except && "Belgesel" !in it.genres }
     }
 
     /** A person (actor, director) by name: TMDB's page, with every film and series they made. */

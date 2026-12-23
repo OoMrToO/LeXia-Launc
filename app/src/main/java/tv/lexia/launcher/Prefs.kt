@@ -7,6 +7,8 @@ import org.json.JSONObject
 /** Launcher settings, stored on the device. */
 class Prefs(ctx: Context) {
     companion object {
+        private val OWN_LOOK = Regex("^/[A-Za-z0-9_-]+\\.(jpg|jpeg|png)$")
+
         /** The old "recent" films setting was looked for in this run (see [recent]). */
         @Volatile private var recentMoved = false
 
@@ -29,10 +31,14 @@ class Prefs(ctx: Context) {
         val ROWS = linkedMapOf(
             "special" to "Özel gün filmleri",
             "foryou" to "Senin için",
+            "own1" to "Kendi satırın 1",
+            "own2" to "Kendi satırın 2",
+            "own3" to "Kendi satırın 3",
             "follow" to "Takip ettiklerin",
             "platnew" to "Platformlara yeni gelenler",
             "top" to "Top 10 film",
             "tv" to "Top 10 dizi",
+            "netflix" to "Netflix Türkiye'de en çok izlenenler",
             "cinema" to "Şu an sinemalarda",
             "soon" to "Yakında vizyonda",
             "bday" to "Bugün yaş günü",
@@ -227,6 +233,9 @@ class Prefs(ctx: Context) {
                 val after = all.drop(i + 1).firstOrNull { it in list }
                 if (after == null) list.add(id) else list.add(list.indexOf(after), id)
             }
+            // "Kendi satırın" places with nothing in them are no rows.
+            val own = ownRows
+            list.removeAll { it in OwnRows.SLOTS && it !in own }
             // Mostly series lately (seriesHabit): "Top 10 dizi" goes above "Top 10 film", until rows are set by hand.
             val top = list.indexOf("top")
             val tv = list.indexOf("tv")
@@ -510,6 +519,44 @@ class Prefs(ctx: Context) {
             val now = System.currentTimeMillis()
             listAdded = v.associate { it.key to (old[it.key] ?: now) }
         }
+
+    /** "Kendi satırın": the home rows made from Keşfet › Süz, by place ([OwnRows.SLOTS]). */
+    internal var ownRows: Map<String, OwnRows.Row>
+        get() = Parsed.of("ownRows", p.getString("ownRows", "{}") ?: "{}") { text ->
+            try {
+                val o = JSONObject(text)
+                OwnRows.SLOTS.mapNotNull { s -> OwnRows.read(o.optJSONObject(s))?.let { s to it } }.toMap()
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+        set(v) {
+            val o = JSONObject()
+            for ((s, r) in v) o.put(s, r.toJson())
+            putStr("ownRows", o.toString())
+        }
+
+    /** Pictures chosen by hand on film pages ([Looks]): "movie:438631" to the picture's path. */
+    var ownLooks: Map<String, String>
+        get() = try {
+            val o = JSONObject(p.getString("ownLooks", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { OWN_LOOK.matches(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(v) = putStr("ownLooks", JSONObject(v).toString())
+
+    /** Listem as it is now, with when each came in and the one put first; the answer puts it back ("Geri al"). */
+    fun keepList(): () -> Unit {
+        val list = watchlist
+        val added = listAdded
+        val next = listNext
+        return {
+            listNext = next
+            listAdded = added
+            watchlist = list
+        }
+    }
 
     /** Kendi listeler ("Cuma geceleri", "Annemle"): each a name and its titles, in the order made. */
     var myLists: List<Pair<String, List<Pick>>>

@@ -157,6 +157,11 @@ internal class WatchHistory(context: Context) {
         write(entries().filter { it.pick.key != key })
     }
 
+    /** [remove] was a mistake: [entry] is back as it was. */
+    fun putBack(entry: Entry) = synchronized(LOCK) {
+        write(entries().filter { it.pick.key != entry.pick.key } + entry)
+    }
+
     companion object {
         const val FILE = "watch_history"
         const val KEY_TITLES = "titles"

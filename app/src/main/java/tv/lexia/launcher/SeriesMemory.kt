@@ -144,6 +144,12 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         }
     }
 
+    /** [episodes] of [p] as they are kept, in order. */
+    fun keys(p: Pick, episodes: List<Ep>): List<String> {
+        val id = ids(p).firstOrNull() ?: return emptyList()
+        return episodes.sorted().map { "$id:${it.season}:${it.number}" }
+    }
+
     /**
      * The owner is on a second round of [p]: the episode to go on with was watched before, and it is not simply the
      * last one watched opened again. The marks of the first round stay, and say so (kullanıcı, 23 Aralık).
@@ -158,8 +164,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
 
     /** [episodes] of [p] were watched somewhere else (on its channel, in another app): watched here too. Their ids. */
     fun watchedElsewhere(p: Pick, episodes: List<Ep>): List<String> {
-        val id = ids(p).firstOrNull() ?: return emptyList()
-        val keys = episodes.sorted().map { "$id:${it.season}:${it.number}" }
+        val keys = keys(p, episodes)
         keys.forEach { store.finish(it) }
         keys.lastOrNull()?.let { store.saveLast(p.key, it) }
         return keys

@@ -135,11 +135,17 @@ ${key}_done bool
 ${key}_asidepos long
 ${key}_asidelen long
 ${key}_last text
+${key}_dozekey text
+${key}_dozepos long
+${key}_dozeat long
+${key}_dozepast text
 ${key}_seasons text
 ${key}_found long
 ${key}_ready long
 ${key}_nodub long
 ${key}_dub long
+ownLooks text
+ownRows text
 ${key}_credits long
 ${key}_left long
 playAudioLang text

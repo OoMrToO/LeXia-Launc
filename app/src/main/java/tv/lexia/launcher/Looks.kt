@@ -13,6 +13,31 @@ object Looks {
     /** [raw] is the genre as pick.json wrote it, kept to write the look back ([Pick.toJson]). */
     class Look(val path: String, val genres: List<String>, val raw: String = genres.firstOrNull().orEmpty())
 
+    /** "Resmini seç": the pictures chosen by hand, "movie:438631" to its path; they come before everything else. */
+    @Volatile private var picked: Map<String, String> = emptyMap()
+
+    /** Goes up when a picture is chosen by hand: a page showing the old one draws it again. */
+    @Volatile var version = 0
+        private set
+
+    fun init(prefs: Prefs) {
+        picked = prefs.ownLooks
+    }
+
+    fun picked(kind: String, id: Int): String? {
+        val m = picked
+        return if (id <= 0 || m.isEmpty()) null else m["$kind:$id"]
+    }
+
+    /** [path] is [p]'s picture everywhere from now on; null leaves it to LeXia again. */
+    fun pick(prefs: Prefs, p: Pick, path: String?) {
+        if (p.id <= 0) return
+        val k = "${p.kind}:${p.id}"
+        picked = if (path == null) picked - k else picked + (k to path)
+        prefs.ownLooks = picked
+        version++
+    }
+
     /** The looks of a title, pictures that do not read as a TMDB path left out. */
     fun read(a: JSONArray?, kind: String, imagePath: Regex): List<Look> =
         (0 until (a?.length() ?: 0)).mapNotNull { i ->

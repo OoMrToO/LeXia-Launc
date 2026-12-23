@@ -10,6 +10,7 @@ import json
 import os
 import time
 import re
+import urllib.parse
 import urllib.request
 
 TMDB = os.environ.get("TMDB_KEY", "")
@@ -187,6 +188,91 @@ def candidates():
             seen.add(key_of(c))
             uniq.append(c)
     return uniq
+
+
+NETFLIX_TOP = "https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv"
+NETFLIX_ID = 8  # TMDB's number for Netflix among a country's watch providers
+
+
+def netflix_ranks(lines, country="TR"):
+    """The country's newest week in Netflix's own file: (week, films, series), each [(title, weeks)] in order."""
+    week, rows = "", {"Films": [], "TV": []}
+    for line in lines:
+        c = line.rstrip("\r\n").split("\t")
+        if len(c) < 8 or c[1] != country or c[3] not in rows or not c[4].isdigit():
+            continue
+        if c[2] > week:
+            week, rows = c[2], {"Films": [], "TV": []}
+        if c[2] == week:
+            rows[c[3]].append((int(c[4]), c[5].strip(), int(c[7]) if c[7].isdigit() else 0))
+    out = []
+    for kind in ("Films", "TV"):
+        titles = {}
+        # A series is there once per season: its best place counts, once.
+        for _, title, weeks in sorted(rows[kind]):
+            titles[title] = max(weeks, titles.get(title, 0))
+        out.append(list(titles.items()))
+    return week, out[0], out[1]
+
+
+def plain_title(t):
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower().replace("&", "and").replace("'", "").replace("\u2019", "")).strip()
+
+
+def on_netflix(kind, tid):
+    """Netflix Turkey has it, as TMDB knows."""
+    tr = (tmdb(f"{kind}/{tid}/watch/providers").get("results") or {}).get("TR") or {}
+    return any(x.get("provider_id") == NETFLIX_ID or "netflix" in (x.get("provider_name") or "").lower()
+               for g in ("flatrate", "ads", "free") for x in tr.get(g) or [])
+
+
+def netflix_match(title, kind):
+    """The TMDB title Netflix means: the same name, and Netflix Turkey has it. None rather than a wrong film."""
+    found = tmdb(f"search/{kind}", language="en-US", query=urllib.parse.quote(title)).get("results") or []
+    want = plain_title(title)
+    same = [m for m in found if want and want in (plain_title(m.get("title") or m.get("name")),
+                                                  plain_title(m.get("original_title") or m.get("original_name")))]
+    same.sort(key=lambda m: -(m.get("popularity") or 0))
+    for m in same[:4]:
+        if on_netflix(kind, m["id"]):
+            return m["id"]
+    # TMDB may not know yet that Netflix has it: only when no other title goes by that name.
+    return same[0]["id"] if len(same) == 1 else None
+
+
+def netflix_lines(country="TR"):
+    """The file's lines for one country. 34 MB sorted by country: read as it comes, left once the country is over."""
+    out = []
+    req = urllib.request.Request(NETFLIX_TOP, headers={"User-Agent": "LeXia"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        for raw in r:
+            mine = raw.split(b"\t", 2)[1:2] == [country.encode()]
+            if mine:
+                out.append(raw.decode("utf-8"))
+            elif out:
+                break
+    return out
+
+
+def netflix_turkey():
+    """What Turkey watched most on Netflix last week: films then series, with their places."""
+    week, films, series = netflix_ranks(netflix_lines())
+    out = []
+    for kind, titles in (("movie", films), ("tv", series)):
+        place = 0
+        for title, weeks in titles[:10]:
+            place += 1
+            try:
+                tid = netflix_match(title, kind)
+                m = tmdb(f"{kind}/{tid}", language="tr-TR") if tid else {}
+            except Exception:
+                continue
+            if not m.get("poster_path") or not m.get("backdrop_path"):
+                print("Netflix listesinde bulunamadı:", title)
+                continue
+            m["genre_ids"] = [g["id"] for g in m.get("genres") or []]
+            out.append(dict(info(m, kind), place=place, weeks=weeks))
+    return week, out
 
 
 def genre_names():
@@ -1282,6 +1368,18 @@ def entry(c, names, full):
 RESERVE = 5
 
 
+def keep_netflix(out, today):
+    """Yesterday's Netflix list again, unless its week ended more than 12 days ago."""
+    try:
+        with open("pick.json", encoding="utf-8") as f:
+            old = json.load(f)
+        week = old["netflix_week"]
+        if (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(week)).days <= 12:
+            out["netflix"], out["netflix_week"] = old["netflix"], week
+    except Exception:
+        pass
+
+
 def main():
     cands = candidates()
     shows = []
@@ -1320,7 +1418,12 @@ def main():
     dig = digital(now)
     streaming += digital_arrivals(dig, streaming, now.strftime("%Y-%m-%d"),
                                   (now - datetime.timedelta(days=30)).strftime("%Y-%m-%d"))
-    extra = playing + coming + history + streaming + platform_soon + local + dig + [c for films in by_genre.values() for c in films]
+    try:
+        netflix_week, netflix = netflix_turkey()
+    except Exception as e:
+        print("Netflix listesi alınamadı:", e)
+        netflix_week, netflix = "", []
+    extra = netflix + playing + coming + history + streaming + platform_soon + local + dig + [c for films in by_genre.values() for c in films]
     for c in extra:
         c["imdb_id"] = imdb_id_of(c)
     more = imdb_ratings(c["imdb_id"] for c in extra)
@@ -1370,6 +1473,12 @@ def main():
             for name, films in by_genre.items() if films
         ],
     }
+    # Netflix's own weekly list for Turkey. Not reached today: the last one stays while it is the newest.
+    if netflix:
+        out["netflix"] = [dict(full(c), place=c["place"], weeks=c["weeks"]) for c in netflix]
+        out["netflix_week"] = netflix_week
+    else:
+        keep_netflix(out, today)
     out["episodes"] = episodes(out["top10tv"], out["date"], names)
     try:
         out["yerli_tv"] = yerli_tv(now, full)
@@ -1381,7 +1490,7 @@ def main():
     print("Tamam:", len(out["picks"]), "film,", len(out["top10"]), "top 10 film,",
           len(out["top10tv"]), "top 10 dizi,", len(out["cinema"]), "vizyonda,",
           len(out["soon"]), "yakında,", sum(len(g["films"]) for g in out["genres"]), "türlere göre,",
-          len(out["history"]), "tarihte bugün,", len(out["platforms"]), "platformlarda yeni,", len(out["local"]), "yerli,", len(out["digital"]), "dijital çıkış,",
+          len(out["history"]), "tarihte bugün,", len(out["platforms"]), "platformlarda yeni,", len(out["local"]), "yerli,", len(out["digital"]), "dijital çıkış,", len(out.get("netflix", [])), "Netflix Türkiye,",
           len(ratings), "IMDb puanı")
 
 

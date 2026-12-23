@@ -234,6 +234,78 @@ internal class MediaPlaybackStore(context: Context) {
         return preferences.getString("${key}_last", null).orEmpty()
     }
 
+    /** Where the viewer fell asleep in a series: the episode and place the remote was last touched at, and what played out after it. */
+    class Doze(val mediaKey: String, val positionMs: Long, val at: Long, val past: List<String>)
+
+    fun saveDoze(watchKey: String, doze: Doze) {
+        if (watchKey.isBlank() || doze.mediaKey.isBlank()) return
+        val key = prefix(watchKey)
+        preferences.edit()
+            .putString("${key}_dozekey", doze.mediaKey)
+            .putLong("${key}_dozepos", doze.positionMs)
+            .putLong("${key}_dozeat", doze.at)
+            .putString("${key}_dozepast", doze.past.joinToString("\n"))
+            .apply()
+    }
+
+    /** [saveDoze]'s record, for three days and while the series has not been taken back before it; null otherwise. */
+    fun doze(watchKey: String, now: Long = System.currentTimeMillis()): Doze? {
+        if (watchKey.isBlank()) return null
+        val key = prefix(watchKey)
+        val mediaKey = preferences.getString("${key}_dozekey", null).orEmpty()
+        val at = preferences.getLong("${key}_dozeat", 0L)
+        if (mediaKey.isEmpty() || now - at > DOZE_MS) return null
+        val there = Ep.of(mediaKey) ?: return null
+        if (Ep.of(last(watchKey))?.let { it > there } != true) return null
+        val past = preferences.getString("${key}_dozepast", null).orEmpty().split("\n").filter { it.isNotEmpty() }
+        return Doze(mediaKey, preferences.getLong("${key}_dozepos", 0L), at, past)
+    }
+
+    fun clearDoze(watchKey: String) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        if (!preferences.contains("${key}_dozekey")) return
+        preferences.edit().remove("${key}_dozekey").remove("${key}_dozepos").remove("${key}_dozeat").remove("${key}_dozepast").apply()
+    }
+
+    /**
+     * "Evet, uyumuşum": the series is back where the remote was last touched. What played out after it is not
+     * watched any more, the one it stopped in is not started. Answers the episodes whose finish was taken back.
+     */
+    fun wake(watchKey: String): List<String> {
+        val doze = doze(watchKey) ?: return emptyList()
+        val stopped = last(watchKey)
+        val back = doze.past.filter { isFinished(it) }
+        val key = prefix(doze.mediaKey)
+        val length = durationMs(doze.mediaKey).takeIf { it > 0L } ?: preferences.getLong("${key}_asidelen", 0L)
+        for (k in back) unmarkFinished(k)
+        for (k in back + stopped) if (k != doze.mediaKey) clear(k)
+        unmarkFinished(doze.mediaKey)
+        save(doze.mediaKey, doze.positionMs, length)
+        saveLast(watchKey, doze.mediaKey)
+        clearDoze(watchKey)
+        return back
+    }
+
+    /** What is kept of [keys] (titles or episodes) as it is now; the answer puts it back ("Geri al"). */
+    fun snapshot(vararg keys: String): () -> Unit {
+        val names = keys.filter { it.isNotBlank() }.map { prefix(it) + "_" }
+        fun mine() = preferences.all.filterKeys { k -> names.any { k.startsWith(it) } }
+        val before = mine()
+        return {
+            val edit = preferences.edit()
+            for (k in mine().keys) if (k !in before) edit.remove(k)
+            for ((k, v) in before) when (v) {
+                is Long -> edit.putLong(k, v)
+                is Boolean -> edit.putBoolean(k, v)
+                is String -> edit.putString(k, v)
+                is Int -> edit.putInt(k, v)
+            }
+            edit.apply()
+            changes++
+        }
+    }
+
     /**
      * How many episodes each season of a series ([watchKey]) has out, as the episode list last
      * showed it: "1:10,2:8". The episode after a season's last one is the next season's first.
@@ -405,6 +477,7 @@ internal class MediaPlaybackStore(context: Context) {
         const val MIN_RESUME_MS = 5_000L
         /** From a minute on it was watched, not only looked at. */
         const val WATCHED_MS = 60_000L
+        private const val DOZE_MS = 3 * 24 * 60 * 60_000L
         const val COMPLETION_MARGIN_MS = 15_000L
         /** The last part of a film is its credits; leaving there (92 % and on) is having watched it. */
         const val CREDITS_PERCENT = 8L
