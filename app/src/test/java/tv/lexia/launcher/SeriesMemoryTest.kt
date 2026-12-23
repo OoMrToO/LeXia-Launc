@@ -388,4 +388,152 @@ class SeriesMemoryTest {
         assertTrue(store.isDone(done.key))
         assertFalse(store.isDone(begun.key))
     }
+
+    // ---------- Back in "Yarım kalanlar", and where the owner is ----------
+
+    private fun state(p: Pick) = WatchState.of(store, WatchHistory(app).entries().firstOrNull { it.pick.key == p.key }, p)
+
+    /** Watched to the last episode its list showed: finished everywhere, until the next one comes. */
+    @Test fun aNewEpisodeBringsTheSeriesBackWithoutItsPageOpened() {
+        val p = series()
+        store.saveSeasons(p.key, mapOf(1 to 20, 2 to 20, 3 to 15))
+        watched(p, 3 to 14, 3 to 15)
+        Episodes.own(p.id, next(-7, 3, 15), next(0, 3, 16))
+        // Tonight's, not out yet.
+        assertTrue(WatchMarks.of(store, p)!!.over)
+        assertEquals(WatchState.FINISHED, state(p))
+        assertNull(memory.fresh(p))
+        // Found on the sources the same evening, or the day after.
+        store.markReady("${p.imdbId}:3:16")
+        assertEquals("S3 · B16", WatchMarks.of(store, p)?.episode)
+        Episodes.own(p.id, next(-1, 3, 16), next(6, 3, 17))
+        assertEquals("S3 · B16", WatchMarks.of(store, p)?.episode)
+        assertFalse(WatchMarks.of(store, p)!!.over)
+        assertEquals("${p.imdbId}:3:16", WatchMarks.next(store, p, "${p.imdbId}:3:15"))
+        assertEquals(WatchState.WATCHING, state(p))
+        memory.fresh(p)!!.let { assertEquals("YENİ BÖLÜM", it.label); assertEquals(Ep(3, 16), it.next) }
+        // Begun: it goes on as any other, and once finished it is gone again.
+        started(p, 3, 16)
+        assertNull(memory.fresh(p))
+        watched(p, 3 to 16)
+        assertTrue(WatchMarks.of(store, p)!!.over)
+    }
+
+    @Test fun aNewSeasonBringsItBackMonthsLater() {
+        val p = series("Yabancı Dizi")
+        store.saveSeasons(p.key, mapOf(1 to 8))
+        watched(p, 1 to 7, 1 to 8)
+        facts(p, past = listOf("1:8"), sizes = mapOf(1 to 8), since = date(-1))
+        Episodes.own(p.id, next(-1, 2, 8), null)
+        assertEquals("S2 · B1", WatchMarks.of(store, p)?.episode)
+        memory.fresh(p)!!.let { assertEquals("YENİ SEZON", it.label); assertEquals(Ep(2, 1), it.next) }
+        assertEquals((1..8).map { Ep(2, it) }, memory.place(p)!!.waiting)
+        // Two weeks on it is no news, but it is still what comes next.
+        Episodes.own(p.id, next(-15, 2, 8), null)
+        assertNull(memory.fresh(p))
+        assertEquals("S2 · B1", WatchMarks.of(store, p)?.episode)
+        // The list was last seen in the middle of the season before: that one goes on first.
+        val q = series("Yarıda Görülen")
+        store.saveSeasons(q.key, mapOf(1 to 5))
+        watched(q, 1 to 4, 1 to 5)
+        facts(q, sizes = mapOf(1 to 8), since = date(-3))
+        Episodes.own(q.id, next(-1, 2, 1), null)
+        assertEquals("S1 · B6", WatchMarks.of(store, q)?.episode)
+    }
+
+    @Test fun onlyWhatWasWatchedUpToDateGoesFirst() {
+        val p = series()
+        // Half way in the last one.
+        started(p, 3, 15)
+        Episodes.own(p.id, next(-1, 3, 16), null)
+        assertNull(memory.fresh(p))
+        // Two waiting.
+        watched(p, 3 to 13, 3 to 14)
+        store.clear("${p.imdbId}:3:15")
+        memory.fresh(p)!!.let { assertEquals("2 YENİ BÖLÜM", it.label); assertEquals(Ep(3, 15), it.next) }
+        // An old episode seen again last: "Devam et" goes on from there, so no new one is promised.
+        store.finish("${p.imdbId}:3:2")
+        store.saveLast(p.key, "${p.imdbId}:3:2")
+        assertNull(memory.fresh(p))
+        // Fallen quiet.
+        val q = series("Susan Dizi")
+        watched(q, 3 to 11, 3 to 12)
+        facts(q, past = listOf("3:12", "3:13", "3:14"))
+        Episodes.own(q.id, next(-1, 3, 15), null)
+        assertNull(memory.fresh(q))
+    }
+
+    /** Off the air for a month and back: the series paused, not the owner. */
+    @Test fun aBreakOfTheSeriesIsNotTheOwners() {
+        val p = series()
+        watched(p, 3 to 14, 3 to 15)
+        Episodes.own(p.id, next(-4, 3, 16), null)
+        assertTrue(memory.wasUpToDate(p))
+        facts(p, past = listOf("3:15", "3:16"))
+        Episodes.own(p.id, next(-4, 3, 17), null)
+        assertFalse(memory.wasUpToDate(p))
+        assertFalse(memory.wasUpToDate(series("Açılmamış")))
+    }
+
+    /** Seen on its channel or in another app: LeXia is told, and goes on from there. */
+    @Test fun whatWasWatchedElsewhereMovesTheSeriesOn() {
+        val p = series()
+        watched(p, 3 to 13, 3 to 14)
+        Episodes.own(p.id, next(-1, 3, 16), next(6, 3, 17))
+        val card = first(p)!!
+        assertEquals(listOf(Ep(3, 15), Ep(3, 16)), card.waiting)
+        assertEquals(listOf("${p.imdbId}:3:15"), memory.watchedElsewhere(p, card.waiting.take(1)))
+        assertEquals("Yeni bölüm çıktı: Uzak Şehir", first(p)!!.title)
+        memory.watchedElsewhere(p, first(p)!!.waiting)
+        assertEquals("ep", first(p)!!.kind)
+        assertEquals(emptyList<Ep>(), first(p)!!.waiting)
+        assertEquals("${p.imdbId}:3:16", store.last(p.key))
+        // Tonight's too, and one never opened in LeXia.
+        val q = series("Kanalda İzlenen")
+        Episodes.own(q.id, next(-7, 1, 4), next(0, 1, 5))
+        assertEquals(listOf(Ep(1, 5)), first(q)!!.waiting)
+        memory.watchedElsewhere(q, first(q)!!.waiting)
+        assertEquals(emptyList<String>(), told(q))
+        assertEquals("Güncelsin", memory.status(q))
+        // Half way in one: the place is set aside with it, and comes back when taken back.
+        val r = series("Yarım")
+        started(r, 2, 3)
+        memory.watchedElsewhere(r, listOf(Ep(2, 3)))
+        assertTrue(store.isFinished("${r.imdbId}:2:3"))
+        store.unfinish("${r.imdbId}:2:3")
+        assertEquals(10 * min, store.resumePositionMs("${r.imdbId}:2:3"))
+    }
+
+    @Test fun whereTheOwnerIsIsSaidInAFewWords() {
+        val p = series()
+        assertNull(memory.status(p))
+        watched(p, 3 to 14, 3 to 15)
+        // Nothing is known of its days.
+        assertNull(memory.status(p))
+        Episodes.own(p.id, next(-6, 3, 15), next(1, 3, 16))
+        assertEquals("Güncelsin  ·  yeni bölüm yarın", memory.status(p))
+        Episodes.own(p.id, next(-1, 3, 17), null)
+        assertEquals("2 bölüm geridesin", memory.status(p))
+        assertEquals("Biriktiriyorsun  ·  2 bölüm oldu", memory.status(p, batching = true))
+        facts(p, past = listOf("3:15", "3:16", "3:17"))
+        Episodes.own(p.id, next(-1, 3, 18), null)
+        assertEquals("3 bölümdür açmadın, haber vermiyorum", memory.status(p))
+        assertEquals("and so it is", emptyList<String>(), told(p))
+        started(p, 3, 18)
+        assertEquals("Son çıkan bölümdesin", memory.status(p))
+        // From far behind.
+        val q = series("Geriden Gelen")
+        watched(q, 1 to 2, 1 to 3)
+        facts(q, sizes = mapOf(1 to 10, 2 to 10))
+        Episodes.own(q.id, next(-1, 3, 5), null)
+        assertEquals("22 bölüm geridesin, haber vermiyorum", memory.status(q))
+        // Between seasons: up to date only when its last episode was watched.
+        val r = series("Sezon Arası")
+        store.saveSeasons(r.key, mapOf(1 to 8))
+        watched(r, 1 to 2, 1 to 3)
+        Episodes.own(r.id, next(-200, 1, 8), next(1, 2, 1, "premiere"))
+        assertNull(memory.status(r))
+        watched(r, 1 to 7, 1 to 8)
+        assertEquals("Güncelsin  ·  yeni sezon yarın", memory.status(r))
+    }
 }

@@ -437,10 +437,12 @@ class WeekendActivity : Activity() {
         val everything = (all + list("top10") + list("cinema") + prefs.watchlist).distinctBy { it.key }
         val left = everything.mapNotNull { p ->
             WatchMarks.of(store, p)?.takeIf { it.fraction != null || it.episode != null }?.let { m ->
-                Triple(p, m.at, m.episode ?: m.fraction?.let { f -> "%${(f * 100).toInt()} izlendi" }.orEmpty())
+                // The episode to go on with was not begun: it is next, not left half way.
+                Triple(p, m.at, (if (m.finished) "Sıradaki  ·  " else "Yarım kaldı  ·  ") +
+                    (m.episode ?: m.fraction?.let { f -> "%${(f * 100).toInt()} izlendi" }.orEmpty()))
             }
         }.filter { suits(it.first) }.sortedByDescending { it.second }
-            .map { (p, _, l) -> Item(p, "Yarım kaldı  ·  $l") }
+            .map { (p, _, l) -> Item(p, l) }
         if (left.isNotEmpty()) out.add(Section("YARIM KALANLAR", "Yarım kalanlar", left.take(8)))
 
         // LeXia's pick: the best rated of today's films not yet watched.

@@ -446,7 +446,7 @@ class WatchHistoryActivity : Activity() {
                 val s = m.groupValues[1].toInt()
                 val n = m.groupValues[2].toInt()
                 if (store.isFinished(last) && store.resumePositionMs(last) <= 0) {
-                    val next = WatchMarks.next(store, e.pick.key, last)?.let { EPISODE.find(it) }
+                    val next = WatchMarks.next(store, e.pick, last)?.let { EPISODE.find(it) }
                     if (next == null) "Bütün bölümleri izledin"
                     else "Sırada: ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
                 } else listOfNotNull("$s. Sezon $n. Bölüm", left(last)).joinToString("  ·  ")
@@ -505,7 +505,7 @@ class WatchHistoryActivity : Activity() {
         val last = store.last(p.key)
         val m = EPISODE.find(last)
         val resume = if (p.isSeries && m != null) {
-            if (store.isFinished(last) && store.resumePositionMs(last) <= 0) WatchMarks.next(store, p.key, last).orEmpty() else last
+            if (store.isFinished(last) && store.resumePositionMs(last) <= 0) WatchMarks.next(store, p, last).orEmpty() else last
         } else ""
         MediaSourcePickerActivity.open(this, p, resumeEpisode = resume)
     }
@@ -556,6 +556,8 @@ class WatchHistoryActivity : Activity() {
         val sub = ui.text(lineOf(e), 16, C.TEXT3, 500)
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
+        // Where the owner is in it, as the bell sees it ("2 bölüm geridesin", "… haber vermiyorum").
+        val status = if (tab == "series") SeriesMemory(store).status(p, p.key in batching) else null
         poster.setOnFocusChangeListener { _, f ->
             ui.lift(poster, f, 1.08f, 30)
             fx(f)
@@ -642,6 +644,12 @@ class WatchHistoryActivity : Activity() {
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 9 / 16)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
+        if (status != null) {
+            val line = ui.text(status, 16, C.TEXT2, 600)
+            line.maxLines = 1
+            line.ellipsize = TextUtils.TruncateAt.END
+            col.addView(line, ui.ll(ui.u(cw), ui.wrap, top = 4))
+        }
         // How it was watched last ("1080p FULL HD · TR DUBLAJ"), read off the main thread (17 Aralık).
         val seen = FrameLayout(this)
         seen.visibility = View.GONE
@@ -660,6 +668,9 @@ class WatchHistoryActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
     }
+
+    /** Series the owner lets pile up ("Biriktir"). */
+    private val batching by lazy { prefs.batchSeries }
 
     private val looks = Workers.single()
     private val sourceMemory by lazy { SourceMemory(applicationContext) }

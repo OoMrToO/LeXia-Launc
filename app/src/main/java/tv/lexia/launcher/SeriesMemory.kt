@@ -31,21 +31,32 @@ internal data class Ep(val season: Int, val number: Int) : Comparable<Ep> {
 internal class SeriesMemory(private val store: MediaPlaybackStore, private val now: Long = System.currentTimeMillis()) {
     /**
      * Where [p] was left: [at] the furthest episode opened, [done] watched to its end; [newest] the last one out
-     * and [behind] how many came out after [at]; [quiet]: three new episodes in a row were not opened, or the
-     * series is being watched from far behind; [regular]: two episodes in a row were watched.
+     * and [behind] how many came out after [at], in [missed] times (a whole season on one day is one); [quiet]:
+     * three new episodes in a row were not opened, or the series is being watched from [far] behind; [regular]:
+     * two episodes in a row were watched. [next] is the one to watch, [waiting] it and those after it.
      */
-    class Place(val at: Ep, val done: Boolean, val newest: Ep?, val behind: Int, val quiet: Boolean, val regular: Boolean, internal val next: Ep)
+    class Place(
+        val at: Ep, val done: Boolean, val newest: Ep?, val behind: Int, val quiet: Boolean, val regular: Boolean,
+        val next: Ep, val waiting: List<Ep> = emptyList(), val missed: Int = 0, val far: Boolean = false
+    )
 
     /**
      * What to tell about [pick] ([kind] is the bell's: "ep", "season", "new", "ready", "eptrailer", "trailer").
      * [days]: days left for something coming. [badge] and [unit] go on the card ("3" "GÜN", "YENİ").
      * [episode] opens the sources, [trailer] or [video] a trailer; none of them: the series' page.
+     * [waiting]: the episodes it is about, out and not watched here ("Bunu başka yerde izledim").
      */
     class News(
         val kind: String, val id: String, val pick: Pick, val title: String, val tag: String, val sub: String,
         val badge: String, val unit: String = "", val days: Int? = null, val episode: String = "",
-        val trailer: EpisodeTrailers.Found? = null, val video: String = ""
+        val trailer: EpisodeTrailers.Found? = null, val video: String = "", val waiting: List<Ep> = emptyList()
     )
+
+    /** New episodes of a series watched up to date: [next] to watch, [count] of them. */
+    class Fresh(val next: Ep, val count: Int) {
+        /** "YENİ BÖLÜM", "2 YENİ BÖLÜM", "YENİ SEZON". */
+        val label: String get() = if (next.number == 1 && next.season > 1) "YENİ SEZON" else if (count > 1) "$count YENİ BÖLÜM" else "YENİ BÖLÜM"
+    }
 
     /** [p]'s episode ids as LeXia keeps them: "tt…" and "tmdb:…". */
     private fun ids(p: Pick): List<String> = listOfNotNull(
@@ -82,6 +93,60 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
     /** Where [p] was left, or null when no episode of it was opened in LeXia. */
     fun place(p: Pick): Place? = if (!p.isSeries) null else ids(p).let { place(p, it, Ep.of(dates(p, it).first)) }
 
+    /** The last episode of [p] out in the last two months, by the lists or because it was found on the sources. */
+    fun newest(p: Pick): Ep? = if (!p.isSeries) null else Ep.of(dates(p, ids(p)).first)
+
+    /**
+     * [p] was watched to the end of what was out, and something new came this week: it goes first in "Yarım
+     * kalanlar" (kullanıcı, 23 Aralık). Null for one left half way in an episode, fallen quiet, or gone back in.
+     */
+    fun fresh(p: Pick): Fresh? {
+        if (!p.isSeries) return null
+        val ids = ids(p)
+        val out = dates(p, ids).first ?: return null
+        if ((Episodes.daysUntil(out.date) ?: -99) !in -NEWS_DAYS..0) return null
+        val place = place(p, ids, Ep.of(out)) ?: return null
+        if (!place.done || place.behind == 0 || place.quiet) return null
+        val last = Ep.of(store.last(p.key))
+        return if (last == place.at || last == place.next) Fresh(place.next, place.behind) else null
+    }
+
+    /** It is not the owner who stopped: all was watched, and what waits came out in the last two weeks. */
+    fun wasUpToDate(p: Pick): Boolean = place(p)?.let { it.done && it.behind > 0 && it.missed <= 1 } == true && Episodes.recent(p, 14) != null
+
+    /**
+     * What LeXia makes of [p], for Kütüphanem › Diziler: "Güncelsin  ·  yeni bölüm Cuma", "2 bölüm geridesin",
+     * "3 bölümdür açmadın, haber vermiyorum". Null for a series with nothing new these days: its card says it all.
+     */
+    fun status(p: Pick, batching: Boolean = false): String? {
+        if (!p.isSeries) return null
+        val ids = ids(p)
+        val (out, coming) = dates(p, ids)
+        if (out == null && coming == null) return null
+        val place = place(p, ids, Ep.of(out)) ?: return null
+        val soon = coming?.let { n -> Episodes.day(n).takeIf { it.isNotEmpty() }?.let { "  ·  ${Episodes.what(n).lowercase(TR)} $it" } }.orEmpty()
+        return when {
+            batching && place.behind > 0 -> "Biriktiriyorsun  ·  ${place.behind} bölüm oldu"
+            place.quiet && place.far -> "${place.behind} bölüm geridesin, haber vermiyorum"
+            place.quiet -> "${place.missed} bölümdür açmadın, haber vermiyorum"
+            place.behind > 0 -> "${place.behind} bölüm geridesin"
+            // Nothing came out lately: up to date only when no episode is known after it.
+            out == null && WatchMarks.next(store, p.key, "${ids.first()}:${place.at.season}:${place.at.number}") != null &&
+                Ep.of(coming) != Ep(place.at.season, place.at.number + 1) -> null
+            place.done -> "Güncelsin$soon"
+            else -> "Son çıkan bölümdesin$soon"
+        }
+    }
+
+    /** [episodes] of [p] were watched somewhere else (on its channel, in another app): watched here too. Their ids. */
+    fun watchedElsewhere(p: Pick, episodes: List<Ep>): List<String> {
+        val id = ids(p).firstOrNull() ?: return emptyList()
+        val keys = episodes.sorted().map { "$id:${it.season}:${it.number}" }
+        keys.forEach { store.finish(it) }
+        keys.lastOrNull()?.let { store.saveLast(p.key, it) }
+        return keys
+    }
+
     private fun place(p: Pick, ids: List<String>, newest: Ep?): Place? {
         val facts = SeasonWatch.facts(p.id)
         val sizes = store.seasons(p.key) + facts?.sizes.orEmpty()
@@ -102,15 +167,23 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
             e.season == newest.season || rest > 0 -> Ep(e.season, e.number + 1)
             else -> Ep(e.season + 1, 1)
         }
+        val waiting = when {
+            next.season == newest.season -> (next.number..newest.number).map { Ep(newest.season, it) }
+            next.season + 1 == newest.season -> (next.number..(sizes[next.season] ?: next.number)).map { Ep(next.season, it) } +
+                (1..newest.number).map { Ep(newest.season, it) }
+            else -> listOf(next)
+        }
         // How many times something new came out since: a whole season on one day is one time.
         val airings = (facts?.past.orEmpty() + newest).distinct().sorted()
+        val fromSeasonEnd = rest == 0 && newest.season == e.season + 1
         val missed = when {
             airings.first() <= e -> airings.count { it > e }
-            rest == 0 && newest.season == e.season + 1 ->
+            fromSeasonEnd ->
                 if ((facts?.since?.let { Episodes.daysUntil(it) } ?: 0) <= -SEASON_NEWS_DAYS) newest.number else 1
             else -> behind
         }
-        return Place(e, finished, newest, behind, quiet = missed >= MISSED, regular = regular, next = next)
+        return Place(e, finished, newest, behind, quiet = missed >= MISSED, regular = regular, next = next,
+            waiting = waiting, missed = missed, far = airings.first() > e && !fromSeasonEnd)
     }
 
     /**
@@ -172,17 +245,17 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
 
     /** The episode out and not opened, or how many of them; the next one to watch opens. */
     private fun waiting(p: Pick, listed: Boolean, ids: List<String>, place: Place?, out: Episodes.Next?, newest: Ep?): News? {
-        if (out == null || newest == null || ids.isEmpty() || (Episodes.daysUntil(out.date) ?: -99) !in -7..0) return null
+        if (out == null || newest == null || ids.isEmpty() || (Episodes.daysUntil(out.date) ?: -99) !in -NEWS_DAYS..0) return null
         val found = readyAt(ids, newest)
         val ready = found > 0L
         if (ready && now - found > READY_DAYS * DAY_MS) return null
         // Never opened: only its very first episode is news.
-        if (place == null) return if (ready && newest == Ep(1, 1)) episode(p, "ready", ids, newest, newest, 1) else null
+        if (place == null) return if (ready && newest == Ep(1, 1)) episode(p, "ready", ids, newest, newest, 1, listOf(newest)) else null
         if (place.behind == 0 || !(listed || place.regular || place.done)) return null
-        return episode(p, if (ready) "ready" else "new", ids, newest, place.next, place.behind)
+        return episode(p, if (ready) "ready" else "new", ids, newest, place.next, place.behind, place.waiting)
     }
 
-    private fun episode(p: Pick, kind: String, ids: List<String>, newest: Ep, next: Ep, count: Int): News {
+    private fun episode(p: Pick, kind: String, ids: List<String>, newest: Ep, next: Ep, count: Int, waiting: List<Ep>): News {
         val season = next.number == 1 && next.season > 1
         val title = when {
             season -> "Yeni sezon çıktı: "
@@ -196,7 +269,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
             else -> next.label + "den devam"
         }
         return News(kind, "$kind:${p.key}:${newest.season}:${newest.number}", p, title + p.title, if (season) "YENİ SEZON" else if (kind == "ready") "İZLENEBİLİR" else "YENİ BÖLÜM", sub,
-            if (count > 1) "$count" else "YENİ", if (count > 1) "BÖLÜM" else "", episode = "${ids[0]}:${next.season}:${next.number}")
+            if (count > 1) "$count" else "YENİ", if (count > 1) "BÖLÜM" else "", episode = "${ids[0]}:${next.season}:${next.number}", waiting = waiting)
     }
 
     private fun countdown(p: Pick, n: Episodes.Next, left: Int): News {
@@ -205,7 +278,8 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         val tonight = left == 0 && YerliTv.shows.any { it.pick.id == p.id }
         return News("ep", "ep:${p.key}:${n.date}:${stage(left)}", p,
             (if (tonight) "Bu akşam ${what.lowercase(TR)}: " else ahead(left, what.lowercase(TR))) + p.title, what.uppercase(TR),
-            Ep.of(n)?.label ?: what, if (tonight) "BU AKŞAM" else number(left), unit(left), left)
+            Ep.of(n)?.label ?: what, if (tonight) "BU AKŞAM" else number(left), unit(left), left,
+            waiting = if (left == 0) listOfNotNull(Ep.of(n)) else emptyList())
     }
 
     private fun number(d: Int) = when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" }
@@ -214,6 +288,8 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
     companion object {
         private const val DAY_MS = 24 * 60 * 60 * 1000L
         private const val OUT_DAYS = 60
+        /** An episode out is news for a week. */
+        private const val NEWS_DAYS = 7
         private const val LOOK_BACK = 12
         /** This many new episodes in a row not opened: the series falls quiet until it is opened again. */
         private const val MISSED = 3
