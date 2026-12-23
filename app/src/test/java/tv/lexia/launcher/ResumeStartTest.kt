@@ -13,7 +13,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,9 +63,22 @@ class ResumeStartTest {
     private fun until(what: () -> Boolean) {
         val end = System.currentTimeMillis() + 40_000
         while (!what() && System.currentTimeMillis() < end) {
+            val from = System.currentTimeMillis()
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
             Thread.sleep(20)
+            rounds++
+            longest = maxOf(longest, System.currentTimeMillis() - from)
         }
+    }
+
+    private var rounds = 0
+    private var longest = 0L
+
+    /** Where the opening stood: once in pr-build (23 Aralık) the player never came, and nothing told why. */
+    private fun stood() = viewModel.uiState.value.let {
+        "error=${it.error}, step=${it.loadingMessage}, engine=${it.internalPlayerEngine}, $rounds rounds, the longest $longest ms, waiting: " +
+            Thread.getAllStackTraces().filterKeys { t -> t.name.startsWith("DefaultDispatcher") }.values
+                .mapNotNull { at -> at.firstOrNull { l -> "nuvio" in l.className || "datastore" in l.className }?.toString() }.distinct()
     }
 
     // Internal to the player module, so reached by name (name$nuvio_…).
@@ -80,7 +93,7 @@ class ResumeStartTest {
         viewModel.startInitialPlaybackIfNeeded()
         until { viewModel.exoPlayer?.currentMediaItem != null }
         val first = viewModel.exoPlayer
-        assertNotNull("the player never came", first)
+        if (first == null) fail("the player never came: ${stood()}")
         assertEquals("the first player", place, first!!.currentPosition)
 
         // The site was slow to answer: the player is built anew, and goes on from where it was.
