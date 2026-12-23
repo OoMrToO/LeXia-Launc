@@ -500,7 +500,8 @@ internal object TmdbDiscover {
      */
     fun filtered(
         kind: String, page: Int, from: Int, to: Int, genre: String = "", platform: String = "",
-        minScore: Double = 0.0, minMinutes: Int = 0, maxMinutes: Int = 0, newest: Boolean = true
+        minScore: Double = 0.0, minMinutes: Int = 0, maxMinutes: Int = 0, newest: Boolean = true,
+        country: String = "", language: String = ""
     ): List<Pick> {
         val date = if (kind == "tv") "first_air_date" else "primary_release_date"
         val params = HashMap<String, String>()
@@ -514,6 +515,8 @@ internal object TmdbDiscover {
         if (minScore > 0) params["vote_average.gte"] = minScore.toString()
         if (minMinutes > 0) params["with_runtime.gte"] = minMinutes.toString()
         if (maxMinutes > 0) params["with_runtime.lte"] = maxMinutes.toString()
+        if (country.isNotEmpty()) params["with_origin_country"] = country
+        if (language.isNotEmpty()) params["with_original_language"] = language
         if (platform.isNotEmpty()) {
             val ids = platformIds(kind)[platform.lowercase(java.util.Locale.ROOT)] ?: return emptyList()
             params["watch_region"] = "TR"

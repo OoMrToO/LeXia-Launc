@@ -189,6 +189,7 @@ object Backup {
         .put("batch", JSONArray(p.batchSeries.sorted()))
         .put("contOff", JSONObject(p.contOff))
         .put("ownLooks", JSONObject(p.ownLooks))
+        .put("ownRows", JSONObject().also { o -> p.ownRows.forEach { (s, r) -> o.put(s, r.toJson()) } })
         .put("taste", Taste.backup(ctx))
         .put("sites", SourceMemory(ctx).backup())
         .put("sitesOff", JSONArray(p.sitesOff.sorted()))
@@ -230,6 +231,9 @@ object Backup {
         o.optJSONObject("contOff")?.let { m ->
             val here = p.contOff
             p.contOff = here + m.keys().asSequence().associateWith { k -> maxOf(m.optLong(k), here[k] ?: 0L) }
+        }
+        o.optJSONObject("ownRows")?.let { m ->
+            p.ownRows = OwnRows.SLOTS.mapNotNull { s -> OwnRows.read(m.optJSONObject(s))?.let { s to it } }.toMap() + p.ownRows
         }
         o.optJSONObject("ownLooks")?.let { m ->
             p.ownLooks = m.keys().asSequence().associateWith { m.optString(it) } + p.ownLooks

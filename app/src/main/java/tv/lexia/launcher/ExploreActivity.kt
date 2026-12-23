@@ -607,6 +607,40 @@ class ExploreActivity : Activity() {
         action("Daha fazla", R.drawable.ic_more) { openMoreMenu() }
     }
 
+    /**
+     * What is chosen as a home row ([OwnRows]); null when nothing is, or when it holds something a list
+     * kept fresh from TMDB cannot follow (a person, 4K, what was watched, a ready-made search).
+     */
+    private fun ownRow(): OwnRows.Row? {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || genrePage.isNotEmpty() || smart != null || searchTerm.isNotEmpty() || only4k) return null
+        if (actor.isNotEmpty() || director.isNotEmpty() || origin == "foreign" || state == "half" || state == "done") return null
+        val land = country.ifEmpty { if (origin == "local") "TR" else "" }
+        val row = OwnRows.Row(kind, genre, years, minScore.toInt(), length, where, land, if (land.isEmpty()) "" else countryName(land),
+            language, if (language.isEmpty()) "" else languageName(language), sort == "new")
+        return row.takeIf { it != OwnRows.Row(kind, newest = it.newest) }
+    }
+
+    private fun addOwnRow(row: OwnRows.Row) {
+        val rows = prefs.ownRows
+        if (row in rows.values) {
+            Glass.toast(this, "Bu satır zaten ana ekranda. Kaldırmak için orada bir afişine basılı tut.", long = true)
+            return
+        }
+        val slot = OwnRows.SLOTS.firstOrNull { it !in rows }
+        if (slot == null) {
+            Glass.toast(this, "En fazla üç kendi satırın olabilir. Ana ekranda bir satırın afişine basılı tutup kaldırabilirsin.", long = true)
+            return
+        }
+        prefs.ownRows = rows + (slot to row)
+        if (slot in prefs.hiddenRows) prefs.toggleRow(slot)
+        Sound.event(Sound.ADD)
+        (chips?.findViewWithTag<View>("chip:home") as? TextView)?.text = "Ana ekranda"
+        Glass.undo(this, "Ana ekrana eklendi, her gün yenilenir") {
+            prefs.ownRows = prefs.ownRows - slot
+            (chips?.findViewWithTag<View>("chip:home") as? TextView)?.text = "Ana ekrana ekle"
+        }
+    }
+
     /** How many of Süz's choices are set (the number on the Süz button). */
     private fun filterCount(): Int = listOf(
         genre.isNotEmpty(), years.isNotEmpty(), minScore > 0, sort.isNotEmpty(), where.isNotEmpty() && genrePage.isEmpty(),
@@ -680,6 +714,18 @@ class ExploreActivity : Activity() {
         chip(country.takeIf { it.isNotEmpty() }?.let { countryName(it) }, 8)
         chip("Yalnızca 4K".takeIf { only4k }, 12)
         chip(smart?.first, 13)
+        ownRow()?.let { row ->
+            val there = row in prefs.ownRows.values
+            val add = ui.pill(if (there) "Ana ekranda" else "Ana ekrana ekle", 54, 20)
+            add.tag = "chip:home"
+            add.setOnClickListener { addOwnRow(row) }
+            val own = add.onFocusChangeListener
+            add.setOnFocusChangeListener { v, f ->
+                own?.onFocusChange(v, f)
+                if (f) stage.enterShowcase()
+            }
+            bar.addView(add, ui.ll(ui.wrap, ui.u(54), right = 14))
+        }
         val clear = ui.pill("Temizle", 54, 20)
         clear.tag = "chip:clear"
         clear.setOnClickListener {

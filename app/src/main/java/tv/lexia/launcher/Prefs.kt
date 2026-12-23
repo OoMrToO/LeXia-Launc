@@ -31,6 +31,9 @@ class Prefs(ctx: Context) {
         val ROWS = linkedMapOf(
             "special" to "Özel gün filmleri",
             "foryou" to "Senin için",
+            "own1" to "Kendi satırın 1",
+            "own2" to "Kendi satırın 2",
+            "own3" to "Kendi satırın 3",
             "follow" to "Takip ettiklerin",
             "platnew" to "Platformlara yeni gelenler",
             "top" to "Top 10 film",
@@ -230,6 +233,9 @@ class Prefs(ctx: Context) {
                 val after = all.drop(i + 1).firstOrNull { it in list }
                 if (after == null) list.add(id) else list.add(list.indexOf(after), id)
             }
+            // "Kendi satırın" places with nothing in them are no rows.
+            val own = ownRows
+            list.removeAll { it in OwnRows.SLOTS && it !in own }
             // Mostly series lately (seriesHabit): "Top 10 dizi" goes above "Top 10 film", until rows are set by hand.
             val top = list.indexOf("top")
             val tv = list.indexOf("tv")
@@ -512,6 +518,22 @@ class Prefs(ctx: Context) {
             val old = listAdded
             val now = System.currentTimeMillis()
             listAdded = v.associate { it.key to (old[it.key] ?: now) }
+        }
+
+    /** "Kendi satırın": the home rows made from Keşfet › Süz, by place ([OwnRows.SLOTS]). */
+    internal var ownRows: Map<String, OwnRows.Row>
+        get() = Parsed.of("ownRows", p.getString("ownRows", "{}") ?: "{}") { text ->
+            try {
+                val o = JSONObject(text)
+                OwnRows.SLOTS.mapNotNull { s -> OwnRows.read(o.optJSONObject(s))?.let { s to it } }.toMap()
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+        set(v) {
+            val o = JSONObject()
+            for ((s, r) in v) o.put(s, r.toJson())
+            putStr("ownRows", o.toString())
         }
 
     /** Pictures chosen by hand on film pages ([Looks]): "movie:438631" to the picture's path. */

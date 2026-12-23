@@ -149,6 +149,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 LeXiaRescueRunner(viewModel, this@LeXiaPlayerActivity, auto = intent.getStringExtra(EXTRA_RESCUE) != RESCUE_MANUAL)
                 SoftSubtitles()
                 NextSoon(viewModel)
+                LearnIntro(viewModel)
                 Leaving()
                 ErrorCard(viewModel)
                 }
@@ -259,6 +260,46 @@ class LeXiaPlayerActivity : ComponentActivity() {
             // The next episode is looked up now: the paused search goes on for it.
             LeXiaNuvio.pauseSearches(this@LeXiaPlayerActivity, false)
             try { LeXiaNuvio.nextEpisodeSoon?.invoke(next.season, next.episode) } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * "Öğrenen Girişi atla" ([LeXiaIntroMemory]): in a series without intro marks, the place skipped by
+     * hand is kept, and the season's later episodes show the button there. Real marks always win.
+     */
+    @androidx.compose.runtime.Composable
+    private fun LearnIntro(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val season = state.currentSeason
+        val episode = state.currentEpisode
+        LaunchedEffect(season, episode) {
+            if (season == null || episode == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(2_000)
+            val controller = viewModel.controller
+            val id = controller.currentVideoId.orEmpty()
+            if (!id.endsWith(":$season:$episode")) return@LaunchedEffect
+            val key = id.removeSuffix(":$episode")
+            val app = applicationContext
+            val samples = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaIntroMemory.samples(app, key) }
+            val guess = LeXiaIntroMemory.guess(samples, episode)
+            val learner = LeXiaIntroMemory.Learner()
+            while (true) {
+                // Intros skipped without asking: only a place two episodes agree on.
+                val sure = samples.size > 1 || controller.autoSkipSegmentTypes.isEmpty()
+                if (guess != null && sure && controller.skipIntroEnabled && controller.skipIntervals.isEmpty()) {
+                    controller.skipIntervals = listOf(com.nuvio.tv.data.repository.SkipInterval(
+                        guess.first / 1000.0, guess.second / 1000.0, "intro", LeXiaIntroMemory.PROVIDER))
+                }
+                val marked = controller.skipIntervals.any { it.provider != LeXiaIntroMemory.PROVIDER }
+                val found = if (marked) null else learner.feed(viewModel.playbackTimeline.value.currentPosition, android.os.SystemClock.uptimeMillis())
+                // The button itself, pressed a little late, teaches nothing new.
+                if (found != null && (guess == null || kotlin.math.abs(found.second - guess.second) > 6_000L)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LeXiaIntroMemory.learn(app, key, LeXiaIntroMemory.Sample(episode, found.first, found.second))
+                    }
+                }
+                kotlinx.coroutines.delay(500)
+            }
         }
     }
 

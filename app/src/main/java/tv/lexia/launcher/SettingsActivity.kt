@@ -1333,6 +1333,7 @@ class SettingsActivity : Activity() {
         val genre = if (g >= 0) GenreRows.names.getOrNull(g) else null
         // The special day's row stands empty the rest of the year: which days it is for.
         if (id == "special") return "Özel günler (Yılbaşı, Sevgililer Günü, Cadılar Bayramı)"
+        prefs.ownRows[id]?.let { return it.title }
         return if (genre != null) "Sana göre: $genre" else Prefs.ROWS[id] ?: id
     }
 

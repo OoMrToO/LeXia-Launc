@@ -38,6 +38,15 @@ class SearchActivity : Activity() {
     companion object {
         private const val QUERY = "query"
 
+        private const val KEYS_HINT = "Harflerin tuşlarına bas: 3 8 6 3 = Dune"
+
+        /** The digit a number key types; null for any other key. */
+        fun digitOf(code: Int): Char? = when (code) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> '0' + (code - KeyEvent.KEYCODE_0)
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> '0' + (code - KeyEvent.KEYCODE_NUMPAD_0)
+            else -> null
+        }
+
         /** Today's list, so its titles keep their richer data (trailer, IMDb) and fill the empty page. */
         @Volatile internal var pool: List<Pick> = emptyList()
 
@@ -244,7 +253,13 @@ class SearchActivity : Activity() {
         }
 
         val start = intent.getStringExtra(QUERY).orEmpty().trim()
-        if (start.isNotEmpty()) {
+        if (start.length == 1 && start[0].isDigit()) {
+            // A number key on the home screen: the next ones go on here, no keyboard over the page.
+            showPopular()
+            box.showSoftInputOnFocus = false
+            box.requestFocus()
+            type(start[0])
+        } else if (start.isNotEmpty()) {
             // Said aloud or typed elsewhere: the results come straight away, the remote on the first.
             box.setText(start)
             box.setSelection(start.length)
@@ -275,12 +290,33 @@ class SearchActivity : Activity() {
 
     /** OK on the box brings the keyboard back (after it was put away to look at the results). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The remote's number keys write from anywhere on the page.
+        digitOf(event.keyCode)?.let { d ->
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) type(d)
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER && box.hasFocus()) {
             showKeyboard()
             return true
         }
         Fx.edgeNudge(this, event, ui)
         return super.dispatchKeyEvent(event)
+    }
+
+    /** The titles number keys can name ([DigitSearch]); read at the first digit. */
+    @Volatile private var digits: DigitSearch? = null
+
+    private fun type(d: Char) {
+        val old = box.text.toString()
+        // After words, a number key starts over: "3863" is not part of them.
+        val next = (if (old.all { it.isDigit() }) old else "") + d
+        box.setText(next)
+        box.setSelection(next.length)
+        if (!box.hasFocus()) box.requestFocus()
+        if (next.length == 1) {
+            status.text = KEYS_HINT
+            if (digits == null && !isDestroyed) worker.execute { if (digits == null) digits = DigitSearch.load(filesDir, pool) }
+        }
     }
 
     // ---------- Searching ----------
@@ -304,8 +340,11 @@ class SearchActivity : Activity() {
         if (isDestroyed) return
         worker.execute {
             val local = pool
+            // Number keys: each digit three or four letters, as on old phones.
+            val byKeys = if (q.any { !it.isDigit() }) emptyList() else
+                (digits ?: DigitSearch.load(filesDir, local).also { digits = it }).find(q).filter { it.poster.isNotBlank() }
             // A sentence ("kısa bir şey", "güldürsün", "dün izlediğim gibi"): LeXia's own suggestions too.
-            val wish = Wish.parse(q)
+            val wish = if (byKeys.isEmpty()) Wish.parse(q) else null
             val wished = if (wish == null) emptyList() else try {
                 val prefs = prefs()
                 val store = MediaPlaybackStore(this)
@@ -333,6 +372,10 @@ class SearchActivity : Activity() {
                 runOnUiThread { if (mine == token && !isFinishing) showWish(q, wish!!, wished, emptyList(), emptyList(), false) }
                 return@execute
             }
+            if (found == null && byKeys.isNotEmpty()) {
+                runOnUiThread { if (mine == token && !isFinishing) showResults(q, byKeys, emptyList()) }
+                return@execute
+            }
             if (found == null) {
                 runOnUiThread {
                     if (mine == token && !isFinishing) {
@@ -352,6 +395,11 @@ class SearchActivity : Activity() {
             val byId = local.filter { it.id > 0 }.associateBy { "${it.kind}:${it.id}" }
             var titles = found.mapNotNull { f -> f.pick?.let { p -> byId["${p.kind}:${p.id}"] ?: p } }
                 .filter { it.poster.isNotBlank() }.take(30)
+            if (byKeys.isNotEmpty()) {
+                // What the digits spell first; then the titles really called so ("1917").
+                titles = (byKeys.map { p -> byId["${p.kind}:${p.id}"] ?: p } + titles.filter { q in it.title || q in it.originalTitle })
+                    .distinctBy { "${it.kind}:${it.id}" }.take(30)
+            }
             var people = found.filter { it.pick == null && it.person.isNotBlank() }.take(16)
             // Nothing by that spelling: a typo is forgiven ("Intersteller"): today's list by the
             // nearest names, then TMDB asked for the name meant (or the words without their marks).
@@ -381,7 +429,8 @@ class SearchActivity : Activity() {
         token++
         val list = pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20)
         titlesLabel.text = "BUGÜN POPÜLER"
-        status.text = if (list.isEmpty()) "Bir film, dizi ya da oyuncu adı yaz" else ""
+        status.text = if (box.text.length == 1 && box.text[0].isDigit()) KEYS_HINT
+            else if (list.isEmpty()) "Bir film, dizi ya da oyuncu adı yaz" else ""
         showRecent(true)
         showGenres(true)
         titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE

@@ -216,6 +216,10 @@ class MainActivity : Activity() {
     private lateinit var followShelf: LinearLayout
     private lateinit var followRow: LinearLayout
     private lateinit var mineShelf: LinearLayout
+    /** "Kendi satırın" ([OwnRows]): each place's shelf and its row of cards, what it shows and when it was last looked at. */
+    private val ownBlocks = HashMap<String, Pair<LinearLayout, LinearLayout>>()
+    private val ownShown = HashMap<String, String>()
+    private val ownAsked = HashMap<String, Pair<OwnRows.Row, Long>>()
     private lateinit var mineRow: LinearLayout
     /** Each new row's reason per title, for the peek ("Christopher Nolan'ın yeni filmi"). */
     private var rowWhy: Map<String, Map<String, String>> = emptyMap()
@@ -669,6 +673,11 @@ class MainActivity : Activity() {
         )) {
             val b = topBlock(title)
             set(b)
+            root.addView(b.first, ui.ll(m, ui.u(POSTER_H)))
+        }
+        for (slot in OwnRows.SLOTS) {
+            val b = topBlock("")
+            ownBlocks[slot] = b
             root.addView(b.first, ui.ll(m, ui.u(POSTER_H)))
         }
         val like = topBlock("BEĞENDİKLERİNE BENZER")
@@ -1276,6 +1285,7 @@ class MainActivity : Activity() {
         for (p in localList.filter { it.key !in skipNow }) localRow.addView(posterCard(p, "local", "", scoreLine(p)))
         refreshLike()
         refreshForYou()
+        refreshOwnRows()
         refreshNewRows()
         refreshSpecial()
         showTopRows()
@@ -1302,6 +1312,7 @@ class MainActivity : Activity() {
         seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
         followShelf.visibility = vis("follow", followRow.childCount > 0)
         mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
+        for ((slot, b) in ownBlocks) b.first.visibility = vis(slot, b.second.childCount > 0 && slot in prefs.ownRows)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
         platShelf.visibility = vis("plat", platRow.childCount > 0 && on)
         platNewShelf.visibility = vis("platnew", platNewRow.childCount > 0)
@@ -1598,6 +1609,7 @@ class MainActivity : Activity() {
         "season" -> seasonShelf to ui.u(POSTER_H)
         "follow" -> followShelf to ui.u(POSTER_H)
         "mylists" -> mineShelf to ui.u(POSTER_H)
+        "own1", "own2", "own3" -> ownBlocks.getValue(id).first to ui.u(POSTER_H)
         "cont" -> contShelf to ui.u(POSTER_H)
         "plat" -> platShelf to ui.u(PLAT_H)
         "platnew" -> platNewShelf to ui.u(POSTER_H)
@@ -3051,6 +3063,7 @@ class MainActivity : Activity() {
         if (id == "special") return (specialShelf.getChildAt(0) as? TextView)?.text?.toString()
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
+        prefs.ownRows[id]?.let { return it.title }
         return if (g != null) "Sana göre: $g" else Prefs.ROWS[id]
     }
 
@@ -4569,6 +4582,7 @@ class MainActivity : Activity() {
                 tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
             }
         }
+        if (id in OwnRows.SLOTS) tidy.add("Bu satırı kaldır" to { closeMenu(false); dropOwnRow(id) })
         if (id == "list") {
             // Tidy Listem in one press: what you watched, and what has waited over a month.
             val watched = prefs.watchlist.filter { it.key in prefs.watched }
@@ -4879,6 +4893,15 @@ class MainActivity : Activity() {
         // Kırmızı tuş on the screensaver: the film goes into Listem (or out), the screensaver goes on.
         if (idle && event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverToggleList()
+            return true
+        }
+        // A number key: the search page, writing with the digits ("3863" = Dune).
+        SearchActivity.digitOf(event.keyCode)?.let { d ->
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && updateWall == null && menu == null) {
+                if (idle) exitIdle()
+                if (::heroStage.isInitialized) heroStage.wake()
+                SearchActivity.open(this, d.toString(), picks)
+            }
             return true
         }
         // The remote's coloured keys open what Ayarlar › Renkli tuşlar says.
@@ -5762,6 +5785,60 @@ class MainActivity : Activity() {
      * "Takip ettiklerin" (the followed people's new work, [Follow]) and "Kendi listelerin" ([MyLists]).
      * Also notes whether series lead lately ([Prefs.seriesHabit]). An empty row stays hidden.
      */
+    /** "Kendi satırın": drawn from the kept lists, asked of TMDB again when a day old (off the main thread). */
+    private fun refreshOwnRows() {
+        val rows = prefs.ownRows
+        arrangeRows()
+        val now = System.currentTimeMillis()
+        for ((slot, block) in ownBlocks) {
+            val row = rows[slot]
+            if (row == null) {
+                if (ownShown.remove(slot) != null) {
+                    block.second.removeAllViews()
+                    showTopRows()
+                }
+                ownAsked.remove(slot)
+                continue
+            }
+            // Looked at lately and the same choice: nothing to do on the way home.
+            val asked = ownAsked[slot]
+            if (asked != null && asked.first == row && now - asked.second < 60 * 60_000L) continue
+            if (asked?.first != row) block.second.removeAllViews()
+            ownAsked[slot] = row to now
+            (block.first.getChildAt(0) as? TextView)?.text = row.title
+            Perf.later("own-$slot") {
+                OwnRows.films(applicationContext, slot, row) { films ->
+                    val list = films.filter { !Remote.isHidden(it) && it.poster.isNotEmpty() && it.key !in prefs.watched && it.key !in prefs.disliked.keys }.take(20)
+                    runOnUiThread { showOwnRow(slot, row, list) }
+                }
+            }
+        }
+    }
+
+    private fun showOwnRow(slot: String, row: OwnRows.Row, films: List<Pick>) {
+        if (isFinishing || isDestroyed || prefs.ownRows[slot] != row) return
+        val cards = ownBlocks.getValue(slot).second
+        val sig = row.title + films.joinToString("|") { it.key }
+        // The remote on one of its posters: not taken away under it, drawn at the next refresh.
+        if (sig == ownShown[slot] && cards.childCount > 0 || cards.hasFocus()) return
+        ownShown[slot] = sig
+        cards.removeAllViews()
+        for (p in films) cards.addView(posterCard(p, slot, "", scoreLine(p)))
+        showTopRows()
+    }
+
+    /** "Bu satırı kaldır": the place is free for another; the choice comes back with "Geri al". */
+    private fun dropOwnRow(slot: String) {
+        val row = prefs.ownRows[slot] ?: return
+        prefs.ownRows = prefs.ownRows - slot
+        refreshOwnRows()
+        focusFirst()
+        Glass.undo(this, "Satır ana ekrandan kaldırıldı") {
+            prefs.ownRows = prefs.ownRows + (slot to row)
+            refreshOwnRows()
+        }
+    }
+
     private fun refreshNewRows() {
         val entries = WatchHistory(this).entries()
         val lately = entries.take(20)
@@ -6079,6 +6156,7 @@ class MainActivity : Activity() {
         refreshContinue()
         refreshRecent()
         refreshShelf()
+        refreshOwnRows()
         if (spot != null && FocusKeep.save(this)?.key != spot.key) FocusKeep.restore(this, spot)
     }
 

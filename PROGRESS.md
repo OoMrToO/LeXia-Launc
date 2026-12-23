@@ -54,9 +54,9 @@ Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); he
 2. (Yapıldı) **Uyuyakaldığın yer:** kumandaya son basılan bölüm ve dakika saklanır; ertesi gün "Devam et"in yanında önerilir, uyurken geçen bölümler izlendi sayılmaz. Film sırasında soru yok.
 3. (Yapıldı) **Nereden tanıyorum?:** film sayfasında oyuncunun altında "Dexter'da izledin" (yalnızca izlenenlerden; oynatıcıda yok).
 4. (Yapıldı) **Resmini sen seç:** film/dizinin büyük resmi TMDB sahneleri arasından elle seçilir, her yerde o görünür (şimdi `Looks` kendisi seçiyor).
-5. **Rakamla arama:** rakam tuşlarıyla (3-8-6-3 = Dune), en bilinen birkaç bin yapımda. Önce kumandada rakam tuşu var mı sorulur.
-6. **Kendi satırın:** Keşfet › Süz'de yapılan seçim (ör. Kore, gerilim, IMDb 7+) ana ekrana kendini yenileyen satır olarak eklenir.
+5. (Yapıldı) **Rakamla arama:** rakam tuşlarıyla (3-8-6-3 = Dune), en bilinen birkaç bin yapımda. Önce kumandada rakam tuşu var mı sorulur.
+6. (Yapıldı) **Kendi satırın:** Keşfet › Süz'de yapılan seçim (ör. Kore, gerilim, IMDb 7+) ana ekrana kendini yenileyen satır olarak eklenir.
 7. (Yapıldı) **Birlikte yaptıkları:** kişi sayfasında, gelinen filmin yönetmeni/oyuncusuyla ortak yapımları (TMDB `discover`, iki kişi birden).
-8. **Öğrenen "Girişi atla":** giriş zamanı bilinmeyen dizide elle atlanan yer öğrenilir, sonraki bölümde düğme çıkar; emin değilse çıkmaz.
+8. (Yapıldı) **Öğrenen "Girişi atla":** giriş zamanı bilinmeyen dizide elle atlanan yer öğrenilir, sonraki bölümde düğme çıkar; emin değilse çıkmaz.
 9. (Yapıldı) **Bir bölüm daha?:** sonraki bölüm kartında bitiş saati ("00.50'de biter").
 10. (Yapıldı) **Geri al:** "Bana önerme", "Listeden kaldır", "İzlendi say" sonrası cam kapsülde birkaç saniye "Geri al".

@@ -145,6 +145,7 @@ ${key}_ready long
 ${key}_nodub long
 ${key}_dub long
 ownLooks text
+ownRows text
 playAudioLang text
 playSubLang text
 playSubSmart bool
