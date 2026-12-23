@@ -120,6 +120,7 @@ object YerliTv {
                 val pick = ids[id] ?: return@execute
                 out.add(order to JSONObject()
                     .put("pick", pick.toJson().put("seasons", d.optInt("number_of_seasons")).put("ended", !d.optBoolean("in_production", true))
+                        .put("canceled", d.optString("status") == "Canceled")
                         // The channel stands where a platform would: the page's badge and its "open the app" find it.
                         .put("provider", channel)
                         .put("logo", logoOf(d)))

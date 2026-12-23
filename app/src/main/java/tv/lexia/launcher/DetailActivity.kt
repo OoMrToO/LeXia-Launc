@@ -419,6 +419,7 @@ class DetailActivity : Activity() {
         quality.visibility = View.GONE
         meta.addView(quality, ui.ll(w, w, left = 20))
         top.addView(meta, ui.ll(w, w, top = 20))
+        top.addView(storyNote(), ui.ll(w, w, top = 12))
         // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
         val voices = ui.hbox()
         voices.gravity = Gravity.CENTER_VERTICAL
@@ -544,6 +545,8 @@ class DetailActivity : Activity() {
         // Or one Gemini was not asked about yet (Smart): its Turkish summary and family note, once.
         if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) ||
                 (Smart.enabled && Smart.get(film) == null)) && film.id > 0) completeFromTmdb()
+        // Everything but where the story comes from (Listem, older records): that alone.
+        else if (film.based == null && film.id > 0 && !Fx.lite) completeFromTmdb(originsOnly = true)
         listBtn = act("", R.drawable.ic_plus) { toggleList() }
         // Held: kendi listeler ("Cuma geceleri"), apart from Listem.
         listBtn.setOnLongClickListener { MyLists.addTo(this, film); true }
@@ -897,6 +900,9 @@ class DetailActivity : Activity() {
         facts.addView(line)
         col.addView(facts, ui.ll(w, w, top = 16))
         introParts.add(facts)
+        val note = storyNote()
+        col.addView(note, ui.ll(w, w, top = 16))
+        introParts.add(note)
 
         introRow = ui.hbox()
         introRow.clipChildren = false
@@ -1333,6 +1339,7 @@ class DetailActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = found
                 seriesFacts = facts
+                showStoryNotes()
                 if (found.isNotEmpty()) {
                     WatchMarks.keepSeasons(playback, film.key, found)
                     updatePlayBtn()
@@ -2156,6 +2163,48 @@ class DetailActivity : Activity() {
         v.visibility = if (differs) View.VISIBLE else View.GONE
     }
 
+    /** The opening's and the page's own "İptal edildi" and "Gerçek olaylardan" ([storyNote]). */
+    private val storyNotes = ArrayList<LinearLayout>(2)
+
+    /**
+     * What to know before starting it: that a series was cancelled (its story may stop half way), and
+     * whether it is told from real events or a book. Nothing known, nothing shown.
+     */
+    private fun storyNote(): LinearLayout {
+        val box = ui.hbox()
+        box.gravity = Gravity.CENTER_VERTICAL
+        val stopped = ui.certBadge("İptal edildi")
+        val origin = ui.text("", 20, C.TEXT2, 500)
+        origin.maxLines = 1
+        origin.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+        box.addView(stopped, ui.ll(ui.wrap, ui.wrap, right = 16))
+        box.addView(origin, ui.ll(ui.wrap, ui.wrap))
+        storyNotes.add(box)
+        showStoryNotes()
+        return box
+    }
+
+    private fun showStoryNotes() {
+        val stopped = film.isSeries && (film.canceled || seriesFacts?.status == "Canceled")
+        val text = film.origin
+        for (box in storyNotes) {
+            val badge = box.getChildAt(0)
+            val origin = box.getChildAt(1) as TextView
+            // What comes in later (the page is already up) fades in.
+            fun show(v: View, on: Boolean) {
+                if (on && v.visibility != View.VISIBLE && box.isLaidOut) {
+                    v.alpha = 0f
+                    v.animate().alpha(1f).setDuration(260).start()
+                }
+                v.visibility = if (on) View.VISIBLE else View.GONE
+            }
+            origin.text = text
+            show(badge, stopped)
+            show(origin, text.isNotEmpty())
+            box.visibility = if (stopped || text.isNotEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
     // ---------- Scenes ----------
 
     /** Two pictures over [back] that take turns (cross-fade) showing the film's other scenes. */
@@ -2223,16 +2272,18 @@ class DetailActivity : Activity() {
     }
 
     /** The trailer, length and IMDb id of a title that came from TMDB without them; the button appears. */
-    private fun completeFromTmdb() {
+    private fun completeFromTmdb(originsOnly: Boolean = false) {
         val before = film
         Thread {
-            val full = (try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: before)
+            val full = if (originsOnly) (try { TmdbDiscover.origins(before) } catch (e: Exception) { null } ?: before)
+            else (try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: before)
                 .let { try { TmdbDiscover.learn(it) } catch (e: Exception) { it } }
             if (full === before) return@Thread
             runOnUiThread {
                 if (isFinishing || isDestroyed || film !== before) return@runOnUiThread
                 film = full
                 showOriginalName()
+                showStoryNotes()
                 // What Gemini added: the summary under "Hakkında" and the family note beside it.
                 if (before.overview.isBlank() && full.overview.isNotBlank()) aboutStory?.text = full.overview
                 if (::aboutFacts.isInitialized) addFamilyNote()

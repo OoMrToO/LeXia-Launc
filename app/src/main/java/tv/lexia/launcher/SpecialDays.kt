@@ -87,7 +87,7 @@ internal object SpecialDays {
     }
 
     /** TMDB's own number for a topic, by its exact name. */
-    private fun keyword(name: String): Int? {
+    internal fun keyword(name: String): Int? {
         val a = TmdbDiscover.json("search/keyword", mapOf("query" to name))?.optJSONArray("results") ?: return null
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
             .firstOrNull { it.optString("name").equals(name, ignoreCase = true) }?.optInt("id")?.takeIf { it > 0 }
