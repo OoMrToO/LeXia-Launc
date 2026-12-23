@@ -1259,16 +1259,18 @@ class ExploreActivity : Activity() {
                 more = { pg: Int -> TmdbDiscover.page(kind, pg, newest = true) })
             addSceneRow(today)
             addTiles(mine, today)
-            // To start now and see to the end: the one-season ones first.
-            val ended = today.filter { it.ended }
+            // To start now and see to the end: the one-season ones first; none that was cancelled half way.
+            val ended = today.filter { it.whole }
             addRow("Baştan sona izle: biten diziler",
                 newestFirst(ended.filter { it.seasons == 1 }) + newestFirst(ended.filter { it.seasons > 1 }))
             addRow("Yakında başlayacak diziler", upcoming, style = Style.WIDE,
                 more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) })
+            addTrueStories(today)
             return
         }
         addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
             more = { pg: Int -> TmdbDiscover.page(kind, pg, minScore = 8.0) })
+        addTrueStories(today)
         // One genre row, the owner's own (13 Aralık: the genres liked most; the list's most common
         // one while the taste is still unknown). All genres stay on the tiles.
         val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount()
@@ -1280,6 +1282,13 @@ class ExploreActivity : Activity() {
         for (name in genres) {
             addRow(name, newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
+    }
+
+    /** Told from real events: the day's own first, the best rated before, then TMDB's (23 Aralık). */
+    private fun addTrueStories(today: List<Pick>) {
+        val k = kind
+        addRow("Gerçek hikâyeler", today.filter { it.based?.contains("true") == true }.sortedByDescending { it.imdb },
+            style = Style.WIDE, more = { pg: Int -> TmdbDiscover.trueStories(k, pg) })
     }
 
     private enum class Style { POSTER, WIDE, ARRIVAL, DIGITAL, RANK, SOON }

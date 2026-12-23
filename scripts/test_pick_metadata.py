@@ -18,6 +18,28 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual("", pick.canonical_platform_name("Apple TV"))
         self.assertEqual("", pick.canonical_platform_name("Apple TV Store"))
 
+    def test_where_a_story_comes_from_and_a_series_stopped(self):
+        film = {"keywords": {"keywords": [{"name": "Based on True Story"}, {"name": "based on novel or book"}, {"name": "war"}]}}
+        self.assertEqual(["true", "book"], pick.based_on(film))
+        self.assertEqual(["book"], pick.based_on({"keywords": {"results": [{"name": "based on novel or book"}]}}))
+        self.assertEqual([], pick.based_on({"keywords": {"keywords": [{"name": "based on comic"}]}}))
+        self.assertEqual([], pick.based_on({}))
+
+        c = {"type": "tv", "kind": "Dizi", "rating": 7.0, "id": 5, "title": "Dizi", "overview": "", "backdrop": "/a.jpg", "year": "2024", "genres": ["Dram"]}
+        def made(status):
+            record = {"status": status, "keywords": {"results": [{"name": "based on true story"}]}}
+            with patch.object(pick, "tmdb", return_value=record), patch.object(pick, "trailers_of", return_value=[]), \
+                    patch.object(pick, "logo_of", return_value=""):
+                return pick.entry(c, {}, True)
+        self.assertEqual((True, True, ["true"]), tuple(made("Canceled").get(k) for k in ("ended", "canceled", "based")))
+        self.assertNotIn("canceled", made("Ended"))
+        self.assertTrue(made("Ended")["ended"])
+        self.assertNotIn("ended", made("Returning Series"))
+        # TMDB did not answer: not said to have none.
+        with patch.object(pick, "tmdb", side_effect=OSError), patch.object(pick, "trailers_of", return_value=[]), \
+                patch.object(pick, "logo_of", return_value=""):
+            self.assertNotIn("based", pick.entry(c, {}, True))
+
     def test_platform_memory_marks_only_real_arrivals(self):
         seen = {}
         pick.remember(seen, {"movie-1": 0, "movie-2": 0}, True, "2026-12-01", True)
