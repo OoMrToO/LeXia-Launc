@@ -155,9 +155,13 @@ internal object WatchMarks {
     /**
      * A poster's corners, the same on every page: "İzledin" for what is all watched, else where it was left; and
      * what was found for it ([TrMarks]; its quality only where the top right is [topFree]). Done again, the old
-     * ones go ([dressAgain]). True when it is all watched: "Yükselişte" has no place beside it.
+     * ones go ([dressAgain]). True when it is all watched: "Yükselişte" has no place beside it. Without [found],
+     * only what was watched; on a [narrow] poster the episode without "Sırada" (the two were cut).
      */
-    fun dress(ui: Ui, card: FrameLayout, p: Pick, store: MediaPlaybackStore, watched: Set<String>, topFree: Boolean = true): Boolean {
+    fun dress(
+        ui: Ui, card: FrameLayout, p: Pick, store: MediaPlaybackStore, watched: Set<String>, topFree: Boolean = true, found: Boolean = true,
+        narrow: Boolean = false
+    ): Boolean {
         val mark = of(store, p)
         val seen = p.key in watched || mark?.over == true
         for (i in card.childCount - 1 downTo 0) {
@@ -165,23 +169,25 @@ internal object WatchMarks {
             if (kind == MARK || seen && kind == RISING) card.removeViewAt(i)
         }
         val from = card.childCount
-        if (seen) addSeen(ui, card) else add(ui, card, mark)
-        if (seen || mark?.episode == null) TrMarks.addBadge(ui, card, p, aboveLine = !seen && mark?.fraction != null, topFree = topFree && !seen)
+        if (seen) addSeen(ui, card) else add(ui, card, mark, short = narrow)
+        if (found && (seen || mark?.episode == null)) TrMarks.addBadge(ui, card, p, aboveLine = !seen && mark?.fraction != null, topFree = topFree && !seen)
         for (i in from until card.childCount) card.getChildAt(i).setTag(R.id.lexia_mark, MARK)
-        card.setTag(R.id.lexia_mark, topFree)
+        card.setTag(R.id.lexia_mark, Dressed(p, topFree, found, narrow))
         return seen
     }
 
     /** Back from the player or a film's page: the posters under [root] dressed anew, in their places. */
     fun dressAgain(ui: Ui, root: View, store: MediaPlaybackStore, watched: Set<String>) {
-        val p = root.getTag(R.id.lexia_pick) as? Pick
-        val topFree = root.getTag(R.id.lexia_mark) as? Boolean
-        if (root is FrameLayout && p != null && topFree != null) {
-            dress(ui, root, p, store, watched, topFree)
+        val how = root.getTag(R.id.lexia_mark) as? Dressed
+        if (root is FrameLayout && how != null) {
+            dress(ui, root, how.pick, store, watched, how.topFree, how.found, how.narrow)
             return
         }
         if (root is ViewGroup) for (i in 0 until root.childCount) dressAgain(ui, root.getChildAt(i), store, watched)
     }
+
+    /** On a poster: how [dress] drew it, to draw it again. */
+    private class Dressed(val pick: Pick, val topFree: Boolean, val found: Boolean, val narrow: Boolean)
 
     private const val MARK = "mark"
     /** [Ui.risingBadge]. */
@@ -208,11 +214,11 @@ internal object WatchMarks {
      * lifts them over a strip already there ("Yeni bölüm çıktı"). Nothing for a finished film.
      */
     /** Returns the watched part's bar (to take the film's colour later), or null without one. */
-    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false): View? {
+    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false, short: Boolean = false): View? {
         state ?: return null
         val lift = if (aboveStrip) ui.u(30) else 0
         if (state.episode != null) {
-            val label = ui.text(if (state.fraction == null) "Sırada  ${state.episode}" else state.episode, 13, C.TEXT, 700)
+            val label = ui.text(if (state.fraction == null && !short) "Sırada  ${state.episode}" else state.episode, 13, C.TEXT, 700)
             label.maxLines = 1
             label.ellipsize = TextUtils.TruncateAt.END
             label.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)

@@ -54,7 +54,7 @@ internal object TrailerWatch {
      * Listem only the films not out yet and the series being watched ([SeriesMemory.wantsTrailers]).
      */
     internal fun watched(p: Prefs, memory: SeriesMemory): List<Pick> =
-        (p.reminders + p.watchlist.filter { wanted(it, p, memory) }).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+        (p.reminders.filter { it.key !in p.watched } + p.watchlist.filter { wanted(it, p, memory) }).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
 
     /** A new trailer of [t], in Listem, is worth telling. */
     private fun wanted(t: Pick, p: Prefs, memory: SeriesMemory): Boolean =

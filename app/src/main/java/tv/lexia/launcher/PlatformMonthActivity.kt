@@ -152,6 +152,22 @@ class PlatformMonthActivity : Activity() {
     /** Platform to the Listem films found there. */
     private var listed: Map<String, List<Pick>> = emptyMap()
     private var at = 0
+
+    private val playback by lazy { MediaPlaybackStore(this) }
+    private var seenChanges = MediaPlaybackStore.changes
+    /** Titles marked "İzledim", for the posters. */
+    private var watchedKeys: Set<String> = emptySet()
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the player or a film's page: the posters say what was watched since.
+        val watched = Prefs(this).watched
+        if (MediaPlaybackStore.changes == seenChanges && watched == watchedKeys) return
+        seenChanges = MediaPlaybackStore.changes
+        watchedKeys = watched
+        WatchMarks.dressAgain(ui, body, playback, watched)
+    }
+
     private val tr = Locale("tr", "TR")
 
     /** The chosen film's picture behind the page, softly changing as the remote moves. */
@@ -500,6 +516,7 @@ class PlatformMonthActivity : Activity() {
         // The light and glow every LeXia poster has when chosen.
         box.setTag(R.id.lexia_anim, Fx.decorate(ui, box, D.CARD))
         Img.load(this, "w500", p.poster, ui.u(150), img)
+        WatchMarks.dress(ui, box, p, playback, watchedKeys, found = false, narrow = true)
         box.layoutParams = ui.ll(ui.u(150), ui.u(225), right = 18)
         box.isFocusable = true
         return box

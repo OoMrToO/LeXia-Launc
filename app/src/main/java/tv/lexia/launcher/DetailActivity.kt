@@ -1178,6 +1178,7 @@ class DetailActivity : Activity() {
                     }
                     seriesBox.addView(rowOf(row), rowParams())
                     seriesBox.visibility = View.VISIBLE
+                    markSimilar()
                 }
             }
         }.start()
@@ -1695,6 +1696,28 @@ class DetailActivity : Activity() {
         }.start()
     }
 
+    /** The cards of "Benzer filmler" and of the film series, with their films. */
+    private val similarCards = ArrayList<Pair<Pick, FrameLayout>>()
+
+    /**
+     * "İzledin", or where it was left, on the cards of [similarCards] (23 Aralık: of a film series, which ones were
+     * watched was not said). Looked up off the main thread, after the page is there and each time it is back.
+     */
+    private fun markSimilar() {
+        val cards = similarCards.toList()
+        if (cards.isEmpty()) return
+        Perf.later("similar-marks") {
+            val watched = prefs.watched
+            val known = cards.filter { (p, _) -> p.key in watched || WatchMarks.of(playback, p) != null }.toSet()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                // One dressed before and not known any more: its mark goes.
+                for (c in cards) if (c in known || c.second.getTag(R.id.lexia_mark) != null)
+                    WatchMarks.dress(ui, c.second, c.first, playback, watched, found = false)
+            }
+        }
+    }
+
     private fun similarCard(p: Pick): View {
         val col = ui.vbox()
         col.clipChildren = false
@@ -1708,6 +1731,7 @@ class DetailActivity : Activity() {
         card.addView(img, ui.fl(ui.match, ui.match))
         Img.load(this, "w780", p.backdrop, ui.u(360), img)
         val fx = Fx.decorate(ui, card, D.CARD)
+        similarCards.add(p to card)
         // As the episode cards: the name, then a quiet line (year · IMDb).
         val title = ui.text(p.title, 18, C.TEXT, 600)
         title.maxLines = 2
@@ -2308,6 +2332,7 @@ class DetailActivity : Activity() {
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()
+        markSimilar()
         // On an episode card, back from the player that went on to later episodes: that one, in its season.
         val returned = EpisodeReturn.target(window.decorView.findFocus()?.tag as? String, lastAtPause, playback.last(film.key), episodeList)
         if (returned != null && returned.season != shownSeason && ::seasonRow.isInitialized) {
