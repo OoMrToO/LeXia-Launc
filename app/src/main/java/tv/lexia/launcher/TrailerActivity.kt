@@ -1133,7 +1133,10 @@ class TrailerActivity : Activity() {
             var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
             // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part inside its frame.
             ${TrailerTrim.JS}
-            var begun=false,from=0,to=0,turn=0,soon=null;
+            var begun=false,from=0,to=0,turn=0,soon=null,who='',what='',long=0;
+            // YouTube knows the length exactly only once the trailer plays: the cut follows it.
+            function sized(){var len=0;try{len=player.getDuration();}catch(x){}if(!(cut>0)||!(len>0)||len===long)return;
+              long=len;var tr=lexiaTrim(who,what,len);cut=tr.to;to=tr.framed?tr.to:0;}
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
             // ending: the pause made here to cut the end card is not the viewer's (it would draw the pause look over the end).
@@ -1141,7 +1144,7 @@ class TrailerActivity : Activity() {
             function left(){return cut>0&&player&&player.getPlayerState()===1?cut-player.getCurrentTime():99;}
             function atEnd(){try{if(left()<=0.05){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}}
             // Looked at once a second; in the last one, just as the card would come up.
-            setInterval(function(){atEnd();try{var l=left();clearTimeout(soon);if(l<1.1)soon=setTimeout(atEnd,l*1000);}catch(x){}},1000);
+            setInterval(function(){sized();atEnd();try{var l=left();clearTimeout(soon);if(l<1.1)soon=setTimeout(atEnd,l*1000);}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
@@ -1154,7 +1157,7 @@ class TrailerActivity : Activity() {
                   onStateChange:function(e){if(i!==cur)return;
                     if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
                       var len=0,now=0;try{len=e.target.getDuration();now=e.target.getCurrentTime()||0;}catch(x){}
-                      var tr=lexiaTrim(a,d.title,len);cut=tr.to;from=tr.from;to=tr.framed?tr.to:0;
+                      who=a;what=d.title;long=len;var tr=lexiaTrim(a,d.title,len);cut=tr.to;from=tr.from;to=tr.framed?tr.to:0;
                       if(!begun){begun=true;
                         // Past the channel's logo while the film's picture still covers the screen; told once the film itself plays.
                         if(now<from-0.3||(to>0&&now>=to-1)){var n=turn;e.target.seekTo(from,true);

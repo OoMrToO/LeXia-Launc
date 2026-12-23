@@ -249,7 +249,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED && mine == token) finish(mine)
+                // Over: its last frame stands while it melts away.
+                if (state == Player.STATE_ENDED && mine == token) if (texture.alpha > 0f) endSoftly(mine) else finish(mine)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -304,9 +305,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     }
 
     /**
-     * The end, softly: a little before the trailer's last seconds (often black frames or a studio
-     * card) the picture comes forward a touch and melts into the film's still, the sound going with
-     * it, instead of cutting back to the picture at once (TV, 29 Kasım).
+     * The end, softly: on the trailer's last frame the picture comes forward a touch and melts into
+     * the film's still, instead of cutting back to the picture at once (TV, 29 Kasım). Never before
+     * it: "şu tarihte sinemalarda" stands in those last seconds (kullanıcı, 23 Aralık).
      */
     private fun watchEnd(mine: Int) {
         stage.postDelayed(object : Runnable {
@@ -315,13 +316,14 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 val p = player ?: return
                 // The end card ("SUBSCRIBE", "abone ol") is not shown: the trailer ends where it starts.
                 val end = shownSource?.let { TrailerTrim.end(it.channel, it.title, p.duration, it.endAt) }
-                    ?.takeIf { it > 0 }?.coerceAtMost(p.duration) ?: p.duration
-                val left = end - p.currentPosition
-                if (p.duration > 10_000 && left <= END_FADE_MS) {
+                    ?: 0L
+                val left = untilCut(p.currentPosition, p.duration, end)
+                if (left == 0L) {
+                    p.playWhenReady = false
                     endSoftly(mine)
                     return
                 }
-                stage.postDelayed(this, 250)
+                stage.postDelayed(this, minOf(250L, left ?: 250L))
             }
         }, 1_000)
     }
@@ -333,7 +335,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (onWeb) {
             val w = web.view ?: return finish(mine)
             onShowing?.invoke(false)
-            if (webHeard) web.volume(0f, 1_400)
+            if (webHeard) web.volume(0f, 500)
             w.animate().cancel()
             val base = maxOf(1f, web.shrink)
             w.animate().alpha(0f).scaleX(base * 1.04f).scaleY(base * 1.04f).setDuration(1_600)
@@ -442,8 +444,13 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 
         private const val SOUND_AFTER_MS = 4_000L
-        /** How long before the trailer's end its picture starts melting into the film's still. */
-        private const val END_FADE_MS = 2_500L
+
+        /**
+         * How long until the trailer is cut at [end], all in ms: 0 now; null when it plays to its own
+         * end (no card there, a very short video, or its length is not known yet).
+         */
+        internal fun untilCut(position: Long, duration: Long, end: Long): Long? =
+            if (duration <= 10_000L || end <= 0L || end >= duration) null else maxOf(0L, end - position)
         private const val SOUND_LEVEL = 0.7f
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
         private const val STUTTER_FRAMES = 40
