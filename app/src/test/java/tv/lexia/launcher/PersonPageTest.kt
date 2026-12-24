@@ -2,7 +2,9 @@ package tv.lexia.launcher
 
 import android.app.Application
 import android.content.Intent
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -45,8 +47,14 @@ class PersonPageTest {
                 check(texts.any { it.text.toString() == "NB" && it.visibility == View.VISIBLE }) { "The initials should stand in the photo's place" }
                 val graded = views.filterIsInstance<ImageView>().count { it.colorFilter != null }
                 check(graded >= 1) { "The picture behind should have the cinema colour" }
-                val radial = views.count { (it.background as? GradientDrawable)?.gradientType == GradientDrawable.RADIAL_GRADIENT }
-                check(radial >= 1) { "The cinema screen's edge should be there" }
+                // Drawn alone: up on the right, where no other shade falls, the corner is darker than the side.
+                val shade = views.filterIsInstance<Shade>().single()
+                val drawn = Bitmap.createBitmap(shade.width, shade.height, Bitmap.Config.ARGB_8888)
+                shade.draw(Canvas(drawn))
+                fun cover(x: Float, y: Float) = Color.alpha(drawn.getPixel((x * drawn.width).toInt(), (y * drawn.height).toInt()))
+                check(cover(0.99f, 0.01f) > cover(0.99f, 0.3f) + 10) {
+                    "The cinema screen's edge should be there: ${cover(0.99f, 0.01f)} against ${cover(0.99f, 0.3f)}"
+                }
             }
         }
     }
