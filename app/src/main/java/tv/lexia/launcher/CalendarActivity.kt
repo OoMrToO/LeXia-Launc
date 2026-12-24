@@ -101,7 +101,11 @@ class CalendarActivity : Activity() {
         trailerStage.alpha = 0.7f
         frame.addView(trailerStage, ui.fl(m, (screenH * 0.72f).toInt()))
         trailer = HeroTrailer(this, trailerStage)
-        trailer.onShowing = { on -> if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start() }
+        trailer.onShowing = { on ->
+            if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start()
+            // It gathers more of itself: the film's picture meanwhile, not a dark page.
+            else if (trailer.waiting) front?.animate()?.alpha(0.55f)?.setDuration(D.MED)?.start()
+        }
         // As the home screen (HomeLook): dark from the right, where the chosen card's words stand.
         val side = View(this)
         side.background = HomeLook.rightShade(ui)

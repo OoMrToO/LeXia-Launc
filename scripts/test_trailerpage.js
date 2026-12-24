@@ -16,25 +16,33 @@ const cut = (text, a, b) => {
   return text.slice(from + a.length, text.indexOf(b, from + a.length));
 };
 const SUBS = cut(heroWeb, 'const val SUBS_JS = """', '"""');
+const FLOW = cut(heroWeb, 'const val FLOW_JS = """', '"""');
 
 /** TrailerTrim.JS with its Kotlin numbers filled in. */
 const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
 const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
   .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = ([\\d_]+)`))[1].replace(/_/g, ""));
 
-/** The page as the TV loads it with [first] at [start], and a fake YouTube that is ready when told. */
-function open(first, start = 0, video = {}) {
-  const v = { author: "Netflix", title: "Fragman", length: 120, now: start, state: -1, ...video };
-  const timers = [];
-  const every = [];
+/** The page's script as the TV loads it with [first] at [start]. */
+function pageScript(first, start) {
   const script = cut(page, '<script src="https://www.youtube.com/iframe_api"></script>', "</script></body>")
     .replace("<script>", "")
     .replace("${jsId(id)}", () => first)
     .replace("$start", () => String(start))
     .replace("${currentTrailerDubbed()}", () => "false")
     .replace("${HeroWeb.SUBS_JS}", () => SUBS)
+    .replace("${HeroWeb.FLOW_JS}", () => FLOW)
     .replace("${TrailerTrim.JS}", () => TRIM);
   assert.ok(!script.includes("${"), "a Kotlin value this test does not fill in");
+  return script;
+}
+
+/** The page as the TV loads it with [first] at [start], and a fake YouTube that is ready when told. */
+function open(first, start = 0, video = {}) {
+  const v = { author: "Netflix", title: "Fragman", length: 120, now: start, state: -1, ...video };
+  const timers = [];
+  const every = [];
+  const script = pageScript(first, start);
   const calls = [];
   const players = {};
   const boxes = { w0: { style: {} }, w1: { style: {} } };
@@ -235,4 +243,307 @@ test("the next trailer in the same player: its logo is passed too", () => {
   assert.strictEqual(p.title(), "");
   p.state(1);
   assert.ok(p.title().startsWith("p|"));
+});
+
+// kullanıcı, 24 Aralık (TV fotoğrafı): the trailer stuck, and YouTube's title, "Diğer videolar" and logo
+// stood on the screen. Against the player as it really behaves (youtube_sim.js).
+const { simulate, whole } = require("./youtube_sim.js");
+const box = () => ({ w0: { style: { top: "-20vh", height: "140vh" } }, w1: { style: { top: "-20vh" } } });
+const PLAYER = "player";
+const real = (o = {}) => simulate(pageScript("oAmCTknTA6I", 0), { boxes: box(), ...o });
+
+test("the trailer sticks: the film's picture covers it, and it goes on where it was, with nothing of YouTube's on it", () => {
+  const p = real();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 1;
+  assert.ok(p.until(p.covered, 5), "covered soon after it stuck");
+  const at = p.at();
+  p.go(6);
+  p.yt.rate = 3;
+  assert.ok(p.until(() => !p.covered(), 9), "back within 9 s of the line's return");
+  assert.strictEqual(p.yt.pace, 1, "at its own speed");
+  const back = p.clock();
+  p.go(15);
+  assert.deepStrictEqual(p.said(), ["p", "w", "c"]);
+  assert.strictEqual(whole(p.seen), "");
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), [], "YouTube's words on the screen");
+  const after = p.seen.filter((s) => s.now > back);
+  assert.ok(Math.abs(after[0].pos - at) < 0.3, `went on at ${after[0].pos}, stuck at ${at}`);
+  assert.deepStrictEqual(after.filter((s) => s.sign), [], "its sign in the middle");
+  assert.ok(after[10].captions, "the captions are back with the picture");
+});
+
+test("a slow line: one longer wait, not one after another", () => {
+  const p = real();
+  p.go(12);
+  p.yt.end = p.yt.pos + 0.5;
+  p.yt.rate = 0.6;
+  assert.ok(p.until(p.covered, 10));
+  assert.ok(p.until(() => !p.covered(), 40));
+  const from = p.clock();
+  p.until(p.covered, 30);
+  assert.ok(p.clock() - from >= 15000, `stuck again after ${p.clock() - from} ms`);
+  assert.strictEqual(whole(p.seen), "");
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+});
+
+test("a very slow line: it does not wait for ever, and nothing is skipped or seen twice", () => {
+  for (const [rate, most] of [[0.25, 20], [0.08, 45]]) {
+    const p = real();
+    p.go(12);
+    p.yt.end = p.yt.pos + 0.2;
+    p.yt.rate = rate;
+    assert.ok(p.until(p.covered, 10));
+    assert.ok(p.until(() => !p.covered(), most), `at ${rate}`);
+    p.go(1);
+    assert.strictEqual(whole(p.seen), "", `at ${rate}`);
+  }
+});
+
+test("a player that does not tell how much is loaded is not waited for", () => {
+  const p = real({ tells: false });
+  assert.ok(p.until(() => !p.covered(), 1.5));
+});
+
+test("it starts once some seconds of it are here, and at once on a good line", () => {
+  const slow = real({ rate: 1.5 });
+  assert.ok(slow.until(() => !slow.covered(), 12));
+  assert.ok(slow.yt.end - slow.yt.pos >= 4, `only ${(slow.yt.end - slow.yt.pos).toFixed(1)} s ahead`);
+  slow.go(20);
+  assert.deepStrictEqual(slow.said(), ["p"]);
+  assert.ok(slow.seen[0].pos < 1.5, "from its first second");
+  assert.strictEqual(slow.yt.pace, 1);
+  const good = real();
+  assert.ok(good.until(() => !good.covered(), 1.5), "a good line does not wait");
+  good.go(8);
+  assert.strictEqual(whole(good.seen), "");
+});
+
+test("little comes: it starts with two seconds in hand, and nothing at all is not shown", () => {
+  const p = real({ rate: 0.6 });
+  assert.ok(p.until(() => !p.covered(), 12));
+  assert.ok(p.yt.end - p.yt.pos >= 2, `only ${(p.yt.end - p.yt.pos).toFixed(1)} s ahead`);
+  const none = real();
+  none.yt.rate = 0;
+  none.yt.end = 1;
+  none.go(30);
+  assert.deepStrictEqual(none.said(), []);
+});
+
+test("even a blink is covered: YouTube's sign would stand in the middle for four seconds after it", () => {
+  const p = real();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.go(0.8);
+  p.yt.rate = 40;
+  p.go(15);
+  assert.deepStrictEqual(p.said(), ["p", "w", "c"]);
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  assert.deepStrictEqual(p.seen.filter((s) => s.now > 21500 && s.sign), []);
+  assert.strictEqual(whole(p.seen), "");
+  assert.ok(p.seen.at(-1).captions, "the captions come back");
+});
+
+test("captions found while it waits do not bring YouTube's words in", () => {
+  const p = real({ captions: true, rate: 40 });
+  p.until(() => !p.covered(), 3);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.1;
+  p.go(0.2);
+  p.run("subs(" + PLAYER + ")");
+  p.go(5);
+  p.yt.rate = 40;
+  p.go(12);
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  assert.strictEqual(whole(p.seen), "");
+});
+
+function stuck(at = 20) {
+  const p = real();
+  p.go(at);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  return p;
+}
+
+test("the bar stands where the trailer stuck while its last seconds play unseen", () => {
+  const p = stuck();
+  const at = p.at();
+  p.yt.rate = 5;
+  while (p.covered()) { p.go(0.1); if (p.covered()) assert.ok(Math.abs(parseFloat(p.run("place()")) - at) < 0.1); }
+});
+
+test("OK while it waits pauses it there; OK again goes on from there", () => {
+  for (const wait of [0.2, 2, 5]) {
+    const p = stuck();
+    const at = p.at();
+    p.yt.rate = 2;
+    p.go(wait);
+    if (!p.covered()) continue;
+    p.run("toggle()");
+    assert.strictEqual(p.heard.at(-1)[1], "pause", `after ${wait} s`);
+    p.go(10);
+    assert.strictEqual(p.yt.playing, false, "stays paused");
+    assert.ok(Math.abs(p.yt.pos - at) < 0.2);
+    p.run("toggle()");
+    p.go(8);
+    assert.ok(p.heard.at(-1)[1].startsWith("p|") || p.heard.at(-1)[1].startsWith("q:"));
+    assert.ok(p.yt.pos > at + 5);
+    assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  }
+});
+
+test("skipping while it waits skips from where it stuck", () => {
+  const p = stuck(40);
+  const at = p.at();
+  p.yt.rate = 20;
+  p.go(1);
+  p.run("seek(-10)");
+  p.go(1.5);
+  assert.ok(!p.covered());
+  assert.ok(Math.abs(p.yt.pos - (at - 10)) < 2, `${p.yt.pos} from ${at}`);
+  assert.ok(p.yt.playing);
+});
+
+test("pausing, going on and skipping keep YouTube's words outside the screen", () => {
+  const p = real();
+  p.go(12);
+  for (const js of ["toggle()", "toggle()", "seek(10)", "seek(-10)", "toggle()", "seek(30)", "toggle()"]) { p.run(js); p.go(1.3); }
+  p.go(8);
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  assert.ok(!p.said().includes("w"), "the viewer's own skip is not a trailer that stuck");
+  assert.ok(p.seen.at(-1).captions);
+});
+
+test("leaving while it waits: nothing plays behind Home, and it goes on after", () => {
+  for (const at of [0.1, 20]) {
+    const p = real({ rate: at < 1 ? 1 : 40 });
+    p.go(at < 1 ? 1.2 : at);
+    if (at >= 1) { p.yt.rate = 0; p.yt.end = p.yt.pos + 0.2; assert.ok(p.until(p.covered, 5)); p.yt.rate = 40; }
+    p.run("lexiaAway=rest()");
+    p.go(15);
+    assert.strictEqual(p.yt.playing, false, `left at ${at}`);
+    p.run("if(lexiaAway){lexiaAway=false;goOn();}");
+    p.go(8);
+    assert.ok(p.yt.playing);
+    assert.ok(!p.covered());
+  }
+});
+
+test("the next trailer asked for while this one waits starts clean", () => {
+  const p = stuck();
+  p.run("play('BBBBBBBBBBB')");
+  p.yt.rate = 40;
+  p.go(6);
+  assert.ok(!p.covered());
+  assert.ok(p.yt.pos > 4 && p.yt.pos < 6.5, `at ${p.yt.pos}`);
+  assert.strictEqual(p.yt.volume, 100);
+});
+
+test("the remote's own Pause and Play keys work while it waits, and after", () => {
+  const p = stuck();
+  const at = p.at();
+  p.run("playNow()");
+  p.go(1);
+  assert.ok(p.covered(), "Play does not break the wait");
+  p.run("pauseNow()");
+  assert.strictEqual(p.heard.at(-1)[1], "pause");
+  p.yt.rate = 40;
+  p.go(5);
+  assert.strictEqual(p.yt.playing, false);
+  p.run("playNow()");
+  p.go(3);
+  assert.ok(p.yt.playing && !p.covered());
+  assert.ok(p.yt.pos > at + 2);
+  p.run("pauseNow()");
+  p.go(0.2);
+  assert.strictEqual(p.yt.playing, false);
+});
+
+test("let go while it waits (LeXia's own player takes over): it does not start by itself", () => {
+  const p = stuck();
+  p.run("halt()");
+  p.yt.rate = 40;
+  p.go(20);
+  assert.strictEqual(p.yt.playing, false);
+  assert.deepStrictEqual(p.said(), ["p", "w"]);
+});
+
+test("a trailer picked up from the middle goes back no further than where it was picked up", () => {
+  const p = real({ rate: 3 });
+  p.go(6);
+  p.run("seek(60)");
+  p.go(2);
+  const from = p.yt.pos;
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.yt.rate = 20;
+  let low = 999;
+  while (p.covered()) { p.go(0.1); low = Math.min(low, p.yt.pos); }
+  assert.ok(low >= from - 2.5, `back to ${low}, what is loaded starts at about ${from - 2}`);
+});
+
+test("the viewer's own skip may take a moment: the picture does not jump in front of it", () => {
+  const p = real();
+  p.go(12);
+  p.yt.seekMs = 700;
+  p.run("seek(10)");
+  p.go(8);
+  assert.deepStrictEqual(p.said().filter((m) => m !== "p"), []);
+  p.yt.seekMs = 60_000;
+  p.run("seek(10)");
+  p.go(3);
+  assert.ok(p.covered(), "one that does not come is covered");
+});
+
+test("a skip that does not come: it waits where the viewer went, not where they came from", () => {
+  const p = real({ rate: 3 });
+  p.go(6);
+  const from = p.at();
+  p.yt.rate = 1.5;
+  p.yt.seekMs = 1200;
+  p.run("seek(60)");
+  assert.ok(p.until(p.covered, 3));
+  assert.ok(Math.abs(parseFloat(p.run("place()")) - from - 60) < 1, `the bar at ${p.run("place()")}`);
+  p.yt.seekMs = 250;
+  assert.ok(p.until(() => !p.covered(), 20));
+  assert.ok(p.yt.end - p.yt.pos >= 4, "with some seconds in hand");
+  assert.ok(Math.abs(p.yt.pos - from - 60) < 1, `at ${p.yt.pos}`);
+});
+
+test("skips one after another add up, though YouTube still tells the old place", () => {
+  const p = real();
+  p.go(10);
+  const from = p.at();
+  for (let i = 0; i < 3; i++) { p.run("seek(10)"); p.go(0.1); }
+  p.go(2);
+  assert.ok(Math.abs(p.yt.pos - from - 30) < 3, `at ${p.yt.pos}, from ${from}`);
+});
+
+test("OK, then OK again while nothing comes: the second one goes on, it does not pause once more", () => {
+  const p = real({ rate: 3 });
+  p.go(6);
+  p.yt.rate = 0;
+  p.run("seek(60)");
+  assert.ok(p.until(p.covered, 3));
+  p.go(3);
+  p.run("toggle()");
+  assert.strictEqual(p.heard.at(-1)[1], "pause");
+  assert.strictEqual(p.yt.playing, false);
+  p.go(2);
+  assert.strictEqual(p.yt.state, 3, "YouTube still says it waits");
+  p.run("toggle()");
+  assert.strictEqual(p.yt.playing, true);
+  p.yt.rate = 40;
+  p.go(3);
+  assert.ok(p.yt.playing && p.yt.state === 1);
+  p.run("toggle()");
+  p.go(1);
+  assert.strictEqual(p.yt.playing, false, "and pauses again when asked");
+  // Paused by the viewer, leaving and coming back does not start it.
+  assert.strictEqual(p.run("rest()"), false);
 });

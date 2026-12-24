@@ -32,6 +32,10 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     var active = false
         private set
 
+    /** The embedded player gathers more of the trailer (it stuck): the page's own picture shows meanwhile. */
+    var waiting = false
+        private set
+
     /**
      * The picture's height: 720 is light for weaker TVs; the home screen asks 1080 (its trailer
      * takes the whole screen) until the TV is seen to drop frames, see [onStutter].
@@ -104,7 +108,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** The trailer playing now (its YouTube key) and how far in, in seconds; null when none is on screen. */
     fun where(): Pair<String, Int>? {
-        if (onWeb) return if (current.isBlank() || web.view?.alpha == 0f) null else current to web.at
+        if (onWeb) return if (current.isBlank() || !webShown) null else current to web.at
         val p = player ?: return null
         if (view == null || current.isBlank()) return null
         return current to (p.currentPosition / 1000L).toInt()
@@ -116,6 +120,10 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private val web = HeroWeb(activity, stage)
     private var onWeb = false
     private var webHeard = false
+    private var webShown = false
+
+    /** It waited this long for the rest of it (no internet): the picture stays. */
+    private val waitedOut = Runnable { if (waiting) finish(token) }
 
     /**
      * YouTube's own captions in the embedded player follow LeXia's rule for its own (SaverActivity,
@@ -191,6 +199,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private fun playWeb(id: String, mine: Int) {
         onWeb = true
         webHeard = false
+        webShown = false
         withSound = sound || soundOnKey
         web.onPlaying = playing@{ channel ->
             if (mine != token) return@playing
@@ -205,17 +214,19 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 return@playing
             }
             val v = web.view ?: return@playing
-            if (v.alpha == 0f) {
+            if (!webShown) {
+                webShown = true
                 v.animate().alpha(1f).setDuration(1400).start()
                 onShowing?.invoke(true)
                 web.watchFrames()
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
             }
         }
+        web.onWait = { on -> if (mine == token && webShown) wait(on) }
         web.onEnd = { if (mine == token) endSoftly(mine) }
         web.onError = {
             if (mine == token) {
-                val alt = if (web.view?.alpha == 0f) nextOne(current) else null
+                val alt = if (!webShown) nextOne(current) else null
                 if (alt != null) begin(alt) else finish(mine)
             }
         }
@@ -225,7 +236,26 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             return
         }
         // Nothing showed in 20 seconds (embedding off, no connection): the picture stays.
-        stage.postDelayed({ if (mine == token && onWeb && web.view?.alpha == 0f) finish(mine) }, 20_000)
+        // One that gathers its first seconds is on its way: a while longer.
+        fun nothing() = mine == token && onWeb && !webShown
+        stage.postDelayed({
+            if (nothing()) if (web.coming) stage.postDelayed({ if (nothing()) finish(mine) }, 10_000) else finish(mine)
+        }, 20_000)
+    }
+
+    /**
+     * The embedded trailer stuck (kullanıcı, 24 Aralık, TV fotoğrafı): YouTube's player goes from the
+     * screen at once and the page's own picture shows, until it goes on just where it was.
+     */
+    private fun wait(on: Boolean) {
+        if (on == waiting) return
+        val v = web.view ?: return
+        waiting = on
+        stage.removeCallbacks(waitedOut)
+        if (on) stage.postDelayed(waitedOut, WAIT_MS)
+        v.animate().cancel()
+        v.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 250L else 700L).start()
+        onShowing?.invoke(!on)
     }
 
     private fun play(source: TrailerSource, mine: Int) {
@@ -405,7 +435,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         }
         onCues?.invoke(emptyList())
         if (onWeb) {
-            if (web.view?.alpha?.let { it > 0f } == true) onShowing?.invoke(false)
+            if (!waiting && web.view?.alpha?.let { it > 0f } == true) onShowing?.invoke(false)
+            waiting = false
+            stage.removeCallbacks(waitedOut)
             if (webHeard) web.volume(0f, 400)
             web.stop()
             onWeb = false
@@ -460,6 +492,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 
         private const val SOUND_AFTER_MS = 4_000L
+
+        /** The longest wait for the rest of a trailer that stuck. */
+        private const val WAIT_MS = 45_000L
 
         /**
          * How long until the trailer is cut at [end], all in ms: 0 now; null when it plays to its own

@@ -101,6 +101,8 @@ class WeekendActivity : Activity() {
 
     private lateinit var backA: ImageView
     private lateinit var backB: ImageView
+    /** The one of the two that holds the film chosen now. */
+    private var shownBack: ImageView? = null
     private lateinit var segments: LinearLayout
     private lateinit var label: TextView
     private lateinit var heading: TextView
@@ -172,7 +174,11 @@ class WeekendActivity : Activity() {
         // The cinema screen's edge over the picture and its trailer, as on the film page.
         frame.addView(Fx.vignette(this), ui.fl(m, m))
         trailer = HeroTrailer(this, trailerStage)
-        trailer.onShowing = { on -> if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start() }
+        trailer.onShowing = { on ->
+            if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start()
+            // It gathers more of itself: the film's picture meanwhile, not a dark page.
+            else if (trailer.waiting) shownBack?.animate()?.alpha(1f)?.setDuration(D.MED)?.start()
+        }
         val side = View(this)
         // As the home screen (HomeLook): dark from the right, where the words stand.
         side.background = HomeLook.rightShade(ui)
@@ -666,6 +672,7 @@ class WeekendActivity : Activity() {
                 val front = if (backA.alpha >= backB.alpha) backA else backB
                 val back = if (front === backA) backB else backA
                 back.setImageBitmap(b)
+                shownBack = back
                 (back.parent as? FrameLayout)?.let { parent ->
                     // Keep the pictures under the shades and text.
                     parent.removeView(back)

@@ -15,6 +15,7 @@ function constant(name) {
   return source.slice(from, source.indexOf('"""', from));
 }
 const SUBS = constant("SUBS_JS");
+const FLOW = constant("FLOW_JS");
 const PAGE = constant("PAGE_JS");
 
 /** TrailerTrim.JS with its Kotlin numbers filled in. */
@@ -73,7 +74,7 @@ function page(first, start = 0, video = {}) {
     clearTimeout: (n) => { if (waits[n - 1]) waits[n - 1] = null; },
   };
   vm.createContext(ctx);
-  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${TRIM}\n${PAGE}`, ctx);
+  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${FLOW}\n${TRIM}\n${PAGE}`, ctx);
   return {
     ctx,
     calls,
@@ -388,4 +389,187 @@ test("the next trailer in the same player: its logo is passed too", () => {
   assert.strictEqual(told(p).length, 1);
   p.state(1);
   assert.strictEqual(told(p).length, 2);
+});
+
+// kullanıcı, 24 Aralık (TV fotoğrafı): the trailer stuck, and YouTube's title, "Diğer videolar" and logo
+// stood on the screen. Against the player as it really behaves (youtube_sim.js).
+const { simulate, whole } = require("./youtube_sim.js");
+const box = () => ({ w: { style: { top: "-20vh", height: "140vh" } } });
+const PLAYER = "pl";
+const real = (o = {}) => simulate(`var subsOn=true,want={v:'oAmCTknTA6I',s:0};\n${SUBS}\n${FLOW}\n${TRIM}\n${PAGE}`, { boxes: box(), ...o });
+
+test("the trailer sticks: the film's picture covers it, and it goes on where it was, with nothing of YouTube's on it", () => {
+  const p = real();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 1;
+  assert.ok(p.until(p.covered, 5), "covered soon after it stuck");
+  const at = p.at();
+  p.go(6);
+  p.yt.rate = 3;
+  assert.ok(p.until(() => !p.covered(), 9), "back within 9 s of the line's return");
+  assert.strictEqual(p.yt.pace, 1, "at its own speed");
+  const back = p.clock();
+  p.go(15);
+  assert.deepStrictEqual(p.said(), ["p", "w", "c"]);
+  assert.strictEqual(whole(p.seen), "");
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), [], "YouTube's words on the screen");
+  const after = p.seen.filter((s) => s.now > back);
+  assert.ok(Math.abs(after[0].pos - at) < 0.3, `went on at ${after[0].pos}, stuck at ${at}`);
+  assert.deepStrictEqual(after.filter((s) => s.sign), [], "its sign in the middle");
+  assert.ok(after[10].captions, "the captions are back with the picture");
+});
+
+test("a slow line: one longer wait, not one after another", () => {
+  const p = real();
+  p.go(12);
+  p.yt.end = p.yt.pos + 0.5;
+  p.yt.rate = 0.6;
+  assert.ok(p.until(p.covered, 10));
+  assert.ok(p.until(() => !p.covered(), 40));
+  const from = p.clock();
+  p.until(p.covered, 30);
+  assert.ok(p.clock() - from >= 15000, `stuck again after ${p.clock() - from} ms`);
+  assert.strictEqual(whole(p.seen), "");
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+});
+
+test("a very slow line: it does not wait for ever, and nothing is skipped or seen twice", () => {
+  for (const [rate, most] of [[0.25, 20], [0.08, 45]]) {
+    const p = real();
+    p.go(12);
+    p.yt.end = p.yt.pos + 0.2;
+    p.yt.rate = rate;
+    assert.ok(p.until(p.covered, 10));
+    assert.ok(p.until(() => !p.covered(), most), `at ${rate}`);
+    p.go(1);
+    assert.strictEqual(whole(p.seen), "", `at ${rate}`);
+  }
+});
+
+test("a player that does not tell how much is loaded is not waited for", () => {
+  const p = real({ tells: false });
+  assert.ok(p.until(() => !p.covered(), 1.5));
+});
+
+test("it starts once some seconds of it are here, and at once on a good line", () => {
+  const slow = real({ rate: 1.5 });
+  assert.ok(slow.until(() => !slow.covered(), 12));
+  assert.ok(slow.yt.end - slow.yt.pos >= 4, `only ${(slow.yt.end - slow.yt.pos).toFixed(1)} s ahead`);
+  slow.go(20);
+  assert.deepStrictEqual(slow.said(), ["p"]);
+  assert.ok(slow.seen[0].pos < 1.5, "from its first second");
+  assert.strictEqual(slow.yt.pace, 1);
+  const good = real();
+  assert.ok(good.until(() => !good.covered(), 1.5), "a good line does not wait");
+  good.go(8);
+  assert.strictEqual(whole(good.seen), "");
+});
+
+test("little comes: it starts with two seconds in hand, and nothing at all is not shown", () => {
+  const p = real({ rate: 0.6 });
+  assert.ok(p.until(() => !p.covered(), 12));
+  assert.ok(p.yt.end - p.yt.pos >= 2, `only ${(p.yt.end - p.yt.pos).toFixed(1)} s ahead`);
+  const none = real();
+  none.yt.rate = 0;
+  none.yt.end = 1;
+  none.go(30);
+  assert.deepStrictEqual(none.said(), []);
+});
+
+test("even a blink is covered: YouTube's sign would stand in the middle for four seconds after it", () => {
+  const p = real();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.go(0.8);
+  p.yt.rate = 40;
+  p.go(15);
+  assert.deepStrictEqual(p.said(), ["p", "w", "c"]);
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  assert.deepStrictEqual(p.seen.filter((s) => s.now > 21500 && s.sign), []);
+  assert.strictEqual(whole(p.seen), "");
+  assert.ok(p.seen.at(-1).captions, "the captions come back");
+});
+
+test("captions found while it waits do not bring YouTube's words in", () => {
+  const p = real({ captions: true, rate: 40 });
+  p.until(() => !p.covered(), 3);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.1;
+  p.go(0.2);
+  p.run("subs(" + PLAYER + ")");
+  p.go(5);
+  p.yt.rate = 40;
+  p.go(12);
+  assert.deepStrictEqual(p.seen.filter((s) => s.words), []);
+  assert.strictEqual(whole(p.seen), "");
+});
+
+test("its sound comes back as loud as it was, and is not heard while covered", () => {
+  const p = real();
+  p.go(10);
+  p.run("vol(70,500)");
+  p.go(2);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.until(p.covered, 5);
+  p.yt.rate = 10;
+  while (p.covered()) { p.go(0.05); if (p.covered()) assert.ok(p.yt.muted || p.yt.volume === 0, "heard under the picture"); }
+  p.go(3);
+  assert.strictEqual(p.yt.muted, false);
+  assert.strictEqual(p.yt.volume, 70);
+});
+
+test("the page moves on while the trailer waits: nothing of the old one is left", () => {
+  const p = real();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.until(p.covered, 5);
+  p.run("halt()");
+  p.yt.rate = 40;
+  p.go(20);
+  assert.deepStrictEqual(p.said(), ["p", "w"]);
+  assert.strictEqual(p.yt.playing, false);
+});
+
+test("another trailer asked for while this one waits plays as if nothing had happened", () => {
+  const p = real();
+  p.go(20);
+  p.run("vol(70,500)");
+  p.go(1);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.run("go('BBBBBBBBBBB',0)");
+  p.yt.rate = 40;
+  p.go(6);
+  assert.ok(!p.covered());
+  assert.ok(p.yt.pos > 4 && p.yt.pos < 6.5, `at ${p.yt.pos}`);
+  assert.strictEqual(p.yt.muted, true, "silent until its own sound is asked");
+});
+
+test("its sound asked for while it waits is heard only when it is back", () => {
+  const p = real();
+  p.go(10);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.until(p.covered, 5);
+  p.run("vol(70,500)");
+  p.go(1);
+  assert.strictEqual(p.yt.muted, true);
+  p.yt.rate = 40;
+  p.until(() => !p.covered(), 15);
+  p.go(2);
+  assert.strictEqual(p.yt.muted, false);
+  assert.strictEqual(p.yt.volume, 70);
+});
+
+test("waiting on its very last frames, while it melts away, is no wait any more", () => {
+  const p = real({ length: 30 });
+  assert.ok(p.until(() => p.said().includes("end"), 40));
+  p.yt.busy = 800;
+  p.go(3);
+  assert.deepStrictEqual(p.said(), ["p", "end"]);
 });
