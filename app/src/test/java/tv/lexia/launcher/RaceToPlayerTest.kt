@@ -252,7 +252,11 @@ class RaceToPlayerTest {
         }
         assertTrue(stood(), ready)
         val screen = Surface(SurfaceTexture(0))
-        val player = model.exoPlayer!!.apply { setVideoSurface(screen) }
+        val player = model.exoPlayer!!.apply {
+            // On a slow machine the short film was over between two looks (pr-build, 24 Aralık): it starts again instead.
+            repeatMode = Player.REPEAT_MODE_ONE
+            setVideoSurface(screen)
+        }
         val frames = generateSequence<Class<*>>(player.javaClass) { it.superclass }
             .firstNotNullOf { c -> c.declaredFields.firstOrNull { it.name == "componentListener" } }.apply { isAccessible = true }.get(player)!!
         frames.javaClass.getMethod("onRenderedFirstFrame", Any::class.java, Long::class.javaPrimitiveType)
