@@ -117,8 +117,8 @@ internal class LaterCards(private val page: View) {
     }
 
     companion object {
-        /** The remote has rested this long: the page may build on. */
-        const val REST_MS = 300L
+        /** The remote has rested this long, and a tab's cards have flowed in ([TabFlow]): the page may build on. */
+        const val REST_MS = 450L
         /** Between two cards that come by themselves, so the page's own movement stays smooth. */
         const val EVERY_MS = 40L
     }
