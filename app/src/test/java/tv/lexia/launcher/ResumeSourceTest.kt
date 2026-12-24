@@ -1,0 +1,631 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.nuvio.tv.LeXiaNuvio
+import com.nuvio.tv.LeXiaPlayerActivity
+import com.nuvio.tv.LeXiaRescue
+import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.data.repository.LeXiaLeft
+import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonStreams
+import com.nuvio.tv.domain.model.ProxyHeaders
+import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.StreamBehaviorHints
+import com.nuvio.tv.domain.repository.StreamRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import java.io.File
+import java.net.InetAddress
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Kullanıcı, 24 Aralık: "Devam ete basınca son kaldığım site yerine en uygun kaynaktan kaldığım yeri açsa".
+ * What played well and still opens goes on at once; what stalled, or no longer opens, gives way to the
+ * most suitable source. The real page, its searches answered by the test and its addresses by real servers.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class ResumeSourceTest {
+    private companion object { var count = 0 }
+
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+    private val min = 60_000L
+    private val place = 40 * min
+    private val key = "tt${5_550_000 + ++count}"
+    private val film = Pick(
+        title = "Deneme Filmi", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
+        imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 120, id = 555_000 + count, imdbId = key
+    )
+    private val memory get() = SourceMemory(app)
+    private val servers = mutableListOf<MockWebServer>()
+
+    /** The TV's own connection, as Android checked it. */
+    private fun internet(on: Boolean) {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        if (on) for (c in listOf(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED)) shadowOf(caps).addCapability(c)
+        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, caps)
+    }
+
+    @Before fun setUp() {
+        internet(on = true)
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        app.getSharedPreferences("media_addons", Application.MODE_PRIVATE).edit().putString("installed_v1",
+            """[{"url":"http://127.0.0.1:9","id":"test","name":"Test","types":["movie"],"resources":["stream"],"enabled":true}]""").commit()
+        LeXiaNuvio.streams = object : StreamRepository {
+            override fun setLocalPluginSearchPaused(paused: Boolean) = Unit
+            override fun getStreamsFromAllAddons(
+                type: String, videoId: String, season: Int?, episode: Int?, forceRefresh: Boolean,
+                priorityBingeGroup: String?, preferredPluginOnly: Boolean, continuePluginOnly: Boolean
+            ): Flow<NetworkResult<List<AddonStreams>>> = found.takeWhile { it != null }.map { all ->
+                NetworkResult.Success(all!!.groupBy { it.addonName }.map { (site, of) -> AddonStreams(site, null, of) })
+            }
+            override suspend fun getCachedStreamsFromAllAddons(type: String, videoId: String, season: Int?, episode: Int?): List<AddonStreams>? = null
+            override suspend fun getStreamsFromAddon(addon: Addon, type: String, videoId: String): NetworkResult<List<Stream>> =
+                NetworkResult.Success(emptyList())
+        }
+    }
+
+    @After fun tearDown() {
+        LeXiaPlayerActivity.progress = null
+        servers.forEach { runCatching { it.shutdown() } }
+    }
+
+    // ---------- The sites ----------
+
+    private fun site(answer: () -> MockResponse): String {
+        val s = MockWebServer()
+        s.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = answer() }
+        s.start(InetAddress.getByName("127.0.0.1"), 0)
+        servers += s
+        return s.url("/film.mp4").toString()
+    }
+
+    private fun opens(afterMs: Long = 0) = site {
+        MockResponse().setResponseCode(206).setHeader("Content-Type", "video/mp4").setHeader("Content-Range", "bytes 0-0/9000")
+            .setBody("x").setHeadersDelay(afterMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun gone(afterMs: Long = 0) = site { MockResponse().setResponseCode(403).setHeadersDelay(afterMs, TimeUnit.MILLISECONDS) }
+    private fun silent() = site { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+
+    /** The search of the page to be opened next: each list is all that was found so far; null, it is over. */
+    private var found = MutableSharedFlow<List<Stream>?>(replay = 16)
+
+    private fun source(site: String, address: String, sound: String = "dublaj") = Stream(
+        name = "$site - 1080p", title = "Deneme Filmi $sound", description = null, url = address, ytId = null, infoHash = null,
+        fileIdx = null, externalUrl = null, addonName = site, addonLogo = null, behaviorHints = null
+    )
+
+    // ---------- Where the film was left ----------
+
+    private fun left(site: String, address: String, daysAgo: Int = 0, sound: String = "dublaj") {
+        MediaPlaybackStore(app).save(key, place, 120 * min)
+        memory.playedFrom(key, MediaStream(site, "$site - 1080p", "Deneme Filmi $sound", address, emptyMap(), emptyList()))
+        if (daysAgo > 0) File(app.filesDir, "last_source").listFiles()!!.maxBy { it.lastModified() }.let { f ->
+            f.writeText(JSONObject(f.readText()).put("at", System.currentTimeMillis() - daysAgo * 24 * 60 * min).toString())
+        }
+    }
+
+    // ---------- The page ----------
+
+    private inner class Page(val activity: MediaSourcePickerActivity) {
+        /** How long the page's own clock ran until the last [started]. */
+        var took = 0L
+
+        private fun turn(pace: Int): String? {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            took += 50
+            Thread.sleep(50L / pace)
+            return shadowOf(activity).nextStartedActivityForResult?.intent?.getStringExtra("streamUrl")
+        }
+
+        /** The address the player is opened with; the page's clock runs [pace] times as fast as the wall's. */
+        fun started(pace: Int = 10): String {
+            took = 0L
+            val end = System.currentTimeMillis() + 30_000
+            while (System.currentTimeMillis() < end) turn(pace)?.let { return it }
+            throw AssertionError("no player was opened. ${stood()}")
+        }
+
+        private fun field(name: String): Any? =
+            MediaSourcePickerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity)
+
+        private fun stood() = listOf("auto", "searching", "resumeSite", "playing", "failed").joinToString { "$it=${field(it)}" } +
+            ", sources=${(field("streams") as List<*>).size}, says: ${(field("status") as TextView).text}, threads: " +
+            Thread.getAllStackTraces().filterKeys { !it.isDaemon || it.name.startsWith("DefaultDispatcher") }.values
+                .mapNotNull { at -> at.firstOrNull { l -> "lexia" in l.className || "nuvio" in l.className }?.toString() }.distinct()
+
+        /** The page comes to say [text]; no player is opened meanwhile. */
+        fun comesToSay(text: String) {
+            val end = System.currentTimeMillis() + 30_000
+            while (!says(text)) {
+                assertTrue("it never said so. ${stood()}", System.currentTimeMillis() < end)
+                assertNull(turn(5))
+            }
+        }
+
+        /** The page's clock runs for [ms] and no player is opened. */
+        fun staysPut(ms: Long, pace: Int = 10) {
+            val from = took
+            while (took - from < ms) assertNull(turn(pace))
+        }
+
+        /** [n] sources are on the page (or wait behind the player). */
+        fun has(n: Int) {
+            fun of(name: String) = field(name) as List<*>?
+            val end = System.currentTimeMillis() + 15_000
+            while (of("streams").orEmpty().size < n && of("heldPart").orEmpty().size < n) {
+                assertTrue("$n sources", System.currentTimeMillis() < end)
+                assertNull(turn(1))
+            }
+        }
+
+        /**
+         * The player plays on for [minutes] (or [ms]) and is left: [home] with the Home key, which closes this page
+         * too, else with Geri. [on]: the source it was on by then, if not the one it was opened with.
+         */
+        fun watched(minutes: Int = 0, stalls: Int = 0, on: Stream? = null, home: Boolean = false, ms: Long = minutes * min, elsewhere: String? = null) {
+            val record = LeXiaPlayerActivity.progress!!
+            record.save(elsewhere ?: key, place + ms, 120 * min, 0L)
+            val waited = stalls * 6_000L
+            record.left(LeXiaLeft(
+                url = on?.url ?: "the first", name = on?.name.orEmpty(), addonName = on?.addonName.orEmpty(),
+                headers = on?.behaviorHints?.proxyHeaders?.request.orEmpty(), changed = on != null, elsewhere = elsewhere,
+                playedMs = ms, stalls = stalls, stallMs = waited, silent = home
+            ))
+            if (!home) MediaSourcePickerActivity::class.java.getDeclaredMethod("onActivityResult", Int::class.java, Int::class.java, Intent::class.java)
+                .apply { isAccessible = true }
+                .invoke(activity, 41, Activity.RESULT_CANCELED, Intent()
+                    .putExtra(LeXiaPlayerActivity.RESULT_START_MS, 1_200L)
+                    .putExtra(LeXiaPlayerActivity.RESULT_PLAYED_MS, ms)
+                    .putExtra(LeXiaPlayerActivity.RESULT_STALLS, stalls)
+                    .putExtra(LeXiaPlayerActivity.RESULT_STALL_MS, waited))
+            settle()
+        }
+
+        fun says(text: String): Boolean {
+            fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
+            return views(activity.window.decorView).any { it is TextView && text in it.text }
+        }
+    }
+
+    /** What is written on other threads is written. */
+    private fun settle() = repeat(15) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(20) }
+
+    /** "Devam et" pressed: the source page as it opens on the TV. */
+    private fun resume(test: Page.() -> Unit) {
+        val page = Robolectric.buildActivity(MediaSourcePickerActivity::class.java,
+            Intent(app, MediaSourcePickerActivity::class.java).putExtra("media.pick", film.toJson().toString()))
+        page.create().start().postCreate(null).resume()
+        Activity::class.java.getDeclaredField("mDecor").apply { isAccessible = true }.set(page.get(), page.get().window.decorView)
+        Activity::class.java.getDeclaredMethod("makeVisible").apply { isAccessible = true }.invoke(page.get())
+        try {
+            Page(page.get()).test()
+        } finally {
+            page.get().finish()
+            page.pause().stop().destroy()
+        }
+    }
+
+    private fun search(vararg all: Stream, over: Boolean = false) {
+        if (all.isNotEmpty()) check(found.tryEmit(all.toList()))
+        if (over) check(found.tryEmit(null))
+    }
+
+    private fun newSearch() { found = MutableSharedFlow(replay = 16) }
+
+    // ---------- It played well ----------
+
+    @Test fun whatPlayedWellGoesOnAtOnce() {
+        val a = opens()
+        left("SiteA", a)
+        search(source("SiteB", opens()))
+        resume {
+            assertEquals(a, started())
+            assertEquals(place, LeXiaPlayerActivity.progress!!.positionMs(key))
+            watched(10)
+        }
+        newSearch()
+        search(source("SiteA", a), source("SiteB", opens()))
+        resume { assertEquals("a smooth evening changes nothing", a, started()) }
+    }
+
+    /** The other sources were found sooner than yesterday's address could answer. */
+    @Test fun yesterdaysAddressThatStillOpensGoesOn() {
+        val a = opens(afterMs = 700)
+        left("SiteA", a, daysAgo = 1)
+        search(source("SiteB", opens()), over = true)
+        resume { assertEquals(a, started()) }
+    }
+
+    @Test fun yesterdaysAddressOpensThoughNothingElseWasFound() {
+        val a = opens(afterMs = 700)
+        left("SiteA", a, daysAgo = 1)
+        search(over = true)
+        resume { assertEquals(a, started()) }
+    }
+
+    // ---------- It no longer opens ----------
+
+    /** Its site has not answered, and some add-on is still looking: neither is waited for. */
+    @Test fun aDeadAddressDoesNotHoldTheFilmUp() {
+        val b = opens()
+        left("SiteA", gone(), daysAgo = 1)
+        search(source("SiteB", b))
+        resume {
+            assertEquals(b, started())
+            assertEquals(place, LeXiaPlayerActivity.progress!!.positionMs(key))
+        }
+    }
+
+    /** The film's page had found the sources already. */
+    @Test fun withSourcesAtHandItOpensAtOnce() {
+        val b = opens()
+        left("SiteA", gone(), daysAgo = 1)
+        memory.keep(key, listOf(MediaStream("SiteB", "SiteB - 1080p", "Deneme Filmi dublaj", b, emptyMap(), emptyList())))
+        resume { assertEquals(b, started(pace = 1))
+            assertTrue("no waiting for more answers: $took ms", took < 6_000) }
+    }
+
+    /** "Kaynağı kendiliğinden seç" is off: "Devam et" is still no choosing of sources. */
+    @Test fun itGoesOnByItselfWhateverTheSetting() {
+        Prefs(app).playAutoSource = false
+        val b = opens()
+        left("SiteA", gone(), daysAgo = 1)
+        search(source("SiteB", b), over = true)
+        resume { assertEquals(b, started()) }
+    }
+
+    @Test fun dubbedStaysDubbed() {
+        val b = opens()
+        left("SiteA", silent(), daysAgo = 1)
+        search(source("SiteA", opens(), sound = "altyazılı"))
+        resume {
+            has(1)
+            staysPut(500, pace = 1) // its subtitled copy is not what was watched
+            search(source("SiteA", opens(), sound = "altyazılı"), source("SiteB", b))
+            assertEquals(b, started(pace = 2))
+        }
+    }
+
+    private fun choseByHand(what: String) = app.getSharedPreferences("media_source_picker", Application.MODE_PRIVATE).edit()
+        .putString("choices", JSONObject().put(film.key, what).toString()).commit()
+
+    /** Picked from the list though a dubbed copy was there: the film does not change its language half way. */
+    @Test fun theOriginalChosenByHandStaysTheOriginal() {
+        val c = opens()
+        choseByHand("sitea|1080|Altyazılı")
+        left("SiteA", gone(), daysAgo = 1, sound = "altyazılı")
+        search(source("SiteB", opens()), source("SiteC", c, sound = "altyazılı"))
+        resume { assertEquals(c, started()) }
+    }
+
+    /** Picked by hand, but nothing says what its sound is: Türkçe dublaj first, as always. */
+    @Test fun aChoiceWithNoWordOfItsSoundIsNoChoiceOfTheOriginal() {
+        val c = opens()
+        choseByHand("sitea|1080|")
+        left("SiteA", gone(), daysAgo = 1, sound = "")
+        search(source("SiteB", opens(), sound = "altyazılı"), source("SiteC", c))
+        resume { assertEquals(c, started()) }
+    }
+
+    /** LeXia had found no dubbed copy then; now there is one. */
+    @Test fun theOriginalPlayedForWantOfADubbedOneGivesWay() {
+        val b = opens()
+        left("SiteA", gone(), daysAgo = 1, sound = "altyazılı")
+        search(source("SiteC", opens(), sound = "altyazılı"), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    @Test fun nothingAtAllIsSaidPlainly() {
+        left("SiteA", gone(afterMs = 700), daysAgo = 1)
+        search(over = true)
+        resume {
+            comesToSay("Oynatılabilir kaynak bulunamadı")
+        }
+    }
+
+    /** A key while yesterday's address is asked: the viewer looks for themselves, nothing starts. */
+    @Test fun aKeyMeansTheViewerChooses() {
+        val pressed = CountDownLatch(1)
+        left("SiteA", site {
+            pressed.await(2, TimeUnit.SECONDS)
+            MockResponse().setResponseCode(206).setHeader("Content-Type", "video/mp4").setBody("x")
+        }, daysAgo = 1)
+        search(source("SiteB", opens()), over = true)
+        resume {
+            has(1)
+            staysPut(200, pace = 1)
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+            pressed.countDown()
+            staysPut(12_000, pace = 5)
+            assertTrue(says("Bir kaynak seç"))
+        }
+    }
+
+    // ---------- It gave trouble ----------
+
+    @Test fun whatStalledLastTimeGivesWay() {
+        val a = opens()
+        val b = opens(afterMs = 400)
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            assertEquals(a, started())
+            watched(10, stalls = 6)
+        }
+        newSearch()
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            assertEquals(b, started())
+            assertEquals(place + 10 * min, LeXiaPlayerActivity.progress!!.positionMs(key))
+            watched(10)
+        }
+        // The new one played well: it is the one now.
+        newSearch()
+        search(source("SiteA", a), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** Given up on within the first minute. */
+    @Test fun whatStalledRightAwayGivesWay() {
+        val a = opens()
+        val b = opens(afterMs = 400)
+        left("SiteA", a)
+        search(source("SiteA", a))
+        resume {
+            assertEquals(a, started())
+            watched(ms = 20_000L, stalls = 3)
+        }
+        newSearch()
+        search(source("SiteA", a), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** Left with the Home key: Android closes the source page with the player, and it hears of nothing else. */
+    @Test fun whatStalledGivesWayAfterTheHomeKeyToo() {
+        val a = opens()
+        val b = opens(afterMs = 400)
+        left("SiteA", a)
+        search(source("SiteA", a))
+        resume { assertEquals(a, started()); watched(10, stalls = 6, home = true) }
+        newSearch()
+        search(source("SiteA", a), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** ...and the site's record learns of it, so another film does not begin there. */
+    @Test fun theSitesRecordIsKeptAfterTheHomeKeyToo() {
+        val a = opens()
+        left("SiteA", a)
+        search(source("SiteA", a))
+        resume { assertEquals(a, started()); watched(20, home = true) }
+        assertTrue("it played", memory.lastPlayedAt("SiteA") > 0)
+        assertEquals("a smooth play", false, memory.shaky("SiteA"))
+        repeat(2) {
+            newSearch()
+            left("SiteA", a)
+            search(source("SiteA", a))
+            resume { assertEquals(a, started()); watched(20, stalls = 9, home = true) }
+        }
+        assertTrue("two evenings of stops", memory.shaky("SiteA"))
+    }
+
+    /** The TV slept in the middle; the rest of the film played without a stop. */
+    @Test fun aSmoothRestMakesUpForABadStart() {
+        val a = opens()
+        left("SiteA", a)
+        search(source("SiteA", a))
+        resume {
+            assertEquals(a, started())
+            val record = LeXiaPlayerActivity.progress!!
+            record.save(key, place + 5 * min, 120 * min, 0L)
+            record.left(LeXiaLeft("the first", "", "", emptyMap(), false, null, 5 * min, 5, 30_000L, silent = false))
+            settle()
+            watched(70, stalls = 5)
+        }
+        newSearch()
+        search(source("SiteB", opens()))
+        resume { assertEquals(a, started()) }
+    }
+
+    @Test fun aLostConnectionIsNotTheSourcesFault() {
+        val a = opens()
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", opens()))
+        resume {
+            assertEquals(a, started())
+            internet(on = false)
+            watched(10, stalls = 6)
+        }
+        internet(on = true)
+        newSearch()
+        search(source("SiteB", opens()))
+        resume { assertEquals(a, started()) }
+    }
+
+    /** Every site stopped that evening: the line, not the source. */
+    @Test fun aSlowEveningIsNotTheSourcesFault() {
+        val a = opens()
+        left("SiteA", a)
+        memory.playback("SiteC", 20 * min, 8, 60_000L)
+        search(source("SiteA", a), source("SiteB", opens()))
+        resume {
+            assertEquals(a, started())
+            watched(10, stalls = 6)
+        }
+        newSearch()
+        search(source("SiteB", opens()))
+        resume { assertEquals(a, started()) }
+    }
+
+    @Test fun aSiteThatKeepsFailingGivesWay() {
+        val b = opens(afterMs = 400)
+        left("SiteA", opens())
+        repeat(2) { memory.failed("SiteA") }
+        search(source("SiteA", opens()), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** "Bu siteyi önerme", said after the film was left there. */
+    @Test fun aSitePutAwayDoesNotComeBack() {
+        val b = opens()
+        left("SiteA", opens())
+        Prefs(app).sitesOff = setOf("SiteA")
+        search(source("SiteA", opens()), source("SiteB", b))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** One that stops is better than one that does not open: the other site has been failing for days. */
+    @Test fun aSiteThatDoesNotOpenIsNotTriedFirst() {
+        val a = opens()
+        left("SiteA", a)
+        search(source("SiteA", a))
+        resume { assertEquals(a, started()); watched(10, stalls = 6) }
+        repeat(4) { memory.failed("SiteB") }
+        newSearch()
+        search(source("SiteB", opens()), source("SiteA", a), over = true)
+        resume { assertEquals(a, started()) }
+    }
+
+    /** Türkçe dublaj comes before that: the only dubbed copy is the one that stalled. */
+    @Test fun aSubtitledCopyDoesNotReplaceTheDubbedOne() {
+        val a = opens()
+        left("SiteA", a)
+        repeat(2) { memory.failed("SiteA") }
+        search(source("SiteA", a), source("SiteB", opens(), sound = "altyazılı"), over = true)
+        resume { assertEquals(a, started()) }
+    }
+
+    /** Only what stalled is there so far: a while longer for another; none comes, so it plays after all. */
+    @Test fun whatStalledStillPlaysWhenNothingElseIsLeft() {
+        val a = opens()
+        val b = opens(afterMs = 400)
+        fun stalled() {
+            newSearch()
+            left("SiteA", a)
+            search(source("SiteA", a))
+            resume { assertEquals(a, started()); watched(10, stalls = 6) }
+            newSearch()
+        }
+        stalled()
+        search(source("SiteA", a))
+        resume {
+            has(1)
+            staysPut(8_000)
+            search(source("SiteA", a), source("SiteB", b))
+            assertEquals("the other came late", b, started())
+        }
+        stalled()
+        search(source("SiteA", a), over = true)
+        resume { assertEquals(a, started()) }
+    }
+
+    // ---------- Changed while it played ----------
+
+    @Test fun theSourceLeXiaSwitchedToIsTheLast() {
+        val a = opens()
+        val b = opens()
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            assertEquals(a, started())
+            has(2)
+            LeXiaPlayerActivity.progress!!.save(key, place + min, 120 * min, 0L)
+            LeXiaRescue.report!!(LeXiaRescue.Option(b, emptyMap(), "SiteB - 1080p", "SiteB", ""), true, "", 900L)
+            settle()
+            assertEquals(b, memory.lastPlayed(key)!!.url)
+            // The stops were the first one's.
+            watched(20, stalls = 6, on = source("SiteB", b))
+        }
+        newSearch()
+        search(source("SiteA", a))
+        resume { assertEquals(b, started()) }
+    }
+
+    @Test fun theSourceTheViewerSwitchedToIsTheLast() {
+        val a = opens()
+        val b = opens()
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            assertEquals(a, started())
+            has(2)
+            watched(20, on = source("SiteB", b))
+            assertEquals(b, memory.lastPlayed(key)!!.url)
+        }
+        newSearch()
+        search(source("SiteA", a))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** The player's own list looks again after a quarter of an hour: the same source has a new address then. */
+    @Test fun aSourceFoundAfreshInThePlayerIsTheLast() {
+        val a = opens()
+        val b = opens()
+        val login = mapOf("Referer" to "https://site.example/")
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", "https://eski.example/b.mp4"))
+        resume {
+            assertEquals(a, started())
+            has(2)
+            watched(40, stalls = 6, on = source("SiteB", b).copy(behaviorHints = StreamBehaviorHints(null, null, null, ProxyHeaders(login, null))))
+        }
+        val last = memory.lastPlayed(key)!!
+        assertEquals(listOf(b, "SiteB", "SiteB - 1080p", "Dublaj", login), listOf(last.url, last.addonName, last.name, last.tags.turkish, last.headers))
+        newSearch()
+        search(source("SiteA", a))
+        resume { assertEquals(b, started()) }
+    }
+
+    /** The next episode played on in the player: "Devam et" of that one goes on from what it played from. */
+    @Test fun anotherEpisodeGoneOnToInThePlayerKeepsItsOwn() {
+        val a = opens()
+        val b = opens()
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", opens()))
+        resume {
+            assertEquals(a, started())
+            has(2)
+            watched(10, stalls = 6, on = source("SiteB", b), elsewhere = "$key:1:2")
+        }
+        assertEquals(b, memory.lastPlayed("$key:1:2")!!.url)
+        assertEquals(a, memory.lastPlayed(key)!!.url)
+    }
+}

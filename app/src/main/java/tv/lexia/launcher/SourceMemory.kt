@@ -301,11 +301,8 @@ internal class SourceMemory(context: Context) {
                 played /= 2; count /= 2; waited /= 2
             }
             all.put(name, JSONArray().put(played).put(count).put(waited).put(now))
-            val log = try { JSONArray(preferences.getString(KEY_STALL_LOG, "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
-            val others = (0 until log.length()).mapNotNull { log.optJSONArray(it) }
-                .filter { it.optString(0) != name && now - it.optLong(3) in 0..NETWORK_WINDOW_MS }
-                .map { Play(it.optLong(1), it.optInt(2)) }
-            strikeNow = severe(playedMs, stalls, stallMs) && !connection(others)
+            strikeNow = stopping(site, playedMs, stalls, stallMs, now)
+            val log = stallLog()
             val out = JSONArray()
             val keep = (0 until log.length()).mapNotNull { log.optJSONArray(it) }.takeLast(STALL_LOG - 1)
             keep.forEach { out.put(it) }
@@ -314,6 +311,19 @@ internal class SourceMemory(context: Context) {
         }
         if (strikeNow) strike(site, now)
         return strikeNow
+    }
+
+    private fun stallLog(): JSONArray =
+        try { JSONArray(preferences.getString(KEY_STALL_LOG, "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
+
+    /** This play of [site] kept stopping, while the other sites' plays around it did not: the source, not the connection. */
+    fun stopping(site: String, playedMs: Long, stalls: Int, stallMs: Long, now: Long = System.currentTimeMillis()): Boolean {
+        if (!severe(playedMs, stalls, stallMs)) return false
+        val name = site.trim().lowercase()
+        val log = stallLog()
+        return !connection((0 until log.length()).mapNotNull { log.optJSONArray(it) }
+            .filter { it.optString(0) != name && now - it.optLong(3) in 0..NETWORK_WINDOW_MS }
+            .map { Play(it.optLong(1), it.optInt(2)) })
     }
 
     private fun steadyRow(site: String): JSONArray? = obj(KEY_STEADY).optJSONArray(site.trim().lowercase())
@@ -422,12 +432,15 @@ internal class SourceMemory(context: Context) {
         return File(lastDir, "$hash.json")
     }
 
-    /** [stream] is what [key] (a film, or an episode "tt…:2:5") plays from now: "Devam et" starts it again. */
-    fun playedFrom(key: String, stream: MediaStream) {
+    /**
+     * [stream] is what [key] (a film, or an episode "tt…:2:5") plays from now: "Devam et" starts it again,
+     * unless it was [rough]: it kept stopping, and the most suitable source opens instead ([troubled]).
+     */
+    fun playedFrom(key: String, stream: MediaStream, rough: Boolean = false) {
         if (key.isBlank()) return
         playedChanges++
         try {
-            lastFile(key).writeText(JSONObject().put("at", System.currentTimeMillis()).put("stream", toJson(stream)).toString())
+            lastFile(key).writeText(JSONObject().put("at", System.currentTimeMillis()).put("stream", toJson(stream)).put("rough", rough).toString())
             // Old ones go: a month is plenty to come back to something.
             val old = System.currentTimeMillis() - LAST_MS
             lastDir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
@@ -448,6 +461,15 @@ internal class SourceMemory(context: Context) {
         }
         if (System.currentTimeMillis() - o.optLong("at") > within) return null
         return o.optJSONObject("stream")?.let { fromJson(it) }
+    }
+
+    /**
+     * "Devam et" does not go back to [site], which [key] last played from: it kept stopping that time, or
+     * the site has been giving trouble lately (kullanıcı, 24 Aralık: "en uygun kaynaktan kaldığım yeri açsa").
+     */
+    fun troubled(key: String, site: String): Boolean {
+        val rough = try { JSONObject(lastFile(key).readText()).optBoolean("rough") } catch (_: Exception) { false }
+        return rough || penalized(site) || unreliable(site) || shaky(site)
     }
 
     /** The last source would not open again (its address expired): the next "Devam et" searches. */

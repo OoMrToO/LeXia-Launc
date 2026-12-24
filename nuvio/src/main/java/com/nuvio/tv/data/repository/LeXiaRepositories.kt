@@ -26,7 +26,30 @@ interface LeXiaProgress {
     /** [creditsMs]: where its closing credits start, 0 when not known. Answers true when this is its end. */
     fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long = 0L): Boolean
     fun finished(key: String)
+    /** The player was left, by any way out. */
+    fun left(now: LeXiaLeft) {}
 }
+
+/**
+ * How the player stood when it was left: Geri, the TV going to sleep, or the Home key, with which Android
+ * closes the source page too (it hears of nothing else then: [silent]). [url], [name], [addonName] and
+ * [headers] are the last source whose picture came; [changed]: not the one the player was opened with (the
+ * viewer's own choice in here, LeXia's, another episode).
+ */
+class LeXiaLeft(
+    val url: String,
+    val name: String,
+    val addonName: String,
+    val headers: Map<String, String>,
+    val changed: Boolean,
+    /** The episode gone on to in here, named as [LeXiaProgress.save] names it; null for what it was opened with. */
+    val elsewhere: String?,
+    /** How the source it was opened with played ([com.nuvio.tv.LeXiaStalls]). */
+    val playedMs: Long,
+    val stalls: Int,
+    val stallMs: Long,
+    val silent: Boolean
+)
 
 /** Nuvio's watch history, kept in LeXia's record ([progress]); with none, it stays empty. */
 class LeXiaWatchProgressRepository(private val progress: LeXiaProgress? = null) : WatchProgressRepository {

@@ -3,7 +3,9 @@ package tv.lexia.launcher
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +44,41 @@ class SourceMemoryTest {
         assertNull(memory.lastPlayed("tt1234567:1:2"))
         memory.forgetPlayed("tt1234567")
         assertNull(memory.lastPlayed("tt1234567"))
+    }
+
+    /** It kept stopping, or its site has been failing: "Devam et" opens another. */
+    @Test
+    fun whatGaveTroubleIsNotGoneBackTo() {
+        val memory = SourceMemory(app)
+        val stream = MediaStream("Vidmody", "Vidmody - 1080p", "", "https://example.com/film.m3u8", emptyMap(), emptyList())
+        assertFalse("nothing is known", memory.troubled("tt1", "Vidmody"))
+        memory.playedFrom("tt1", stream)
+        assertFalse(memory.troubled("tt1", "Vidmody"))
+        memory.playedFrom("tt1", stream, rough = true)
+        assertTrue(memory.troubled("tt1", "Vidmody"))
+        assertEquals("still there, for when nothing else is", stream.url, memory.lastPlayed("tt1")!!.url)
+        assertFalse("another film from the same site", memory.troubled("tt2", "Vidmody"))
+        // The next evening it played well.
+        memory.playedFrom("tt1", stream)
+        assertFalse(memory.troubled("tt1", "Vidmody"))
+        repeat(2) { memory.failed("Vidmody") }
+        assertTrue("sitting out a time out", memory.troubled("tt2", "Vidmody"))
+    }
+
+    /** One play's stops: the source's fault, unless the other sites stopped as much around it. */
+    @Test
+    fun aPlayThatKeptStopping() {
+        val min = 60_000L
+        val now = System.currentTimeMillis()
+        val memory = SourceMemory(app)
+        assertTrue(memory.stopping("Site", 20 * min, 10, 3 * min, now))
+        assertTrue("given up on at once", memory.stopping("Site", 20_000L, 3, 18_000L, now))
+        assertFalse(memory.stopping("Site", 60 * min, 1, 5_000L, now))
+        assertFalse("one wait says nothing", memory.stopping("Site", 20_000L, 1, 9_000L, now))
+        memory.playback("Site", 30 * min, 12, 4 * min, now - 20 * min)
+        assertTrue("its own evening is no excuse", memory.stopping("site ", 20 * min, 10, 3 * min, now))
+        memory.playback("Diğer", 30 * min, 12, 4 * min, now - 20 * min)
+        assertFalse("the connection", memory.stopping("Site", 20 * min, 10, 3 * min, now))
     }
 
     /** "Hızlı açılıyor": learnt from how long each site took to start, leaning on the latest tries. */
