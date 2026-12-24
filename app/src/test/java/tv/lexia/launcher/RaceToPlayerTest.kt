@@ -14,6 +14,7 @@ import android.view.Surface
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
+import com.nuvio.tv.LeXiaCinema
 import com.nuvio.tv.LeXiaNuvio
 import com.nuvio.tv.LeXiaPlayerActivity
 import com.nuvio.tv.core.network.NetworkResult
@@ -163,6 +164,16 @@ class RaceToPlayerTest {
         return false
     }
 
+    /**
+     * What the source page left for the credits ("Bunu sevdiysen", a scene in them) goes: these films last a few
+     * seconds, so their credits begin at once, and the cards took the first OK. Only pr-build saw it, where the
+     * internet is open and the page finds films to offer (25 Aralık).
+     */
+    private fun nothingInTheCredits() {
+        LeXiaCinema.suggestions = emptyList()
+        LeXiaCinema.creditsScene = 0
+    }
+
     /** Opens a screen as the TV does, without Robolectric's own wait for the picture to rest (it never does here). */
     private fun <A : Activity> open(screen: Class<A>, intent: Intent): ActivityController<A> =
         Robolectric.buildActivity(screen, intent).also {
@@ -219,6 +230,7 @@ class RaceToPlayerTest {
         val told = mutableListOf<LeXiaLeft>()
         fun opened(test: (ActivityController<LeXiaPlayerActivity>, PlayerViewModel) -> Unit) {
             told.clear()
+            nothingInTheCredits()
             LeXiaPlayerActivity.progress = object : LeXiaProgress {
                 override fun positionMs(key: String) = 0L
                 override fun durationMs(key: String) = 0L
@@ -296,6 +308,7 @@ class RaceToPlayerTest {
         val site = server { bytes(it, narrated) }
         val address = "http://localhost:${site.server.port}/n/film.mkv"
         fun opened(test: (LeXiaPlayerActivity, PlayerViewModel) -> Unit) {
+            nothingInTheCredits()
             val player = open(LeXiaPlayerActivity::class.java, LeXiaPlayerActivity.intent(
                 // A name no list on the internet knows: what it says of a real film (tt0000010 is one, of 1895) could
                 // put a button of its own over it where the internet is open (pr-build).
@@ -426,7 +439,8 @@ class RaceToPlayerTest {
             """[{"url":"http://127.0.0.1:9","id":"test","name":"Test","types":["movie"],"resources":["stream"],"enabled":true}]""").commit()
         val pick = Pick(
             title = "Deneme Filmi", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
-            imdb = 7.0, year = "2026", genres = listOf("Dram"), runtime = 0, id = winner + 1, imdbId = "tt000000${winner + 1}"
+            // Numbers no list on the internet knows: 2 is a real film, and pr-build found films like it.
+            imdb = 7.0, year = "2026", genres = listOf("Dram"), runtime = 0, id = 2_000_000_001 + winner, imdbId = "tt9999999${winner + 1}"
         )
         val page = Intent(app, MediaSourcePickerActivity::class.java).putExtra("media.pick", pick.toJson().toString())
         val source = open(MediaSourcePickerActivity::class.java, page)
