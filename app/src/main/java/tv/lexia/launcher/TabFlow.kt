@@ -96,7 +96,7 @@ internal object TabFlow {
                 interpolator = LinearInterpolator()
                 addUpdateListener { frame(now()) }
                 addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) { if (clock === animation) end() }
+                    override fun onAnimationEnd(animation: Animator) { if (clock === animation) this@Flow.end() }
                 })
                 start()
             }

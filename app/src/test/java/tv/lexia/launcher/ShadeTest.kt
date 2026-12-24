@@ -157,6 +157,26 @@ class ShadeTest {
         assertEquals(1f, s[Shades.FOOT], 0f)
     }
 
+    /** While the trailer has the stage a part is held back; the page may light it meanwhile, and it is there again afterwards. */
+    @Test fun aPartHeldBackStaysAwayUntilItIsLetGo() {
+        val ground = Color.rgb(120, 90, 60)
+        val s = laid(Shade(app, Shades.HOME))
+        fun seen() = screen(ground) { s.draw(it) }
+        val whole = seen()
+        s.set(Shades.FOOT, 0f)
+        val without = seen()
+        assertTrue(apart(whole, without).first > 40)
+        s.set(Shades.FOOT, 1f)
+        s.hold(Shades.FOOT, 0f, 0)
+        assertEquals(0 to 0.0, apart(without, seen()))
+        s.set(Shades.FOOT, 0.4f)
+        s.set(Shades.FOOT, 1f)
+        assertEquals(0 to 0.0, apart(without, seen()))
+        assertEquals(1f, s[Shades.FOOT], 0f)
+        s.hold(Shades.FOOT, 1f, 0)
+        assertEquals(0 to 0.0, apart(whole, seen()))
+    }
+
     /** Half lit, a plain view costs the TV a screen-sized layer of its own besides; this one does not. */
     @Test fun halfLitItNeedsNoLayerOfItsOwn() {
         assertFalse(Shade(app, Shades.HOME).hasOverlappingRendering())

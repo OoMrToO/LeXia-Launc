@@ -5,10 +5,12 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.test.core.app.ApplicationProvider
@@ -216,6 +218,19 @@ class TabFlowTest {
         assertEquals(Triple(100, 1696, 255), shown(look(), false))
     }
 
+    /** A tab with nothing in it (or whose cards never come): the last one's go, and the next tab flows in as ever. */
+    @Test fun aTabWithNothingInIt() {
+        page()
+        val old = list.getChildAt(0)
+        change(1) { }
+        step(120)
+        assertFalse(old.isAttachedToWindow)
+        assertEquals(Triple(-1, -1, 0), shown(look(), true))
+        change(-1)
+        step(40)
+        assertEquals(Triple(100, 1696, 255), shown(look(), false))
+    }
+
     /** What stays on the page (the platforms' own bar) does not move. */
     @Test fun whatStaysDoesNotMove() {
         page()
@@ -253,8 +268,10 @@ class TabFlowTest {
         step(60)
         for ((tab, side) in listOf(there to 1, again to -1)) {
             val old = cards().first()
+            val pictures = cards().flatMap { views(it) }.filterIsInstance<ImageView>().onEach { it.setImageDrawable(ColorDrawable(Color.RED)) }
             tab(p).apply { requestFocus() }.performClick()
             assertTrue("${page.simpleName}: the old ones are still seen", old.isAttachedToWindow && list.indexOfChild(old) < 0)
+            assertTrue("${page.simpleName}: with their pictures", pictures.isNotEmpty() && pictures.all { it.drawable != null || !it.isAttachedToWindow })
             var far = 0f
             wait { cards().firstOrNull()?.translationX?.also { if (it * side > far * side) far = it } != null && far != 0f }
             assertTrue("${page.simpleName}: from the side $side, not $far", far * side > 20)

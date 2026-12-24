@@ -231,7 +231,8 @@ class PosterWallActivity : Activity() {
     private fun build(restore: Boolean, focusWall: Boolean = true) {
         handler.removeCallbacks(syncPictures)
         handler.removeCallbacks(showPending)
-        for (r in rows) for (c in r) release(c)
+        // The last tab's posters are still seen while they flow out: only what is on its way is dropped.
+        for (r in rows) for (c in r) { c.loaded = false; c.img.tag = null }
         rows.clear()
         wall.removeAllViews()
         scroll.scrollTo(0, 0)
