@@ -557,7 +557,7 @@ class TrailerActivity : Activity() {
         Thread {
             val b = screenPicture(path) { mine == stillGeneration }
             runOnUiThread {
-                if (b == null || isFinishing || isDestroyed || mine != stillGeneration || playing) return@runOnUiThread
+                if (b == null || isFinishing || isDestroyed || mine != stillGeneration || (playing && !waiting)) return@runOnUiThread
                 still.setImageBitmap(b)
                 still.animate().cancel()
                 still.animate().alpha(STILL_ALPHA).setDuration(D.MED).start()
@@ -582,6 +582,38 @@ class TrailerActivity : Activity() {
         if (still.alpha == 0f) return
         still.animate().cancel()
         still.animate().alpha(0f).setDuration(D.SLOW).withEndAction { if (still.alpha == 0f) still.setImageDrawable(null) }.start()
+    }
+
+    /** The embedded trailer stuck and gathers more of itself ([HeroWeb.FLOW_JS]). */
+    private var waiting = false
+
+    /**
+     * It stuck (kullanıcı, 24 Aralık, TV fotoğrafı): YouTube's words and its sign in the middle are not
+     * to be seen. Dark at once, then the film's picture, as while a trailer loads.
+     */
+    private fun waitBegins() {
+        if (done || paused || endCard != null || !playing) return
+        waiting = true
+        shield.animate().cancel()
+        shield.alpha = 1f
+        showStill()
+        status.text = "Fragman yükleniyor…"
+        status.animate().alpha(1f).setDuration(D.MED).start()
+    }
+
+    /** It goes on where it was. */
+    private fun waitEnds() {
+        if (!waiting) return
+        waitOver()
+        hideStill()
+        if (!paused && endCard == null) shieldTo(0f)
+    }
+
+    /** No longer a wait (it goes on, the viewer paused it, or something else came): its words go. */
+    private fun waitOver() {
+        if (!waiting) return
+        waiting = false
+        status.animate().alpha(0f).setDuration(D.MED).start()
     }
 
     private fun shieldTo(a: Float) {
@@ -712,6 +744,7 @@ class TrailerActivity : Activity() {
     /** Starts the trailer on screen ([id]) at [startSec]: LeXia's own player first, the embedded one otherwise. */
     private fun startTrailer(startSec: Int) {
         if (done || isFinishing) return
+        waiting = false
         handler.removeCallbacks(giveUp)
         handler.removeCallbacks(nativeTooSlow)
         // Another trailer was playing here (the next of a marathon, a second trailer of the film):
@@ -860,7 +893,7 @@ class TrailerActivity : Activity() {
         }
         if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
         web?.let {
-            it.evaluateJavascript("try{if(player)player.stopVideo();}catch(x){}", null)
+            it.evaluateJavascript("try{halt();}catch(x){}", null)
             it.visibility = View.INVISIBLE
         }
         val view = playerView ?: PlayerView(this).also { v ->
@@ -1075,7 +1108,8 @@ class TrailerActivity : Activity() {
                 return true
             }
         }
-        // The page reports back through its title: "p" playing, "pause", "end" finished, "e:<code>" error.
+        // The page reports back through its title: "p" playing, "pause", "end" finished, "e:<code>" error;
+        // "h" gathers its first seconds, "w" stuck, "c" goes on (HeroWeb.FLOW_JS).
         w.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, t: String?) {
                 // The trailer moved to LeXia's own player, or this is a page that already went: stale.
@@ -1093,7 +1127,7 @@ class TrailerActivity : Activity() {
                             if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
                         }
                         if (StreailerTrailers.unofficial(id, channel, film())) {
-                            view.evaluateJavascript("if(player)player.stopVideo();", null)
+                            view.evaluateJavascript("halt()", null)
                             leaveUnofficial()
                         } else {
                             onPlaying()
@@ -1102,6 +1136,13 @@ class TrailerActivity : Activity() {
                     }
                     t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
                     t == "pause" -> onPaused()
+                    t == "w" -> waitBegins()
+                    t == "c" -> waitEnds()
+                    // It is there and gathers its first seconds: not one that will not open.
+                    t == "h" -> if (!playing) {
+                        handler.removeCallbacks(giveUp)
+                        handler.postDelayed(giveUp, 15000)
+                    }
                     t == "end" -> showEnd()
                     t != null && t.startsWith("e:") -> if (tryOtherTrailer()) Unit
                         else if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
@@ -1154,36 +1195,53 @@ class TrailerActivity : Activity() {
                     if(i===cur){player=e.target;e.target.setVolume(0);if(want&&want!==v)e.target.loadVideoById(want);else e.target.playVideo();want='';}
                     else if(cued[i]&&cued[i]!==v){e.target.cueVideoById(cued[i]);}},
                   onApiChange:function(e){subs(e.target);},
-                  onStateChange:function(e){if(i!==cur)return;
+                  onStateChange:function(e){if(i!==cur||lexiaFlow(e.target,e.data))return;
                     if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
                       var len=0,now=0;try{len=e.target.getDuration();now=e.target.getCurrentTime()||0;}catch(x){}
                       who=a;what=d.title;long=len;var tr=lexiaTrim(a,d.title,len);cut=tr.to;from=tr.from;to=tr.framed?tr.to:0;
                       if(!begun){begun=true;
                         // Past the channel's logo while the film's picture still covers the screen; told once the film itself plays.
                         if(now<from-0.3||(to>0&&now>=to-1)){var n=turn;e.target.seekTo(from,true);
-                          setTimeout(function(){try{if(n===turn&&!faded&&e.target.getPlayerState()===1)shown(e,a,d);}catch(x){}},900);return;}}
-                      shown(e,a,d);}
+                          setTimeout(function(){try{if(n===turn&&!faded&&!flow&&e.target.getPlayerState()===1)first(e,a,d);}catch(x){}},900);return;}}
+                      if(faded)shown(e,a,d);else first(e,a,d);}
                     else if(e.data===0)document.title='end';else if(e.data===2&&!ending&&(faded||!begun))document.title='pause';},
                   onError:function(e){if(i===cur)document.title='e:'+e.data;}
                 }});
             }
+            // Shown once its first seconds are in (HeroWeb.FLOW_JS).
+            function first(e,a,d){lexiaReady(e.target,function(){shown(e,a,d);});}
             function shown(e,a,d){document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
             function onYouTubeIframeAPIReady(){if(want)mk(0,want,0);else mk(0,'${jsId(id)}',$start);}
             // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};
             ${HeroWeb.SUBS_JS}
+            // It does not come fast enough: the film's picture covers it ("w") until it goes on ("c").
+            ${HeroWeb.FLOW_JS}
+            function flSay(m){document.title=m;}
+            function flUp(){fadeTo(aim,600);}
             function subs(pl){lexiaSubs(pl,!noSubs);}
             // Both players' boxes fit the screen while captions show (HeroWeb.SUBS_JS `fit`).
             function lexiaBoxes(){return [document.getElementById('w0'),document.getElementById('w1')];}
-            function fadeTo(t,ms){clearInterval(fading);var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
+            var aim=100;
+            function fadeTo(t,ms){clearInterval(fading);aim=t;var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
-            function toggle(){if(!player)return;if(player.getPlayerState()===1)player.pauseVideo();else player.playVideo();}
-            function seek(s){if(!player)return;var t=Math.max(from,player.getCurrentTime()+s);if(to>0)t=Math.min(t,to-1);player.seekTo(t,true);}
+            function going(){var s=player.getPlayerState();return s===1||s===3;}
+            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going())player.pauseVideo();}
+            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;player.playVideo();}
+            function toggle(){if(!player)return;if(flow||going())pauseNow();else playNow();}
+            // Left (Home, another app) and back: a wait goes on where it was.
+            function rest(){if(!player)return false;if(flow)flSeq++;else if(!going())return false;player.pauseVideo();return true;}
+            function goOn(){if(!player)return;if(flow>1)flHold(player);else if(flow)flGather(player);else playNow();}
+            function halt(){lexiaReset(player);if(player)player.stopVideo();}
+            function seek(s){if(!player||flow>1)return;var waits=flow>0,now=lexiaAt(player),t=Math.max(from,now+s);if(to>0)t=Math.min(t,to-1);
+              if(t<flBase||t>now+flAhead(player,now))flBase=t;
+              if(waits){flFree(player);flLoudAgain(player);}
+              flMine=true;lexiaJump(player,t);if(waits)player.playVideo();}
             // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
-            function place(){return (player&&player.getDuration)?(player.getCurrentTime()+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
-            function play(v){document.title='';faded=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
+            function place(){return (player&&player.getDuration)?(lexiaAt(player)+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
+            function play(v){lexiaReset(player);document.title='';faded=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1550,6 +1608,7 @@ class TrailerActivity : Activity() {
 
     private fun onPlaying() {
         playing = true
+        waiting = false
         flowPlayed = true
         flowMisses = 0
         // The next handful, once this one is on screen (not while the page opens).
@@ -1586,7 +1645,7 @@ class TrailerActivity : Activity() {
         hidePauseLogo()
         status.animate().alpha(0f).setDuration(D.MED).start()
         // A moment after it starts: YouTube shows its title over the first frames.
-        handler.postDelayed({ if (playing && !paused && endCard == null) shieldTo(0f) }, 600)
+        handler.postDelayed({ if (playing && !paused && !waiting && endCard == null) shieldTo(0f) }, 600)
         handler.removeCallbacks(hideInfo)
         handler.postDelayed(hideInfo, 4000)
     }
@@ -1595,6 +1654,7 @@ class TrailerActivity : Activity() {
         // The trailer has ended (its end card is up): a pause reported now is not the viewer's.
         if (done || endCard != null) return
         paused = true
+        waitOver()
         guide.hide(quick = true)
         // YouTube's embedded player (the fallback) blurs and marks its own picture when paused
         // (TV photo, 25 Kasım: "cam düşüyor"): it goes almost dark under LeXia's pause instead.
@@ -1785,9 +1845,9 @@ class TrailerActivity : Activity() {
             }
             // Play and Pause keys only play or only pause, as in the film player.
             KeyEvent.KEYCODE_MEDIA_PLAY ->
-                if (nativeMode) exo?.playWhenReady = true else web?.evaluateJavascript("if(player&&player.getPlayerState()!==1)player.playVideo();", null)
+                if (nativeMode) exo?.playWhenReady = true else web?.evaluateJavascript("playNow()", null)
             KeyEvent.KEYCODE_MEDIA_PAUSE ->
-                if (nativeMode) exo?.playWhenReady = false else web?.evaluateJavascript("if(player&&player.getPlayerState()===1)player.pauseVideo();", null)
+                if (nativeMode) exo?.playWhenReady = false else web?.evaluateJavascript("pauseNow()", null)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> skip(-step)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> skip(step)
             KeyEvent.KEYCODE_DPAD_UP -> if (buttons.childCount > 0) { enterButtons(); return true }
@@ -2060,7 +2120,7 @@ class TrailerActivity : Activity() {
 
     private fun pausePlayer() {
         if (nativeMode) exo?.playWhenReady = false
-        else web?.evaluateJavascript("if(player&&player.getPlayerState()===1)player.pauseVideo();", null)
+        else web?.evaluateJavascript("pauseNow()", null)
     }
 
     /** The film's page; the trailer stops while it is open. */
@@ -2140,6 +2200,7 @@ class TrailerActivity : Activity() {
         guide.hide(quick = true)
         if (done || endCard != null) return
         prefs.trailerAt = prefs.trailerAt - id
+        waitOver()
         // The flow goes straight on; after many trailers with no key pressed it waits here instead.
         if (flowTurning) return
         if (flow != null && at < list.size - 1 && ++flowAlone < TrailerFlow.ALONE) {
@@ -2785,7 +2846,7 @@ class TrailerActivity : Activity() {
         // The embedded player stops too (it would keep playing unseen behind Home and tire the TV).
         if (!nativeMode && !done && endCard == null) {
             resumeOnReturn = true
-            web?.evaluateJavascript("window.lexiaAway=!!(player&&player.getPlayerState()===1);if(lexiaAway)player.pauseVideo();", null)
+            web?.evaluateJavascript("window.lexiaAway=rest();", null)
         }
         web?.onPause()
         if (isFinishing) web?.loadUrl("about:blank")
@@ -2803,7 +2864,7 @@ class TrailerActivity : Activity() {
         if (nativeMode && resumeOnReturn && !done && endCard == null) exo?.playWhenReady = true
         web?.onResume()
         if (!nativeMode && resumeOnReturn && !done && endCard == null)
-            web?.evaluateJavascript("if(window.lexiaAway&&player){lexiaAway=false;player.playVideo();}", null)
+            web?.evaluateJavascript("if(window.lexiaAway){lexiaAway=false;goOn();}", null)
         resumeOnReturn = false
         away = false
         if (webOnReturn) {
