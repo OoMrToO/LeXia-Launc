@@ -57,6 +57,7 @@ import org.robolectric.shadows.ShadowAudioTrack
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowMediaCodecList
 import java.net.InetAddress
+import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -74,9 +75,9 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class, shadows = [RaceToPlayerTest.Speaker::class])
 class RaceToPlayerTest {
     /**
-     * A speaker that plays at the clock's pace, as a TV's. Robolectric's has played whatever is written the moment it
-     * comes: whenever playback began before all of the film's sound was handed over, the film was over at once
-     * (pr-build, 24 Aralık; never here on its own, always at the end of the whole run).
+     * A speaker as a TV's: it takes half a second of sound ahead and plays it at the clock's pace. Robolectric's takes
+     * everything and has played it the moment it is written, so whenever playback began before all of the film's sound
+     * was handed over, the film was over at once (pr-build, 24 Aralık; never on its own, always after the other tests).
      */
     @Implements(AudioTrack::class)
     class Speaker : ShadowAudioTrack() {
@@ -84,9 +85,11 @@ class RaceToPlayerTest {
         private var played = 0.0
         private var at = 0L
 
+        private fun written() = super.getPlaybackHeadPosition()
+
         private fun playedSoFar(): Int {
             val now = SystemClock.uptimeMillis()
-            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) played = minOf(played + (now - at) * track.sampleRate / 1000.0, super.getPlaybackHeadPosition().toDouble())
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) played = minOf(played + (now - at) * track.sampleRate / 1000.0, written().toDouble())
             at = now
             return played.toInt()
         }
@@ -95,6 +98,12 @@ class RaceToPlayerTest {
         @Implementation public override fun play() { playedSoFar(); super.play() }
         @Implementation fun pause() { playedSoFar(); Shadow.directlyOn<Any, AudioTrack>(track, AudioTrack::class.java, "pause") }
         @Implementation public override fun flush() { super.flush(); played = 0.0 }
+
+        @Implementation(minSdk = 29)
+        public override fun native_write_native_bytes(data: ByteBuffer, from: Int, size: Int, format: Int, wait: Boolean): Int {
+            val room = (track.sampleRate / 2 - (written() - playedSoFar())) * track.format.frameSizeInBytes
+            return if (room <= 0) 0 else super.native_write_native_bytes(data, from, minOf(size, room), format, wait)
+        }
     }
 
     private val app = ApplicationProvider.getApplicationContext<Application>()
