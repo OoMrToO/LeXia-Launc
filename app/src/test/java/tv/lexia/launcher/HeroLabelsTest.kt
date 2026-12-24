@@ -112,6 +112,37 @@ class HeroLabelsTest {
         c.pause().stop().destroy()
     }
 
+    /**
+     * The logo comes, then the picture's colour, and the words are fitted for each: the second time
+     * the logo was still measured at its small size, so it was let grow again, over the buttons' names.
+     */
+    @Test fun theColourAfterTheLogoLeavesTheWordsWhole() {
+        File(app.filesDir, "pick.json").writeText(JSONObject().put("platforms", JSONArray().apply { for (i in names.indices) put(film(i).toJson()) }).toString())
+        val (c, a) = open(WeekendActivity::class.java)
+        views(a.window.decorView).first { it.isClickable && it.isShown && words(it) == "Başla" }.performClick()
+        settle()
+        val field = { n: String -> WeekendActivity::class.java.getDeclaredField(n).apply { isAccessible = true }.get(a) }
+        val logo = field("logoView") as ImageView
+        val title = field("title") as TextView
+        val colour = WeekendActivity::class.java.getDeclaredMethod("applyTint", Int::class.java).apply { isAccessible = true }
+        logo.setImageBitmap(Bitmap.createBitmap(620, 300, Bitmap.Config.ARGB_8888))
+        LogoName.came(title, logo)
+        WeekendActivity::class.java.getDeclaredMethod("fitText").apply { isAccessible = true }.invoke(a)
+        settle(12)
+        val tall = logo.height
+        for (again in 1..3) {
+            colour.invoke(a, 0xFF3366AA.toInt())
+            settle(12)
+            // Whatever asks the logo for its size next.
+            logo.requestLayout()
+            settle(12)
+            assertEquals("colour $again", emptyList<String>(), cut(a, round))
+            assertEquals("the logo keeps its size, colour $again", tall, logo.height)
+            assertEquals("the story keeps its two lines, colour $again", 2, (field("about") as TextView).maxLines)
+        }
+        c.pause().stop().destroy()
+    }
+
     /** Ayarlar › Yazı boyu at its largest: everything is taller, the buttons' words still whole. */
     @Test fun withTheLargestLettersToo() {
         Prefs(app).textSize = 3

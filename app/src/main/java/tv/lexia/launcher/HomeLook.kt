@@ -79,7 +79,13 @@ internal object HomeLook {
      */
     fun fit(box: LinearLayout, title: TextView, c: Int, logo: ImageView? = null, logoMax: Int = 0, more: List<() -> Unit> = emptyList()) {
         tintTitle(title, c)
-        logo?.maxHeight = logoMax
+        // An ImageView does not measure itself again for a new limit: the words were fitted to the
+        // logo's old, smaller size, and it grew over the buttons' names later.
+        fun limit(most: Int) {
+            logo?.maxHeight = most
+            logo?.requestLayout()
+        }
+        limit(logoMax)
         if (box.width <= 0 || box.height <= 0) return
         val full = title.textSize
         val wide = View.MeasureSpec.makeMeasureSpec(box.width, View.MeasureSpec.EXACTLY)
@@ -91,7 +97,7 @@ internal object HomeLook {
         val smaller = listOf(0.9f, 0.8f, 0.7f, 0.6f).map { k ->
             {
                 title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full * k)
-                logo?.maxHeight = Math.round(logoMax * k)
+                limit(Math.round(logoMax * k))
             }
         }
         val steps = (smaller + more).iterator()
