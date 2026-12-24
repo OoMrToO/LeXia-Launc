@@ -5193,7 +5193,7 @@ class MainActivity : Activity() {
         heroTrailer.soundOnKey = mode == 1 && !saverKeys.heard
         // Full screen in the screensaver: 2K on a 4K screen (720p looked blurry, 9 Aralık).
         heroTrailer.height = HeroTrailer.fullScreen(this)
-        heroTrailer.start(p.homeTrailer)
+        heroTrailer.start(p.homeTrailer, p)
     }
 
     /** The screensaver's words and clock make way for the trailer, and come back after it. */
@@ -6276,7 +6276,7 @@ class MainActivity : Activity() {
         progressAnim?.cancel()
         heroTrailer.sound = prefs.heroTrailerSound
         heroTrailer.soundOnKey = false
-        heroTrailer.start(p.homeTrailer)
+        heroTrailer.start(p.homeTrailer, p)
     }
 
     private fun queueHeroTrailer() {

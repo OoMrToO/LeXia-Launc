@@ -806,7 +806,7 @@ class CalendarActivity : Activity() {
         val p = current?.pick ?: return
         if (Fx.lite || !prefs.heroTrailer || !hasWindowFocus()) return
         trailer.sound = false
-        trailer.start(p.homeTrailer)
+        trailer.start(p.homeTrailer, p)
     }
 
     /** "Hatırlat" for a film (the day it comes), "Listeme ekle" for a series (its episode days). */

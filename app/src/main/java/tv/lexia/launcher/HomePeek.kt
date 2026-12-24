@@ -204,7 +204,7 @@ internal class HomePeek(
         val p = trailerFilm ?: return
         if (!showing || key != p.key || activity.isFinishing || !activity.hasWindowFocus()) return
         trailer.sound = false
-        trailer.start(p.homeTrailer)
+        trailer.start(p.homeTrailer, p)
     }
 
     private fun stopTrailer() {

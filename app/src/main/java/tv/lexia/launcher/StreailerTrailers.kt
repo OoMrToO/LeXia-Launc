@@ -213,6 +213,16 @@ internal object StreailerTrailers {
         return choose(p, null, setOf(key)).takeIf { it != key && it.isNotBlank() }
     }
 
+    /**
+     * YouTube will not play [tried] (closed to other pages, or deleted; 15 of the day's 258 titles on
+     * 24 Aralık): [p]'s next own trailer, else null. Only from the film's own list, never a search;
+     * and no more than [TRIES] in a row, so the TV is not kept busy with a film whose trailers are all closed.
+     */
+    fun spare(p: Pick?, tried: Set<String>): String? =
+        if (p == null || tried.size >= TRIES) null else choose(p, null, tried).takeIf { it.isNotBlank() && it !in tried }
+
+    private const val TRIES = 3
+
     /** Films whose trailer was an upload found by the add-on's YouTube search, by that key. */
     private val searchFilm = HashMap<String, Pick>()
 

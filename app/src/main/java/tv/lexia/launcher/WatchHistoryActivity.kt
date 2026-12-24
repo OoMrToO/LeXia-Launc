@@ -40,6 +40,8 @@ class WatchHistoryActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
     private lateinit var grid: LinearLayout
+    /** The cards under the rows the screen shows. */
+    private lateinit var later: LaterCards
     private lateinit var tabBar: LinearLayout
     private lateinit var summary: TextView
     private val tr = Locale("tr", "TR")
@@ -61,7 +63,7 @@ class WatchHistoryActivity : Activity() {
     private var heroPoster: View? = null
     private var tint = 0
     @Volatile private var backFor = ""
-    private lateinit var heroBox: View
+    private lateinit var heroBox: LinearLayout
     /** Listem's sift and order (film/dizi, tür, kısa, sıra), while this page is open. */
     private lateinit var sifts: LinearLayout
     private var sift = ListSift()
@@ -129,6 +131,7 @@ class WatchHistoryActivity : Activity() {
         heroTitle = ui.text("", 72, C.TEXT, 800)
         heroTitle.letterSpacing = -0.02f
         heroTitle.gravity = Gravity.CENTER
+        heroTitle.maxWidth = ui.u(900)
         heroTitle.maxLines = 2
         heroTitle.ellipsize = TextUtils.TruncateAt.END
         hero.addView(heroTitle, ui.ll(w, w, top = 10))
@@ -162,6 +165,7 @@ class WatchHistoryActivity : Activity() {
         zone.addView(hero, ui.fl(ui.u(900), m, Gravity.END))
         page.addView(zone, ui.ll(m, ui.u(400), top = 6))
         heroBox = hero
+        hero.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) hero.post { fitHero() } }
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
@@ -175,6 +179,7 @@ class WatchHistoryActivity : Activity() {
         page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        later = LaterCards(frame)
         Sound.attach(this)
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()
@@ -189,7 +194,8 @@ class WatchHistoryActivity : Activity() {
                 val spot = FocusKeep.save(this)
                 buildTabs()
                 show()
-                FocusKeep.restore(this, spot)
+                // The card may be far down: the page is built on until it is there.
+                if (spot != null) later.until { FocusKeep.restore(this, spot) }
             }
             return
         }
@@ -216,7 +222,7 @@ class WatchHistoryActivity : Activity() {
                 val spot = FocusKeep.save(this)
                 buildTabs()
                 show()
-                if (!FocusKeep.restore(this, spot) && spot != null) FocusKeep.first(grid)
+                if (spot != null && !later.until { FocusKeep.restore(this, spot) }) FocusKeep.first(grid)
             }
         }.start()
     }
@@ -368,6 +374,7 @@ class WatchHistoryActivity : Activity() {
     }
 
     private fun show() {
+        later.clear()
         grid.removeAllViews()
         buildSifts()
         val list = when (tab) {
@@ -397,7 +404,7 @@ class WatchHistoryActivity : Activity() {
         // part under each in the film's own colour.
         val cols = 4
         var row: LinearLayout? = null
-        list.forEachIndexed { i, e ->
+        fun add(i: Int, e: WatchHistory.Entry) {
             if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
@@ -405,6 +412,8 @@ class WatchHistoryActivity : Activity() {
             }
             row!!.addView(card(e))
         }
+        // The rows the screen shows at once; a whole row always stands under the chosen one (24 Aralık).
+        list.forEachIndexed { i, e -> if (i < 2 * cols) add(i, e) else later.rows(grid, ahead = 2, resting = Int.MAX_VALUE) { add(i, e) } }
         // The first title above the grid until the remote chooses another.
         val firstPoster = ((grid.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(0)
         heroFor = null
@@ -728,7 +737,19 @@ class WatchHistoryActivity : Activity() {
         }
         // Only a title of the grid has the long-press list ("Seçenekler").
         heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
-        loadBack(p)
+        // A new picture brings its colour, and the name is fitted with it.
+        if (p.backdrop == backFor) fitHero() else loadBack(p)
+    }
+
+    /** "Detaylar" and "Seçenekler" always stand whole: a long name over them gets smaller (24 Aralık). */
+    private fun fitHero() {
+        fun gaps(meta: Int, buttons: Int) {
+            for ((v, top) in listOf(heroMeta to meta, heroPlay.parent as View to buttons))
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top)
+        }
+        gaps(16, 30)
+        // The largest letters ("Yazı boyu") need the lines closer too.
+        HomeLook.fit(heroBox, heroTitle, tint, more = listOf({ gaps(6, 12) }))
     }
 
     /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
@@ -740,7 +761,7 @@ class WatchHistoryActivity : Activity() {
 
     private fun applyTint(c: Int) {
         tint = c
-        HomeLook.tintTitle(heroTitle, c)
+        fitHero()
         HomeLook.stylePlay(ui, heroPlay, c)
         heroLabel.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
     }

@@ -516,7 +516,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         handler.removeCallbacks(turn)
         handler.removeCallbacks(fillTick)
         trailer.sound = prefs.heroTrailerSound
-        trailer.start(p.homeTrailer)
+        trailer.start(p.homeTrailer, p)
     }
 
     /** The trailer playing behind the showcase now, and where: "Fragman" carries on from there. */

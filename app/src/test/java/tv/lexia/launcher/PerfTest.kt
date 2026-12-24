@@ -157,6 +157,9 @@ class PerfTest {
         // The test runs on the main thread: a like is learned by the next read, as before.
         assertTrue(Looper.myLooper() == Looper.getMainLooper())
         val prefs = Prefs(ctx)
+        // Taste keeps the application it met first: here an earlier test's, whose empty records the
+        // quiet lane could read and keep before this test did. The TV has one application.
+        Taste::class.java.getDeclaredField("app").apply { isAccessible = true }.set(Taste, null)
         Taste.cached(ctx)
         prefs.liked = mapOf("movie:9" to listOf("Belgesel"), "movie:10" to listOf("Belgesel"), "movie:11" to listOf("Belgesel"))
         assertTrue("Belgesel" in Taste.cached(ctx).liked)

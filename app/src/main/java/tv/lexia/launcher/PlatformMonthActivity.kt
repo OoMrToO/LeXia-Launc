@@ -147,6 +147,10 @@ class PlatformMonthActivity : Activity() {
 
     private lateinit var ui: Ui
     private lateinit var body: LinearLayout
+    /** The posters past the screen's edge. */
+    private lateinit var later: LaterCards
+    /** The platforms on top, each with what lights it or puts it out; they stay when another is chosen. */
+    private val chips = ArrayList<Pair<View, (Boolean) -> Unit>>()
     /** Platform to its new titles (today's "Platformlarda yeni"), the platform with most first. */
     private var fresh: List<Pair<String, List<Pick>>> = emptyList()
     /** Platform to the Listem films found there. */
@@ -207,6 +211,7 @@ class PlatformMonthActivity : Activity() {
         body.clipToPadding = false
         frame.addView(body, ui.fl(ui.match, ui.match))
         setContentView(frame)
+        later = LaterCards(frame)
         Sound.attach(this)
         // The list is read off the main thread: the page opens at once.
         Thread {
@@ -246,9 +251,15 @@ class PlatformMonthActivity : Activity() {
     }
 
     private fun show() {
-        body.removeAllViews()
+        later.clear()
         (body.parent as View).setBackgroundColor(Color.parseColor("#0A0B10"))
-        body.addView(ui.label("PLATFORMLARA SON 30 GÜNDE GELENLER"))
+        // Another platform: the page's name and the platforms stay, what is under them changes.
+        val again = chips.isNotEmpty()
+        if (again) while (body.childCount > 2) body.removeViewAt(body.childCount - 1)
+        else {
+            body.removeAllViews()
+            body.addView(ui.label("PLATFORMLARA SON 30 GÜNDE GELENLER"))
+        }
         if (fresh.isEmpty()) {
             body.addView(ui.text("Yeni gelen yapım bulunamadı.", 68, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 14))
             val l = ui.text("Liste her gün yenilenir.", 28, C.TEXT2, 400)
@@ -261,28 +272,7 @@ class PlatformMonthActivity : Activity() {
         }
         at = at.coerceIn(0, fresh.size - 1)
         val (name, films) = fresh[at]
-        // Top: the platforms as dark glass chips with their logo (as Keşfet's), the chosen one lit.
-        val tabs = ui.hbox()
-        tabs.clipChildren = false
-        tabs.clipToPadding = false
-        tabs.setPadding(ui.u(4), ui.u(14), ui.u(40), ui.u(14))
-        var chosen: View? = null
-        fresh.forEachIndexed { i, (n, list) ->
-            val b = platformChip(n, list.size, i == at)
-            b.setOnClickListener {
-                if (i == at) return@setOnClickListener
-                at = i
-                show()
-            }
-            tabs.addView(b, ui.ll(ui.wrap, ui.u(70), right = 16))
-            if (i == at) chosen = b
-        }
-        val tabScroll = android.widget.HorizontalScrollView(this)
-        tabScroll.isHorizontalScrollBarEnabled = false
-        tabScroll.clipChildren = false
-        tabScroll.clipToPadding = false
-        tabScroll.addView(tabs)
-        body.addView(tabScroll, ui.ll(ui.match, ui.wrap, top = 8, left = -4))
+        if (again) chips.forEachIndexed { i, (_, light) -> light(i == at) } else addPlatforms()
 
         // The chosen film, centred on the right: where it came, its name in its light, İzle and round buttons.
         val hero = ui.vbox()
@@ -355,7 +345,6 @@ class PlatformMonthActivity : Activity() {
         posters.clipChildren = false
         posters.clipToPadding = false
         posters.setPadding(ui.u(6), ui.u(24), ui.u(60), ui.u(10))
-        for (p in films.take(30)) posters.addView(poster(p))
         val row = android.widget.HorizontalScrollView(this)
         row.isHorizontalScrollBarEnabled = false
         row.clipChildren = false
@@ -369,7 +358,7 @@ class PlatformMonthActivity : Activity() {
         fun linkButtons() {
             val first = (0 until buttons.childCount).map { buttons.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE } ?: return
             for (i in 0 until posters.childCount) posters.getChildAt(i).nextFocusUpId = first.id
-            for (i in 0 until tabs.childCount) tabs.getChildAt(i).nextFocusDownId = first.id
+            for ((chip, _) in chips) chip.nextFocusDownId = first.id
             val firstPoster = posters.getChildAt(0) ?: return
             if (firstPoster.id == View.NO_ID) firstPoster.id = View.generateViewId()
             for (i in 0 until buttons.childCount) buttons.getChildAt(i).nextFocusDownId = firstPoster.id
@@ -403,10 +392,8 @@ class PlatformMonthActivity : Activity() {
             showPicture(p)
             linkButtons()
         }
-        choose(films.first())
-        for (k in 0 until posters.childCount) {
-            val v = posters.getChildAt(k)
-            val p = films[k]
+        fun add(p: Pick) {
+            val v = poster(p)
             val glow = (v.getTag(R.id.lexia_anim) as? (Boolean) -> Unit)
             v.setOnFocusChangeListener { _, f ->
                 ui.lift(v, f, 1.08f)
@@ -414,12 +401,40 @@ class PlatformMonthActivity : Activity() {
                 if (f && shown !== p) choose(p)
             }
             v.setOnClickListener { DetailActivity.grow(this, p, v) }
+            posters.addView(v)
         }
-        (chosen ?: posters.getChildAt(0))?.requestFocus()
+        // What the screen's width shows at once, the rest a little later (24 Aralık).
+        later.row(posters, first = 12, ahead = 5, films.take(30).map { p -> { add(p); if (posters.childCount > 12) linkButtons() } })
+        choose(films.first())
+        (chips.getOrNull(at)?.first ?: posters.getChildAt(0))?.requestFocus()
     }
 
-    /** A platform as a dark glass chip: its logo (white; Netflix red) or its name in its colour, and the count. */
-    private fun platformChip(name: String, count: Int, on: Boolean): View {
+    /** Top: the platforms as dark glass chips with their logo (as Keşfet's), the chosen one lit. */
+    private fun addPlatforms() {
+        val tabs = ui.hbox()
+        tabs.clipChildren = false
+        tabs.clipToPadding = false
+        tabs.setPadding(ui.u(4), ui.u(14), ui.u(40), ui.u(14))
+        fresh.forEachIndexed { i, (n, list) ->
+            val chip = platformChip(n, list.size, i == at)
+            chip.first.setOnClickListener {
+                if (i == at) return@setOnClickListener
+                at = i
+                show()
+            }
+            tabs.addView(chip.first, ui.ll(ui.wrap, ui.u(70), right = 16))
+            chips.add(chip)
+        }
+        val tabScroll = android.widget.HorizontalScrollView(this)
+        tabScroll.isHorizontalScrollBarEnabled = false
+        tabScroll.clipChildren = false
+        tabScroll.clipToPadding = false
+        tabScroll.addView(tabs)
+        body.addView(tabScroll, ui.ll(ui.match, ui.wrap, top = 8, left = -4))
+    }
+
+    /** A platform as a dark glass chip: its logo (white; Netflix red) or its name in its colour, and the count; and what lights it. */
+    private fun platformChip(name: String, count: Int, on: Boolean): Pair<View, (Boolean) -> Unit> {
         val chip = ui.hbox()
         chip.gravity = android.view.Gravity.CENTER_VERTICAL
         chip.isFocusable = true
@@ -448,7 +463,8 @@ class PlatformMonthActivity : Activity() {
         }
         val n = ui.text("$count", 18, C.TEXT2, 600)
         chip.addView(n, ui.ll(ui.wrap, ui.wrap, left = 14))
-        val idle = ui.glass(if (on) Color.argb(60, 255, 255, 255) else Color.argb(26, 255, 255, 255), 20, 2, 0.9f)
+        fun glass(on: Boolean) = ui.glass(if (on) Color.argb(60, 255, 255, 255) else Color.argb(26, 255, 255, 255), 20, 2, 0.9f)
+        var idle = glass(on)
         fun style(f: Boolean) {
             chip.background = if (f) ui.round(Color.WHITE, 20) else idle
             n.setTextColor(if (f) C.INK2 else C.TEXT2)
@@ -460,7 +476,7 @@ class PlatformMonthActivity : Activity() {
             style(f)
             ui.lift(chip, f, 1.05f, 20)
         }
-        return chip
+        return chip to { lit -> idle = glass(lit); style(chip.isFocused) }
     }
 
     /** Counts [showPicture]'s choices; only the latest one's picture may colour the page. */
