@@ -3,11 +3,12 @@ package com.nuvio.tv
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import com.nuvio.tv.ui.screens.player.PeakLimiter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.tanh
+import kotlin.math.max
 
 /**
  * "Filme göre ses" (21 Aralık): the film's character in its stereo sound, set by LeXia when a film
@@ -19,8 +20,9 @@ import kotlin.math.tanh
  *
  * A few multiplications a sample on the final stereo PCM, no delay (Media3 would not account for
  * one), so nothing the TV feels. Sound sent on untouched to a sound system (passthrough) and more
- * than two channels are not processed. Levels are kept: what is raised is balanced and softly held
- * under full scale, never clipped hard.
+ * than two channels are not processed. Levels are kept: what is raised is balanced, and a loud
+ * scene is held under full scale by turning it down for that moment, never cut or bent (24 Aralık:
+ * the opened sides came after the limiter and were bent, up to 12 % of a loud scene was dirt).
  */
 object LeXiaSoundCharacter {
     @Volatile var mode: String = ""
@@ -39,34 +41,40 @@ object LeXiaSoundCharacter {
 
     internal class Gains(val mid: Float, val side: Float, val out: Float)
 
+    private val AS_MIXED = Gains(1f, 1f, 1f)
+    private val WIDE = Gains(mid = 1.0f, side = 1.55f, out = 0.92f)
+    private val DIALOGUE = Gains(mid = 1.26f, side = 0.78f, out = 0.88f)
+
     /** Mid gain, side gain (above the bass) and output level for [mode]; null as mixed. */
     internal fun gainsFor(mode: String): Gains? = when (mode) {
-        "wide" -> Gains(mid = 1.0f, side = 1.55f, out = 0.92f)
-        "dialogue" -> Gains(mid = 1.26f, side = 0.78f, out = 0.88f)
+        "wide" -> WIDE
+        "dialogue" -> DIALOGUE
         else -> null
     }
 
-    /** Held softly under full scale: untouched up to 0.9, then bent towards 1. */
-    internal fun soft(x: Float): Float {
-        val a = abs(x)
-        if (a <= KNEE) return x
-        val bent = KNEE + (1f - KNEE) * tanh((a - KNEE) / (1f - KNEE))
-        return if (x < 0) -bent else bent
-    }
-
-    private const val KNEE = 0.9f
-    private const val PCM16 = 32768f
+    /** The highest a sample may go. */
+    private const val CEILING = 0.97f
+    /** Held as long as Kodi's own mixer does, so a deep bass note does not wobble. */
+    private const val HOLD_MS = 25f
     /** Below this the side is left as it is: low bass stays centred. */
     private const val BASS_HZ = 160f
 
     private class Processor : BaseAudioProcessor() {
+        private val tone = LeXiaSpeakerTone()
+        private val limiter = PeakLimiter(ceiling = CEILING, holdMs = HOLD_MS)
+        private val sides = PeakLimiter(ceiling = CEILING, holdMs = HOLD_MS)
+        /** Nothing is being held down since the last piece. */
+        private var atRest = true
+        private var rate = 0
         private var lowSide = 0f
         private var lowCoef = 0f
         // Ramped from the last gains so a change is never a jump.
-        private var mid = 1f
-        private var side = 1f
-        private var out = 1f
-        private val tone = LeXiaSpeakerTone()
+        private var gains = AS_MIXED
+        // The piece being worked on, as the film's samples and as middle and side.
+        private var floats = FloatArray(0)
+        private var shorts = ShortArray(0)
+        private var m = FloatArray(0)
+        private var s = FloatArray(0)
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
             if (inputAudioFormat.channelCount != 2) return AudioProcessor.AudioFormat.NOT_SET
@@ -78,56 +86,153 @@ object LeXiaSoundCharacter {
 
         override fun isActive(): Boolean = super.isActive() && (gainsFor(mode) != null || speaker || voiceDb > 0)
 
+        /** Each step goes over the whole piece at once: several times lighter than sample by sample (24 Aralık). */
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
             val output = replaceOutputBuffer(inputBuffer.remaining())
-            val target = gainsFor(mode) ?: Gains(1f, 1f, 1f)
-            val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 48000
-            lowCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / rate).toFloat()
+            val r = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 48000
+            if (r != rate) {
+                rate = r
+                limiter.configure(r)
+                sides.configure(r)
+                lowCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / r).toFloat()
+            }
             // "dialogue" already brings the voices of the middle forward: not twice.
-            tone.set(rate, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0)
+            tone.set(r, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0)
             inputBuffer.order(ByteOrder.nativeOrder())
             output.order(ByteOrder.nativeOrder())
-            val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
-            val frameBytes = if (isFloat) 8 else 4
-            val frames = (inputBuffer.remaining() / frameBytes).coerceAtLeast(1)
-            val dMid = (target.mid - mid) / frames
-            val dSide = (target.side - side) / frames
-            val dOut = (target.out - out) / frames
-            while (inputBuffer.remaining() >= frameBytes) {
-                var l = if (isFloat) inputBuffer.float else inputBuffer.short / PCM16
-                var r = if (isFloat) inputBuffer.float else inputBuffer.short / PCM16
-                if (!l.isFinite()) l = 0f
-                if (!r.isFinite()) r = 0f
-                mid += dMid; side += dSide; out += dOut
-                tone.run((l + r) * 0.5f, (l - r) * 0.5f)
-                val m = tone.mid
-                val s = tone.side
-                lowSide += lowCoef * (s - lowSide)
-                val s2 = lowSide + (s - lowSide) * side
-                val m2 = m * mid
-                val nl = soft((m2 + s2) * out)
-                val nr = soft((m2 - s2) * out)
-                if (isFloat) {
-                    output.putFloat(nl); output.putFloat(nr)
-                } else {
-                    output.putShort((nl * PCM16).toInt().coerceIn(-32768, 32767).toShort())
-                    output.putShort((nr * PCM16).toInt().coerceIn(-32768, 32767).toShort())
-                }
-            }
+            val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+            val frameBytes = if (float) 8 else 4
+            val n = inputBuffer.remaining() / frameBytes
+            if (m.size < n) { m = FloatArray(n); s = FloatArray(n) }
+            if (float) readFloat(inputBuffer, n) else read16(inputBuffer, n)
+            inputBuffer.position(inputBuffer.position() + n * frameBytes)
+            tone.run(m, s, n)
+            character(n)
+            hold(n)
+            if (float) writeFloat(output, n) else write16(output, n)
+            output.position(n * frameBytes)
             if (inputBuffer.hasRemaining()) output.put(inputBuffer)
             output.flip()
+        }
+
+        private fun read16(from: ByteBuffer, n: Int) {
+            if (shorts.size < 2 * n) shorts = ShortArray(2 * n)
+            val x = shorts; val m = m; val s = s
+            from.asShortBuffer().get(x, 0, 2 * n)
+            for (i in 0 until n) {
+                val l = x[2 * i] * HALF16
+                val r = x[2 * i + 1] * HALF16
+                m[i] = l + r
+                s[i] = l - r
+            }
+        }
+
+        private fun readFloat(from: ByteBuffer, n: Int) {
+            if (floats.size < 2 * n) floats = FloatArray(2 * n)
+            val x = floats; val m = m; val s = s
+            from.asFloatBuffer().get(x, 0, 2 * n)
+            for (i in 0 until n) {
+                var l = x[2 * i] * 0.5f
+                var r = x[2 * i + 1] * 0.5f
+                if (!l.isFinite()) l = 0f
+                if (!r.isFinite()) r = 0f
+                m[i] = l + r
+                s[i] = l - r
+            }
+        }
+
+        /** The film's character: the middle, the side above the bass, and the level of both. */
+        private fun character(n: Int) {
+            val from = gains
+            val to = gainsFor(mode) ?: AS_MIXED
+            if (from === to && to === AS_MIXED) return
+            gains = to
+            var a = from.mid * from.out
+            var high = from.side * from.out
+            var low = from.out - high
+            val da = (to.mid * to.out - a) / n
+            val dHigh = (to.side * to.out - high) / n
+            val dLow = (to.out - to.side * to.out - low) / n
+            val m = m; val s = s
+            val coef = lowCoef
+            var bass = lowSide
+            for (i in 0 until n) {
+                a += da; high += dHigh; low += dLow
+                val x = s[i]
+                bass += coef * (x - bass)
+                m[i] *= a
+                s[i] = x * high + bass * low
+            }
+            lowSide = bass
+        }
+
+        /**
+         * Nothing over full scale. Too loud, the opened sides give way first, down to as they were
+         * mixed, so the voices in the middle stay as loud; what is still too much is turned down as
+         * one. Most of a film never comes here: one look at its highest sample is all it costs.
+         */
+        private fun hold(n: Int) {
+            val m = m; val s = s
+            var top = 0f
+            for (i in 0 until n) {
+                val p = abs(m[i]) + abs(s[i])
+                if (p > top) top = p
+            }
+            if (top <= CEILING && atRest) return
+            val least = 1f / max(gains.side, 1f)
+            var g = 1f
+            var w = 1f
+            for (i in 0 until n) {
+                val a = m[i]
+                var b = s[i]
+                if (least < 1f) {
+                    val room = CEILING - abs(a)
+                    w = sides.gainFor(if (abs(b) > room) CEILING / max(room / abs(b), least) else CEILING)
+                    b *= w
+                }
+                g = limiter.gainFor(abs(a) + abs(b))
+                m[i] = a * g
+                s[i] = b * g
+            }
+            atRest = g == 1f && w == 1f
+        }
+
+        private fun write16(to: ByteBuffer, n: Int) {
+            val x = shorts; val m = m; val s = s
+            for (i in 0 until n) {
+                // Rounded: with the rest cut off, the quietest sounds came out rough or not at all.
+                // (Moved above zero first, so toInt() rounds alike on both sides of silence.)
+                x[2 * i] = (((m[i] + s[i]) * PCM16 + ABOVE + 0.5f).toInt() - ABOVE).toShort()
+                x[2 * i + 1] = (((m[i] - s[i]) * PCM16 + ABOVE + 0.5f).toInt() - ABOVE).toShort()
+            }
+            to.asShortBuffer().put(x, 0, 2 * n)
+        }
+
+        private fun writeFloat(to: ByteBuffer, n: Int) {
+            val x = floats; val m = m; val s = s
+            for (i in 0 until n) {
+                x[2 * i] = m[i] + s[i]
+                x[2 * i + 1] = m[i] - s[i]
+            }
+            to.asFloatBuffer().put(x, 0, 2 * n)
         }
 
         override fun onFlush() {
             lowSide = 0f
             tone.reset()
+            limiter.reset()
+            sides.reset()
+            atRest = true
         }
 
         override fun onReset() {
-            lowSide = 0f
-            tone.reset()
-            mid = 1f; side = 1f; out = 1f
+            onFlush()
+            gains = AS_MIXED
         }
     }
+
+    private const val PCM16 = 32768f
+    private const val HALF16 = 0.5f / PCM16
+    private const val ABOVE = 40_000
 }

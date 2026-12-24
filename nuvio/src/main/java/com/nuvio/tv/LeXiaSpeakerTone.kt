@@ -1,26 +1,21 @@
 package com.nuvio.tv
 
-import com.nuvio.tv.ui.screens.player.PeakLimiter
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * The tone work of "TV hoparlörü modu" and of "Diyalog netleştirme" on stereo films (22 Aralık), on
- * one stereo frame as middle and side: what small speakers cannot play is taken off the bottom,
- * the consonants come up a little, and on a stereo film the voice band of the middle comes up.
- * The peaks this makes are held by a limiter, not cut. No delay; five small filters a frame.
+ * a piece of stereo sound as middle and side: what small speakers cannot play is taken off the
+ * bottom, the consonants come up a little, and on a stereo film the voice band of the middle comes
+ * up. The peaks this makes are held at the very end ([LeXiaSoundCharacter]). No delay; at most three
+ * small filters, each over the whole piece in one go.
  */
 internal class LeXiaSpeakerTone {
     private var rate = 0
-    private val limiter = PeakLimiter(ceiling = 0.97f)
-    private val lowMid = Filter()
-    private val lowSide = Filter()
-    private val clearMid = Filter()
-    private val clearSide = Filter()
+    private val low = Filter()
+    private val clear = Filter()
     private val voice = Filter()
     private var voiceDb = 0
     // How much of each is mixed in, ramped so a change is never a jump.
@@ -30,19 +25,13 @@ internal class LeXiaSpeakerTone {
     private var voiceTo = 0f
     private var step = 0f
 
-    var mid = 0f
-        private set
-    var side = 0f
-        private set
-
-    /** Before each buffer: what is wanted now. [voiceDb] 0: the voices as mixed. */
+    /** Before each piece: what is wanted now. [voiceDb] 0: the voices as mixed. */
     fun set(sampleRate: Int, speaker: Boolean, voiceDb: Int) {
         if (rate != sampleRate) {
             rate = sampleRate
             val r = sampleRate.toDouble()
-            limiter.configure(sampleRate)
-            lowMid.highPass(LOW_HZ, r); lowSide.highPass(LOW_HZ, r)
-            clearMid.peak(CLEAR_HZ, 0.8, CLEAR_DB, r); clearSide.peak(CLEAR_HZ, 0.8, CLEAR_DB, r)
+            low.highPass(LOW_HZ, r)
+            clear.peak(CLEAR_HZ, 0.8, CLEAR_DB, r)
             this.voiceDb = 0
             step = 1f / (RAMP_S * sampleRate)
         }
@@ -54,40 +43,32 @@ internal class LeXiaSpeakerTone {
         voiceTo = if (voiceDb > 0) 1f else 0f
     }
 
-    /** One frame in, [mid] and [side] out. */
-    fun run(m: Float, s: Float) {
-        speakerMix = towards(speakerMix, speakerTo)
-        voiceMix = towards(voiceMix, voiceTo)
-        var a = m
-        var b = s
-        if (speakerMix > 0f) {
-            a += speakerMix * (clearMid.run(lowMid.run(a)) - a)
-            b += speakerMix * (clearSide.run(lowSide.run(b)) - b)
+    /** [n] frames of the middle [m] and the side [s], worked on where they are. */
+    fun run(m: FloatArray, s: FloatArray, n: Int) {
+        if (speakerMix > 0f || speakerTo > 0f) {
+            low.run(m, s, n, speakerMix, speakerTo, step)
+            clear.run(m, s, n, speakerMix, speakerTo, step)
+            speakerMix = towards(speakerMix, speakerTo, n * step)
         }
-        if (voiceMix > 0f) a += voiceMix * (voice.run(a) - a)
-        if (speakerMix > 0f || voiceMix > 0f) {
-            val g = limiter.gainFor(max(abs(a + b), abs(a - b)))
-            a *= g
-            b *= g
+        if (voiceMix > 0f || voiceTo > 0f) {
+            voice.run(m, n, voiceMix, voiceTo, step)
+            voiceMix = towards(voiceMix, voiceTo, n * step)
         }
-        mid = a
-        side = b
     }
 
     fun reset() {
-        lowMid.reset(); lowSide.reset(); clearMid.reset(); clearSide.reset(); voice.reset()
-        limiter.reset()
+        low.reset(); clear.reset(); voice.reset()
         // After a seek nothing fades in again.
         speakerMix = speakerTo
         voiceMix = voiceTo
     }
 
-    private fun towards(now: Float, to: Float) = if (now < to) minOf(to, now + step) else maxOf(to, now - step)
-
     /** A second-order filter (RBJ's audio EQ cookbook). */
     private class Filter {
         private var b0 = 1f; private var b1 = 0f; private var b2 = 0f; private var a1 = 0f; private var a2 = 0f
         private var z1 = 0f; private var z2 = 0f
+        /** The same for the side. */
+        private var w1 = 0f; private var w2 = 0f
 
         fun highPass(hz: Double, rate: Double) {
             val w = 2 * Math.PI * hz / rate
@@ -109,14 +90,53 @@ internal class LeXiaSpeakerTone {
             this.a1 = (a1 / a0).toFloat(); this.a2 = (a2 / a0).toFloat()
         }
 
-        fun run(x: Float): Float {
-            val y = b0 * x + z1
-            z1 = b1 * x - a1 * y + z2
-            z2 = b2 * x - a2 * y
-            return y
+        /** [x] through the filter; how much of it is mixed in goes from [mix] towards [to] by [step] a sample. */
+        fun run(x: FloatArray, n: Int, mix: Float, to: Float, step: Float) {
+            // In the processor's own registers for the whole piece, not fetched for every sample.
+            val b0 = b0; val b1 = b1; val b2 = b2; val a1 = a1; val a2 = a2
+            var z1 = z1
+            var z2 = z2
+            var g = mix
+            for (i in 0 until n) {
+                if (g != to) g = towards(g, to, step)
+                val v = x[i]
+                val y = b0 * v + z1
+                z1 = b1 * v - a1 * y + z2
+                z2 = b2 * v - a2 * y
+                x[i] = v + g * (y - v)
+            }
+            this.z1 = z1
+            this.z2 = z2
         }
 
-        fun reset() { z1 = 0f; z2 = 0f }
+        /** The middle [x] and the side [o] at once, each on its own: twice the sound for little more time. */
+        fun run(x: FloatArray, o: FloatArray, n: Int, mix: Float, to: Float, step: Float) {
+            val b0 = b0; val b1 = b1; val b2 = b2; val a1 = a1; val a2 = a2
+            var z1 = z1
+            var z2 = z2
+            var w1 = w1
+            var w2 = w2
+            var g = mix
+            for (i in 0 until n) {
+                if (g != to) g = towards(g, to, step)
+                val v = x[i]
+                val u = o[i]
+                val y = b0 * v + z1
+                val t = b0 * u + w1
+                z1 = b1 * v - a1 * y + z2
+                w1 = b1 * u - a1 * t + w2
+                z2 = b2 * v - a2 * y
+                w2 = b2 * u - a2 * t
+                x[i] = v + g * (y - v)
+                o[i] = u + g * (t - u)
+            }
+            this.z1 = z1
+            this.z2 = z2
+            this.w1 = w1
+            this.w2 = w2
+        }
+
+        fun reset() { z1 = 0f; z2 = 0f; w1 = 0f; w2 = 0f }
     }
 
     private companion object {
@@ -126,5 +146,7 @@ internal class LeXiaSpeakerTone {
         const val CLEAR_DB = 2.5
         const val VOICE_HZ = 1500.0
         const val RAMP_S = 0.2f
+
+        fun towards(now: Float, to: Float, step: Float) = if (now < to) minOf(to, now + step) else maxOf(to, now - step)
     }
 }
