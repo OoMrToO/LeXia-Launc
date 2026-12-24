@@ -53,21 +53,52 @@ internal object HomeLook {
             else t.setShadowLayer(t.textSize * 0.22f, 0f, t.textSize * 0.04f, Color.argb(150, 0, 0, 0))
         }
         if (big) fitLines(t)
-        fun apply() {
-            if (c == 0) {
-                t.paint.shader = null
-            } else {
-                val h = (if (t.height > 0) t.height - t.paddingBottom else t.lineHeight).toFloat()
-                t.paint.shader = LinearGradient(
-                    0f, t.paddingTop.toFloat(), 0f, h,
-                    intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.6f), c), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
-                )
-            }
-            t.invalidate()
-        }
-        apply()
+        shade(t, c)
         // Once laid out, the light spans the name's own height (one line or two).
-        t.post { apply() }
+        t.post { shade(t, c) }
+    }
+
+    private fun shade(t: TextView, c: Int) {
+        if (c == 0) {
+            t.paint.shader = null
+        } else {
+            val h = (if (t.height > 0) t.height - t.paddingBottom else t.lineHeight).toFloat()
+            t.paint.shader = LinearGradient(
+                0f, t.paddingTop.toFloat(), 0f, h,
+                intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.6f), c), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        t.invalidate()
+    }
+
+    /**
+     * The words over a page's buttons keep to [box]'s height: with a long name the names under the
+     * round buttons were cut in half or gone (24 Aralık). The [title] (and [logo]) take less room
+     * step by step until all of it fits, down to 60%; then [more], one after another. What fits
+     * stays as large as it was. A few measures, only when the words change.
+     */
+    fun fit(box: LinearLayout, title: TextView, c: Int, logo: ImageView? = null, logoMax: Int = 0, more: List<() -> Unit> = emptyList()) {
+        tintTitle(title, c)
+        logo?.maxHeight = logoMax
+        if (box.width <= 0 || box.height <= 0) return
+        val full = title.textSize
+        val wide = View.MeasureSpec.makeMeasureSpec(box.width, View.MeasureSpec.EXACTLY)
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun fits(): Boolean {
+            box.measure(wide, free)
+            return box.measuredHeight <= box.height
+        }
+        val smaller = listOf(0.9f, 0.8f, 0.7f, 0.6f).map { k ->
+            {
+                title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full * k)
+                logo?.maxHeight = Math.round(logoMax * k)
+            }
+        }
+        val steps = (smaller + more).iterator()
+        while (!fits() && steps.hasNext()) steps.next()()
+        box.requestLayout()
+        // The name's light spans the size it has now.
+        title.post { shade(title, c) }
     }
 
     /**

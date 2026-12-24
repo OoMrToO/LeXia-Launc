@@ -160,11 +160,7 @@ class StoryOriginTest {
             }
             settle(30)
             // The rows below are built as the remote comes near: all of them now.
-            fun field(name: String) = ExploreActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST") val later = field("laterRows").get(a) as ArrayDeque<() -> Unit>
-            field("building").set(a, true)
-            while (later.isNotEmpty()) later.removeFirst()()
-            field("building").set(a, false)
+            (ExploreActivity::class.java.getDeclaredField("later").apply { isAccessible = true }.get(a) as LaterCards).until { false }
             settle(5)
             val grid = ExploreActivity::class.java.getDeclaredField("grid").apply { isAccessible = true }.get(a) as ViewGroup
             val out = LinkedHashMap<String, List<String>>()

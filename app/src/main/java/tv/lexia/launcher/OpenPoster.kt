@@ -97,7 +97,7 @@ internal class OpenPoster(
     private var beneath: View? = null
     private var beneathZ = 0f
     /** The trailer to play in the card: null until looked up. */
-    private var clip: String? = null
+    private var clip: Pair<String, Pick?>? = null
     private var clipDue = false
     private var asked = 0
     private var opened = 0f
@@ -176,8 +176,8 @@ internal class OpenPoster(
         val size = Img.backdropSize(activity.resources.displayMetrics.widthPixels)
         if (mayPlay()) clips.execute {
             if (mine != asked) return@execute
-            val id = trailerOf(p)
-            main.post { if (mine == asked) { clip = id; if (clipDue) startTrailer(mine) } }
+            val found = trailerOf(p)
+            main.post { if (mine == asked) { clip = found; if (clipDue) startTrailer(mine) } }
         }
         scenes.execute {
             if (mine != asked) return@execute
@@ -375,17 +375,17 @@ internal class OpenPoster(
      * The film's trailer, looked for now: a title of Keşfet's lists mostly comes without one (TV,
      * 22 Aralık: a new series opened and stayed a picture). Off the main thread.
      */
-    private fun trailerOf(p: Pick): String = try {
+    private fun trailerOf(p: Pick): Pair<String, Pick?> = try {
         val whole = Preload.whole(p)
         StreailerTrailers.lookup(whole)
-        whole.homeTrailer
+        whole.homeTrailer to whole
     } catch (_: Exception) {
-        ""
+        "" to null
     }
 
     /** Starts once both are there: the card has been open a moment, and the trailer is found. */
     private fun startTrailer(mine: Int) {
-        val id = clip ?: return
+        val (id, whole) = clip ?: return
         if (id.isBlank() || !mayPlay() || !may(mine)) return
         // Two web players are too much for a TV short of memory: the page's other one goes first.
         if (Perf.tight) makeRoom()
@@ -394,7 +394,7 @@ internal class OpenPoster(
             trailer = it
         }
         t.onShowing = { on -> if (on && mine == asked) watch(mine) }
-        t.start(id)
+        t.start(id, whole)
     }
 
     private fun stopTrailer() {

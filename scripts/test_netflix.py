@@ -45,6 +45,35 @@ class NetflixTest(unittest.TestCase):
         with patch.object(pick, "tmdb", tmdb):
             self.assertIsNone(pick.netflix_match("From", "tv"))
 
+    def by_another_name(self, others, netflix=True, first="Lioness", kind="tv"):
+        """Netflix says "Special Ops: Lioness"; TMDB finds it as [first], with [others] for its other names."""
+        asked = []
+
+        def tmdb(path, **q):
+            asked.append(path)
+            if path.startswith("search"):
+                return {"results": [{"id": 7, "name": first, "title": first}] if first else []}
+            if path.endswith("alternative_titles"):
+                return {"results" if kind == "tv" else "titles": [{"title": t} for t in others]}
+            return {"results": {"TR": {"flatrate": [{"provider_id": 8}] if netflix else []}}}
+        with patch.object(pick, "tmdb", tmdb):
+            return pick.netflix_match("Special Ops: Lioness", kind), asked
+
+    def test_found_by_its_other_name(self):
+        self.assertEqual(7, self.by_another_name(["Special Ops: Lioness"])[0])
+        self.assertEqual(7, self.by_another_name(["Özel Ekip", "Special Ops: Lioness"], kind="movie")[0])
+
+    def test_another_name_alone_is_not_enough(self):
+        self.assertIsNone(self.by_another_name(["Special Ops: Lioness"], netflix=False)[0], "Netflix Turkey does not have it")
+        self.assertIsNone(self.by_another_name(["Special Ops"])[0], "only part of the name")
+        self.assertIsNone(self.by_another_name([])[0])
+        self.assertIsNone(self.by_another_name([], first=None)[0])
+
+    def test_other_names_are_asked_only_when_the_name_is_not_found(self):
+        found, asked = self.by_another_name(["Lioness"], first="Special Ops: Lioness")
+        self.assertEqual(7, found)
+        self.assertFalse([a for a in asked if a.endswith("alternative_titles")])
+
     def test_the_last_list_stays_until_it_is_old(self):
         here = os.getcwd()
         with tempfile.TemporaryDirectory() as d:

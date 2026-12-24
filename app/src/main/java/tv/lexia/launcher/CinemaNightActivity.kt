@@ -535,7 +535,7 @@ class CinemaNightActivity : Activity() {
         if (!prefs.heroTrailer || Fx.lite || !hasWindowFocus() || isFinishing) return
         if (p.homeTrailer.isBlank()) return
         trailer.sound = prefs.heroTrailerSound
-        trailer.start(p.homeTrailer)
+        trailer.start(p.homeTrailer, p)
     }
 
     private fun stopTrailer() {

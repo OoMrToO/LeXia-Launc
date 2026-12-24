@@ -227,6 +227,7 @@ class WeekendActivity : Activity() {
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.gravity = Gravity.CENTER
+        title.maxWidth = ui.u(900)
         text.addView(title, ui.ll(w, w, top = 12))
         // Where it is (platform or cinema), IMDb and the age band, as small badges.
         badges = ui.hbox()
@@ -275,6 +276,7 @@ class WeekendActivity : Activity() {
         val tlp = ui.ll(ui.u(900), 0, weight = 1f, top = 20)
         tlp.gravity = Gravity.END
         page.addView(text, tlp)
+        text.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) text.post { fitText() } }
 
         // Below, on the left: the pages (round glass, like the film's), then this page's posters.
         val foot = ui.hbox()
@@ -541,7 +543,7 @@ class WeekendActivity : Activity() {
         val key = p.homeTrailer
         if (key.isBlank()) return
         trailer.sound = false
-        trailer.start(key)
+        trailer.start(key, p)
     }
 
     override fun onPause() {
@@ -651,6 +653,7 @@ class WeekendActivity : Activity() {
         playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0) View.GONE else View.VISIBLE
         updateListBtn()
         updatePlanBtn()
+        fitText()
         val token = ++imageToken
         val width = resources.displayMetrics.widthPixels
         Thread {
@@ -696,6 +699,7 @@ class WeekendActivity : Activity() {
                 }
                 logoView.setImageBitmap(b)
                 LogoName.came(title, logoView)
+                fitText()
             }
         }.start()
     }
@@ -727,10 +731,17 @@ class WeekendActivity : Activity() {
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
     }
 
+    /** Its buttons always keep their names: a long name or a tall logo gets smaller, then the story shorter (24 Aralık). */
+    private fun fitText() {
+        about.maxLines = 2
+        cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
+        HomeLook.fit(text, title, tint, logoView, ui.u(150), listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
+    }
+
     /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */
     private fun applyTint(c: Int) {
         tint = c
-        HomeLook.tintTitle(title, c)
+        fitText()
         HomeLook.stylePlay(ui, playBtn, c)
         label.setTextColor(if (c == 0) Color.parseColor("#FFD9A8") else Fx.blend(c, Color.WHITE, 0.35f))
         segments.getChildAt(page)?.background = ui.round(Fx.blend(if (c == 0) Color.WHITE else c, Color.WHITE, 0.3f), 3)

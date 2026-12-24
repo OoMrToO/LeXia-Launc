@@ -186,8 +186,14 @@ class ExploreActivity : Activity() {
         }
 
         private const val MAX = 30
-        /** Keşfet rows built at once; the rest come as the remote nears them. */
-        private const val FIRST_ROWS = 5
+        /** Rows the screen can show when a tab opens: built at once ([LaterCards] brings the others). */
+        private const val FIRST_ROWS = 2
+        /** Rows that come by themselves once the remote rests; past them only as it nears them. */
+        private const val RESTING_ROWS = 3
+        /** What must stand below the chosen row: two rows with their titles. */
+        private const val ROWS_AHEAD = 4
+        /** Cards that must stand past the chosen one in a row. */
+        private const val CARDS_AHEAD = 5
         /** A wide (scene) card, in design units. */
         private const val WIDE_W = 420
         private const val WIDE_H = 236
@@ -316,7 +322,7 @@ class ExploreActivity : Activity() {
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
-        frame.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> buildMoreRows(now) }
+        later = LaterCards(frame)
         Sound.attach(this)
 
         // The list is read off the main thread, so the page opens at once.
@@ -357,12 +363,8 @@ class ExploreActivity : Activity() {
                 // The same poster keeps the remote, not the page's top or a tab.
                 val spot = FocusKeep.save(this)
                 show()
-                // The poster may be in a row not built yet: the rest of the rows first, then again.
-                val back = FocusKeep.restore(this, spot) || (laterRows.isNotEmpty() && run {
-                    building = true
-                    try { while (laterRows.isNotEmpty()) laterRows.removeFirst().invoke() } finally { building = false }
-                    FocusKeep.restore(this, spot)
-                })
+                // The poster may not be built yet: the page is built on until it is.
+                val back = spot != null && later.until { FocusKeep.restore(this, spot) }
                 if (!back && focus != null) filterBar.findViewWithTag<View>("tab:" + currentTab())?.requestFocus()
             }
         }
@@ -1064,6 +1066,7 @@ class ExploreActivity : Activity() {
     private fun show() {
         opener?.shut()
         gen++
+        later.clear()
         pageSeen = null
         shown = 0
         row = null
@@ -1172,51 +1175,52 @@ class ExploreActivity : Activity() {
 
     // ---------- Rows built as they come near ----------
 
-    /** Rows of Keşfet not built yet, in order; the first few are built at once. */
-    private val laterRows = ArrayDeque<() -> Unit>()
-    /** True while [showRows] lays out the page: rows past the first few wait in [laterRows]. */
+    /** Rows and cards of Keşfet the screen does not show yet. */
+    private lateinit var later: LaterCards
+    /** True while a page of rows is laid out: rows past the first ones wait in [later]. */
     private var lazyRows = false
+    /** Rows on the page now that can be seen (not one waiting for TMDB). */
     private var rowsNow = 0
-    private var building = false
+    private var rowWaits = false
 
     /** Queues a row while the page is laid out lazily; true when it was queued (not built now). */
     private fun defer(build: () -> Unit): Boolean {
-        if (!lazyRows || building) return false
-        if (rowsNow < FIRST_ROWS && laterRows.isEmpty()) {
-            rowsNow++
-            return false
-        }
+        if (!lazyRows || (rowsNow < FIRST_ROWS && !rowWaits)) return false
+        rowWaits = true
         val g = gen
-        laterRows.addLast { if (g == gen) build() }
+        later.rows(grid, ROWS_AHEAD, RESTING_ROWS) {
+            if (g == gen) {
+                build()
+                // It takes its place in the dark or in the light, as the rows already here.
+                currentFocus?.let { spotlight(it) }
+            }
+        }
         return true
     }
 
-    /** The remote is near the last built rows: the next few are built now (and their posters asked for). */
-    private fun buildMoreRows(focus: View?) {
-        if (laterRows.isEmpty() || focus == null) return
-        var v: View? = focus
-        while (v != null && v.parent !== grid) v = v.parent as? View
-        val at = if (v == null) -1 else grid.indexOfChild(v)
-        if (at < 0 || at < grid.childCount - 8) return
-        building = true
+    /** Lays out a page of rows: the first ones now, the others as [LaterCards] says. */
+    private fun lazily(rows: () -> Unit) {
+        rowsNow = 0
+        rowWaits = false
+        lazyRows = true
         try {
-            repeat(3) { laterRows.removeFirstOrNull()?.invoke() }
+            rows()
         } finally {
-            building = false
+            lazyRows = false
         }
     }
 
     private fun showRows() {
         pageSeen = HashSet()
         tilePictures.clear()
-        laterRows.clear()
-        rowsNow = 0
-        lazyRows = true
-        try {
-            showRowsNow()
-        } finally {
-            lazyRows = false
-        }
+        lazily { showRowsNow() }
+    }
+
+    /** A row's cards into [line]: what the screen's width shows at once, the others a little later. */
+    private fun fill(line: ViewGroup, width: Int, cards: List<() -> View>) {
+        rowsNow++
+        val shows = 1920 / width + 2
+        later.row(line, shows, CARDS_AHEAD, cards.map { make -> { line.addView(make()) } })
     }
 
     private fun showRowsNow() {
@@ -1380,11 +1384,15 @@ class ExploreActivity : Activity() {
         }
         countText.text = "${chosen.size} platform  ·  son 30 günde ${all.size} yapım"
         stage.feature(all.filter { it.backdrop.isNotEmpty() }.take(6).ifEmpty { all.take(6) }, "PLATFORMLARA YENİ GELENLER")
+        lazily { platformRows(chosen, soon.filterNot(hidden), all, hidden) }
+    }
+
+    private fun platformRows(chosen: List<Pair<String, List<Pick>>>, soon: List<Pick>, all: List<Pick>, hidden: (Pick) -> Boolean) {
         val week = all.filter { (Episodes.daysUntil(it.added) ?: 1) in -6..0 }
         addRow("Bu hafta platformlara gelenler", week, style = Style.ARRIVAL)
         // Turkish films and series sank under the dated arrivals, past the rows' first 20 (TV, 13 Aralık).
         addRow("Platformlarda yerli yapımlar", all.filter { isTurkish(it) }, style = Style.ARRIVAL)
-        addRow("Yakında platformlarda", soon.filterNot(hidden), style = Style.SOON)
+        addRow("Yakında platformlarda", soon, style = Style.SOON)
         addRow("Yeni gelen filmler", all.filter { !it.isSeries }, style = Style.ARRIVAL)
         addRow("Yeni diziler ve yeni sezonlar", all.filter { it.isSeries }, style = Style.ARRIVAL)
         for ((name, list) in chosen) {
@@ -1644,7 +1652,10 @@ class ExploreActivity : Activity() {
         grid.addView(scroll, ui.ll(ui.match, ui.wrap, bottom = 34))
         val seen = HashSet<String>()
         val start = unique.take(20)
-        start.forEach { p -> seen.add(seenKey(p)); pageSeen?.add(seenKey(p)); line.addView(make(p)) }
+        start.forEach { p -> seen.add(seenKey(p)); pageSeen?.add(seenKey(p)) }
+        // "Yerli TV": a show's line changes from row to row, so its card is made with its row.
+        if (channels) start.forEach { line.addView(make(it)) }
+        else if (start.isNotEmpty()) fill(line, when (style) { Style.POSTER -> 228; Style.RANK -> 300; else -> WIDE_W + 28 }, start.map { p -> { make(p) } })
         val page0 = pageSeen
         fun newOnes(next: List<Pick>) = next.filter {
             val k = seenKey(it)
@@ -1705,6 +1716,7 @@ class ExploreActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || g != gen) return@runOnUiThread
                     val fresh = newOnes(next)
+                    later.finish(line)
                     if (fresh.isEmpty() && hidden) {
                         grid.removeView(label)
                         grid.removeView(scroll)
@@ -1721,7 +1733,7 @@ class ExploreActivity : Activity() {
             }.start()
             return
         }
-        addMoreCard()
+        later.last(line) { addMoreCard() }
     }
 
     /**
@@ -2297,7 +2309,7 @@ class ExploreActivity : Activity() {
             override fun onChildViewAdded(parent: View?, child: View?) = chainRow(line)
             override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
         })
-        films.forEachIndexed { i, p -> line.addView(sceneCard(p) { SceneActivity.open(this, films, i) }) }
+        fill(line, SCENE_W, films.mapIndexed { i, p -> { sceneCard(p) { SceneActivity.open(this, films, i) } } })
         val hs = android.widget.HorizontalScrollView(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.clipChildren = false
@@ -2382,12 +2394,12 @@ class ExploreActivity : Activity() {
         if (defer { addTiles(mine, today) }) return
         val found = moods.map { m -> m to mine.count { m.fits(it) } }.filter { it.second >= 3 }
         val counts = mine.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-        val tiles = ArrayList<View>()
+        val tiles = ArrayList<() -> View>()
         if (found.size >= 2) found.forEach { (m, n) ->
-            tiles.add(tile(m.title, n, tilePick(today.filter { m.fits(it) }), m.colors) { openGenre(MOOD + m.id) })
+            tiles.add { tile(m.title, n, tilePick(today.filter { m.fits(it) }), m.colors) { openGenre(MOOD + m.id) } }
         }
         if (counts.size >= 3) counts.take(14).forEach { (name, n) ->
-            tiles.add(genreTile(name, n, tilePick(today.filter { name in it.genres })))
+            tiles.add { genreTile(name, n, tilePick(today.filter { name in it.genres })) }
         }
         if (tiles.isEmpty()) return
         addRowTitle("Ruh hâli ve türler")
@@ -2402,12 +2414,12 @@ class ExploreActivity : Activity() {
         return best
     }
 
-    private fun tileLine(tiles: List<View>) {
+    private fun tileLine(tiles: List<() -> View>) {
         val line = ui.hbox()
         line.clipChildren = false
         line.clipToPadding = false
         line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
-        tiles.forEach { line.addView(it) }
+        fill(line, 320, tiles)
         val hs = android.widget.HorizontalScrollView(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.clipChildren = false

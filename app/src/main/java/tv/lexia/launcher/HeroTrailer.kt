@@ -133,7 +133,22 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     private var resumeAt = 0L
     private var resumed = 0
 
-    fun start(youtubeId: String, at: Long = 0L) {
+    /** The film playing, and its trailers tried for this showing: a closed one gives way to its next. */
+    private var film: Pick? = null
+    private val tried = HashSet<String>()
+
+    /** [film]: whose trailer it is; when YouTube will not play it, the film's next one is tried. */
+    fun start(youtubeId: String, film: Pick? = null) {
+        this.film = film
+        tried.clear()
+        begin(youtubeId)
+    }
+
+    /** What to play instead of [id], which will not play: the film's own trailer for the add-on's, else its next one. */
+    private fun nextOne(id: String): String? =
+        StreailerTrailers.failed(id)?.takeIf { it !in tried } ?: StreailerTrailers.spare(film, tried)
+
+    private fun begin(youtubeId: String, at: Long = 0L) {
         stop()
         if (youtubeId.isBlank()) return
         resumeAt = at
@@ -141,6 +156,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         // After release (leaving the page) a late start does nothing instead of crashing.
         if (finder.isShutdown) return
         current = youtubeId
+        tried.add(youtubeId)
         if (YouTubeStreams.blocked()) HeroWeb.warm(activity)
         val mine = ++token
         active = true
@@ -160,13 +176,13 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 val title = source?.title?.lowercase(java.util.Locale("tr", "TR")).orEmpty()
                 val instead = if (source != null && at == 0L && source.turkishSubtitles == null && !source.turkishAudio &&
                     "dubla" !in title && "altyaz" !in title) turkishInstead?.invoke(youtubeId) else null
-                if (instead != null && instead != youtubeId) start(instead)
-                else if (rejected) official?.let { start(it) } ?: finish(mine)
+                if (instead != null && instead != youtubeId) begin(instead)
+                else if (rejected) official?.let { begin(it) } ?: finish(mine)
                 else if (source != null) play(source, mine)
                 // YouTube asks LeXia to prove it is not a bot (20 Aralık): its embedded player instead.
                 else if (YouTubeStreams.blocked()) playWeb(youtubeId, mine)
-                // The trailer add-on's trailer has no streams: the film's own one instead.
-                else StreailerTrailers.failed(youtubeId)?.let { start(it) } ?: finish(mine)
+                // It has no streams: the film's own one instead of the add-on's, else its next one.
+                else nextOne(youtubeId)?.let { begin(it) } ?: finish(mine)
             }
         }
     }
@@ -184,7 +200,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 val mineNow = mine
                 finder.execute {
                     val official = try { StreailerTrailers.officialInstead(id) } catch (_: Exception) { null }
-                    activity.runOnUiThread { if (mineNow == token) official?.let { start(it) } ?: finish(mineNow) }
+                    activity.runOnUiThread { if (mineNow == token) official?.let { begin(it) } ?: finish(mineNow) }
                 }
                 return@playing
             }
@@ -199,8 +215,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         web.onEnd = { if (mine == token) endSoftly(mine) }
         web.onError = {
             if (mine == token) {
-                val alt = if (web.view?.alpha == 0f) StreailerTrailers.failed(current) else null
-                if (alt != null) start(alt) else finish(mine)
+                val alt = if (web.view?.alpha == 0f) nextOne(current) else null
+                if (alt != null) begin(alt) else finish(mine)
             }
         }
         if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions())) {
@@ -260,12 +276,12 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 if (texture.alpha > 0f && resumed < 2 && current.isNotBlank()) {
                     resumed++
                     val at = exo.currentPosition.coerceAtLeast(1L)
-                    start(current, at)
+                    begin(current, at)
                     return
                 }
-                // Failed before showing anything: the film's own trailer, when this was the add-on's.
-                val alt = if (texture.alpha == 0f) StreailerTrailers.failed(current) else null
-                if (alt != null) start(alt) else finish(mine)
+                // Failed before showing anything: the film's own trailer for the add-on's, else its next one.
+                val alt = if (texture.alpha == 0f) nextOne(current) else null
+                if (alt != null) begin(alt) else finish(mine)
             }
 
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
