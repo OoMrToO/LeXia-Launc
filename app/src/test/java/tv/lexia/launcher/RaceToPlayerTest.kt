@@ -292,7 +292,9 @@ class RaceToPlayerTest {
         val address = "http://localhost:${site.server.port}/n/film.mkv"
         fun opened(test: (LeXiaPlayerActivity, PlayerViewModel) -> Unit) {
             val player = open(LeXiaPlayerActivity::class.java, LeXiaPlayerActivity.intent(
-                app, address, "Deneme Filmi", contentId = "tt0000010", contentType = "movie", videoId = "tt0000010",
+                // A name no list on the internet knows: tt0000010 is a real film (1895), and where the internet
+                // is open (pr-build) its "Atla" button came up and took the OK meant for the pause.
+                app, address, "Deneme Filmi", contentId = "deneme:film", contentType = "movie", videoId = "deneme:film",
                 headers = login, streamName = "SiteN - 1080p", addonName = "SiteN"
             ))
             val model = ViewModelProvider(player.get())[PlayerViewModel::class.java]
@@ -311,6 +313,7 @@ class RaceToPlayerTest {
             fun ok() = SystemClock.uptimeMillis().let { t ->
                 for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) player.dispatchKeyEvent(KeyEvent(t, t, action, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             }
+            fun stands() = model.uiState.value.let { "state=${exo.playbackState} at=${exo.currentPosition} playing=${it.isPlaying} skip=${it.activeSkipInterval} controls=${it.showControls} pause screen=${it.showPauseOverlay}" }
             fun pausesSoftly(how: String) {
                 ok()
                 val down = mutableListOf(exo.volume)
@@ -320,7 +323,7 @@ class RaceToPlayerTest {
                     ms += 5
                     if (exo.playWhenReady) down += exo.volume
                 }
-                assertTrue("$how: paused after $ms ms", !exo.playWhenReady && ms <= 100)
+                assertTrue("$how: paused after $ms ms, ${stands()}", !exo.playWhenReady && ms <= 100)
                 assertEquals("$how: only ever quieter", down.sortedDescending(), down)
                 assertTrue("$how: $down", down.distinct().size >= 4 && down.last() == 0f)
                 wait(500) { false }
