@@ -72,22 +72,8 @@ class PersonActivity : Activity() {
         back.alpha = 0f
         Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
-        // The cinema screen's edge, as on the film page.
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
-        val left = View(this)
-        left.background = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
-            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
-        frame.addView(left, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(175, 0, 0, 0),
-            Color.argb(235, 0, 0, 0), Color.argb(255, 0, 0, 0)
-        )
-        frame.addView(low, ui.fl(m, (screenH * 0.6f).toInt(), Gravity.BOTTOM))
+        // With the cinema screen's edge, as on the film page.
+        frame.addView(Shade(this, Shades.PERSON), ui.fl(m, m))
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
@@ -188,6 +174,8 @@ class PersonActivity : Activity() {
         grid.clipToPadding = false
         page.addView(grid, ui.ll(m, w, left = -10))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()

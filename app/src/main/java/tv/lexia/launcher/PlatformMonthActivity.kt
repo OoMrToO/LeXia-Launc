@@ -196,21 +196,15 @@ class PlatformMonthActivity : Activity() {
         }
         frame.addView(backdrop, ui.fl(ui.match, ui.match))
         // As the home screen (HomeLook): dark from the right, where the words stand, and from below.
-        frame.addView(View(this).apply { background = HomeLook.rightShade(ui) }, ui.fl(ui.match, ui.match))
-        frame.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(240, 8, 9, 13), Color.argb(150, 8, 9, 13), Color.TRANSPARENT))
-        }, ui.fl(ui.match, ui.u(520), android.view.Gravity.BOTTOM))
-        frame.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(170, 8, 9, 13), Color.TRANSPARENT))
-        }, ui.fl(ui.match, ui.u(260), android.view.Gravity.TOP))
+        frame.addView(Shade(this, Shades.PLATFORMS), ui.fl(ui.match, ui.match))
         body = ui.vbox()
         body.setPadding(ui.u(110), ui.u(56), ui.u(110), ui.u(50))
         body.clipChildren = false
         body.clipToPadding = false
         frame.addView(body, ui.fl(ui.match, ui.match))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         later = LaterCards(frame)
         Sound.attach(this)
         // The list is read off the main thread: the page opens at once.

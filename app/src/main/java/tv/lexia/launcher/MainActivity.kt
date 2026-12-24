@@ -120,14 +120,13 @@ class MainActivity : Activity() {
     private lateinit var backB: ImageView
     private var front: ImageView? = null
     private var kenBurns: Animator? = null
-    private val tintDrawable = GradientDrawable(GradientDrawable.Orientation.BL_TR, intArrayOf(0, 0, 0))
     private var tintColor = 0
     /** The light of the film on screen (Fx.accent), used by the hero's buttons and progress bar. */
     private var filmTint = 0
     private var filmFill = Color.WHITE
     private var tintAnim: ValueAnimator? = null
-    private val scrims = ArrayList<View>()
-    private lateinit var boost: View
+    /** Every shade over the film's picture, drawn as one ([Shades.HOME]). */
+    private lateinit var shade: Shade
     private var boostLevel = 0f
     private lateinit var daylight: View
     private var daylightColor = -1
@@ -474,7 +473,6 @@ class MainActivity : Activity() {
         val m = ui.match
         val w = ui.wrap
         screenH = resources.displayMetrics.heightPixels
-        val screenW = resources.displayMetrics.widthPixels
 
         frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
@@ -531,57 +529,25 @@ class MainActivity : Activity() {
         weatherLayer.visibility = View.GONE
         frame.addView(weatherLayer, ui.fl(m, m))
 
-        // Cinematic vignette and scrims keep text readable on any picture.
-        val vignette = View(this)
-        val vg = GradientDrawable()
-        vg.gradientType = GradientDrawable.RADIAL_GRADIENT
-        vg.colors = intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0))
-        vg.gradientRadius = screenW * 0.78f
-        vg.setGradientCenter(0.62f, 0.32f)
-        vignette.background = vg
-        frame.addView(vignette, ui.fl(m, m))
-        // The words stand on the right (HomeLook): dark only there, the picture bright on the left.
-        val left = View(this)
-        left.background = HomeLook.rightShade(ui)
-        frame.addView(left, ui.fl((screenW * 0.72f).toInt(), m, Gravity.END))
-        val bottom = View(this)
-        bottom.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(245, 0, 0, 0)
-        )
-        frame.addView(bottom, ui.fl(m, (screenH * 0.6f).toInt(), Gravity.BOTTOM))
-        val top = View(this)
-        top.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(130, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
-        frame.addView(top, ui.fl(m, ui.u(240), Gravity.TOP))
-        scrims.addAll(listOf(vignette, left, bottom, top))
-        // Bright pictures (snow, sky, a white room) get a deeper shade behind the text.
-        boost = View(this)
-        boost.background = ui.gradient(
-            GradientDrawable.Orientation.BR_TL,
-            Color.argb(170, 0, 0, 0), Color.argb(90, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
-        boost.alpha = 0f
-        frame.addView(boost, ui.fl(m, m))
+        // The words stand on the right (HomeLook): dark only there, at the foot and a little at the top,
+        // so they read on any picture; the picture bright on the left. The colour of the chosen app or
+        // film is in it too, softly.
+        shade = Shade(this, Shades.HOME)
+        frame.addView(shade, ui.fl(m, m))
         // The light of the hour used to lie over the picture and made films look washed out (the
         // viewer asked it gone): it stays hidden. The focused app's colour stays, softer than before.
         daylight = View(this)
         daylight.visibility = View.GONE
         frame.addView(daylight, ui.fl(m, m))
-        val tint = View(this)
-        tint.background = tintDrawable
-        frame.addView(tint, ui.fl(m, m))
         ambience = FrameLayout(this)
         frame.addView(ambience, ui.fl(m, m))
 
         content = FrameLayout(this)
         frame.addView(content, ui.fl(m, m))
         heroStage = HeroCinema(
-            this, ui, frame, content, stage, scrims,
-            // Rain or snow, the hour's light and the app's colour wash: none of them over the film.
-            veils = listOf(weatherLayer, daylight, tint, boost),
+            this, ui, frame, content, stage, shade,
+            // Rain or snow and the hour's light: none of them over the film.
+            veils = listOf(weatherLayer, daylight),
             film = { picks.getOrNull(pickIndex) },
             logo = { logoView.drawable?.takeIf { logoView.visibility == View.VISIBLE } },
             // A trailer not known to be dubbed or original may carry Turkish subtitles in its picture.
@@ -4091,14 +4057,9 @@ class MainActivity : Activity() {
         a.duration = 700
         a.addUpdateListener {
             tintColor = it.animatedValue as Int
-            val al = Color.alpha(tintColor)
-            val rgb = tintColor and 0xFFFFFF
             // A low wash from the corner: a hint of the app's colour, not a filter over the film.
-            tintDrawable.colors = intArrayOf(
-                ((al * 0.35f).toInt() shl 24) or rgb,
-                ((al * 0.1f).toInt() shl 24) or rgb,
-                0
-            )
+            shade.tone(Shades.WASH, tintColor)
+            shade.set(Shades.WASH, Color.alpha(tintColor) / 255f)
         }
         a.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
@@ -5127,7 +5088,7 @@ class MainActivity : Activity() {
             showPick()
         }
         content.animate().alpha(0f).setDuration(1400).start()
-        for (s in scrims) s.animate().alpha(0.35f).setDuration(1400).start()
+        shade.to(Shades.EDGE..Shades.TOP, 0.35f, 1400)
         tintTo(0)
         picks.getOrNull(pickIndex)?.let { setAmbient(it) }
         ambient.visibility = View.VISIBLE
@@ -5208,13 +5169,13 @@ class MainActivity : Activity() {
         ambient.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(if (on) 900L else 600L).start()
         // The trailer plays clean from its first second: no rain or snow, no shade over it.
         weather(!on)
-        if (::boost.isInitialized) boost.animate().alpha(if (on) 0f else boostLevel).setDuration(if (on) 900L else 600L).start()
-        if (on) for (s in scrims) s.animate().alpha(0f).setDuration(900).start()
+        shade.to(Shades.BRIGHT, if (on) 0f else boostLevel, if (on) 900L else 600L)
+        if (on) shade.to(Shades.EDGE..Shades.TOP, 0f, 900)
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
             content.animate().alpha(0f).setDuration(300).start()
-            for (s in scrims) s.animate().alpha(0.35f).setDuration(600).start()
+            shade.to(Shades.EDGE..Shades.TOP, 0.35f, 600)
         }
     }
 
@@ -5276,8 +5237,8 @@ class MainActivity : Activity() {
             showPick()
         }
         weather(true)
-        for (s in scrims) s.animate().alpha(1f).setDuration(500).start()
-        boost.animate().alpha(boostLevel).setDuration(500).start()
+        shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
+        shade.to(Shades.BRIGHT, boostLevel, 500)
         if (!wakeUp()) {
             content.animate().alpha(1f).setDuration(500).start()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(D.MED)
@@ -6254,18 +6215,17 @@ class MainActivity : Activity() {
     }
 
     private fun trailerLight(on: Boolean) {
-        if (scrims.size < 4) return
-        val (vignette, left, bottom, top) = scrims
+        if (!::shade.isInitialized) return
         val time = if (on) 1400L else 600L
-        vignette.animate().alpha(if (on) 0f else 1f).setDuration(time).start()
+        shade.to(Shades.EDGE, if (on) 0f else 1f, time)
         // Rain or snow only over the still picture: a trailer plays clean.
         if (::weatherLayer.isInitialized) {
             weather(!on)
         }
-        top.animate().alpha(if (on) 0.3f else 1f).setDuration(time).start()
-        left.animate().alpha(if (on) 0.7f else 1f).setDuration(time).start()
-        bottom.animate().alpha(if (on) 0.8f else 1f).setDuration(time).start()
-        if (::boost.isInitialized) boost.animate().alpha(if (on) 0f else boostLevel).setDuration(time).start()
+        shade.to(Shades.TOP, if (on) 0.3f else 1f, time)
+        shade.to(Shades.SIDE, if (on) 0.7f else 1f, time)
+        shade.to(Shades.FOOT, if (on) 0.8f else 1f, time)
+        shade.to(Shades.BRIGHT, if (on) 0f else boostLevel, time)
     }
 
     private fun startHeroTrailer() {
@@ -6536,7 +6496,7 @@ class MainActivity : Activity() {
         // How bright the picture is where the words sit (left and bottom).
         val light = Fx.brightness(bmp, 0f, 0.3f, 0.6f, 1f)
         boostLevel = ((light - 0.36f) / 0.26f).coerceIn(0f, 1f)
-        if (!idle) boost.animate().alpha(boostLevel).setDuration(700).start()
+        if (!idle) shade.to(Shades.BRIGHT, boostLevel, 700)
         val c = Fx.accent(bmp)
         filmTint = if (c == 0) 0 else Color.argb(120, Color.red(c), Color.green(c), Color.blue(c))
         // A pale version on the bar so it still reads as white-ish light, not a coloured stripe.

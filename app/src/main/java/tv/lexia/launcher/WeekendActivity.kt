@@ -171,21 +171,15 @@ class WeekendActivity : Activity() {
         }
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
-        // The cinema screen's edge over the picture and its trailer, as on the film page.
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
         trailer = HeroTrailer(this, trailerStage)
         trailer.onShowing = { on ->
             if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start()
             // It gathers more of itself: the film's picture meanwhile, not a dark page.
             else if (trailer.waiting) shownBack?.animate()?.alpha(1f)?.setDuration(D.MED)?.start()
         }
-        val side = View(this)
-        // As the home screen (HomeLook): dark from the right, where the words stand.
-        side.background = HomeLook.rightShade(ui)
-        frame.addView(side, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(235, 0, 0, 0), Color.TRANSPARENT)
-        frame.addView(low, ui.fl(m, ui.u(560), Gravity.BOTTOM))
+        // As the home screen (HomeLook): dark from the right, where the words stand; the cinema screen's
+        // edge over the picture and its trailer, as on the film page.
+        frame.addView(Shade(this, Shades.WEEKEND), ui.fl(m, m))
 
         val page = ui.vbox()
         page.clipChildren = false
@@ -310,6 +304,8 @@ class WeekendActivity : Activity() {
 
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         go(0)
         frame.alpha = 0f

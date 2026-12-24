@@ -91,17 +91,8 @@ class WatchHistoryActivity : Activity() {
         back.alpha = 0f
         Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
-        // The cinema screen's edge (sinematik evren).
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
-        val side = View(this)
-        side.background = HomeLook.rightShade(ui)
-        frame.addView(side, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(245, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
-        frame.addView(low, ui.fl(m, ui.u(640), Gravity.BOTTOM))
-        val top = View(this)
-        top.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(190, 0, 0, 0), Color.TRANSPARENT)
-        frame.addView(top, ui.fl(m, ui.u(300), Gravity.TOP))
+        // With the cinema screen's edge (sinematik evren).
+        frame.addView(Shade(this, Shades.LIBRARY), ui.fl(m, m))
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
@@ -179,6 +170,8 @@ class WatchHistoryActivity : Activity() {
         page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         later = LaterCards(frame)
         Sound.attach(this)
         frame.alpha = 0f

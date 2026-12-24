@@ -107,15 +107,7 @@ class CalendarActivity : Activity() {
             else if (trailer.waiting) front?.animate()?.alpha(0.55f)?.setDuration(D.MED)?.start()
         }
         // As the home screen (HomeLook): dark from the right, where the chosen card's words stand.
-        val side = View(this)
-        side.background = HomeLook.rightShade(ui)
-        frame.addView(side, ui.fl(m, m))
-        val bottom = View(this)
-        bottom.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(215, 0, 0, 0), Color.BLACK
-        )
-        frame.addView(bottom, ui.fl(m, (screenH * 0.7f).toInt(), Gravity.BOTTOM))
+        frame.addView(Shade(this, Shades.CALENDAR), ui.fl(m, m))
 
         val page = ui.vbox()
         page.clipChildren = false
@@ -210,6 +202,8 @@ class CalendarActivity : Activity() {
         page.addView(below, ui.ll(m, 0, weight = 1f, left = -30, right = -30))
 
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         frame.alpha = 0f
         // The film list and the watch records read off the main thread.

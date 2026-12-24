@@ -72,18 +72,7 @@ object Fx {
      * screen's film (one still drawing, nothing moves: no work for the TV). Lay it over the page's
      * picture, under its words.
      */
-    fun vignette(ctx: android.content.Context): View {
-        val v = View(ctx)
-        val w = ctx.resources.displayMetrics.widthPixels
-        val g = GradientDrawable()
-        g.gradientType = GradientDrawable.RADIAL_GRADIENT
-        g.colors = intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(120, 0, 0, 0))
-        g.gradientRadius = w * 0.8f
-        g.setGradientCenter(0.5f, 0.42f)
-        v.background = g
-        v.isFocusable = false
-        return v
-    }
+    fun vignette(ctx: android.content.Context): View = Shade(ctx, Shades.PLAIN)
 
     /** Poster rows fade softly at their ends instead of cutting a poster in half (tvOS). */
     fun softEdges(s: android.widget.HorizontalScrollView, ui: Ui) {

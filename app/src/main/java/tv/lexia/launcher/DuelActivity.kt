@@ -55,6 +55,8 @@ class DuelActivity : Activity() {
         frame = FrameLayout(this)
         frame.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1020"), Color.parseColor("#08090E"), Color.parseColor("#0A1220"))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         start()
     }

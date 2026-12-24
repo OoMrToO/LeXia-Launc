@@ -315,8 +315,6 @@ class ExploreActivity : Activity() {
         val clip = FrameLayout(this)
         clip.addView(scroll, ui.fl(m, m))
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
-        // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
-        frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
         opener = OpenPoster(this, ui, frame, prefs) { stage.restTrailer() }
         setContentView(frame)

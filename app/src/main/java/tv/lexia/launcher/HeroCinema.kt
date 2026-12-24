@@ -28,8 +28,8 @@ internal class HeroCinema(
     private val content: View,
     /** The picture and the trailer, which move closer. */
     private val stage: View,
-    /** Vignette, left, bottom, top shades. */
-    private val scrims: List<View>,
+    /** The page's shade: its edge, side, foot and (on the home screen) top part, then the page's own colours. */
+    private val shades: Shade,
     /** Layers over the picture that are the home screen's, not the film's: they fade away and come back. */
     private val veils: List<View> = emptyList(),
     private val film: () -> Pick?,
@@ -186,15 +186,10 @@ internal class HeroCinema(
             // The rain stops drawing too: the TV has the 1080p trailer to show.
             v.animate().alpha(0f).setDuration(900).withEndAction { if (on) (v as? WeatherLayer)?.stop() }.start()
         }
-        if (scrims.size >= 4) {
-            val (vignette, left, low, high) = scrims
-            vignette.animate().alpha(0f).setDuration(1400).start()
-            // On the screensaver there are no words of ours to read on the picture: nothing dark over it.
-            val bare = nameShownElsewhere()
-            left.animate().alpha(if (bare) 0f else 0.15f).setDuration(1400).start()
-            low.animate().alpha(if (bare) 0f else 0.1f).setDuration(1400).start()
-            high.animate().alpha(0f).setDuration(1400).start()
-        }
+        for (i in Shades.BRIGHT until shades.size) shades.hold(i, 0f, 900)
+        // On the screensaver there are no words of ours to read on the picture: nothing dark over it.
+        val bare = nameShownElsewhere()
+        light(if (bare) 0f else 0.15f, if (bare) 0f else 0.1f, 0f, 1400)
         val clear = wordsInPicture()
         if (!clear) {
             for ((band, from) in listOf(top to -bandH.toFloat(), bottom to bandH.toFloat())) {
@@ -251,14 +246,9 @@ internal class HeroCinema(
             v.animate().alpha(a).setDuration(450).start()
         }
         veilAlpha.clear()
-        if (trailerGoesOn && scrims.size >= 4) {
-            // The same light as while the trailer plays (MainActivity.trailerLight).
-            val (vignette, left, low, high) = scrims
-            vignette.animate().alpha(0f).setDuration(450).start()
-            left.animate().alpha(0.7f).setDuration(450).start()
-            low.animate().alpha(0.8f).setDuration(450).start()
-            high.animate().alpha(0.3f).setDuration(450).start()
-        }
+        for (i in Shades.BRIGHT until shades.size) shades.hold(i, 1f, 450)
+        // The same light as while the trailer plays (MainActivity.trailerLight).
+        if (trailerGoesOn) light(0.7f, 0.8f, 0.3f, 450)
         top.animate().cancel()
         top.animate().translationY(-bandH.toFloat()).setStartDelay(0).setDuration(450).withEndAction { if (!on) top.visibility = View.GONE }.start()
         bottom.animate().cancel()
@@ -277,6 +267,14 @@ internal class HeroCinema(
                 subtitles.visibility = View.GONE
             }
         }.start()
+    }
+
+    /** The page's shade over the trailer: none at the edge, the rest as said. */
+    private fun light(side: Float, foot: Float, top: Float, ms: Long) {
+        shades.to(Shades.EDGE, 0f, ms)
+        shades.to(Shades.SIDE, side, ms)
+        shades.to(Shades.FOOT, foot, ms)
+        if (shades.size > Shades.TOP) shades.to(Shades.TOP, top, ms)
     }
 
     fun release() = handler.removeCallbacksAndMessages(null)

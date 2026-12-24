@@ -1,0 +1,187 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.text.SimpleDateFormat
+import java.time.Duration
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * 24 Aralık: every page with a film's picture behind it laid three to six shades over that picture, each
+ * painted over the whole screen on every frame. Now one [Shade] a page, and no other still layer.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class OneShadeTest {
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @After fun tearDown() { Net.onlyHosts = null; Prefs(app).watchlist = emptyList() }
+
+    private fun settle(n: Int = 30) = repeat(n) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
+    private fun views(v: View): List<View> =
+        listOf(v) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+    private fun date(offset: Int) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, offset) }.time)
+
+    private fun film(id: Int, release: Int = -200) = Pick(
+        title = "Film $id", meta = "", overview = "Bir hikâye.", backdrop = "/b$id.jpg", reason = "", trailer = "abcdefghij$id", logo = "", imdb = 7.8, year = "2026",
+        genres = listOf("Dram"), runtime = 120, poster = "/p$id.jpg", id = id, provider = "Netflix", added = date(-2), release = date(release), where = listOf("Netflix")
+    )
+
+    private fun <T : Activity> page(cls: Class<T>, intent: Intent = Intent(app, cls)): T {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        val films = JSONArray().apply { for (i in 1..12) put(film(i).toJson()) }
+        val soon = JSONArray().apply { for (i in 21..26) put(film(i, release = 5 + i).toJson()) }
+        File(app.filesDir, "pick.json").writeText(JSONObject().put("picks", films).put("platforms", films).put("cinema", films).put("soon", soon).toString())
+        Prefs(app).watchlist = (1..5).map { film(it) }
+        val c = Robolectric.buildActivity(cls, intent)
+        c.setup()
+        settle()
+        return c.get()
+    }
+
+    /** Still layers a fifth of the screen or bigger that hold nothing: shades, tints, veils. */
+    private fun still(a: Activity): List<View> {
+        val screen = a.window.decorView.let { it.width.toLong() * it.height }
+        return views(a.window.decorView).filter { v ->
+            v.isShown && v.alpha > 0f && v !is ViewGroup && v !is ImageView && v !is TextView &&
+                v.width.toLong() * v.height > screen / 5 && (v is Shade || v.background != null)
+        }
+    }
+
+    private fun one(a: Activity, base: Int = 0) {
+        val all = still(a)
+        assertEquals("${a.javaClass.simpleName}: ${all.map { "${it.javaClass.simpleName} ${it.width}x${it.height}" }}", 1 + base, all.size)
+        assertEquals(1, all.count { it is Shade })
+        // The page paints its own ground: the window's black under it is not painted as well.
+        assertEquals("${a.javaClass.simpleName}'s window", null, a.window.decorView.background)
+        a.finish()
+    }
+
+    // The home screen paints its dark ground first (seen until the first picture is in).
+    @Test fun home() = one(page(MainActivity::class.java), base = 1)
+    @Test fun film() = one(page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString())))
+    @Test fun filmPage() = one(page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()).putExtra("full", true)))
+    @Test fun explore() = one(page(ExploreActivity::class.java))
+    @Test fun library() = one(page(WatchHistoryActivity::class.java))
+    @Test fun weekend() = one(page(WeekendActivity::class.java))
+    @Test fun calendar() = one(page(CalendarActivity::class.java))
+    @Test fun platforms() = one(page(PlatformMonthActivity::class.java))
+    @Test fun person() = one(page(PersonActivity::class.java, Intent(app, PersonActivity::class.java).putExtra("name", "Tim Robbins")))
+    @Test fun chooseItsPicture() = one(page(LookActivity::class.java, Intent(app, LookActivity::class.java).putExtra("pick", film(3).toJson().toString())))
+    @Test fun cinemaNight() {
+        val host = Robolectric.buildActivity(Activity::class.java).create().get()
+        CinemaNightActivity.open(host, (1..12).map { film(it) })
+        one(page(CinemaNightActivity::class.java))
+    }
+
+    /** The film page lights the side its words stand on: the opening card's on the right, the page's on the left. */
+    @Test fun theFilmPagesShadeFollowsItsWords() {
+        val a = page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()))
+        fun shade() = still(a).first { it is Shade } as Shade
+        fun lit(which: Iterable<Int>) = which.map { shade()[it] }.toSet()
+        assertEquals(setOf(1f), lit(Shades.FILM_CARD))
+        assertEquals(setOf(0f), lit(Shades.FILM_PAGE))
+        DetailActivity::class.java.getDeclaredMethod("showDetails").apply { isAccessible = true }.invoke(a)
+        settle()
+        assertEquals(setOf(0f), lit(Shades.FILM_CARD))
+        assertEquals(setOf(1f), lit(Shades.FILM_PAGE))
+        DetailActivity::class.java.getDeclaredMethod("backToIntro").apply { isAccessible = true }.invoke(a)
+        settle()
+        assertEquals(setOf(1f), lit(Shades.FILM_CARD))
+        assertEquals(setOf(0f), lit(Shades.FILM_PAGE))
+        assertTrue(shade()[Shades.EDGE] == 1f)
+        a.finish()
+    }
+}
+
+/** The film page scrolled down to its rows: the film's picture, blurred and dim, behind them. */
+@RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+class FrostTest {
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @After fun tearDown() { Net.onlyHosts = null; Img.clear() }
+
+    private fun settle(n: Int = 30) = repeat(n) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
+
+    private fun film(id: Int, cast: List<CastMember> = emptyList(), like: List<Pick> = emptyList()) = Pick(
+        title = "Film $id", meta = "", overview = "Bir hikâye. ".repeat(20), backdrop = "/b$id.jpg", reason = "", trailer = "", logo = "", imdb = 7.8, year = "2026",
+        genres = listOf("Dram"), runtime = 120, poster = "/p$id.jpg", id = id, release = "2026-01-01", cast = cast, similar = like
+    )
+
+    private fun page(): DetailActivity {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        // A bright scene: where the frost ended, the black under it showed as a line across the screen.
+        val scene = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888)
+        scene.eraseColor(android.graphics.Color.rgb(180, 170, 160))
+        Img.keep("https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/b3.jpg", scene, 1920)
+        val p = film(3, (1..12).map { CastMember("Oyuncu $it", "Rol", "") }, (4..14).map { film(it) })
+        val c = Robolectric.buildActivity(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true))
+        c.setup()
+        settle(60)
+        return c.get()
+    }
+
+    private fun field(a: Any, name: String): Any? = a.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(a)
+
+    /** How light the page is down its right edge (nothing stands there), every 20 pixels. */
+    private fun edge(a: Activity): List<Int> {
+        val b = android.graphics.Bitmap.createBitmap(1920, 1080, android.graphics.Bitmap.Config.ARGB_8888)
+        a.window.decorView.draw(android.graphics.Canvas(b))
+        return (200 until 1080 step 20).map { android.graphics.Color.red(b.getPixel(1910, it)) }
+    }
+
+    @Test fun theFrostGoesDownToTheScreensFootWithoutALine() {
+        val a = page()
+        val scroll = field(a, "scroll") as android.widget.ScrollView
+        for (y in intArrayOf(500, 900, 5000)) {
+            scroll.scrollTo(0, y)
+            settle(4)
+            val down = edge(a)
+            val jump = down.zipWithNext { p, q -> kotlin.math.abs(p - q) }.max()
+            assertTrue("y=${scroll.scrollY}: $down", jump <= 8)
+            assertTrue("the film's light is behind the rows: $down", down.first() in 60..130)
+        }
+        a.finish()
+    }
+
+    /** Under the full frost nothing can be seen: the TV does not paint the picture and its shades there either. */
+    @Test fun underTheFrostNothingIsPainted() {
+        val a = page()
+        val scroll = field(a, "scroll") as android.widget.ScrollView
+        val back = field(a, "back") as View
+        val shade = field(a, "shade") as View
+        assertTrue(back.isShown && shade.isShown)
+        scroll.scrollTo(0, 900)
+        settle(4)
+        assertEquals("picture, shade" to false, "picture, shade" to (back.isShown || shade.isShown))
+        scroll.scrollTo(0, 200)
+        settle(4)
+        assertTrue("on the way up they are back", back.isShown && shade.isShown)
+        a.finish()
+    }
+}

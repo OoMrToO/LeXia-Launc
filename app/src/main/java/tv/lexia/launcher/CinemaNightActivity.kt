@@ -105,8 +105,7 @@ class CinemaNightActivity : Activity() {
     private lateinit var frame: FrameLayout
     private lateinit var stage: FrameLayout
     private lateinit var picture: ImageView
-    private lateinit var shadeLeft: View
-    private lateinit var shadeLow: View
+    private lateinit var shade: Shade
     private lateinit var trailer: HeroTrailer
     private lateinit var cinema: HeroCinema
     private val handler = Handler(Looper.getMainLooper())
@@ -178,6 +177,8 @@ class CinemaNightActivity : Activity() {
         frame.setBackgroundColor(Color.BLACK)
         build()
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
         showNext(first = true)
     }
@@ -374,21 +375,10 @@ class CinemaNightActivity : Activity() {
         Fx.grade(picture)
         stage.addView(picture, ui.fl(m, m))
         frame.addView(stage, ui.fl(m, m))
-        // The cinema screen's edge, as on the film page (one still drawing).
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
         // Shade for the words, as on the film page: deep on the left and gone by two thirds of the
-        // width, a long soft fall at the bottom; the picture free on the right.
-        val left = View(this)
-        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
-            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0))
-        frame.addView(left, ui.fl(m, m))
-        shadeLeft = left
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP,
-            Color.BLACK, Color.argb(200, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.TRANSPARENT)
-        frame.addView(low, ui.fl(m, ui.u(560), Gravity.BOTTOM))
-        shadeLow = low
+        // width, a long soft fall at the bottom; the picture free on the right, with the cinema screen's edge.
+        shade = Shade(this, Shades.NIGHT)
+        frame.addView(shade, ui.fl(m, m))
 
         val row = ui.hbox()
         row.gravity = Gravity.CENTER_VERTICAL
@@ -495,11 +485,8 @@ class CinemaNightActivity : Activity() {
             }
             t.onCues = { if (::cinema.isInitialized) cinema.cues(it) }
         }
-        // HeroCinema's four shades: this page has only the side and the bottom ones.
-        val none1 = View(this)
-        val none2 = View(this)
         cinema = HeroCinema(
-            this, ui, frame, row, stage, listOf(none1, shadeLeft, shadeLow, none2),
+            this, ui, frame, row, stage, shade,
             film = { film },
             logo = { logo.drawable?.takeIf { logo.visibility == View.VISIBLE } },
             // A trailer not known to be dubbed or original may carry Turkish subtitles in its picture.
@@ -521,8 +508,9 @@ class CinemaNightActivity : Activity() {
     /** While the trailer plays the shades lighten, so it shows in its own colours. */
     private fun trailerLight(on: Boolean) {
         val time = if (on) 1400L else 600L
-        shadeLeft.animate().alpha(if (on) 0.7f else 1f).setDuration(time).start()
-        shadeLow.animate().alpha(if (on) 0.8f else 1f).setDuration(time).start()
+        shade.to(Shades.EDGE, if (on) 0f else 1f, time)
+        shade.to(Shades.SIDE, if (on) 0.7f else 1f, time)
+        shade.to(Shades.FOOT, if (on) 0.8f else 1f, time)
     }
 
     private fun queueTrailer() {

@@ -163,6 +163,8 @@ class PosterWallActivity : Activity() {
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
 
         metaText.text = "Hazırlanıyor…"
