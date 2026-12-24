@@ -218,7 +218,7 @@ class PosterWallActivity : Activity() {
                 if (kind == value) return@setOnClickListener
                 kind = value
                 buildTabs()
-                build(restore = true, focusWall = false)
+                TabFlow.turn(wall, if (value == "tv") 1 else -1) { build(restore = true, focusWall = false) }
                 tabs.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             tabs.addView(b, ui.ll(ui.wrap, ui.u(54), right = 4))

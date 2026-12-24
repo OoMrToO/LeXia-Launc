@@ -413,8 +413,9 @@ class PlatformMonthActivity : Activity() {
             val chip = platformChip(n, list.size, i == at)
             chip.first.setOnClickListener {
                 if (i == at) return@setOnClickListener
+                val way = if (i > at) 1 else -1
                 at = i
-                show()
+                TabFlow.turn(body, way, keep = 2) { show() }
             }
             tabs.addView(chip.first, ui.ll(ui.wrap, ui.u(70), right = 16))
             chips.add(chip)

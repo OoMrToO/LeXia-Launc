@@ -307,9 +307,11 @@ class WatchHistoryActivity : Activity() {
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (tab == value) return@setOnClickListener
+                fun place(t: String) = (0 until tabBar.childCount).indexOfFirst { tabBar.getChildAt(it).tag == "tab:$t" }
+                val way = place(value).compareTo(place(tab))
                 tab = value
                 buildTabs()
-                show()
+                TabFlow.turn(grid, way) { show() }
                 tabBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             tabBar.addView(b, ui.ll(ui.wrap, ui.u(56), right = 4))

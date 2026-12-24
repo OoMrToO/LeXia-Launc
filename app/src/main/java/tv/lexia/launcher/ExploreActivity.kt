@@ -194,6 +194,8 @@ class ExploreActivity : Activity() {
         private const val ROWS_AHEAD = 4
         /** Cards that must stand past the chosen one in a row. */
         private const val CARDS_AHEAD = 5
+        /** The tabs from left to right, as [currentTab] names them. */
+        private val TABS = listOf("movie", "tv", "plat", "yerli")
         /** A wide (scene) card, in design units. */
         private const val WIDE_W = 420
         private const val WIDE_H = 236
@@ -550,11 +552,12 @@ class ExploreActivity : Activity() {
             }
             b.setOnClickListener {
                 if (currentTab() == value) return@setOnClickListener
+                val way = TABS.indexOf(value).compareTo(TABS.indexOf(currentTab()))
                 channels = value == "yerli"
                 platformsTab = value == "plat"
                 kind = if (value == "tv" || value == "yerli") "tv" else "movie"
                 buildFilters()
-                show()
+                TabFlow.turn(grid, way) { show() }
                 filterBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             b.tag = "tab:$value"
