@@ -70,6 +70,7 @@ import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
+import com.nuvio.tv.ui.screens.player.selectAudioTrack
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -174,7 +175,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         // The other player (mpv) has its own volume, which the player also sets for "Ses yükseltme":
         // that level is the top of the rise, and it is put back whatever happens (cila, 10 Aralık:
         // the soft start worked only in the film player).
-        val mpvSound = remember { MpvSound() }
+        val mpvSound = mpvSound
         // The film player now; one built anew starts quiet too.
         var film by remember { mutableStateOf<androidx.media3.common.Player?>(null) }
         LaunchedEffect(Unit) {
@@ -188,8 +189,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
         LaunchedEffect(playing, film) {
             if (!playing) {
-                // On its way out the sound is faded by [leaveSoftly].
-                if (!leaving) runCatching { film?.takeIf { !it.isPlaying }?.volume = QUIET }
+                // On its way out the sound is faded by [leaveSoftly], into a pause by [quietThen].
+                if (!leaving && !softPause.busy) runCatching { film?.takeIf { !it.isPlaying }?.volume = QUIET }
                 return@LaunchedEffect
             }
             val mpv = runCatching { if (viewModel.controller.isUsingMpvEngine()) viewModel.controller.mpvView else null }.getOrNull()
@@ -235,12 +236,17 @@ class LeXiaPlayerActivity : ComponentActivity() {
             }
         }
 
-        fun full(v: com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView) {
-            val top = target ?: return
-            runCatching { v.mpv.setPropertyDouble("volume", top) }
-            lastSet = top
+        fun full(v: com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView) = share(v, 1f)
+
+        /** [of] its own level (1: full). */
+        fun share(v: com.nuvio.tv.ui.screens.player.NuvioMpvSurfaceView, of: Float) {
+            val level = (target ?: return) * of
+            runCatching { v.mpv.setPropertyDouble("volume", level) }
+            lastSet = level
         }
     }
+
+    private val mpvSound = MpvSound()
 
     /**
      * The last [NEXT_SOON_MS] of an episode: LeXia is told which comes next, so its sources are
@@ -535,12 +541,25 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     /** Takılma hafızası: how steadily the source this player was opened with plays ([LeXiaStalls]). */
-    /** Tells the sound work whether the sound chosen now is stereo in the file ([LeXiaSoundCharacter.stereoSource]). */
+    /**
+     * Tells the sound work whether the sound chosen now is stereo in the file ([LeXiaSoundCharacter.stereoSource]).
+     * And, once per file, before it is heard: the film's own sound instead of a narrator's or its makers' talk
+     * ([com.nuvio.tv.ui.screens.player.LeXiaMainSound]), unless that is what the viewer chose for this film.
+     */
     @androidx.compose.runtime.Composable
     private fun SoundSource(viewModel: PlayerViewModel) {
         LaunchedEffect(Unit) {
+            var looked = ""
             viewModel.uiState.collect { st ->
                 LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount == 2
+                val file = st.currentStreamUrl.orEmpty()
+                if (file == looked || st.selectedAudioTrackIndex !in st.audioTracks.indices || st.serverAudioTracks.isNotEmpty()) return@collect
+                looked = file
+                val c = viewModel.controller
+                val asked = (c.rememberedTrackPreference ?: c.loadedTrackPreference ?: c.persistedTrackPreference)?.audio?.name
+                val own = com.nuvio.tv.ui.screens.player.LeXiaMainSound.instead(st.audioTracks, st.selectedAudioTrackIndex, asked)
+                // Not as the viewer's own choice (that one is kept for the next time).
+                if (own >= 0) c.selectAudioTrack(own)
             }
         }
         LaunchedEffect(Unit) {
@@ -720,7 +739,65 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 return true
             }
         }
+        if (pausesSoftly(event)) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    // ---------- Yumuşak duraklatma (24 Aralık) ----------
+
+    private val softPause by lazy {
+        val main = android.os.Handler(mainLooper)
+        LeXiaSoftPause { ms, run -> main.postDelayed(run, ms) }
+    }
+    /** The key held back while the sound goes down (0: none), and that it came up meanwhile. */
+    private var heldKey = 0
+    private var heldUp: android.view.KeyEvent? = null
+
+    /** A key that will stop the film waits the moment its sound takes to go down, then does what it does. */
+    private fun pausesSoftly(event: android.view.KeyEvent): Boolean {
+        if (heldKey != 0 && event.keyCode == heldKey) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) heldUp = android.view.KeyEvent(event)
+            return true
+        }
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0 || heldKey != 0 || !willPause(event.keyCode)) return false
+        val down = android.view.KeyEvent(event)
+        heldKey = event.keyCode
+        heldUp = null
+        quietThen {
+            val up = heldUp
+            heldKey = 0
+            heldUp = null
+            super.dispatchKeyEvent(down)
+            if (up != null) super.dispatchKeyEvent(up)
+        }
+        return true
+    }
+
+    /** [keyCode] now would stop the film: it plays, and nothing over it takes the key. */
+    private fun willPause(keyCode: Int): Boolean {
+        val st = playerViewModel?.uiState?.value ?: return false
+        if (!st.isPlaying || st.showLoadingOverlay || st.showPauseOverlay || !filmAlone(st)) return false
+        return when (keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP -> true
+            // With the controls or a button up ("Girişi atla", the "Jenerik" card) OK is theirs.
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                !st.showControls && (st.activeSkipInterval == null || st.skipIntervalDismissed) &&
+                    com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.handler == null
+            else -> false
+        }
+    }
+
+    /** The playing film's sound goes down softly, then [stop]; at once when there is nothing to hear. */
+    internal fun quietThen(stop: () -> Unit) {
+        val vm = playerViewModel
+        val mpv = runCatching { vm?.controller?.takeIf { it.isUsingMpvEngine() }?.mpvView }.getOrNull()
+        val exo = if (mpv == null) vm?.exoPlayer else null
+        val playing = { vm?.uiState?.value?.isPlaying == true }
+        val from = if (mpv != null) 1f else runCatching { exo?.volume }.getOrNull()
+        if (!playing() || from == null || leaving || softPause.busy) return stop()
+        softPause.then(from, { v -> if (mpv != null) mpvSound.share(mpv, v) else runCatching { exo?.volume = v } }, { playing() && !leaving }) {
+            if (!isFinishing && !isDestroyed && !leaving) stop() else heldKey = 0
+        }
     }
 
     private var leaving by mutableStateOf(false)
@@ -729,12 +806,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
     /** Geri now would close the player: nothing open over the film (the player's own order of Geri). */
     private fun willLeave(): Boolean {
         val st = playerViewModel?.uiState?.value ?: return false
-        return !st.showControls && !st.showPauseOverlay && st.error == null && !st.playbackEnded &&
+        return !st.showControls && !st.showPauseOverlay && filmAlone(st)
+    }
+
+    /** No panel, card or error over the film (its controls and its pause screen aside). */
+    private fun filmAlone(st: com.nuvio.tv.ui.screens.player.PlayerUiState): Boolean =
+        st.error == null && !st.playbackEnded &&
             st.postPlayMode == null && !st.showAudioOverlay && !st.showSubtitleOverlay &&
             !st.showStreamInfoOverlay && !st.showMoreDialog && !st.showSubtitleTimingDialog &&
             !st.showSubtitleDelayOverlay && !st.showSubtitleStylePanel && !st.showPartyPanel &&
             !st.showSourcesPanel && !st.showChaptersPanel && !st.showEpisodesPanel && !st.showSpeedDialog
-    }
 
     private fun leaveSoftly(down: android.view.KeyEvent) {
         val vm = playerViewModel ?: return

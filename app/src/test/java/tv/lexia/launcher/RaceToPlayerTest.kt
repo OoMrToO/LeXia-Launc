@@ -9,6 +9,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.Surface
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
@@ -109,6 +110,8 @@ class RaceToPlayerTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val loopback: InetAddress = InetAddress.getByName("127.0.0.1")
     private val film = javaClass.getResourceAsStream("/oynatma/film.mp4")!!.readBytes()
+    /** The same film with two sounds, both "Türkçe": a narrator's first and marked as the file's default, then its own. */
+    private val narrated = javaClass.getResourceAsStream("/oynatma/betimleme.mkv")!!.readBytes()
     private val servers = mutableListOf<MockWebServer>()
     private val login = mapOf("Cookie" to "sid=abc", "X-Api-Key" to "key-2", "Referer" to "https://provider.example/")
 
@@ -134,7 +137,7 @@ class RaceToPlayerTest {
     }
 
     /** The film's bytes as a video server gives them: the range that was asked. */
-    private fun bytes(request: RecordedRequest): MockResponse {
+    private fun bytes(request: RecordedRequest, film: ByteArray = this.film): MockResponse {
         val (from, to) = Regex("bytes=(\\d+)-(\\d*)").find(request.getHeader("Range").orEmpty())
             ?.destructured?.let { (a, b) -> a.toInt() to (b.toIntOrNull() ?: film.lastIndex) } ?: (0 to film.lastIndex)
         if (from > film.lastIndex) return MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${film.size}")
@@ -193,6 +196,7 @@ class RaceToPlayerTest {
         tv()
         theSiteThatAnswersIsPlayed()
         thePlayerSaysWhatItWasLeftOn()
+        theFilmsOwnSoundAndASoftPause()
     }
 
     /** Whichever of the two answers is the one played: the page's favourite does not hide a wrong hand-over. */
@@ -279,6 +283,71 @@ class RaceToPlayerTest {
             answer(player.get(), LeXiaPlayerActivity.RESULT_FAILED)
             player.pause().stop().destroy()
             assertEquals(0, told.size)
+        }
+    }
+
+    /** Doğru ses izi and Yumuşak duraklatma (24 Aralık), in the player itself, by the remote's keys. */
+    private fun theFilmsOwnSoundAndASoftPause() {
+        val site = server { bytes(it, narrated) }
+        val address = "http://localhost:${site.server.port}/n/film.mkv"
+        fun opened(test: (LeXiaPlayerActivity, PlayerViewModel) -> Unit) {
+            val player = open(LeXiaPlayerActivity::class.java, LeXiaPlayerActivity.intent(
+                app, address, "Deneme Filmi", contentId = "tt0000010", contentType = "movie", videoId = "tt0000010",
+                headers = login, streamName = "SiteN - 1080p", addonName = "SiteN"
+            ))
+            val model = ViewModelProvider(player.get())[PlayerViewModel::class.java]
+            plays(model, address)
+            test(player.get(), model)
+            close(player)
+        }
+        fun sound(model: PlayerViewModel) = model.uiState.value.let { st -> st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.name.orEmpty() }
+        opened { player, model ->
+            assertEquals(2, model.uiState.value.audioTracks.size)
+            assertTrue(sound(model), "Betimleme" !in sound(model) && "Türkçe" in sound(model))
+
+            // OK while the film plays and nothing is over it.
+            val exo = model.exoPlayer!!
+            assertTrue("full: ${exo.volume}", wait(8_000) { exo.volume == 1f && !model.uiState.value.showControls })
+            fun ok() = SystemClock.uptimeMillis().let { t ->
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) player.dispatchKeyEvent(KeyEvent(t, t, action, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+            }
+            fun pausesSoftly(how: String) {
+                ok()
+                val down = mutableListOf(exo.volume)
+                var ms = 0
+                while (exo.playWhenReady && ms < 1_000) {
+                    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5))
+                    ms += 5
+                    if (exo.playWhenReady) down += exo.volume
+                }
+                assertTrue("$how: paused after $ms ms", !exo.playWhenReady && ms <= 100)
+                assertEquals("$how: only ever quieter", down.sortedDescending(), down)
+                assertTrue("$how: $down", down.distinct().size >= 4 && down.last() == 0f)
+                wait(500) { false }
+                assertTrue("$how: it waits quietly: ${exo.volume}", !exo.playWhenReady && exo.volume <= 0.1f)
+            }
+            fun goesOn(how: String) {
+                ok()
+                assertTrue("$how: goes on", wait(3_000) { exo.isPlaying })
+                assertTrue("$how: full again: ${exo.volume}", wait(3_000) { exo.volume == 1f })
+            }
+            pausesSoftly("nothing on the screen")
+            goesOn("nothing on the screen")
+            // The same from the bar at the bottom, where OK is its own.
+            if (!model.uiState.value.showControls) model.onEvent(PlayerEvent.OnToggleControls)
+            assertTrue("the controls: ${model.uiState.value.let { "pause screen=${it.showPauseOverlay} playing=${it.isPlaying}" }}", wait(3_000) { model.uiState.value.showControls })
+            wait(300) { false }
+            pausesSoftly("on the bar")
+            goesOn("on the bar")
+            // The narrator's, chosen by the viewer: theirs, here and the next time.
+            model.onEvent(PlayerEvent.OnSelectAudioTrack(0))
+            assertTrue(wait(5_000) { "Betimleme" in sound(model) })
+            wait(1_000) { false }
+            assertTrue(sound(model), "Betimleme" in sound(model))
+        }
+        opened { _, model ->
+            wait(1_000) { false }
+            assertTrue("chosen last time: ${sound(model)}", "Betimleme" in sound(model))
         }
     }
 

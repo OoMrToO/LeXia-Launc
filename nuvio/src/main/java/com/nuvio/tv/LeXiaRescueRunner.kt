@@ -116,10 +116,11 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                 val noPicture = tracks != null && !tracks.isEmpty && !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
                 val noSound = tracks != null && !tracks.isEmpty && !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO)
                 if (noSound && !audioTried && st.audioTracks.size > 1) {
-                    // Another sound of the same file first (Türkçe first): no need to change the source.
+                    // Another sound of the same file first (the film's own, Türkçe first): no need to change the source.
                     audioTried = true
                     val other = st.audioTracks.filter { it.index != st.selectedAudioTrackIndex }
-                        .sortedByDescending { com.nuvio.tv.ui.screens.player.isTurkish(it.language) }
+                        .sortedWith(compareBy({ com.nuvio.tv.ui.screens.player.LeXiaMainSound.aside(it.name) != null },
+                            { !com.nuvio.tv.ui.screens.player.isTurkish(it.language) }))
                         .firstOrNull()
                     if (other != null) viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(other.index))
                 } else if (noPicture || noSound) {

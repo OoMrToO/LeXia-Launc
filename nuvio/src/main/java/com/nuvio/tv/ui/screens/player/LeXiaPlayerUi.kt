@@ -939,6 +939,9 @@ internal fun LeXiaPlayerControls(
     onSubtitleTitleBoundsChanged: (Float, Float) -> Unit = { _, _ -> }
 ) {
     val accent = lexiaAccent()
+    // The bar's OK stops the film as softly as the key does ([com.nuvio.tv.LeXiaPlayerActivity.quietThen]).
+    val page = LocalContext.current as? com.nuvio.tv.LeXiaPlayerActivity
+    val playPause = { if (page != null) page.quietThen(onPlayPause) else onPlayPause() }
     val latestClearance by androidx.compose.runtime.rememberUpdatedState(onSubtitleClearanceChanged)
     val latestBounds by androidx.compose.runtime.rememberUpdatedState(onSubtitleTitleBoundsChanged)
     var clearance by remember { mutableStateOf(0f) }
@@ -1249,7 +1252,7 @@ internal fun LeXiaPlayerControls(
                             }
                             if (k.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                             when (k.keyCode) {
-                                in OK_KEYS -> { if (k.repeatCount == 0) onPlayPause(); true }
+                                in OK_KEYS -> { if (k.repeatCount == 0) playPause(); true }
                                 KeyEvent.KEYCODE_DPAD_UP -> { runCatching { barUp.requestFocus() }; true }
                                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                                     if (showNext && uiState.activeSkipInterval == null) runCatching { nextFocus.requestFocus() } else onHideControls()
@@ -1304,7 +1307,7 @@ internal fun LeXiaPlayerControls(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     TransportPlayButton(
                         isPlaying = uiState.isPlaying,
-                        onClick = onPlayPause,
+                        onClick = playPause,
                         focusRequester = playPauseFocusRequester,
                         up = progressBarUpFocusRequester ?: topFocus,
                         onDown = onHideControls,
