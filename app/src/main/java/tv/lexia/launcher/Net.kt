@@ -2,11 +2,14 @@ package tv.lexia.launcher
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 object Net {
     /** Where the film list, the settings and updates come from; the build fills it in. */
@@ -94,8 +97,66 @@ object Net {
     /** A server's good answer; no [data] when it said the file with the given tag has not changed. */
     private class Reply(val data: ByteArray?, val tag: String?)
 
+    /**
+     * TMDB's pictures and lists: many small answers from one server. They come side by side over one connection that
+     * stays open (HTTP/2); with a connection for each, a page of posters took twice as long (24 Aralık).
+     */
+    internal class Together(
+        private val hosts: List<String> = listOf("https://image.tmdb.org/", "https://api.themoviedb.org/"),
+        build: okhttp3.OkHttpClient.Builder.() -> Unit = {}
+    ) {
+        private val http by lazy {
+            okhttp3.OkHttpClient.Builder()
+                .dns(com.nuvio.tv.LeXiaDns)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .connectionPool(okhttp3.ConnectionPool(2, REST_MS, TimeUnit.MILLISECONDS))
+                .apply(build).build()
+        }
+        private val usedAt = AtomicLong()
+
+        fun takes(address: String) = hosts.any { address.startsWith(it) }
+
+        fun call(address: String): okhttp3.Response {
+            // The pool's own clock stands still while the TV sleeps; the connection may be dead by then, and every
+            // picture asked on it would wait for its time limit.
+            val now = SystemClock.elapsedRealtime()
+            if (now - usedAt.getAndSet(now) > REST_MS) http.connectionPool.evictAll()
+            return http.newCall(okhttp3.Request.Builder().url(address).header("User-Agent", "LeXia").build()).execute()
+        }
+
+        private companion object { const val REST_MS = 4 * 60_000L }
+    }
+
+    /** Tests put a server of their own in TMDB's place. */
+    @Volatile internal var together = Together()
+
+    /** [ask] for what [together] takes; the same rules. */
+    private fun askTogether(address: String): Reply? {
+        for (attempt in 0..1) {
+            try {
+                together.call(address).use { r ->
+                    if (r.code == HttpURLConnection.HTTP_OK) {
+                        val body = r.body ?: return null
+                        if (body.contentLength() > MAX_BYTES) return null
+                        return readCapped(body.byteStream())?.let { Reply(it, r.header("ETag")) }
+                    }
+                    if (attempt > 0 || r.code !in BUSY) return null
+                }
+                Thread.sleep(retryWaitMs)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            } catch (e: Exception) {
+                return null
+            }
+        }
+        return null
+    }
+
     /** [bytes], telling the server the [tag] of the copy we have, if any. */
     private fun ask(address: String, tag: String?): Reply? {
+        if (tag == null && together.takes(address)) return askTogether(address)
         for (attempt in 0..1) {
             val c = try { URL(address).openConnection() as HttpURLConnection } catch (e: Exception) { return null }
             try {
@@ -325,6 +386,9 @@ object Net {
                 // Shrunk above through the density fields, which stay on the picture: a view that takes
                 // its size from it (a title logo) then drew it 320 wide whatever its real width (22 Aralık).
                 it?.density = Bitmap.DENSITY_NONE
+                if (it != null && opaque) Img.made(address, it, maxWidth)
+                // Handed to the graphics chip now, in the background: on the frame that first showed it, it held that frame up.
+                it?.prepareToDraw()
             }
         } catch (e: Throwable) {
             null

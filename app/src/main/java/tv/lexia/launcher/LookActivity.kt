@@ -60,13 +60,7 @@ class LookActivity : Activity() {
             frame.addView(v, ui.fl(m, m))
             pics[i] = v
         }
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(235, 0, 0, 0)
-        )
-        frame.addView(low, ui.fl(m, (resources.displayMetrics.heightPixels * 0.55f).toInt(), Gravity.BOTTOM))
+        frame.addView(Shade(this, Shades.LOOK), ui.fl(m, m))
 
         val col = ui.vbox()
         col.clipChildren = false

@@ -163,6 +163,8 @@ class PosterWallActivity : Activity() {
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         Sound.attach(this)
 
         metaText.text = "Hazırlanıyor…"
@@ -216,7 +218,7 @@ class PosterWallActivity : Activity() {
                 if (kind == value) return@setOnClickListener
                 kind = value
                 buildTabs()
-                build(restore = true, focusWall = false)
+                TabFlow.turn(wall, if (value == "tv") 1 else -1) { build(restore = true, focusWall = false) }
                 tabs.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             tabs.addView(b, ui.ll(ui.wrap, ui.u(54), right = 4))
@@ -229,7 +231,8 @@ class PosterWallActivity : Activity() {
     private fun build(restore: Boolean, focusWall: Boolean = true) {
         handler.removeCallbacks(syncPictures)
         handler.removeCallbacks(showPending)
-        for (r in rows) for (c in r) release(c)
+        // The last tab's posters are still seen while they flow out: only what is on its way is dropped.
+        for (r in rows) for (c in r) { c.loaded = false; c.img.tag = null }
         rows.clear()
         wall.removeAllViews()
         scroll.scrollTo(0, 0)

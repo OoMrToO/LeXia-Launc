@@ -28,7 +28,10 @@ object Fx {
      * touch more contrast and richer colour, as on a cinema screen. A colour filter the graphics
      * chip applies while drawing: no new picture, no work on the main thread.
      */
-    fun grade(v: android.widget.ImageView) {
+    fun grade(v: android.widget.ImageView) { v.colorFilter = grading }
+
+    /** The look [grade] gives a film's picture. */
+    val grading: android.graphics.ColorFilter by lazy {
         val sat = android.graphics.ColorMatrix().apply { setSaturation(1.12f) }
         val c = 1.07f
         val shift = (1f - c) * 128f - 5f
@@ -39,7 +42,7 @@ object Fx {
             0f, 0f, 0f, 1f, 0f
         ))
         sat.postConcat(contrast)
-        v.colorFilter = android.graphics.ColorMatrixColorFilter(sat)
+        android.graphics.ColorMatrixColorFilter(sat)
     }
 
     private var grainTile: Bitmap? = null
@@ -72,18 +75,7 @@ object Fx {
      * screen's film (one still drawing, nothing moves: no work for the TV). Lay it over the page's
      * picture, under its words.
      */
-    fun vignette(ctx: android.content.Context): View {
-        val v = View(ctx)
-        val w = ctx.resources.displayMetrics.widthPixels
-        val g = GradientDrawable()
-        g.gradientType = GradientDrawable.RADIAL_GRADIENT
-        g.colors = intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(120, 0, 0, 0))
-        g.gradientRadius = w * 0.8f
-        g.setGradientCenter(0.5f, 0.42f)
-        v.background = g
-        v.isFocusable = false
-        return v
-    }
+    fun vignette(ctx: android.content.Context): View = Shade(ctx, Shades.PLAIN)
 
     /** Poster rows fade softly at their ends instead of cutting a poster in half (tvOS). */
     fun softEdges(s: android.widget.HorizontalScrollView, ui: Ui) {
@@ -461,119 +453,6 @@ object Fx {
         a.start()
     }
 
-    /**
-     * Opens a film page by growing the chosen card's picture to fill the screen and fading to
-     * black, where the film page then fades in. [go] starts the page; [root] is the screen's
-     * top frame. Light mode, or a card without a picture, just fades.
-     */
-    fun zoomOpen(root: FrameLayout, from: View?, picture: android.graphics.drawable.Drawable?, go: () -> Unit) {
-        zoomReset(root, animate = false)
-        val ctx = root.context
-        val black = View(ctx)
-        black.setBackgroundColor(Color.BLACK)
-        black.alpha = 0f
-        black.tag = ZOOM
-        if (lite || from == null || picture == null || from.width == 0) {
-            root.addView(black, FrameLayout.LayoutParams(-1, -1))
-            black.animate().alpha(1f).setDuration(D.FAST).withEndAction { go() }.start()
-            return
-        }
-        // Where the card is drawn now: the place in the window already has its focus lift in it.
-        val at = IntArray(2)
-        val rootAt = IntArray(2)
-        from.getLocationInWindow(at)
-        root.getLocationInWindow(rootAt)
-        val w0 = from.width * from.scaleX
-        val h0 = from.height * from.scaleY
-        val x0 = (at[0] - rootAt[0]).toFloat()
-        val y0 = (at[1] - rootAt[1]).toFloat()
-        val img = android.widget.ImageView(ctx)
-        img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-        img.setImageDrawable(picture.constantState?.newDrawable(ctx.resources) ?: picture)
-        img.tag = ZOOM
-        val lp = FrameLayout.LayoutParams(w0.toInt(), h0.toInt())
-        root.addView(img, lp)
-        root.addView(black, FrameLayout.LayoutParams(-1, -1))
-        img.translationX = x0
-        img.translationY = y0
-        // It comes back to the card at rest in its lift, not pushed in by OK as it may be this moment.
-        val rest = (from.getTag(R.id.lexia_lift_scale) as? Float) ?: from.scaleX
-        val w1 = from.width * rest
-        val h1 = from.height * rest
-        zoomFrom[root] = floatArrayOf(x0 + (w0 - w1) / 2f, y0 + (h0 - h1) / 2f, w1, h1)
-        val fullW = root.width.toFloat()
-        val fullH = root.height.toFloat()
-        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
-        a.duration = 420
-        a.interpolator = DecelerateInterpolator(2f)
-        a.addUpdateListener {
-            val t = it.animatedValue as Float
-            lp.width = (w0 + (fullW - w0) * t).toInt()
-            lp.height = (h0 + (fullH - h0) * t).toInt()
-            img.layoutParams = lp
-            img.translationX = x0 * (1 - t)
-            img.translationY = y0 * (1 - t)
-            // The last part fades to black, where the film page starts.
-            black.alpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
-        }
-        a.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                go()
-            }
-        })
-        a.start()
-    }
-
-    /** Removes what [zoomOpen] left on [root], fading back to the screen when we return. */
-    fun zoomReset(root: FrameLayout, animate: Boolean = true) {
-        val left = (0 until root.childCount).map { root.getChildAt(it) }.filter { it.tag == ZOOM }
-        val from = zoomFrom.remove(root)
-        val pic = left.firstOrNull { it is android.widget.ImageView }
-        if (animate && !lite && from != null && pic != null && root.width > 0) {
-            zoomBack(root, pic, left, from)
-            return
-        }
-        for (v in left) {
-            if (animate) v.animate().alpha(0f).setDuration(D.MED).withEndAction { root.removeView(v) }.start()
-            else root.removeView(v)
-        }
-    }
-
-    private const val ZOOM = "zoom"
-    private val zoomFrom = java.util.WeakHashMap<FrameLayout, FloatArray>()
-
-    /**
-     * Coming back from a film page: the picture shrinks from full screen into the card it came
-     * from while the black lifts, the opening played backwards.
-     */
-    private fun zoomBack(root: FrameLayout, pic: View, all: List<View>, from: FloatArray) {
-        val (x0, y0, w0, h0) = from.toList()
-        val lp = pic.layoutParams as FrameLayout.LayoutParams
-        val fullW = root.width.toFloat()
-        val fullH = root.height.toFloat()
-        val blacks = all.filter { it !== pic }
-        for (b in blacks) b.animate().alpha(0f).setDuration(260).start()
-        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
-        a.duration = 460
-        a.interpolator = DecelerateInterpolator(2f)
-        a.addUpdateListener {
-            val t = it.animatedValue as Float
-            lp.width = (fullW + (w0 - fullW) * t).toInt()
-            lp.height = (fullH + (h0 - fullH) * t).toInt()
-            pic.layoutParams = lp
-            pic.translationX = x0 * t
-            pic.translationY = y0 * t
-            // The card underneath takes over at the very end.
-            pic.alpha = if (t < 0.8f) 1f else (1f - (t - 0.8f) / 0.2f)
-        }
-        a.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                for (v in all) root.removeView(v)
-            }
-        })
-        a.start()
-    }
-
     /** Average lightness (0..1) of the part of [b] between fractions [l]..[r] across and [t]..[btm] down. */
     fun brightness(b: Bitmap, l: Float, t: Float, r: Float, btm: Float): Float = try {
         val s = Bitmap.createScaledBitmap(b, 40, 24, true)
@@ -733,12 +612,17 @@ object Fx {
         val td = android.graphics.drawable.TransitionDrawable(
             arrayOf(old, android.graphics.drawable.BitmapDrawable(into.resources, bmp))
         )
-        td.isCrossFadeEnabled = true
+        // Over a whole picture the new one comes in while that one stays: both half see-through, the dark under
+        // them showed (every poster went a quarter darker on its way in). A logo still gives way to the next one.
+        td.isCrossFadeEnabled = bmp.hasAlpha() || !solid(old)
         into.setImageDrawable(td)
         td.startTransition(ms)
-        // A plain picture afterwards, so whoever copies it (the zoom into a film page) gets the picture.
+        // A plain picture afterwards, so whoever copies it ([Passage]) gets the picture.
         into.postDelayed({ if (into.drawable === td) into.setImageBitmap(bmp) }, ms + 40L)
     }
+
+    /** Nothing shows through [d]: a placeholder, or a picture without see-through parts. */
+    private fun solid(d: android.graphics.drawable.Drawable) = d is Shimmer || Img.bitmapOf(d)?.hasAlpha() == false
 
     /**
      * A soft, cheap blur of [v], good enough to sit behind dark glass. A larger [scale] and more

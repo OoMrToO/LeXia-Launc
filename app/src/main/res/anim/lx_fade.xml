@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A film's page closing over the page it came from, which stands under it with the same picture
+     (Passage): only its words and shades go. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="180"
+    android:fromAlpha="1.0"
+    android:interpolator="@android:anim/linear_interpolator"
+    android:toAlpha="0.0" />

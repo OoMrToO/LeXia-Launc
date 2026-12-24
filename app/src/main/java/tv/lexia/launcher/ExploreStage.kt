@@ -93,17 +93,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         }
         back.addView(Fx.grain(activity), ui.fl(ui.match, ui.match))
         back.addView(trailerStage, ui.fl(ui.match, ui.match))
-        val left = View(activity)
-        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(235, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(20, 0, 0, 0))
-        back.addView(left, ui.fl(ui.match, ui.match))
-        val low = View(activity)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP,
-            Color.BLACK, Color.argb(235, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.TRANSPARENT)
-        back.addView(low, ui.fl(ui.match, ui.u(760), Gravity.BOTTOM))
-        val top = View(activity)
-        top.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
-        back.addView(top, ui.fl(ui.match, ui.u(220), Gravity.TOP))
+        // With the cinema screen's edge (sinematik evren).
+        back.addView(Shade(activity, Shades.EXPLORE), ui.fl(ui.match, ui.match))
         frame.addView(back, 0, ui.fl(ui.match, ui.match))
         trailer.onShowing = { on ->
             pictures.forEach { it.animate().alpha(if (on) 0f else if (it == pictures[front]) 1f else 0f).setDuration(900).start() }

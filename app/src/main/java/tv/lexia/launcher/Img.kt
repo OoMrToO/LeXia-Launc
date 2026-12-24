@@ -50,7 +50,20 @@ object Img {
      * decoded small never stands in for a big one.
      */
     internal fun cached(url: String, width: Int): Bitmap? =
-        cache.get(url)?.takeIf { covers(it.asked, it.bmp.width, width) }?.bmp
+        cache.get(url)?.takeIf { covers(it.asked, it.bmp.width, width) }?.bmp ?: about[url]?.let { a ->
+            a.bmp.get()?.takeIf { covers(a.asked, it.width, width) }
+        }
+
+    /** Full-screen pictures a page still shows (this does not hold them): not read and decoded once more for the next page. */
+    private class About(val bmp: java.lang.ref.WeakReference<Bitmap>, val asked: Int)
+    private val about = java.util.concurrent.ConcurrentHashMap<String, About>()
+
+    /** [bmp] was read from [url] for a view [asked] wide. */
+    internal fun made(url: String, bmp: Bitmap, asked: Int) {
+        if (bmp.width < 1000) return
+        about.values.removeAll { it.bmp.get() == null }
+        about[url] = About(java.lang.ref.WeakReference(bmp), asked)
+    }
 
     /** Any copy kept for [url], whatever its size (a stand-in while the sharp one comes). */
     fun anyCached(url: String): Bitmap? = cache.get(url)?.bmp
@@ -71,7 +84,10 @@ object Img {
     // Held here: Perf keeps its trimmables weakly.
     private val trimmer = Perf.Trimmable { cache.trimToSize((cache.maxSize() * it).toInt()) }.also { Perf.register(it) }
 
-    fun clear() = cache.evictAll()
+    fun clear() {
+        cache.evictAll()
+        about.clear()
+    }
 
     /**
      * Pictures come in six at a time, not one thread each (a home screen asks for a hundred at once,
@@ -111,6 +127,42 @@ object Img {
     internal var fetch: (String, Int, Boolean, () -> Boolean) -> Bitmap? = { u, w, o, wanted -> Net.bitmap(u, w, o, wanted = wanted) }
     internal var start: ((String, Runnable) -> Unit)? = null
 
+    /** The address of the full-screen film picture [path] on a screen [width] wide. */
+    fun backdrop(path: String, width: Int): String =
+        if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/${backdropSize(width)}$path"
+
+    /** Big pictures on their way for a page about to open ([ahead]), by address: that page's own ask waits for them. */
+    private val coming = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.FutureTask<Bitmap?>>()
+
+    /**
+     * Reads the full-screen picture [path] before the page that shows it opens. [soft]: its tiny blurred copy
+     * first, when it is not on disk yet; [done]: the picture, now in memory. Both on the main thread, and
+     * neither when it does not come.
+     */
+    fun ahead(a: Activity, path: String, width: Int, soft: (Bitmap) -> Unit, done: (Bitmap) -> Unit) {
+        val url = backdrop(path, width)
+        val task = java.util.concurrent.FutureTask { fetch(url, width, true) { !a.isFinishing } }
+        if (coming.putIfAbsent(url, task) != null) return
+        Thread {
+            Perf.belowScreen()
+            try {
+                if (!path.startsWith("http") && !Net.onDisk(url)) Thread {
+                    Perf.belowScreen()
+                    val tiny = fetch("https://image.tmdb.org/t/p/w92$path", 92, true) { !task.isDone }?.let { Fx.soften(it) ?: it }
+                    if (tiny != null) a.runOnUiThread { if (!task.isDone && !a.isDestroyed) soft(tiny) }
+                }.start()
+                task.run()
+            } finally {
+                a.runOnUiThread {
+                    val b = try { task.get() } catch (_: Exception) { null }
+                    if (b != null) keep(url, b, width)
+                    coming.remove(url, task)
+                    if (b != null && !a.isDestroyed) done(b)
+                }
+            }
+        }.start()
+    }
+
     /** Widest card that TMDB's 342 picture still covers, with room for the focus grow (1.15×). */
     private const val SMALL_MAX = 297
 
@@ -118,8 +170,9 @@ object Img {
     private const val INSTANT_MS = 120L
 
     /**
-     * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [done] is
-     * not called for an ask that a newer one on the same view has replaced.
+     * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [over]: what
+     * [into] shows stays, and the new picture comes in over it. [done] is not called for an ask that a
+     * newer one on the same view has replaced.
      */
     fun load(
         a: Activity,
@@ -130,6 +183,7 @@ object Img {
         opaque: Boolean = true,
         skipDark: Boolean = false,
         urgent: Boolean = false,
+        over: Boolean = false,
         done: (Boolean) -> Unit = {}
     ) {
         val ask = Ask()
@@ -144,12 +198,12 @@ object Img {
         val sized = if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$sized$path"
         cached(url, width)?.let {
-            into.setImageBitmap(it)
+            if (over && bitmapOf(into) !== it) Fx.fadeIn(into, it) else into.setImageBitmap(it)
             done(true)
             return
         }
         // A soft light passes over the card while the picture is on its way.
-        if (opaque) into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
+        if (opaque && !over) into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val askedAt = android.os.SystemClock.uptimeMillis()
         // Big pictures (the hero, a film page) don't wait behind a row of posters.
         val big = size == "original" || size == "w1280"
@@ -161,8 +215,10 @@ object Img {
                 a.runOnUiThread { if (into.tag === ask) done(false) }
                 return@Runnable
             }
-            if (opaque && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
-            var bmp = fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
+            if (opaque && !over && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
+            // Already on its way for this page ([ahead]): that one, not read and decoded twice.
+            var bmp = (if (big) coming[url]?.let { try { it.get() } catch (_: Exception) { null } } else null)
+                ?: fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
             // A logo's larger copy did not: the usual one.
             val less = if (size == "original") "w1280" else if (skipDark && size != "w500") "w500" else ""
@@ -176,7 +232,7 @@ object Img {
                 // Read from disk in a blink (a row scrolled back to): shown at once, as if it had
                 // stayed; a picture that kept the card waiting fades in.
                 if (bmp != null) {
-                    if (android.os.SystemClock.uptimeMillis() - askedAt < INSTANT_MS) into.setImageBitmap(bmp) else Fx.fadeIn(into, bmp)
+                    if (!over && android.os.SystemClock.uptimeMillis() - askedAt < INSTANT_MS) into.setImageBitmap(bmp) else Fx.fadeIn(into, bmp)
                 }
                 done(bmp != null)
             }
@@ -258,7 +314,10 @@ object Img {
     }
 
     /** The picture an [ImageView] shows, also while it still fades in over its placeholder (its last layer). */
-    fun bitmapOf(v: ImageView): android.graphics.Bitmap? = when (val d = v.drawable) {
+    fun bitmapOf(v: ImageView): android.graphics.Bitmap? = bitmapOf(v.drawable)
+
+    /** The picture in [d], the coming one while it fades in; null for a placeholder. */
+    fun bitmapOf(d: android.graphics.drawable.Drawable?): android.graphics.Bitmap? = when (d) {
         is android.graphics.drawable.BitmapDrawable -> d.bitmap
         is android.graphics.drawable.TransitionDrawable ->
             (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap

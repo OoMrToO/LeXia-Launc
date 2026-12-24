@@ -39,6 +39,8 @@ class DetailActivity : Activity() {
         /** "Filmin havası" comes once the picture has settled. */
         private const val MOOD_DELAY_MS = 1_600L
         private const val SCENE_FADE = 1_600L
+        /** The dark over the frost, so the rows read on it. */
+        private val FROST_DIM = Color.argb(120, 8, 10, 14)
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -47,6 +49,7 @@ class DetailActivity : Activity() {
         private const val SURPRISE = "surprise"
         private const val WHY = "why"
         private const val FULL = "full"
+        private const val OVER = "over"
         /** How much of the page under the first screen shows (its tabs), so the rows below are felt. */
         private const val PEEK = 150
 
@@ -86,42 +89,8 @@ class DetailActivity : Activity() {
             return emptyList()
         }
 
-        /**
-         * As the home screen does: the poster under the remote grows to fill the screen and becomes
-         * the film page (Apple TV). The page it came from is put back as it was when it shows again.
-         */
-        fun grow(a: Activity, p: Pick, from: View, row: List<Pick>? = null) {
-            val root = a.findViewById<View>(android.R.id.content) as? FrameLayout
-            val picture = firstPicture(from)
-            if (root == null || picture == null || Fx.lite) {
-                open(a, p, row = row)
-                return
-            }
-            Fx.zoomOpen(root, from, picture) {
-                try {
-                    open(a, p, row = row)
-                    a.overridePendingTransition(0, 0)
-                    // Back on this page: the grown picture goes back into its poster.
-                    a.application.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-                        override fun onActivityResumed(activity: Activity) {
-                            if (activity !== a) return
-                            a.application.unregisterActivityLifecycleCallbacks(this)
-                            Fx.zoomReset(root)
-                        }
-                        override fun onActivityDestroyed(activity: Activity) {
-                            if (activity === a) a.application.unregisterActivityLifecycleCallbacks(this)
-                        }
-                        override fun onActivityCreated(activity: Activity, b: Bundle?) {}
-                        override fun onActivityStarted(activity: Activity) {}
-                        override fun onActivityPaused(activity: Activity) {}
-                        override fun onActivityStopped(activity: Activity) {}
-                        override fun onActivitySaveInstanceState(activity: Activity, b: Bundle) {}
-                    })
-                } catch (e: Exception) {
-                    Fx.zoomReset(root, animate = false)
-                }
-            }
-        }
+        /** The poster under the remote grows to fill the screen and becomes the film page ([Passage]). */
+        fun grow(a: Activity, p: Pick, from: View, row: List<Pick>? = null) = Passage.open(a, p, from, firstPicture(from), row)
 
         /** The picture a poster shows (itself, or the first picture inside it). */
         private fun firstPicture(v: View): android.graphics.drawable.Drawable? {
@@ -130,8 +99,14 @@ class DetailActivity : Activity() {
             return null
         }
 
-        /** [full]: straight to the full page, no opening card (opened from a "Detaylar" button). */
-        fun open(ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false) {
+        /**
+         * [full]: straight to the full page, no opening card (opened from a "Detaylar" button). [over]: the page
+         * it came from waits under it with the same picture ([Passage]).
+         */
+        fun open(
+            ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false,
+            over: Boolean = false
+        ) {
             // Opened outside a row (history, calendar…): no ◀ ▶ through an old row.
             siblings = row ?: emptyList()
             ctx.startActivity(
@@ -141,6 +116,7 @@ class DetailActivity : Activity() {
                     .putExtra(SURPRISE, surprise)
                     .putExtra(WHY, why)
                     .putExtra(FULL, full)
+                    .putExtra(OVER, over)
             )
         }
     }
@@ -173,7 +149,8 @@ class DetailActivity : Activity() {
     private lateinit var stuck: View
     /** Frosted glass: the film's picture blurred, coming up as the page scrolls down (Apple TV). */
     private lateinit var frost: ImageView
-    private lateinit var frostShade: View
+    /** The film's pictures, its trailer and the shades over them: all that the frost covers. */
+    private lateinit var behind: FrameLayout
 
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -227,42 +204,60 @@ class DetailActivity : Activity() {
 
         frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
+        behind = FrameLayout(this)
+        frame.addView(behind, ui.fl(m, m))
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP
-        back.alpha = 0f
+        // The picture the card grew into stands here from the first moment ([Passage]), as does one still in memory.
+        val came = Passage.take(film.key)
+        back.alpha = if (came != null || Img.cached(Img.backdrop(film.backdrop, screenW), screenW) != null) 1f else 0f
+        if (came != null) {
+            back.setImageBitmap(came.picture)
+            back.scaleX = Passage.CLOSE
+            back.scaleY = Passage.CLOSE
+            back.translationX = ui.uf(Passage.ASIDE)
+        }
         Fx.grade(back)
-        frame.addView(back, ui.fl(m, m))
+        behind.addView(back, ui.fl(m, m))
         // The film's other scenes come over it slowly, one after another (sceneTurn).
         for (v in sceneViews) {
             v.scaleType = ImageView.ScaleType.CENTER_CROP
             v.alpha = 0f
             Fx.grade(v)
-            frame.addView(v, ui.fl(m, m))
+            behind.addView(v, ui.fl(m, m))
         }
-        // The cinema screen's edge and a film print's grain over the film's pictures (sinematik evren).
-        frame.addView(Fx.grain(this), ui.fl(m, m))
-        frame.addView(Fx.vignette(this), ui.fl(m, m))
+        // A film print's grain over the film's pictures (sinematik evren).
+        behind.addView(Fx.grain(this), ui.fl(m, m))
         // The genre's air over the picture, once and briefly (FilmMood); under the trailer and the words.
         mood = FilmMood(this)
-        frame.addView(mood, ui.fl(m, m))
+        behind.addView(mood, ui.fl(m, m))
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)
-        frame.addView(trailerStage, ui.fl(m, m))
+        behind.addView(trailerStage, ui.fl(m, m))
         pageTrailer = HeroTrailer(this, trailerStage)
-        pageTrailer?.onShowing = { on -> if (on) leaveMood() }
-        // The film's own colour, softly over the shade (sand for Dune, green for The Matrix).
-        val tint = View(this)
-        tint.alpha = 0f
+        pageTrailer?.onShowing = { on ->
+            if (on) leaveMood()
+            // The trailer plays without the dark edge, as on the home screen.
+            shade.to(Shades.EDGE, if (on) 0f else 1f, if (on) 1400 else 600)
+        }
+        // The shades that keep the words readable on any picture, with the cinema screen's edge: on the
+        // page deep on the left where they stand and gone by two thirds of the width, a light veil at the
+        // top, a long, soft fall to black under the first screen, where the rows begin; on the opening
+        // card dark from the right. The film's own colour lies softly in it (sand for Dune, green for The Matrix).
+        shade = Shade(this, Shades.FILM)
         frost = ImageView(this)
         frost.scaleType = ImageView.ScaleType.CENTER_CROP
         frost.alpha = 0f
-        frostShade = View(this)
-        frostShade.setBackgroundColor(Color.argb(120, 8, 10, 14))
-        frostShade.alpha = 0f
-        Img.load(this, Img.backdropSize(screenW), film.backdrop, screenW, back) { ok ->
+        // Until its picture is in (and in light mode, which makes none): only dimmed. One drawing, no layer of its own.
+        frost.setBackgroundColor(FROST_DIM)
+        frost.forceHasOverlappingRendering(false)
+        Img.load(this, Img.backdropSize(screenW), film.backdrop, screenW, back, over = came != null) { ok ->
             // No scene picture: the poster, melted, gives the page its colours instead of black.
             if (!ok) {
-                posterBehind()
+                if (came == null) posterBehind() else {
+                    frostOf(came.picture)
+                    settleBack()
+                }
                 return@load
             }
             settleBack()
@@ -275,7 +270,7 @@ class DetailActivity : Activity() {
                     (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 else -> null
             }
-            bmp?.let { Fx.blurred(it) }?.let { frost.setImageBitmap(it) }
+            bmp?.let { frostOf(it) }
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 filmAccent = c
@@ -290,39 +285,12 @@ class DetailActivity : Activity() {
                 // Episode cards drawn before the picture came in take the film's colour now.
                 progressFills.forEach { it.setBackgroundColor(barColor()) }
                 accentTexts.forEach { it.setTextColor(barColor()) }
-                tint.background = ui.gradient(
-                    GradientDrawable.Orientation.BL_TR,
-                    Color.argb(95, Color.red(c), Color.green(c), Color.blue(c)),
-                    Color.argb(35, Color.red(c), Color.green(c), Color.blue(c)),
-                    Color.argb(0, 0, 0, 0)
-                )
-                tint.animate().alpha(1f).setDuration(900).start()
+                shade.tone(Shades.FILM_WASH, c)
+                shade.to(Shades.FILM_WASH, 1f, 900)
             }
         }
-        // Shades that keep the words readable on any picture: deep on the left where they stand and
-        // gone by two thirds of the width; a light veil at the top; a long, soft fall to black under
-        // the first screen, where the rows begin.
-        val left = View(this)
-        left.background = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(212, 0, 0, 0), Color.argb(150, 0, 0, 0),
-            Color.argb(60, 0, 0, 0), Color.argb(0, 0, 0, 0)
-        )
-        frame.addView(left, ui.fl(m, m))
-        val veil = View(this)
-        veil.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(110, 0, 0, 0), Color.argb(0, 0, 0, 0))
-        frame.addView(veil, ui.fl(m, (screenH * 0.22f).toInt(), Gravity.TOP))
-        val bottom = View(this)
-        bottom.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(0, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(175, 0, 0, 0),
-            Color.argb(235, 0, 0, 0), Color.argb(255, 0, 0, 0)
-        )
-        frame.addView(bottom, ui.fl(m, (screenH * 0.6f).toInt(), Gravity.BOTTOM))
-        pageShades = listOf(left, veil, bottom)
-        frame.addView(tint, ui.fl(m, m))
+        behind.addView(shade, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
-        frame.addView(frostShade, ui.fl(m, m))
 
         scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
@@ -779,15 +747,13 @@ class DetailActivity : Activity() {
                 back.scaleX = z
                 back.scaleY = z
             }
-            // Frosted glass rises as the page goes down: the film stays behind, softly.
+            // Frosted glass rises as the page goes down: the film stays behind, softly. It stands still
+            // (moved with the picture, it ended in a line above the screen's foot).
             val g = (y / (screenH * 0.45f)).coerceIn(0f, 1f)
             frost.alpha = g
-            frostShade.alpha = g
-            if (!Fx.lite) {
-                frost.translationY = back.translationY
-                frost.scaleX = back.scaleX
-                frost.scaleY = back.scaleY
-            }
+            // Under the whole frost nothing can be seen: the TV is not made to paint it either.
+            val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
+            if (behind.visibility != seen) behind.visibility = seen
             val t = ((y - screenH * 0.42f) / (screenH * 0.18f)).coerceIn(0f, 1f)
             stuck.alpha = t
             stuck.translationY = -ui.uf(18) * (1 - t)
@@ -812,13 +778,17 @@ class DetailActivity : Activity() {
         Perf.later("recent-${seen.key}") { keep.addRecent(seen) }
         playBtn.requestFocus()
 
+        // The shades of what is opened: over the picture the page came with they come in softly.
+        val on = listOf(Shades.EDGE) + if (full) Shades.FILM_PAGE else Shades.FILM_CARD
+        shade.set(if (full) Shades.FILM_CARD else Shades.FILM_PAGE, 0f)
+        shade.set(on, if (came != null) 0f else 1f)
+        shade.to(on, 1f, 480)
         if (full) {
             enter(col, top)
             return
         }
         // The page opens on its opening card; "Detaylar" (or ▼) brings the page above.
         introOn = true
-        for (s in pageShades) s.alpha = 0f
         scroll.visibility = View.INVISIBLE
         scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         introPlay.requestFocus()
@@ -840,21 +810,14 @@ class DetailActivity : Activity() {
     private lateinit var introTitle: TextView
     private val introParts = ArrayList<View>()
     private var introOn = false
-    /** The page's own left and bottom shades: away on the opening card, which has its own. */
-    private var pageShades: List<View> = emptyList()
+    /** Every shade of the page in one: its own, and the opening card's ([Shades.FILM]). */
+    private lateinit var shade: Shade
 
     private fun buildIntro(screenH: Int): FrameLayout {
         val m = ui.match
         val w = ui.wrap
         val box = FrameLayout(this)
         box.clipChildren = false
-        // Dark from the right, where the words are; the picture stays whole on the left.
-        val shade = View(this)
-        shade.background = HomeLook.rightShade(ui)
-        box.addView(shade, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0))
-        box.addView(low, ui.fl(m, (screenH * 0.3f).toInt(), Gravity.BOTTOM))
 
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
@@ -998,10 +961,8 @@ class DetailActivity : Activity() {
         intro.animate().cancel()
         intro.animate().alpha(0f).translationX(ui.uf(40)).setDuration(240)
             .withEndAction { if (!introOn) intro.visibility = View.INVISIBLE }.start()
-        for (s in pageShades) {
-            s.animate().cancel()
-            s.animate().alpha(1f).setDuration(360).start()
-        }
+        shade.to(Shades.FILM_CARD, 0f, 240)
+        shade.to(Shades.FILM_PAGE, 1f, 360)
         scroll.animate().cancel()
         scroll.alpha = 1f
         scroll.visibility = View.VISIBLE
@@ -1020,10 +981,8 @@ class DetailActivity : Activity() {
         intro.visibility = View.VISIBLE
         intro.animate().cancel()
         intro.animate().alpha(1f).translationX(0f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
-        for (s in pageShades) {
-            s.animate().cancel()
-            s.animate().alpha(0f).setDuration(320).start()
-        }
+        shade.to(Shades.FILM_CARD, 1f, 320)
+        shade.to(Shades.FILM_PAGE, 0f, 320)
         scroll.animate().cancel()
         scroll.animate().alpha(0f).setDuration(220).withEndAction {
             if (!introOn) return@withEndAction
@@ -1090,13 +1049,15 @@ class DetailActivity : Activity() {
         back.animate().alpha(1f).setDuration(if (Fx.lite) 700 else 520).start()
         if (Fx.lite) return
         settle?.cancel()
-        val drift = ui.uf(30)
+        // Down in the rows already: the page's own drift has it.
+        if (::scroll.isInitialized && scroll.scrollY > 0) return
+        val drift = ui.uf(Passage.ASIDE)
         val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
         a.duration = 1600
         a.interpolator = DecelerateInterpolator(1.8f)
         a.addUpdateListener {
             val t = it.animatedValue as Float
-            val z = 1.06f - 0.06f * t
+            val z = Passage.CLOSE + (1f - Passage.CLOSE) * t
             back.scaleX = z
             back.scaleY = z
             back.translationX = drift * (1 - t)
@@ -1120,10 +1081,19 @@ class DetailActivity : Activity() {
                 if (isFinishing || soft == null) return@runOnUiThread
                 android.graphics.Canvas(soft).drawColor(Color.argb(90, 0, 0, 0))
                 back.setImageBitmap(soft)
-                frost.setImageBitmap(soft)
+                frostOf(soft)
                 settleBack()
             }
         })
+    }
+
+    /** The frost behind the rows, from the page's picture [b]: blurred and dimmed in one small picture. */
+    private fun frostOf(b: android.graphics.Bitmap) {
+        // A poster melted into the page's picture is small and soft already.
+        val soft = (if (b.width < 200) b.copy(android.graphics.Bitmap.Config.ARGB_8888, true) else Fx.blurred(b)) ?: return
+        android.graphics.Canvas(soft).drawColor(FROST_DIM)
+        frost.background = null
+        frost.setImageBitmap(soft)
     }
 
     /** Back on the first screen's buttons or tabs: the page at its top, the name fully lit. */
@@ -1794,14 +1764,7 @@ class DetailActivity : Activity() {
             if (f) onRowFocus(v)
         }
         card.setOnClickListener {
-            Fx.zoomOpen(frame, card, img.drawable) {
-                try {
-                    open(this, p)
-                    overridePendingTransition(0, 0)
-                } catch (e: Exception) {
-                    Fx.zoomReset(frame)
-                }
-            }
+            Passage.open(this, p, card, img.drawable)
         }
         col.addView(card, ui.ll(ui.u(360), ui.u(203)))
         col.addView(title, ui.ll(ui.u(360), ui.wrap, top = 14))
@@ -1890,7 +1853,7 @@ class DetailActivity : Activity() {
         val next = list.getOrNull(at + step) ?: return false
         stopPageTrailer()
         Sound.event(Sound.OPEN)
-        open(this, next, row = list)
+        open(this, next, row = list, over = intent.getBooleanExtra(OVER, false))
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         super.finish()
         return true
@@ -2102,7 +2065,9 @@ class DetailActivity : Activity() {
         Sound.event(Sound.BACK)
         @Suppress("DEPRECATION")
         super.onBackPressed()
-        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+        // The page it came from stands under it with the same picture ([Passage]): this one only fades off it.
+        if (intent.getBooleanExtra(OVER, false) && !Fx.lite) overridePendingTransition(0, R.anim.lx_fade)
+        else overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     private lateinit var tonight: TextView
@@ -2343,8 +2308,8 @@ class DetailActivity : Activity() {
             if (!ok || isFinishing) return@load
             target.animate().cancel()
             // Over the other scene, under everything else on the page.
-            frame.removeView(target)
-            frame.addView(target, frame.indexOfChild(back) + 2)
+            behind.removeView(target)
+            behind.addView(target, behind.indexOfChild(back) + 2)
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(SCENE_FADE).start()
             android.animation.ObjectAnimator.ofPropertyValuesHolder(
@@ -2440,7 +2405,6 @@ class DetailActivity : Activity() {
         super.onResume()
         queuePageTrailer()
         updateTonight()
-        if (::frame.isInitialized) Fx.zoomReset(frame)
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         if (looksSeen != Looks.version) {
             looksSeen = Looks.version
@@ -2654,7 +2618,7 @@ class DetailActivity : Activity() {
                     (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 else -> null
             }
-            bmp?.let { Fx.blurred(it) }?.let { frost.setImageBitmap(it) }
+            bmp?.let { frostOf(it) }
         }
     }
 

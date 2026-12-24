@@ -152,7 +152,7 @@ class SceneActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> go(at - 1)
             KeyEvent.KEYCODE_DPAD_DOWN -> go(filmStart(scenes[at].first + 1))
             KeyEvent.KEYCODE_DPAD_UP -> go(filmStart(scenes[at].first - 1))
-            else -> if (event.repeatCount == 0) films.getOrNull(scenes[at].first)?.let { DetailActivity.open(this, it, full = true) }
+            else -> if (event.repeatCount == 0) films.getOrNull(scenes[at].first)?.let { Passage.open(this, it, full = true) }
         }
         return true
     }

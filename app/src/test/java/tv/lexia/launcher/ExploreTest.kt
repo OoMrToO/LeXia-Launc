@@ -36,6 +36,8 @@ class ExploreTest {
     @Test fun rows() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         File("build/shots").mkdirs()
+        // With the internet at hand the stage finds the film's real trailer, and its moving picture cannot be drawn here.
+        Prefs(app).heroTrailer = false
         val films = listOf(
             film("Dune: Çöl Gezegeni Bölüm İki", "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg", 8.5, listOf("Bilim-Kurgu", "Macera"), "2024", id = 693134, where = listOf("Netflix", "Disney Plus")),
             film("Oppenheimer", "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg", 8.3, listOf("Dram", "Tarih"), "2023", id = 872585, where = listOf("Netflix", "Amazon Prime Video")),

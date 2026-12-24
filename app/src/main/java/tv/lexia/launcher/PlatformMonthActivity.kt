@@ -196,21 +196,15 @@ class PlatformMonthActivity : Activity() {
         }
         frame.addView(backdrop, ui.fl(ui.match, ui.match))
         // As the home screen (HomeLook): dark from the right, where the words stand, and from below.
-        frame.addView(View(this).apply { background = HomeLook.rightShade(ui) }, ui.fl(ui.match, ui.match))
-        frame.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(240, 8, 9, 13), Color.argb(150, 8, 9, 13), Color.TRANSPARENT))
-        }, ui.fl(ui.match, ui.u(520), android.view.Gravity.BOTTOM))
-        frame.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(170, 8, 9, 13), Color.TRANSPARENT))
-        }, ui.fl(ui.match, ui.u(260), android.view.Gravity.TOP))
+        frame.addView(Shade(this, Shades.PLATFORMS), ui.fl(ui.match, ui.match))
         body = ui.vbox()
         body.setPadding(ui.u(110), ui.u(56), ui.u(110), ui.u(50))
         body.clipChildren = false
         body.clipToPadding = false
         frame.addView(body, ui.fl(ui.match, ui.match))
         setContentView(frame)
+        // The page paints its own ground: the window's black under it was drawn again every frame.
+        window.setBackgroundDrawable(null)
         later = LaterCards(frame)
         Sound.attach(this)
         // The list is read off the main thread: the page opens at once.
@@ -331,7 +325,7 @@ class PlatformMonthActivity : Activity() {
             remindLook()
             Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "Geldiği gün haber vereceğim")
         }
-        round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, shown, full = true) }
+        round("Detaylar", R.drawable.ic_info) { Passage.open(this, shown, full = true) }
         hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 32))
         val hlp = ui.ll(ui.u(900), 0, weight = 1f)
         hlp.gravity = android.view.Gravity.END
@@ -419,8 +413,9 @@ class PlatformMonthActivity : Activity() {
             val chip = platformChip(n, list.size, i == at)
             chip.first.setOnClickListener {
                 if (i == at) return@setOnClickListener
+                val way = if (i > at) 1 else -1
                 at = i
-                show()
+                TabFlow.turn(body, way, keep = 2) { show() }
             }
             tabs.addView(chip.first, ui.ll(ui.wrap, ui.u(70), right = 16))
             chips.add(chip)

@@ -194,6 +194,8 @@ class ExploreActivity : Activity() {
         private const val ROWS_AHEAD = 4
         /** Cards that must stand past the chosen one in a row. */
         private const val CARDS_AHEAD = 5
+        /** The tabs from left to right, as [currentTab] names them. */
+        private val TABS = listOf("movie", "tv", "plat", "yerli")
         /** A wide (scene) card, in design units. */
         private const val WIDE_W = 420
         private const val WIDE_H = 236
@@ -268,7 +270,7 @@ class ExploreActivity : Activity() {
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> MediaSourcePickerActivity.open(this, p) }
         stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
-        stage.onDetails = { p -> DetailActivity.open(this, p, full = true) }
+        stage.onDetails = { p -> Passage.open(this, p, full = true) }
 
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(46), ui.u(110), 0)
@@ -315,8 +317,6 @@ class ExploreActivity : Activity() {
         val clip = FrameLayout(this)
         clip.addView(scroll, ui.fl(m, m))
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
-        // The cinema screen's edge over the showcase's picture, under the rows (sinematik evren).
-        frame.addView(Fx.vignette(this), ui.fl(ui.match, ui.match))
         frame.addView(page, ui.fl(m, m))
         opener = OpenPoster(this, ui, frame, prefs) { stage.restTrailer() }
         setContentView(frame)
@@ -552,11 +552,12 @@ class ExploreActivity : Activity() {
             }
             b.setOnClickListener {
                 if (currentTab() == value) return@setOnClickListener
+                val way = TABS.indexOf(value).compareTo(TABS.indexOf(currentTab()))
                 channels = value == "yerli"
                 platformsTab = value == "plat"
                 kind = if (value == "tv" || value == "yerli") "tv" else "movie"
                 buildFilters()
-                show()
+                TabFlow.turn(grid, way) { show() }
                 filterBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
             b.tag = "tab:$value"

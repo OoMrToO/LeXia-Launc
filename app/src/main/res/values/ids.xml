@@ -13,6 +13,7 @@
     <item name="lexia_drift" type="id" />
     <item name="lexia_accent" type="id" />
     <item name="lexia_spot" type="id" />
+    <item name="lexia_flow" type="id" />
     <item name="lexia_tone" type="id" />
     <item name="lexia_depth" type="id" />
     <item name="lexia_menu" type="id" />
