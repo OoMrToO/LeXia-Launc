@@ -317,7 +317,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
          * `flUp` (its sound up again). `flow`: 0 plays, 1 stuck, 2 looks whether it can start, 3
          * gathers before it starts. Tested in scripts/ with youtube_sim.js.
          */
-        const val FLOW_JS = """var flow=0,flOn=false,flMine=false,flSeq=0,flLast=-1,flCalm=null,flAt=0,flBase=0,flQuiet=false,flLoud=false,flGo=null,flRate=1,flWant=null,flLeft=0;
+        const val FLOW_JS = """var flow=0,flOn=false,flMine=false,flSeq=0,flLast=-1,flCalm=null,flAt=0,flBase=0,flQuiet=false,flLoud=false,flGo=null,flRate=1,flWant=null,flLeft=0,flHeld=false;
             function flNow(p){try{return p.getCurrentTime()||0;}catch(x){return 0;}}
             // Seconds loaded past t; 99: to its end, or YouTube does not say.
             function flAhead(p,t){try{var l=p.getDuration();if(!(l>0)||!p.getVideoLoadedFraction)return 99;var e=(p.getVideoLoadedFraction()||0)*l;return e>=l-1?99:e-t;}catch(x){return 99;}}
@@ -333,7 +333,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
               else if(s===1){if(flLast!==1){flWords();flCalm=setTimeout(function(){calm=true;if(fitDue)fitSet(true);},4400);}}
               else clearTimeout(flCalm);
               flLast=s;
-              if(s===1&&!flow)flWant=null;
+              if(s===1&&!flow){flWant=null;flHeld=false;}
               if(s===0){lexiaReset(p);return false;}
               if(flow)return true;
               var my=++flSeq;
@@ -363,8 +363,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             function flLoudAgain(p){if(!flQuiet)return;flQuiet=false;if(flLoud){try{p.setVolume(0);p.unMute();}catch(x){}flUp();}}
             function flFree(p){flow=0;flSeq++;flPace(p,1);}
             // The viewer's own pause while it waits: it stands where it stuck.
-            function lexiaPause(p){flFree(p);try{p.pauseVideo();lexiaJump(p,flAt);}catch(x){}flLoudAgain(p);flSay('pause');}
-            function lexiaReset(p){flFree(p);flOn=false;flMine=false;flGo=null;flWant=null;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
+            function lexiaPause(p){flFree(p);flHeld=true;try{p.pauseVideo();lexiaJump(p,flAt);}catch(x){}flLoudAgain(p);flSay('pause');}
+            function lexiaReset(p){flFree(p);flOn=false;flMine=false;flGo=null;flWant=null;flHeld=false;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
 
         /**
          * How much smaller than its place an embedded player is drawn, then enlarged (1 = full

@@ -14,14 +14,15 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
   let ids = 0;
   const add = (f, ms, every) => { jobs.push({ id: ++ids, f, at: now + Math.max(0, ms || 0), every }); return ids; };
   const drop = (id) => { jobs = jobs.filter((j) => j.id !== id); };
-  const yt = { state: -1, pos: 0, end: 0, playing: false, words: false, playedMs: 0, busy: 0, seekMs: 250, old: null, late: 0, pace: 1, toldEnd: 0, volume: 100, muted: false, rate };
+  const yt = { state: -1, pos: 0, end: 0, playing: false, words: false, playedMs: 0, busy: 0, seekMs: 250, old: null, late: 0, dry: false, pace: 1, toldEnd: 0, volume: 100, muted: false, rate };
   const heard = [];
   let covered = true;
   let api = null;
   const tell = (s) => { if (yt.state === s) return; yt.state = s; yt.toldEnd = yt.end; if (s === 1) { yt.playedMs = 0; yt.old = null; } if (s === 3) yt.words = true; api.events.onStateChange({ target: player, data: s }); };
   const player = {
-    playVideo() { if (yt.playing) return; yt.playing = true; if (yt.state !== -1) yt.busy = 250; },
-    pauseVideo() { yt.playing = false; tell(2); },
+    playVideo() { if (yt.playing) return; yt.playing = true; yt.dry = false; if (yt.state !== -1) yt.busy = 250; },
+    // Paused while it waits for the line, it goes on telling "waiting" until something comes (measured).
+    pauseVideo() { yt.playing = false; if (yt.state === 3 && yt.end - yt.pos <= 0.5 && yt.end < length) yt.dry = true; else tell(2); },
     stopVideo() { yt.playing = false; yt.state = -1; },
     loadVideoById() { yt.pos = 0; yt.end = 0; yt.playing = true; yt.state = -1; yt.pace = 1; yt.toldEnd = 0; yt.old = null; },
     seekTo(t) { if (t > yt.end || t < yt.pos - 60) yt.end = t; if (yt.old === null) yt.old = yt.pos; yt.pos = t; yt.busy = yt.seekMs; yt.late = 150; },
@@ -79,6 +80,7 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
         if (yt.playing && yt.state === 1) { yt.pos += (yt.pace * STEP) / 1000; yt.toldEnd = yt.end; yt.playedMs += STEP; if (yt.playedMs >= WORDS_MS) yt.words = false; }
       }
     }
+    if (yt.dry && yt.end - yt.pos > 0.5) { yt.dry = false; tell(2); }
     for (const j of jobs.filter((j) => j.at <= now)) {
       if (!jobs.includes(j)) continue;
       if (j.every) j.at = now + j.every; else drop(j.id);

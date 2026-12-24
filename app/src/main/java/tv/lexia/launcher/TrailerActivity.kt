@@ -1227,9 +1227,10 @@ class TrailerActivity : Activity() {
             function fadeTo(t,ms){clearInterval(fading);aim=t;var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
-            function going(){var s=player.getPlayerState();return s===1||s===3;}
-            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going())player.pauseVideo();}
-            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;player.playVideo();}
+            // Paused while nothing comes, YouTube goes on telling that it waits (3): the viewer's pause is kept in flHeld.
+            function going(){var s=player.getPlayerState();return s===1||(s===3&&!flHeld);}
+            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going()){flHeld=true;player.pauseVideo();}}
+            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;flHeld=false;player.playVideo();}
             function toggle(){if(!player)return;if(flow||going())pauseNow();else playNow();}
             // Left (Home, another app) and back: a wait goes on where it was.
             function rest(){if(!player)return false;if(flow)flSeq++;else if(!going())return false;player.pauseVideo();return true;}

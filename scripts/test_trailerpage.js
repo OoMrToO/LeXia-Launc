@@ -523,3 +523,27 @@ test("skips one after another add up, though YouTube still tells the old place",
   p.go(2);
   assert.ok(Math.abs(p.yt.pos - from - 30) < 3, `at ${p.yt.pos}, from ${from}`);
 });
+
+test("OK, then OK again while nothing comes: the second one goes on, it does not pause once more", () => {
+  const p = real({ rate: 3 });
+  p.go(6);
+  p.yt.rate = 0;
+  p.run("seek(60)");
+  assert.ok(p.until(p.covered, 3));
+  p.go(3);
+  p.run("toggle()");
+  assert.strictEqual(p.heard.at(-1)[1], "pause");
+  assert.strictEqual(p.yt.playing, false);
+  p.go(2);
+  assert.strictEqual(p.yt.state, 3, "YouTube still says it waits");
+  p.run("toggle()");
+  assert.strictEqual(p.yt.playing, true);
+  p.yt.rate = 40;
+  p.go(3);
+  assert.ok(p.yt.playing && p.yt.state === 1);
+  p.run("toggle()");
+  p.go(1);
+  assert.strictEqual(p.yt.playing, false, "and pauses again when asked");
+  // Paused by the viewer, leaving and coming back does not start it.
+  assert.strictEqual(p.run("rest()"), false);
+});
