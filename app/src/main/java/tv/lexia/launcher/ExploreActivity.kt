@@ -268,7 +268,7 @@ class ExploreActivity : Activity() {
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> MediaSourcePickerActivity.open(this, p) }
         stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
-        stage.onDetails = { p -> DetailActivity.open(this, p, full = true) }
+        stage.onDetails = { p -> Passage.open(this, p, full = true) }
 
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(46), ui.u(110), 0)

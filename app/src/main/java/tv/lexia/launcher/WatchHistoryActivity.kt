@@ -136,7 +136,7 @@ class WatchHistoryActivity : Activity() {
         heroPlay = HomeLook.play(ui, this, "İzle") { tint }
         heroPlay.setOnClickListener { heroFor?.let { heroWatch(it) } }
         heroInfo = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tint }
-        heroInfo.setOnClickListener { heroFor?.let { DetailActivity.open(this, it.pick, full = true) } }
+        heroInfo.setOnClickListener { heroFor?.let { Passage.open(this, it.pick, full = true) } }
         heroMore = HomeLook.round(ui, this, "Seçenekler", R.drawable.ic_list) { tint }
         heroMore.setOnClickListener { heroPoster?.performLongClick() }
         buttons.addView(heroPlay, ui.ll(w, ui.u(76), right = 14))
@@ -493,10 +493,10 @@ class WatchHistoryActivity : Activity() {
     }
 
     /** Where a press goes: the film on (it opens where it stopped), a series on its next episode. */
-    private fun play(e: WatchHistory.Entry) {
+    private fun play(e: WatchHistory.Entry, card: View? = null) {
         val p = e.pick
         if (tab == "done" || tab == "remind" || tab == "recent" || tab == "list" && store.last(p.key).isBlank()) {
-            DetailActivity.open(this, p)
+            if (card != null) DetailActivity.grow(this, p, card) else Passage.open(this, p)
             return
         }
         resume(p)
@@ -567,7 +567,7 @@ class WatchHistoryActivity : Activity() {
             if (f) showHero(e, poster)
         }
         poster.setTag(R.id.lexia_pick, p)
-        poster.setOnClickListener { play(e) }
+        poster.setOnClickListener { play(e, poster) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
             if (tab == "recent") {

@@ -325,6 +325,9 @@ object Net {
                 // Shrunk above through the density fields, which stay on the picture: a view that takes
                 // its size from it (a title logo) then drew it 320 wide whatever its real width (22 Aralık).
                 it?.density = Bitmap.DENSITY_NONE
+                if (it != null && opaque) Img.made(address, it, maxWidth)
+                // Handed to the graphics chip now, in the background: on the frame that first showed it, it held that frame up.
+                it?.prepareToDraw()
             }
         } catch (e: Throwable) {
             null

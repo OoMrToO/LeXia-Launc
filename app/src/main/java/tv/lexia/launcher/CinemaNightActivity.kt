@@ -457,7 +457,7 @@ class CinemaNightActivity : Activity() {
         // "Ruh hali": a mood narrows the choice (the search understands the same words).
         val moodCell = act("Ruh hali", R.drawable.ic_sparkle) { askMood() }
         moodBtn = moodCell.getChildAt(1) as TextView
-        val details = act("Detaylar", R.drawable.ic_info) { film?.let { DetailActivity.open(this, it, full = true) } }
+        val details = act("Detaylar", R.drawable.ic_info) { film?.let { Passage.open(this, it, full = true) } }
         buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
         for (b in listOf(other, moodCell, details)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
         col.addView(buttons, ui.ll(w, w, top = 30))
@@ -546,7 +546,7 @@ class CinemaNightActivity : Activity() {
             cinema.wake()
             if (wasOn) when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    film?.let { DetailActivity.open(this, it) }
+                    film?.let { Passage.open(this, it) }
                     swallowUp = true
                     return true
                 }

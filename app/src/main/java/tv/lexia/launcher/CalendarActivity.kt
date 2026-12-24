@@ -152,7 +152,7 @@ class CalendarActivity : Activity() {
         trailerBtn = HomeLook.round(ui, this, "Fragman", R.drawable.ic_film) { tone }
         trailerBtn.setOnClickListener { current?.pick?.let { p -> TrailerActivity.open(this, p, if (trailer.active) trailer.where() else null) } }
         infoBtn = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tone }
-        infoBtn.setOnClickListener { current?.pick?.let { p -> DetailActivity.open(this, p, full = true) } }
+        infoBtn.setOnClickListener { current?.pick?.let { p -> Passage.open(this, p, full = true) } }
         acts.addView(remindBtn, ui.ll(w, ui.u(76), right = 14))
         acts.addView(trailerBtn, ui.ll(w, w, left = 8, right = 8))
         acts.addView(infoBtn, ui.ll(w, w, left = 8, right = 8))
@@ -619,8 +619,7 @@ class CalendarActivity : Activity() {
             }
         }
         card.setOnClickListener {
-            DetailActivity.open(this, p)
-            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+            DetailActivity.grow(this, p, card)
         }
         col.addView(card, ui.ll(ui.u(320), ui.u(180)))
         col.addView(title, ui.ll(ui.u(320), ui.wrap, top = 14))

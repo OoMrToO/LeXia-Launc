@@ -1789,21 +1789,14 @@ class MainActivity : Activity() {
         card.addView(box, lp)
     }
 
-    /** Opens a film page, growing the card's picture into it. */
+    /** Opens a film page: the card's picture grows and turns into it ([Passage]); from a button, the film's scene stays. */
     private fun openDetail(p: Pick, from: View?, img: ImageView?, full: Boolean = false) {
         idleOff()
         // Which row it came from, for Ayarlar › Satırlar ("30 günde 5 kez"); the home never reorders itself.
         if (level > 0) prefs.rowOrder.getOrNull(level - 1)?.let { Taste.rowUsed(this, it) }
         // The row it was opened from: ◀ ▶ on the film page go along it.
         val row = DetailActivity.rowAround(from)
-        Fx.zoomOpen(frame, from, img?.drawable) {
-            try {
-                DetailActivity.open(this, p, row = row, full = full)
-                overridePendingTransition(0, 0)
-            } catch (e: Exception) {
-                Fx.zoomReset(frame)
-            }
-        }
+        Passage.open(this, p, from, img?.drawable, row, full)
     }
 
     // ---------- Bell: notices ----------
@@ -6889,7 +6882,6 @@ class MainActivity : Activity() {
         Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
         grain?.visibility = if (Fx.rich) View.VISIBLE else View.GONE
         NightSleep.schedule(this)
-        Fx.zoomReset(frame)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).
         drawRowsAgain()

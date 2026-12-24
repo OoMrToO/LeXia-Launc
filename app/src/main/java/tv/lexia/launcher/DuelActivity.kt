@@ -282,7 +282,7 @@ class DuelActivity : Activity() {
             row.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
         }
         if (p.trailer.isNotEmpty()) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(this, p) }
-        round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, p, full = true) }
+        round("Detaylar", R.drawable.ic_info) { Passage.open(this, p, full = true) }
         round("Yeniden oyna", R.drawable.ic_replay) { start() }
         col.addView(row, ui.ll(ui.wrap, ui.wrap, top = 40))
         val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)

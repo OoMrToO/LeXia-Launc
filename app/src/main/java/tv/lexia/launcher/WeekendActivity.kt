@@ -269,7 +269,7 @@ class WeekendActivity : Activity() {
         trailerBtn = round("Fragman", R.drawable.ic_film) { shown?.film?.let { if (it.trailer.isNotEmpty()) TrailerActivity.open(this, it) } }
         listBtn = round("Listeme ekle", R.drawable.ic_plus) { toggleList() }
         planBtn = round("Programa ekle", R.drawable.ic_calendar) { choosePlanDay() }
-        infoBtn = round("Detaylar", R.drawable.ic_info) { shown?.film?.let { DetailActivity.open(this, it, full = true) } }
+        infoBtn = round("Detaylar", R.drawable.ic_info) { shown?.film?.let { Passage.open(this, it, full = true) } }
         buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 14))
         for (b in listOf(trailerBtn, listBtn, planBtn, infoBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
         text.addView(buttons, ui.ll(w, w, top = 34))

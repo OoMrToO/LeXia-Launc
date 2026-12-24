@@ -325,7 +325,7 @@ class PlatformMonthActivity : Activity() {
             remindLook()
             Glass.toast(this, if (on) "Hatırlatma kaldırıldı" else "Geldiği gün haber vereceğim")
         }
-        round("Detaylar", R.drawable.ic_info) { DetailActivity.open(this, shown, full = true) }
+        round("Detaylar", R.drawable.ic_info) { Passage.open(this, shown, full = true) }
         hero.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 32))
         val hlp = ui.ll(ui.u(900), 0, weight = 1f)
         hlp.gravity = android.view.Gravity.END
