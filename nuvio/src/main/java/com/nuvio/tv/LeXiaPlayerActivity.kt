@@ -65,6 +65,7 @@ import coil3.request.transformations
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlin.coroutines.resume
 import androidx.compose.animation.core.animateFloat
+import com.nuvio.tv.data.repository.LeXiaLeft
 import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
@@ -103,6 +104,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         // Settings an old live TV session changed (removed, 9 Aralık) come back for films.
         runCatching { restoreFrameRate() }
         val keep = progress
+        record = keep
         // An explanation kept from an earlier opening of this address is not this one's.
         LeXiaWithheld.forget(arguments["streamUrl"])
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -589,6 +591,41 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     private val stalls = LeXiaStalls()
 
+    // ---------- "Devam et": what it was left on ----------
+
+    /** LeXia's record of this film, handed over as the player opened. */
+    private var record: LeXiaProgress? = null
+    /** What the player was opened with, once it names it: the address and the episode. */
+    private var first: Pair<String, String>? = null
+    /** The last source whose picture came (the viewer or LeXia may change it in here), for [tellLeft]. */
+    private var on: LeXiaLeft? = null
+    private var answered = false
+    private var told = false
+
+    private fun noteSource(viewModel: PlayerViewModel, st: com.nuvio.tv.ui.screens.player.PlayerUiState) {
+        val url = st.currentStreamUrl?.takeIf { it.isNotBlank() } ?: return
+        val what = "${st.currentSeason}:${st.currentEpisode}"
+        val opened = first ?: (url to what).also { first = it }
+        // With an error the state may still say "playing", of the source before.
+        if (!st.isPlaying || st.isBuffering || st.showLoadingOverlay || st.error != null || on?.url == url) return
+        on = LeXiaLeft(
+            url, st.currentStreamName.orEmpty(), st.currentStreamAddonName.orEmpty(), viewModel.controller.getCurrentHeaders(),
+            changed = url != opened.first,
+            elsewhere = if (what == opened.second) null else intent.getStringExtra("contentId").orEmpty() + ":" + what,
+            playedMs = 0, stalls = 0, stallMs = 0, silent = false
+        )
+    }
+
+    /** Left by any way out. A source that would not go on ([RESULT_FAILED]) is nothing to go on from. */
+    private fun tellLeft() {
+        val now = on ?: return
+        val silent = isFinishing && !answered
+        if (told) return
+        told = isFinishing
+        stalls.close()
+        record?.left(LeXiaLeft(now.url, now.name, now.addonName, now.headers, now.changed, now.elsewhere, stalls.playedMs, stalls.stalls, stalls.stallMs, silent))
+    }
+
     @androidx.compose.runtime.Composable
     private fun StallWatch(viewModel: PlayerViewModel) {
         LaunchedEffect(Unit) {
@@ -597,6 +634,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 // The viewer's own pause: what loads meanwhile is not the source's stop.
                 val paused = st.showPauseOverlay || runCatching { viewModel.controller.userPausedManually }.getOrDefault(false)
                 stalls.on(st.currentStreamUrl, st.isPlaying, st.isBuffering, seeking, paused)
+                noteSource(viewModel, st)
             }
         }
         LaunchedEffect(Unit) {
@@ -811,6 +849,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        tellLeft()
         LeXiaCinema.playing = false
         if (fourK) wifi.hold(false)
     }
@@ -818,6 +857,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         // The search goes on behind the source page again.
         if (isFinishing) LeXiaNuvio.pauseSearches(this, false)
+        // Asleep when the Home key closed it: there was no pause to tell it in.
+        if (isFinishing) tellLeft()
         super.onDestroy()
     }
 
@@ -1320,6 +1361,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     private fun answer(result: Int, videoId: String?, season: Int?, episode: Int?, suggestion: Int = -1, reason: String? = null) {
         if (isFinishing) return
+        answered = true
+        if (result == RESULT_FAILED) told = true
         setResult(result, Intent().apply {
             reason?.takeIf { it.isNotBlank() }?.let { putExtra(RESULT_REASON, it.take(400)) }
             if (result == RESULT_FAILED) LeXiaWithheld.explains(playerViewModel?.uiState?.value?.currentStreamUrl, reason)?.let {

@@ -3,21 +3,27 @@ package tv.lexia.launcher
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import android.graphics.SurfaceTexture
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Looper
+import android.view.Surface
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import com.nuvio.tv.LeXiaNuvio
 import com.nuvio.tv.LeXiaPlayerActivity
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.data.repository.LeXiaLeft
+import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.repository.StreamRepository
+import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,6 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * İki kaynak yarışı, end to end: the real source page searches, asks its two best sources, and opens
  * the player with the one that answered; the real player screen then plays that address from a real
  * local server, through a redirect to another site, until the film's own sound reaches the speaker.
+ * And what the player says of its source when it is left ("Devam et"), by every way out.
  *
  * Not checked here: the picture (there is no video chip; the stand-in decoder shows no frame) and the
  * headers of the player's own requests after the redirect (its shared client: PlaybackSecurityTest).
@@ -142,14 +149,122 @@ class RaceToPlayerTest {
         }
     }
 
+    /** One test: Compose keeps one frame clock for the whole process, and it stands still once Robolectric resets after a test. */
+    @Test fun fromTheRaceToLeavingThePlayer() {
+        tv()
+        theSiteThatAnswersIsPlayed()
+        thePlayerSaysWhatItWasLeftOn()
+    }
+
     /** Whichever of the two answers is the one played: the page's favourite does not hide a wrong hand-over. */
-    @Test fun theSiteThatAnswersIsPlayed() {
+    private fun theSiteThatAnswersIsPlayed() {
         ShadowAudioTrack.addAudioDataListener(speaker)
         race(winner = 0)
         race(winner = 1)
     }
 
-    private fun race(winner: Int) {
+    /** "Devam et" goes by what the player says as it is left: another source or episode chosen in it, whichever way out. */
+    private fun thePlayerSaysWhatItWasLeftOn() {
+        val site = server { bytes(it) }
+        fun at(path: String) = "http://localhost:${site.server.port}/$path/film.mp4"
+        search(source("SiteC", at("c")))
+        val told = mutableListOf<LeXiaLeft>()
+        fun opened(test: (ActivityController<LeXiaPlayerActivity>, PlayerViewModel) -> Unit) {
+            told.clear()
+            LeXiaPlayerActivity.progress = object : LeXiaProgress {
+                override fun positionMs(key: String) = 0L
+                override fun durationMs(key: String) = 0L
+                override fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long) = false
+                override fun finished(key: String) = Unit
+                override fun left(now: LeXiaLeft) { told += now }
+            }
+            val player = open(LeXiaPlayerActivity::class.java, LeXiaPlayerActivity.intent(
+                app, at("a"), "Deneme Dizisi", contentId = "tt0000009", contentType = "series", videoId = "tt0000009:1:1",
+                season = 1, episode = 1, headers = login, streamName = "SiteA - 1080p", addonName = "SiteA"
+            ))
+            val model = ViewModelProvider(player.get())[PlayerViewModel::class.java]
+            plays(model, at("a"))
+            test(player, model)
+            LeXiaPlayerActivity.progress = null
+        }
+        fun answer(player: LeXiaPlayerActivity, result: Int) = LeXiaPlayerActivity::class.java.declaredMethods
+            .first { it.name == "answer" }.apply { isAccessible = true }.invoke(player, result, null, null, null, -1, null)
+        fun what(l: LeXiaLeft) = listOf(l.url, l.name, l.addonName, l.changed, l.elsewhere, l.silent)
+
+        opened { player, model ->
+            // The TV goes to sleep, and wakes.
+            player.pause()
+            assertEquals(listOf(at("a"), "SiteA - 1080p", "SiteA", false, null, false), what(told.single()))
+            assertTrue("it played: ${told[0].playedMs}", told[0].playedMs > 0)
+            player.resume()
+            // Another source, from the player's own list.
+            model.onEvent(PlayerEvent.OnSourceStreamSelected(source("SiteB", at("b"))))
+            plays(model, at("b"))
+            player.pause()
+            assertEquals(listOf(at("b"), "SiteB - 1080p", "SiteB", true, null, false), what(told.last()))
+            login.forEach { (k, v) -> assertEquals(v, told.last().headers[k]) }
+            player.resume()
+            // One that does not open is not what it was left on.
+            model.onEvent(PlayerEvent.OnSourceStreamSelected(source("SiteD", "http://127.0.0.1:9/film.mp4")))
+            wait(1_500) { false }
+            player.pause()
+            assertEquals(at("b"), told.last().url)
+            player.resume()
+            // Another episode; then the Home key: Android closes the player by itself.
+            model.onEvent(PlayerEvent.OnEpisodeSelected(Video("tt0000009:1:2", "İkinci", null, null, season = 1, episode = 2, overview = null)))
+            assertTrue("its sources", wait(10_000) { model.uiState.value.episodeStreamsEpisode == 2 })
+            model.onEvent(PlayerEvent.OnEpisodeStreamSelected(source("SiteC", at("c"))))
+            plays(model, at("c"))
+            player.get().finish()
+            player.pause()
+            assertEquals(listOf(at("c"), "SiteC - 1080p", "SiteC", true, "tt0000009:1:2", true), what(told.last()))
+            val n = told.size
+            player.stop().destroy()
+            assertEquals("told once", n, told.size)
+        }
+        // Closed with Geri: the source page is answered.
+        opened { player, _ ->
+            answer(player.get(), Activity.RESULT_CANCELED)
+            player.pause().stop().destroy()
+            assertEquals(listOf(at("a"), "SiteA - 1080p", "SiteA", false, null, false), what(told.single()))
+        }
+        // Asleep when the Home key closes it: no pause any more.
+        opened { player, _ ->
+            player.pause().stop()
+            player.get().finish()
+            player.destroy()
+            assertEquals(listOf(false, true), told.map { it.silent })
+        }
+        // It broke off: nothing to go on from.
+        opened { player, _ ->
+            answer(player.get(), LeXiaPlayerActivity.RESULT_FAILED)
+            player.pause().stop().destroy()
+            assertEquals(0, told.size)
+        }
+    }
+
+    /** [address] is played until its picture is on. The stand-in decoder shows none, so the player hears of its first frame from here. */
+    private fun plays(model: PlayerViewModel, address: String) {
+        fun stood() = model.uiState.value.let { "$address: on=${it.currentStreamUrl} playing=${it.isPlaying} loading=${it.isBuffering} cover=${it.showLoadingOverlay} error=${it.error}" } +
+            " state=${model.exoPlayer?.playbackState} at=${model.exoPlayer?.currentPosition}"
+        val ready = wait(30_000) {
+            model.exoPlayer?.let { it.playbackState == Player.STATE_READY && it.currentMediaItem?.localConfiguration?.uri.toString() == address } == true
+        }
+        assertTrue(stood(), ready)
+        val screen = Surface(SurfaceTexture(0))
+        val player = model.exoPlayer!!.apply { setVideoSurface(screen) }
+        val frames = generateSequence<Class<*>>(player.javaClass) { it.superclass }
+            .firstNotNullOf { c -> c.declaredFields.firstOrNull { it.name == "componentListener" } }.apply { isAccessible = true }.get(player)!!
+        frames.javaClass.getMethod("onRenderedFirstFrame", Any::class.java, Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(frames, screen, 0L)
+        val on = wait(10_000) {
+            model.uiState.value.let { it.currentStreamUrl == address && it.isPlaying && !it.isBuffering && !it.showLoadingOverlay }
+        }
+        assertTrue(stood(), on)
+    }
+
+    /** A TV that shows H.264, its frames coming with the clock [wait] moves. */
+    private fun tv() {
         // Screen frames come every 16 ms of the clock [wait] moves. By default each frame moves the clock
         // itself: a film is over at once, and an endless animation never lets the page open.
         ShadowChoreographer.setPaused(true)
@@ -166,6 +281,9 @@ class RaceToPlayerTest {
                     .build()
             ).build()
         )
+    }
+
+    private fun race(winner: Int) {
         val cdn = server { bytes(it) }
         val sites = (0..1).map { i ->
             server {

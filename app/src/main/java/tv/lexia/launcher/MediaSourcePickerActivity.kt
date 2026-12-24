@@ -1,6 +1,7 @@
 package tv.lexia.launcher
 
 import com.nuvio.tv.LeXiaPlayerActivity
+import com.nuvio.tv.data.repository.LeXiaLeft
 import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.domain.model.Subtitle as NuvioSubtitle
 import android.app.Activity
@@ -106,12 +107,18 @@ class MediaSourcePickerActivity : Activity() {
      */
     private class Session(val key: String, val film: Pick, @Volatile var stream: MediaStream, val from: Long, val done: Boolean) {
         val opened = System.currentTimeMillis()
+        /** What the player was opened with; [stream] is what it plays from now. */
+        val first = stream
 
         /** At [place] a minute of it was watched: on from where it began, or anew after going back towards the beginning. */
         fun minuteAt(place: Long) = place >= from + 60_000L ||
             place in 60_000L..from - 60_000L && System.currentTimeMillis() - opened >= 60_000L
 
         @Volatile var seen = false
+        /** Its source kept stopping: "Devam et" opens another one next time. */
+        @Volatile var rough = false
+        /** Its site's record was written as the player was left ([left]). */
+        @Volatile var learned = false
         @Volatile var watched = false
         @Volatile var finished = false
     }
@@ -120,8 +127,51 @@ class MediaSourcePickerActivity : Activity() {
     private fun seen(s: Session) {
         if (s.seen) return
         s.seen = true
+        keepSource(s)
+    }
+
+    /** What the next "Devam et" goes by; read when the thread runs, so what is written last is the latest. */
+    private fun keepSource(s: Session) {
         val app = applicationContext
-        Thread { SourceMemory(app).playedFrom(s.key, s.stream) }.start()
+        Thread { synchronized(s) { SourceMemory(app).playedFrom(s.key, s.stream, s.rough) } }.start()
+    }
+
+    /**
+     * The player was left, playing [key] ([LeXiaLeft]): what "Devam et" goes on from there, and whether it kept
+     * stopping. Left with the Home key this page hears of nothing else (Android closes it too), so the site's
+     * record is written here as well.
+     */
+    private fun left(s: Session, key: String, now: LeXiaLeft) {
+        val app = applicationContext
+        val there = MediaStream(now.addonName, now.name, "", now.url, now.headers, emptyList())
+        if (key == s.key) {
+            val all = streams + heldPart.orEmpty()
+            s.stream = if (!now.changed) s.first
+                else all.firstOrNull { it.url == now.url }
+                    // Its own list looked again (after a quarter of an hour): the same source, a new address.
+                    ?: all.firstOrNull { it.addonName == now.addonName && it.name == now.name.take(120) }?.copy(url = now.url, headers = now.headers)
+                    ?: there
+            // The player tells of it only once its picture came.
+            s.seen = true
+        }
+        if (now.silent) s.learned = true
+        val site = sourceName(s.first)
+        val kind = kindName
+        Thread {
+            val online = now.playedMs > 0 && PlayFailure.online(app)
+            synchronized(s) {
+                val memory = SourceMemory(app)
+                if (key == s.key) {
+                    s.rough = !now.changed && online && memory.stopping(site, now.playedMs, now.stalls, now.stallMs)
+                    memory.playedFrom(key, s.stream, s.rough)
+                } else memory.playedFrom(key, there)
+                if (now.silent) {
+                    val shook = online && memory.playback(site, now.playedMs, now.stalls, now.stallMs)
+                    memory.played(site, heal = !shook)
+                    if (!now.changed) memory.kindPlayed(site, kind, ok = !shook)
+                }
+            }
+        }.start()
     }
 
     /** A minute of it was watched (or all of it): İzlediklerim and the taste learn it, once per opening. */
@@ -242,12 +292,26 @@ class MediaSourcePickerActivity : Activity() {
     /** "Devam et": the source the film or episode last played from, started again without a list. */
     private var resumeTry: MediaStream? = null
     /**
-     * "Devam et" from a source played more than a few hours ago: its old address has expired (it
-     * only showed a black screen for 12 s), so the fresh search is waited for and this site's source
-     * (its name as shown, lower case) starts from the same minute as soon as it comes. "" when not waiting.
+     * "Devam et" from a source played more than a few hours ago: its site (as shown, lower case) while
+     * the old address is asked whether it still opens, a few seconds at most. Should the site itself
+     * answer with a fresh one meanwhile, that starts. "" when not waiting: the site is not waited for
+     * any longer, the most suitable source opens from the same minute (kullanıcı, 24 Aralık).
      */
     private var resumeSite = ""
     private var resumeName = ""
+    /** What was watched is dubbed: "Devam et" does not start its site's subtitled copy. */
+    private var resumeDubbed = false
+    /**
+     * The sound LeXia starts with: Türkçe dublaj, except when "Devam et" goes on with an original that was
+     * watched by choice, which does not change its language half way.
+     */
+    private var dubFirst = true
+    /** The site "Devam et" turns away from ([SourceMemory.troubled]): behind the others with the same sound. "" for none. */
+    private var troubledSite = ""
+    /** This search began with sources found a little while ago: the best of them need not wait. */
+    private var atHand = false
+    /** When this search's first source came. */
+    private var firstAt = 0L
 
     /** What this TV can really show (4K, HDR kinds, Dolby Vision, AV1). */
     private val tv by lazy { TvAbility.of(this) }
@@ -361,7 +425,7 @@ class MediaSourcePickerActivity : Activity() {
             return true
         }
         // The viewer is choosing: nothing starts by itself any more.
-        if (event.action == KeyEvent.ACTION_DOWN && (auto != Auto.NO || resumeSite.isNotEmpty()) && searching) cancelAuto()
+        if (event.action == KeyEvent.ACTION_DOWN && (resumeSite.isNotEmpty() || auto != Auto.NO && searching)) cancelAuto()
         if (event.action == KeyEvent.ACTION_DOWN && nextTry != null) {
             handler.removeCallbacks(tryNext)
             nextTry = null
@@ -1113,10 +1177,11 @@ class MediaSourcePickerActivity : Activity() {
         // A race of two sources still running starts nothing now: a key meant "I choose" (it used to
         // start the film a moment later all the same).
         endRace()
-        // "Devam et" waiting for its last site: the viewer chose to look, so that site no longer starts by itself.
+        // "Devam et" asking its last source: the viewer chose to look, so it no longer starts by itself.
+        val held = resumeSite.isNotEmpty() && !searching
         resumeSite = ""
         auto = Auto.NO
-        updateStatus()
+        if (held) settled() else updateStatus()
     }
 
     /**
@@ -1154,18 +1219,23 @@ class MediaSourcePickerActivity : Activity() {
         clearContent()
 
         // Left half way: it goes on where it stopped, from the source it played on, with no list and
-        // no waiting. Should that source no longer open, the search below finds another by itself.
+        // no waiting. Should that source no longer open, or have kept stopping, the search below finds
+        // the most suitable one by itself.
         resumeTry = null
         // The kept sources and the last source are files: read away from the screen (a long list
         // of kept sources held the page's opening on a weak TV), then the search goes on here.
         addSkeleton()
         running.add(worker.submit {
             val last = try { if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null } catch (_: Exception) { null }
-            // Only an address from the last few hours still plays; an older one is looked for afresh.
-            val resumeFrom = last?.takeIf { memory.lastPlayed(key, SourceMemory.FRESH_MS) != null }
+            // It gave trouble, or the owner has put its site away since ("Bu siteyi önerme").
+            val troubled = last != null && try {
+                memory.troubled(key, sourceName(last)) || siteKey(last) in sitesOff()
+            } catch (_: Exception) { false }
+            // Only an address from the last few hours surely still plays; an older one is asked first.
+            val resumeFrom = last?.takeIf { !troubled && memory.lastPlayed(key, SourceMemory.FRESH_MS) != null }
             val kept = try { memory.kept(key) } catch (_: Exception) { emptyList() }
             runOnUiThread {
-                if (mine == generation && !isFinishing) searchOn(mine, key, last, resumeFrom, kept, sources, subtitles)
+                if (mine == generation && !isFinishing) searchOn(mine, key, last, resumeFrom, troubled, kept, sources, subtitles)
             }
         })
     }
@@ -1176,13 +1246,25 @@ class MediaSourcePickerActivity : Activity() {
         key: String,
         last: MediaStream?,
         resumeFrom: MediaStream?,
+        troubled: Boolean,
         kept: List<MediaStream>,
         sources: ((List<MediaStream>) -> Unit) -> List<MediaStream>,
         subtitles: () -> List<MediaSubtitle>
     ) {
-        resumeSite = if (last != null && resumeFrom == null) sourceName(last).trim().lowercase() else ""
+        val lastSite = last?.let { siteOf(it) }.orEmpty()
+        resumeSite = if (resumeFrom == null && !troubled) lastSite else ""
+        troubledSite = if (troubled) lastSite else ""
         resumeName = last?.name.orEmpty()
-        if (resumeSite.isNotEmpty()) status.text = "Kaldığın yerden açılacak  ·  ${sourceName(last!!)} aranıyor…"
+        resumeDubbed = last?.tags?.turkish == "Dublaj"
+        dubFirst = last == null || resumeDubbed || wantDubbed && remembered("choices").substringAfterLast('|') != "Altyazılı"
+        atHand = kept.isNotEmpty()
+        if (last != null) {
+            // "Devam et" is no choosing of sources, whatever the setting; more than one is tried.
+            if (this.auto == Auto.NO) this.auto = Auto.BEST
+            resumeChain = true
+            if (troubled) status.text = "Kaldığın yerden açılacak  ·  En uygun kaynak seçiliyor…"
+            else if (resumeFrom == null) status.text = "Kaldığın yerden açılacak  ·  ${sourceName(last)} deneniyor…"
+        }
         // Sources found for this a little while ago: on the page (and the best one started) at
         // once; the fresh search below adds what is new.
         if (kept.isNotEmpty()) {
@@ -1241,14 +1323,36 @@ class MediaSourcePickerActivity : Activity() {
             worker.submit {
                 val ok = probe.answers()
                 runOnUiThread {
-                    if (ok && mine == generation && !isFinishing && resumeSite.isNotEmpty() && playing == null) {
-                        status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(old)}"
-                        resumeTry = old
-                        play(old)
-                    }
+                    // Its site's fresh address, or the viewer's key, came first.
+                    if (mine != generation || isFinishing || resumeSite.isEmpty() || playing != null) return@runOnUiThread
+                    if (!ok) { resumeElsewhere(); return@runOnUiThread }
+                    status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(old)}"
+                    resumeTry = old
+                    play(old)
+                    if (!searching) settled()
                 }
             }
         }
+    }
+
+    /**
+     * "Devam et": the last source no longer opens, and its site is not waited for (kullanıcı, 24 Aralık);
+     * the most suitable one opens from the same minute. At once when sources were at hand or the search is
+     * over, else after the usual few seconds of answers, counted from the first.
+     */
+    private fun resumeElsewhere() {
+        resumeSite = ""
+        if (!searching) { settled(); return }
+        if (streams.isEmpty()) {
+            status.text = "Son kaynak açılmıyor  ·  En uygun kaynak aranıyor…"
+            return
+        }
+        updateStatus()
+        if (atHand || startsNow(streams)) { playBestNow(); return }
+        smartStart()
+        if (auto == Auto.NO) return
+        handler.removeCallbacks(autoDeadline)
+        handler.postDelayed(autoDeadline, (firstAt + AUTO_WAIT_MS - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L))
     }
 
     /**
@@ -1285,11 +1389,12 @@ class MediaSourcePickerActivity : Activity() {
         val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
         wrongHidden.addAll(wrong)
         // "Bu siteyi önerme": the owner's left-out sites never come.
-        val sitesOff = prefs.sitesOff.mapTo(HashSet()) { it.trim().lowercase(Locale.forLanguageTag("tr-TR")) }
+        val sitesOff = sitesOff()
         val off = if (sitesOff.isEmpty()) emptyList() else (kept - wrong.toSet()).filter { siteKey(it) in sitesOff }
         val fresh = kept - wrong.toSet() - off.toSet()
         if (fresh.isEmpty()) return
         val first = streams.isEmpty()
+        if (first) firstAt = android.os.SystemClock.uptimeMillis()
         // The home screen marks this title as playable.
         if (first) playback.markAvailable(film.key)
         if (first && searchAt > 0) {
@@ -1300,26 +1405,12 @@ class MediaSourcePickerActivity : Activity() {
         renderSoon(first)
         // The site of the source most likely to play is reached now: the player takes that connection.
         best()?.let { com.nuvio.tv.LeXiaWarmUp.site(it.url, it.headers) }
-        // "Devam et" waiting for its site: it starts now, from the same minute; nothing else does meanwhile.
+        // "Devam et" asking its last source: its site's fresh address starts it too; nothing else does meanwhile.
         if (resumeSite.isNotEmpty()) {
             if (searching) playResumeSite()
             return
         }
-        // The favourite provider answered: its best source starts now, nothing else is waited for.
-        if (auto != Auto.NO && searching && fresh.any { isFavorite(it) }) {
-            playBestNow()
-            return
-        }
-        // A site that opens quickly here and has always played well, in Full HD or better, that this TV
-        // shows well: started now instead of waiting for the slower add-ons (the film starts sooner).
-        // Only a Turkish dubbed copy starts this early (TV, 1 Aralık: an original started before the
-        // dubbed ones had answered); otherwise the search goes on and the dubbed one is chosen.
-        if (auto != Auto.NO && searching && favoriteName.isBlank() && fresh.any { st ->
-                val site = sourceName(st)
-                st.tags.turkish == "Dublaj" &&
-                memory.fast(site) && memory.proven(site) && st.tags.tier(tv) > 0 && !st.tags.belowMin(1080) &&
-                    st.tags.troubleOn(tv).isEmpty() && !st.tags.cinemaCopy
-            }) {
+        if (auto != Auto.NO && searching && startsNow(fresh)) {
             playBestNow()
             return
         }
@@ -1329,11 +1420,31 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
+    /** One of [list] is reason enough to start the best source now, instead of waiting for more answers. */
+    private fun startsNow(list: List<MediaStream>): Boolean {
+        // The favourite provider answered: nothing else is waited for.
+        if (list.any { isFavorite(it) }) return true
+        // A site that opens quickly here and has always played well, in Full HD or better, that this TV
+        // shows well: started now instead of waiting for the slower add-ons (the film starts sooner).
+        // Only a Turkish dubbed copy starts this early (TV, 1 Aralık: an original started before the
+        // dubbed ones had answered); otherwise the search goes on and the dubbed one is chosen.
+        return favoriteName.isBlank() && list.any { st ->
+            val site = sourceName(st)
+            rightSound(st) && !gaveTrouble(st) &&
+                memory.fast(site) && memory.proven(site) && st.tags.tier(tv) > 0 && !st.tags.belowMin(1080) &&
+                st.tags.troubleOn(tv).isEmpty() && !st.tags.cinemaCopy
+        }
+    }
+
     private fun searchDone() {
         searching = false
         running.clear()
-        // The site "Devam et" waited for did not answer: the list (or the best source) instead.
-        resumeSite = ""
+        // "Devam et" is still asking its last source: the answer, within seconds, says what opens.
+        if (resumeSite.isNotEmpty()) updateStatus() else settled()
+    }
+
+    /** The search is over and nothing is waited for: the best source opens, or the list, or why there is none. */
+    private fun settled() {
         // Only files that looked like another one came: shown after all (the name may lie), never started alone.
         if (streams.isEmpty() && wrongHidden.isNotEmpty()) {
             auto = Auto.NO
@@ -1377,7 +1488,7 @@ class MediaSourcePickerActivity : Activity() {
         if (streams.isEmpty()) return
         val count = "${streams.size} kaynak"
         status.text = when {
-            resumeSite.isNotEmpty() && searching -> "$count bulundu  ·  Kaldığın yerden açılacak, son kaynağın sitesi aranıyor…"
+            resumeSite.isNotEmpty() -> "$count bulundu  ·  Kaldığın yerden açılacak, son kaynak deneniyor…"
             auto != Auto.NO -> "$count bulundu  ·  En uygun kaynak açılıyor…"
             searching -> "$count bulundu  ·  Diğer eklentiler aranıyor…"
             failed.isNotEmpty() -> "${lastFailure.ifBlank { "Kaynak açılmadı" }}  ·  Başka bir kaynak seç."
@@ -1433,10 +1544,12 @@ class MediaSourcePickerActivity : Activity() {
                     // usually fails the same way); it is still tried when nothing else is left.
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
                     // Türkçe dublaj first, before any site record or the last choice (TV, 10 Aralık: "TR dublaj öncelik ilk").
-                    .thenByDescending { it.value.tags.turkish == "Dublaj" }
+                    .thenByDescending { rightSound(it.value) }
                     // So does one that keeps failing here (marked at the end of the list too): a
                     // "1080p" label must not spend a try on a site that has stopped opening.
                     .thenBy { memory.unreliable(sourceName(it.value)) }
+                    // "Devam et": not the site it stalled on last time, when another has the same sound.
+                    .thenBy { gaveTrouble(it.value) }
                     // A site sitting out a time out (it failed twice in a row lately), then one that
                     // keeps stopping while the others play: after the rest, still tried when nothing else is left.
                     .thenBy { memory.penalized(sourceName(it.value)) }
@@ -1464,10 +1577,10 @@ class MediaSourcePickerActivity : Activity() {
                     heavy = { heavy(it) },
                     stands = { s ->
                         val site = sourceName(s)
-                        honestTier(s) >= 3 && site.trim().lowercase() !in failedSites &&
+                        honestTier(s) >= 3 && site.trim().lowercase() !in failedSites && !gaveTrouble(s) &&
                             !memory.unreliable(site) && !memory.penalized(site) && !memory.shaky(site)
                     },
-                    dubbed = { it.tags.turkish == "Dublaj" },
+                    dubbed = { rightSound(it) },
                     fourK = { it.tags.resolution >= 2160 }
                 )
             }
@@ -1492,11 +1605,11 @@ class MediaSourcePickerActivity : Activity() {
         val records = memory.addonRecords()
         if (records.values.none { it.searches >= 3 }) return
         val answered = NuvioSearch.notes.answered
-        if (memory.dubAddons().any { it !in answered }) return
+        if (dubFirst && memory.dubAddons().any { it !in answered }) return
         val choice = best() ?: return
         if (choice.tags.tier(tv) == 0) return
         val waitFor = (memory.worthWaiting() ?: return) - memory.slowAddons()
-        if (honestTier(choice) < 3 && waitFor.any { it !in answered }) return
+        if ((honestTier(choice) < 3 || gaveTrouble(choice)) && waitFor.any { it !in answered }) return
         // Nothing dubbed is still on its way: no extra wait for one.
         waitedForDub = true
         playBestNow()
@@ -1519,8 +1632,9 @@ class MediaSourcePickerActivity : Activity() {
         handler.removeCallbacks(autoDeadline)
         if (resumeSite.isNotEmpty()) return
         if (auto == Auto.NO) return
-        // No dubbed copy yet while add-ons still answer: a little longer, once (it usually comes).
-        if (searching && !waitedForDub && streams.none { it.url !in failed && it.tags.turkish == "Dublaj" }) {
+        // No dubbed copy yet (or only where "Devam et" stalled last time) while add-ons still answer: a
+        // little longer, once (it usually comes).
+        if (searching && !waitedForDub && streams.none { it.url !in failed && rightSound(it) && !gaveTrouble(it) }) {
             waitedForDub = true
             handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
             return
@@ -1549,7 +1663,9 @@ class MediaSourcePickerActivity : Activity() {
     /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
     private fun raceable(a: MediaStream, b: MediaStream): Boolean =
         a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
-            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b) && heavy(a) == heavy(b)
+            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b) && heavy(a) == heavy(b) &&
+            // Answering first says nothing of stalling later.
+            gaveTrouble(a) == gaveTrouble(b)
 
     /**
      * İki kaynak yarışı: the two sources LeXia would start are asked for their first bytes at the
@@ -1604,10 +1720,13 @@ class MediaSourcePickerActivity : Activity() {
             .map { SubtitleTrack(it.url, language = it.language, label = it.label) }
     }
 
-    /** The site "Devam et" waits for has answered: its source (the same one by name, if there) starts. */
+    /**
+     * The site of "Devam et"'s last source has answered with a fresh address before the old one did: its
+     * source starts, the same one by name if there, else the site's best; with the sound that was watched.
+     */
     private fun playResumeSite() {
-        val mine = streams.filter { it.url !in failed && sourceName(it).trim().lowercase() == resumeSite }
-        val choice = mine.firstOrNull { it.name == resumeName } ?: mine.firstOrNull() ?: return
+        val mine = streams.filter { it.url !in failed && siteOf(it) == resumeSite && (rightSound(it) || dubFirst && !resumeDubbed) }
+        val choice = mine.firstOrNull { it.name == resumeName } ?: ranked(mine).firstOrNull() ?: mine.firstOrNull() ?: return
         if (isFinishing) return
         status.text = "Kaldığın yerden açılıyor  ·  ${sourceName(choice)}"
         resumeTry = choice
@@ -1740,6 +1859,9 @@ class MediaSourcePickerActivity : Activity() {
                 return over
             }
             override fun finished(key: String) = finished(local(key))
+            override fun left(now: LeXiaLeft) {
+                if (opened != null) left(opened, now.elsewhere?.let { local(it) } ?: opened.key, now)
+            }
         }
     }
 
@@ -1852,7 +1974,7 @@ class MediaSourcePickerActivity : Activity() {
         val old = session?.stream
         if (ok) {
             // The film goes on from it: "Devam et" opens this one; the stalling one did worse with this kind.
-            session?.stream = stream
+            session?.let { it.stream = stream; if (it.seen) keepSource(it) }
             val oldSite = old?.let { sourceName(it) }
             worker.submit {
                 memory.played(site)
@@ -1966,10 +2088,11 @@ class MediaSourcePickerActivity : Activity() {
                     val key = mediaKey
                     worker.submit {
                         memory.drop(key, stream.url)
-                        if (memory.lastPlayed(key)?.url == stream.url) memory.forgetPlayed(key)
+                        val last = memory.lastPlayed(key)?.url
+                        if (last != null && (last == stream.url || last == opened?.stream?.url)) memory.forgetPlayed(key)
                     }
                 }
-            } else if (opened?.seen == true || opened?.finished == true) {
+            } else if ((opened?.seen == true || opened?.finished == true) && !opened.learned) {
                 // Its picture came this time (not a place or an "İzlendi" kept from before). How
                 // steadily it played (takılma hafızası): one that kept stopping is not forgiven.
                 val playedMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_PLAYED_MS, 0L) ?: 0L
@@ -2663,6 +2786,18 @@ class MediaSourcePickerActivity : Activity() {
         synchronized(sourceNames) { sourceNames[stream] } ?: workOutSourceName(stream).also { synchronized(sourceNames) { sourceNames[stream] = it } }
 
     private fun workOutSourceName(stream: MediaStream): String = siteName(stream, film.title)
+
+    /** A site as this page compares it. */
+    private fun siteOf(stream: MediaStream): String = sourceName(stream).trim().lowercase()
+
+    /** It has the sound LeXia starts with ([dubFirst]). */
+    private fun rightSound(stream: MediaStream): Boolean = (stream.tags.turkish == "Dublaj") == dubFirst
+
+    /** "Devam et" stalled there last time, or it has been failing lately ([troubledSite]). */
+    private fun gaveTrouble(stream: MediaStream): Boolean = troubledSite.isNotEmpty() && siteOf(stream) == troubledSite
+
+    /** The sites the owner has put away ("Bu siteyi önerme"), as [siteKey] names them. */
+    private fun sitesOff(): Set<String> = prefs.sitesOff.mapTo(HashSet()) { it.trim().lowercase(Locale.forLanguageTag("tr-TR")) }
 
     /** A site as "Bu siteyi önerme" keeps it: its name on this page, lower-case. */
     private fun siteKey(stream: MediaStream): String = sourceName(stream).trim().lowercase(Locale.forLanguageTag("tr-TR"))
