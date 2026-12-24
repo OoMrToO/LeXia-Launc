@@ -152,6 +152,9 @@ dependencies {
 android.testOptions.unitTests.isIncludeAndroidResources = true
 android.testOptions.unitTests.all {
     it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    // As the TV: Türkiye's clock. GitHub's runs in UTC, where it is still yesterday from midnight to 03.00 here,
+    // and every test about "bugün" and "yarın" failed at that hour (25 Aralık).
+    it.systemProperty("user.timezone", "Europe/Istanbul")
     it.systemProperty("roborazzi.test.record", "true")
     // Robolectric fetches its Android jars from Maven Central while the tests run, outside Gradle's
     // cache; Central answers CI with 429 (Too Many Requests) again and again. Google's mirror of

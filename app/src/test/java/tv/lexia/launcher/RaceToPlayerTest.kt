@@ -147,10 +147,15 @@ class RaceToPlayerTest {
             .setBody(Buffer().write(film, from, end - from + 1))
     }
 
+    /**
+     * Both clocks pass: the main thread's, which moves here (its frames, delayed posts, the race's limit), and the
+     * real one, which the film's own threads and the coroutines' delays go by. On a slow machine (pr-build) the
+     * screen had seen only a few frames in half a second of real time (25 Aralık).
+     */
     private fun wait(ms: Long, done: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) {
-            // The main thread's clock moves with real time, so delayed posts and the race's limit run.
+        val shown = SystemClock.uptimeMillis() + ms
+        while (System.currentTimeMillis() < end || SystemClock.uptimeMillis() < shown) {
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
             if (done()) return true
             Thread.sleep(50)
@@ -292,8 +297,8 @@ class RaceToPlayerTest {
         val address = "http://localhost:${site.server.port}/n/film.mkv"
         fun opened(test: (LeXiaPlayerActivity, PlayerViewModel) -> Unit) {
             val player = open(LeXiaPlayerActivity::class.java, LeXiaPlayerActivity.intent(
-                // A name no list on the internet knows: tt0000010 is a real film (1895), and where the internet
-                // is open (pr-build) its "Atla" button came up and took the OK meant for the pause.
+                // A name no list on the internet knows: what it says of a real film (tt0000010 is one, of 1895) could
+                // put a button of its own over it where the internet is open (pr-build).
                 app, address, "Deneme Filmi", contentId = "deneme:film", contentType = "movie", videoId = "deneme:film",
                 headers = login, streamName = "SiteN - 1080p", addonName = "SiteN"
             ))
@@ -307,13 +312,11 @@ class RaceToPlayerTest {
             assertEquals(2, model.uiState.value.audioTracks.size)
             assertTrue(sound(model), "Betimleme" !in sound(model) && "Türkçe" in sound(model))
 
-            // OK while the film plays and nothing is over it.
             val exo = model.exoPlayer!!
-            assertTrue("full: ${exo.volume}", wait(8_000) { exo.volume == 1f && !model.uiState.value.showControls })
             fun ok() = SystemClock.uptimeMillis().let { t ->
                 for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) player.dispatchKeyEvent(KeyEvent(t, t, action, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             }
-            fun stands() = model.uiState.value.let { "state=${exo.playbackState} at=${exo.currentPosition} playing=${it.isPlaying} skip=${it.activeSkipInterval} controls=${it.showControls} pause screen=${it.showPauseOverlay}" }
+            fun stands() = model.uiState.value.let { "state=${exo.playbackState} at=${exo.currentPosition} playing=${it.isPlaying} volume=${exo.volume} skip=${it.activeSkipInterval} controls=${it.showControls} pause screen=${it.showPauseOverlay}" }
             fun pausesSoftly(how: String) {
                 ok()
                 val down = mutableListOf(exo.volume)
@@ -326,21 +329,32 @@ class RaceToPlayerTest {
                 assertTrue("$how: paused after $ms ms, ${stands()}", !exo.playWhenReady && ms <= 100)
                 assertEquals("$how: only ever quieter", down.sortedDescending(), down)
                 assertTrue("$how: $down", down.distinct().size >= 4 && down.last() == 0f)
+            }
+            fun waitsQuietly(how: String) {
                 wait(500) { false }
-                assertTrue("$how: it waits quietly: ${exo.volume}", !exo.playWhenReady && exo.volume <= 0.1f)
+                assertTrue("$how: it waits quietly: ${stands()}", !exo.playWhenReady && exo.volume <= 0.1f)
             }
             fun goesOn(how: String) {
                 ok()
-                assertTrue("$how: goes on", wait(3_000) { exo.isPlaying })
-                assertTrue("$how: full again: ${exo.volume}", wait(3_000) { exo.volume == 1f })
+                assertTrue("$how: goes on: ${stands()}", wait(3_000) { exo.isPlaying })
+                assertTrue("$how: full again: ${stands()}", wait(3_000) { exo.volume == 1f })
             }
+            // OK while the film plays and nothing is over it: in its first moment, its sound still rising.
+            assertTrue("rising: ${stands()}", exo.volume < 1f)
+            pausesSoftly("as it starts")
+            // Again at once: the controls come up, and their "Oynat" has the remote only a quarter of a second later.
+            goesOn("right after")
+            // Its sound full, the controls gone by themselves.
+            assertTrue("alone again: ${stands()}", wait(10_000) { !model.uiState.value.showControls })
             pausesSoftly("nothing on the screen")
+            waitsQuietly("nothing on the screen")
             goesOn("nothing on the screen")
             // The same from the bar at the bottom, where OK is its own.
             if (!model.uiState.value.showControls) model.onEvent(PlayerEvent.OnToggleControls)
-            assertTrue("the controls: ${model.uiState.value.let { "pause screen=${it.showPauseOverlay} playing=${it.isPlaying}" }}", wait(3_000) { model.uiState.value.showControls })
-            wait(300) { false }
+            assertTrue("the controls: ${stands()}", wait(3_000) { model.uiState.value.showControls })
+            wait(500) { false }
             pausesSoftly("on the bar")
+            waitsQuietly("on the bar")
             goesOn("on the bar")
             // The narrator's, chosen by the viewer: theirs, here and the next time.
             model.onEvent(PlayerEvent.OnSelectAudioTrack(0))

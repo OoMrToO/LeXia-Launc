@@ -62,6 +62,18 @@ class LeXiaSoftPauseTest {
         assertEquals(1f, volume, 0.001f)
     }
 
+    /** Paused and at once played again: how the sound comes back is the player's own soft start, not a jump to full. */
+    @Test fun playedAgainAtOnce() {
+        press()
+        run(90)
+        assertFalse(playing)
+        assertFalse("nothing waits once the film stands", pause.busy)
+        playing = true
+        volume = 0.1f
+        run(1_000)
+        assertEquals(0.1f, volume, 0.001f)
+    }
+
     @Test fun pressedTwiceInOneMoment() {
         press()
         run(30)

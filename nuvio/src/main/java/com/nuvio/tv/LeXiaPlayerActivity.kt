@@ -187,7 +187,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(playing, film) {
+        LaunchedEffect(playing, film, stood) {
             if (!playing) {
                 // On its way out the sound is faded by [leaveSoftly], into a pause by [quietThen].
                 if (!leaving && !softPause.busy) runCatching { film?.takeIf { !it.isPlaying }?.volume = QUIET }
@@ -201,6 +201,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             val exo = film ?: viewModel.exoPlayer ?: return@LaunchedEffect
             val steps = 20
             for (i in 0..steps) {
+                // OK in the film's first moment: the sound is on its way down already, and stays with [quietThen].
+                if (softPause.busy) return@LaunchedEffect
                 runCatching { exo.volume = QUIET + (1f - QUIET) * i / steps }
                 kotlinx.coroutines.delay(25)
             }
@@ -739,9 +741,28 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 return true
             }
         }
-        if (pausesSoftly(event)) return true
-        return super.dispatchKeyEvent(event)
+        return pausesSoftly(event) || give(event)
     }
+
+    /**
+     * The screen's own handling of [event]. An OK nothing on it took means what OK means over a film: stop, or go
+     * on. The remote is nowhere for a quarter of a second while the controls come up ("Oynat" is given it only
+     * then), and OK pressed in that moment was lost: pause and at once play did nothing (25 Aralık).
+     */
+    private fun give(event: android.view.KeyEvent): Boolean {
+        if (super.dispatchKeyEvent(event)) return true
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0 ||
+            event.keyCode !in com.nuvio.tv.ui.screens.player.OK_KEYS) return false
+        val vm = playerViewModel ?: return false
+        val st = vm.uiState.value
+        if (leaving || st.showLoadingOverlay || !filmAlone(st) || !okIsFree(st)) return false
+        quietThen { vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnPlayPause) }
+        return true
+    }
+
+    /** No button of its own over the film for OK ("Girişi atla", the "Jenerik" card). */
+    private fun okIsFree(st: com.nuvio.tv.ui.screens.player.PlayerUiState): Boolean =
+        (st.activeSkipInterval == null || st.skipIntervalDismissed) && com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.handler == null
 
     // ---------- Yumuşak duraklatma (24 Aralık) ----------
 
@@ -767,8 +788,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             val up = heldUp
             heldKey = 0
             heldUp = null
-            super.dispatchKeyEvent(down)
-            if (up != null) super.dispatchKeyEvent(up)
+            give(down)
+            if (up != null) give(up)
         }
         return true
     }
@@ -779,10 +800,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         if (!st.isPlaying || st.showLoadingOverlay || st.showPauseOverlay || !filmAlone(st)) return false
         return when (keyCode) {
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP -> true
-            // With the controls or a button up ("Girişi atla", the "Jenerik" card) OK is theirs.
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                !st.showControls && (st.activeSkipInterval == null || st.skipIntervalDismissed) &&
-                    com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.handler == null
+            // With the controls or a button up OK is theirs.
+            in com.nuvio.tv.ui.screens.player.OK_KEYS -> !st.showControls && okIsFree(st)
             else -> false
         }
     }
@@ -796,9 +815,18 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val from = if (mpv != null) 1f else runCatching { exo?.volume }.getOrNull()
         if (!playing() || from == null || leaving || softPause.busy) return stop()
         softPause.then(from, { v -> if (mpv != null) mpvSound.share(mpv, v) else runCatching { exo?.volume = v } }, { playing() && !leaving }) {
-            if (!isFinishing && !isDestroyed && !leaving) stop() else heldKey = 0
+            if (!isFinishing && !isDestroyed && !leaving) {
+                stop()
+                if (!playing()) stood++
+            } else heldKey = 0
         }
     }
+
+    /**
+     * How often [quietThen] stopped the film: the soft start comes after each, also when it plays again before
+     * the screen has seen it stand (OK twice within a frame or two left it silent).
+     */
+    private var stood by mutableStateOf(0)
 
     private var leaving by mutableStateOf(false)
     private var passingBack = false

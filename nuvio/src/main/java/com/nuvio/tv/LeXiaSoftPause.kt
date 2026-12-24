@@ -22,7 +22,9 @@ class LeXiaSoftPause(private val later: (Long, () -> Unit) -> Unit) {
         for (i in 1..STEPS) later(i * STEP_MS) { set(from * (STEPS - i) / STEPS) }
         later(STEPS * STEP_MS + 10L) {
             go()
-            later(BACK_MS) {
+            // It stands: played again at once, its sound comes back by the player's own soft start.
+            if (!playing()) busy = false
+            else later(BACK_MS) {
                 busy = false
                 if (playing()) set(1f)
             }
