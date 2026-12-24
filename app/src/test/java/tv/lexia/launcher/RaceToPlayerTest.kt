@@ -4,9 +4,11 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.graphics.SurfaceTexture
+import android.media.AudioTrack
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
@@ -46,6 +48,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.MediaCodecInfoBuilder
 import org.robolectric.shadows.ShadowAudioTrack
 import org.robolectric.shadows.ShadowChoreographer
@@ -65,8 +71,32 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class, shadows = [RaceToPlayerTest.Speaker::class])
 class RaceToPlayerTest {
+    /**
+     * A speaker that plays at the clock's pace, as a TV's. Robolectric's has played whatever is written the moment it
+     * comes: whenever playback began before all of the film's sound was handed over, the film was over at once
+     * (pr-build, 24 Aralık; never here on its own, always at the end of the whole run).
+     */
+    @Implements(AudioTrack::class)
+    class Speaker : ShadowAudioTrack() {
+        @RealObject private lateinit var track: AudioTrack
+        private var played = 0.0
+        private var at = 0L
+
+        private fun playedSoFar(): Int {
+            val now = SystemClock.uptimeMillis()
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) played = minOf(played + (now - at) * track.sampleRate / 1000.0, super.getPlaybackHeadPosition().toDouble())
+            at = now
+            return played.toInt()
+        }
+
+        @Implementation public override fun getPlaybackHeadPosition(): Int = playedSoFar()
+        @Implementation public override fun play() { playedSoFar(); super.play() }
+        @Implementation fun pause() { playedSoFar(); Shadow.directlyOn<Any, AudioTrack>(track, AudioTrack::class.java, "pause") }
+        @Implementation public override fun flush() { super.flush(); played = 0.0 }
+    }
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val loopback: InetAddress = InetAddress.getByName("127.0.0.1")
     private val film = javaClass.getResourceAsStream("/oynatma/film.mp4")!!.readBytes()
@@ -253,8 +283,6 @@ class RaceToPlayerTest {
         assertTrue(stood(), ready)
         val screen = Surface(SurfaceTexture(0))
         val player = model.exoPlayer!!.apply {
-            // On a slow machine the short film was over between two looks (pr-build, 24 Aralık): it starts again instead.
-            repeatMode = Player.REPEAT_MODE_ONE
             setVideoSurface(screen)
         }
         val frames = generateSequence<Class<*>>(player.javaClass) { it.superclass }
