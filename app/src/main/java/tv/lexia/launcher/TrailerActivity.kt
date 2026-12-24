@@ -65,6 +65,8 @@ class TrailerActivity : Activity() {
         private const val GLOW_ALPHA = 0.45f
         /** How bright the film's picture stays while its trailer loads (the words over it stay readable). */
         private const val STILL_ALPHA = 0.7f
+        /** How long the last sound takes to go down when a trailer is cut before the channel's own card. */
+        private const val END_FADE_MS = 350L
         private const val EXTRA_ID = "id"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_LIST = "list"
@@ -471,6 +473,9 @@ class TrailerActivity : Activity() {
                     if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
                     openedAt = 0L
                     fadeVolume(shownSource?.level ?: 1f, 1600)
+                } else if (paused) {
+                    endFading = false
+                    fadeVolume(shownSource?.level ?: 1f, 220)
                 }
                 onPlaying()
             } else {
@@ -533,8 +538,20 @@ class TrailerActivity : Activity() {
         if (left <= 0) {
             p.playWhenReady = false
             showEnd()
-        } else if (left < 500) handler.postDelayed(cutSoon, left)
+            return
+        }
+        // Its last sound goes down with the cut, not off like a switch; gone back, it is heard again.
+        if (left <= END_FADE_MS && !endFading) {
+            endFading = true
+            fadeVolume(0f, left)
+        } else if (left > 1_000 && endFading) {
+            endFading = false
+            fadeVolume(src.level, 300)
+        }
+        if (left < 500 + END_FADE_MS) handler.postDelayed(cutSoon, if (left > END_FADE_MS) left - END_FADE_MS else left)
     }
+
+    private var endFading = false
 
     /** Just as the card would come up: the clock looks twice a second only. */
     private val cutSoon = Runnable { cutEndCard() }
@@ -962,6 +979,7 @@ class TrailerActivity : Activity() {
         nativeStarted = false
         pendingStart = startSec
         volumeFade?.cancel()
+        endFading = false
         player.volume = 0f
         // Past the channel's own logo (Box Office Türkiye).
         player.setMediaSource(media, maxOf(startSec * 1000L, TrailerTrim.start(source.channel, source.title)))
@@ -988,6 +1006,25 @@ class TrailerActivity : Activity() {
             duration = ms
             addUpdateListener { exo?.volume = it.animatedValue as Float }
             start()
+        }
+    }
+
+    /** Yumuşak duraklatma, as in the film player: the sound goes down in under a tenth of a second, then it stops. */
+    private val softPause = com.nuvio.tv.LeXiaSoftPause { ms, run -> handler.postDelayed(run, ms) }
+
+    private fun pauseNative() {
+        val p = exo ?: return
+        // Nothing to hear yet: at once.
+        if (!p.isPlaying || p.volume <= 0f) {
+            p.playWhenReady = false
+            return
+        }
+        val source = shownSource
+        val full = source?.level ?: 1f
+        volumeFade?.cancel()
+        softPause.then(p.volume / full, { if (volumeFade?.isRunning != true) exo?.volume = it * full }, { exo?.isPlaying == true }) {
+            // The next trailer may have come in between.
+            if (shownSource === source) exo?.playWhenReady = false
         }
     }
 
@@ -1184,8 +1221,13 @@ class TrailerActivity : Activity() {
             var ending=false;
             function left(){return cut>0&&player&&player.getPlayerState()===1?cut-player.getCurrentTime():99;}
             function atEnd(){try{if(left()<=0.05){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}}
+            // Its last sound goes down with the cut (low), not off like a switch; gone back, it is heard again.
+            var low=false;
+            function heard(){if(low){low=false;fadeTo(100,300);}}
             // Looked at once a second; in the last one, just as the card would come up.
-            setInterval(function(){sized();atEnd();try{var l=left();clearTimeout(soon);if(l<1.1)soon=setTimeout(atEnd,l*1000);}catch(x){}},1000);
+            function lastLook(){clearTimeout(soon);var l=left();if(l<=0.05){atEnd();return;}
+              if(l<=0.35&&!low){low=true;fadeTo(0,l*1000);}soon=setTimeout(lastLook,(l>0.35?l-0.35:l)*1000);}
+            setInterval(function(){sized();atEnd();try{var l=left();if(l>1)heard();if(l<1.1)lastLook();else clearTimeout(soon);}catch(x){}},1000);
             var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
             function mk(i,v,start){
               var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
@@ -1229,20 +1271,26 @@ class TrailerActivity : Activity() {
               fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
             // Paused while nothing comes, YouTube goes on telling that it waits (3): the viewer's pause is kept in flHeld.
             function going(){var s=player.getPlayerState();return s===1||(s===3&&!flHeld);}
-            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going()){flHeld=true;player.pauseVideo();}}
-            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;flHeld=false;player.playVideo();}
+            // Yumuşak duraklatma: the sound goes down first, in under a tenth of a second, and comes up again as softly.
+            var hush=null;
+            function hushed(){clearInterval(hush);hush=null;}
+            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going()&&!hush){flHeld=true;clearInterval(fading);
+              var p=player,k=0,v=100;try{v=p.getVolume();}catch(x){}
+              hush=setInterval(function(){k++;try{p.setVolume(Math.round(v*(4-k)/4));}catch(x){}if(k>3){hushed();p.pauseVideo();}},20);}}
+            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;flHeld=false;player.playVideo();if(faded)fadeTo(aim,250);}
             function toggle(){if(!player)return;if(flow||going())pauseNow();else playNow();}
             // Left (Home, another app) and back: a wait goes on where it was.
-            function rest(){if(!player)return false;if(flow)flSeq++;else if(!going())return false;player.pauseVideo();return true;}
+            function rest(){if(!player)return false;if(hush){hushed();player.pauseVideo();return false;}if(flow)flSeq++;else if(!going())return false;player.pauseVideo();return true;}
             function goOn(){if(!player)return;if(flow>1)flHold(player);else if(flow)flGather(player);else playNow();}
-            function halt(){lexiaReset(player);if(player)player.stopVideo();}
+            function halt(){hushed();lexiaReset(player);if(player)player.stopVideo();}
             function seek(s){if(!player||flow>1)return;var waits=flow>0,now=lexiaAt(player),t=Math.max(from,now+s);if(to>0)t=Math.min(t,to-1);
               if(t<flBase||t>now+flAhead(player,now))flBase=t;
               if(waits){flFree(player);flLoudAgain(player);}
+              if(cut-t>1)heard();
               flMine=true;lexiaJump(player,t);if(waits)player.playVideo();}
             // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
             function place(){return (player&&player.getDuration)?(lexiaAt(player)+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
-            function play(v){lexiaReset(player);document.title='';faded=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v){hushed();lexiaReset(player);document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1842,13 +1890,14 @@ class TrailerActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
                 // A held OK does not flicker between play and pause (as in the film player).
                 if (event.repeatCount > 0) return true
-                if (nativeMode) exo?.let { it.playWhenReady = !it.playWhenReady } else web?.evaluateJavascript("toggle()", null)
+                if (nativeMode) exo?.let { if (it.playWhenReady) pauseNative() else it.playWhenReady = true }
+                else web?.evaluateJavascript("toggle()", null)
             }
             // Play and Pause keys only play or only pause, as in the film player.
             KeyEvent.KEYCODE_MEDIA_PLAY ->
                 if (nativeMode) exo?.playWhenReady = true else web?.evaluateJavascript("playNow()", null)
             KeyEvent.KEYCODE_MEDIA_PAUSE ->
-                if (nativeMode) exo?.playWhenReady = false else web?.evaluateJavascript("pauseNow()", null)
+                if (nativeMode) pauseNative() else web?.evaluateJavascript("pauseNow()", null)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> skip(-step)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> skip(step)
             KeyEvent.KEYCODE_DPAD_UP -> if (buttons.childCount > 0) { enterButtons(); return true }
@@ -2120,7 +2169,7 @@ class TrailerActivity : Activity() {
     }
 
     private fun pausePlayer() {
-        if (nativeMode) exo?.playWhenReady = false
+        if (nativeMode) pauseNative()
         else web?.evaluateJavascript("pauseNow()", null)
     }
 
@@ -2841,7 +2890,8 @@ class TrailerActivity : Activity() {
         // Leaving (Home, another app): stop the sound, keep the place.
         if (!done) savePlace()
         exo?.let {
-            resumeOnReturn = nativeMode && it.playWhenReady
+            // Paused by the viewer a moment ago (its sound still going down): it stays paused.
+            resumeOnReturn = nativeMode && it.playWhenReady && !softPause.busy
             it.playWhenReady = false
         }
         // The embedded player stops too (it would keep playing unseen behind Home and tire the TV).
@@ -2857,8 +2907,8 @@ class TrailerActivity : Activity() {
         super.onResume()
         if (curtainClosedForFilm) {
             curtainClosedForFilm = false
-            exo?.volume = shownSource?.level ?: 1f
-            web?.evaluateJavascript("try{if(player)player.setVolume(100);}catch(x){}", null)
+            fadeVolume(shownSource?.level ?: 1f, 300)
+            web?.evaluateJavascript("try{low=false;fadeTo(100,300);}catch(x){}", null)
             curtainOpen = false
             openCurtain()
         }
