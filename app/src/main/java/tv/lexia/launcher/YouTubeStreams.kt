@@ -33,7 +33,9 @@ internal class TrailerSource(
      * Where YouTube's end screen starts (ms; 0 unknown): the studio's "abone ol" / "SUBSCRIBE" card
      * is drawn into the last seconds, so the trailer ends there (TV photo, 20 Aralık: Netflix card).
      */
-    val endAt: Long = 0L
+    val endAt: Long = 0L,
+    /** How loud to play it, so every trailer is as loud as the next ([YouTubeStreams.level]). */
+    val level: Float = 1f
 )
 
 /**
@@ -255,10 +257,10 @@ internal object YouTubeStreams {
                 val subtitles = turkishSubtitles(more) ?: continue
                 if (!hasLines(subtitles, other.userAgent)) continue
                 return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
-                    found.height, found.title, found.turkishAudio, found.channel, found.endAt)
+                    found.height, found.title, found.turkishAudio, found.channel, found.endAt, found.level)
             }
             return TrailerSource(found.video, found.audio, found.hls, found.userAgent, null,
-                found.height, found.title, found.turkishAudio, found.channel, found.endAt)
+                found.height, found.title, found.turkishAudio, found.channel, found.endAt, found.level)
         }
         return null
     }
@@ -415,17 +417,33 @@ internal object YouTubeStreams {
                 compareBy<JSONObject> { if (text(it, "mimeType").startsWith("audio/mp4")) 0 else 1 }
                     .thenByDescending { it.optLong("bitrate") }
             ).first()
-            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel, endAt)
+            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel, endAt, level(answer, sound))
         }
 
         val list = text(data, "hlsManifestUrl")
-        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel, endAt = endAt)
+        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel, endAt = endAt, level = level(answer, null))
 
         val single = items(data.optJSONArray("formats"))
             .filter { text(it, "url").startsWith("https://") && text(it, "mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
             ?: return null
-        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel, endAt = endAt)
+        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel, endAt = endAt, level = level(answer, single))
+    }
+
+    /**
+     * Fragman sesi (24 Aralık): how loud to play it, so every trailer is as loud as the next. YouTube
+     * measures each video and its own player turns the loud ones down to one level; played directly
+     * they came as they were uploaded, some twice as loud as others. The [sound]'s own measure first,
+     * then the video's. Quiet ones stay as they are, as on YouTube.
+     */
+    internal fun level(answer: JSONObject, sound: JSONObject?): Float {
+        val video = answer.optJSONObject("playerConfig")?.optJSONObject("audioConfig")
+        val over = sequenceOf(
+            sound?.optDouble("loudnessDb"),
+            video?.optDouble("loudnessDb"),
+            video?.let { it.optDouble("trackAbsoluteLoudnessLkfs") - it.optDouble("loudnessTargetLkfs", -14.0) }
+        ).firstOrNull { it != null && it.isFinite() } ?: return 1f
+        return Math.pow(10.0, -over.coerceIn(0.0, 20.0) / 20).toFloat()
     }
 
     /** Where YouTube's end screen begins, in ms; 0 when the video has none. */

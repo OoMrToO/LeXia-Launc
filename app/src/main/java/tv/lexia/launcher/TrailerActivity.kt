@@ -470,7 +470,7 @@ class TrailerActivity : Activity() {
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
                     if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
                     openedAt = 0L
-                    fadeVolume(1f, 1600)
+                    fadeVolume(shownSource?.level ?: 1f, 1600)
                 }
                 onPlaying()
             } else {
@@ -2857,7 +2857,7 @@ class TrailerActivity : Activity() {
         super.onResume()
         if (curtainClosedForFilm) {
             curtainClosedForFilm = false
-            exo?.volume = 1f
+            exo?.volume = shownSource?.level ?: 1f
             web?.evaluateJavascript("try{if(player)player.setVolume(100);}catch(x){}", null)
             curtainOpen = false
             openCurtain()

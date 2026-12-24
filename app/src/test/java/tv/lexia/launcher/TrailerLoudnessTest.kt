@@ -1,0 +1,58 @@
+package tv.lexia.launcher
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Fragman sesi (24 Aralık): every trailer as loud as the next, the way YouTube's own player evens them out. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class TrailerLoudnessTest {
+    /** An answer of YouTube's player service, as it came on 24 Aralık (the fields that matter here). */
+    private fun answer(sound: JSONObject.() -> Unit = {}, audio: JSONObject? = null, hls: Boolean = false) = JSONObject()
+        .put("playabilityStatus", JSONObject().put("status", "OK"))
+        .put("videoDetails", JSONObject().put("title", "Ray Gunn | Fragman").put("author", "Netflix Türkiye"))
+        .apply { if (audio != null) put("playerConfig", JSONObject().put("audioConfig", audio)) }
+        .put("streamingData", JSONObject().apply {
+            if (hls) put("hlsManifestUrl", "https://h")
+            else put("adaptiveFormats", JSONArray()
+                .put(JSONObject().put("url", "https://v").put("mimeType", "video/mp4; codecs=\"avc1.640028\"").put("height", 1080).put("width", 1920))
+                .put(JSONObject().put("url", "https://a").put("mimeType", "audio/mp4; codecs=\"mp4a.40.2\"").put("bitrate", 129000).apply(sound)))
+        })
+
+    private fun level(answer: JSONObject) = YouTubeStreams.pick(answer, "ua", 1080, { true })!!.level
+
+    @Test fun aLoudTrailerComesDownToTheOthers() {
+        // 6 dB over YouTube's level: half as loud.
+        assertEquals(0.5f, level(answer({ put("loudnessDb", 6.02) })), 0.005f)
+        assertEquals(0.892f, level(answer({ put("loudnessDb", 0.99) })), 0.005f)
+    }
+
+    @Test fun aQuietOneAndAnUnmeasuredOneStayAsTheyAre() {
+        assertEquals(1f, level(answer({ put("loudnessDb", -7.4) })), 0f)
+        assertEquals(1f, level(answer()), 0f)
+        assertEquals(1f, level(answer(audio = JSONObject())), 0f)
+    }
+
+    @Test fun theVideosOwnMeasureWhenTheSoundHasNone() {
+        assertEquals(0.5f, level(answer(audio = JSONObject().put("loudnessDb", 6.02))), 0.005f)
+        // One of YouTube's apps gets only the measured loudness and the level it is brought to.
+        val absolute = JSONObject().put("trackAbsoluteLoudnessLkfs", -8.0).put("loudnessTargetLkfs", -14)
+        assertEquals(0.501f, level(answer(audio = absolute)), 0.005f)
+        assertEquals(0.501f, level(answer(audio = absolute, hls = true)), 0.005f)
+    }
+
+    @Test fun aStrangeMeasureNeverSilencesATrailer() {
+        assertEquals(0.1f, level(answer({ put("loudnessDb", 400) })), 0.001f)
+        assertEquals(1f, level(answer({ put("loudnessDb", "NaN") })), 0f)
+    }
+
+    @Test fun behindThePagesTheSameSoftenedLevel() {
+        val loud = TrailerSource("https://v", null, false, "ua", null, 1080, level = 0.5f)
+        assertEquals(HeroTrailer.loud(null) * 0.5f, HeroTrailer.loud(loud), 0.001f)
+    }
+}
