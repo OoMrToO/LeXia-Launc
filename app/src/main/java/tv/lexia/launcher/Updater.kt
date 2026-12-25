@@ -227,8 +227,10 @@ object Updater {
         Thread {
             // A session made but not handed to Android is given up at once (it holds a 100 MB copy).
             var session = -1
+            var withHints = false
             try {
                 val apk = download(link, java.io.File(app.cacheDir, "update.apk")) { pct -> screen.post { screen.say("İndiriliyor %$pct") } }
+                val hints = SpeedHints.fetch(app, java.io.File(app.cacheDir, "update.dm"))
                 // An update that started by itself waits for the home screen: the install restarts LeXia,
                 // which must not happen under a film started while it was downloading (at most 12 hours).
                 if (auto) {
@@ -272,16 +274,25 @@ object Updater {
                         apk.inputStream().use { it.copyTo(out, 64 * 1024) }
                         s.fsync(out)
                     }
+                    // The same name as the APK's, or Android does not see that they belong together.
+                    if (hints != null) {
+                        s.openWrite("update.dm", 0, hints.length()).use { out ->
+                            hints.inputStream().use { it.copyTo(out) }
+                            s.fsync(out)
+                        }
+                        withHints = true
+                    }
                     apk.delete()
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                    val intent = Intent(app, InstallReceiver::class.java)
+                    val intent = Intent(app, InstallReceiver::class.java).putExtra(SpeedHints.EXTRA, withHints)
                     val pi = PendingIntent.getBroadcast(app, id, intent, flags)
                     s.commit(pi.intentSender)
                 }
                 session = -1
                 screen.post { screen.say("Kuruluyor…") }
             } catch (e: Exception) {
+                if (withHints) SpeedHints.refused(app)
                 if (session >= 0) try {
                     app.packageManager.packageInstaller.abandonSession(session)
                 } catch (x: Exception) {
@@ -296,6 +307,7 @@ object Updater {
                 installNow = false
                 // A failed or finished try leaves no 100 MB file behind.
                 java.io.File(app.cacheDir, "update.apk").delete()
+                java.io.File(app.cacheDir, "update.dm").delete()
                 // After the last word above (posted before this) was said.
                 screen.post { screen.close() }
             }

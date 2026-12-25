@@ -33,6 +33,7 @@ epSeen set
 error:$address text
 fav set
 genres set
+hintsRefused text
 history set
 history_ordered text
 glass int

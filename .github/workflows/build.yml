@@ -125,6 +125,8 @@ jobs:
           cp app/build/outputs/apk/full/release/app-full-release.apk app.apk
           cp app/build/outputs/apk/full/release/app-full-release.apk app-${{ github.run_number }}.apk
           cp app/build/outputs/apk/setup/release/app-setup-release.apk kur.apk
+          # The list of code the TV compiles while it installs the update (SpeedHints.kt).
+          python3 scripts/speed_hints.py app/build/outputs/apk/full/release . || echo "::warning::Hazırlık listesi hazırlanamadı."
           echo "${{ github.run_number }}" > version.txt
       # Both APKs signed (v2) with LeXia's certificate, and with this run's number, before anything
       # is published: an unsigned or differently signed APK never reaches the TV.
@@ -168,6 +170,8 @@ jobs:
             app.apk
             kur.apk
             version.txt
+            app-28.dm
+            app-31.dm
 
   publish:
     needs: build
