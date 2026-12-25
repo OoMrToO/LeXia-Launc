@@ -129,7 +129,6 @@ class Prefs(ctx: Context) {
     var heroTrailerSound: Boolean get() = bool("heroTrailerSound", true); set(v) = putBool("heroTrailerSound", v)
     var ambience: Boolean get() = bool("ambience", true); set(v) = putBool("ambience", v)
     /** "Şu an sinemalarda" and "Yakında vizyonda" rows. */
-    var cinema: Boolean get() = bool("cinema", true); set(v) = putBool("cinema", v)
     /** Chosen city; empty means detect from the connection. */
     var city: String get() = str("city"); set(v) = putStr("city", v)
     var cityLat: Float get() = p.getFloat("lat", 0f); set(v) = p.edit().putFloat("lat", v).apply()
@@ -260,6 +259,11 @@ class Prefs(ctx: Context) {
             if (!bool("contRowAdded", false)) {
                 set.add("cont")
                 p.edit().putStringSet("hiddenRows", HashSet(set)).putBoolean("contRowAdded", true).apply()
+            }
+            // "Sinema köşesi" was kept apart from the rows it hides: it is the same two rows now, once.
+            if (!bool("cinema", true)) {
+                set += listOf("cinema", "soon")
+                p.edit().putStringSet("hiddenRows", HashSet(set)).remove("cinema").apply()
             }
             return set
         }

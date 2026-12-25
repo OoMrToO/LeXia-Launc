@@ -798,7 +798,7 @@ class MainActivity : Activity() {
         homePill.isLongClickable = true
         homePill.setOnClickListener { HomeGuide.open(this) }
         homePill.setOnLongClickListener {
-            Dialogs.confirm(this, "Hatırlatma kapansın mı?", "İstediğin zaman Ayarlar › Ana Sayfa tuşunu yönlendir'den kurabilirsin.") {
+            Dialogs.confirm(this, "Hatırlatma kapansın mı?", "İstediğin zaman Ayarlar › Açılış ve kumanda'dan ayarlayabilirsin.") {
                 prefs.homeNudgeOff = true
                 refreshHomeNudge()
             }
@@ -809,6 +809,8 @@ class MainActivity : Activity() {
         // An update waiting: in sight even at rest.
         updateCapsule = UpdateCapsule(ui)
         updateCapsule.view.setOnClickListener { startUpdate() }
+        // Its light goes past its own edge.
+        cluster.clipChildren = false
         cluster.addView(updateCapsule.view)
 
         // No internet: the network button shows (it opens the TV's network settings); online it is not needed.
@@ -1248,8 +1250,8 @@ class MainActivity : Activity() {
         topShelf.visibility = vis("top", top10.isNotEmpty() && on)
         tvShelf.visibility = vis("tv", top10tv.isNotEmpty() && on)
         netflixShelf.visibility = vis("netflix", netflixList.isNotEmpty() && on)
-        cinemaShelf.visibility = vis("cinema", cinema.isNotEmpty() && on && prefs.cinema)
-        soonShelf.visibility = vis("soon", soon.isNotEmpty() && on && prefs.cinema)
+        cinemaShelf.visibility = vis("cinema", cinema.isNotEmpty() && on)
+        soonShelf.visibility = vis("soon", soon.isNotEmpty() && on)
         for (i in 0 until 3) genreShelves[i].visibility = vis("g${i + 1}", genreShown.size > i && on)
         // Empty Listem shows a card that says how to fill it, while there are films to add.
         shelf.visibility = vis("list", prefs.watchlist.isNotEmpty() || (on && top10.isNotEmpty()))
@@ -6487,8 +6489,8 @@ class MainActivity : Activity() {
         prefs.liteAsked = true
         Dialogs.confirm(
             this, "Hafif mod açılsın mı?",
-            "Bu TV'nin belleği az. Hafif mod eğilme, ışık ve bulanık cam efektlerini kapatır; " +
-                "LeXia daha akıcı gezer. İstediğin zaman Ayarlar › Hız ve bakım › Hafif mod'dan değiştirebilirsin."
+            "Bu TV'nin belleği az. Hafif mod ışık ve bulanıklık gibi süsleri kapatır, gezinmek daha akıcı olur. " +
+                "İstediğin zaman Ayarlar › Sorun giderme'den değiştirebilirsin."
         ) {
             prefs.lite = true
             Fx.lite = true

@@ -44,9 +44,20 @@ class UpdateCapsuleTest {
         row.getChildAt(0).requestFocus()
     }
 
-    @After fun back() { Fx.lite = false }
+    @After fun back() {
+        Fx.lite = false
+        ShadowChoreographer.setPaused(false)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
+    }
 
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    /** Its pictures are drawn on another thread; without them it does not come in. */
+    private fun lit() {
+        val end = System.nanoTime() + 20_000_000_000L
+        while (view.tag != UpdateCapsule.LIT && System.nanoTime() < end) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
+        assertEquals("no light", UpdateCapsule.LIT, view.tag)
+    }
 
     /** Frames come every 16 ms of the clock [pass] moves; by default each frame moves it itself and an animation is over at once. */
     private fun realFrames() {
@@ -67,6 +78,7 @@ class UpdateCapsuleTest {
     private fun light(c: Int) = Color.red(c) + Color.green(c) + Color.blue(c)
 
     @Test fun noLineRoundTheGlass() {
+        Fx.lite = true
         capsule.waiting(260)
         pass(2_000)
         val b = picture()
@@ -88,21 +100,24 @@ class UpdateCapsuleTest {
             for (i in 0..1) assertEquals(text, 0, view.layout.getEllipsisCount(i))
         }
         capsule.waiting(260)
-        fits("Güncelleme geldi\nSürüm 260")
+        fits("Güncelleme geldi\nYeni sürüm hazır")
         capsule.progress("Hazırlanıyor", 260)
-        fits("Güncelleme hazırlanıyor…\nSürüm 260")
+        fits("Güncelleme iniyor\nHazırlanıyor…")
         capsule.progress("İndiriliyor %42", 260)
-        fits("Güncelleme indiriliyor\nSürüm 260  ·  %42")
+        fits("Güncelleme iniyor\n%42")
         capsule.progress(Updater.READY_TEXT, 260)
-        fits("Güncelleme hazır\nBirazdan kurulacak")
+        fits("Güncelleme indi\nBirazdan kurulacak")
         capsule.progress("Tekrar dene", 260)
-        fits("Güncelleme\nTekrar dene")
+        fits("Güncelleme durdu\nOK'e bas, yeniden dene")
+        capsule.progress("Kuruluyor…", 260)
+        fits("Kuruluyor\nLeXia yeniden açılacak")
     }
 
     @Test fun comesInOnceThenStandsStill() {
         capsule.waiting(260)
         assertTrue(view.alpha < 1f)
-        pass(2_000)
+        lit()
+        pass(4_000)
         assertEquals(1f, view.alpha)
         assertEquals(0f, view.translationX)
         val still = picture()
@@ -111,6 +126,85 @@ class UpdateCapsuleTest {
         assertEquals(1f, view.alpha)
         pass(500)
         assertTrue(still.sameAs(picture()))
+    }
+
+    /** How far the glass reaches in the middle row. */
+    private fun reach(b: Bitmap) = (b.width - 1 downTo 0).first { Color.alpha(b.getPixel(it, b.height / 2)) > 60 }
+
+    /** The lens lights up alone and its light opens the note (kullanıcı, 25 Aralık: Makinist ışığı). */
+    @Test fun itOpensOutOfItsLens() {
+        realFrames()
+        capsule.waiting(260)
+        lit()
+        pass(200)
+        assertTrue("${reach(picture())}", reach(picture()) < view.width * 0.6f)
+        assertEquals(0, Color.alpha(view.currentTextColor))
+        pass(4_000)
+        assertTrue("${reach(picture())} ${view.width}", reach(picture()) > view.width - 10)
+        assertEquals(C.TEXT, view.currentTextColor)
+    }
+
+    /** Gone and back while its light is still being drawn: it comes in all the same. */
+    @Test fun itComesWhenItsLightIsReadyLater() {
+        capsule.waiting(260)
+        capsule.hide()
+        capsule.waiting(260)
+        lit()
+        pass(4_000)
+        assertEquals(1f, view.alpha)
+        assertEquals(View.VISIBLE, view.visibility)
+    }
+
+    /** Under the remote it says what OK does, and the bar does not move for it. */
+    @Test fun chosenItSaysWhatOkDoes() {
+        capsule.waiting(260)
+        pass(2_000)
+        val wide = view.width
+        view.isFocusableInTouchMode = true
+        view.requestFocus()
+        pass(2_000)
+        assertEquals("Güncelleme geldi\nKurmak için OK'e bas", view.text.toString())
+        assertEquals(wide, view.width)
+        for (i in 0..1) assertEquals(0, view.layout.getEllipsisCount(i))
+        (view.parent as ViewGroup).getChildAt(0).requestFocus()
+        pass(500)
+        assertEquals("Güncelleme geldi\nYeni sürüm hazır", view.text.toString())
+        assertEquals(wide, view.width)
+        // As wide in every state: the bar beside it stands still.
+        for (say in listOf("Hazırlanıyor", "İndiriliyor %42", Updater.READY_TEXT, "Kuruluyor…", "Tekrar dene")) {
+            capsule.progress(say, 260)
+            pass(100)
+            assertEquals(say, wide, view.width)
+        }
+    }
+
+    /** The light runs along the glass with the download. */
+    @Test fun theLightGoesAsFarAsTheDownload() {
+        capsule.progress("İndiriliyor %20", 260)
+        lit()
+        pass(100)
+        fun warm(x: Float) = picture().let { b -> (b.height / 4 until b.height * 3 / 4).sumOf { y -> light(b.getPixel((b.width * x).toInt(), y)) } / (b.height / 2) }
+        val dark = warm(0.6f)
+        capsule.progress("İndiriliyor %90", 260)
+        assertTrue("$dark ${warm(0.6f)}", warm(0.6f) > dark + 25)
+        capsule.progress("İndiriliyor %20", 260)
+        assertEquals(dark, warm(0.6f))
+    }
+
+    /** The great number at its end turns from the version here to the new one. */
+    @Test fun theNewVersionStandsAtItsEnd() {
+        Fx.lite = true
+        capsule.waiting(260)
+        lit()
+        pass(100)
+        val first = picture()
+        capsule.waiting(261)
+        pass(100)
+        assertFalse(first.sameAs(picture()))
+        // Unknown yet: no number, and no room kept for one.
+        val wide = view.minWidth
+        capsule.progress("Hazırlanıyor", 0)
+        assertTrue(view.minWidth < wide)
     }
 
     @Test fun leavingOrChoosingMidwayLeavesItWhole() {
@@ -124,9 +218,12 @@ class UpdateCapsuleTest {
         pass(100)
         view.isFocusableInTouchMode = true
         assertTrue(view.requestFocus())
+        assertEquals(C.INK, view.currentTextColor)
+        lit()
+        pass(4_000)
         assertEquals(1f, view.alpha)
         assertEquals(C.INK, view.currentTextColor)
-        assertEquals(Color.WHITE, picture().getPixel(view.width / 2, view.height / 2))
+        assertTrue(light(picture().getPixel(view.width * 6 / 10, 6)) > 740)
     }
 
     @Test fun leavingWhileInstallingStopsTheBreath() {
@@ -138,7 +235,7 @@ class UpdateCapsuleTest {
         assertEquals(1f, view.alpha)
         // Stopped, not only set back: nothing moves later either, the note still says the same.
         assertEquals(setOf(1f), seen().toSet())
-        assertEquals("Kuruluyor…\nSürüm 260", view.text.toString())
+        assertEquals("Kuruluyor\nLeXia yeniden açılacak", view.text.toString())
         assertEquals(View.VISIBLE, view.visibility)
         assertFalse(view.isFocusable)
     }
@@ -165,7 +262,7 @@ class UpdateCapsuleTest {
         pass(600)
         capsule.rest()
         capsule.progress("İndiriliyor %42", 260)
-        assertEquals("Güncelleme indiriliyor\nSürüm 260  ·  %42", view.text.toString())
+        assertEquals("Güncelleme iniyor\n%42", view.text.toString())
         capsule.waiting(260)
         assertTrue(view.isFocusable)
         view.isFocusableInTouchMode = true
@@ -210,18 +307,5 @@ class UpdateCapsuleTest {
         assertEquals(1f, view.alpha)
         capsule.hide()
         assertEquals(View.GONE, view.visibility)
-    }
-
-    @Test fun theRingFillsWithTheDownload() {
-        fun green(): Int {
-            val mark = view.compoundDrawables[0]
-            val b = Bitmap.createBitmap(mark.bounds.width(), mark.bounds.height(), Bitmap.Config.ARGB_8888)
-            mark.draw(Canvas(b))
-            return (0 until b.width).sumOf { x -> (0 until b.height).count { y -> b.getPixel(x, y) == Color.parseColor("#34C759") } }
-        }
-        val filled = listOf("Hazırlanıyor", "İndiriliyor %25", "İndiriliyor %75", "Kuruluyor…").map { capsule.progress(it, 260); green() }
-        assertEquals(0, filled[0])
-        assertEquals(filled.sorted(), filled)
-        assertEquals(4, filled.toSet().size)
     }
 }

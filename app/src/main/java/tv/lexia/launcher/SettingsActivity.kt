@@ -33,7 +33,8 @@ class SettingsActivity : Activity() {
     private class Row(
         val title: String,
         val desc: String = "",
-        val icon: Drawable? = null,
+        /** An app's own icon; loaded away from the screen. */
+        val icon: (() -> Drawable?)? = null,
         val chevron: Boolean = false,
         val value: () -> String = { "" },
         val action: (() -> Unit)? = null,
@@ -44,7 +45,13 @@ class SettingsActivity : Activity() {
         /** The icon of the page this row opens; the big icon on the left turns into it. */
         val pageIcon: Int = 0,
         /** Lines of icon badges under the title (as the source page's), always shown. */
-        val badges: List<List<QualityBadges.Badge>> = emptyList()
+        val badges: List<List<QualityBadges.Badge>> = emptyList(),
+        /** Why this does nothing now ("Hava durumu kapalı"); empty: it works. */
+        val off: () -> String = { "" },
+        /** The light of the page it opens. */
+        val tone: Int = 0,
+        /** The home row it stands for: OK takes it up, ▲ and ▼ carry it. */
+        val carry: String = ""
     ) : Item()
 
     /**
@@ -54,6 +61,8 @@ class SettingsActivity : Activity() {
     private class Page(
         val title: String,
         val iconRes: Int,
+        /** Its faint light; 0 none. */
+        val tone: Int = 0,
         val keys: List<String> = emptyList(),
         val preview: String = "",
         /** What "Varsayılana döndür" also puts back beyond [keys] (settings kept elsewhere). */
@@ -190,6 +199,7 @@ class SettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (carried != null) return putDown()
         if (stack.size > 1) {
             stack.removeAt(stack.size - 1)
             val back = returnFocus.removeAt(returnFocus.size - 1)
@@ -202,6 +212,7 @@ class SettingsActivity : Activity() {
 
     private fun render(focus: Int, animate: Boolean) {
         val page = stack.last()
+        carried = null
         tone(page)
         plate.animate().cancel()
         plate.alpha = 0f
@@ -217,7 +228,7 @@ class SettingsActivity : Activity() {
         refreshers.clear()
         // A page whose facts cannot be read says so instead of closing LeXia.
         val items = try { page.items().toMutableList() } catch (_: Throwable) { mutableListOf() }
-        if (page.keys.isNotEmpty()) {
+        if (page.keys.isNotEmpty() || page.reset != null) {
             items.add(Header("SIFIRLA"))
             items.add(
                 Row(
@@ -250,8 +261,12 @@ class SettingsActivity : Activity() {
         }
         group = null
         refreshValues()
-        val target = rows.getOrNull(focus.coerceIn(0, maxOf(0, rows.size - 1)))
-        target?.requestFocus()
+        // A page opens on its first setting, not on the words above it.
+        val at = if (focus == 0 && items.firstOrNull() is Note && items.any { it is Row }) 1 else focus
+        rows.getOrNull(at.coerceIn(0, maxOf(0, rows.size - 1)))?.let { row ->
+            // The first page is built before the window stands: the remote is put on it then.
+            if (!row.requestFocus()) row.post { if (rows.none { it.hasFocus() }) row.requestFocus() }
+        }
         if (animate) {
             if (focus == 0) scroll.scrollTo(0, 0)
             // Going deeper the new page comes in from the right; going back, from the left.
@@ -373,12 +388,30 @@ class SettingsActivity : Activity() {
             false
         }
         val line = ui.hbox()
+        var picture: Drawable? = null
         if (r.icon != null) {
             val iv = ImageView(this)
-            iv.setImageDrawable(r.icon)
             line.addView(iv, ui.ll(ui.u(48), ui.u(48), right = 22))
+            // Forty apps' icons read one after the other held the page back as it opened.
+            Perf.later("simge:${r.title}") {
+                val d = try { r.icon.invoke() } catch (_: Exception) { null } ?: return@later
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    picture = d
+                    iv.setImageDrawable(d)
+                    if (v.hasFocus()) showIcon(0, d, true)
+                }
+            }
+        }
+        // The first page's rows carry their page's sign, on a small round glass.
+        val sign = if (stack.size == 1 && r.pageIcon != 0) ImageView(this) else null
+        if (sign != null) {
+            sign.setImageResource(r.pageIcon)
+            sign.setPadding(ui.u(13), ui.u(13), ui.u(13), ui.u(13))
+            line.addView(sign, ui.ll(ui.u(54), ui.u(54), right = 24))
         }
         val title = ui.text(r.title, 28, C.TEXT, 500)
+        v.tag = r
         title.maxLines = 1
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         line.addView(title, ui.ll(0, ui.wrap, weight = 1f))
@@ -398,8 +431,10 @@ class SettingsActivity : Activity() {
         for ((i, m) in marks.withIndex()) v.addView(m, ui.ll(ui.match, ui.wrap, top = if (i == 0) -10 else 0, bottom = 14))
         val desc = ui.text(r.desc, 20, Color.argb(160, 11, 11, 13), 400)
         desc.setLineSpacing(0f, 1.25f)
+        desc.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED // no single word left on the second line
         desc.visibility = View.GONE
-        v.addView(desc, ui.ll(ui.match, ui.wrap, bottom = 24, top = -6))
+        // Under the title, not under the sign before it.
+        v.addView(desc, ui.ll(ui.match, ui.wrap, left = if (sign != null) 78 else if (r.icon != null) 70 else 0, bottom = 24, top = -6))
 
         val segFits = r.choices?.let { c -> c.size in 3..4 && c.sumOf { it.length } <= 34 } == true
         var focused = false
@@ -418,8 +453,19 @@ class SettingsActivity : Activity() {
         }
         fun show() {
             // A value that cannot be read leaves the row blank; the page stays open.
-            val s = try { r.value() } catch (_: Throwable) { "" }
-            if (focused && segFits) {
+            val why = why(r)
+            val s = why.ifEmpty { try { r.value() } catch (_: Throwable) { "" } }
+            // What does nothing now stands back and says why, instead of pretending to work.
+            val back = if (why.isEmpty()) 1f else if (focused) 0.62f else 0.45f
+            title.alpha = back
+            value.alpha = back
+            if (r.carry.isNotEmpty() && carried == r.carry) {
+                seg.visibility = View.GONE
+                value.visibility = View.VISIBLE
+                value.text = "▲ ▼ taşı  ·  OK bırak"
+                return
+            }
+            if (focused && segFits && why.isEmpty()) {
                 value.visibility = View.GONE
                 seg.visibility = View.VISIBLE
                 buildSeg()
@@ -428,7 +474,7 @@ class SettingsActivity : Activity() {
             seg.visibility = View.GONE
             value.visibility = View.VISIBLE
             // Choice rows show their arrows only while selected, like tvOS.
-            value.text = if (focused && r.choices != null && s.isNotEmpty()) "‹   $s   ›" else s
+            value.text = if (focused && r.choices != null && s.isNotEmpty() && why.isEmpty()) "‹   $s   ›" else s
         }
         fun style() {
             v.background = null
@@ -437,6 +483,10 @@ class SettingsActivity : Activity() {
             value.setTextColor(if (focused) C.INK else C.TEXT2)
             value.typeface = ui.font(if (focused) 600 else 400)
             chev.setTextColor(if (focused) inkSoft else C.TEXT3)
+            sign?.let {
+                it.setColorFilter(if (focused) C.INK else Color.argb(225, 255, 255, 255), PorterDuff.Mode.SRC_IN)
+                it.background = ui.round(if (focused) Color.argb(18, 11, 11, 13) else Color.argb(26, 255, 255, 255), 27)
+            }
             desc.visibility = if (focused && r.desc.isNotEmpty()) View.VISIBLE else View.GONE
             marks.forEach { it.chosen(focused) }
             show()
@@ -448,17 +498,27 @@ class SettingsActivity : Activity() {
             if (f) {
                 ((v.parent as? View)?.background as? LiquidGlass)?.sweep(Fx.lastDir)
                 glideTo(v)
+                val d = picture
                 when {
-                    r.icon != null -> showIcon(0, r.icon, true)
+                    d != null -> showIcon(0, d, true)
                     r.pageIcon != 0 -> showIcon(r.pageIcon, null, true)
                     else -> showIcon(page.iconRes, null, true)
                 }
+                light(if (r.tone != 0) r.tone else page.tone)
             } else if (plateOn === v) {
                 // Focus left the list rows (a note, a dialog): the plate fades until a row takes it.
                 v.post { if (plateOn === v && !v.hasFocus()) plate.animate().alpha(0f).setDuration(D.FAST).start() }
             }
         }
         val choices = r.choices
+        /** Nothing to do now: the row says why, and the remote is told it was heard. */
+        fun idle(): Boolean {
+            val why = why(r)
+            // A page opens all the same: what is in it can be looked at.
+            if (why.isEmpty() || r.chevron) return false
+            Glass.toast(this, why)
+            return true
+        }
         fun choose(i: Int) {
             if (choices == null || i == sel(r)) return
             r.pick(i)
@@ -472,7 +532,11 @@ class SettingsActivity : Activity() {
                 .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
         }
         v.setOnClickListener {
-            if (choices != null) {
+            if (r.carry.isNotEmpty()) {
+                if (carried == r.carry) putDown() else pickUp(v, r)
+            } else if (idle()) {
+                return@setOnClickListener
+            } else if (choices != null) {
                 if (choices.size == 2) {
                     choose(1 - sel(r).coerceIn(0, 1))
                 } else {
@@ -490,8 +554,14 @@ class SettingsActivity : Activity() {
                 val d = when (code) {
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
                     android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (r.carry.isEmpty() || carried != r.carry) return@setOnKeyListener false
+                        carryTo(v, if (code == android.view.KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                        return@setOnKeyListener true
+                    }
                     else -> return@setOnKeyListener false
                 }
+                if (idle()) return@setOnKeyListener true
                 val next = sel(r) + d
                 if (next in choices.indices) {
                     choose(next)
@@ -508,6 +578,66 @@ class SettingsActivity : Activity() {
         refreshers.add { show() }
         rows.add(v)
         return v
+    }
+
+    /** Why [r] does nothing now; empty: it works. */
+    private fun why(r: Row): String = try { r.off() } catch (_: Throwable) { "" }
+
+    // ---------- Carrying a row ----------
+
+    /** The home row taken up to be carried; null: ▲ and ▼ move the remote as ever. */
+    private var carried: String? = null
+
+    private fun carryRow(v: View): String = (v.tag as? Row)?.carry.orEmpty()
+
+    /** OK on a row of the home screen: it comes up off the page, and ▲ ▼ carry it. */
+    private fun pickUp(v: View, r: Row) {
+        carried = r.carry
+        for (o in listOf(v, plate)) o.animate().scaleX(1.02f).scaleY(1.04f).setDuration(if (Fx.lite) 0 else D.FAST).start()
+        refreshValues()
+        Sound.play()
+    }
+
+    /** It is put down where it stands, and the order is kept. */
+    private fun putDown() {
+        if (carried == null) return
+        carried = null
+        prefs.rowOrder = rows.map { carryRow(it) }.filter { it.isNotEmpty() }
+        for (o in rows + plate) if (o.scaleX != 1f) o.animate().scaleX(1f).scaleY(1f).setDuration(if (Fx.lite) 0 else D.FAST).start()
+        refreshValues()
+        Sound.play()
+    }
+
+    /** One place up or down: the neighbour changes places with [v], which keeps the remote. */
+    private fun carryTo(v: View, d: Int) {
+        val box = v.parent as? LinearLayout ?: return
+        val i = box.indexOfChild(v)
+        val other = box.getChildAt(i + d)?.takeIf { carryRow(it).isNotEmpty() }
+        if (other == null) {
+            v.animate().translationY(ui.uf(8 * d)).setDuration(70).withEndAction { v.animate().translationY(0f).setDuration(120).start() }.start()
+            return
+        }
+        val a = rows.indexOf(v)
+        val b = rows.indexOf(other)
+        rows[a] = other
+        rows[b] = v
+        // Each goes to its new place from where it stood.
+        val was = mapOf(v to v.y, other to other.y)
+        box.removeViewAt(i + d)
+        box.addView(other, i)
+        box.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                box.viewTreeObserver.removeOnPreDrawListener(this)
+                if (!Fx.lite) for ((o, y) in was) {
+                    o.translationY = y - o.top
+                    o.animate().translationY(0f).setDuration(180).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+                }
+                return true
+            }
+        })
+        glideTo(v)
+        v.post { v.requestRectangleOnScreen(android.graphics.Rect(0, -v.height, v.width, v.height * 2)) }
+        Sound.play()
     }
 
     /** The row the plate sits behind. */
@@ -563,20 +693,11 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Each page a faint light of its own (Görünüm violet, Ana ekran red...); the main page none. */
+    /** Each page a faint light of its own (Görünüm violet, Ana ekran red...); the first page none. */
     private fun tone(page: Page) {
-        val c = when {
-            page.title.startsWith("Görünüm") -> Color.parseColor("#8A6CFF")
-            page.title == "Ana ekran" -> Color.parseColor("#E5484D")
-            page.title.startsWith("Fragmanlar") -> Color.parseColor("#C2410C")
-            page.title.startsWith("Platformlar") -> Color.parseColor("#00A8E1")
-            page.title.startsWith("Uygulamalar") -> Color.parseColor("#F5A524")
-            page.title.startsWith("Ekran koruyucu") -> Color.parseColor("#3B5BDB")
-            page.title.startsWith("Güvenlik") -> Color.parseColor("#34C759")
-            page.title == "Satırlar" -> Color.parseColor("#FF4D8D")
-            else -> 0
-        }
+        light(page.tone)
         val base = baseBackground ?: return
+        val c = page.tone
         if (c == 0) {
             rootView.background = base
             return
@@ -587,6 +708,30 @@ class SettingsActivity : Activity() {
         g.gradientRadius = resources.displayMetrics.widthPixels * 0.55f
         g.setGradientCenter(0.18f, 0.5f)
         rootView.background = android.graphics.drawable.LayerDrawable(arrayOf(base, g))
+    }
+
+    /** The light in the big round glass: the chosen page's own, before it is opened. Only the glass is drawn again. */
+    private var lit = 0
+    private var litNow = 0
+    private var lighting: android.animation.ValueAnimator? = null
+
+    private fun light(tone: Int) {
+        val to = if (tone == 0) Color.argb(46, 255, 255, 255) else Color.argb(150, Color.red(tone), Color.green(tone), Color.blue(tone))
+        if (to == lit) return
+        lit = to
+        lighting?.cancel()
+        fun set(c: Int) {
+            litNow = c
+            (disc.background as? GradientDrawable)?.colors = intArrayOf(c, Color.argb(Color.alpha(c) / 4, Color.red(c), Color.green(c), Color.blue(c)))
+        }
+        if (Fx.lite || litNow == 0) return set(to)
+        val mix = android.animation.ArgbEvaluator()
+        val from = litNow
+        lighting = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260
+            addUpdateListener { set(mix.evaluate(it.animatedFraction, from, to) as Int) }
+            start()
+        }
     }
 
     private fun noteView(n: Note): View {
@@ -623,90 +768,101 @@ class SettingsActivity : Activity() {
 
 
     /** An on/off row: left/right or OK switches it. */
-    private fun toggle(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) = Row(
+    private fun toggle(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit, off: () -> String = { "" }) = Row(
         title, desc,
         value = { onOff(get()) },
         choices = listOf("Kapalı", "Açık"),
         selected = { if (get()) 1 else 0 },
-        pick = { set(it == 1) }
+        pick = { set(it == 1) },
+        off = off
     )
 
     /** A row with named values: left/right steps, OK opens the list. */
-    private fun <T> choice(title: String, desc: String, values: List<T>, names: List<String>, get: () -> T, set: (T) -> Unit) = Row(
+    private fun <T> choice(title: String, desc: String, values: List<T>, names: List<String>, get: () -> T, set: (T) -> Unit, off: () -> String = { "" }) = Row(
         title, desc,
         value = { names.getOrElse(values.indexOf(get())) { names.first() } },
         choices = names,
         selected = { values.indexOf(get()).coerceAtLeast(0) },
-        pick = { set(values[it]) }
+        pick = { set(values[it]) },
+        off = off
     )
 
-    private fun sub(title: String, desc: String, page: () -> Page, value: () -> String = { "" }) =
-        Row(title, desc, chevron = true, value = value, action = { push(page()) }, pageIcon = page().iconRes)
+    private fun sub(title: String, desc: String, page: () -> Page, value: () -> String = { "" }, off: () -> String = { "" }) = page().let { p ->
+        Row(title, desc, chevron = true, value = value, action = { push(page()) }, pageIcon = p.iconRes, tone = p.tone, off = off)
+    }
 
+    /**
+     * What is looked for most comes first, each thing in one place, and beside it how it stands now (kullanıcı,
+     * 25 Aralık: "çok karışık herşey orda şuan"). Setting the TV up and mending it come last.
+     */
     private fun mainPage() = Page("Ayarlar", R.drawable.ic_gear) {
         listOf(
-            Header("ANA EKRAN"),
-            Row(
-                "Varsayılan ana ekran yap",
-                "TV açıldığında ve Ana Sayfa tuşuna basıldığında bu ekran gelsin.",
-                value = { if (isDefault()) "Varsayılan" else "Ayarla" },
-                action = { makeDefault() }
-            ),
-            Row(
-                "Ana Sayfa tuşunu yönlendir",
-                "Google TV, Ana Sayfa tuşunu kendi ekranına bağlar. Bir kez açınca tuş LeXia'yı açar; " +
-                    "adım adım gösterir.",
-                value = { onOff(HomeButtonService.isOn(this)) },
-                action = { if (BuildConfig.SETUP) openAccessibility() else HomeGuide.open(this) }
-            ),
-            sub("Google TV için kurulum", "TV izin vermezse bilgisayardan bir kez yapılacak adımlar.", { helpPage() }),
-
-            Header("KİŞİSELLEŞTİR"),
-            // Twelve pages became eight; nothing was removed, each choice is in one place (TV, 29 Kasım).
-            sub("Ana ekran", "Günün filmleri, sinema köşesi, sevdiğin türler, platformlar ve satırların sırası.", { filmsPage() }),
-            sub("Görünüm", "Arka plan, kartlar, cam, yazı boyutu, saat, hava ve sesler.", { lookPage() }),
-            sub("Fragmanlar", "Nerede ve hangi kalitede oynasın, arkada fragman ve sesi.", { trailersPage() }),
-            sub("Oynatma", "Kaynak seçimi, sinema sesi, ses ve altyazı dili.", { playbackTrackingPage() }),
+            Header("İZLERKEN"),
+            sub("Oynatma", "Kaynağı kim seçsin, en düşük kalite ne olsun, sonraki bölüm nasıl başlasın.", { playPage() },
+                value = { if (prefs.playAutoSource) "En iyi kaynak açılır" else "Kaynağı sen seçersin" }),
+            sub("Ses ve altyazı", "Film hangi dilde başlasın; sinema sesi, gece sesi ve altyazının görünümü.", { soundPage() },
+                value = { "Ses: " + LANGUAGES.getValue(prefs.playAudioLang.takeIf { it in LANGUAGES } ?: "") }),
+            sub("Fragmanlar", "Kendiliğinden oynasınlar mı, sesli mi olsunlar, hangi kalitede açılsınlar.", { trailersPage() },
+                value = { if (prefs.heroTrailer && !Fx.lite) "Kendiliğinden oynar" else "Sen açınca oynar" }),
             Row(
                 "Medya kaynakları",
-                "Stremio eklentileri ve sağlayıcı depoları: ekle, aç ya da kapat, dene, kaldır.",
+                "Filmleri bulan eklentiler ve depolar: ekle, aç ya da kapat, dene, kaldır.",
                 chevron = true,
                 value = { sourcesCount },
+                pageIcon = R.drawable.ic_cloud,
+                tone = CYAN,
                 action = {
                     startActivity(Intent(this, MediaAddonsActivity::class.java))
                     overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
                 }
             ),
-            sub("Bildirimler", "Zilde hangi bildirimler çıksın.", { noticesPage() },
-                value = { prefs.noticeOff.size.let { if (it == 0) "Hepsi açık" else "$it tür kapalı" } }),
-            sub("Uygulamalar ve kumanda", "Ana ekrandaki uygulamalar, yerleri ve sırası; kumandanın renkli tuşları.", { appsPage() }),
-            sub("Ekran koruyucu ve uyku", "Ne zaman başlasın, nasıl görünsün, uyku zamanlayıcısı ve gece uykusu.", { sleepPage() },
-                value = { if (Sleep.minutesLeft > 0) "Uyku ${Sleep.endsText(prefs.clock24)}" else if (Sleep.afterPlayback) "Film bitince uyku" else "" }),
 
-            Header("SİSTEM"),
-            sub("Güvenlik", "Ayarları ve uygulama silmeyi PIN ile kilitle.", { safetyPage() },
-                value = { if (prefs.pin.isEmpty()) "" else "Kilitli" }),
-            Row(
-                "Güncellemeleri denetle",
-                "Yüklü sürüm: #${Updater.current}. Yeni sürüm varsa indirip buradan kurar.",
+            Header("EKRAN"),
+            sub("Ana ekran", "Hangi filmler görünsün, satırlar hangi sırayla dursun, uygulamalar nerede olsun.", { homePage() },
+                value = { if (prefs.showPicks) "${Prefs.ROWS.keys.count { it !in prefs.hiddenRows }} satır" else "Filmler kapalı" }),
+            sub("Görünüm", "Arka plan, yazı boyutu, saat, hava durumu ve gezinme sesleri.", { lookPage() },
+                value = { "Yazı: " + TEXT_SIZES[prefs.textSize.coerceIn(0, 3)] }),
+            sub("Bildirimler", "Zilde hangi haberleri görmek istediğin.", { noticesPage() },
+                value = { NOTICES.count { !told(it.first) }.let { if (it == 0) "Hepsi açık" else "${NOTICES.size - it} haber açık" } }),
+            sub("Ekran koruyucu ve uyku", "Kaç dakika sonra başlasın, ne göstersin; TV ne zaman uykuya geçsin.", { sleepPage() },
                 value = {
                     when {
-                        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
-                        updateState.isNotEmpty() -> updateState
-                        Updater.available -> "Yeni sürüm #${Updater.latest}  ·  Kur"
-                        else -> ""
+                        Sleep.minutesLeft > 0 -> "Uyku ${Sleep.endsText(prefs.clock24)}"
+                        Sleep.afterPlayback -> "Film bitince uyku"
+                        prefs.saverMin == 0 -> "Kapalı"
+                        else -> "${prefs.saverMin} dakikada başlar"
                     }
-                },
-                action = { update() }
-            ),
-            toggle(
-                "Otomatik güncelleme",
-                "Yeni sürüm çıkınca kendiliğinden iner; sana yalnızca “Yükle”ye basmak kalır.",
-                { prefs.autoUpdate }, { prefs.autoUpdate = it }
-            ),
-            sub("Hız ve bakım", "Hafif mod, gece hazırlığı, engelli adresler, önbellek, liste yedeği ve sıfırlama.", { carePage() }),
-            sub("Hakkında", "Sürüm ve film listesi bilgileri.", { aboutPage() })
+                }),
+
+            Header("SANA GÖRE"),
+            sub("Zevkin ve platformların", "Sevdiğin türler ve kullandığın platformlar; öneriler bunlara göre gelir.", { tastePage() },
+                value = {
+                    listOfNotNull("${prefs.genres.size} tür".takeIf { prefs.genres.isNotEmpty() }, "${prefs.platforms.size} platform".takeIf { prefs.platforms.isNotEmpty() })
+                        .joinToString("  ·  ").ifEmpty { "Hepsi" }
+                }),
+            sub("Listelerin ve yedeği", "Listem, izlediklerin ve hatırlatmaların; hepsini bir kodla yedekle.", { listsPage() },
+                value = { if (Backup.code(this) == null) "Yedek yok" else "Yedekleniyor" }),
+
+            Header("TV VE LEXIA"),
+            sub("Açılış ve kumanda", "TV açılınca ne gelsin; Ana Sayfa tuşu ve renkli tuşlar ne açsın.", { startPage() },
+                value = { if (HomeButtonService.isOn(this)) "" else "Ana Sayfa tuşu ayarlanmadı" }),
+            sub("Güncelleme ve sürüm", "Yeni sürümü kur; bu TV'nin hangi görüntü ve sesleri oynatabildiğini gör.", { versionPage() },
+                value = { updateValue() }),
+            pinRow(),
+            sub("Sorun giderme", "TV yavaşladıysa, bir film açılmıyorsa ya da LeXia'yı sıfırlamak istersen.", { fixPage() },
+                value = { if (Fx.lite) "Hafif mod açık" else "" })
         )
+    }
+
+    /** Where the update stands, beside its row and on the first page alike. */
+    private fun updateValue(): String = when {
+        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
+        // While downloading/installing (or after a failure) show the progress here too.
+        Updater.busy && updateState.isEmpty() -> Updater.status.ifEmpty { "İndiriliyor…" }
+        updateState.isNotEmpty() && !updateState.startsWith("Yeni sürüm") -> updateState
+        Updater.available -> "Yeni sürüm #${Updater.latest}  ·  Kur"
+        Updater.latest > 0 -> "Güncel"
+        else -> "Sürüm ${Updater.current}"
     }
 
     /** The Nuvio providers that are switched on, to pick the one asked first. */
@@ -716,8 +872,7 @@ class SettingsActivity : Activity() {
         val names = listOf("Yok") + scrapers.map { Names.shown(it.name) }
         return choice(
             "Favori kaynak",
-            "Seçince Oynat önce yalnızca bu kaynakta arar ve bulduğunu liste göstermeden açar; dizide sonraki bölümler de buradan devam eder. " +
-                "Burada bulunamazsa diğer kaynaklar aranır ve liste açılır. Liste Ayarlar › Medya kaynakları'nda açık olan sağlayıcılardır.",
+            "Oynat'a basınca önce yalnızca burada arar, bulursa hemen açar; sonraki bölümler de buradan gelir. Burada yoksa ötekilere bakar.",
             ids, names,
             { prefs.favSource.takeIf { it in ids } ?: "" },
             { id ->
@@ -731,25 +886,26 @@ class SettingsActivity : Activity() {
 
     /** "Ana ekrandaki filmler": opens the page where any of the three kinds is turned on. */
     private fun heroKindsRow() = sub(
-        "Ana ekrandaki filmler", "Ana ekranın büyük alanında hangi filmler dönsün; birden fazlasını seçebilirsin.",
+        BIG, "Üstteki büyük resimde hangi filmler sırayla gelsin; birden fazlasını seçebilirsin.",
         { heroKindsPage() },
         value = {
             val k = prefs.heroKinds
             if (k.size == Prefs.HERO_KINDS.size) "Hepsi" else Prefs.HERO_KINDS.filter { it in k }.joinToString(" + ") { heroKindNames[it] ?: it }
-        }
+        },
+        off = { filmsOff() }
     )
 
-    private fun heroKindsPage() = Page("Ana ekrandaki filmler", R.drawable.ic_film, keys = listOf("heroSource")) {
+    private fun heroKindsPage() = Page(BIG, R.drawable.ic_film, RED, keys = listOf("heroSource")) {
         fun kind(id: String, desc: String) = toggle(heroKindNames.getValue(id), desc, { id in prefs.heroKinds }, { on ->
             val now = prefs.heroKinds
             // At least one kind stays on: the big area is never empty.
             if (on || now.size > 1) prefs.heroKinds = if (on) now + id else now - id
+            else Glass.toast(this, "En az biri açık kalmalı")
         })
         listOf(
-            Note("Seçtiklerin sırayla döner. En az biri açık kalır."),
-            kind("picks", "Her gün seçilen 20 film ve haftanın dizileri."),
-            kind("cinema", "Türkiye'de şu an vizyondaki filmler."),
-            kind("platform", "Netflix, Disney+, Prime Video gibi platformlara yeni gelenler; TV'nde uygulaması kurulu olanlar önce.")
+            kind("picks", "Her gün yenilenen 20 film ve haftanın dizileri."),
+            kind("cinema", "Türkiye'de bugün vizyonda olan filmler."),
+            kind("platform", "Netflix, Disney+, Prime Video gibi platformlara yeni gelenler.")
         )
     }
 
@@ -784,246 +940,283 @@ class SettingsActivity : Activity() {
         subNow ?: (try { LeXiaNuvio.subtitleLookNow(this) } catch (_: Exception) { Triple(0, 120, 5) }).also { subNow = it }
 
     private fun subtitleLookPage() = Page(
-        "Altyazı görünümü", R.drawable.ic_eye, keys = listOf("playSubSize"), preview = "subtitle",
-        reset = { saveLater("hdrSub", 2) { LeXiaNuvio.resetSubtitleLook(applicationContext) }; subNow = Triple(0, 120, 5); subBox = 70; subEdge = 2 }
+        "Altyazı görünümü", R.drawable.ic_cc, AMBER, keys = listOf("playSubSize"), preview = "subtitle",
+        reset = { subtitlesAsNew() }
     ) {
         listOf(
-            Note("Film oynarken altyazılar böyle görünür. Seçtikçe soldaki resimde hemen görürsün."),
             choice(
                 "Stil",
-                "Klasik: beyaz, ince siyah kenarlı. Kutulu: koyu yarı saydam zemin üstünde. Kalın: kalın harf, belirgin kenar. Sarı: eski sinema altyazısı gibi.",
+                "Klasik beyaz ve ince kenarlı; Kutulu koyu bir zeminin üstünde; Kalın iri ve belirgin; Sarı eski sinema altyazısı gibi.",
                 listOf(0, 1, 2, 3), SUB_LOOKS,
                 { subLook().first }, { saveLater("subLook", it) { LeXiaNuvio.setSubtitleLook(applicationContext, it) }; subNow = subLook().copy(first = it) }
             ),
             choice(
-                "Kutu koyuluğu",
-                "Kutulu stilde yazının arkasındaki zeminin ne kadar koyu olacağı. Açık, görüntüyü daha az kapatır; Koyu, parlak sahnelerde bile okunur.",
-                listOf(45, 70, 90), listOf("Açık", "Orta", "Koyu"),
-                { subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it } },
-                { saveLater("subBox", it) { LeXiaNuvio.setSubtitleBox(applicationContext, it) }; subBox = it }
-            ),
-            choice(
-                "Yazı kenarı",
-                "Klasik, Kalın ve Sarı stillerde harflerin çevresindeki siyah çizgi. Kalın kenar açık renkli sahnelerde okumayı kolaylaştırır.",
-                listOf(0, 2, 3), listOf("Yok", "İnce", "Kalın"),
-                { subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it } },
-                { saveLater("subEdge", it) { LeXiaNuvio.setSubtitleEdge(applicationContext, it) }; subEdge = it }
-            ),
-            choice(
                 "Boyut",
-                "Oynatıcıdaki Altyazı ayarı düğmesinden de değişir; orada altyazının zamanlaması da düzeltilebilir.",
+                "Yazının büyüklüğü. Soldaki resimde hemen görürsün.",
                 listOf(0, 1, 2, 3), listOf("Küçük", "Normal", "Büyük", "Çok büyük"),
                 { subLook().second.let { now -> subPercents.indices.minByOrNull { kotlin.math.abs(subPercents[it] - now) } ?: 1 } },
                 { prefs.playSubSize = it; saveLater("subSize", it) { LeXiaNuvio.setSubtitleSize(applicationContext, subPercents[it]) }; subNow = subLook().copy(second = subPercents[it]) }
             ),
             choice(
                 "Konum",
-                "Altyazının ekranın altından ne kadar yukarıda duracağı. Siyah bantlı filmlerde Yüksek, yazıyı görüntünün içine alır.",
+                "Yazının ekranın altından ne kadar yukarıda duracağı. Yüksek, siyah bantlı filmlerde yazıyı görüntünün içine alır.",
                 listOf(0, 1, 2), listOf("Alçak", "Normal", "Yüksek"),
                 { subLook().third.let { now -> SUB_OFFSETS.indices.minByOrNull { kotlin.math.abs(SUB_OFFSETS[it] - now) } ?: 1 } },
                 { saveLater("subOffset", it) { LeXiaNuvio.setSubtitleOffset(applicationContext, SUB_OFFSETS[it]) }; subNow = subLook().copy(third = SUB_OFFSETS[it]) }
             ),
             choice(
+                "Kutu koyuluğu",
+                "Kutulu stilde yazının arkasındaki zemin. Koyu, parlak sahnelerde bile okunur; Açık, görüntüyü daha az kapatır.",
+                listOf(45, 70, 90), listOf("Açık", "Orta", "Koyu"),
+                { subBox ?: LeXiaNuvio.subtitleBox(this).also { subBox = it } },
+                { saveLater("subBox", it) { LeXiaNuvio.setSubtitleBox(applicationContext, it) }; subBox = it },
+                off = { if (subLook().first == 1) "" else "Yalnızca Kutulu stilde" }
+            ),
+            choice(
+                "Yazı kenarı",
+                "Harflerin çevresindeki siyah çizgi. Kalın kenar, açık renkli sahnelerde okumayı kolaylaştırır.",
+                listOf(0, 2, 3), listOf("Yok", "İnce", "Kalın"),
+                { subEdge ?: LeXiaNuvio.subtitleEdge(this).also { subEdge = it } },
+                { saveLater("subEdge", it) { LeXiaNuvio.setSubtitleEdge(applicationContext, it) }; subEdge = it },
+                off = { if (subLook().first == 1) "Kutulu stilde yok" else "" }
+            ),
+            choice(
                 "HDR filmlerde altyazı",
-                "HDR filmlerde beyaz altyazı çok parlak görünür ve göz yorar. Altyazı yalnızca HDR filmlerde biraz kısılır; rengi aynı kalır, diğer filmler etkilenmez.",
+                "HDR filmde beyaz yazı göz alacak kadar parlar; yalnızca o filmlerde biraz kısılır.",
                 listOf(0, 1, 2, 3), listOf("Kapalı", "Hafif kısık", "Kısık", "Belirgin kısık"),
                 { shown("hdrSub") { try { LeXiaNuvio.hdrSubtitleDim(this) } catch (_: Exception) { 2 } } },
                 { saveLater("hdrSub", it) { LeXiaNuvio.setHdrSubtitleDim(applicationContext, it) } }
-            )
+            ),
+            Note("Türkçe harfleri bozuk gelen altyazılar oynarken kendiliğinden düzelir. Altyazı sesten önce ya da sonra geliyorsa oynatıcıda Altyazı düğmesinden kaydırabilirsin.")
         )
     }
 
-    private fun playbackTrackingPage() = Page(
-        "Oynatma", R.drawable.ic_tv,
-        keys = listOf("favSource", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "nuvioPlayer", "nuvioEngine", "playAudioLang", "playSubLang", "playSubSmart", "playSubSize"),
-        reset = { saveLater("hdrSub", 2) { LeXiaNuvio.resetSubtitleLook(applicationContext) }; subNow = Triple(0, 120, 5); subBox = 70; subEdge = 2 }
+    private fun subtitlesAsNew() {
+        saveLater("hdrSub", 2) { LeXiaNuvio.resetSubtitleLook(applicationContext) }
+        subNow = Triple(0, 120, 5)
+        subBox = 70
+        subEdge = 2
+    }
+
+    private fun playPage() = Page(
+        "Oynatma", R.drawable.ic_play, RED,
+        keys = listOf("favSource", "favSourceName", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode"),
+        reset = {
+            com.nuvio.tv.LeXiaCinema.enabled = true
+            frames(true)
+            nextAuto(true)
+            nextCard(97)
+        }
     ) {
         listOf(
             Header("KAYNAK"),
-            favoriteSourceRow(),
             toggle(
                 "En iyi kaynağı kendiliğinden aç",
-                "Oynat'a basınca bu TV'ye en uygun kaynak sormadan başlar; bir dizide sonraki bölümler aynı kaynaktan devam eder. " +
-                    "Başka bir kaynak seçmek için oynatıcıdan Geri ile çık: kaynak listesi açılır. Kapalıyken kaynağı her seferinde listeden seçersin.",
+                "Oynat'a basınca bu TV'ye en uygun kaynak hemen başlar; başkasını seçmek için oynatıcıdan Geri'ye bas. Kapalıyken her seferinde listeden sen seçersin.",
                 { prefs.playAutoSource }, { prefs.playAutoSource = it }
             ),
             choice(
                 "En düşük kalite",
-                "Bunun altındaki kaynaklar listede görünmez ve kendiliğinden açılmaz; sinema kopyaları da. Çözünürlüğünü söylemeyen kaynaklar kalır.",
+                "Bundan düşük kaliteli kaynaklar ve sinemada çekilmiş kopyalar listede görünmez, kendiliğinden de açılmaz.",
                 listOf(1080, 720, 0), listOf("1080p", "720p", "Hepsi"),
                 { prefs.playMinRes }, { prefs.playMinRes = it }
             ),
+            favoriteSourceRow(),
             Row(
                 "Önerilmeyen siteler",
-                "Kaynak sayfasında bir kaynakta OK'e basılı tutup “Bu siteyi önerme” dediğin siteler. Birini ya da hepsini geri getir.",
+                "Kaynak listesinde OK'e basılı tutup “Bu siteyi önerme” dediğin siteler. OK ile geri getirebilirsin.",
                 value = { prefs.sitesOff.size.let { if (it == 0) "Yok" else "$it site" } },
                 action = { sitesOffList() }
             ),
+            Header("FİLM BAŞLARKEN"),
             toggle(
                 "Sinema modu",
-                "Film başlarken siyah perde iki yana açılır; film oynarken LeXia hiçbir bildirim göstermez ve güncellemeyi kurmak için filmin bitmesini bekler. " +
-                    "Uyku uyarısı yine görünür.",
+                "Film, iki yana açılan siyah perdeyle başlar; film boyunca bildirim çıkmaz, güncelleme filmin bitmesini bekler.",
                 { prefs.cinemaMode }, { prefs.cinemaMode = it; com.nuvio.tv.LeXiaCinema.enabled = it }
             ),
-            choice(
+            toggle(
                 "Sinema akıcılığı",
-                "Film başlarken TV filmin kendi kare hızına (çoğu filmde 24) geçer, kamera kayarken görüntü takılmaz; film bitince eski hâline döner. " +
-                    "Geçişte ekran bir iki saniye kararabilir, bu normaldir. Yeni oynatıcıda çalışır.",
-                listOf(true, false), listOf("Açık", "Kapalı"),
-                { shown("frameRate") { LeXiaNuvio.frameRateMatching(this) } }, { saveLater("frameRate", it) { LeXiaNuvio.setFrameRateMatching(applicationContext, it) } }
-            ),
-            toggle(
-                "Yeni oynatıcı",
-                "Filmler LeXia'nın yeni oynatıcı ekranında açılır: düğmeleri, ses ve altyazı menüleri, girişi atlama, sonraki bölüm. " +
-                    "Kapatırsan LeXia'nın önceki oynatıcısı açılır.",
-                { prefs.nuvioPlayer }, { prefs.nuvioPlayer = it }
-            ),
-            toggle(
-                "Gelişmiş oynatma motoru",
-                "LeXia'nın önceki oynatıcısında da videolar yeni oynatıcının koduyla açılır, TV'nin çözemediği sesler (AC3, DTS, TrueHD) onun çözücüsüyle çalınır. " +
-                    "Bir videoda sorun olursa kapatıp eski yolla deneyebilirsin.",
-                { prefs.nuvioEngine }, { prefs.nuvioEngine = it }
+                "Kamera kayarken görüntü takılmaz. Film başlarken ve bitince ekran bir iki saniye kararabilir, bu normaldir.",
+                { shown("frameRate") { LeXiaNuvio.frameRateMatching(this) } }, { frames(it) }
             ),
             Header("SONRAKİ BÖLÜM"),
             choice(
                 "Sonraki bölüme geçiş",
-                "Bölüm biterken sonraki bölümün kartı çıkar. “Kendiliğinden”de kısa bir geri sayımdan sonra başlar; " +
-                    "“Ben seçince”de sonraki bölüm ancak karttan seçersen başlar. Yeni oynatıcıda çalışır.",
+                "Bölüm biterken sonraki bölümün kartı çıkar: kısa bir geri sayımla kendisi başlasın ya da OK'e basmanı beklesin.",
                 listOf(true, false), listOf("Kendiliğinden", "Ben seçince"),
-                { shown("nextAuto") { LeXiaNuvio.nextEpisodeAuto(this) } }, { saveLater("nextAuto", it) { LeXiaNuvio.setNextEpisodeAuto(applicationContext, it) } }
+                { shown("nextAuto") { LeXiaNuvio.nextEpisodeAuto(this) } }, { nextAuto(it) }
             ),
             choice(
                 "Kart ne zaman çıksın",
-                "“Jenerikle” bölümün son birkaç dakikasında, jenerik başlarken çıkar. “Son 2 dakika” her bölümde bitişten iki dakika önce, " +
-                    "“En sonda” ise ancak son saniyelerde çıkar.",
+                "Jenerik başlarken, bölümün bitmesine iki dakika kala ya da en son saniyelerde.",
                 listOf(97, -2, 99), listOf("Jenerikle", "Son 2 dakika", "En sonda"),
                 { shown("nextCard") { LeXiaNuvio.nextEpisodeCard(this).let { if (it < 0) -2 else if (it >= 99) 99 else 97 } } },
-                { saveLater("nextCard", it) { LeXiaNuvio.setNextEpisodeCard(applicationContext, it) } }
-            ),
-            Header("SİNEMA SESİ"),
-            toggle(
-                "TV hoparlörü modu",
-                "Ses TV'nin küçük hoparlörlerine göre ayarlanır: konuşmalar netleşir, hoparlörü cızırdatan çok derin baslar azalır, " +
-                    "5.1 filmlerin kaybolan bas kanalı sese katılır. Ses sistemi ya da kulaklık bağlıyken kendiliğinden devre dışıdır.",
-                { prefs.playSpeakerMode }, { prefs.playSpeakerMode = it; saveLater("speaker", it) { fitSound() } }
-            ),
-            choice(
-                "Gece sesi",
-                "Patlamalar ve müzik kısılır, fısıltılar yükselir: geceleri sesi açıp kısmadan izlersin. Yeni oynatıcıda çalışır.",
-                listOf("off", "light", "medium", "strong"), listOf("Kapalı", "Hafif", "Orta", "Güçlü"),
-                { shown("night") { LeXiaNuvio.nightMode(this) } }, { saveLater("night", it) { LeXiaNuvio.setNightMode(applicationContext, it); fitSound() } }
-            ),
-            choice(
-                "Diyalog netleştirme",
-                "Biri konuşmaya başlayınca sesi öne çıkar, arkadaki müzik ve efektler hafifçe geri çekilir; konuşma bitince geri gelirler. " +
-                    "Yeni oynatıcıda çalışır.",
-                listOf(0, 3, 6), listOf("Kapalı", "Hafif (+3 dB)", "Güçlü (+6 dB)"),
-                { shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } } },
-                { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it); fitSound() } }
-            ),
-            toggle(
-                "Filme göre ses",
-                "Ses filmin karakterine bürünür: aksiyon ve bilim kurguda geniş, saran bir ses; dram ve dizilerde konuşmalar öne çıkar; " +
-                    "belgesellerde olduğu gibi kalır. TV hoparlöründe ve kulaklıkta çalışır, ses sistemine olduğu gibi giden seste devre dışıdır.",
-                { prefs.playSoundCharacter }, { prefs.playSoundCharacter = it; saveLater("character", it) { fitSound() } }
-            ),
-            choice(
-                "Ses sistemi",
-                "HDMI ile bağlı soundbar ya da ev sineması Dolby Atmos, DTS ve TrueHD sesleri kendisi alır, TV çözmeden. " +
-                    "Ses sistemin optik kabloyla bağlıysa “Optik kablo”yu seç: bu sesler ona olduğu gibi gönderilir.",
-                listOf(false, true), listOf("TV ya da HDMI (kendiliğinden)", "Optik kablo"),
-                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { saveLater("optical", it) { LeXiaNuvio.setOpticalPassthrough(applicationContext, it); fitSound() } }
-            ),
-            Header("SES VE ALTYAZI"),
+                { nextCard(it) }
+            )
+        )
+    }
+
+    private fun frames(on: Boolean) = saveLater("frameRate", on) { LeXiaNuvio.setFrameRateMatching(applicationContext, on) }
+    private fun nextAuto(on: Boolean) = saveLater("nextAuto", on) { LeXiaNuvio.setNextEpisodeAuto(applicationContext, on) }
+    private fun nextCard(at: Int) = saveLater("nextCard", at) { LeXiaNuvio.setNextEpisodeCard(applicationContext, at) }
+
+    // The sound settings, as the player's own "Ses ayarları" has them.
+    private fun dialogue(): Int = shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } }
+    private fun dialogue(db: Int) = saveLater("dialogue", db) { LeXiaNuvio.setDialogueBoost(applicationContext, db); fitSound() }
+    private fun night(mode: String) = saveLater("night", mode) { LeXiaNuvio.setNightMode(applicationContext, mode); fitSound() }
+    private fun optical(on: Boolean) = saveLater("optical", on) { LeXiaNuvio.setOpticalPassthrough(applicationContext, on); fitSound() }
+    private fun speaker(on: Boolean) { prefs.playSpeakerMode = on; saveLater("speaker", on) { fitSound() } }
+    private fun character(on: Boolean) { prefs.playSoundCharacter = on; saveLater("character", on) { fitSound() } }
+
+    private fun soundPage() = Page(
+        "Ses ve altyazı", R.drawable.ic_cc, AMBER,
+        keys = listOf("playAudioLang", "playSubLang", "playSubSmart", "playSubSize", "playSpeakerMode", "playSoundCharacter"),
+        reset = {
+            subtitlesAsNew()
+            speaker(false)
+            character(false)
+            night("off")
+            dialogue(0)
+            optical(false)
+        }
+    ) {
+        listOf(
+            Header("DİL"),
             choice(
                 "Ses dili",
-                "Film birden çok dilde ses taşıyorsa hangisiyle başlasın. Orijinal: dosyanın ilk sesi. Oynatıcıdaki Ses düğmesiyle film sırasında değiştirebilirsin.",
-                listOf("", "tr", "en", "orig"), listOf("TV'nin dili", "Türkçe", "İngilizce", "Orijinal"),
+                "Film birden çok dildeyse hangisiyle başlasın. Orijinal, dosyadaki ilk sestir; çoğunlukla filmin kendi dili.",
+                LANGUAGES.keys.toList(), LANGUAGES.values.toList(),
                 { prefs.playAudioLang }, { prefs.playAudioLang = it }
             ),
             choice(
                 "Altyazı dili",
-                "Film bu dilde altyazı taşıyorsa kendiliğinden açılır. Oynatıcıdaki Altyazı düğmesiyle film sırasında değiştirebilirsin.",
+                "Film bu dilde altyazı taşıyorsa kendiliğinden açılır.",
                 listOf("", "tr", "en", "off"), listOf("TV'nin dili", "Türkçe", "İngilizce", "Kapalı"),
                 { prefs.playSubLang }, { prefs.playSubLang = it }
             ),
             toggle(
                 "Ses aynı dildeyse altyazı açılmasın",
-                "Örneğin Türkçe dublajlı bir filmde Türkçe altyazı kendiliğinden açılmaz. Kapalıyken altyazı her zaman açılır.",
-                { prefs.playSubSmart }, { prefs.playSubSmart = it }
+                "Türkçe dublajlı filmde Türkçe altyazı çıkmaz. Kapalıyken altyazı her filmde açılır.",
+                { prefs.playSubSmart }, { prefs.playSubSmart = it },
+                off = { if (prefs.playSubLang == "off") "Altyazı kapalı" else "" }
             ),
-            sub("Altyazı görünümü", "Altyazının stili, boyutu ve ekrandaki yeri; önizlemeyle.", { subtitleLookPage() },
+            sub("Altyazı görünümü", "Altyazının stili, boyutu ve yeri; soldaki resimde hemen görürsün.", { subtitleLookPage() },
                 value = { SUB_LOOKS[subLook().first.coerceIn(0, SUB_LOOKS.size - 1)] }),
-            Note("Harfleri bozuk gelen Türkçe altyazılar (ş, ğ, ı yerine başka işaretler) oynatılırken kendiliğinden düzeltilir.")
+            Header("SES"),
+            Row(
+                "Sinema sesi",
+                "Tek tuşla hepsi: konuşmalar netleşir, ses TV'nin hoparlörüne ve filmin havasına göre ayarlanır. Aşağıdan tek tek de seçebilirsin.",
+                value = { cinemaSound().let { if (it == null) "Bir kısmı açık" else onOff(it) } },
+                choices = listOf("Kapalı", "Açık"),
+                selected = { if (cinemaSound() == true) 1 else 0 },
+                pick = {
+                    val on = it == 1
+                    speaker(on)
+                    character(on)
+                    dialogue(if (on) dialogue().coerceAtLeast(3) else 0)
+                }
+            ),
+            choice(
+                "Diyalog netleştirme",
+                "Biri konuşunca sesi öne çıkar, müzik ve efektler hafifçe geri çekilir; konuşma bitince geri gelirler.",
+                listOf(0, 3, 6), listOf("Kapalı", "Hafif", "Güçlü"),
+                { dialogue() }, { dialogue(it) }
+            ),
+            toggle(
+                "TV hoparlörü modu",
+                "Konuşmalar netleşir, küçük hoparlörü cızırdatan derin baslar azalır. Ses sistemi ya da kulaklık bağlıyken çalışmaz.",
+                { prefs.playSpeakerMode }, { speaker(it) }
+            ),
+            toggle(
+                "Filme göre ses",
+                "Aksiyon ve bilim kurguda geniş, saran bir ses; dram ve dizide konuşması önde bir ses. Belgesel olduğu gibi kalır.",
+                { prefs.playSoundCharacter }, { character(it) }
+            ),
+            choice(
+                "Gece sesi",
+                "Patlamalar ve müzik kısılır, fısıltılar yükselir; gece sesi açıp kısmadan izlersin.",
+                listOf("off", "light", "medium", "strong"), listOf("Kapalı", "Hafif", "Orta", "Güçlü"),
+                { shown("night") { LeXiaNuvio.nightMode(this) } }, { night(it) }
+            ),
+            choice(
+                "Ses sistemi",
+                "Yalnızca soundbar ya da ev sineman optik kabloyla bağlıysa değiştir. TV hoparlöründe ve HDMI'da bir şey yapman gerekmez.",
+                listOf(false, true), listOf("TV ya da HDMI", "Optik kablo"),
+                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { optical(it) }
+            )
         )
     }
+
+    /** "Sinema sesi": the three below it together; true all on, false none, null some of them (as in the player). */
+    private fun cinemaSound(): Boolean? = listOf(prefs.playSpeakerMode, prefs.playSoundCharacter, dialogue() > 0).let { l ->
+        if (l.all { it }) true else if (l.none { it }) false else null
+    }
+
     private fun lookPage() = Page(
-        "Görünüm", R.drawable.ic_brush,
-        keys = listOf("bg", "card", "appShape", "greet", "clock24", "weather", "ambience", "navSound", "soundSet", "morningCard", "bigText", "textSize", "glass"),
+        "Görünüm", R.drawable.ic_brush, VIOLET,
+        keys = listOf("bg", "greet", "clock24", "weather", "ambience", "navSound", "soundSet", "morningCard", "bigText", "textSize", "glass"),
         preview = "home"
     ) {
         listOf(
             Header("EKRAN"),
             choice(
-                "Arka plan", "Film görselleri ya da sade, koyu bir degrade.",
-                listOf("film", "plain"), listOf("Film görselleri", "Sade"),
-                { prefs.background }, { prefs.background = it }
-            ),
-            choice(
-                "Uygulama kartları", "Çok uygulaman varsa küçük kartlarla hepsi tek bakışta görünür.",
-                listOf(0, 1, 2), listOf("Küçük", "Orta", "Büyük"),
-                { prefs.cardSize }, { prefs.cardSize = it }
-            ),
-            choice(
-                "Uygulama şekli",
-                "Yuvarlatılmış ya da köşeli kart uygulamanın afişini gösterir; yuvarlak ve kare uygulamanın simgesini, daha az yer kaplar.",
-                listOf("card", "sharp", "circle", "square"), listOf("Yuvarlatılmış", "Köşeli", "Yuvarlak", "Kare"),
-                { prefs.appShape }, { prefs.appShape = it }
-            ),
-            choice(
-                "Cam",
-                "Yan panellerin, menülerin ve Tüm uygulamalar'ın arkasında film görselinin ne kadar görüneceği.",
-                listOf(0, 1, 2), listOf("Koyu", "Orta", "Şeffaf"),
-                { prefs.glass }, { prefs.glass = it }
-            ),
-            choice(
                 "Yazı boyutu",
-                "Bütün yazıların boyutu; uzaktan okumak için büyüt. Seçince altta yeni boyutta bir örnek çıkar, ana ekran yeniden çizilir.",
-                listOf(0, 1, 2, 3), listOf("Küçük", "Normal", "Büyük", "Çok büyük"),
+                "Uygulamadaki bütün yazılar. Seçince altta yeni boyutta bir örnek çıkar.",
+                listOf(0, 1, 2, 3), TEXT_SIZES,
                 { prefs.textSize }, {
                     prefs.textSize = it
                     // The message is drawn with the new size: what every page will look like.
                     Glass.toast(this, "Yazılar böyle görünecek: Bu akşam ne izlesek?")
                 }
             ),
-            Header("ÜST ÇUBUK"),
-            toggle("Karşılama", "Sol üstte “Günaydın”, “İyi akşamlar” gibi selamlama.", { prefs.greet }, { prefs.greet = it }),
+            choice(
+                "Arka plan", "Ana ekranın arkasında seçili filmin resmi ya da düz, koyu bir zemin.",
+                listOf("film", "plain"), listOf("Film görselleri", "Sade"),
+                { prefs.background }, { prefs.background = it }
+            ),
+            choice(
+                "Cam",
+                "Menülerin ve yan panellerin arkasından film resmi ne kadar görünsün.",
+                listOf(0, 1, 2), listOf("Koyu", "Orta", "Şeffaf"),
+                { prefs.glass }, { prefs.glass = it }
+            ),
+            Header("SELAMLAMA VE SAAT"),
+            toggle("Karşılama", "Sol üstte “Günaydın”, “İyi akşamlar” yazar.", { prefs.greet }, { prefs.greet = it }),
             Row(
                 "Adın",
                 "Karşılamada adınla seslenir: “Günaydın, Ahmet”.",
                 value = { prefs.name.ifEmpty { "Yok" } },
-                action = { Dialogs.input(this, "Adın", prefs.name) { prefs.name = it; refreshValues() } }
+                action = { Dialogs.input(this, "Adın", prefs.name) { prefs.name = it; refreshValues() } },
+                off = { if (prefs.greet) "" else "Karşılama kapalı" }
+            ),
+            toggle(
+                "Günaydın kartı",
+                "Sabah ilk açılışta birkaç saniyelik özet: hava, bugün çıkan bölümler, vizyona girenler, akşam planın.",
+                { prefs.morningCard }, { prefs.morningCard = it }
             ),
             choice(
-                "Saat biçimi", "24 saat (21:30) ya da 12 saat (9:30 ÖS).",
+                "Saat biçimi", "24 saat 21:30, 12 saat 9:30 diye gösterir.",
                 listOf(true, false), listOf("24 saat", "12 saat"),
                 { prefs.clock24 }, { prefs.clock24 = it }
             ),
-            toggle("Hava durumu", "Saatin yanında hava ikonu ve derece.", { prefs.weather }, { prefs.weather = it }),
-            toggle(
-                "Hava ambiyansı", "Dışarıda yağmur ya da kar varsa ekranda çok hafif yağmur damlaları veya kar taneleri.",
-                { prefs.ambience }, { prefs.ambience = it }
-            ),
+            Header("HAVA DURUMU"),
+            toggle("Hava durumu", "Saatin yanında hava ve derece.", { prefs.weather }, { prefs.weather = it }),
             Row(
-                "Konum",
-                "Otomatik konum bazen yanlış şehir bulur. Şehrini yazıp seçebilirsin.",
+                "Şehir",
+                "Kendiliğinden bulduğu şehir yanlışsa kendi şehrini yazıp seç.",
                 value = { prefs.city.ifEmpty { "Otomatik" } },
-                action = { chooseCity() }
+                action = { chooseCity() },
+                off = { if (prefs.weather) "" else "Hava durumu kapalı" }
             ),
-            Header("HİS"),
+            toggle(
+                "Ekranda yağmur ve kar", "Dışarıda yağıyorsa ana ekranda çok hafif damlalar ya da kar taneleri.",
+                { prefs.ambience }, { prefs.ambience = it },
+                off = { if (!prefs.weather) "Hava durumu kapalı" else if (Fx.lite) "Hafif modda yok" else "" }
+            ),
+            Header("GEZİNME SESİ"),
             choice(
                 "Sesler",
-                "Gezinirken hafif bir “tık”, film sayfası açılırken yumuşak bir geçiş sesi, geri dönerken alçak bir ton, Listem'e eklerken küçük bir zil. Ses TV'nin sesine göre ayarlanır.",
+                "Gezinirken hafif bir “tık”, film sayfası açılırken yumuşak bir geçiş, Listem'e eklerken küçük bir zil.",
                 listOf("soft", "classic", "off"), listOf("Yumuşak", "Klasik", "Kapalı"),
                 { if (!prefs.navSound) "off" else prefs.soundSet },
                 {
@@ -1031,73 +1224,75 @@ class SettingsActivity : Activity() {
                     if (it != "off") prefs.soundSet = it
                     Sound.play()
                 }
-            ),
-            toggle(
-                "Günaydın kartı",
-                "Sabah ilk açılışta birkaç saniyelik özet: hava, bugün çıkan bölümler, vizyona girenler, akşam planın.",
-                { prefs.morningCard }, { prefs.morningCard = it }
             )
         )
     }
 
     private val allGenres = Prefs.GENRES
 
-    private fun filmsPage() = Page(
-        "Ana ekran", R.drawable.ic_film,
-        keys = listOf("picks", "rotate", "rotateSec", "cinema", "heroSource")
+    /** Why the rows about the home screen's films do nothing now; empty while they are shown. */
+    private fun filmsOff() = if (prefs.showPicks) "" else "Film önerileri kapalı"
+
+    private fun homePage() = Page(
+        "Ana ekran", R.drawable.ic_home, RED,
+        keys = listOf("picks", "rotate", "rotateSec")
     ) {
-        val items = ArrayList<Item>()
-        items.add(Header("GÜNÜN FİLMLERİ"))
-        items.add(
+        listOf(
+            Header("FİLMLER"),
             toggle(
-                "Öneriler", "Her gün haftanın IMDb puanı yüksek popüler filmleri ana ekranda gösterilir.",
+                "Film önerileri", "Üstteki büyük resim ve film satırları. Kapatırsan ana ekranda uygulamaların ve Listem kalır.",
                 { prefs.showPicks }, { prefs.showPicks = it }
-            )
-        )
-        items.add(heroKindsRow())
-        items.add(toggle("Otomatik geçiş", "Filmler kendiliğinden değişsin mi?", { prefs.autoRotate }, { prefs.autoRotate = it }))
-        items.add(
+            ),
+            heroKindsRow(),
             choice(
-                "Geçiş süresi", "Bir sonraki filme kaç saniyede geçilsin.",
-                listOf(10, 15, 30), listOf("10 sn", "15 sn", "30 sn"),
-                { prefs.rotateSec }, { prefs.rotateSec = it }
-            )
-        )
-        items.add(
+                "Büyük resim ne sıklıkta değişsin", "Kumandaya dokunmazken sıradaki filme geçer. Kapalıyken yalnızca sen değiştirirsin.",
+                listOf(0, 10, 15, 30), listOf("Kapalı", "10 sn", "15 sn", "30 sn"),
+                { if (prefs.autoRotate) prefs.rotateSec else 0 },
+                { prefs.autoRotate = it > 0; if (it > 0) prefs.rotateSec = it },
+                off = { filmsOff() }
+            ),
+            Header("DÜZEN"),
+            sub("Satırlar", "Top 10, sinema, Listem ve ötekiler: hangileri görünsün, hangi sırayla dursun.", { rowsPage() },
+                value = { val gone = prefs.hiddenRows.size; if (gone == 0) "Hepsi görünür" else "$gone gizli" }, off = { filmsOff() }),
             toggle(
-                "Sinema köşesi", "“Şu an sinemalarda” ve “Yakında vizyonda” satırları.",
-                { prefs.cinema }, { prefs.cinema = it }
-            )
+                "Sinema köşesi", "“Şu an sinemalarda” ve “Yakında vizyonda” satırlarını birlikte açar ya da kapatır.",
+                { CINEMA_ROWS.any { it !in prefs.hiddenRows } },
+                { on -> prefs.hiddenRows = if (on) prefs.hiddenRows - CINEMA_ROWS else prefs.hiddenRows + CINEMA_ROWS },
+                off = { filmsOff() }
+            ),
+            sub("Uygulamalar", "Hangileri ana ekranda dursun; yerleri, sırası, boyutu ve şekli.", { appsPage() },
+                value = { prefs.favorites?.size?.let { "$it uygulama" } ?: "" })
         )
-        items.add(Header("İÇERİK"))
-        items.add(sub("Sevdiğin türler", "Günün filmleri ve öneriler bu türlerden gelir.", { genresPage() },
-            value = { prefs.genres.size.let { if (it == 0) "Hepsi" else "$it seçili" } }))
-        items.add(Row(
-            "Zevkimi sıfırla",
-            "LeXia'nın izlediklerinden öğrendiği zevk baştan başlar: \"Senin için\" ve öneriler bundan sonra izlediklerinle yeniden kurulur. " +
-                "Beğendim / İlgimi çekmiyor dediklerin, izleme geçmişin ve kaldığın yerler silinmez.",
-            action = {
-                Dialogs.confirm(this, "Zevkin sıfırlansın mı?", "Öğrenilen türler, son baktıkların ve düzelttiğin türler unutulur. Listelerin ve geçmişin kalır.") {
-                    Taste.reset(this)
-                    Glass.toast(this, "Zevkin sıfırlandı; öneriler bundan sonra izlediklerinle yeniden kurulur.", long = true)
-                    render(focusedRow(), false)
-                }
-            }
-        ))
-        items.add(sub("Platformlar", "Netflix, Disney+ gibi hangi platformların yeni yapımları gelsin.", { platformsPage() },
-            value = { prefs.platforms.size.let { if (it == 0) "Hepsi" else "$it seçili" } }))
-        items.add(sub("Satırlar", "Top 10, sinema ve Listem satırlarının sırası; istemediğini gizle.", { rowsPage() }))
-        items
     }
 
-    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, keys = listOf("genres"), reset = { Taste.clearFixes(this) }) {
+    private fun tastePage() = Page("Zevkin ve platformların", R.drawable.ic_heart, PINK) {
+        listOf(
+            sub("Sevdiğin türler", "Ana ekrandaki filmler ve “Sana göre” satırları bu türlerden gelir.", { genresPage() },
+                value = { prefs.genres.size.let { if (it == 0) "Hepsi" else "$it seçili" } }),
+            sub("Platformlar", "Ana ekran, zil ve ekran koruyucu seçtiğin platformların yeni yapımlarını gösterir.", { platformsPage() },
+                value = { prefs.platforms.size.let { if (it == 0) "Hepsi" else "$it seçili" } }),
+            sub("LeXia'nın öğrendikleri", "İzlediklerinden sevdiğini ya da sevmediğini düşündüğü türler. Yanlış anladıysa düzelt.", { learnedPage() },
+                value = { Taste.fixes(this).size.let { if (it == 0) "" else "$it düzeltme" } }),
+            Row(
+                "Zevkimi sıfırla",
+                "LeXia'nın öğrendikleri baştan başlar. İzleme geçmişin, listen ve beğendiklerin silinmez.",
+                action = {
+                    Dialogs.confirm(this, "Zevkin sıfırlansın mı?", "Öğrenilen türler, son baktıkların ve düzelttiğin türler unutulur. Listelerin ve geçmişin kalır.") {
+                        Taste.reset(this)
+                        Glass.toast(this, "Zevkin sıfırlandı; öneriler bundan sonra izlediklerinle yeniden kurulur.", long = true)
+                        render(focusedRow(), false)
+                    }
+                }
+            )
+        )
+    }
+
+    /** What LeXia learned, one place for every suggestion; a wrong guess is corrected here and not made any more. */
+    private fun learnedPage() = Page("LeXia'nın öğrendikleri", R.drawable.ic_sparkle, PINK, reset = { Taste.clearFixes(this) }) {
         val items = ArrayList<Item>()
-        // What LeXia learned, one place for every suggestion (Sinema Gecesi, ana ekran, arama, hava filmi);
-        // a wrong guess is corrected here and the genre is not guessed any more.
         val taste = Taste.profile(this, prefs)
         val fixes = Taste.fixes(this)
-        items.add(Header("LEXIA'NIN ÖĞRENDİKLERİ"))
-        items.add(Note("İzlediğin, bitirdiğin ve yarım bıraktığın filmlerden öğrenir; tek bir film yetmez. Yanlış anladığı türü sağ/sol ile düzelt."))
+        items.add(Note("İzlediğin, bitirdiğin ve yarım bıraktığın filmlerden öğrenir; tek bir film yetmez. Yanlış anladığı türü ◀ ▶ ile düzelt."))
         val fixNames = listOf("LeXia karar versin", "Seviyorum", "Fark etmez", "Sevmiyorum")
         val fixValues = listOf<Int?>(null, Taste.FIX_LOVE, Taste.FIX_NEUTRAL, Taste.FIX_HATE)
         fun learned(g: String) = when (taste.level(g)) {
@@ -1130,66 +1325,66 @@ class SettingsActivity : Activity() {
                 )
             )
         }
-        items.add(Header("GÜNÜN FİLMLERİ"))
-        items.add(Note("Hiçbiri seçili değilse tüm türler gösterilir. Seçtiğin türlerde yeterli film yoksa yine tüm filmler gelir."))
-        for (g in allGenres) {
-            items.add(
-                Row(
-                    g,
-                    "OK ile bu türü seç ya da kaldır.",
-                    value = { if (g in prefs.genres) "✓" else "" },
-                    action = {
-                        val s = prefs.genres.toMutableSet()
-                        if (!s.remove(g)) s.add(g)
-                        prefs.genres = s
-                    }
-                )
+        items
+    }
+
+    private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, PINK, keys = listOf("genres")) {
+        listOf(Note("Hiçbirini seçmezsen bütün türler gelir. Seçtiğin türlerde o gün yeterli film yoksa ötekilerle tamamlanır.")) + allGenres.map { g ->
+            Row(
+                g,
+                value = { if (g in prefs.genres) "✓" else "" },
+                action = {
+                    val s = prefs.genres.toMutableSet()
+                    if (!s.remove(g)) s.add(g)
+                    prefs.genres = s
+                }
             )
         }
-        items
     }
 
     /** Every trailer choice in one place (they were on four pages). */
     private fun trailersPage() = Page(
-        "Fragmanlar", R.drawable.ic_film,
-        keys = listOf("trailerInApp", "trailerNative", "trailerRes", "heroTrailer", "heroTrailerSound")
+        "Fragmanlar", R.drawable.ic_film, ORANGE,
+        keys = listOf("trailerInApp", "trailerRes", "heroTrailer", "heroTrailerSound", "saverSound")
     ) {
         listOf(
-            Header("FRAGMAN SAYFASI"),
+            Header("KENDİLİĞİNDEN OYNAYANLAR"),
             toggle(
-                "Fragmanlar LeXia'da oynasın",
-                "Fragman YouTube uygulamasına geçmeden, tam ekran burada oynar. OK durdurur, sağ/sol 10 sn sarar. " +
-                    "İzin vermeyen fragmanlar yine YouTube'da açılır. Kapalıyken her fragman YouTube'da açılır.",
-                { prefs.trailerInApp }, { prefs.trailerInApp = it }
+                "Fragmanlar kendiliğinden oynasın",
+                "Ana ekranda, Keşfet'te ya da film sayfasında bir filmin üstünde birkaç saniye durunca resminin yerine fragmanı oynar.",
+                { prefs.heroTrailer }, { prefs.heroTrailer = it },
+                off = { if (Fx.lite) "Hafif modda oynamaz" else "" }
             ),
             toggle(
-                "Fragmanlar YouTube çerçevesi olmadan oynasın",
-                "Fragman doğrudan LeXia'nın oynatıcısında, YouTube'un yazıları ve önerileri olmadan oynar. " +
-                    "Bir fragman açılmazsa sıradaki kendiliğinden başlar; YouTube hiçbirini açtırmazsa fragman bir süre YouTube'un gömülü oynatıcısında açılır. " +
-                    "Fragmanlarda sorun görürsen kapat.",
-                { prefs.trailerNative }, { prefs.trailerNative = it }
+                "Bu fragmanlarda ses",
+                "Filmin üstünde kalınca fragmanın sesi yavaşça açılır, ayrılınca kısılır. Afiş kutularının içinde açılan küçük fragmanlar hep sessizdir.",
+                { prefs.heroTrailerSound }, { prefs.heroTrailerSound = it },
+                off = { if (Fx.lite || !prefs.heroTrailer) "Fragman oynamıyor" else "" }
             ),
+            saverSoundRow("Ekran koruyucudaki fragmanlarda ses"),
+            Header("TAM EKRAN FRAGMAN"),
             choice(
                 "Fragman kalitesi",
-                "Bütün fragmanlar: ana ekran, ekran koruyucu ve fragman sayfası. 2K önerilir; 4K daha net ama TV'yi ve interneti yorar (fragman sayfasında HDR ekranda HDR de açılır). " +
-                    "İnternet yavaşsa ya da fragman takılırsa 1080p seç. TV takılırsa kalite kendiliğinden bir basamak iner, 1080p'nin altına inmez. Filmleri etkilemez.",
+                "2K önerilir. Fragman takılıyorsa 1080p seç; 4K daha net ama TV'yi ve interneti yorar. Filmleri etkilemez.",
                 listOf(1080, 1440, 2160), listOf("1080p", "2K", "4K"),
                 { prefs.trailerRes.coerceIn(1080, 2160).let { if (it in 1081..1440) 1440 else it } }, { prefs.trailerRes = it }
             ),
-            Header("ARKADA FRAGMAN"),
             toggle(
-                "Arkada fragman oynasın",
-                "Ana ekranda, afişlerde, Keşfet vitrininde ve film sayfasında bir film birkaç saniye seçili kalınca görselinin yerine sessiz fragmanı oynar. Kapalıyken hiçbir yerde kendiliğinden fragman oynamaz. Hafif modda kapalıdır.",
-                { prefs.heroTrailer }, { prefs.heroTrailer = it }
-            ),
-            toggle(
-                "Ana ekran fragmanında ses",
-                "Film birkaç saniye seçili kalınca fragmanın sesi yavaşça açılır; başka yere geçince yavaşça kısılır.",
-                { prefs.heroTrailerSound }, { prefs.heroTrailerSound = it }
-            ),
-            Note("Ekran koruyucudaki fragmanların sesi: Ekran koruyucu ve uyku › Fragman sesi.")
+                "Fragmanlar LeXia'da oynasın",
+                "Kapatırsan “Fragman”a basınca YouTube uygulaması açılır.",
+                { prefs.trailerInApp }, { prefs.trailerInApp = it }
+            )
         )
     }
+
+    /** The screensaver's trailers: the same choice on its own page and with the other trailers. */
+    private fun saverSoundRow(title: String) = choice(
+        title,
+        "Ses tuşuyla: sessiz başlar; Ses+ fragmanın sesini açar, Ses− kapatır, TV'nin sesi değişmez. Açık: hep sesli.",
+        listOf(1, 0, 2), listOf("Ses tuşuyla", "Kapalı", "Açık"),
+        { prefs.saverSound }, { prefs.saverSound = it },
+        off = { if (prefs.saverMin == 0) "Ekran koruyucu kapalı" else if (Fx.lite || prefs.saverStyle == "stills") "Fragman oynamıyor" else "" }
+    )
 
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
     private val FIXED_PLATFORMS = PlatformCatalog.turkeyList
@@ -1210,14 +1405,26 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun noticesPage() = Page("Bildirimler", R.drawable.ic_bell, keys = listOf("noticeOff", "noticeOnlyMine", "noticeHidden", "noticePlatOff", "noticeShortcutsOff")) {
+    /** A kind of notice comes to the bell. (Two switches held back the coming films: they are one here.) */
+    private fun told(id: String) = id !in prefs.noticeOff && !(id == "soon" && prefs.noticeOnlyMine)
+
+    private fun tell(id: String, on: Boolean) {
+        prefs.noticeOff = if (on) prefs.noticeOff - id else prefs.noticeOff + id
+        if (id == "soon") prefs.noticeOnlyMine = !on
+    }
+
+    private fun noticesPage() = Page("Bildirimler", R.drawable.ic_bell, PINK, keys = listOf("noticeOff", "noticeOnlyMine", "noticeHidden", "noticePlatOff", "noticeShortcutsOff")) {
         val items = ArrayList<Item>()
-        items.add(Note("Zildeki bildirimlerden istemediğini kapat. Kapalı türler zilde ve kırmızı noktada görünmez."))
-        items.add(toggle("Yalnızca takip ettiklerim",
-            "Listem, hatırlattığın filmler, izlediğin diziler ve platformların. Senin seçmediğin vizyon filmleri zile düşmez.",
-            { prefs.noticeOnlyMine }, { prefs.noticeOnlyMine = it }))
+        var head = ""
+        for ((id, title, desc) in NOTICES) {
+            val at = when (id) { "plat", "platsoon", "platrem", "now" -> "PLATFORMLAR"; "new", "ep", "season", "eptrailer", "paused" -> "DİZİLERİN"; else -> "FİLMLER" }
+            if (at != head) items.add(Header(at))
+            head = at
+            items.add(toggle(title, desc, { told(id) }, { tell(id, it) }))
+        }
+        items.add(Header("GİZLEDİKLERİN"))
         items.add(Row("Gizlediklerini geri getir",
-            "Zilde gizlediğin ve temizlediğin bildirimler, kapattığın platformlar ve üstteki kısayollar geri gelir.",
+            "Zilde “Bunu gizle” dediklerin, temizlediklerin ve kapattığın platformlar yeniden görünür.",
             value = {
                 val n = prefs.noticePlatOff.size + prefs.noticeShortcutsOff.size + (if (prefs.noticeHidden.length > 2) 1 else 0)
                 if (n == 0) "Gizli yok" else "Geri getir"
@@ -1228,33 +1435,10 @@ class SettingsActivity : Activity() {
                 prefs.noticeShortcutsOff = emptySet()
                 Glass.toast(this, "Gizlenen bildirimler geri geldi")
             }))
-        val kinds = listOf(
-            Triple("new", "Yeni bölüm çıktı", "İzlediğin dizinin başlamadığın yeni bölümü çıkınca."),
-            Triple("ep", "Yaklaşan bölümler", "Listem'deki ve düzenli izlediğin dizilerin yeni bölüm günleri."),
-            Triple("season", "Yeni sezon geliyor", "İzlediğin bir dizinin yeni sezonu iki hafta içinde başlayacaksa."),
-            Triple("trailer", "Yeni fragman çıktı", "Hatırlattığın ya da Listem'de çıkmasını beklediğin filme, izlediğin diziye yeni fragman gelince."),
-            Triple("eptrailer", "Yeni bölüm fragmanı", "İzlediğin dizinin son bölümünü bitirince, sıradaki bölümün fragmanı."),
-            Triple("rel", "Hatırlattığın filmler", "Hatırlat dediğin film vizyona girince."),
-            Triple("soon", "Yakında vizyonda", "Önümüzdeki günlerde vizyona girecek filmler."),
-            Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),
-            Triple("platsoon", "Yarın platformda", "Seçtiğin platformlara yarın gelecek diziler ve yeni sezonlar."),
-            Triple("platrem", "Hatırlattığın platform yapımları", "Yakında'da Hatırlat dediğin yapım platforma geldiği gün."),
-            Triple("now", "Listendeki yapım platforma geldi", "Listem'deki bir yapım seçtiğin bir platforma gelince."),
-            Triple("ready", "Artık izlenebilir", "Listem'deki bir filmin ya da izlediğin dizinin yeni bölümünün kaynağı ilk kez bulununca."),
-            Triple("dub", "Türkçe dublajı çıktı", "Listem'deki bir filme dublajlı kaynak gelince."),
-            Triple("night", "Akşam planı", "Bu akşam izlemeyi planladığın filme kalan süre."),
-            Triple("listold", "Listende bekleyenler", "Hafta sonu, Listem'de uzun süredir bekleyen bir film."),
-            Triple("paused", "Ara verdiğin diziler", "Yarım bırakıp iki haftadır açmadığın bir dizi, ayda bir.")
-        )
-        for ((id, title, desc) in kinds) {
-            items.add(toggle(title, desc, { id !in prefs.noticeOff }, { on ->
-                prefs.noticeOff = if (on) prefs.noticeOff - id else prefs.noticeOff + id
-            }))
-        }
         items
     }
 
-    private fun platformsPage() = Page("Platformlar", R.drawable.ic_tv, keys = listOf("platforms")) {
+    private fun platformsPage() = Page("Platformlar", R.drawable.ic_tv, CYAN, keys = listOf("platforms")) {
         val items = ArrayList<Item>()
         val names = try {
             // The film list as already read for Keşfet (kept in memory), not the whole file again.
@@ -1263,22 +1447,14 @@ class SettingsActivity : Activity() {
                 // The main platforms in Turkey every day, not only those with something new today.
                 .let { (it + FIXED_PLATFORMS).distinct() }
         } catch (e: Exception) {
-            emptyList()
+            FIXED_PLATFORMS
         }
-        items.add(Row("Bu ay platformlarda yeni", "Her platformda son çıkanlar; hepsi LeXia kaynaklarında izlenebilir.",
-            chevron = true, action = { PlatformMonthActivity.open(this) }))
-        items.add(Note("Ana ekrandaki filmler, ekran koruyucu, zildeki bildirimler ve hafta sonu rehberi seçtiğin " +
-            "platformların yeni yapımlarını gösterir. Hiçbirini seçmezsen hepsi gelir; TV'nde uygulaması kurulu olanlar önde."))
-        items.add(Header("PLATFORMLARIM"))
-        if (names.isEmpty()) {
-            items.add(Note("Bugünün listesi henüz gelmedi; birazdan tekrar bak."))
-        }
-        for (name in names.sorted()) {
-            val installed = Apps.forPlatform(this, name) != null
+        items.add(Note("Kullandığın platformları seç. Hiçbirini seçmezsen hepsinin yeni yapımları gelir."))
+        for ((name, here) in names.map { it to (Apps.forPlatform(this, it) != null) }.sortedWith(compareBy({ !it.second }, { it.first }))) {
             items.add(
                 Row(
                     name,
-                    if (installed) "Uygulaması bu TV'de kurulu. OK ile seç ya da kaldır." else "OK ile seç ya da kaldır.",
+                    if (here) "Uygulaması bu TV'de kurulu." else "",
                     value = { if (name in prefs.platforms) "✓" else "" },
                     action = {
                         val set = prefs.platforms.toMutableSet()
@@ -1288,40 +1464,39 @@ class SettingsActivity : Activity() {
                 )
             )
         }
+        items.add(Header("GÖZ AT"))
+        items.add(Row("Bu ay platformlarda yeni", "Her platforma bu ay gelen film ve diziler.",
+            chevron = true, action = { PlatformMonthActivity.open(this) }))
         items
     }
 
-    private fun rowsPage() = Page("Satırlar", R.drawable.ic_list, keys = listOf("rowOrder", "hiddenRows", "rowsByHand")) {
+    private fun rowsPage() = Page("Satırlar", R.drawable.ic_list, PINK, keys = listOf("rowOrder", "hiddenRows", "rowsByHand", "homeV2"), reset = { prefs.homeV2() }) {
         val items = ArrayList<Item>()
-        items.add(Header("SIRALAMA"))
-        items.add(Note("İlk satır uygulamaların hemen altında durur. Ana ekranda bir afişe basılı tutup “Satırı taşı” ile de yerini değiştirebilirsin. " +
-            "Üç “Sana göre” satırının türleri Ayarlar › Ana ekran › Sevdiğin türler'den gelir; seçmezsen en çok beğendiğin türlerden ve her gün değişen türlerden seçilir. " +
-            "Sırayı elle değiştirmediysen, son izlediklerinin çoğu diziyse “Top 10 dizi” “Top 10 film”in üstüne geçer. " +
-            "“Bugün yaş günü” yıllar önce tam bugün gösterime girmiş bilinen filmleri yaşlarıyla gösterir; o gün en az 3 film yoksa görünmez."))
+        items.add(Note("OK ile bir satırı tut, ▲ ▼ ile taşı, yeniden OK ile bırak. ◀ ▶ gizler ya da gösterir. En üstteki satır uygulamaların hemen altında durur."))
         val order = prefs.rowOrder
         // What the owner really opens from each row (last 30 days); the order changes only here, on request.
         val use = Taste.rowUse(this)
-        order.forEachIndexed { i, id ->
-            val name = rowName(id)
+        for (id in order) {
             val n = use?.get(id) ?: 0
             items.add(
                 Row(
-                    "${i + 1}.  $name",
-                    (if (use != null) (if (n > 0) "Son 30 günde buradan $n kez açtın. " else "Son 30 günde buradan açmadın. ") else "") +
-                        "OK ile yukarı ya da aşağı taşı, gizle veya göster.",
+                    rowName(id),
+                    listOfNotNull(ROW_NOTES[id], use?.let { if (n > 0) "Son 30 günde buradan $n kez açtın." else "Son 30 günde buradan hiç açmadın." }).joinToString(" "),
                     value = { if (id in prefs.hiddenRows) "Gizli" else "Görünür" },
-                    action = { editRow(id, i, order.size) }
+                    choices = listOf("Gizli", "Görünür"),
+                    selected = { if (id in prefs.hiddenRows) 0 else 1 },
+                    pick = { prefs.hiddenRows = if (it == 1) prefs.hiddenRows - id else prefs.hiddenRows + id },
+                    carry = id
                 )
             )
         }
-        // Below the rows, so the row menu keeps its focus place.
         if (use != null) {
-            items.add(Header("KULLANIMIN"))
             val byUse = Taste.byUse(order, use, prefs.hiddenRows)
-            if (byUse != order) items.add(Row("Kullanımıma göre sırala", "En çok film açtığın satırlar üste gelir; gizli satırlar en altta kalır. Sonra yine elle değiştirebilirsin.",
-                chevron = true, action = { prefs.rowOrder = byUse; render(1, false) }))
-            val unused = order.filter { it !in prefs.hiddenRows && (use[it] ?: 0) == 0 && it != "list" && it != "cont" }
-            if (unused.isNotEmpty()) items.add(Note("Son 30 günde hiç açmadığın satırlar: " + unused.joinToString(", ") { rowName(it) } + ". İstersen gizleyebilirsin."))
+            if (byUse != order) {
+                items.add(Header("KULLANIMIN"))
+                items.add(Row("Kullanımıma göre sırala", "En çok film açtığın satırlar üste gelir, gizli satırlar altta kalır. Sonra yine elinle değiştirebilirsin.",
+                    action = { prefs.rowOrder = byUse; render(1, false) }))
+            }
         }
         items
     }
@@ -1336,23 +1511,9 @@ class SettingsActivity : Activity() {
         return if (genre != null) "Sana göre: $genre" else Prefs.ROWS[id] ?: id
     }
 
-    /** Menu for one row on the rows page; keeps focus on that row after moving it. */
-    private fun editRow(id: String, index: Int, count: Int) {
-        val name = rowName(id)
-        val options = ArrayList<Pair<String, () -> Int>>()
-        if (index > 0) options.add("Yukarı taşı" to { prefs.moveRow(id, -1); index - 1 })
-        if (index < count - 1) options.add("Aşağı taşı" to { prefs.moveRow(id, 1); index + 1 })
-        options.add((if (id in prefs.hiddenRows) "Göster" else "Gizle") to { prefs.toggleRow(id); index })
-        Dialogs.choose(this, name, options.map { it.first }) { k ->
-            val at = options[k].second()
-            // The note above the rows is focusable too, so rows start at 1.
-            render(at + 1, false)
-        }
-    }
-
     private fun appsPage() = Page(
-        "Uygulamalar ve kumanda", R.drawable.ic_apps,
-        keys = listOf("recent", "appSort", "startApp", "order", "hidden", "fav", "knownTv", "appsSide", "bootOpen", "keyRed", "keyGreen", "keyYellow", "keyBlue")
+        "Uygulamalar", R.drawable.ic_apps, AMBER,
+        keys = listOf("recent", "appSort", "order", "hidden", "fav", "knownTv", "appsSide", "card", "appShape")
     ) {
         val pm = packageManager
         val items = ArrayList<Item>()
@@ -1360,25 +1521,97 @@ class SettingsActivity : Activity() {
         items.add(
             choice(
                 "Uygulamaların yeri",
-                "Filmin altında: ana ekranda bir satır. Solda gizli: ekranda yalnızca film ve satırlar kalır; " +
-                    "kumandada en soldayken bir kez daha sola basınca uygulamalar soldan açılır.",
+                "Solda gizliyken ekranda yalnızca filmler kalır; en soldayken bir kez daha ◀ basınca uygulamalar soldan açılır.",
                 listOf(false, true), listOf("Filmin altında", "Solda gizli"),
-                { prefs.appsSide }, { prefs.appsSide = it }
+                { prefs.appsSide }, { prefs.appsSide = it },
+                off = { filmsOff() }
             )
         )
         items.add(
             choice(
                 "Sıralama",
-                "Benim sıram: senin dizdiğin gibi. Son kullanılan önde: en son açtıkların başta. Saate göre: o saatlerde " +
-                    "en çok açtıkların başa gelir; akşam film uygulaması, sabah haberler gibi. Kullandıkça öğrenir.",
-                listOf("manual", "recent", "time"), listOf("Benim sıram", "Son kullanılan önde", "Saate göre"),
+                "Benim sıram: senin dizdiğin gibi. Son kullanılan: en son açtıkların başta. Saate göre: o saatte en çok açtıkların başta.",
+                listOf("manual", "recent", "time"), listOf("Benim sıram", "Son kullanılan", "Saate göre"),
                 { prefs.appSort }, { prefs.appSort = it }
             )
         )
         items.add(
+            choice(
+                "Kart boyutu", "Çok uygulaman varsa küçük kartlarla hepsi tek bakışta görünür.",
+                listOf(0, 1, 2), listOf("Küçük", "Orta", "Büyük"),
+                { prefs.cardSize }, { prefs.cardSize = it }
+            )
+        )
+        items.add(
+            choice(
+                "Kart şekli",
+                "Yuvarlatılmış ve köşeli kart uygulamanın afişini, yuvarlak ve kare simgesini gösterir.",
+                listOf("card", "sharp", "circle", "square"), listOf("Yuvarlatılmış", "Köşeli", "Yuvarlak", "Kare"),
+                { prefs.appShape }, { prefs.appShape = it }
+            )
+        )
+        items.add(
             Row(
-                "TV açılınca başlat",
-                "TV açıldığında doğrudan bu uygulama başlar; ana ekran bir tuş uzakta kalır.",
+                "Alfabetik sıraya döndür",
+                "Elinle dizdiğin sıra silinir, uygulamalar A'dan Z'ye dizilir.",
+                action = {
+                    prefs.order = emptyList()
+                    Glass.toast(this, "Uygulamalar alfabetik sıraya döndü")
+                },
+                off = { if (prefs.appSort == "manual") "" else "Sıralama: Benim sıram değil" }
+            )
+        )
+        items.add(Header("ANA EKRANDA DURANLAR"))
+        val all = Apps.all(this).sortedBy { it.label.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+        Apps.favorites(prefs, all)
+        for (a in all) {
+            items.add(
+                Row(
+                    a.label,
+                    if (a.tv) "" else "TV için yapılmamış; kumandayla kullanması zor olabilir.",
+                    icon = { try { a.info.loadIcon(pm) } catch (e: Exception) { null } },
+                    value = { if (a.key in (prefs.favorites ?: emptySet())) "Görünür" else "Gizli" },
+                    choices = listOf("Gizli", "Görünür"),
+                    selected = { if (a.key in (prefs.favorites ?: emptySet())) 1 else 0 },
+                    pick = { if ((a.key in (prefs.favorites ?: emptySet())) != (it == 1)) prefs.toggleFavorite(a.key) }
+                )
+            )
+        }
+        items
+    }
+
+    /** What comes when the TV is switched on, and what the remote's own keys open. */
+    private fun startPage() = Page(
+        "Açılış ve kumanda", R.drawable.ic_tv, GREEN,
+        keys = listOf("startApp", "bootOpen", "keyRed", "keyGreen", "keyYellow", "keyBlue")
+    ) {
+        val items = ArrayList<Item>()
+        items.add(Header("ANA SAYFA TUŞU"))
+        items.add(Row(
+            "Ana Sayfa tuşu LeXia'yı açsın",
+            "Google TV bu tuşu kendi ekranına bağlar. Bir kez ayarlayınca tuş hep LeXia'yı açar; adım adım gösterir.",
+            value = { if (HomeButtonService.isOn(this)) "Açık" else "Ayarla" },
+            action = { if (BuildConfig.SETUP) openAccessibility() else HomeGuide.open(this) }
+        ))
+        items.add(Row(
+            "Varsayılan ana ekran yap",
+            "TV kendi ana ekranı olarak LeXia'yı kullansın.",
+            value = { if (isDefault()) "Varsayılan" else "Ayarla" },
+            action = { makeDefault() }
+        ))
+        items.add(sub(HELP, "TV izin vermezse bilgisayardan bir kez yapılacak adımlar.", { helpPage() }))
+        items.add(Header("TV AÇILINCA"))
+        items.add(
+            toggle(
+                "TV açılınca LeXia açılsın",
+                "TV kendi ekranıyla açılıyorsa LeXia birkaç saniye sonra öne gelir. Kapalıyken Ana Sayfa tuşuyla açılır.",
+                { prefs.bootOpen }, { prefs.bootOpen = it }
+            )
+        )
+        items.add(
+            Row(
+                "TV açılınca bir uygulama başlasın",
+                "TV açılınca doğrudan bu uygulama gelir; LeXia bir tuş uzakta kalır.",
                 value = {
                     val k = prefs.startApp
                     if (k.isEmpty()) "Yok" else Apps.all(this).firstOrNull { it.key == k }?.label ?: "Yok"
@@ -1386,126 +1619,29 @@ class SettingsActivity : Activity() {
                 action = { chooseStartApp() }
             )
         )
-        items.add(
-            toggle(
-                "TV açılınca LeXia açılsın",
-                "Bazı kutular (özellikle uydu alıcılı olanlar) her açılışta kendi ana ekranını getirir. " +
-                    "Açıkken LeXia, TV açıldıktan birkaç saniye sonra kendini öne getirir. " +
-                    "Kapalıyken TV açılınca yayında kalır; LeXia Ana Sayfa tuşuyla açılır.",
-                { prefs.bootOpen }, { prefs.bootOpen = it }
-            )
-        )
-        items.add(
-            Row(
-                "Sıralamayı sıfırla",
-                "Uygulamalar alfabetik sıraya döner.",
-                action = {
-                    prefs.order = emptyList()
-                    Glass.toast(this, "Sıralama sıfırlandı")
-                }
-            )
-        )
-        // The remote's colour keys (they had a page of their own).
+        items.add(Header("RENKLİ TUŞLAR"))
         val keyActions = listOf("night", "bell", "history", "resume", "explore", "search", "apps", "calendar", "none")
         val keyNames = listOf("Sinema Gecesi", "Bildirimler", "Kütüphanem", "Yarım kalanlar", "Keşfet", "Arama", "Uygulamalar", "Takvim", "Hiçbiri")
-        items.add(Header("RENKLİ TUŞLAR"))
-        items.add(Note("Ana ekranda kumandanın renkli tuşlarına basınca seçtiğin yer hemen açılır."))
         for ((color, name) in listOf("red" to "Kırmızı tuş", "green" to "Yeşil tuş", "yellow" to "Sarı tuş", "blue" to "Mavi tuş")) {
-            items.add(choice(name, "", keyActions, keyNames, { prefs.colorKey(color) }, { prefs.setColorKey(color, it) }))
-        }
-        items.add(Header("ANA EKRANDAKİ UYGULAMALAR"))
-        val all = Apps.all(this).sortedBy { it.label.lowercase() }
-        Apps.favorites(prefs, all)
-        for (a in all) {
-            items.add(
-                Row(
-                    a.label,
-                    "OK ile ana ekrana ekle ya da çıkar." +
-                        (if (a.tv) "" else " Bu, TV için yapılmamış bir uygulama; kumandayla kullanımı zor olabilir."),
-                    icon = try { a.info.loadIcon(pm) } catch (e: Exception) { null },
-                    value = { if (a.key in (prefs.favorites ?: emptySet())) "Ana ekranda" else "—" },
-                    action = { prefs.toggleFavorite(a.key) }
-                )
-            )
+            items.add(choice(name, "Ana ekrandayken bu tuşa basınca açılacak yer.", keyActions, keyNames, { prefs.colorKey(color) }, { prefs.setColorKey(color, it) }))
         }
         items
     }
 
     private fun sleepPage() = Page(
-        "Ekran koruyucu ve uyku", R.drawable.ic_moon,
+        "Ekran koruyucu ve uyku", R.drawable.ic_moon, NIGHT,
         keys = listOf("saverMin", "saverStyle", "saverContent", "saverSound", "saverSec", "saverClock", "saverWeather", "saverHold", "nightSleep"),
         preview = "saver"
     ) {
+        fun off() = if (prefs.saverMin == 0) "Ekran koruyucu kapalı" else ""
         listOf(
-            Header("EKRAN KORUYUCU"),
-            Row(
-                "Şimdi önizle",
-                "Ekran koruyucu hemen başlar; nasıl göründüğünü beklemeden gör. Kumandada bir tuşa basınca kapanır.",
-                chevron = true,
-                action = { previewSaver() }
-            ),
-            choice(
-                "Başlama süresi", "Bu kadar süre tuşa basılmazsa yazılar kaybolur, filmler ve saat tam ekran akar.",
-                listOf(1, 2, 5, 10, 0), listOf("1 dk", "2 dk", "5 dk", "10 dk", "Kapalı"),
-                { prefs.saverMin }, { prefs.saverMin = it }
-            ),
-            choice(
-                "Görünüm",
-                "Fragman maratonu: filmlerin fragmanları sırayla, tam ekran oynar (sesi: Fragman sesi); köşede filmin küçük logosu. " +
-                    "Yarım saat sonra resimlere döner. Dönüşümlü: birkaç fragman, sonra birkaç film resmi, sonra yine fragman; " +
-                    "3 saat sonra resimlerde kalır. Resimler: filmlerin resimleri yavaşça akar, saat ve bilgileriyle. " +
-                    "Hafif modda her zaman resimler.",
-                listOf("trailers", "mix", "stills"), listOf("Fragman maratonu", "Dönüşümlü", "Resimler"),
-                { prefs.saverStyle }, { prefs.saverStyle = it }
-            ),
-            choice(
-                "Fragman sesi",
-                "Ses tuşuyla: fragmanlar sessiz başlar. Ses+ fragmanın sesini getirir, Ses− götürür; TV'nin sesi değişmez. " +
-                    "Bir kez açtıysan sonraki fragmanlar da sesli; koruyucu bitince yine sessiz. Fragmanın sesi açıkken Ses+ " +
-                    "ve sessizken Ses− TV'nin sesini her zamanki gibi değiştirir. Açık: fragmanlar hep sesli, kısık başlar. " +
-                    "Ses tuşları koruyucuyu kapatmaz; kapatmak için OK ya da Geri.",
-                listOf(1, 0, 2), listOf("Ses tuşuyla", "Kapalı", "Açık"),
-                { prefs.saverSound }, { prefs.saverSound = it }
-            ),
-            choice(
-                "İçerik",
-                "Karışık: sinemadaki ve yakında vizyona girecek filmler, aralarında “Sinema tarihinde bugün” " +
-                    "(yıllar önce tam bugün gösterime girmiş bir film) ve platformlara yeni gelenler.",
-                listOf("mix", "cinema", "platform", "history", "picks"),
-                listOf("Karışık", "Sinema köşesi", "Platformlarda yeni", "Sinema tarihinde bugün", "Günün filmleri"),
-                { prefs.saverContent }, { prefs.saverContent = it }
-            ),
-            choice(
-                "Film değişim hızı", "Ekran koruyucuda her film ekranda ne kadar kalsın.",
-                listOf(10, 20, 30, 60), listOf("10 sn", "20 sn", "30 sn", "1 dk"),
-                { prefs.saverSec }, { prefs.saverSec = it }
-            ),
-            choice(
-                "Saat", "Ekran koruyucudaki saatin büyüklüğü; istersen gizle.",
-                listOf(2, 1, 0), listOf("Büyük", "Normal", "Gizli"),
-                { prefs.saverClock }, { prefs.saverClock = it }
-            ),
-            toggle(
-                "Hava durumu",
-                "Saatin yanında hava ikonu ve derece. Görünüm › Hava durumu açıkken gösterilir.",
-                { prefs.saverWeather }, { prefs.saverWeather = it }
-            ),
-            choice(
-                "Açık kalma süresi",
-                "Ekran koruyucu başladıktan sonra bu süre boyunca TV'nin kendi ekran koruyucusu (Google görselleri) araya girmez. " +
-                    "Süre dolunca TV kendi ekran koruyucusuna ve uyku ayarına döner. “Kumandaya basılana kadar” seçilirse " +
-                    "filmler sen tuşa basana kadar akar; TV kendiliğinden uykuya geçmez.",
-                listOf(15, 30, 60, 120, -1, 0),
-                listOf("15 dk", "30 dk", "1 saat", "2 saat", "Kumandaya basılana kadar", "TV ayarına bırak"),
-                { prefs.saverHoldMin }, { prefs.saverHoldMin = it }
-            ),
             Header("UYKU"),
             Row(
                 "Uyku zamanlayıcısı",
-                "Süre dolunca TV uykuya geçer. Bir dakika önce ekranda uyarı çıkar; o sırada kumandada bir tuşa basarsan 30 dakika ertelenir.",
+                "Süre dolunca TV uykuya geçer. Bir dakika önce uyarır; o sırada bir tuşa basarsan 30 dakika uzar.",
                 value = {
                     when {
-                        Sleep.minutesLeft > 0 -> "Kapanış ${Sleep.endsText(prefs.clock24)}  ·  ${Sleep.minutesLeft} dk kaldı"
+                        Sleep.minutesLeft > 0 -> "${Sleep.endsText(prefs.clock24)}  ·  ${Sleep.minutesLeft} dk kaldı"
                         Sleep.afterPlayback -> "Film ya da bölüm bitince"
                         else -> "Kapalı"
                     }
@@ -1522,10 +1658,59 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Her gece uyku",
-                "Unutsan bile TV her gece bu saatte uykuya geçer. Bir dakika önce uyarı çıkar; bir tuşa basarsan 30 dakika ertelenir.",
-                listOf(-1, 22 * 60 + 30, 23 * 60, 23 * 60 + 30, 0, 30, 60, 90, 120),
-                listOf(-1, 22 * 60 + 30, 23 * 60, 23 * 60 + 30, 0, 30, 60, 90, 120).map { NightSleep.label(it) },
+                "Unutsan bile TV her gece bu saatte uykuya geçer. Bir dakika önce uyarır; bir tuşa basarsan 30 dakika uzar.",
+                NIGHTS, NIGHTS.map { NightSleep.label(it) },
                 { prefs.nightSleep }, { prefs.nightSleep = it }
+            ),
+            Header("EKRAN KORUYUCU"),
+            choice(
+                "Başlama süresi", "Kumandaya bu kadar süre dokunmazsan başlar.",
+                listOf(1, 2, 5, 10, 0), listOf("1 dk", "2 dk", "5 dk", "10 dk", "Kapalı"),
+                { prefs.saverMin }, { prefs.saverMin = it }
+            ),
+            choice(
+                "Fragman ya da resim",
+                "Fragman maratonu yarım saat fragman, sonra film resimleri gösterir; Dönüşümlü ikisini sırayla.",
+                listOf("trailers", "mix", "stills"), listOf("Fragman maratonu", "Dönüşümlü", "Resimler"),
+                { prefs.saverStyle }, { prefs.saverStyle = it },
+                off = { off().ifEmpty { if (Fx.lite) "Hafif modda hep resimler" else "" } }
+            ),
+            choice(
+                "Hangi filmler",
+                "Karışık: sinemadakiler, yakında gelecekler, platformlara yeni gelenler ve yıllar önce bugün çıkmış bir film.",
+                listOf("mix", "cinema", "platform", "history", "picks"),
+                listOf("Karışık", "Sinema köşesi", "Platformlarda yeni", "Sinema tarihinde bugün", "Günün filmleri"),
+                { prefs.saverContent }, { prefs.saverContent = it }, off = { off() }
+            ),
+            saverSoundRow("Fragman sesi"),
+            choice(
+                "Film değişim hızı", "Her film resmi ekranda ne kadar kalsın.",
+                listOf(10, 20, 30, 60), listOf("10 sn", "20 sn", "30 sn", "1 dk"),
+                { prefs.saverSec }, { prefs.saverSec = it }, off = { off() }
+            ),
+            choice(
+                "Saat", "Ekran koruyucudaki saatin büyüklüğü.",
+                listOf(2, 1, 0), listOf("Büyük", "Normal", "Gizli"),
+                { prefs.saverClock }, { prefs.saverClock = it }, off = { off() }
+            ),
+            toggle(
+                "Hava durumu",
+                "Ekran koruyucuda saatin yanında hava ve derece.",
+                { prefs.saverWeather }, { prefs.saverWeather = it },
+                off = { off().ifEmpty { if (prefs.weather) "" else "Görünüm'de kapalı" } }
+            ),
+            choice(
+                "Açık kalma süresi",
+                "Bu süre dolunca ekranı TV'ye bırakır: TV kendi ekran koruyucusunu açar ya da uykuya geçer.",
+                listOf(15, 30, 60, 120, -1, 0),
+                listOf("15 dk", "30 dk", "1 saat", "2 saat", "Kumandaya basılana kadar", "TV ayarına bırak"),
+                { prefs.saverHoldMin }, { prefs.saverHoldMin = it }, off = { off() }
+            ),
+            Row(
+                "Şimdi önizle",
+                "Ekran koruyucuyu beklemeden gör; bir tuşa basınca kapanır.",
+                chevron = true,
+                action = { previewSaver() }
             )
         )
     }
@@ -1540,40 +1725,37 @@ class SettingsActivity : Activity() {
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
-    private fun safetyPage() = Page("Güvenlik", R.drawable.ic_lock) {
-        listOf(
-            Header("AYAR KİLİDİ"),
-            Row(
-                "PIN",
-                "PIN koyunca ayarlara girmek ve uygulama silmek için PIN sorulur.",
-                value = { if (prefs.pin.isEmpty()) "Yok" else "Açık" },
-                action = {
-                    if (prefs.pin.isEmpty()) {
-                        Dialogs.input(this, "4 haneli PIN belirle", "", numeric = true) { a ->
-                            if (a.length != 4) {
-                                Glass.toast(this, "PIN 4 haneli olmalı")
-                                return@input
-                            }
-                            Dialogs.input(this, "PIN'i tekrar gir", "", numeric = true) { b ->
-                                if (a == b) {
-                                    prefs.pin = a
-                                    Glass.toast(this, "PIN kaydedildi")
-                                } else {
-                                    Glass.toast(this, "PIN'ler uyuşmadı")
-                                }
-                                refreshValues()
-                            }
+    private fun pinRow() = Row(
+        "Ayar kilidi",
+        "4 haneli bir PIN koyarsan ayarlara girerken ve uygulama silerken sorulur.",
+        value = { if (prefs.pin.isEmpty()) "Yok" else "Açık" },
+        pageIcon = R.drawable.ic_lock,
+        tone = GREEN,
+        action = {
+            if (prefs.pin.isEmpty()) {
+                Dialogs.input(this, "4 haneli PIN belirle", "", numeric = true) { a ->
+                    if (a.length != 4) {
+                        Glass.toast(this, "PIN 4 haneli olmalı")
+                        return@input
+                    }
+                    Dialogs.input(this, "PIN'i tekrar gir", "", numeric = true) { b ->
+                        if (a == b) {
+                            prefs.pin = a
+                            Glass.toast(this, "PIN kaydedildi")
+                        } else {
+                            Glass.toast(this, "İki PIN birbirini tutmadı")
                         }
-                    } else {
-                        Dialogs.confirm(this, "PIN kaldırılsın mı?", "Ayarlar kilitsiz kalır.") {
-                            prefs.pin = ""
-                            refreshValues()
-                        }
+                        refreshValues()
                     }
                 }
-            )
-        )
-    }
+            } else {
+                Dialogs.confirm(this, "PIN kaldırılsın mı?", "Ayarlara PIN sormadan girilir.") {
+                    prefs.pin = ""
+                    refreshValues()
+                }
+            }
+        }
+    )
 
     private fun testDns() {
         Glass.toast(this, "Deneniyor…")
@@ -1581,110 +1763,84 @@ class SettingsActivity : Activity() {
             val ms = com.nuvio.tv.LeXiaDns.test()
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                Glass.toast(this, if (ms == null) "Adres bulunamadı · internet bağlantını kontrol et" else "Bağlantı çalışıyor · $ms ms", long = true)
+                Glass.toast(this, if (ms == null) "Kaynak siteleri bulunamıyor; internet bağlantını kontrol et" else "Bağlantı çalışıyor", long = true)
             }
         }.start()
     }
 
-    private fun carePage() = Page("Hız ve bakım", R.drawable.ic_build, keys = listOf("lite", "warmPictures", "dnsMode"), reset = { com.nuvio.tv.LeXiaDns.mode = 0 }) {
+    /** Light because the owner said so, or because LeXia was heavy or closed twice on this TV. */
+    private fun lightByItself() = Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
+
+    private fun fixPage() = Page(
+        "Sorun giderme", R.drawable.ic_build, AMBER,
+        keys = listOf("lite", "warmPictures", "dnsMode", "nuvioPlayer", "nuvioEngine", "trailerNative"),
+        reset = { com.nuvio.tv.LeXiaDns.mode = 0; Guard.forgivePages(this); Smooth.forget(this) }
+    ) {
         listOf(
-            Header("HIZ"),
-            toggle(
-                "Hafif mod",
-                "Yavaş TV'ler için: eğilme, ışık süpürmesi, bulanık cam, yavaş yakınlaşma ve yağmur/kar kapanır. Ekran daha akıcı olur.",
-                { prefs.lite }, { prefs.lite = it }
-            ),
-            // The light mode this TV turned on by itself (crashes, a heavy home screen) was not seen
-            // anywhere (TV, 17 Aralık: the screensaver showed only posters).
+            Header("TV YAVAŞSA"),
+            // The light mode this TV turned on by itself had a row of its own: one switch, and it says which it is.
             Row(
-                "Kendiliğinden hafif mod",
-                "Ana ekran iki kez kapanır ya da ağır açılırsa LeXia kendini hafifletir. OK ile kapatılır, ölçüm baştan başlar.",
-                value = {
-                    when {
-                        Guard.fragile(this, "MainActivity") -> "Açık · ana ekran kapandı"
-                        Smooth.slow(this, "MainActivity") -> "Açık · ana ekran ağır"
-                        else -> "Kapalı"
+                "Hafif mod",
+                "Işık, bulanıklık, yağmur ve kendiliğinden oynayan fragmanlar kapanır; gezinmek akıcı olur. LeXia ağırlaşınca kendisi de açabilir.",
+                value = { if (prefs.lite) "Açık" else if (lightByItself()) "Kendiliğinden açıldı" else "Kapalı" },
+                choices = listOf("Kapalı", "Açık"),
+                selected = { if (prefs.lite || lightByItself()) 1 else 0 },
+                pick = {
+                    prefs.lite = it == 1
+                    if (it == 0) {
+                        Guard.forgivePages(this)
+                        Smooth.forget(this)
                     }
-                },
-                action = {
-                    Guard.forgivePages(this)
-                    Smooth.forget(this)
-                    Glass.toast(this, "Kendiliğinden hafif mod kapatıldı")
-                    render(focusedRow(), false)
                 }
             ),
             toggle(
                 "Gece önceden hazırlık",
-                "TV boştayken (ekran koruyucu açıkken) günün listelerinin afişleri önceden indirilir; sabah ana ekran ve Keşfet anında dolar. Günde yaklaşık 5–10 MB.",
+                "Ekran koruyucu açıkken günün afişleri iner, sabah ekranlar anında dolar. Günde yaklaşık 5–10 MB internet kullanır.",
                 { prefs.warmPictures }, { prefs.warmPictures = it }
             ),
-            Header("AÇILIŞ SÜRELERİ"),
-            Note("Bu TV'de ölçülen son 10 açılış. Bir şey yavaş geliyorsa bu bölümün fotoğrafını göndermen yeter."),
-        ) + Timings.names.map { (kind, name) ->
-            Row(name, Timings.line(this, kind).ifEmpty { "Henüz ölçülmedi" })
-        } + listOf(
-            Row("Ölçümleri sıfırla", "Süreler baştan ölçülür; ayarların değişmez.", action = {
-                Timings.clear(this)
-                Glass.toast(this, "Ölçümler sıfırlandı")
-                render(focusedRow(), false)
-            }),
-            Header("BAĞLANTI"),
+            sub("Açılış süreleri", "Filmler ve sayfalar bu TV'de kaç saniyede açılıyor.", { timingsPage() }),
+            Header("FİLM YA DA FRAGMAN AÇILMIYORSA"),
             Row(
                 "Engelli adreslere eriş",
-                "İnternet sağlayıcın bazı kaynak sitelerini, kanal listesini ya da yayın adreslerini engelliyorsa adresler Cloudflare'e ya da Google'a şifreli sorulur; engel aşılır. Yanıt gelmezse TV'nin kendi ayarı kullanılır, internet kesilmez.",
-                choices = listOf("Kapalı", "Cloudflare", "Google"),
+                "İnternet sağlayıcın bazı kaynak sitelerini engelliyorsa Cloudflare'i ya da Google'ı seç; siteler onlar üzerinden bulunur.",
+                value = { DNS_NAMES[prefs.dnsMode.coerceIn(0, 2)] },
+                choices = DNS_NAMES,
                 selected = { prefs.dnsMode.coerceIn(0, 2) },
                 pick = { prefs.dnsMode = it; com.nuvio.tv.LeXiaDns.mode = it }
             ),
             Row(
                 "Bağlantıyı dene",
-                "Seçili ayarla bir adres bulunur; ne kadar sürdüğü yazılır.",
+                "Seçtiğin ayarla kaynak siteleri bulunuyor mu, hemen bakar.",
                 action = { testDns() }
             ),
-            Header("LİSTELERİN"),
-            Row("İzlenen içerikler", "Tamamlanan film ve bölümler izlenenler listesine kaydedilir.", chevron = true, value = { "${prefs.watched.size} içerik" }, action = { WatchHistoryActivity.open(this, "done") }),
-            Row("Listem", "Daha sonra izlemek üzere kaydettiğin içerikler.", chevron = true, value = { "${prefs.watchlist.size} içerik" }, action = { WatchHistoryActivity.open(this, "list") }),
-            Row("Son baktıkların", "Son açtığın film ve diziler.", chevron = true, value = { "${prefs.recent.size} içerik" }, action = { WatchHistoryActivity.open(this, "recent") }),
-            Row("Hatırlatmalar", "Vizyon veya yayın tarihi için eklediğin hatırlatmalar.", chevron = true, value = { "${prefs.allReminders.size} içerik" }, action = { WatchHistoryActivity.open(this, "remind") }),
-            Header("LİSTE YEDEĞİ"),
-            Row(
-                "Listemi yedekle",
-                "Listem, kendi listelerin, takip ettiklerin, izlediklerin, beğendiklerin, hatırlatmaların ve LeXia'nın öğrendikleri (zevkin, iyi çalışan siteler) bir kodla saklanır. Yeni TV'de ya da sıfırladıktan sonra kodu gir, hepsi geri gelsin. İsim ya da hesap yok; yedek şifreli, kodu bilmeyen içini göremez. LeXia 3 ay hiç açılmazsa yedek silinir; TV'yi kullandıkça yedeğin kendiliğinden yenilenir.",
-                value = { Backup.code(this) ?: "Kapalı" },
-                action = { backupNow() }
+            toggle(
+                "Yeni oynatıcı",
+                "Filmler yeni oynatıcıda açılır. Yalnızca hiçbir film açılmıyorsa kapatıp eskisiyle dene.",
+                { prefs.nuvioPlayer }, { prefs.nuvioPlayer = it }
             ),
-            Row(
-                "Yedekten geri yükle",
-                "Başka bir TV'deki ya da önceki kurulumdaki kodu gir. Hepsini ya da yalnızca kaynakları (eklentiler, depolar) getirebilirsin; yalnızca kaynaklar başka birinin TV'si için.",
-                action = { backupRestore() }
+            toggle(
+                "Eski oynatıcıda gelişmiş ses",
+                "Eski oynatıcı, TV'nin çalamadığı sesleri de çalar. Eski oynatıcıda sorun olursa kapat.",
+                { prefs.nuvioEngine }, { prefs.nuvioEngine = it },
+                off = { if (prefs.nuvioPlayer) "Yeni oynatıcı açık" else "" }
             ),
-            Row(
-                "Yedeği sil",
-                "İnternetteki yedek silinir ve bu TV yedeklemeyi bırakır. Bu TV'deki listelerin yerinde kalır.",
-                value = { if (Backup.code(this) == null) "" else "Sil" },
-                action = { backupDelete() }
+            toggle(
+                "YouTube yazıları olmadan fragman",
+                "Fragmanlar YouTube'un yazıları ve önerileri olmadan oynar. Fragmanlar açılmıyorsa kapatıp dene.",
+                { prefs.trailerNative }, { prefs.trailerNative = it },
+                off = { if (prefs.trailerInApp) "" else "Fragmanlar YouTube'da açılıyor" }
             ),
-            Header("BAKIM"),
+            Header("TEMİZLİK VE SIFIRLAMA"),
             Row(
-                "Önbelleği temizle",
-                "İndirilen film görsellerini ve geçici dosyaları siler; ana ekran onları yeniden indirir.",
-                action = {
-                    var freed = 0L
-                    cacheDir.walkBottomUp().forEach {
-                        if (it != cacheDir) {
-                            if (it.isFile) freed += it.length()
-                            it.delete()
-                        }
-                    }
-                    Cache.clearRequested = true
-                    Glass.toast(this, "Temizlendi (${freed / 1024} KB)")
-                }
+                "Geçici dosyaları temizle",
+                "İndirilmiş afişler ve geçici dosyalar silinir, gerekince yeniden iner. Ayarların ve listelerin kalır.",
+                action = { clearCache() }
             ),
             Row(
                 "Ayarları sıfırla",
-                "Sıralama, Listem, PIN ve tüm tercihler ilk hâline döner.",
+                "Bütün ayarların, Listem ve PIN ilk hâline döner. Geri alınamaz.",
                 action = {
-                    Dialogs.confirm(this, "Her şey sıfırlansın mı?", "Bu işlem geri alınamaz.") {
+                    Dialogs.confirm(this, "Her şey sıfırlansın mı?", "Ayarların, Listem ve PIN silinir. Bu işlem geri alınamaz.") {
                         prefs.reset()
                         Sleep.cancel()
                         Cache.clearRequested = true
@@ -1693,12 +1849,91 @@ class SettingsActivity : Activity() {
                     }
                 }
             ),
-            Header("KALDIRMA"),
             Row(
                 "LeXia'yı kaldır",
                 "TV ana ekransız kalmasın diye önce TV'nin kendi ana ekranı seçilir, sonra LeXia kaldırılır.",
                 value = { if (isDefault()) "1. adım: ana ekran" else "Kaldır" },
                 action = { uninstallSteps() }
+            ),
+            Header("KAYIT"),
+            Row(
+                "Son hata",
+                "LeXia kendi kendine kapandıysa nedeni burada durur. OK ile göster, fotoğrafını gönder.",
+                value = {
+                    val f = App.crashFile(this)
+                    if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var"
+                    else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı"
+                    else if (WithheldRecord.exists(this)) "Kaynak açılmadı" else "Yok"
+                },
+                action = { showCrash() }
+            )
+        ) + (if (prefs.setupDone) emptyList() else listOf(
+            Row(
+                "Kurulum sihirbazı",
+                "İlk açılıştaki adım adım kurulumu başlatır.",
+                chevron = true,
+                action = {
+                    prefs.setupStarted = false
+                    startActivity(Intent(this, SetupActivity::class.java))
+                }
+            )
+        ))
+    }
+
+    /** Hundreds of small files: away from the screen, which stood still meanwhile. */
+    private fun clearCache() {
+        Glass.toast(this, "Temizleniyor…")
+        val dir = cacheDir
+        Thread {
+            var freed = 0L
+            dir.walkBottomUp().forEach {
+                if (it != dir) {
+                    if (it.isFile) freed += it.length()
+                    it.delete()
+                }
+            }
+            runOnUiThread {
+                Cache.clearRequested = true
+                if (!isFinishing && !isDestroyed) Glass.toast(this, if (freed < 1024 * 1024) "Temizlendi" else "Temizlendi: ${freed / (1024 * 1024)} MB yer açıldı")
+            }
+        }.start()
+    }
+
+    private fun timingsPage() = Page("Açılış süreleri", R.drawable.ic_clock, AMBER) {
+        listOf(Note("Bu TV'de ölçülen son 10 açılış. Bir şey yavaş geliyorsa bu sayfanın fotoğrafını göndermen yeter.")) +
+            Timings.names.map { (kind, name) -> Row(name, value = { Timings.line(this, kind).ifEmpty { "Henüz ölçülmedi" } }) } +
+            Row("Ölçümleri sıfırla", "Süreler baştan ölçülür; ayarların değişmez.", action = {
+                Timings.clear(this)
+                Glass.toast(this, "Ölçümler sıfırlandı")
+                render(focusedRow(), false)
+            })
+    }
+
+    private fun listsPage() = Page("Listelerin ve yedeği", R.drawable.ic_library, CYAN) {
+        fun many(n: Int) = if (n == 0) "Boş" else "$n yapım"
+        listOf(
+            Header("LİSTELERİN"),
+            Row("Listem", "Sonra izlemek için eklediklerin.", chevron = true, value = { many(prefs.watchlist.size) }, action = { WatchHistoryActivity.open(this, "list") }),
+            Row("İzlediklerin", "Bitirdiğin film ve bölümler.", chevron = true, value = { many(prefs.watched.size) }, action = { WatchHistoryActivity.open(this, "done") }),
+            Row("Son baktıkların", "Sayfasını en son açtığın film ve diziler.", chevron = true, value = { many(prefs.recent.size) }, action = { WatchHistoryActivity.open(this, "recent") }),
+            Row("Hatırlatmalar", "“Hatırlat” dediğin film ve diziler.", chevron = true, value = { many(prefs.allReminders.size) }, action = { WatchHistoryActivity.open(this, "remind") }),
+            Header("YEDEK"),
+            Row(
+                "Listelerini yedekle",
+                "Listelerin, kaldığın yerler ve kaynakların sana verilen bir kodla saklanır; yeni TV'de kodu girince geri gelir. İsim ya da hesap istemez.",
+                value = { Backup.code(this) ?: "Kapalı" },
+                action = { backupNow() }
+            ),
+            Row(
+                "Yedekten geri yükle",
+                "Elindeki kodu gir; istersen hepsini, istersen yalnızca kaynakları getir.",
+                action = { backupRestore() }
+            ),
+            Row(
+                "Yedeği sil",
+                "İnternetteki yedek silinir. Bu TV'deki listelerin yerinde kalır.",
+                action = { backupDelete() },
+                off = { if (Backup.code(this) == null) "Yedek yok" else "" }
             )
         )
     }
@@ -1839,17 +2074,21 @@ class SettingsActivity : Activity() {
         return listOf(picture, sound)
     }
 
-    private fun aboutPage() = Page("Hakkında", R.drawable.ic_info) {
+    private fun versionPage(): Page = Page("Güncelleme ve sürüm", R.drawable.ic_update, GREEN, keys = listOf("autoUpdate")) {
         listOf(
-            Header("LEXIA LAUNCHER"),
+            Header("GÜNCELLEME"),
             Row(
-                "Yüklü sürüm",
-                if (prefs.tester) "Bu TV test cihazı: yeni sürümler herkesten önce gelir. Kapatmak için OK'e 7 kez bas."
-                else "TV'de kurulu olan sürüm.",
-                value = { "#${BuildConfig.BUILD_NO}" + if (prefs.tester) "  ·  Test cihazı" else "" },
-                action = { versionTap() }
+                "Güncellemeleri denetle",
+                "Yeni sürüm var mı bakar; varsa indirip buradan kurar.",
+                value = { updateValue() },
+                action = { update() }
             ),
-            Row("Film listesi", "Günün filmleri her sabah yenilenir.", value = { dayText(prefs.pickDate) }),
+            toggle(
+                "Otomatik güncelleme",
+                "Yeni sürüm kendiliğinden iner; sana yalnızca “Yükle”ye basmak kalır.",
+                { prefs.autoUpdate }, { prefs.autoUpdate = it }
+            ),
+            Header("BU TV"),
             TvAbility.of(this).let { tv ->
                 Row(
                     "Bu TV",
@@ -1858,47 +2097,13 @@ class SettingsActivity : Activity() {
                 )
             },
             Row(
-                "En yeni sürüm",
-                "Yayındaki en yeni sürüm. Yeni bir sürüm varsa OK ile kurulur.",
-                value = {
-                    when {
-                        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
-                        // While downloading/installing (or after a failure) show the progress here too.
-                        Updater.busy && updateState.isEmpty() -> Updater.status.ifEmpty { "İndiriliyor…" }
-                        Updater.busy || updateState in listOf("Kuruluyor…", "Tekrar dene", "Bağlantı yok") -> updateState
-                        Updater.latest <= 0 -> "—"
-                        Updater.available -> "#${Updater.latest}  ·  Yeni, kur"
-                        else -> "#${Updater.latest}  ·  Güncel"
-                    }
-                },
-                action = { update() }
+                "Yüklü sürüm",
+                if (prefs.tester) "Bu TV test cihazı: yeni sürümler herkesten önce gelir. Kapatmak için OK'e 7 kez bas."
+                else "Bu TV'de kurulu olan sürüm.",
+                value = { "#${BuildConfig.BUILD_NO}" + if (prefs.tester) "  ·  Test cihazı" else "" },
+                action = { versionTap() }
             ),
-            Row(
-                "Kurulum sihirbazı",
-                // Done once on this TV: not started again by mistake (TV, 25 Kasım: hard to leave).
-                if (prefs.setupDone) "Kurulum bu TV'de yapıldı; ayarlar bu sayfada değiştirilebilir."
-                else "İlk açılıştaki adım adım kurulumu başlatır.",
-                chevron = !prefs.setupDone,
-                action = {
-                    if (prefs.setupDone) {
-                        Glass.toast(this, "Kurulum zaten yapıldı")
-                    } else {
-                        prefs.setupStarted = false
-                        startActivity(Intent(this, SetupActivity::class.java))
-                    }
-                }
-            ),
-            Row(
-                "Son hata",
-                "Uygulama bir kez kapandıysa nedeni burada saklanır. OK ile göster.",
-                value = {
-                    val f = App.crashFile(this)
-                    if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var"
-                    else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı"
-                    else if (WithheldRecord.exists(this)) "Kaynak açılmadı" else "Yok"
-                },
-                action = { showCrash() }
-            ),
+            Row("Film listesi", "Ana ekrandaki filmlerin son yenilendiği gün. Her sabah kendiliğinden yenilenir.", value = { dayText(prefs.pickDate) }),
             Note("© 2026 LeXia Launcher. Tüm hakları saklıdır; uygulama ve tasarımı izinsiz kopyalanamaz, değiştirilip dağıtılamaz.\n" +
                 "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır. Yazı tipi: Inter (SIL Open Font License).")
         )
@@ -1923,7 +2128,7 @@ class SettingsActivity : Activity() {
         Glass.toast(this, if (prefs.tester) "Bu TV artık test cihazı: yeni sürümler önce buraya gelir"
             else "Test cihazı kapatıldı: güncellemeler herkesle birlikte gelir", long = true)
         // Redraw this page so the row shows the new state.
-        stack[stack.size - 1] = aboutPage()
+        stack[stack.size - 1] = versionPage()
         render(focusedRow(), false)
     }
 
@@ -1965,13 +2170,13 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun helpPage() = Page("Ana ekran kurulumu", R.drawable.ic_tv) {
+    private fun helpPage() = Page(HELP, R.drawable.ic_tv, GREEN) {
         val ip = localIp() ?: "<TV-IP>"
         listOf(
             Row(
                 "Varsayılan yapmayı dene",
                 "Cihaz izin veriyorsa LeXia hemen varsayılan ana ekran olur.",
-                value = { if (isDefault()) "Bu launcher" else "" },
+                value = { if (isDefault()) "Varsayılan" else "Dene" },
                 action = { makeDefault() }
             ),
             Header("GOOGLE TV VE ANDROID TV"),
@@ -2044,7 +2249,7 @@ class SettingsActivity : Activity() {
             }
         }
         Glass.toast(this, "Bu cihaz izin vermiyor. Kurulum adımlarını izle.", long = true)
-        if (stack.isNotEmpty() && stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
+        if (stack.isNotEmpty() && stack.last().title != HELP) push(helpPage())
     }
 
     @Deprecated("Deprecated in Java")
@@ -2054,7 +2259,7 @@ class SettingsActivity : Activity() {
         refreshValues()
         if (requestCode == 7 && !isDefault()) {
             Glass.toast(this, "Ayarlanamadı. Kurulum adımlarını izle.", long = true)
-            if (stack.isNotEmpty() && stack.last().iconRes != R.drawable.ic_tv) push(helpPage())
+            if (stack.isNotEmpty() && stack.last().title != HELP) push(helpPage())
         }
     }
 
@@ -2084,7 +2289,7 @@ class SettingsActivity : Activity() {
                 enabledScrapers = repos.flatMap { repo -> repo.scrapers.filter { it.enabled } }
                     .distinctBy { it.id }
                     .sortedBy { it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
-                sourcesCount = "$count kurulu"
+                sourcesCount = if (count == 0) "Henüz yok" else "$count kurulu"
             } catch (_: Exception) {
             }
             runOnUiThread { if (!isFinishing && !isDestroyed && stack.isNotEmpty()) refreshValues() }
@@ -2153,5 +2358,55 @@ class SettingsActivity : Activity() {
     companion object {
         private val SUB_LOOKS = listOf("Klasik", "Kutulu", "Kalın", "Sarı")
         private val SUB_OFFSETS = listOf(0, 5, 12)
+        private const val BIG = "Büyük resimdeki filmler"
+        private const val HELP = "Bilgisayardan kurulum"
+        private val LANGUAGES = linkedMapOf("" to "TV'nin dili", "tr" to "Türkçe", "en" to "İngilizce", "orig" to "Orijinal")
+        private val TEXT_SIZES = listOf("Küçük", "Normal", "Büyük", "Çok büyük")
+        private val DNS_NAMES = listOf("Kapalı", "Cloudflare", "Google")
+        private val NIGHTS = listOf(-1, 22 * 60 + 30, 23 * 60, 23 * 60 + 30, 0, 30, 60, 90, 120)
+        private val CINEMA_ROWS = setOf("cinema", "soon")
+
+        /** What a row of the home screen is, where its name does not say it. */
+        private val ROW_NOTES = mapOf(
+            "special" to "O günlerin filmleri; yılın öteki günlerinde boş durur ve görünmez.",
+            "foryou" to "İzlediklerine göre LeXia'nın seçtikleri.",
+            "own1" to "Keşfet'te kaydettiğin süzgeçle dolar.",
+            "own2" to "Keşfet'te kaydettiğin süzgeçle dolar.",
+            "own3" to "Keşfet'te kaydettiğin süzgeçle dolar.",
+            "bday" to "Yıllar önce bugün gösterime girmiş bilinen filmler; o gün en az üç film yoksa görünmez.",
+            "g1" to "Türü, Sevdiğin türler'den ya da beğendiklerinden gelir.",
+            "g2" to "Türü, Sevdiğin türler'den ya da beğendiklerinden gelir.",
+            "g3" to "Türü, Sevdiğin türler'den ya da beğendiklerinden gelir."
+        )
+
+        // A page's faint light.
+        private val RED = Color.parseColor("#E5484D")
+        private val ORANGE = Color.parseColor("#C2410C")
+        private val AMBER = Color.parseColor("#F5A524")
+        private val GREEN = Color.parseColor("#34C759")
+        private val CYAN = Color.parseColor("#00A8E1")
+        private val NIGHT = Color.parseColor("#3B5BDB")
+        private val VIOLET = Color.parseColor("#8A6CFF")
+        private val PINK = Color.parseColor("#FF4D8D")
+
+        /** What the bell can tell: its kind, its name (as the bell's own menu says it) and when it comes. */
+        private val NOTICES = listOf(
+            Triple("new", "Yeni bölüm çıktı", "İzlediğin dizinin yeni bölümü çıkınca."),
+            Triple("ep", "Yaklaşan bölümler", "İzlediğin dizinin sıradaki bölümüne kaç gün kaldığı."),
+            Triple("season", "Yeni sezon geliyor", "İzlediğin dizinin yeni sezonu iki hafta içinde başlayacaksa."),
+            Triple("eptrailer", "Yeni bölüm fragmanı", "Son bölümü bitirdiysen sıradaki bölümün fragmanı gelince."),
+            Triple("paused", "Ara verdiğin diziler", "Yarım bırakıp iki haftadır açmadığın bir dizi, ayda bir."),
+            Triple("ready", "Artık izlenebilir", "Listendeki filmin ya da izlediğin dizinin kaynağı ilk kez bulununca."),
+            Triple("dub", "Türkçe dublajı çıktı", "Listendeki bir filmin dublajlısı bulununca."),
+            Triple("rel", "Hatırlattığın filmler", "“Hatırlat” dediğin film vizyona girince."),
+            Triple("trailer", "Yeni fragman çıktı", "Beklediğin filmin ya da izlediğin dizinin yeni fragmanı gelince."),
+            Triple("night", "Akşam planı", "Bu akşam için seçtiğin filme ne kadar kaldığı."),
+            Triple("listold", "Listende bekleyenler", "Haftalardır listende bekleyen bir film, hafta sonları."),
+            Triple("soon", "Yakında vizyonda", "Birkaç gün içinde vizyona girecek bütün filmler, listende olmasa da."),
+            Triple("now", "Listendeki yapım platforma geldi", "Listendeki bir film ya da dizi seçtiğin platforma gelince."),
+            Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),
+            Triple("platsoon", "Yarın platformda", "Seçtiğin platformlara yarın gelecek diziler ve yeni sezonlar."),
+            Triple("platrem", "Hatırlattığın platform yapımları", "“Hatırlat” dediğin yapım platforma geldiği gün.")
+        )
     }
 }

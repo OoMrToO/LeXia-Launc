@@ -172,7 +172,8 @@ internal object NoticeCapsule {
                 body.alpha = (x * 2f).coerceAtMost(1f)
             }
             move(480, 240, OvershootInterpolator(0.8f)) { x -> body.wide = tall + (wide - tall) * x }
-            wordsIn(380)
+            // The words come once the glass is wide enough for them.
+            wordsIn(480)
             body.postDelayed({ if (body.parent != null) Fx.shine(body, tall / 2f) }, 720)
         }
 
@@ -193,7 +194,7 @@ internal object NoticeCapsule {
                 if (Fx.lite) body.wide = wide
                 else move(420, 0, OvershootInterpolator(0.8f)) { x -> body.wide = from + (wide - from) * x }
                 move(260) { x -> disc.alpha = x }
-                wordsIn(120)
+                wordsIn(if (wide > from && !Fx.lite) 240 else 120)
             }, 180)
         }
 
