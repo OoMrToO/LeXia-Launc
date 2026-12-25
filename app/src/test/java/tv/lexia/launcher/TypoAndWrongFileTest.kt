@@ -37,6 +37,24 @@ class TypoAndWrongFileTest {
     }
 
     @Test
+    fun episodeCoordinatesWorkEvenWhenProviderIdIsOpaque() {
+        assertTrue(WrongFile.isWrong("Show.2x06.1080p.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertFalse(WrongFile.isWrong("Show.2x05.1080p.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertTrue(WrongFile.isWrong("Show.Season.2.Episode.06.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertFalse(WrongFile.isWrong("Show.Season.2.Episode.05.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertTrue(WrongFile.isWrong("Show.2.Sezon.6.Bölüm.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertFalse(WrongFile.isWrong("Show.S02E04E05.1080p.mkv", "provider-video-123", "Show", "2020", 2, 5))
+        assertFalse(WrongFile.isWrong("Show.1080p.WEB.mkv", "provider-video-123", "Show", "2020", 2, 5))
+    }
+
+    @Test
+    fun specialEpisodesUseSeasonZeroAndOpaqueIdsSafely() {
+        assertFalse(WrongFile.isWrong("Show.S00E01.mkv", "opaque-id", "Show", "2020", 0, 1, true))
+        assertTrue(WrongFile.isWrong("Show.S01E01.mkv", "opaque-id", "Show", "2020", 0, 1, true))
+        assertFalse(WrongFile.isWrong("Show.S01E01.mkv", "opaque-id", "Show", "2020", null, null, true))
+    }
+
+    @Test
     fun anotherFilmIsWrong() {
         assertTrue(WrongFile.isWrong("Dune.1984.1080p.BluRay.mkv", "tt1160419", "Dune", "2021"))
         assertFalse(WrongFile.isWrong("Dune.2021.2160p.mkv", "tt1160419", "Dune", "2021"))

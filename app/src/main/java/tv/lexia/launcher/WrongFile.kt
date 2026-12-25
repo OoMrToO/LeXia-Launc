@@ -12,19 +12,44 @@ import kotlin.math.abs
 internal object WrongFile {
     private val EPISODES = Regex("""(?i)(?<![a-z0-9])s(\d{1,2})((?:[ ._-]?e\d{1,3})+)(?![0-9])""")
     private val EPISODE_NUMBER = Regex("""(?i)e(\d{1,3})""")
+    // Add-ons do not all use S02E05: common alternatives are 2x05 and "Season 2 Episode 5".
+    private val X_EPISODE = Regex("""(?i)(?<![a-z0-9])(\d{1,2})\s*x\s*(\d{1,3})(?!\d)""")
+    private val WORD_EPISODE = Regex("""(?i)(?:season|sezon)[\s._·-]*(\d{1,2})[\s._·-]*(?:episode|ep|bölüm|bolum)[\s._·-]*(\d{1,3})""")
+    private val TURKISH_EPISODE = Regex("""(?i)(?<!\d)(\d{1,2})[\s._·-]*sezon[\s._·-]*(\d{1,3})[\s._·-]*(?:bölüm|bolum)(?!\w)""")
     private val YEAR = Regex("""(?<![0-9])(19[2-9]\d|20[0-4]\d)(?![0-9])""")
 
     /** [key]: the source page's search ("tt…" a film, "tt…:2:5" an episode); [title], [year]: the film's. */
-    fun isWrong(name: String, key: String, title: String, year: String): Boolean {
+    fun isWrong(
+        name: String,
+        key: String,
+        title: String,
+        year: String,
+        expectedSeason: Int? = null,
+        expectedEpisode: Int? = null,
+        isEpisode: Boolean = false
+    ): Boolean {
         if (name.isBlank()) return false
-        val asked = Regex(""":(\d+):(\d+)$""").find(key)
-        val ep = EPISODES.find(name)
-        if (asked != null) {
-            ep ?: return false
-            val season = ep.groupValues[1].toInt()
-            val episodes = EPISODE_NUMBER.findAll(ep.groupValues[2]).map { it.groupValues[1].toInt() }.toList()
-            return season != asked.groupValues[1].toInt() || asked.groupValues[2].toInt() !in episodes
+        // The provider's video id may be opaque (not "tt…:season:episode"). The caller still
+        // knows the selected episode; prefer those coordinates over parsing the provider id.
+        val coordinates = if (expectedSeason != null && expectedSeason >= 0 &&
+            expectedEpisode != null && expectedEpisode > 0) expectedSeason to expectedEpisode
+        else Regex(""":(\d+):(\d+)$""").find(key)?.let {
+            it.groupValues[1].toInt() to it.groupValues[2].toInt()
         }
+        val ep = EPISODES.find(name)
+        if (coordinates != null) {
+            val found = ep?.let {
+                it.groupValues[1].toInt() to EPISODE_NUMBER.findAll(it.groupValues[2])
+                    .map { n -> n.groupValues[1].toInt() }.toList()
+            } ?: X_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
+                ?: WORD_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
+                ?: TURKISH_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
+            // A plain title without an episode marker is inconclusive, not a wrong match.
+            found ?: return false
+            return found.first != coordinates.first || coordinates.second !in found.second
+        }
+        // A series episode with no reliable coordinates is inconclusive; don't treat it as a film.
+        if (isEpisode) return false
         // A film: an episode's file is never it.
         if (ep != null) return true
         val want = year.take(4).toIntOrNull() ?: return false
