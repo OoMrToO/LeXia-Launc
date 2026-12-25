@@ -35,10 +35,8 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
@@ -90,9 +88,6 @@ class MainActivity : Activity() {
         private const val BDAY_MIN = 3
         /** "Yarım kalanlar" scene cards' width (16:9). */
         private const val WIDE_W = 520
-        /** The shelf light under a poster: its height, and how much of it lies under the poster. */
-        private const val FLOOR_H = 70
-        private const val FLOOR_UNDER = 20
         private const val OLD_TILE = "contOld"
         private const val PLAT_H = 300
         /** After this long without a key, the quiet top bar is fully back. */
@@ -171,10 +166,10 @@ class MainActivity : Activity() {
     private var progressFill: View? = null
 
     // Rows
-    private lateinit var scroller: HorizontalScrollView
+    private lateinit var scroller: GlideRow
     private lateinit var row: LinearLayout
     private lateinit var shelf: LinearLayout
-    private lateinit var shelfScroller: HorizontalScrollView
+    private lateinit var shelfScroller: GlideRow
     private lateinit var shelfRow: LinearLayout
     private var level = 0
     private lateinit var topShelf: LinearLayout
@@ -655,6 +650,8 @@ class MainActivity : Activity() {
         recentRow = seen.second
         root.addView(recentShelf, ui.ll(m, ui.u(POSTER_H)))
         root.addView(shelfBlock(), ui.ll(m, ui.u(SHELF_H)))
+        // (Its other rows are out of sight by themselves: fadeRows.)
+        Hall(root, dims = false)
 
         peek = HomePeek(this, ui, stage, ambience, content)
 
@@ -752,10 +749,10 @@ class MainActivity : Activity() {
         c.format12Hour = f
     }
 
-    private fun rowScroller(r: LinearLayout): HorizontalScrollView {
+    private fun rowScroller(r: LinearLayout): GlideRow {
         r.clipChildren = false
         r.clipToPadding = false
-        val s = HorizontalScrollView(this)
+        val s = GlideRow(this)
         s.isHorizontalScrollBarEnabled = false
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false
@@ -1369,6 +1366,7 @@ class MainActivity : Activity() {
         val (deep, light) = HomePeek.colors(name)
         box.background = ui.round(deep, D.CARD)
         box.clipToOutline = true
+        box.setTag(R.id.lexia_colour, light)
         films.firstOrNull { it.backdrop.isNotEmpty() }?.let { f ->
             val img = ImageView(this)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1614,32 +1612,6 @@ class MainActivity : Activity() {
         return h
     }
 
-    /**
-     * Raf yansıması (sinematik evren): the focused poster's own colour lies on the shelf under it, as
-     * on a polished stage. A still drawing that only fades when the remote moves; none in light mode.
-     */
-    private fun shelfLight(): View = View(this).apply {
-        alpha = 0f
-        isFocusable = false
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    private fun shelfLight(floor: View, img: ImageView, on: Boolean) {
-        floor.animate().cancel()
-        if (!on || !Fx.rich || Fx.held) {
-            floor.alpha = 0f
-            return
-        }
-        val c = Img.bitmapOf(img)?.let { Fx.accent(it) }?.takeIf { it != 0 } ?: Color.rgb(232, 220, 200)
-        floor.background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = ui.uf(130)
-            setGradientCenter(0.5f, 0.12f)
-            colors = intArrayOf(Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)))
-        }
-        floor.animate().alpha(1f).setStartDelay(60).setDuration(D.SLOW).start()
-    }
-
     /** Poster with an optional date badge and a line under it, for the cinema rows. */
     private fun posterCard(p: Pick, rowId: String, badge: String, line: String): View {
         val col = ui.vbox()
@@ -1670,11 +1642,9 @@ class MainActivity : Activity() {
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         sub.alpha = 0f
-        val floor = shelfLight()
         poster.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
-            shelfLight(floor, img, f)
             title.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             sub.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             if (f) {
@@ -1691,9 +1661,7 @@ class MainActivity : Activity() {
             true
         }
         col.addView(poster, ui.ll(ui.u(180), ui.u(270)))
-        // The light on the shelf under the poster (drawn under it: the focused poster stands higher).
-        col.addView(floor, ui.ll(ui.u(260), ui.u(FLOOR_H), left = -40, right = -40, top = -FLOOR_UNDER))
-        col.addView(title, ui.ll(ui.u(180), ui.wrap, top = 14 - (FLOOR_H - FLOOR_UNDER)))
+        col.addView(title, ui.ll(ui.u(180), ui.wrap, top = 14))
         if (line.isNotEmpty()) col.addView(sub, ui.ll(ui.u(180), ui.wrap, top = 3))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 26)
         return col
@@ -2567,7 +2535,7 @@ class MainActivity : Activity() {
             divider = div
         }
 
-        val scroll = ScrollView(this)
+        val scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         val box = ui.vbox()
@@ -2634,7 +2602,7 @@ class MainActivity : Activity() {
                 return
             }
             val name = n.id.removePrefix("plat:").substringBeforeLast(':')
-            val hs = HorizontalScrollView(this)
+            val hs = GlideRow(this)
             hs.isHorizontalScrollBarEnabled = false
             hs.overScrollMode = View.OVER_SCROLL_NEVER
             hs.clipChildren = false
@@ -2804,7 +2772,7 @@ class MainActivity : Activity() {
                     }
                     if (one) box.addView(strip, ui.ll(ui.match, ui.wrap))
                     else {
-                        val hs = HorizontalScrollView(this)
+                        val hs = GlideRow(this)
                         hs.isHorizontalScrollBarEnabled = false
                         hs.overScrollMode = View.OVER_SCROLL_NEVER
                         hs.clipChildren = false
@@ -3800,7 +3768,7 @@ class MainActivity : Activity() {
             }
             if (first == null) first = item
         }
-        val scroll = ScrollView(this)
+        val scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
@@ -3867,10 +3835,8 @@ class MainActivity : Activity() {
         col.addView(name, ui.ll(ui.u(w), ui.wrap, top = 12))
         col.setOnFocusChangeListener { _, f ->
             tile.foreground = if (f) ui.round(Color.TRANSPARENT, 16, 3, Color.WHITE) else null
-            tile.animate().cancel()
-            tile.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f)
-                .translationZ(if (f) ui.uf(24) else 0f).translationY(if (f) -ui.uf(4) else 0f)
-                .setDuration(if (Fx.lite) 0L else D.FAST).setInterpolator(DecelerateInterpolator(2f)).start()
+            ui.lift(tile, f, 1.08f, 24)
+            Motion.to(tile, Motion.AWAY_Y, if (f) -ui.uf(4) else 0f, pull = Motion.QUICK)
             gloss.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             if (f) sideGlass?.sweep(Fx.lastDir)
             name.animate().alpha(if (f) 1f else 0f).translationY(if (f) ui.uf(4) else 0f).setDuration(D.FAST).start()
@@ -4009,7 +3975,7 @@ class MainActivity : Activity() {
             return
         }
         (row.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus()
-        scroller.smoothScrollTo(0, 0)
+        scroller.glideTo(0)
     }
 
     /** Which apps on this TV have new titles today (their platform's list), not yet opened today. */
@@ -4446,8 +4412,7 @@ class MainActivity : Activity() {
         // Down in the rows the trailer stops; back on the film it starts again after a while.
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
         weather(true)
-        root.animate().translationY(-extraBelow(target).toFloat()).setDuration(450)
-            .setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.to(root, Motion.AWAY_Y, -extraBelow(target).toFloat(), pull = Motion.PAGE)
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
         hero.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
         if (target <= 0) peek.hide()

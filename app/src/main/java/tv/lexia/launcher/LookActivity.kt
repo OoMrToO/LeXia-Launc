@@ -9,7 +9,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import org.json.JSONObject
 
@@ -80,7 +79,7 @@ class LookActivity : Activity() {
         row = ui.hbox()
         row.clipChildren = false
         row.clipToPadding = false
-        val s = HorizontalScrollView(this)
+        val s = GlideRow(this)
         s.isHorizontalScrollBarEnabled = false
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false

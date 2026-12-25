@@ -152,6 +152,8 @@ object Img {
                     if (tiny != null) a.runOnUiThread { if (!task.isDone && !a.isDestroyed) soft(tiny) }
                 }.start()
                 task.run()
+                task.get()?.let { Fx.accent(it) }
+            } catch (_: Exception) {
             } finally {
                 a.runOnUiThread {
                     val b = try { task.get() } catch (_: Exception) { null }
@@ -199,6 +201,7 @@ object Img {
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$sized$path"
         cached(url, width)?.let {
             if (over && bitmapOf(into) !== it) Fx.fadeIn(into, it) else into.setImageBitmap(it)
+            Fx.came(into)
             done(true)
             return
         }
@@ -225,6 +228,8 @@ object Img {
             if (bmp == null && less.isNotEmpty() && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
                 bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask }
             if (bmp != null && skipDark && isDark(bmp)) bmp = null
+            // Its colour with it, here: the card or page that takes it on does not stop to work it out.
+            if (bmp != null && opaque) Fx.accent(bmp)
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)
                 // The view may have been given another picture meanwhile: then nothing here is shown or said.
@@ -233,6 +238,7 @@ object Img {
                 // stayed; a picture that kept the card waiting fades in.
                 if (bmp != null) {
                     if (!over && android.os.SystemClock.uptimeMillis() - askedAt < INSTANT_MS) into.setImageBitmap(bmp) else Fx.fadeIn(into, bmp)
+                    Fx.came(into)
                 }
                 done(bmp != null)
             }

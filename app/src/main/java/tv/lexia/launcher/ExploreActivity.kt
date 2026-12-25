@@ -11,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.util.Locale
@@ -83,7 +82,7 @@ class ExploreActivity : Activity() {
     private lateinit var stage: ExploreStage
     /** "Açılan afiş": the poster the remote rests on opens into its scene. */
     private var opener: OpenPoster? = null
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: RowPage
     /** A genre's own page ("Korku"): its showcase and rows; "" for Keşfet's. */
     private var genrePage = ""
     /** The quick filters over the rows (Tür · Yıl · Puan…); rebuilt with the page. */
@@ -202,9 +201,8 @@ class ExploreActivity : Activity() {
         /** "Sahnelerden seç": a wider frame than the wide cards, the cinema's shape. */
         private const val SCENE_W = 520
         private const val SCENE_H = 236
-        /** Spot ışığı: how dark the other rows go (of 255) and how fast. */
-        private const val SPOT_DARK = 120
-        private const val SPOT_MS = 320L
+        /** Room under the last row, for it to stand at the list's top as the others do ([RowPage]). */
+        private const val ROOM = 400
     }
 
     /** Picture loading; after leaving (the pool is shut) a late request is dropped, not a crash. */
@@ -301,17 +299,17 @@ class ExploreActivity : Activity() {
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
-        grid.setPadding(ui.u(20), ui.u(6), ui.u(20), ui.u(80))
-        scroll = ScrollView(this)
+        grid.setPadding(ui.u(20), ui.u(6), ui.u(20), ui.u(ROOM))
+        // The chosen row stands whole under the page's top (TV photo, 25 Kasım: rows stopped half cut), as high as
+        // the first one does.
+        scroll = RowPage(this, ui.u(18))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         // A little room on top keeps the first row's lifted poster whole.
         scroll.clipToPadding = false
         scroll.setPadding(0, ui.u(24), 0, 0)
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
-        // Going down, the chosen row sits whole under the page's top, its title with it (TV photo,
-        // 25 Kasım: rows stopped half cut). The list scrolls by rows, not by the poster's edge.
-        scroll.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) { settleRow(now); spotlight(now) } }
+        Hall(page, grid)
         // Rows that scroll up are cut at the list's top edge, so they never draw over the showcase
         // and the top bar: the page lets its children draw outside (lifted posters), this box does not.
         val clip = FrameLayout(this)
@@ -744,7 +742,7 @@ class ExploreActivity : Activity() {
             if (f) stage.enterShowcase()
         }
         bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
-        val holder = android.widget.HorizontalScrollView(this)
+        val holder = GlideRow(this)
         holder.isHorizontalScrollBarEnabled = false
         holder.clipChildren = false
         holder.clipToPadding = false
@@ -1190,11 +1188,7 @@ class ExploreActivity : Activity() {
         rowWaits = true
         val g = gen
         later.rows(grid, ROWS_AHEAD, RESTING_ROWS) {
-            if (g == gen) {
-                build()
-                // It takes its place in the dark or in the light, as the rows already here.
-                currentFocus?.let { spotlight(it) }
-            }
+            if (g == gen) build()
         }
         return true
     }
@@ -1552,6 +1546,7 @@ class ExploreActivity : Activity() {
                     ring.alpha = 0f
                     box.addView(ring, ui.fl(ui.match, ui.match))
                     HomeLook.glow(box, c)
+                    box.setTag(R.id.lexia_colour, c)
                     val label = ui.text(entry.label.ifBlank { name }, 18, C.TEXT2, 600)
                     label.maxLines = 1
                     label.ellipsize = TextUtils.TruncateAt.END
@@ -1568,7 +1563,7 @@ class ExploreActivity : Activity() {
                     col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
                     line.addView(col)
                 }
-                val hs = android.widget.HorizontalScrollView(this)
+                val hs = GlideRow(this)
                 hs.isHorizontalScrollBarEnabled = false
                 hs.clipChildren = false
                 hs.clipToPadding = false
@@ -1644,7 +1639,7 @@ class ExploreActivity : Activity() {
             override fun onChildViewAdded(parent: View?, child: View?) = chainRow(line)
             override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
         })
-        val scroll = android.widget.HorizontalScrollView(this)
+        val scroll = GlideRow(this)
         scroll.isHorizontalScrollBarEnabled = false
         scroll.clipChildren = false
         scroll.clipToPadding = false
@@ -1729,61 +1724,12 @@ class ExploreActivity : Activity() {
                     addMoreCard()
                     // A row that shows up above the remote moves the rows under it: the chosen row is
                     // put back in its place, so the list does not slide away under the remote.
-                    if (hidden) currentFocus?.let { f -> grid.post { if (f.isAttachedToWindow && f.hasFocus()) settleRow(f) } }
+                    if (hidden) grid.post { this@ExploreActivity.scroll.settle() }
                 }
             }.start()
             return
         }
         later.last(line) { addMoreCard() }
-    }
-
-    /**
-     * "Spot ışığı" (21 Aralık): the chosen row stays in the light, the others go a little dark, as a
-     * hall's lights go down for the screen. A dark veil drawn over each row (no extra picture, no
-     * layer), changed softly; all rows lit while the remote is up top. Not in light mode.
-     */
-    private fun spotlight(focus: View) {
-        if (Fx.lite) return
-        var child: View? = focus
-        while (child != null && child.parent !== grid) child = child.parent as? View
-        val index = if (child == null) -1 else grid.indexOfChild(child)
-        for (i in 0 until grid.childCount) {
-            val v = grid.getChildAt(i)
-            // A row's title is the text just above it: it goes with its row.
-            val lit = index < 0 || i == index || (v is TextView && i == index - 1)
-            if (v is TextView) {
-                val to = if (lit) 1f else 0.5f
-                if (v.alpha != to) v.animate().alpha(to).setDuration(SPOT_MS).start()
-                continue
-            }
-            val veil = (v.foreground as? android.graphics.drawable.ColorDrawable)
-                ?: android.graphics.drawable.ColorDrawable(Color.BLACK).also { it.alpha = 0; v.foreground = it }
-            val to = if (lit) 0 else SPOT_DARK
-            if (veil.alpha == to) continue
-            (v.getTag(R.id.lexia_spot) as? android.animation.Animator)?.cancel()
-            val a = android.animation.ObjectAnimator.ofInt(veil, "alpha", veil.alpha, to).setDuration(SPOT_MS)
-            a.addUpdateListener { v.invalidate() }
-            v.setTag(R.id.lexia_spot, a)
-            a.start()
-        }
-    }
-
-    /** Scrolls so the row holding [focus] (with its title above it) starts at the list's top. */
-    private fun settleRow(focus: View) {
-        var child: View = focus
-        var parent = child.parent as? View ?: return
-        while (parent !== grid) {
-            child = parent
-            parent = child.parent as? View ?: return
-        }
-        val index = grid.indexOfChild(child)
-        if (index < 0) return
-        // A row's title is the text just above it.
-        val title = grid.getChildAt(index - 1)?.takeIf { it is TextView }
-        val top = (title ?: child).top - ui.u(8)
-        // The first rows stay at the top, so the showcase does not jump.
-        val target = if (index <= 2) 0 else top.coerceAtLeast(0)
-        scroll.post { scroll.smoothScrollTo(0, target) }
     }
 
     /** One title once in a row, whether it came from today's list or from TMDB. */
@@ -2311,7 +2257,7 @@ class ExploreActivity : Activity() {
             override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
         })
         fill(line, SCENE_W, films.mapIndexed { i, p -> { sceneCard(p) { SceneActivity.open(this, films, i) } } })
-        val hs = android.widget.HorizontalScrollView(this)
+        val hs = GlideRow(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.clipChildren = false
         hs.clipToPadding = false
@@ -2421,7 +2367,7 @@ class ExploreActivity : Activity() {
         line.clipToPadding = false
         line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
         fill(line, 320, tiles)
-        val hs = android.widget.HorizontalScrollView(this)
+        val hs = GlideRow(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.clipChildren = false
         hs.clipToPadding = false
@@ -2488,6 +2434,7 @@ class ExploreActivity : Activity() {
         ring.alpha = 0f
         box.addView(ring, ui.fl(ui.match, ui.match))
         HomeLook.glow(box, glow)
+        box.setTag(R.id.lexia_colour, glow)
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.07f, 30)
             ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()

@@ -10,10 +10,8 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -56,9 +54,9 @@ class CalendarActivity : Activity() {
     private var tone = 0
     private lateinit var strip: LinearLayout
     private lateinit var chips: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: GlidePage
     private lateinit var col: LinearLayout
-    private lateinit var month: ScrollView
+    private lateinit var month: GlidePage
     private lateinit var monthGrid: LinearLayout
 
     private var all: List<Item> = emptyList()
@@ -171,7 +169,7 @@ class CalendarActivity : Activity() {
         chips.clipToPadding = false
         chips.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
         chips.background = ui.glass(Color.argb(30, 255, 255, 255), 34, 2, 0.9f)
-        val chipScroll = HorizontalScrollView(this)
+        val chipScroll = GlideRow(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.clipChildren = false
         chipScroll.clipToPadding = false
@@ -180,10 +178,9 @@ class CalendarActivity : Activity() {
 
         // Below: one row per day (or the month).
         val below = FrameLayout(this)
-        scroll = ScrollView(this)
+        scroll = RowPage(this, ui.u(20))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.isSmoothScrollingEnabled = true
         scroll.clipChildren = true
         scroll.clipToPadding = false
         col = ui.vbox()
@@ -192,7 +189,7 @@ class CalendarActivity : Activity() {
         col.setPadding(0, ui.u(20), 0, ui.u(260))
         scroll.addView(col)
         below.addView(scroll, ui.fl(m, m))
-        month = ScrollView(this)
+        month = GlidePage(this)
         month.isVerticalScrollBarEnabled = false
         month.visibility = View.GONE
         monthGrid = ui.vbox()
@@ -200,6 +197,7 @@ class CalendarActivity : Activity() {
         month.addView(monthGrid)
         below.addView(month, ui.fl(m, m))
         page.addView(below, ui.ll(m, 0, weight = 1f, left = -30, right = -30))
+        Hall(page, col)
 
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
@@ -516,7 +514,7 @@ class CalendarActivity : Activity() {
             row.addView(card)
             if (first == null) first = (card as ViewGroupLike).focusable
         }
-        val hs = HorizontalScrollView(this)
+        val hs = GlideRow(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.overScrollMode = View.OVER_SCROLL_NEVER
         hs.clipChildren = false
@@ -531,8 +529,8 @@ class CalendarActivity : Activity() {
     /** Scrolls the list to [date]'s row and puts the remote on its first card. */
     private fun jumpTo(date: String) {
         val title = dayRows[date] ?: return
-        scroll.smoothScrollTo(0, (title.top - ui.u(10)).coerceAtLeast(0))
-        val row = col.getChildAt(col.indexOfChild(title) + 1) as? HorizontalScrollView
+        scroll.glideTo(title.top - ui.u(20))
+        val row = col.getChildAt(col.indexOfChild(title) + 1) as? GlideRow
         val firstCard = ((row?.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? ViewGroupLike)?.focusable
         firstCard?.post { firstCard.requestFocus() }
     }
@@ -611,12 +609,7 @@ class CalendarActivity : Activity() {
             ui.lift(v, f, 1.08f, 30)
             fx(f)
             title.animate().alpha(if (f) 1f else 0.8f).setDuration(D.FAST).start()
-            if (f) {
-                showHead(item)
-                // Keep the focused day's row in view.
-                val row = (col.parent?.parent as? View)
-                row?.let { scroll.smoothScrollTo(0, (it.top - ui.u(60)).coerceAtLeast(0)) }
-            }
+            if (f) showHead(item)
         }
         card.setOnClickListener {
             DetailActivity.grow(this, p, card)

@@ -14,7 +14,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 
@@ -48,7 +47,7 @@ class PosterWallActivity : Activity() {
 
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: GlidePage
     private lateinit var wall: LinearLayout
     private lateinit var glow: GradientDrawable
     private lateinit var info: LinearLayout
@@ -81,6 +80,7 @@ class PosterWallActivity : Activity() {
     /** The text and colour follow the remote a moment later, so a fast run over the wall stays light. */
     private val showPending = Runnable { pendingPick?.let { showInfo(it) } }
     private val syncPictures = Runnable { syncPictures() }
+    private var syncing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -154,7 +154,6 @@ class PosterWallActivity : Activity() {
         scroll = WallScroll()
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.isSmoothScrollingEnabled = true
         scroll.addView(wall, FrameLayout.LayoutParams(m, w))
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> queueSync() }
         // Rows that scroll up are cut under the film's name, never drawn over it.
@@ -230,6 +229,7 @@ class PosterWallActivity : Activity() {
     /** Draws the wall for the tab; [restore] puts the remote back on the last poster of this tab. */
     private fun build(restore: Boolean, focusWall: Boolean = true) {
         handler.removeCallbacks(syncPictures)
+        syncing = false
         handler.removeCallbacks(showPending)
         // The last tab's posters are still seen while they flow out: only what is on its way is dropped.
         for (r in rows) for (c in r) { c.loaded = false; c.img.tag = null }
@@ -311,18 +311,21 @@ class PosterWallActivity : Activity() {
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /** Once in a while however long the wall glides: its pictures come on the way too, not only once it stands. */
     private fun queueSync() {
-        handler.removeCallbacks(syncPictures)
+        if (syncing) return
+        syncing = true
         handler.postDelayed(syncPictures, 60L)
     }
 
     /** Pictures for the rows on screen and just around them; rows far away let theirs go. */
     private fun syncPictures() {
+        syncing = false
         if (isFinishing || rows.isEmpty()) return
         val rowH = ui.u(CH + GAP).coerceAtLeast(1)
-        val top = scroll.scrollY
-        val first = (top / rowH).coerceAtLeast(0)
-        val last = ((top + scroll.height) / rowH).coerceAtMost(rows.size - 1)
+        // What shows now, and what will where it is heading.
+        val first = (minOf(scroll.scrollY, scroll.goal) / rowH).coerceAtLeast(0)
+        val last = ((maxOf(scroll.scrollY, scroll.goal) + scroll.height) / rowH).coerceAtMost(rows.size - 1)
         for (i in rows.indices) {
             when {
                 i in (first - NEAR)..(last + NEAR) -> for (c in rows[i]) loadPicture(c)
@@ -414,13 +417,8 @@ class PosterWallActivity : Activity() {
      * Scrolls by rows: the chosen row's top stays a little under the film's name, so the wall moves
      * once per row (not by the poster's edge) and a fast run lands where it should.
      */
-    private inner class WallScroll : ScrollView(this@PosterWallActivity) {
-        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
-            if (childCount == 0) return 0
-            val max = (getChildAt(0).height - (height - paddingTop - paddingBottom)).coerceAtLeast(0)
-            val wanted = (rect.top - ui.u(30)).coerceIn(0, max)
-            return wanted - scrollY
-        }
+    private inner class WallScroll : GlidePage(this@PosterWallActivity) {
+        override fun place(rect: Rect): Int = rect.top - ui.u(30)
     }
 
     override fun onResume() {

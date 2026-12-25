@@ -11,7 +11,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.util.Locale
@@ -74,7 +73,7 @@ class PersonActivity : Activity() {
         frame.addView(back, ui.fl(m, m))
         // With the cinema screen's edge, as on the film page.
         frame.addView(Shade(this, Shades.PERSON), ui.fl(m, m))
-        val scroll = ScrollView(this)
+        val scroll = RowPage(this, ui.u(60))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
@@ -85,6 +84,7 @@ class PersonActivity : Activity() {
         page.setPadding(ui.u(110), 0, ui.u(110), ui.u(80))
         scroll.addView(page)
         frame.addView(scroll, ui.fl(m, m))
+        Hall(scroll, page)
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             if (back.drawable != null) back.alpha = 1f - 0.65f * (y / (screenH * 0.5f)).coerceIn(0f, 1f)
         }

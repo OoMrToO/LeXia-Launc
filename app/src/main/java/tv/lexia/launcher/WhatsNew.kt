@@ -107,7 +107,7 @@ object WhatsNew {
 
         // Wide enough that most items take one line; and if a long list (or big text) is still taller
         // than the screen, it scrolls, so the buttons are never cut off at the bottom.
-        val scroll = android.widget.ScrollView(a)
+        val scroll = GlidePage(a)
         scroll.isFillViewport = true
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER

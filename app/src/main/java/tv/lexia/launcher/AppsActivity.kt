@@ -18,7 +18,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -59,7 +58,7 @@ class AppsActivity : Activity() {
         grid.clipChildren = false
         grid.clipToPadding = false
         grid.setPadding(ui.u(24), ui.u(24), ui.u(24), ui.u(80))
-        val scroll = ScrollView(this)
+        val scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false

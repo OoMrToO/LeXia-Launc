@@ -19,10 +19,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.nuvio.tv.LeXiaNuvio
 import kotlinx.coroutines.runBlocking
@@ -203,7 +201,7 @@ class MediaSourcePickerActivity : Activity() {
     private var imdb = ""
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: GlidePage
     private lateinit var status: TextView
     private lateinit var sourceControls: LinearLayout
     private lateinit var sortButton: TextView
@@ -438,6 +436,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         // ◀ ▶ held down stays in its row of sources (as on every LeXia page).
         if (Press.heldOutOfRow(this, event)) return true
+        if (event.action == KeyEvent.ACTION_DOWN) Motion.key()
         return super.dispatchKeyEvent(event)
     }
 
@@ -579,7 +578,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         root.addView(sourceControls)
 
-        scroll = ScrollView(this).apply {
+        scroll = GlidePage(this).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
         }
@@ -797,7 +796,7 @@ class MediaSourcePickerActivity : Activity() {
                 if (chosen && focusSeason) focus = button
                 row.addView(button, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
             }
-            val strip = HorizontalScrollView(this).apply {
+            val strip = GlideRow(this).apply {
                 isHorizontalScrollBarEnabled = false
                 clipToPadding = false
                 setPadding(dp(4), dp(6), dp(4), dp(6))
@@ -999,8 +998,8 @@ class MediaSourcePickerActivity : Activity() {
             view.background = if (focused) focusedBackground() else panelBackground()
             ink(view, focused)
             grow(view, focused, 1.015f)
-            play.animate().alpha(if (focused) 1f else 0f).scaleX(if (focused) 1f else 0.8f).scaleY(if (focused) 1f else 0.8f)
-                .setDuration(if (focused) D.SPRING else D.FAST).start()
+            Motion.to(play, Motion.SHOW, if (focused) 1f else 0f)
+            Motion.to(play, Motion.GROW, if (focused) 1f else 0.8f)
         }
         content.addView(card, fullWidthParams(bottom = 10))
         return card
@@ -3393,13 +3392,9 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
-    /** A focused card grows a little with a soft spring; back to size when it is left. */
-    private fun grow(v: View, focused: Boolean, scale: Float) {
-        val to = if (focused) D.grow(scale) else 1f
-        v.animate().scaleX(to).scaleY(to).setDuration(if (focused) D.SPRING else D.FAST)
-            .setInterpolator(if (focused) D.settle() else android.view.animation.DecelerateInterpolator())
-            .start()
-    }
+    /** A focused card grows a little on its spring; back to size when it is left. */
+    private fun grow(v: View, focused: Boolean, scale: Float) =
+        Motion.to(v, Motion.GROW, if (focused) D.grow(scale) else 1f)
 
     private fun fullWidthParams(top: Int = 0, bottom: Int = 0) =
         LinearLayout.LayoutParams(

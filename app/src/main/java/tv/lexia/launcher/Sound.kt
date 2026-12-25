@@ -20,7 +20,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.Window
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 
 /**
@@ -230,6 +229,14 @@ object Press {
             e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         if (!dir) return
         if (e.action == KeyEvent.ACTION_DOWN) {
+            // Which way the cards lean and the light goes, on every page (only two of them told it, 25 Aralık).
+            Fx.lastDir = when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                KeyEvent.KEYCODE_DPAD_UP -> -2
+                else -> 2
+            }
+            Motion.key()
             // A fresh press always starts normal (a lost key-up never leaves the cards flat).
             if (e.repeatCount == 0) Fx.held = false
             if (e.repeatCount >= 2) Fx.held = true
@@ -244,11 +251,7 @@ object Press {
         // Pressed while still growing: back to the size the focus is taking (Ui.lift), so the card
         // does not stay small; a view lift does not grow keeps the size it has.
         val s = (v.getTag(R.id.lexia_lift_scale) as? Float) ?: v.scaleX
-        v.animate().cancel()
-        v.animate().scaleX(s * 0.95f).scaleY(s * 0.95f).setDuration(80).setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                v.animate().scaleX(s).scaleY(s).setDuration(180).setInterpolator(DecelerateInterpolator(1.5f)).start()
-            }.start()
+        Motion.to(v, Motion.GROW, s, push = -Motion.PRESS.push(s * 0.05f), pull = Motion.PRESS)
     }
 
     private fun startRing(a: Activity, v: View) {

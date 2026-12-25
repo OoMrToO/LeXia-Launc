@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextSwitcher
@@ -78,22 +77,9 @@ object Fx {
     fun vignette(ctx: android.content.Context): View = Shade(ctx, Shades.PLAIN)
 
     /** Poster rows fade softly at their ends instead of cutting a poster in half (tvOS). */
-    fun softEdges(s: android.widget.HorizontalScrollView, ui: Ui) {
-        if (lite) return
-        s.isHorizontalFadingEdgeEnabled = true
-        s.setFadingEdgeLength(ui.u(120))
-        // Rows draw outside themselves (glow, lift), but past the right end nothing fades any more: a
-        // poster faded out and then showed again as a bright line (TV photo, 22 Aralık). Cut only there.
-        s.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            val now = v.clipBounds
-            if (now == null || now.right != v.width || now.bottom != v.height + OUTSIDE) {
-                v.clipBounds = android.graphics.Rect(-OUTSIDE, -OUTSIDE, v.width, v.height + OUTSIDE)
-            }
-        }
+    fun softEdges(row: GlideRow, ui: Ui) {
+        if (!lite) row.soften(ui.u(120))
     }
-
-    /** Room left for what a row draws beyond its other three sides, in pixels. */
-    private const val OUTSIDE = 4_000
 
     /**
      * At a row's last poster, right does nothing: the row stretches a little and springs back,
@@ -101,16 +87,13 @@ object Fx {
      */
     fun edgeNudge(a: android.app.Activity, e: android.view.KeyEvent, ui: Ui) {
         if (e.action != android.view.KeyEvent.ACTION_DOWN || e.keyCode != android.view.KeyEvent.KEYCODE_DPAD_RIGHT || lite) return
-        val f = a.currentFocus ?: return
+        val f = a.window.decorView.findFocus() ?: return
         if (f.focusSearch(View.FOCUS_RIGHT) != null) return
         var p = f.parent as? View
         while (p != null && p !is android.widget.HorizontalScrollView) p = p.parent as? View
         val row = (p as? android.widget.HorizontalScrollView)?.getChildAt(0) ?: return
-        row.animate().cancel()
-        row.animate().translationX(-ui.uf(26)).setDuration(110).setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withEndAction {
-                row.animate().translationX(0f).setDuration(360).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
-            }.start()
+        // (Pressed again on its way out: that far, no further.)
+        if (row.translationX > -ui.uf(9)) Motion.to(row, Motion.AWAY_X, 0f, Motion.SWING.push(-ui.uf(26)))
     }
 
     /**
@@ -247,34 +230,27 @@ object Fx {
     }
 
     /**
-     * The film's own light: the most colourful hue of a picture, bright and moderately saturated
-     * (Dune: sand orange, Avatar: blue). 0 for pictures with no colour to speak of.
+     * The film's own light: the colour its picture is most coloured by, as bright to the eye in every
+     * hue ([FilmColor]). 0 for pictures with no colour to speak of. A picture that [Img] loads has it
+     * worked out as it is read, away from the screen; here it is only looked up.
      */
     fun accent(b: Bitmap): Int {
         synchronized(accents) { accents[b] }?.let { return it }
         val c = try {
-            val s = Bitmap.createScaledBitmap(b, 32, 18, false)
-            val hsv = FloatArray(3)
-            val bins = DoubleArray(24)
-            val sats = DoubleArray(24)
-            for (i in 0 until 32) for (j in 0 until 18) {
-                Color.colorToHSV(s.getPixel(i, j), hsv)
-                val w = (hsv[1] * hsv[2] * hsv[2]).toDouble()
-                if (hsv[1] < 0.2f || hsv[2] < 0.2f) continue
-                val k = (hsv[0] / 15f).toInt().coerceIn(0, 23)
-                bins[k] += w
-                sats[k] += hsv[1] * w
-            }
+            val s = Bitmap.createScaledBitmap(b, FilmColor.WIDE, FilmColor.TALL, false)
+            val px = IntArray(FilmColor.WIDE * FilmColor.TALL)
+            s.getPixels(px, 0, FilmColor.WIDE, 0, 0, FilmColor.WIDE, FilmColor.TALL)
             if (s !== b) s.recycle()
-            val best = bins.indices.maxByOrNull { bins[it] + 0.5 * bins[(it + 1) % 24] + 0.5 * bins[(it + 23) % 24] } ?: -1
-            if (best < 0 || bins[best] < 1.5) 0
-            else Color.HSVToColor(floatArrayOf(best * 15f + 7.5f, (sats[best] / bins[best]).toFloat().coerceIn(0.4f, 0.7f), 1f))
+            FilmColor.of(px)
         } catch (e: Exception) {
             0
         }
         synchronized(accents) { accents[b] = c }
         return c
     }
+
+    /** The colour of [b] is worked out already. */
+    internal fun accentKnown(b: Bitmap): Boolean = synchronized(accents) { accents.containsKey(b) }
 
     /** Direction of the last D-pad move: -1 left, 1 right, -2 up, 2 down, 0 none. */
     @Volatile var lastDir = 0
@@ -361,96 +337,84 @@ object Fx {
         edge.alpha = 0f
         card.addView(edge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
+        // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
+        val colour = {
+            val c = poster(card) { Img.bitmapOf(it) }?.let { accent(it) } ?: 0
+            e.setStroke(maxOf(1, ui.u(if (c != 0) 3 else 2)), if (c != 0) blend(c, Color.WHITE, 0.15f) else Color.argb(170, 255, 255, 255))
+            if (c != 0 && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
+                card.outlineSpotShadowColor = c
+                card.outlineAmbientShadowColor = c
+            }
+        }
+        card.setTag(R.id.lexia_colour, colour)
 
         return fx@{ focused ->
-            // Cancel stale focus animations first; rapid D-pad movement must not leave a card tilted or glowing.
-            edge.animate().cancel()
-            shine.animate().cancel()
             if (held) {
                 // Passing by with the key held: only the white edge, at once.
-                edge.alpha = if (focused) 1f else 0f
-                shine.alpha = 0f
-                card.animate().cancel()
-                card.rotationX = 0f
-                card.rotationY = 0f
-                depth(card, 0f, 0f, 1f, 0L)
+                Motion.set(edge, Motion.SHOW, if (focused) 1f else 0f)
+                shine.animate().cancel()
+                Motion.set(shine, Motion.SHOW, 0f)
+                level(card)
                 return@fx
             }
-            edge.animate().alpha(if (focused) 1f else 0f).setDuration(D.FAST).start()
-            if (focused) {
-                // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
-                val bmp = (0 until card.childCount).asSequence().mapNotNull { (card.getChildAt(it) as? android.widget.ImageView)?.drawable }
-                    .mapNotNull {
-                        when (it) {
-                            is android.graphics.drawable.BitmapDrawable -> it.bitmap
-                            // Still fading in over its placeholder: the last layer is the picture.
-                            is android.graphics.drawable.TransitionDrawable ->
-                                (it.getDrawable(it.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                            else -> null
-                        }
-                    }.firstOrNull()
-                val c = bmp?.let { accent(it) } ?: 0
-                e.setStroke(maxOf(1, ui.u(if (c != 0) 3 else 2)), if (c != 0) blend(c, Color.WHITE, 0.15f) else Color.argb(170, 255, 255, 255))
-                if (c != 0 && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
-                    card.outlineSpotShadowColor = c
-                    card.outlineAmbientShadowColor = c
-                }
-            }
+            Motion.to(edge, Motion.SHOW, if (focused) 1f else 0f)
+            if (focused) colour()
+            shine.animate().cancel()
             if (focused && !lite) {
-                // Tilt in from the side we came from, then settle with a small bounce.
-                val ry = when (lastDir) { -1 -> 7f; 1 -> -7f; else -> 0f }
-                val rx = when (lastDir) { -2 -> -6f; 2 -> 6f; else -> 0f }
-                card.rotationY = ry
-                card.rotationX = rx
-                card.animate().rotationY(0f).rotationX(0f).setDuration(D.SLOW)
-                    .setInterpolator(OvershootInterpolator(2.2f)).start()
-                // Layers (tvOS parallax): the picture sits a little deeper than the card's frame and
-                // its badges, so while the card turns it lags behind them, then settles, slightly closer.
-                val dx = when (lastDir) { 1 -> -ui.uf(10); -1 -> ui.uf(10); else -> 0f }
-                val dy = when (lastDir) { 2 -> -ui.uf(8); -2 -> ui.uf(8); else -> 0f }
-                depth(card, dx, dy, 1.045f, 0L)
-                depth(card, 0f, 0f, 1.045f, D.SLOW)
+                // It leans in from the side we came from and swings back.
+                val swing = Motion.SWING
+                val lean = when (lastDir) { -1 -> 7f; 1 -> -7f; -2 -> -6f; 2 -> 6f; else -> 0f }
+                val across = lastDir == 1 || lastDir == -1
+                Motion.to(card, Motion.LEAN_Y, 0f, if (across) swing.push(lean) else 0f)
+                Motion.to(card, Motion.LEAN_X, 0f, if (across) 0f else swing.push(lean))
+                // Layers (tvOS parallax): the picture sits a little deeper than the card's frame and its badges, so
+                // it lags behind them as the card leans, never so far that the card is bare at its edge.
+                poster(card) { it }?.let { pic ->
+                    Motion.to(pic, Motion.GROW, 1.045f, if (lastDir != 0) 0.9f else 0f)
+                    val far = minOf(ui.uf(10), (if (across) card.width else card.height) * 0.015f) * if (lastDir > 0) -1f else 1f
+                    if (lastDir != 0) Motion.to(pic, if (across) Motion.AWAY_X else Motion.AWAY_Y, 0f, swing.push(far))
+                }
                 val w = card.width.toFloat().coerceAtLeast(1f)
                 shine.translationX = if (lastDir == -1) w else -ui.uf(120)
-                shine.alpha = 1f
+                Motion.set(shine, Motion.SHOW, 1f)
                 shine.animate().translationX(if (lastDir == -1) -ui.uf(120) else w).setDuration(750)
                     .setInterpolator(DecelerateInterpolator(1.4f))
-                    .withEndAction { shine.alpha = 0f }.start()
+                    .withEndAction { Motion.set(shine, Motion.SHOW, 0f) }.start()
             } else {
-                card.animate().rotationY(0f).rotationX(0f).setDuration(D.FAST).start()
-                shine.animate().cancel()
-                shine.alpha = 0f
-                depth(card, 0f, 0f, 1f, if (lite) 0L else D.FAST)
+                Motion.to(shine, Motion.SHOW, 0f)
+                level(card)
             }
         }
     }
 
-    /**
-     * Moves a card's picture layer (its first picture) to [dx], [dy] at [scale], over [ms] (0: at
-     * once). Its own animator, so a picture still fading in keeps fading.
-     */
-    private fun depth(card: FrameLayout, dx: Float, dy: Float, scale: Float, ms: Long) {
-        val pic = (0 until card.childCount).asSequence().map { card.getChildAt(it) }
-            .firstOrNull { it is android.widget.ImageView } ?: return
-        (pic.getTag(R.id.lexia_depth) as? android.animation.Animator)?.cancel()
-        if (ms <= 0L) {
-            pic.translationX = dx
-            pic.translationY = dy
-            pic.scaleX = scale
-            pic.scaleY = scale
-            return
-        }
-        val a = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-            pic,
-            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx),
-            android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, scale),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, scale)
-        )
-        a.duration = ms
-        a.interpolator = DecelerateInterpolator(1.6f)
-        pic.setTag(R.id.lexia_depth, a)
-        a.start()
+    /** [into] shows its picture now: the card it is on, chosen before it came, takes its colour. */
+    fun came(into: View) {
+        val card = into.parent as? View ?: return
+        if (card.isFocused && !held) (card.getTag(R.id.lexia_colour) as? Function0<*>)?.invoke()
+    }
+
+    /** The colour of [card]: its own, or its picture's; 0 for a card without one; null while the picture is still on its way, or not known yet as the key is held. */
+    fun colourOf(card: FrameLayout): Int? {
+        (card.getTag(R.id.lexia_colour) as? Int)?.let { return it }
+        val v = poster(card) { it } ?: return 0
+        val b = Img.bitmapOf(v) ?: return if (v.drawable == null || v.drawable is Shimmer) null else 0
+        return if (held && !accentKnown(b)) null else accent(b)
+    }
+
+    /** The card straight again, its picture as deep as its frame: on their springs, from wherever they are. */
+    private fun level(card: FrameLayout) {
+        Motion.to(card, Motion.LEAN_X, 0f)
+        Motion.to(card, Motion.LEAN_Y, 0f)
+        val pic = poster(card) { it } ?: return
+        Motion.to(pic, Motion.GROW, 1f)
+        Motion.to(pic, Motion.AWAY_X, 0f, pull = Motion.QUICK)
+        Motion.to(pic, Motion.AWAY_Y, 0f, pull = Motion.QUICK)
+    }
+
+    /** What [get] has of a card's first picture that has it. */
+    private inline fun <T : Any> poster(card: FrameLayout, get: (android.widget.ImageView) -> T?): T? {
+        for (i in 0 until card.childCount) (card.getChildAt(i) as? android.widget.ImageView)?.let(get)?.let { return it }
+        return null
     }
 
     /** Average lightness (0..1) of the part of [b] between fractions [l]..[r] across and [t]..[btm] down. */

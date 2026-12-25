@@ -257,12 +257,15 @@ internal object HomeLook {
         return b
     }
 
-    /** Paints [b] (made by [play]) in [c]: again when the film's colour arrives or changes. */
+    /**
+     * Paints [b] (made by [play]) in [c]: again when the film's colour arrives or changes. The film's own
+     * hue, as deep as white words need to be read on it (25 Aralık: on a yellow film they were lost).
+     */
     fun stylePlay(ui: Ui, b: TextView, c: Int, focused: Boolean = b.isFocused) {
         val base = if (c == 0) SLATE else c
         val fill = ui.gradient(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            Fx.blend(base, Color.BLACK, 0.08f), Fx.blend(base, Color.BLACK, 0.42f), radius = 38
+            FilmColor.underWhite(base, 3.3f), FilmColor.underWhite(base, 6.5f), radius = 38
         )
         fill.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.argb(235, 255, 255, 255) else Color.argb(70, 255, 255, 255))
         b.background = fill
