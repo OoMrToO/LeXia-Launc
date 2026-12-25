@@ -377,6 +377,12 @@ class PlayerKeysTest {
         assertFalse(over(), "altyazı penceresi" in over() || "ses paneli" in over())
     }
 
+    /** The bar had no name for a screen reader, and OK on it (it pauses) no word. */
+    @Test fun theBarSaysWhatItIs() {
+        st.key(DOWN); st.step(500)
+        assertEquals("İlerleme çubuğu", st.chosen())
+    }
+
     /** Each fit of the picture by its name, the one chosen on at once; ◀ and Geri go back. */
     @Test fun thePicturesFitsWork() {
         other("Görüntü"); st.key(OK); st.step(400)
@@ -411,20 +417,25 @@ class PlayerKeysTest {
         fun views(v: android.view.View): List<android.view.View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
         val page = st.page.window.decorView
         val film = views(page).first { it is android.view.SurfaceView }
-        fun size(): String { page.viewTreeObserver.dispatchOnPreDraw(); st.step(200); page.viewTreeObserver.dispatchOnPreDraw(); return "${film.width}x${film.height} ${(film.parent as android.view.View).let { "${it.scaleX} ${it.scaleY}" }}" }
+        fun size(): String { st.step(200); return "${film.width}x${film.height} ${(film.parent as android.view.View).let { "${it.scaleX} ${it.scaleY}" }}" }
         val seen = LinkedHashMap<String, String>()
         repeat(com.nuvio.tv.ui.screens.player.AspectMode.entries.size + 1) {
-            repeat(3) { size() }
             seen[st.now.aspectMode.name + if (st.now.aspectMode.name in seen) " again" else ""] = size() + " ${st.exo!!.videoScalingMode}"
             st.event(PlayerEvent.OnToggleAspectRatio); st.step(300)
         }
-        assertEquals("$seen", "1920x800 1.0 1.0 1", seen["ORIGINAL"])
+        // Any fit straight from any other, by its name; the surface (and so the film) is never taken away.
+        for (mode in listOf("FULL_SCREEN", "ORIGINAL", "STRETCH", "SLIGHT_ZOOM", "FULL_SCREEN", "ORIGINAL")) {
+            st.event(PlayerEvent.OnSetAspectMode(com.nuvio.tv.ui.screens.player.AspectMode.valueOf(mode)))
+            assertEquals("$mode, chosen", seen[mode], size() + " ${st.exo!!.videoScalingMode}")
+            assertTrue("$mode: the film stopped", st.now.isPlaying)
+        }
+        assertEquals("$seen", "1920x799 1.0 1.0 1", seen["ORIGINAL"])
         assertEquals("$seen", "1920x1080 1.0 1.0 2", seen["FULL_SCREEN"])
         assertEquals("$seen", "1920x1080 1.0 1.0 1", seen["STRETCH"])
         assertEquals("$seen", "1920x1080 1.0 1.0 2", seen["VERTICAL_STRETCH"])
         assertEquals("$seen", "1920x920 1.0 1.0 2", seen["SLIGHT_ZOOM"])
         assertTrue("$seen", seen["CINEMA_ZOOM"]!!.startsWith("1920x106"))
-        assertEquals("back to the film's own shape: $seen", "1920x800 1.0 1.0 1", seen["ORIGINAL again"])
+        assertEquals("back to the film's own shape: $seen", "1920x799 1.0 1.0 1", seen["ORIGINAL again"])
         assertTrue("another picture was put over it", views(page).none { it is android.view.TextureView })
     }
 

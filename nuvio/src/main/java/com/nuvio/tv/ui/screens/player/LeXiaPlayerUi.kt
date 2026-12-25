@@ -25,6 +25,11 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -537,6 +542,13 @@ private fun WholeOnly(modifier: Modifier = Modifier, gap: androidx.compose.ui.un
     }
 }
 
+/** For a screen reader: one button by its own words, that says it is chosen and that its OK presses (25 Aralık). */
+private fun Modifier.spokenButton(chosen: Boolean = false, press: () -> Unit): Modifier = semantics(mergeDescendants = true) {
+    role = androidx.compose.ui.semantics.Role.Button
+    if (chosen) selected = true
+    onClick { press(); true }
+}
+
 /**
  * The top floor's buttons: round glass icons of one size. The selected one turns white (dark icon)
  * and its name shows under it, so nothing in the row moves or grows. A small tag on the corner
@@ -601,6 +613,7 @@ private fun PillButton(
                         else -> false
                     }
                 }
+                .spokenButton(press = onClick)
                 .focusable()
         ) {
             when {
@@ -692,6 +705,7 @@ private fun TransportPlayButton(
                     else -> false
                 }
             }
+            .spokenButton(press = onClick)
             .focusable()
     ) {
         Icon(if (isPlaying) pause else play, if (isPlaying) "Duraklat" else "Oynat", tint = if (focused) Color(0xFF0B0B0D) else Color.White, modifier = Modifier.size(24.dp))
@@ -737,6 +751,7 @@ private fun NextPill(
                     else -> false
                 }
             }
+            .spokenButton(press = onClick)
             .focusable()
             .padding(start = 16.dp, end = 20.dp)
     ) {
@@ -1315,6 +1330,11 @@ internal fun LeXiaPlayerControls(
                                 else -> false
                             }
                         }
+                        // For a screen reader: what this is and what OK does now.
+                        .semantics {
+                            contentDescription = "İlerleme çubuğu"
+                            onClick(if (uiState.isPlaying) "Duraklat" else "Oynat") { playPause(); true }
+                        }
                         .focusable()
                 ) {
                     val marks = barMarks(viewModel, time)
@@ -1426,6 +1446,7 @@ private fun QuestionButton(label: String, focus: FocusRequester, onLeft: () -> U
                     else -> false
                 }
             }
+            .spokenButton(press = onClick)
             .focusable()
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
@@ -1771,6 +1792,7 @@ internal fun MenuRow(
                     else -> false
                 }
             }
+            .spokenButton(selected, onClick)
             .focusable()
             .padding(horizontal = 14.dp)
     ) {
@@ -1814,10 +1836,10 @@ internal fun LeXiaAspectChip(text: String) {
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.padding(start = 12.dp)
         )
-        // A 16:9 file already fills the screen: this fit looks the same, said so (not "broken"). Bars it
-        // still shows are in its own picture, and only a zoom takes them away.
+        // This fit is the same picture as Sığdır for this film (a 16:9 file fills the screen already), said so
+        // (not "broken"). Bars it still shows go with a zoom.
         val note = when {
-            LeXiaPictureFit.sameAsBefore.value -> "·  Bant varsa filmin içinde: Sinema yakınlaştırma'yı seç"
+            LeXiaPictureFit.sameAsBefore.value -> "·  Bu filmde Sığdır ile aynı. Bant varsa: Sinema yakınlaştırma"
             LeXiaPictureFit.unsupported.value -> "·  Bu TV'de yakınlaştırma için: Diğer › Diğer oynatıcıyla dene"
             else -> null
         }
@@ -2394,6 +2416,7 @@ private fun PostPlayButton(
                 if (k.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0) onClick()
                 true
             }
+            .spokenButton(press = onClick)
             .focusable()
             .padding(start = if (play) 20.dp else 24.dp, end = 24.dp)
     ) {

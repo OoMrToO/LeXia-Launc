@@ -40,9 +40,6 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     private var appliedHi10pGnextSoftwareFallback: Boolean? = null
     private var cachedTrackList: MpvTrackListCache? = null
     private var currentAspectMode: AspectMode = AspectMode.ORIGINAL
-    /** LeXia's compatibility layer reads the selected mode without relying on reflection/R8 names. */
-    internal val lexiaAspectMode: AspectMode
-        get() = currentAspectMode
     private var pendingAspectRetryCount = 0
     private var styledSubtitlesEnabled = false
     private val aspectReapplyRunnable = Runnable {
@@ -427,6 +424,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     }
 
     private fun applyAspectModeInternal(mode: AspectMode, allowRetry: Boolean) {
+        if (LeXiaPictureFit.mpv(this, mode, initialized)) return // LeXia: the engine draws the fit, asked off the main thread
         val viewAspect = readViewAspectRatio(width, height)
         val videoAspect = readVideoAspectRatio()
         val scale = resolveAspectScale(
@@ -767,6 +765,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     fun releasePlayer() {
         if (!initialized) return
         removeCallbacks(aspectReapplyRunnable)
+        LeXiaPictureFit.mpvGone() // LeXia: no question is on its way while the engine goes
         runCatching { destroy() }
             .onFailure { Log.w(TAG, "Failed to destroy libmpv view cleanly: ${it.message}") }
         initialized = false

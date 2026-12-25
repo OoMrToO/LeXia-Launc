@@ -2488,6 +2488,7 @@ private fun PlayerView.syncExoSurfaceLayout(
     }
     val appliedAspectMode = aspectModeAppliedToExoSurface(tunnelingEnabled, aspectMode)
     applyExoAspectMode(appliedAspectMode)
+    LeXiaPictureFit.sync(this, appliedAspectMode) // LeXia: the fit as a real size, on TVs that ignore a scaled picture
     setTag(
         R.id.player_view_libass_geometry_context_tag,
         LibassOverlayGeometryContext(

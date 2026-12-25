@@ -1,8 +1,6 @@
 // LeXia: not Nuvio code. Makes the player's "Görüntü" fits show on TVs that ignore a scaled video surface.
 package com.nuvio.tv.ui.screens.player
 
-import android.app.Activity
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -13,8 +11,10 @@ import com.nuvio.tv.R
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.WeakHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Nuvio shows a fit (crop, stretch, zoom…) by scaling the video's frame (View.scaleX/scaleY).
@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * picture (the video surface inside the frame) as its real size instead, and the scale goes back
  * to 1: every TV follows a size. The frame and Nuvio's resize mode are left as Nuvio set them.
  *
- * Nuvio's code is unchanged: the fit it applied is read from the player view's tag
- * ([R.id.player_view_aspect_mode_tag]) and its own [resolveAspectScale] gives the size.
+ * It works only when there is something to do: the player calls [sync] each time it applied a fit (one chosen,
+ * a new film, another size), so nothing runs per frame and no timer does (25 Aralık).
  */
 object LeXiaPictureFit {
 
@@ -33,8 +33,12 @@ object LeXiaPictureFit {
     var status: String = ""
         private set
 
-    fun attach(activity: Activity) {
-        Fixer().attach(activity.window.decorView)
+    /** By the player's own view; only used on the main thread. */
+    private val fixers = WeakHashMap<PlayerView, Fixer>()
+
+    /** The player just applied [mode] to [view]: the picture is given the size it asks for, before it is drawn. */
+    fun sync(view: PlayerView, mode: AspectMode) {
+        runCatching { fixers.getOrPut(view) { Fixer(view) }.apply(mode) }
     }
 
     /**
@@ -81,46 +85,63 @@ object LeXiaPictureFit {
     const val FIRST_FRAME_MS = 1_500L
     const val AFTER_WAKE_MS = 2_500L
 
-    private class Fixer {
-        companion object {
-            private const val CHECK_INTERVAL_MS = 250L
-            private const val MPV_POLL_MS = 500L
-            // One daemon worker for all player instances; never strand one thread per playback.
-            private val MPV_EXECUTOR = Executors.newSingleThreadExecutor { task ->
-                Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
+    private class Fixer(view: PlayerView) {
+        // Weak: this is kept by its view and must not keep it.
+        private val player = WeakReference(view)
+        private var mode = AspectMode.ORIGINAL
+        private var heard = WeakReference<androidx.media3.common.Player>(null)
+
+        /**
+         * The player view lays a film of another size out in the film's own shape. Heard after it, in the same
+         * turn: the fit's shape is back before the page is drawn, and nothing blinks when a stream changes size.
+         */
+        private val sizes = object : androidx.media3.common.Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                player.get()?.takeIf { it.isAttachedToWindow }?.let { applyExoAspectMode(it, mode) }
+                runCatching { check() }
             }
         }
 
-        private var rootRef = WeakReference<View>(null)
-        private val tick = object : Runnable {
-            override fun run() {
-                val root = rootRef.get() ?: return
-                if (!root.isAttachedToWindow) return
-                runCatching { check(root) }
-                root.postDelayed(this, CHECK_INTERVAL_MS)
-            }
-        }
-        private val attachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) {
-                view.removeCallbacks(tick)
-                view.post(tick)
-            }
-
-            override fun onViewDetachedFromWindow(view: View) {
-                view.removeCallbacks(tick)
-                val frame = texture?.parent as? AspectRatioFrameLayout
-                if (frame != null) giveBack(frame, textureExo.get())
-            }
+        init {
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) = letGo()
+            })
         }
 
-        fun attach(root: View) {
-            rootRef = WeakReference(root)
-            root.addOnAttachStateChangeListener(attachListener)
-            if (root.isAttachedToWindow) root.post(tick)
+        fun apply(mode: AspectMode) {
+            this.mode = mode
+            check()
         }
 
-        private var player = WeakReference<PlayerView>(null)
-        private var lastSearch = 0L
+        private fun hear(now: androidx.media3.common.Player?) {
+            val was = heard.get()
+            if (was === now) return
+            was?.removeListener(sizes)
+            heard = WeakReference(now)
+            now?.addListener(sizes)
+        }
+
+        /** The page went: nothing of ours stays on the player. */
+        private fun letGo() {
+            hear(null)
+            val tv = texture
+            if (tv != null) {
+                val frame = tv.parent as? AspectRatioFrameLayout
+                val owner = textureExo.get()
+                if (frame != null && owner != null && player.get()?.player === owner) giveBack(frame, owner)
+                else {
+                    usual.get()?.visibility = View.VISIBLE
+                    runCatching { owner?.removeListener(frameListener); owner?.clearVideoTextureView(tv) }
+                    (tv.parent as? ViewGroup)?.removeView(tv)
+                    texture = null
+                    textureExo = WeakReference(null)
+                    usual = WeakReference(null)
+                }
+            }
+            applied = ""
+        }
+
         /** What was last done: mode, sizes. Nothing changes while it stays the same. */
         private var applied = ""
         /**
@@ -134,16 +155,10 @@ object LeXiaPictureFit {
         private var textureExo = WeakReference<androidx.media3.exoplayer.ExoPlayer>(null)
         private var usual = WeakReference<View>(null)
 
-        fun check(root: View) {
-            mpvCheck(root)
-            val view = player.get()?.takeIf { it.isAttachedToWindow } ?: run {
-                val now = SystemClock.uptimeMillis()
-                if (now - lastSearch < 500) return
-                lastSearch = now
-                (find(root) ?: return).also { player = WeakReference(it); applied = ""; texture = null; textureExo = WeakReference(null) }
-            }
+        private fun check() {
+            val view = player.get()?.takeIf { it.isAttachedToWindow } ?: return
+            hear(view.player)
             val frame = view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
-            val mode = view.getTag(R.id.player_view_aspect_mode_tag) as? AspectMode ?: return
             val w = frame.width
             val h = frame.height
             if (w <= 0 || h <= 0 || view.width <= 0 || view.height <= 0) return
@@ -218,7 +233,6 @@ object LeXiaPictureFit {
             if (frame.scaleX != 1f || frame.scaleY != 1f) {
                 frame.scaleX = 1f
                 frame.scaleY = 1f
-                placeSubtitles(view, frame, exo)
             }
             frame.translationX = 0f
             frame.translationY = 0f
@@ -232,16 +246,6 @@ object LeXiaPictureFit {
             status = "${modeName(mode)} · ${frame.width}×${frame.height} / ekran ${view.width}×${view.height}" + if (fit.cut) " · kırpılıyor" else ""
             applied = ""
             return true
-        }
-
-        /** Styled (ASS) subtitles stand on the picture as it is now; the player placed them on its own zoomed one. */
-        private fun placeSubtitles(view: PlayerView, frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer) {
-            val over = view.findViewById<FrameLayout>(R.id.libass_overlay_container_gl) ?: return
-            val handler = exo.getAssHandlerCompat() ?: return
-            val at = transformedChildBoundsInParent(frame)?.let { libassOverlayMargins(over.width, over.height, it) } ?: return
-            handler.setMargins(at.top, at.bottom, at.left, at.right)
-            (0 until over.childCount).map { over.getChildAt(it) }
-                .filterIsInstance<com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView>().firstOrNull()?.invalidateSubtitles()
         }
 
         /** The film moves to our picture, laid where the usual one is; the usual one is hidden. */
@@ -300,7 +304,7 @@ object LeXiaPictureFit {
                     textureFails = true
                     applied = ""
                     giveBack(frame, exo)
-                    frame.invalidate()
+                    runCatching { check() }
                 }
             }, ms)
         }
@@ -325,105 +329,6 @@ object LeXiaPictureFit {
             (tv.parent as? ViewGroup)?.removeView(tv)
         }
 
-        private fun modeName(mode: AspectMode) = when (mode) {
-            AspectMode.ORIGINAL -> "Sığdır"
-            AspectMode.FULL_SCREEN -> "Kırp"
-            AspectMode.STRETCH -> "Genişlet"
-            AspectMode.SLIGHT_ZOOM -> "Hafif yakınlaştırma"
-            AspectMode.CINEMA_ZOOM -> "Sinema yakınlaştırma"
-            AspectMode.VERTICAL_STRETCH -> "Yüksekliğe sığdır"
-            AspectMode.HORIZONTAL_STRETCH -> "Genişliğe sığdır"
-        }
-
-        // The other player (mpv): its fits were a scale of its view too, which these TVs ignore
-        // (TV, 10 Aralık: "dizide ekran ayarı yapamıyorum", Görüntü seçiliyor ama değişmiyor). Here
-        // mpv draws the fit itself (zoom, crop, stretch inside its own picture) and the view stays
-        // at scale 1.
-        private var mpvView = WeakReference<NuvioMpvSurfaceView>(null)
-        private var mpvSearch = 0L
-        private var mpvAskedAt = 0L
-        @Volatile private var mpvApplied = ""
-        private val mpvBusy = AtomicBoolean(false)
-        private fun mpvCheck(root: View) {
-            val v = mpvView.get()?.takeIf { it.isAttachedToWindow } ?: run {
-                val now = SystemClock.uptimeMillis()
-                if (now - mpvSearch < 1_000) return
-                mpvSearch = now
-                (findMpv(root) ?: return).also { mpvView = WeakReference(it); mpvApplied = "" }
-            }
-            if (v.width <= 0 || v.height <= 0) return
-            if (v.scaleX != 1f || v.scaleY != 1f) { v.scaleX = 1f; v.scaleY = 1f }
-            // libmpv property calls may wait for its playback lock. Keep both reads and writes
-            // off the UI thread; a single worker also prevents stale requests piling up.
-            val now = SystemClock.uptimeMillis()
-            if (now - mpvAskedAt < MPV_POLL_MS || !mpvBusy.compareAndSet(false, true)) return
-            mpvAskedAt = now
-            val mode = v.lexiaAspectMode
-            val parent = (v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 }
-            val viewAspect = (parent ?: v).let { it.width.toFloat() / it.height }
-            try {
-                MPV_EXECUTOR.execute {
-                    try {
-                        if (!v.isAttachedToWindow) return@execute
-                        val video = runCatching {
-                            v.mpv.getPropertyDouble("video-params/aspect")?.toFloat()
-                        }.getOrNull()?.takeIf { it > 0f }
-                        val key = "$mode|$video|$viewAspect"
-                        var ok = true
-                        if (key != mpvApplied) {
-                            val wide = video != null && video > viewAspect
-                            val narrow = video != null && video < viewAspect
-                            // panscan 1 fills the screen by cutting the film's edges; video-zoom is log2 of the zoom.
-                            val (panscan, zoom, keep) = when (mode) {
-                                AspectMode.ORIGINAL -> Triple(0.0, 0.0, true)
-                                AspectMode.FULL_SCREEN -> Triple(1.0, 0.0, true)
-                                AspectMode.STRETCH -> Triple(0.0, 0.0, false)
-                                AspectMode.SLIGHT_ZOOM -> Triple(0.0, ln2(1.15), true)
-                                AspectMode.CINEMA_ZOOM -> Triple(0.0, ln2(1.33), true)
-                                AspectMode.VERTICAL_STRETCH -> Triple(if (wide) 1.0 else 0.0, 0.0, true)
-                                AspectMode.HORIZONTAL_STRETCH -> Triple(if (narrow) 1.0 else 0.0, 0.0, true)
-                            }
-                            ok = runCatching {
-                                v.mpv.setPropertyString("keepaspect", if (keep) "yes" else "no")
-                                v.mpv.setPropertyDouble("panscan", panscan)
-                                v.mpv.setPropertyDouble("video-zoom", zoom)
-                            }.isSuccess
-                            // Needing the film's shape and not knowing it yet: ask again on the next poll.
-                            val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
-                            if (ok && (!needsVideo || video != null)) mpvApplied = key
-                        }
-                        rootRef.get()?.post {
-                            if (mpvView.get() === v && v.isAttachedToWindow) {
-                                status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
-                            }
-                        }
-                    } finally {
-                        mpvBusy.set(false)
-                    }
-                }
-            } catch (_: java.util.concurrent.RejectedExecutionException) {
-                mpvBusy.set(false)
-            }
-        }
-
-        private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
-
-        private fun findMpv(view: View): NuvioMpvSurfaceView? {
-            if (view is NuvioMpvSurfaceView) return view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) findMpv(view.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
-
-        private fun find(view: View): PlayerView? {
-            if (view is PlayerView) return view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
-
         private fun findSurface(view: View): View? {
             if ((view is android.view.SurfaceView || view is android.view.TextureView) && view !== texture &&
                 view !is com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView) return view
@@ -433,4 +338,88 @@ object LeXiaPictureFit {
             return null
         }
     }
+
+    private fun modeName(mode: AspectMode) = when (mode) {
+        AspectMode.ORIGINAL -> "Sığdır"
+        AspectMode.FULL_SCREEN -> "Kırp"
+        AspectMode.STRETCH -> "Genişlet"
+        AspectMode.SLIGHT_ZOOM -> "Hafif yakınlaştırma"
+        AspectMode.CINEMA_ZOOM -> "Sinema yakınlaştırma"
+        AspectMode.VERTICAL_STRETCH -> "Yüksekliğe sığdır"
+        AspectMode.HORIZONTAL_STRETCH -> "Genişliğe sığdır"
+    }
+
+    // The other player (mpv): its fits were a scale of its view too, which these TVs ignore
+    // (TV, 10 Aralık: "dizide ekran ayarı yapamıyorum", Görüntü seçiliyor ama değişmiyor). Here
+    // mpv draws the fit itself (zoom, crop, stretch inside its own picture) and the view stays
+    // at scale 1.
+
+    /** panscan 1 fills the screen by cutting the film's edges; zoom is log2 of the zoom; keep: the film's own shape. */
+    internal data class Mpv(val panscan: Double, val zoom: Double, val keep: Boolean)
+
+    /** Null while the fit goes by the film's shape and that is not known yet. */
+    internal fun mpvFit(mode: AspectMode, view: Float, video: Float?): Mpv? = when (mode) {
+        AspectMode.ORIGINAL -> Mpv(0.0, 0.0, true)
+        AspectMode.FULL_SCREEN -> Mpv(1.0, 0.0, true)
+        AspectMode.STRETCH -> Mpv(0.0, 0.0, false)
+        AspectMode.SLIGHT_ZOOM -> Mpv(0.0, ln2(1.15), true)
+        AspectMode.CINEMA_ZOOM -> Mpv(0.0, ln2(1.33), true)
+        AspectMode.VERTICAL_STRETCH -> video?.let { Mpv(if (it > view) 1.0 else 0.0, 0.0, true) }
+        AspectMode.HORIZONTAL_STRETCH -> video?.let { Mpv(if (it < view) 1.0 else 0.0, 0.0, true) }
+    }
+
+    private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
+
+    /** mpv is asked on one thread of its own, in order: an answer can wait for its lock. The thread ends when idle. */
+    private val mpvLine = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+    private const val MPV_AGAIN_MS = 500L
+
+    /** Held while mpv is asked: it is never taken down in the middle of a question ([mpvGone]). */
+    private val mpvLock = Any()
+    /** What is wanted now; an older wish, or one of a player taken down, is dropped. */
+    @Volatile private var mpvWish: Any? = null
+
+    /** The other player's [view] is to show [mode]; [ready]: its engine is up. Always true: the view itself is not scaled. */
+    fun mpv(view: NuvioMpvSurfaceView, mode: AspectMode, ready: Boolean): Boolean {
+        if (view.scaleX != 1f || view.scaleY != 1f) { view.scaleX = 1f; view.scaleY = 1f }
+        if (!ready || view.width <= 0 || view.height <= 0) return true
+        val wish = Any()
+        mpvWish = wish
+        ask(view, mode, view.width.toFloat() / view.height, wish)
+        return true
+    }
+
+    private fun ask(view: NuvioMpvSurfaceView, mode: AspectMode, shape: Float, wish: Any) {
+        mpvLine.execute {
+            val done = synchronized(mpvLock) {
+                if (mpvWish !== wish) return@execute
+                runCatching {
+                    // The film asked for, not the one before it still being put away.
+                    val video = if (!aspectModeNeedsVideoAspect(mode) || !view.isPositionFromRequestedMedia()) null
+                        else view.mpv.getPropertyDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0f }
+                    val fit = mpvFit(mode, shape, video) ?: return@runCatching false
+                    view.mpv.setPropertyString("keepaspect", if (fit.keep) "yes" else "no")
+                    view.mpv.setPropertyDouble("panscan", fit.panscan)
+                    view.mpv.setPropertyDouble("video-zoom", fit.zoom)
+                    true
+                }
+            }
+            view.post {
+                if (mpvWish !== wish) return@post
+                if (done.getOrNull() == false) view.postDelayed({ if (mpvWish === wish) ask(view, mode, shape, wish) }, MPV_AGAIN_MS)
+                sameAsBefore.value = false
+                unsupported.value = false
+                status = "${modeName(mode)} · öteki oynatıcı" + when (done.getOrNull()) {
+                    true -> ""
+                    false -> " · film ölçüsü bekleniyor"
+                    null -> " · uygulanamadı"
+                }
+            }
+        }
+    }
+
+    /** The other player's engine is about to be taken down: nothing is asked of it from here on. */
+    fun mpvGone() = synchronized(mpvLock) { mpvWish = null }
 }
