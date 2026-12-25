@@ -378,6 +378,8 @@ object Img {
      * whether the real one came.
      */
     fun poster(a: Activity, ui: Ui, p: Pick, width: Int, into: ImageView, done: (Boolean) -> Unit = {}) {
+        // The card says its film to a screen reader: its name is only drawn in the picture.
+        (into.parent as? View)?.takeIf { it.isFocusable && p.title.isNotBlank() }?.contentDescription = p.title
         load(a, "w500", p.poster, width, into) { ok ->
             if (!ok && p.title.isNotBlank() && !a.isFinishing) named(a, ui, p, width, into)
             done(ok)

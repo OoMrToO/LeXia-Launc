@@ -135,6 +135,9 @@ class RemoteWalkTest {
             starts = views(a.window.decorView).filter { v ->
                 v.isFocusable && v.isEnabled && seen(v) && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable })
             }
+            // A screen reader has something to say on each (25 Aralık): its words, or a description of the picture.
+            if (from == 0) for (v in starts) if (views(v).none { !it.contentDescription.isNullOrBlank() || !(it as? android.widget.TextView)?.text.isNullOrBlank() })
+                problems.add("$page: adı yok: ${name(v)}")
             if (from == 0) println("REMOTE-START $page: ${name(first)}")
             pageStart = "$page başlangıç: " + name(first) + " | " + starts.joinToString(", ") { name(it) }
             if (from > 0) Unit else if (first == null) problems.add("$page: sayfa açılınca kumanda hiçbir yerde değil")
