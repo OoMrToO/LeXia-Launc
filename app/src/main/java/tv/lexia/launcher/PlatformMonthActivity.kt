@@ -539,7 +539,7 @@ class PlatformMonthActivity : Activity() {
         box.addView(img, ui.fl(ui.match, ui.match))
         // The light and glow every LeXia poster has when chosen.
         box.setTag(R.id.lexia_anim, Fx.decorate(ui, box, D.CARD))
-        Img.load(this, "w500", p.poster, ui.u(150), img)
+        Img.poster(this, ui, p, ui.u(150), img)
         WatchMarks.dress(ui, box, p, playback, watchedKeys, found = false, narrow = true)
         box.layoutParams = ui.ll(ui.u(150), ui.u(225), right = 18)
         box.isFocusable = true

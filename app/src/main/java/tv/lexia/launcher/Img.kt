@@ -252,6 +252,37 @@ object Img {
     }
 
     /**
+     * [p]'s poster into [into]. A film without one, or whose poster does not come, gets its scene with its name on it
+     * ([NamedPoster]) instead of an empty card; the real one is asked for again the next time. [done]: as in [load],
+     * whether the real one came.
+     */
+    fun poster(a: Activity, ui: Ui, p: Pick, width: Int, into: ImageView, done: (Boolean) -> Unit = {}) {
+        load(a, "w500", p.poster, width, into) { ok ->
+            if (!ok && p.title.isNotBlank() && !a.isFinishing) named(a, ui, p, width, into)
+            done(ok)
+        }
+    }
+
+    private fun named(a: Activity, ui: Ui, p: Pick, width: Int, into: ImageView) {
+        val key = "named:$width:${p.key}:${p.title}"
+        cached(key, width)?.let { into.setImageBitmap(it); return }
+        val ask = into.tag
+        val font = ui.cinemaFont()
+        run(a, Runnable {
+            if (into.tag !== ask || a.isFinishing) return@Runnable
+            val url = if (p.backdrop.startsWith("http")) p.backdrop else "https://image.tmdb.org/t/p/w780${p.backdrop}"
+            val scene = if (p.backdrop.isEmpty()) null else fetch(url, 780, true) { !a.isFinishing && into.tag === ask }
+            val b = try { NamedPoster.make(p.title, scene, width, font) } catch (_: Throwable) { return@Runnable }
+            Fx.accent(b)
+            a.runOnUiThread {
+                // Without its scene it is for now only.
+                if (scene != null || p.backdrop.isEmpty()) keep(key, b, width)
+                if (into.tag === ask) Fx.fadeIn(into, b)
+            }
+        })
+    }
+
+    /**
      * Bulanıktan nete: a TMDB picture ([path], wanted as [url]) not on disk yet first shows as its
      * tiny copy (w92, a few kilobytes), softly blurred, while the card still shows its placeholder;
      * the sharp one then fades in over it, as on Apple TV. Call it off the main thread, before the

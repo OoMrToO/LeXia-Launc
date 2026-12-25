@@ -347,7 +347,7 @@ class PersonActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster, ui.u(cw), img)
+        Img.poster(this, ui, p, ui.u(cw), img)
         // Watched to the end: a small mark; left half way: the bar the home screen shows.
         // "4K UHD" / "TR Dublaj" corners, as on the other posters (17 Aralık).
         WatchMarks.dress(ui, poster, p, playback, watched)
