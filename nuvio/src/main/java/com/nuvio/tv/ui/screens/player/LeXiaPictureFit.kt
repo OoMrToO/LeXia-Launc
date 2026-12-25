@@ -63,6 +63,10 @@ object LeXiaPictureFit {
         companion object {
             private const val CHECK_INTERVAL_MS = 250L
             private const val MPV_POLL_MS = 500L
+            // One daemon worker for all player instances; never strand one thread per playback.
+            private val MPV_EXECUTOR = Executors.newSingleThreadExecutor { task ->
+                Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
+            }
         }
 
         private var rootRef = WeakReference<View>(null)
@@ -268,9 +272,6 @@ object LeXiaPictureFit {
         private var mpvAskedAt = 0L
         @Volatile private var mpvApplied = ""
         private val mpvBusy = AtomicBoolean(false)
-        private val mpvExecutor = Executors.newSingleThreadExecutor { task ->
-            Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
-        }
         private fun mpvCheck(root: View) {
             val v = mpvView.get()?.takeIf { it.isAttachedToWindow } ?: run {
                 val now = SystemClock.uptimeMillis()
@@ -289,7 +290,7 @@ object LeXiaPictureFit {
             val parent = (v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 }
             val viewAspect = (parent ?: v).let { it.width.toFloat() / it.height }
             try {
-                mpvExecutor.execute {
+                MPV_EXECUTOR.execute {
                     try {
                         if (!v.isAttachedToWindow) return@execute
                         val video = runCatching {
