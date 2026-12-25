@@ -19,6 +19,7 @@ object LeXiaDns : Dns {
     @Volatile var mode: Int = 0
         set(v) {
             field = v.coerceIn(0, 2)
+            silentAt = 0L
         }
 
     private val bootstrap by lazy {
@@ -47,10 +48,30 @@ object LeXiaDns : Dns {
             2 -> google
             else -> null
         }
-        val found = chosen?.let { runCatching { it.lookup(hostname) }.getOrNull() }?.takeIf { it.isNotEmpty() }
-            ?: Dns.SYSTEM.lookup(hostname)
-        return found.sortedBy { if (it is Inet4Address) 0 else 1 }
+        return ask(hostname, chosen, Dns.SYSTEM).sortedBy { if (it is Inet4Address) 0 else 1 }
     }
+
+    /** When the chosen DNS last kept an address waiting for nothing while the TV's own knew it (System.nanoTime; 0 not lately). */
+    @Volatile private var silentAt = 0L
+
+    /**
+     * [chosen], else the TV's [own]. One that does not answer (an internet provider may block it too) took ten seconds of
+     * every single address before the TV's own was asked, so every page and source came that much later: it is left alone
+     * for [SILENT_MS] then. Only when the TV's own did answer: with the internet gone neither does, and that is not its fault.
+     */
+    internal fun ask(hostname: String, chosen: Dns?, own: Dns, now: () -> Long = System::nanoTime): List<InetAddress> {
+        val began = now()
+        val resting = silentAt != 0L && began - silentAt < SILENT_MS * 1_000_000
+        if (chosen == null || resting) return own.lookup(hostname)
+        val found = runCatching { chosen.lookup(hostname) }.getOrNull()
+        if (!found.isNullOrEmpty()) { silentAt = 0L; return found }
+        val waited = now() - began
+        return own.lookup(hostname).also { if (it.isNotEmpty() && waited >= SLOW_MS * 1_000_000) silentAt = now() }
+    }
+
+    /** A "no" sooner than this is an answer (there is no such address), not a DNS that does not answer. */
+    private const val SLOW_MS = 3_000L
+    private const val SILENT_MS = 2 * 60_000L
 
     /** "Bağlantıyı dene": how long the chosen DNS took to find a known address, or null. */
     fun test(): Long? {
