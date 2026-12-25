@@ -134,7 +134,8 @@ class PlatformMonthActivity : Activity() {
             val by = LinkedHashMap<String, MutableList<Pick>>()
             val free = ArrayList<Pick>()
             var unknown = 0
-            for (saved in prefs.watchlist.filter { it.key !in prefs.watched }) {
+            val watched = prefs.watched
+            for (saved in prefs.watchlist.filter { it.key !in watched }) {
                 val p = today[saved.key] ?: saved
                 val names = (listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where).distinct()
                 when {

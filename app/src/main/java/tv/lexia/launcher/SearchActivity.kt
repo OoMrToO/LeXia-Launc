@@ -435,6 +435,9 @@ class SearchActivity : Activity() {
         }
     }
 
+    /** The popular titles on the page now (their keys); empty while results stand there. */
+    private var popularNow: List<String> = emptyList()
+
     private fun showPopular() {
         token++
         val list = pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20)
@@ -446,6 +449,10 @@ class SearchActivity : Activity() {
         (genreLabel.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(if (list.isEmpty()) 34 else 4)
         titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
+        // The first letter typed: they are there already, not built (and risen in) again.
+        val keys = list.map { it.key }
+        if (keys == popularNow && titlesRow.childCount == keys.size) return
+        popularNow = keys
         fill(titlesRow, list.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
         showPeek(list.firstOrNull())
@@ -456,10 +463,11 @@ class SearchActivity : Activity() {
     }
 
     private fun showResults(q: String, titles: List<Pick>, people: List<TmdbDiscover.Found>, meant: String? = null) {
+        popularNow = emptyList()
         val total = titles.size + people.size
         status.text = when {
             total == 0 -> "“$q” için sonuç bulunamadı"
-            meant != null -> "“$q” bulunamadı  ·  “$meant” mı demek istedin?  ·  $total sonuç"
+            meant != null -> "“$q” bulunamadı  ·  Bunu mu demek istedin: “$meant”?  ·  $total sonuç"
             else -> "“$q”  ·  $total sonuç"
         }
         // Nothing found: today's popular titles stay, so the page is not empty and the remote has a row.
@@ -484,6 +492,7 @@ class SearchActivity : Activity() {
      * TMDB found; a real title match first when there is one.
      */
     private fun showWish(q: String, wish: Wish, wished: List<Pick>, titles: List<Pick>, people: List<TmdbDiscover.Found>, titled: Boolean) {
+        popularNow = emptyList()
         val all = (if (titled) titles + wished else wished + titles).distinctBy { it.key }.take(30)
         status.text = "LeXia şöyle anladı: ${wish.label}  ·  ${wished.size} öneri"
         titlesLabel.text = if (titled) "FİLMLER VE DİZİLER" else if (wish.decide && wish.want.isEmpty()) "LEXIA SENİN İÇİN SEÇTİ" else "SANA GÖRE"

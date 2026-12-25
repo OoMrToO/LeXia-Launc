@@ -14,6 +14,7 @@ import android.graphics.PorterDuff
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -40,6 +41,15 @@ internal object NoticeCapsule {
     private val waiting = ArrayDeque<Word>()
     private val clock = Handler(Looper.getMainLooper())
 
+    /** Where a strip is still on its way out, and until when: the next one comes down after it, not into it. */
+    private var leaving: Activity? = null
+    private var leftAt = 0L
+    /** The page that waits for it. */
+    private var next: Activity? = null
+    /** What it is not to cover there. */
+    private var nextClear: View? = null
+    private const val LEAVE_MS = 620L
+
     /** One is on the screen, or more are to come. */
     val telling: Boolean get() = strip?.here == true
 
@@ -52,7 +62,30 @@ internal object NoticeCapsule {
             if (!same(s.word) && waiting.none(::same)) waiting.add(word)
             return
         }
+        val out = if (s == null && leaving === a) leftAt - SystemClock.uptimeMillis() else 0L
+        if (out > 0L) {
+            if (waiting.none { it.title == word.title && it.line == word.line }) waiting.add(word)
+            next = a
+            nextClear = clear
+            clock.removeCallbacks(after)
+            clock.postDelayed(after, out)
+            return
+        }
         off()
+        begin(a, word, clear)
+    }
+
+    /** The first of those said while the last strip was leaving. */
+    private val after = Runnable {
+        val a = next
+        val clear = nextClear
+        next = null
+        nextClear = null
+        if (a == null || a.isFinishing || a.isDestroyed || !a.hasWindowFocus() || com.nuvio.tv.LeXiaCinema.quiet) waiting.clear()
+        else waiting.removeFirstOrNull()?.let { begin(a, it, clear) }
+    }
+
+    private fun begin(a: Activity, word: Word, clear: View?) {
         val root = a.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout ?: return
         strip = Strip(a, root, word, clear).also { it.come() }
         clock.postDelayed(turn, STAY_MS)
@@ -61,8 +94,15 @@ internal object NoticeCapsule {
     /** The bell is opened, or its page is gone: what waits is not said. */
     fun off() {
         clock.removeCallbacks(turn)
+        clock.removeCallbacks(after)
+        next = null
+        nextClear = null
         waiting.clear()
-        strip?.leave()
+        strip?.let {
+            leaving = it.page
+            leftAt = SystemClock.uptimeMillis() + LEAVE_MS
+            it.leave()
+        }
         strip = null
     }
 
@@ -232,12 +272,13 @@ internal object NoticeCapsule {
                     body.alpha = 1f - x * x
                 }
             }
-            body.postDelayed(::done, 620)
+            body.postDelayed(::done, LEAVE_MS)
         }
 
         private fun done() {
             stop()
             root.removeView(body)
+            if (leaving === page) leaving = null
         }
 
         private fun stop() {
@@ -292,7 +333,9 @@ internal object NoticeCapsule {
         /** The film's own light, from its picture's side; 0: none. */
         fun tint(c: Int) {
             fading?.cancel()
-            light.shader = if (c == 0) null else LinearGradient(0f, 0f, width * 0.62f, 0f,
+            // A picture kept in memory comes before the strip is laid out: its width is the one it was given.
+            val room = if (width > 0) width else layoutParams?.width ?: 0
+            light.shader = if (c == 0) null else LinearGradient(0f, 0f, room * 0.62f, 0f,
                 Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)), Shader.TileMode.CLAMP)
             light.alpha = 0
             if (c != 0) fading = ValueAnimator.ofInt(0, 255).apply {

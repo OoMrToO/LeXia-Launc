@@ -353,7 +353,7 @@ class SaverLooksTest {
 
     private fun onDisk(path: String, picture: Bitmap) {
         val png = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        for (size in listOf("w300", "w1280", "original")) {
+        for (size in listOf("w300", "w1280", Img.backdropSize(1920))) {
             val url = "https://image.tmdb.org/t/p/$size$path"
             File(Net.diskCache, url.hashCode().toUInt().toString(16) + "_" + url.length).writeBytes(png)
         }

@@ -132,7 +132,7 @@ class FilmLogosTest {
         val name = "${(ratio * 10).toInt()}-${Integer.toHexString(colour)}"
         if (ratio > 0) for (w in listOf(300, 500, 780, 1280)) keep("w$w", "/lg$name.png", mark(w, Math.round(w / ratio), colour))
         val list = (1..12).map { n ->
-            keep("original", "/arka$n.png", back)
+            keep(Img.backdropSize(1920), "/arka$n.png", back)
             Pick(title = "Film Adı $n", meta = "", overview = "Uzak bir gezegende iki aile yıllar sonra yeniden karşı karşıya gelir. Kimse geri adım atmaz.", backdrop = "/arka$n.png",
                 reason = "", trailer = "abcdefghijk", logo = if (ratio > 0) "/lg$name.png" else "", imdb = 7.8, year = "2026", genres = listOf("Dram"), runtime = 120,
                 poster = "/a$n.jpg", id = 960_000 + n, provider = listOf("Netflix", "Disney Plus")[n % 2], added = day(-2), release = day(n % 3), digital = day(n % 4),

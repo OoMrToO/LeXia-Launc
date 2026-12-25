@@ -323,6 +323,9 @@ internal object TmdbDiscover {
     /** The title's original language, once [countries] has read its page; null before. */
     fun language(kind: String, id: Int): String? = langCache[(if (kind == "tv") "tv" else "movie") + ":" + id]
 
+    /** Whether [countries] has read the title's page. */
+    fun knowsCountries(kind: String, id: Int) = countryCache.containsKey((if (kind == "tv") "tv" else "movie") + ":" + id)
+
     fun hasCountry(kind: String, id: Int, code: String): Boolean {
         val key = (if (kind == "tv") "tv" else "movie") + ":" + id
         return code in (countryCache[key] ?: emptyList())

@@ -93,6 +93,16 @@ class Prefs(ctx: Context) {
         }
     }
 
+    /** A key-to-time record ("contOff", "listAdded", "used"). */
+    private fun times(key: String): Map<String, Long> = Parsed.of(key, p.getString(key, "{}") ?: "{}") { text ->
+        try {
+            val o = JSONObject(text)
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
     private fun bool(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun putBool(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
     private fun int(k: String, d: Int) = p.getInt(k, d)
@@ -198,7 +208,7 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putStringSet("hidden", HashSet(v)).apply()
     // "recent" was this switch long before the "Son baktıkların" row; test builds 188–196 wrote the
     // film list under the same name, which made this read crash. Read it only if it is still a switch.
-    var recentFirst: Boolean get() = p.all["recent"] as? Boolean ?: false; set(v) = putBool("recent", v)
+    var recentFirst: Boolean get() = try { p.getBoolean("recent", false) } catch (_: ClassCastException) { false }; set(v) = putBool("recent", v)
     /** App shelf order: "manual" (yours), "recent" (last opened first), "time" (what you open at this hour). */
     var appSort: String
         get() = p.getString("appSort", null) ?: if (recentFirst) "recent" else "manual"
@@ -224,30 +234,41 @@ class Prefs(ctx: Context) {
     /** Order of the rows below the apps; unknown ids dropped, new ones added at the end. */
     var rowOrder: List<String>
         get() {
-            val list = str("rowOrder").split(",").filter { it in ROWS }.distinct().toMutableList()
-            // Rows added in a later version go where they sit by default (before Listem), not last.
-            val all = ROWS.keys.toList()
-            for ((i, id) in all.withIndex()) {
-                if (id in list) continue
-                val after = all.drop(i + 1).firstOrNull { it in list }
-                if (after == null) list.add(id) else list.add(list.indexOf(after), id)
-            }
-            // "Kendi satırın" places with nothing in them are no rows.
+            // Asked many times for each row the remote passes: worked out once per change of what it is made of.
+            val raw = str("rowOrder")
             val own = ownRows
-            list.removeAll { it in OwnRows.SLOTS && it !in own }
-            // Mostly series lately (seriesHabit): "Top 10 dizi" goes above "Top 10 film", until rows are set by hand.
-            val top = list.indexOf("top")
-            val tv = list.indexOf("tv")
-            if (!bool("rowsByHand", false) && bool("seriesHabit", false) && top in 0 until tv) {
-                list[top] = "tv"
-                list[tv] = "top"
-            }
-            return list
+            val series = !bool("rowsByHand", false) && bool("seriesHabit", false)
+            rowsKept?.takeIf { it.raw == raw && it.own === own && it.series == series }?.let { return it.order }
+            return rowsInOrder(raw, own.keys, series).also { rowsKept = RowsKept(raw, own, series, it) }
         }
         set(v) {
             putStr("rowOrder", v.joinToString(","))
             putBool("rowsByHand", true)
         }
+
+    private class RowsKept(val raw: String, val own: Any, val series: Boolean, val order: List<String>)
+    @Volatile private var rowsKept: RowsKept? = null
+
+    private fun rowsInOrder(raw: String, own: Set<String>, series: Boolean): List<String> {
+        val list = raw.split(",").filter { it in ROWS }.distinct().toMutableList()
+        // Rows added in a later version go where they sit by default (before Listem), not last.
+        val all = ROWS.keys.toList()
+        for ((i, id) in all.withIndex()) {
+            if (id in list) continue
+            val after = all.drop(i + 1).firstOrNull { it in list }
+            if (after == null) list.add(id) else list.add(list.indexOf(after), id)
+        }
+        // "Kendi satırın" places with nothing in them are no rows.
+        list.removeAll { it in OwnRows.SLOTS && it !in own }
+        // Mostly series lately (seriesHabit): "Top 10 dizi" goes above "Top 10 film", until rows are set by hand.
+        val top = list.indexOf("top")
+        val tv = list.indexOf("tv")
+        if (series && top in 0 until tv) {
+            list[top] = "tv"
+            list[tv] = "top"
+        }
+        return list
+    }
 
     /** Of the last titles played, most were series: the home leads with series (see [rowOrder]). */
     var seriesHabit: Boolean get() = bool("seriesHabit", false); set(v) = putBool("seriesHabit", v)
@@ -431,12 +452,7 @@ class Prefs(ctx: Context) {
      * film stay; played again after that, the title comes back.
      */
     var contOff: Map<String, Long>
-        get() = try {
-            val o = JSONObject(p.getString("contOff", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { o.getLong(it) }
-        } catch (e: Exception) {
-            emptyMap()
-        }
+        get() = times("contOff")
         set(v) {
             val o = JSONObject()
             for ((k, t) in v) o.put(k, t)
@@ -445,12 +461,7 @@ class Prefs(ctx: Context) {
 
     /** When each Listem film was added (key to time); films added by older versions have none. */
     var listAdded: Map<String, Long>
-        get() = try {
-            val o = JSONObject(p.getString("listAdded", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { o.getLong(it) }
-        } catch (e: Exception) {
-            emptyMap()
-        }
+        get() = times("listAdded")
         set(v) {
             val o = JSONObject()
             for ((k, t) in v) o.put(k, t)
@@ -477,12 +488,7 @@ class Prefs(ctx: Context) {
     var homeNudgeOff: Boolean get() = bool("homeNudgeOff", false); set(v) = putBool("homeNudgeOff", v)
 
     /** Last time each app was opened. */
-    fun usedAt(): Map<String, Long> = try {
-        val o = JSONObject(p.getString("used", "{}") ?: "{}")
-        o.keys().asSequence().associateWith { o.getLong(it) }
-    } catch (e: Exception) {
-        emptyMap()
-    }
+    fun usedAt(): Map<String, Long> = times("used")
 
     fun markUsed(key: String) {
         val o = try { JSONObject(p.getString("used", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
@@ -540,21 +546,25 @@ class Prefs(ctx: Context) {
 
     /** Pictures chosen by hand on film pages ([Looks]): "movie:438631" to the picture's path. */
     var ownLooks: Map<String, String>
-        get() = try {
-            val o = JSONObject(p.getString("ownLooks", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { OWN_LOOK.matches(it) }
-        } catch (e: Exception) {
-            emptyMap()
+        get() = Parsed.of("ownLooks", p.getString("ownLooks", "{}") ?: "{}") { text ->
+            try {
+                val o = JSONObject(text)
+                o.keys().asSequence().associateWith { o.optString(it) }.filterValues { OWN_LOOK.matches(it) }
+            } catch (e: Exception) {
+                emptyMap()
+            }
         }
         set(v) = putStr("ownLooks", JSONObject(v).toString())
 
     /** Marks put right for titles kept from before ([Logos]): "movie:438631" to the mark, or to nothing. */
     var ownLogos: Map<String, String>
-        get() = try {
-            val o = JSONObject(p.getString("ownLogos", "{}") ?: "{}")
-            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isEmpty() || OWN_LOOK.matches(it) }
-        } catch (e: Exception) {
-            emptyMap()
+        get() = Parsed.of("ownLogos", p.getString("ownLogos", "{}") ?: "{}") { text ->
+            try {
+                val o = JSONObject(text)
+                o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isEmpty() || OWN_LOOK.matches(it) }
+            } catch (e: Exception) {
+                emptyMap()
+            }
         }
         set(v) = putStr("ownLogos", JSONObject(v).toString())
 

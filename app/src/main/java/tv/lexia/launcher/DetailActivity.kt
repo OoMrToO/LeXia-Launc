@@ -171,6 +171,25 @@ class DetailActivity : Activity() {
     private fun barColor(): Int =
         if (filmAccent != 0) Fx.blend(filmAccent, Color.WHITE, 0.3f) else Color.argb(230, 255, 255, 255)
 
+    /** The page takes its picture's colour [c] (0: none in it, everything stays as it is). */
+    private fun lightOf(c: Int) {
+        if (c == 0 || c == filmAccent) return
+        filmAccent = c
+        // The opening's İzle and the film's name take its light (HomeLook).
+        if (::introPlay.isInitialized) {
+            HomeLook.stylePlay(ui, introPlay, c)
+            if (introTitle.visibility != View.GONE) HomeLook.tintTitle(introTitle, c)
+        }
+        // The page's İzle and name too.
+        if (::playBtn.isInitialized) stylePlay(playBtn.isFocused)
+        pageTitle?.let { if (it.visibility != View.GONE) HomeLook.tintTitle(it, c) }
+        // Episode cards drawn before the picture came in take the film's colour now.
+        progressFills.forEach { it.setBackgroundColor(barColor()) }
+        accentTexts.forEach { it.setTextColor(barColor()) }
+        shade.tone(Shades.FILM_WASH, c)
+        shade.to(Shades.FILM_WASH, 1f, 900)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val createdAt = android.os.SystemClock.uptimeMillis()
@@ -277,23 +296,7 @@ class DetailActivity : Activity() {
             bmp?.let { frostOf(it) }
             ownNeed = bmp?.let(shade::need)
             suit(ownNeed, 700)
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) {
-                filmAccent = c
-                // The opening's İzle and the film's name take its light (HomeLook).
-                if (::introPlay.isInitialized) {
-                    HomeLook.stylePlay(ui, introPlay, c)
-                    if (introTitle.visibility != View.GONE) HomeLook.tintTitle(introTitle, c)
-                }
-                // The page's İzle and name too.
-                if (::playBtn.isInitialized) stylePlay(playBtn.isFocused)
-                pageTitle?.let { if (it.visibility != View.GONE) HomeLook.tintTitle(it, c) }
-                // Episode cards drawn before the picture came in take the film's colour now.
-                progressFills.forEach { it.setBackgroundColor(barColor()) }
-                accentTexts.forEach { it.setTextColor(barColor()) }
-                shade.tone(Shades.FILM_WASH, c)
-                shade.to(Shades.FILM_WASH, 1f, 900)
-            }
+            lightOf(bmp?.let { Fx.accent(it) } ?: 0)
         }
         behind.addView(shade, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
@@ -384,6 +387,7 @@ class DetailActivity : Activity() {
         facts.maxLines = 1
         facts.ellipsize = TextUtils.TruncateAt.END
         facts.maxWidth = ui.u(720)
+        factLines.add(facts to 3)
         facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         meta.addView(facts)
         if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, left = 20))
@@ -749,22 +753,7 @@ class DetailActivity : Activity() {
             }
             // Down to the cast and similar films: the trailer gives the screen back.
             if (y > 0) { stopPageTrailer(); leaveMood() } else queuePageTrailer()
-            if (!Fx.lite) {
-                back.translationY = -y * 0.22f
-                val z = 1f + (y.toFloat() / screenH).coerceIn(0f, 1f) * 0.05f
-                back.scaleX = z
-                back.scaleY = z
-            }
-            // Frosted glass rises as the page goes down: the film stays behind, softly. It stands still
-            // (moved with the picture, it ended in a line above the screen's foot).
-            val g = (y / (screenH * 0.45f)).coerceIn(0f, 1f)
-            frost.alpha = g
-            // Under the whole frost nothing can be seen: the TV is not made to paint it either.
-            val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
-            if (behind.visibility != seen) behind.visibility = seen
-            val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
-            stuck.alpha = t
-            stuck.translationY = -ui.uf(18) * (1 - t)
+            if (homing == null) standAt(y.toFloat())
         }
 
         setContentView(frame)
@@ -884,6 +873,7 @@ class DetailActivity : Activity() {
         val line = ui.text(film.details(1), 23, C.TEXT2, 500)
         line.maxLines = 1
         line.ellipsize = TextUtils.TruncateAt.END
+        factLines.add(line to 1)
         facts.addView(line)
         col.addView(facts, ui.ll(w, w, top = 16))
         introParts.add(facts)
@@ -977,9 +967,55 @@ class DetailActivity : Activity() {
         enter(hero.parent as View, hero as LinearLayout)
     }
 
+    /** The picture on its way back to the first screen, while the page goes from its rows to the opening card. */
+    private var homing: android.animation.ValueAnimator? = null
+
+    /** The picture, its frost and the name on top as they look with the page scrolled to [y]. */
+    private fun standAt(y: Float) {
+        val screenH = resources.displayMetrics.heightPixels
+        if (!Fx.lite) {
+            back.translationY = -y * 0.22f
+            val z = 1f + (y / screenH).coerceIn(0f, 1f) * 0.05f
+            back.scaleX = z
+            back.scaleY = z
+        }
+        // Frosted glass rises as the page goes down: the film stays behind, softly. It stands still
+        // (moved with the picture, it ended in a line above the screen's foot).
+        val g = (y / (screenH * 0.45f)).coerceIn(0f, 1f)
+        frost.alpha = g
+        // Under the whole frost nothing can be seen: the TV is not made to paint it either.
+        val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
+        if (behind.visibility != seen) behind.visibility = seen
+        val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
+        stuck.alpha = t
+        stuck.translationY = -ui.uf(18) * (1 - t)
+    }
+
+    /** From down in the rows the picture comes back softly with the opening card (it snapped into place, 25 Aralık). */
+    private fun comeHome() {
+        homing?.cancel()
+        // Past the whole frost there is nothing to see of the way.
+        val from = minOf(scroll.scrollY.toFloat(), resources.displayMetrics.heightPixels * 0.6f)
+        if (from <= 0f || Fx.lite) return
+        val a = android.animation.ValueAnimator.ofFloat(from, 0f)
+        a.duration = 320
+        a.interpolator = DecelerateInterpolator(1.6f)
+        a.addUpdateListener { if (homing === a) standAt(it.animatedValue as Float) }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (homing !== a) return
+                homing = null
+                standAt(scroll.scrollY.toFloat())
+            }
+        })
+        homing = a
+        a.start()
+    }
+
     /** Back from the full page: the opening card again, on "Detaylar". */
     private fun backToIntro() {
         introOn = true
+        comeHome()
         endEntrance()
         scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         intro.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -1083,8 +1119,10 @@ class DetailActivity : Activity() {
         val path = film.poster
         Img.run(this, Runnable {
             val soft = Net.bitmap("https://image.tmdb.org/t/p/w342$path", 342, true)?.let { Fx.blurred(it, scale = 6, passes = 2) }
+            val light = soft?.let { Fx.accent(it) } ?: 0
             runOnUiThread {
-                if (isFinishing || soft == null) return@runOnUiThread
+                if (isFinishing || isDestroyed || soft == null) return@runOnUiThread
+                lightOf(light)
                 android.graphics.Canvas(soft).drawColor(Color.argb(90, 0, 0, 0))
                 back.setImageBitmap(soft)
                 frostOf(soft)
@@ -1105,6 +1143,8 @@ class DetailActivity : Activity() {
 
     /** Back on the first screen's buttons or tabs: the page at its top, the name fully lit. */
     private fun heroInView() {
+        // Only passing by while a row is drawn again.
+        if (redrawing) return
         scroll.glideTo(0)
         if (hero.alpha < 1f) hero.animate().alpha(1f).setDuration(D.MED).start()
     }
@@ -1158,6 +1198,7 @@ class DetailActivity : Activity() {
         val line = ui.text(film.details(2), 19, C.TEXT2, 500)
         line.maxLines = 1
         line.ellipsize = android.text.TextUtils.TruncateAt.END
+        factLines.add(line to 2)
         bar.addView(line, ui.ll(0, ui.wrap, weight = 1f))
         bar.alpha = 0f
         return bar
@@ -1407,7 +1448,8 @@ class DetailActivity : Activity() {
      */
     private fun showEpisodeSummary() {
         val real = episodeList.filter { it.season > 0 }
-        val aired = real.filter { !isUnaired(it) }
+        val today = today()
+        val aired = real.filter { !isUnaired(it, today) }
         if (aired.isEmpty()) return
         val left = aired.filter { !playback.isFinished(it.id) }
         val known = aired.filter { it.runtime > 0 }
@@ -1422,7 +1464,7 @@ class DetailActivity : Activity() {
             // How this owner watches it: "Bu tempoyla Cuma biter (akşamda 2 bölüm)".
             if (left.size < aired.size) Taste.finishLine(this, film.key, left.size)?.let { parts.add(it) }
         }
-        real.filter { isUnaired(it) }.minByOrNull { it.released.take(10) }?.let { parts.add("Yeni bölüm " + dayName(it.released.take(10))) }
+        real.filter { isUnaired(it, today) }.minByOrNull { it.released.take(10) }?.let { parts.add("Yeni bölüm " + dayName(it.released.take(10))) }
         episodeSummary.text = parts.joinToString("  ·  ")
         episodeSummary.visibility = View.VISIBLE
         showSeriesNote()
@@ -1439,10 +1481,11 @@ class DetailActivity : Activity() {
         val real = episodeList.filter { it.season > 0 && it.episode > 0 }
         val season = real.maxOfOrNull { it.season } ?: return
         val inSeason = real.filter { it.season == season }
+        val today = today()
         val text = SeriesRhythm.line(
-            today(), season,
-            inSeason.filter { !isUnaired(it) }.associate { it.episode to it.released.take(10) },
-            inSeason.filter { isUnaired(it) }.associate { it.episode to it.released.take(10) },
+            today, season,
+            inSeason.filter { !isUnaired(it, today) }.associate { it.episode to it.released.take(10) },
+            inSeason.filter { isUnaired(it, today) }.associate { it.episode to it.released.take(10) },
             seriesFacts, film.where.isNotEmpty()
         )
         seriesNote.text = text
@@ -1450,16 +1493,15 @@ class DetailActivity : Activity() {
     }
 
     /** The episode out last (within a week) and not watched yet: its card says "YENİ". */
-    private fun freshEpisodeId(): String? {
-        val today = today()
-        return episodeList.filter { it.season > 0 && !isUnaired(it) && it.released.length >= 10 }
+    private fun freshEpisodeId(today: String): String? {
+        return episodeList.filter { it.season > 0 && !isUnaired(it, today) && it.released.length >= 10 }
             .maxByOrNull { it.released.take(10) }
             ?.takeIf { (SeriesRhythm.days(it.released.take(10), today) ?: 99) in 0..7 && !playback.isFinished(it.id) }?.id
     }
 
     /** The next episode to come out: its card is framed and says "SIRADAKİ". */
-    private fun comingEpisodeId(): String? =
-        episodeList.filter { it.season > 0 && isUnaired(it) }.minByOrNull { it.released.take(10) }?.id
+    private fun comingEpisodeId(today: String = today()): String? =
+        episodeList.filter { it.season > 0 && isUnaired(it, today) }.minByOrNull { it.released.take(10) }?.id
 
     /** "bugün", "yarın", "Perşembe" within the week, else "27 Kasım". */
     private fun dayName(day: String): String {
@@ -1480,8 +1522,17 @@ class DetailActivity : Activity() {
     private fun seasonsOf(list: List<MediaEpisode>) =
         list.map { it.season }.distinct().sortedWith(compareBy({ it <= 0 }, { it }))
 
+    /** A row is being drawn again: the remote leaves it for a moment and comes straight back. */
+    private var redrawing = false
+
+    private inline fun redraw(work: () -> Unit) {
+        val outer = redrawing
+        redrawing = true
+        try { work() } finally { redrawing = outer }
+    }
+
     private fun renderSeasons() {
-        seasonRow.removeAllViews()
+        redraw { seasonRow.removeAllViews() }
         seasonRow.background = null
         seasonRow.setPadding(0, 0, 0, 0)
         val seasons = seasonsOf(episodeList)
@@ -1516,14 +1567,27 @@ class DetailActivity : Activity() {
     private fun renderEpisodes(focusTag: String? = null) {
         if (!::episodeRow.isInitialized || episodeList.isEmpty()) return
         val focusedTag = (window.decorView.findFocus()?.tag as? String)?.takeIf { it.startsWith("episode:") }
-        episodeRow.removeAllViews()
-        progressFills.clear()
-        episodeList.filter { it.season == shownSeason }.forEach { episodeRow.addView(episodeCard(it)) }
+        // Asked once for the whole row: for every card anew, a long series kept the TV busy for a moment.
+        val today = today()
+        val coming = comingEpisodeId(today)
+        val fresh = freshEpisodeId(today)
+        val shown = episodeList.filter { it.season == shownSeason }
+        val look = listOf(today, coming, fresh, shown.map { Triple(it, playback.progress(it.id), playback.isFinished(it.id)) })
+        // Nothing has changed on them (back from the trailer, a person's page): the cards stay as they are.
+        if (look != episodesLook || episodeRow.childCount != shown.size) {
+            redraw { episodeRow.removeAllViews() }
+            progressFills.clear()
+            shown.forEach { episodeRow.addView(episodeCard(it, today, coming, fresh)) }
+            episodesLook = look
+        }
         (focusTag ?: focusedTag)?.let { tag ->
-            (episodeRow.findViewWithTag<View>(tag) ?: focusedTag?.let { episodeRow.findViewWithTag<View>(it) })?.requestFocus()
+            (episodeRow.findViewWithTag<View>(tag) ?: focusedTag?.let { episodeRow.findViewWithTag<View>(it) })?.takeIf { !it.isFocused }?.requestFocus()
         }
         enrichSeason(shownSeason)
     }
+
+    /** What the episode cards were drawn from. */
+    private var episodesLook: List<Any?>? = null
 
     /** The shown season's names, summaries and stills in Turkish from TMDB, once. */
     private fun enrichSeason(number: Int) {
@@ -1540,7 +1604,11 @@ class DetailActivity : Activity() {
                 if (name.isBlank() && story.isBlank()) null else Triple(e.episode, name, story)
             }
             val translated = if (english.isEmpty()) emptyMap() else try { Smart.episodes(film.id, number, english) } catch (_: Exception) { emptyMap() }
-            if (turkish.isEmpty() && translated.isEmpty()) return@Thread
+            if (turkish.isEmpty() && translated.isEmpty()) {
+                // The network may only have been away: asked again when the season is next shown.
+                runOnUiThread { turkishSeasons.remove(number) }
+                return@Thread
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = episodeList.map { e ->
@@ -1610,13 +1678,14 @@ class DetailActivity : Activity() {
         back.post(sceneTurn)
     }
 
-    private fun isUnaired(e: MediaEpisode): Boolean {
+    private fun isUnaired(e: MediaEpisode, today: String = today()): Boolean {
         val day = e.released.take(10)
-        return day.length == 10 && day > java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(java.util.Date())
+        return day.length == 10 && day > today
     }
 
     /** An episode: its still (with how much was watched), number and name, air date or length. */
-    private fun episodeCard(e: MediaEpisode): View {
+    private fun episodeCard(e: MediaEpisode, today: String, next: String?, fresh: String?): View {
+        val unaired = isUnaired(e, today)
         val col = ui.vbox()
         col.clipChildren = false
         val card = FrameLayout(this)
@@ -1657,17 +1726,17 @@ class DetailActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.75f
         val when_ = when {
-            isUnaired(e) -> SeriesRhythm.countdown(today(), e.released.take(10))
+            unaired -> SeriesRhythm.countdown(today, e.released.take(10))
             e.runtime > 0 -> "${e.runtime} dk"
             else -> ""
         }
         val sub = ui.text(when_, 16, C.TEXT3, 500)
-        val coming = isUnaired(e) && e.id == comingEpisodeId()
-        if (isUnaired(e)) col.alpha = if (coming) 0.9f else 0.6f
+        val coming = unaired && e.id == next
+        if (unaired) col.alpha = if (coming) 0.9f else 0.6f
         // Haftalık dizi: the next one out framed in the film's colour, the newest one out marked.
         val stamp = when {
             coming -> "SIRADAKİ"
-            !finished && progress == null && e.id == freshEpisodeId() -> "YENİ"
+            !finished && progress == null && e.id == fresh -> "YENİ"
             else -> ""
         }
         if (coming) card.foreground = ui.round(Color.TRANSPARENT, D.CARD, 3, if (filmAccent != 0) filmAccent else Color.WHITE)
@@ -1697,7 +1766,8 @@ class DetailActivity : Activity() {
     /** "Bölüm durumu": mark one episode, or the season up to it, watched; or take the mark back. */
     private fun episodeMenu(e: MediaEpisode) {
         val done = playback.isFinished(e.id)
-        val before = episodeList.filter { it.season == e.season && it.episode in 1 until e.episode && !isUnaired(it) }
+        val today = today()
+        val before = episodeList.filter { it.season == e.season && it.episode in 1 until e.episode && !isUnaired(it, today) }
         val rows = ArrayList<Pair<String, () -> Unit>>()
         // The marks as they are, for "Geri al".
         val marks = playback.snapshot(film.key, e.id, *before.map { it.id }.toTypedArray())
@@ -2252,6 +2322,9 @@ class DetailActivity : Activity() {
 
     private var originalName: TextView? = null
 
+    /** The lines of facts (year · length · genres), each with how many genres it names: what comes in later goes into them. */
+    private val factLines = ArrayList<Pair<TextView, Int>>(3)
+
     /** "Orijinal adı: …" under the name, only when it differs from it; under a logo, often in the film's own language, the Turkish name too. */
     private fun showOriginalName() {
         val v = originalName ?: return
@@ -2334,7 +2407,7 @@ class DetailActivity : Activity() {
                 if (isFinishing || isDestroyed || found.isEmpty() || seasonChosen) return@runOnUiThread
                 scenes = found
                 back.removeCallbacks(sceneTurn)
-                back.postDelayed(sceneTurn, SCENE_MS)
+                if (front) back.postDelayed(sceneTurn, SCENE_MS)
             }
         }.start()
     }
@@ -2395,6 +2468,7 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || film !== before) return@runOnUiThread
                 film = full
+                for ((line, genres) in factLines) full.details(genres).let { if (line.text.toString() != it) line.text = it }
                 showOriginalName()
                 showStoryNotes()
                 // What Gemini added: the summary under "Hakkında" and the family note beside it.
@@ -2442,11 +2516,24 @@ class DetailActivity : Activity() {
         if (pageTrailer?.active == true) pageTrailer?.stop()
     }
 
+    /** The page is the one on the screen. */
+    private var front = false
+
+    /** "bitiş 23:12" goes with the clock while the page is open. */
+    private val everyMinute = object : Runnable {
+        override fun run() {
+            updateTonight()
+            frame.postDelayed(this, 60_000L - System.currentTimeMillis() % 60_000L)
+        }
+    }
+
     /** The episode last played when the page was left: what the player went on to shows on return. */
     private var lastAtPause = ""
 
     override fun onPause() {
         super.onPause()
+        front = false
+        if (::frame.isInitialized) frame.removeCallbacks(everyMinute)
         lastAtPause = playback.last(film.key)
         stopPageTrailer()
         leaveMood(now = true)
@@ -2456,13 +2543,15 @@ class DetailActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         settle?.cancel()
+        homing?.cancel()
         pageTrailer?.release()
     }
 
     override fun onResume() {
         super.onResume()
+        front = true
         queuePageTrailer()
-        updateTonight()
+        if (::frame.isInitialized) { frame.removeCallbacks(everyMinute); everyMinute.run() }
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         if (looksSeen != Looks.version) {
             looksSeen = Looks.version
@@ -2552,7 +2641,7 @@ class DetailActivity : Activity() {
         val day = releaseText()
         if (day.isEmpty()) return ""
         val suffix = when (day.substringAfterLast(' ')) {
-            "Ocak", "Şubat", "Mart", "Mayıs", "Temmuz", "Ağustos", "Aralık" -> "'tan"
+            "Ocak", "Şubat", "Mart", "Mayıs", "Ağustos", "Aralık" -> "'tan"
             "Eylül", "Ekim" -> "'den"
             else -> "'dan"
         }
@@ -2598,7 +2687,11 @@ class DetailActivity : Activity() {
             if (!inList()) toggleList()
             Glass.toast(this, "3 bölüm birikince haber vereceğim; her bölümde rahatsız etmem", long = true)
         })
-        rows.add("Bölümleri göster" to { episodeRow.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() } })
+        rows.add("Bölümleri göster" to {
+            // On the opening card the rows are still out of the remote's reach.
+            if (introOn) showDetails()
+            episodeRow.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() }
+        })
         val coming = comingEpisodeId()?.let { id -> episodeList.firstOrNull { it.id == id } }
         val sub = coming?.let { "${it.season}. sezon ${it.episode}. bölüm  ·  " + SeriesRhythm.countdown(today(), it.released.take(10)) }.orEmpty()
         Dialogs.list(this, "Yetiştin", rows.map { it.first to "" }, subtitle = sub) { i -> rows[i].second() }
@@ -2679,6 +2772,7 @@ class DetailActivity : Activity() {
             bmp?.let { frostOf(it) }
             ownNeed = bmp?.let(shade::need)
             suit(ownNeed, D.MED)
+            lightOf(bmp?.let { Fx.accent(it) } ?: 0)
         }
     }
 

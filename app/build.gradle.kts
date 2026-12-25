@@ -154,6 +154,10 @@ dependencies {
 android.testOptions.unitTests.isIncludeAndroidResources = true
 android.testOptions.unitTests.all {
     it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    // All of the tests run one after another in one process, whose usual 512 MB ran out at the last of a
+    // thousand (25 Aralık). What stays in use as they go is written down: a leak shows as a line that climbs.
+    it.maxHeapSize = "1g"
+    it.jvmArgs("-Xlog:gc:file=${layout.buildDirectory.get().asFile}/test-gc.log:uptime")
     // As the TV: Türkiye's clock. GitHub's runs in UTC, where it is still yesterday from midnight to 03.00 here,
     // and every test about "bugün" and "yarın" failed at that hour (25 Aralık).
     it.systemProperty("user.timezone", "Europe/Istanbul")

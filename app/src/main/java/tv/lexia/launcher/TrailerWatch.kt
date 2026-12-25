@@ -53,12 +53,14 @@ internal object TrailerWatch {
      * The titles watched for new trailers (kullanıcı, 23 Aralık: "hepsine değil"): films with a reminder, then of
      * Listem only the films not out yet and the series being watched ([SeriesMemory.wantsTrailers]).
      */
-    internal fun watched(p: Prefs, memory: SeriesMemory): List<Pick> =
-        (p.reminders.filter { it.key !in p.watched } + p.watchlist.filter { wanted(it, p, memory) }).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+    internal fun watched(p: Prefs, memory: SeriesMemory): List<Pick> {
+        val seen = p.watched
+        return (p.reminders.filter { it.key !in seen } + p.watchlist.filter { wanted(it, seen, memory) }).filter { it.id > 0 }.distinctBy { it.key }.take(MAX)
+    }
 
     /** A new trailer of [t], in Listem, is worth telling. */
-    private fun wanted(t: Pick, p: Prefs, memory: SeriesMemory): Boolean =
-        if (t.isSeries) memory.wantsTrailers(t, listed = true) else t.notOutYet() && t.key !in p.watched
+    private fun wanted(t: Pick, seen: Set<String>, memory: SeriesMemory): Boolean =
+        if (t.isSeries) memory.wantsTrailers(t, listed = true) else t.notOutYet() && t.key !in seen
 
     /** For the bell: each title's newest trailer found, by the title's key ([watched]'s titles only). */
     fun news(ctx: Context, p: Prefs, memory: SeriesMemory): Map<String, Pair<Pick, Fresh>> {

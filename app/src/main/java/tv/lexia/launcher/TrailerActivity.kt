@@ -381,8 +381,6 @@ class TrailerActivity : Activity() {
     private lateinit var waitLogo: ImageView
     private lateinit var waitTitle: TextView
     /** "+30 sn" while skipping with the arrows held. */
-    /** Seek target shown in the player HUD; real frame thumbnails need source-side indexes. */
-    private var seekTargetSeconds = -1L
     private lateinit var status: TextView
     /** Black over the player until it plays and while paused: hides YouTube's title, logo and "more videos". */
     private lateinit var shield: View
@@ -741,7 +739,6 @@ class TrailerActivity : Activity() {
             finish()
             return
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui = Ui(this)
         frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
@@ -807,13 +804,30 @@ class TrailerActivity : Activity() {
         if (goOn > 0 && savedInstanceState == null) {
             startTrailer(goOn)
         } else if (saved >= 8) {
+            // Nothing loads while the question stands: the film's picture behind it, without the words of a wait.
+            hideWait()
+            showStill()
+            fun go(at: Int) {
+                showWait("Fragman yükleniyor…", after = 250L)
+                startTrailer(at)
+            }
             Dialogs.list(
                 this, "Kaldığın yerden?", listOf("Kaldığın yerden devam et" to clock(saved.toDouble()), "Baştan başla" to ""),
-                subtitle = title, icon = R.drawable.ic_film, cancel = { startTrailer(0) }
-            ) { i -> startTrailer(if (i == 0) saved else 0) }
+                subtitle = title, icon = R.drawable.ic_film, cancel = { go(0) }
+            ) { i -> go(if (i == 0) saved else 0) }
         } else {
             startTrailer(0)
         }
+    }
+
+    /**
+     * The screen stays on while a trailer plays or is on its way. Paused, or over with nothing to follow by
+     * itself, the TV's own sleep setting has its say: the page held one still picture on the screen all night.
+     */
+    private fun keepAwake(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if ((window.attributes.flags and flag != 0) == on) return
+        if (on) window.addFlags(flag) else window.clearFlags(flag)
     }
 
     // ---------- Which player ----------
@@ -830,6 +844,7 @@ class TrailerActivity : Activity() {
     /** Starts the trailer on screen ([id]) at [startSec]: LeXia's own player first, the embedded one otherwise. */
     private fun startTrailer(startSec: Int) {
         if (done || isFinishing) return
+        keepAwake(true)
         waiting = false
         prompter.stop()
         handler.removeCallbacks(giveUp)
@@ -900,10 +915,22 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
+        // It broke off half way (its address went stale, the line dropped): asked for once more, on from there.
+        // Another trailer began from its start in its place.
+        if (nativeStarted && resumed.add(id)) {
+            playing = false
+            shieldTo(1f)
+            showWait("Fragman yükleniyor…")
+            startTrailer(at)
+            return
+        }
         if (anotherTrailer()) return
         webOnly()
         playInWeb(if (nativeStarted) at else pendingStart)
     }
+
+    /** Trailers that broke off while they played and were asked for again: once each. */
+    private val resumed = HashSet<String>()
 
     /**
      * The trailer on screen would not open in LeXia's player: the film's next one, with no message
@@ -1601,7 +1628,7 @@ class TrailerActivity : Activity() {
                 val now = when (trailerLanguage()) { "dub", "tr" -> "Dublaj"; "sub" -> "Altyazılı"; else -> "Orijinal" }
                 round(roundButton("Ses ve Altyazı · $now", R.drawable.ic_cc) { chooseSound(p) })
             }
-            if (p.cast.isNotEmpty()) round(roundButton("Oyuncular", R.drawable.ic_eye) { toggleCast(p) })
+            if (p.cast.isNotEmpty()) round(roundButton("Oyuncular", R.drawable.ic_people) { toggleCast(p) })
         }
         setButtonsFocusable(false)
         fillMini()
@@ -1763,6 +1790,7 @@ class TrailerActivity : Activity() {
     }
 
     private fun onPlaying() {
+        keepAwake(true)
         playing = true
         waiting = false
         flowPlayed = true
@@ -1809,6 +1837,7 @@ class TrailerActivity : Activity() {
     private fun onPaused() {
         // The trailer has ended (its end card is up): a pause reported now is not the viewer's.
         if (done || endCard != null) return
+        keepAwake(false)
         paused = true
         waitOver()
         guide.hide(quick = true)
@@ -1948,7 +1977,13 @@ class TrailerActivity : Activity() {
                 if (event.action == KeyEvent.ACTION_DOWN) close()
                 return true
             }
-            if (event.action == KeyEvent.ACTION_DOWN) stopCountdown()
+            // The volume is not a choice: the next one still comes by itself.
+            val volume = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+            if (event.action == KeyEvent.ACTION_DOWN && !volume && countdown != null) {
+                stopCountdown()
+                countdownStopped?.invoke()
+                keepAwake(false)
+            }
             return super.dispatchKeyEvent(event)
         }
         if (castPanel != null && back) {
@@ -2077,25 +2112,33 @@ class TrailerActivity : Activity() {
     }
 
     private fun skip(s: Int) {
-        val target = if (nativeMode) {
+        if (nativeMode) {
             val p = exo ?: return
+            // Its length is not known yet: a jump now would begin it again.
+            if (p.duration <= 0) return
             val own = ownFrame(p) ?: 0L..p.duration
             val last = (own.last - 1000L).coerceAtLeast(own.first)
             val next = (p.currentPosition + s * 1000L).coerceIn(own.first, last)
             p.seekTo(next)
-            (next - own.first) / 1000L
-        } else {
-            val next = (seekTargetSeconds.takeIf { it >= 0L } ?: 0L) + s
-            seekTargetSeconds = next.coerceAtLeast(0L)
-            web?.evaluateJavascript("seek($s)", null)
-            seekTargetSeconds
+            skipped(s, (next - own.first) / 1000.0)
+            return
         }
-        if (nativeMode) seekTargetSeconds = target
+        // The page itself says where that led (it was counted here from 0:00, wherever the trailer was).
+        val of = id
+        web?.evaluateJavascript("seek($s);place()") { r ->
+            val parts = r?.trim('"')?.split('|') ?: return@evaluateJavascript
+            val to = parts.getOrNull(0)?.toDoubleOrNull() ?: return@evaluateJavascript
+            if (of == id && !nativeMode && !done) skipped(s, (to - (parts.getOrNull(3)?.toDoubleOrNull() ?: 0.0)).coerceAtLeast(0.0))
+        }
+    }
+
+    /** The trailer went [s] seconds on (or back), to [to]. */
+    private fun skipped(s: Int, to: Double) {
         skipSum += s
         // How far, only over the knob (as the film player): nothing in the middle of the picture.
         handler.removeCallbacks(skipEnd)
         handler.postDelayed(skipEnd, 900)
-        tip.text = clock(target.toDouble()) + "  ·  " + (if (skipSum >= 0) "+" else "−") + Math.abs(skipSum) + " sn"
+        tip.text = clock(to) + "  ·  " + (if (skipSum >= 0) "+" else "−") + Math.abs(skipSum) + " sn"
         tip.animate().cancel()
         tip.alpha = 1f
         // At the bar's start the time stands where the film's small name is: one at a time (25 Aralık).
@@ -2370,7 +2413,6 @@ class TrailerActivity : Activity() {
             handler.post { if (!isFinishing && flowTurning) nextTrailer() }
             return
         }
-        if (flow != null) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideCast()
         handler.removeCallbacks(hideInfo)
         info.animate().alpha(0f).setDuration(D.MED).start()
@@ -2491,6 +2533,8 @@ class TrailerActivity : Activity() {
         }
         frame.addView(box, ui.fl(ui.match, ui.match))
         endCard = box
+        // Only the marathon goes on by itself.
+        keepAwake(countdown != null)
         card.alpha = 0f
         card.translationY = ui.uf(30)
         box.alpha = 0f
@@ -2506,7 +2550,8 @@ class TrailerActivity : Activity() {
         val box = ui.vbox()
         box.isFocusable = true
         box.isClickable = true
-        box.background = ui.glass(Color.argb(160, 20, 20, 26), 24, 2)
+        val glass = ui.glass(Color.argb(160, 20, 20, 26), 24, 2)
+        box.background = glass
         box.clipToOutline = true
         val pic = FrameLayout(this)
         val img = ImageView(this)
@@ -2520,7 +2565,8 @@ class TrailerActivity : Activity() {
         box.addView(pic, ui.ll(ui.match, ui.u(270)))
         val txt = ui.vbox()
         txt.setPadding(ui.u(24), ui.u(20), ui.u(24), ui.u(24))
-        txt.addView(ui.label("SIRADAKİ FRAGMAN"))
+        val kind = ui.label("SIRADAKİ FRAGMAN")
+        txt.addView(kind)
         val nt = ui.text(titles.getOrElse(next) { "" }, 28, C.TEXT, 700)
         nt.maxLines = 1
         nt.ellipsize = TextUtils.TruncateAt.END
@@ -2539,8 +2585,9 @@ class TrailerActivity : Activity() {
         }
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.04f, 20)
-            box.background = ui.round(if (f) Color.argb(230, 255, 255, 255) else Color.argb(160, 20, 20, 26), 24, 1, Color.argb(40, 255, 255, 255))
-            for (tv in listOf(nt, left, action)) tv.setTextColor(if (f) C.INK else if (tv === nt) C.TEXT else C.TEXT2)
+            box.background = if (f) ui.round(Color.argb(230, 255, 255, 255), 24, 1, Color.argb(40, 255, 255, 255)) else glass
+            for (tv in listOf(nt, action)) tv.setTextColor(if (f) C.INK else C.TEXT)
+            for (tv in listOf(kind, left)) tv.setTextColor(if (f) C.INK2 else C.TEXT2)
         }
         box.setOnClickListener { stopCountdown(); nextTrailer() }
         if (flow != null) {
@@ -2548,6 +2595,10 @@ class TrailerActivity : Activity() {
             ring.visibility = View.GONE
             left.text = "Hazır olduğunda devam et"
             return box
+        }
+        countdownStopped = {
+            ring.visibility = View.GONE
+            left.text = "Hazır olduğunda devam et"
         }
         var s = 5
         val r = object : Runnable {
@@ -2569,8 +2620,12 @@ class TrailerActivity : Activity() {
         countdown = null
     }
 
+    /** The viewer took over: the card no longer says that it starts by itself. */
+    private var countdownStopped: (() -> Unit)? = null
+
     private fun removeEnd() {
         stopCountdown()
+        countdownStopped = null
         endCard?.let { frame.removeView(it) }
         endCard = null
         endPlay = null
@@ -2582,6 +2637,8 @@ class TrailerActivity : Activity() {
     private fun replay() {
         removeEnd()
         playing = false
+        // The end card had its own list button: the controls' one says now how it stands.
+        bindFilm()
         shieldTo(1f)
         startTrailer(0)
     }
@@ -2597,7 +2654,6 @@ class TrailerActivity : Activity() {
             return
         }
         if (flow != null) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // One after another would not open (no internet, YouTube refusing): it stops.
             if (!flowPlayed && ++flowMisses >= TrailerFlow.MISSES) {
                 Glass.toast(this, "Fragmanlar şu an açılmıyor")
@@ -2609,6 +2665,8 @@ class TrailerActivity : Activity() {
             flowPlayed = false
         }
         if (onButtons) leaveButtons()
+        // The last film's cast does not stand over the next one.
+        hideCast()
         at++
         id = list[at]
         shownSource = null
@@ -2654,13 +2712,14 @@ class TrailerActivity : Activity() {
         private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(70, 255, 255, 255) }
         private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = accent; strokeCap = Paint.Cap.ROUND }
         private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+        private val r = RectF()
 
         override fun onDraw(c: Canvas) {
             val s = width.toFloat()
             val st = s * 0.08f
             track.strokeWidth = st
             arc.strokeWidth = st
-            val r = RectF(st, st, s - st, s - st)
+            r.set(st, st, s - st, s - st)
             c.drawCircle(s / 2, s / 2, s / 2 - st / 2, bg)
             c.drawArc(r, 0f, 360f, false, track)
             c.drawArc(r, -90f, 360f * fraction, false, arc)
@@ -2785,6 +2844,8 @@ class TrailerActivity : Activity() {
      * sources open, whose player parts its own curtain: one screen flowing into the next.
      */
     private fun toFilm(p: Pick) {
+        // OK twice while the curtain closed opened the film's sources twice.
+        if (curtainClosedForFilm) return
         guide.hide(quick = true)
         if (Fx.lite) {
             pausePlayer()
@@ -3033,6 +3094,8 @@ class TrailerActivity : Activity() {
         if (!nativeMode && resumeOnReturn && !done && endCard == null)
             web?.evaluateJavascript("if(window.lexiaAway){lexiaAway=false;goOn();}", null)
         resumeOnReturn = false
+        // Put on Listem (or taken off) on the film's page meanwhile: the button says so.
+        if (away) handler.post { listLabel?.invoke() }
         away = false
         if (webOnReturn) {
             webOnReturn = false

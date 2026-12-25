@@ -187,6 +187,8 @@ class CinemaNightActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::trailer.isInitialized && !trailer.active) queueTrailer()
+        // Back from the film's page: when it would end is counted from now.
+        film?.let { meta.text = facts(it) }
     }
 
     override fun onPause() {

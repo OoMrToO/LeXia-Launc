@@ -317,11 +317,8 @@ internal class HomePeek(
         val nlp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
         nlp.setMargins(ui.u(12), 0, ui.u(12), ui.u(10))
         box.addView(name, nlp)
-        // In the picture queue (bounded), not a thread each: four per platform tile passed over.
-        Img.run(activity, Runnable {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, ui.u(MINI), true) { !activity.isFinishing }
-            activity.runOnUiThread { if (b != null && !activity.isFinishing) Fx.fadeIn(img, b) }
-        })
+        // In the picture queue and memory, not a thread each: four per platform tile passed over.
+        Img.load(activity, "w300", p.backdrop, ui.u(MINI), img)
         col.addView(box, ui.ll(ui.u(MINI), ui.u(MINI * 9 / 16)))
         return col
     }

@@ -122,6 +122,28 @@ class NetTogetherTest {
         assertTrue((System.nanoTime() - t) / 1_000_000 < 5_000)
     }
 
+    /** A silent server is not waited for by every poster of a page; it is asked again soon, or at once when the internet is back. */
+    @Test fun aSilentServerIsLeftAloneForAMoment() {
+        var tries = 0
+        val dead = object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> { tries++; throw java.net.UnknownHostException(hostname) }
+        }
+        val was = Net.together
+        Net.together = Net.Together(listOf("https://image.tmdb.org/")) { dns(dead) }
+        fun ask() = assertNull(Net.bytes("https://image.tmdb.org/t/p/w342/a.jpg"))
+        repeat(20) { ask() }
+        assertEquals(Net.Together.SILENT_AFTER, tries)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(Net.Together.SILENT_MS + 1))
+        ask()
+        assertEquals(Net.Together.SILENT_AFTER + 1, tries)
+        ask()
+        assertEquals(Net.Together.SILENT_AFTER + 1, tries)
+        Net.together.wake()
+        ask()
+        assertEquals(Net.Together.SILENT_AFTER + 2, tries)
+        Net.together = was
+    }
+
     /** A page left in the middle: its thread is stopped, and stays stopped. */
     @Test fun aStoppedThreadGetsNothing() {
         before = { Thread.sleep(3_000) }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.LruCache
+import android.view.View
 import android.widget.ImageView
 import com.nuvio.tv.LeXiaLogo
 
@@ -39,6 +40,11 @@ object Img {
 
     private val cache = object : LruCache<String, Kept>(Perf.pictureCacheMb() * 1024 * 1024) {
         override fun sizeOf(key: String, value: Kept) = value.bmp.byteCount
+
+        // Let go here, it may still stand on a page: asked for again, it is that one, not read and decoded twice.
+        override fun entryRemoved(evicted: Boolean, key: String, old: Kept, new: Kept?) {
+            if (new == null) remember(key, old.bmp, old.asked)
+        }
     }
 
     /** Decoded for [asked] (0: full size): enough for a view [want] wide. */
@@ -55,19 +61,23 @@ object Img {
             a.bmp.get()?.takeIf { covers(a.asked, it.width, width) }
         }
 
-    /** Full-screen pictures a page still shows (this does not hold them): not read and decoded once more for the next page. */
+    /** Pictures a page still shows (this does not hold them): not read and decoded once more for the next page. */
     private class About(val bmp: java.lang.ref.WeakReference<Bitmap>, val asked: Int)
     private val about = java.util.concurrent.ConcurrentHashMap<String, About>()
 
     /** [bmp] was read from [url] for a view [asked] wide. */
     internal fun made(url: String, bmp: Bitmap, asked: Int) {
-        if (bmp.width < 1000) return
-        about.values.removeAll { it.bmp.get() == null }
+        if (bmp.width >= 1000) remember(url, bmp, asked)
+    }
+
+    private fun remember(url: String, bmp: Bitmap, asked: Int) {
+        // Those gone are cleared away now and then, not at every picture.
+        if (about.size >= 200) about.values.removeAll { it.bmp.get() == null }
         about[url] = About(java.lang.ref.WeakReference(bmp), asked)
     }
 
     /** Any copy kept for [url], whatever its size (a stand-in while the sharp one comes). */
-    fun anyCached(url: String): Bitmap? = cache.get(url)?.bmp
+    fun anyCached(url: String): Bitmap? = cache.get(url)?.bmp ?: about[url]?.bmp?.get()
 
     /** Keeps [bmp] for [url]; a smaller copy never replaces a bigger one already kept. */
     internal fun keep(url: String, bmp: Bitmap, asked: Int) {
@@ -88,32 +98,115 @@ object Img {
     fun clear() {
         cache.evictAll()
         about.clear()
+        missed.clear()
+        main.removeCallbacks(look)
+        main.removeCallbacks(probe)
+        synchronized(waiting) { looking = false }
+        probing = false
     }
 
     /**
      * Pictures come in six at a time, not one thread each (a home screen asks for a hundred at once,
      * which made weak TVs stutter). The screen opened last goes first: a page in front never waits
-     * behind the posters of the one under it. Within a screen, in the order asked. Three at a time
+     * behind the posters of the one under it. Within a screen, what is in sight first (25 Aralık: the row
+     * looked at waited behind two hundred posters further down), then in the order asked. Three at a time
      * on a tight TV, and a little below the screen's priority: decoding never holds up the remote.
      */
-    private class Job(val rank: Int, val seq: Long, val run: Runnable) : Runnable, Comparable<Job> {
-        override fun run() = run.run()
-        override fun compareTo(other: Job) = if (rank != other.rank) other.rank.compareTo(rank) else seq.compareTo(other.seq)
+    internal class Job(val rank: Int, val seq: Long, view: View?, val run: Runnable) {
+        val view = view?.let { java.lang.ref.WeakReference(it) }
+        /** Its view can be seen now; a job without a view is not held back. */
+        @Volatile var inSight = view == null
     }
+
+    /** Which of [jobs] is next: the page in front, then what is in sight, then the one asked first. */
+    internal fun next(jobs: List<Job>): Job? =
+        jobs.minWithOrNull(compareByDescending<Job> { it.rank }.thenBy { !it.inSight }.thenBy { it.seq })
 
     private val pool = java.util.concurrent.ThreadPoolExecutor(
         Perf.imageThreads, Perf.imageThreads, 30L, java.util.concurrent.TimeUnit.SECONDS,
-        java.util.concurrent.PriorityBlockingQueue<Runnable>(), Perf.quietThreads("img")
+        java.util.concurrent.LinkedBlockingQueue<Runnable>(), Perf.quietThreads("img")
     ).also { it.allowCoreThreadTimeOut(true) }
+
+    /** The pictures whose turn has not come; also the lock of [looking]. */
+    private val waiting = ArrayList<Job>()
+    private var looking = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val seen = android.graphics.Rect()
+
+    /** While pictures wait: which of them can be seen now (the page may have moved on). */
+    private val look = object : Runnable {
+        override fun run() {
+            val jobs = synchronized(waiting) {
+                if (waiting.isEmpty()) looking = false
+                waiting.toList()
+            }
+            if (jobs.isEmpty()) return
+            for (j in jobs) j.view?.let { v -> j.inSight = v.get()?.let { it.isShown && it.getGlobalVisibleRect(seen) } == true }
+            main.postDelayed(this, LOOK_MS)
+        }
+    }
 
     private val ranks = java.util.WeakHashMap<Activity, Int>()
     private var nextRank = 0
     private val seq = java.util.concurrent.atomic.AtomicLong()
 
     /** Runs [job] off the main thread, in the picture queue of [a]. */
-    fun run(a: Activity, job: Runnable) {
+    fun run(a: Activity, job: Runnable) = queue(a, null, job)
+
+    private fun queue(a: Activity, view: View?, job: Runnable) {
         val rank = synchronized(ranks) { ranks.getOrPut(a) { ++nextRank } }
-        pool.execute(Job(rank, seq.incrementAndGet(), job))
+        val begin = synchronized(waiting) {
+            waiting.add(Job(rank, seq.incrementAndGet(), view, job))
+            (!looking).also { looking = true }
+        }
+        if (begin) main.postDelayed(look, FIRST_LOOK_MS)
+        // Whose turn it is is settled as a thread comes free, not as it is asked.
+        pool.execute { synchronized(waiting) { next(waiting)?.also { waiting.remove(it) } }?.run?.run() }
+    }
+
+    /**
+     * A small picture that did not come (the server silent for a moment, the Wi-Fi late): its card stayed empty for
+     * as long as the page was open. Now a few are asked again every now and then, and all of them as soon as one
+     * comes or the internet is back. The view holds how to ask ([R.id.lexia_again]); only touched on the main thread.
+     */
+    private class Missed(view: ImageView, val ask: Any, val at: Long) {
+        val view = java.lang.ref.WeakReference(view)
+    }
+
+    private val missed = ArrayList<Missed>()
+    private var probing = false
+    private val probe = Runnable {
+        probing = false
+        again(PROBE)
+        probeLater()
+    }
+
+    private fun probeLater() {
+        if (probing || missed.isEmpty()) return
+        probing = true
+        main.postDelayed(probe, PROBE_MS)
+    }
+
+    private fun miss(into: ImageView, ask: Any, once: () -> Unit) {
+        into.setTag(R.id.lexia_again, once)
+        missed.add(Missed(into, ask, android.os.SystemClock.uptimeMillis()))
+        probeLater()
+    }
+
+    /** The internet is back: every picture that did not come is asked for again. On the main thread. */
+    fun again() {
+        Net.together.wake()
+        again(Int.MAX_VALUE, 0L)
+    }
+
+    private fun again(most: Int, rest: Long = REST_MS) {
+        if (missed.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        // Another picture on the view since, or its page is gone: over.
+        missed.removeAll { m -> m.view.get().let { it == null || it.tag !== m.ask || !it.isAttachedToWindow } }
+        val turn = missed.filter { now - it.at >= rest }.take(most)
+        missed.removeAll(turn)
+        for (m in turn) (m.view.get()?.getTag(R.id.lexia_again) as? Function0<*>)?.invoke()
     }
 
     /**
@@ -172,10 +265,26 @@ object Img {
     /** A picture that came within this long after it was asked for is shown without a fade. */
     private const val INSTANT_MS = 120L
 
+    /** How soon the waiting pictures are looked over, and how often after. */
+    private const val FIRST_LOOK_MS = 50L
+    private const val LOOK_MS = 200L
+
+    /** Pictures that did not come: this many tried again each time, this often, one at most [TRIES] times. */
+    private const val PROBE = 3
+    private const val PROBE_MS = 12_000L
+    private const val REST_MS = 3_000L
+    private const val TRIES = 8
+
+    /**
+     * From this width on a picture first shows as its tiny blurred copy ([tinyFirst]). A poster in a row is small
+     * itself: its tiny copy only made every one of them two downloads, and the row came later for it (25 Aralık).
+     */
+    internal const val TINY_FROM = 400
+
     /**
      * Loads a TMDB image into [into]; [logo]: a title logo, one too dark to see made lighter (LeXiaLogo). [over]: what
      * [into] shows stays, and the new picture comes in over it. [done] is not called for an ask that a
-     * newer one on the same view has replaced.
+     * newer one on the same view has replaced, nor once it is no longer [wanted] (the list was changed meanwhile).
      */
     fun load(
         a: Activity,
@@ -187,7 +296,13 @@ object Img {
         logo: Boolean = false,
         urgent: Boolean = false,
         over: Boolean = false,
+        wanted: () -> Boolean = { true },
         done: (Boolean) -> Unit = {}
+    ) = load(a, size, path, width, into, opaque, logo, urgent, over, 0, wanted, done)
+
+    private fun load(
+        a: Activity, size: String, path: String, width: Int, into: ImageView,
+        opaque: Boolean, logo: Boolean, urgent: Boolean, over: Boolean, tried: Int, wanted: () -> Boolean, done: (Boolean) -> Unit
     ) {
         val ask = Ask()
         into.tag = ask
@@ -210,31 +325,31 @@ object Img {
         if (opaque && !over) into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val askedAt = android.os.SystemClock.uptimeMillis()
         // Big pictures (the hero, a film page) don't wait behind a row of posters.
-        val big = size == "original" || size == "w1280"
+        val big = size == FULL || size == SCREEN || size == "w1280"
         val job = Runnable {
             // Given another picture (or none) since: this ask is over, its answer too.
-            if (into.tag !== ask) return@Runnable
+            if (into.tag !== ask || !wanted()) return@Runnable
             // Gone from the screen before its turn came.
             if (a.isFinishing) {
                 a.runOnUiThread { if (into.tag === ask) done(false) }
                 return@Runnable
             }
-            if (opaque && !over && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
+            if (opaque && !over && width >= TINY_FROM && !path.startsWith("http") && size != "w92") tinyFirst(a, path, url, into) { into.tag === ask }
             // Already on its way for this page ([ahead]): that one, not read and decoded twice.
             var bmp = (if (big) coming[url]?.let { try { it.get() } catch (_: Exception) { null } } else null)
-                ?: fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
+                ?: fetch(url, width, opaque) { !a.isFinishing && into.tag === ask && wanted() }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
             // A logo's larger copy did not: the usual one.
-            val less = if (size == "original") "w1280" else if (logo && size != "w500") "w500" else ""
+            val less = if (size == FULL || size == SCREEN) "w1280" else if (logo && size != "w500") "w500" else ""
             if (bmp == null && less.isNotEmpty() && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
-                bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask }
+                bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask && wanted() }
             if (bmp != null && logo) bmp = LeXiaLogo.lit(bmp)
             // Its colour with it, here: the card or page that takes it on does not stop to work it out.
             if (bmp != null && opaque) Fx.accent(bmp)
             a.runOnUiThread {
                 if (bmp != null) keep(url, bmp, width)
                 // The view may have been given another picture meanwhile: then nothing here is shown or said.
-                if (into.tag !== ask) return@runOnUiThread
+                if (into.tag !== ask || !wanted()) return@runOnUiThread
                 // Read from disk in a blink (a row scrolled back to): shown at once, as if it had
                 // stayed; a picture that kept the card waiting fades in.
                 if (bmp != null) {
@@ -242,13 +357,19 @@ object Img {
                     Fx.came(into)
                 }
                 done(bmp != null)
+                // One that had not come before is in: the server answers again, so all the others are asked for too.
+                if (bmp != null) { if (tried > 0) again(Int.MAX_VALUE) }
+                else if (opaque && !logo && !big && tried < TRIES && into.tag === ask && !a.isDestroyed) miss(into, ask) {
+                    // What stands there meanwhile (its named card) stays until the picture is in.
+                    load(a, size, path, width, into, opaque, logo, urgent, true, tried + 1, wanted) { if (it) done(true) }
+                }
             }
         }
         start?.let { it(url, job); return }
         // A thread each, as before: a big picture never waits behind another one stuck on a slow
         // connection (a shared queue could hold a film page's picture for its whole timeout).
         // [urgent] (a platform's logo): not behind a row of posters either.
-        if (big || urgent) Thread { Perf.belowScreen(); job.run() }.start() else run(a, job)
+        if (big || urgent) Thread { Perf.belowScreen(); job.run() }.start() else queue(a, into, job)
     }
 
     /**
@@ -297,13 +418,20 @@ object Img {
     }
 
     /**
-     * The TMDB size for a full-screen film picture [widthPx] wide: "original" on a screen wider than
-     * 1280, except on a tight TV (Perf.tight), where the several-MB download and its decoding cost
-     * more than the sharpness gives; there the 1280 one. Read from the device only, so every page
-     * (and Preload) asks the same address and a picture is downloaded once.
+     * The TMDB size for a full-screen film picture [widthPx] wide: the screen's own size on a screen 1920 wide
+     * (measured on 24 films, 25 Aralık: every one has it, half the original's bytes and a third of the time to
+     * decode, since most originals are 4K), the original on a wider one; 1280 on a tight TV (Perf.tight). Read from
+     * the device only, so every page (and Preload) asks the same address and a picture is downloaded once.
      */
-    fun backdropSize(widthPx: Int, tight: Boolean = Perf.tight): String =
-        if (widthPx > 1280 && !tight) "original" else "w1280"
+    fun backdropSize(widthPx: Int, tight: Boolean = Perf.tight): String = when {
+        widthPx <= 1280 || tight -> "w1280"
+        widthPx <= 1920 -> SCREEN
+        else -> FULL
+    }
+
+    /** TMDB's 1920×1080 copy of a film picture. */
+    internal const val SCREEN = "w1920_and_h1080_bestv2"
+    internal const val FULL = "original"
 
     /**
      * The home screen's film picture: the full one on a screen wider than 1280, but not on a weak TV

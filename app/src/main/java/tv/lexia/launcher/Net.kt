@@ -85,6 +85,10 @@ object Net {
     /** Folder for pictures kept on disk, so the screen fills even before the internet is up. */
     @Volatile var diskCache: File? = null
     private const val DISK_LIMIT = 80L * 1024 * 1024
+    private const val DISK_ROOMY = 200L * 1024 * 1024
+
+    /** The picture folder's limit on a disk with [free] bytes left: more where there is plenty, so posters seen before are not downloaded again. */
+    internal fun diskLimit(free: Long): Long = if (free > 1536L * 1024 * 1024) DISK_ROOMY else DISK_LIMIT
 
     /**
      * The body of [address], or null. A server that is busy for a moment (429, 502, 503, 504: TMDB's
@@ -115,6 +119,14 @@ object Net {
         }
         private val usedAt = AtomicLong()
 
+        /** A server that does not answer: how often in a row, and until when it is left alone. */
+        private class Silent { val times = java.util.concurrent.atomic.AtomicInteger(); @Volatile var until = 0L }
+        private val silent = ConcurrentHashMap<String, Silent>()
+        private fun silentOf(address: String) = silent.getOrPut(address.substringAfter("://").substringBefore('/')) { Silent() }
+
+        /** The internet is back: every server may be asked at once. */
+        fun wake() = silent.clear()
+
         fun takes(address: String) = hosts.any { address.startsWith(it) }
 
         fun call(address: String): okhttp3.Response {
@@ -122,10 +134,26 @@ object Net {
             // picture asked on it would wait for its time limit.
             val now = SystemClock.elapsedRealtime()
             if (now - usedAt.getAndSet(now) > REST_MS) http.connectionPool.evictAll()
-            return http.newCall(okhttp3.Request.Builder().url(address).header("User-Agent", "LeXia").build()).execute()
+            // A page of posters waited its ten seconds for each of them, one after another, and the screen stood
+            // empty for minutes: after a few in a row the rest are told at once, and it is tried again soon.
+            val host = silentOf(address)
+            if (now < host.until) throw java.io.IOException("not answering")
+            try {
+                return http.newCall(okhttp3.Request.Builder().url(address).header("User-Agent", "LeXia").build()).execute()
+                    .also { host.times.set(0); host.until = 0L }
+            } catch (e: java.io.IOException) {
+                // A page left in the middle stops its thread: that says nothing about the server.
+                val stopped = e is java.io.InterruptedIOException && e !is java.net.SocketTimeoutException
+                if (!stopped && host.times.incrementAndGet() >= SILENT_AFTER) host.until = SystemClock.elapsedRealtime() + SILENT_MS
+                throw e
+            }
         }
 
-        private companion object { const val REST_MS = 4 * 60_000L }
+        companion object {
+            private const val REST_MS = 4 * 60_000L
+            internal const val SILENT_AFTER = 4
+            internal const val SILENT_MS = 8_000L
+        }
     }
 
     /** Tests put a server of their own in TMDB's place. */
@@ -321,7 +349,9 @@ object Net {
     /** Keeps the picture folder under its size limit, dropping the least recently used first. */
     private fun trim(dir: File, added: Long) = synchronized(trimLock) {
         if (diskSize < 0) diskSize = dir.listFiles()?.sumOf { it.length() } ?: 0L else diskSize += added
-        if (diskSize > DISK_LIMIT) diskSize = trimDir(dir, DISK_LIMIT * 9 / 10)
+        if (diskSize <= DISK_LIMIT) return@synchronized
+        val limit = diskLimit(dir.usableSpace)
+        if (diskSize > limit) diskSize = trimDir(dir, limit * 9 / 10)
     }
 
     /**
@@ -354,12 +384,19 @@ object Net {
         if ((address.startsWith("https://image.tmdb.org/") || address.startsWith("/")) && address.endsWith(".svg", ignoreCase = true))
             address.dropLast(4) + ".png" else address
 
+    /**
+     * Decoding is the processor's work and downloading is not: many come down at once, but only half the cores
+     * decode, so the screen and the remote keep the others while a page fills.
+     */
+    private val decoding = java.util.concurrent.Semaphore((Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3))
+
     /** Decode an image, shrunk to roughly the given width. */
     fun bitmap(address: String, maxWidth: Int, opaque: Boolean, fullColour: Boolean = false, wanted: () -> Boolean = { true }): Bitmap? {
         val data = cachedBytes(raster(address)) ?: return null
         // No longer wanted (the remote moved on while it downloaded): kept on disk, not decoded. A
         // full-screen picture decodes to about 8 MB, which a weak TV feels when several pile up.
         if (!wanted()) return null
+        decoding.acquireUninterruptibly()
         return try {
             val o = BitmapFactory.Options()
             o.inJustDecodeBounds = true
@@ -394,6 +431,8 @@ object Net {
             }
         } catch (e: Throwable) {
             null
+        } finally {
+            decoding.release()
         }
     }
 }

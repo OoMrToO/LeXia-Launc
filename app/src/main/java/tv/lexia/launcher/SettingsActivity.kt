@@ -193,6 +193,8 @@ class SettingsActivity : Activity() {
     // ---------- Navigation ----------
 
     private fun push(p: Page) {
+        // OK twice in a row: the page was opened twice, and Geri had to be pressed twice.
+        if (sliding) return
         if (stack.isNotEmpty()) returnFocus.add(focusedRow())
         stack.add(p)
         if (stack.size == 1) render(0, true) else slideOut(1) { render(0, true) }
@@ -335,6 +337,9 @@ class SettingsActivity : Activity() {
     /** +1 when a page opens (comes from the right), -1 when going back. */
     private var slideDir = 1
 
+    /** The page on screen is on its way out; the next one is not there yet. */
+    private var sliding = false
+
     /** The page on screen slides out the other way first, then [then] builds the next one. */
     private fun slideOut(dir: Int, then: () -> Unit) {
         if (Fx.lite || list.childCount == 0) {
@@ -343,7 +348,9 @@ class SettingsActivity : Activity() {
             return
         }
         for (v in listOf<View>(listBox, pageTitle)) v.animate().alpha(0f).translationX(-ui.uf(120) * dir).setDuration(140).start()
+        sliding = true
         list.postDelayed({
+            sliding = false
             slideDir = dir
             then()
         }, 140)
@@ -1336,7 +1343,8 @@ class SettingsActivity : Activity() {
     /** What LeXia learned, one place for every suggestion; a wrong guess is corrected here and not made any more. */
     private fun learnedPage() = Page("LeXia'nın öğrendikleri", R.drawable.ic_sparkle, PINK, reset = { Taste.clearFixes(this) }) {
         val items = ArrayList<Item>()
-        val taste = Taste.profile(this, prefs)
+        // The kept one, worked out for the home screen already: reading the whole history here held the page back.
+        val taste = Taste.cached(this)
         val fixes = Taste.fixes(this)
         items.add(Note("İzlediğin, bitirdiğin ve yarım bıraktığın filmlerden öğrenir; tek bir film yetmez. Yanlış anladığı türü ◀ ▶ ile düzelt."))
         val fixNames = listOf("LeXia karar versin", "Seviyorum", "Fark etmez", "Sevmiyorum")
@@ -1817,7 +1825,18 @@ class SettingsActivity : Activity() {
     /** Light because the owner said so, or because LeXia was heavy or closed twice on this TV. */
     private fun lightByItself() = Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
 
-    private fun fixPage() = Page(
+    /** "Ayarları sıfırla": what is on disk, and what stands beside it. */
+    private fun resetAll() {
+        prefs.reset()
+        // The player keeps some in a store of its own, and some stand in memory: the subtitles, the sound and
+        // the address book went on as they were.
+        for (p in listOf<Page>(subtitleLookPage(), playPage(), soundPage(), learnedPage(), rowsPage(), fixPage()))
+            try { p.reset?.invoke() } catch (_: Exception) { }
+        afterChange()
+        Sleep.cancel()
+    }
+
+    private fun fixPage(): Page = Page(
         "Sorun giderme", R.drawable.ic_build, AMBER,
         keys = listOf("lite", "warmPictures", "dnsMode", "nuvioPlayer", "nuvioEngine", "trailerNative"),
         reset = { com.nuvio.tv.LeXiaDns.mode = 0; Guard.forgivePages(this); Smooth.forget(this) }
@@ -1887,8 +1906,7 @@ class SettingsActivity : Activity() {
                 "Bütün ayarların, Listem ve PIN ilk hâline döner. Geri alınamaz.",
                 action = {
                     Dialogs.confirm(this, "Her şey sıfırlansın mı?", "Ayarların, Listem ve PIN silinir. Bu işlem geri alınamaz.") {
-                        prefs.reset()
-                        Sleep.cancel()
+                        resetAll()
                         Cache.clearRequested = true
                         Glass.toast(this, "Ayarlar sıfırlandı")
                         render(0, true)
@@ -1907,7 +1925,7 @@ class SettingsActivity : Activity() {
                 "LeXia kendi kendine kapandıysa nedeni burada durur. OK ile göster, fotoğrafını gönder.",
                 value = {
                     val f = App.crashFile(this)
-                    if (f.exists()) f.readLines().firstOrNull()?.substringBefore("  ·") ?: "Var"
+                    if (f.exists()) f.useLines { it.firstOrNull() }?.substringBefore("  ·") ?: "Var"
                     else if (java.io.File(filesDir, "last_background_fault.txt").exists()) "Arka planda, kapanmadı"
                     else if (WithheldRecord.exists(this)) "Kaynak açılmadı" else "Yok"
                 },

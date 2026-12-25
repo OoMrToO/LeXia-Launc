@@ -188,6 +188,10 @@ object Fx {
             xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
         }
 
+        // One band of light, moved along: not a new one for every frame.
+        private val place = android.graphics.Matrix()
+        private var made = android.graphics.Rect()
+
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
             val layer = canvas.saveLayer(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), null)
@@ -197,11 +201,16 @@ object Fx {
                 val w = b.width().toFloat()
                 val x = b.left + w * at
                 val band = w * 0.22f
-                paint.shader = android.graphics.LinearGradient(
-                    x - band, b.top.toFloat(), x + band * 0.4f, b.bottom.toFloat(),
-                    intArrayOf(Color.TRANSPARENT, Color.argb(210, 255, 255, 255), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP
-                )
+                if (paint.shader == null || made != b) {
+                    made = android.graphics.Rect(b)
+                    paint.shader = android.graphics.LinearGradient(
+                        -band, b.top.toFloat(), band * 0.4f, b.bottom.toFloat(),
+                        intArrayOf(Color.TRANSPARENT, Color.argb(210, 255, 255, 255), Color.TRANSPARENT),
+                        floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                place.setTranslate(x, 0f)
+                paint.shader.setLocalMatrix(place)
                 canvas.drawRect(b, paint)
             }
             canvas.restoreToCount(layer)
