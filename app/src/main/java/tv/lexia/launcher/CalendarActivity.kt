@@ -135,6 +135,8 @@ class CalendarActivity : Activity() {
     /** The chip chosen: "" all, "mine", "cinema", "digital", "episode" or a platform's name. */
     private var filter = ""
     private var monthOn = false
+    /** The filter changed in the month: the list is still the last one's. */
+    private var listStale = false
     /** Each day's title in the list, to scroll to it from the strip or the month. */
     private val dayRows = HashMap<String, View>()
     private val dayChips = HashMap<String, TextView>()
@@ -334,6 +336,8 @@ class CalendarActivity : Activity() {
         // The month view goes back to the list first.
         if (monthOn) {
             showMonth(false)
+            // On the day it stood on in the month.
+            if (chosenDay in dayRows) jumpTo(chosenDay) else chips.findViewWithTag<View>("chip:month")?.requestFocus()
             return
         }
         super.onBackPressed()
@@ -430,7 +434,8 @@ class CalendarActivity : Activity() {
                 filter = value
                 buildChips()
                 buildStrip()
-                if (monthOn) buildMonth() else buildList()
+                // The month keeps the remote on the chip; the list behind it follows when it is back.
+                if (monthOn) { listStale = true; buildMonth(focus = false) } else buildList()
                 chips.findViewWithTag<View>("chip:$value")?.requestFocus()
             }
             chip.tag = "chip:$value"
@@ -639,6 +644,7 @@ class CalendarActivity : Activity() {
     private fun showMonth(on: Boolean) {
         monthOn = on
         if (on) buildMonth()
+        else if (listStale) { listStale = false; buildList() }
         month.visibility = if (on) View.VISIBLE else View.GONE
         scroll.visibility = if (on) View.GONE else View.VISIBLE
         buildChips()

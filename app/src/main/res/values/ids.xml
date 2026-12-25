@@ -26,4 +26,8 @@
     <item name="focus_guard" type="id" />
     <!-- A poster's marks (İzledin, where it was left, its badges), and on the poster itself how to draw them (WatchMarks.dress). -->
     <item name="lexia_mark" type="id" />
+    <!-- A home row's card: the film and the marks it was drawn with (RowFill). -->
+    <item name="lexia_card" type="id" />
+    <!-- A picture that did not come: how to ask for it once more (Img). -->
+    <item name="lexia_again" type="id" />
 </resources>

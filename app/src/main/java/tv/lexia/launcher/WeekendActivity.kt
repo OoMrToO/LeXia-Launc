@@ -68,15 +68,28 @@ class WeekendActivity : Activity() {
             return weekend && Prefs(ctx).weekendSeen != weekKey() && !Remote.isOff("weekend")
         }
 
+        /** "Timothée C."; one with a single name keeps it as it is ("Zendaya", not "Zendaya Z."). */
+        internal fun shortName(name: String): String {
+            val words = name.trim().split(' ').filter { it.isNotEmpty() }
+            return if (words.size < 2) name.trim() else words.first() + " " + words.last().take(1) + "."
+        }
+
+        /** The plan as it was read last: asked for on every poster the remote comes to. */
+        @Volatile private var keptPlan: Triple<String, String, Map<String, Pick>>? = null
+
         /** The weekend plan's days, in order, with their names. */
         private val planDays = listOf("fri" to "Cuma akşamı", "sat" to "Cumartesi", "sun" to "Pazar")
 
         /** This week's plan: day ("fri", "sat", "sun") to film; an older week's plan counts as empty. */
         internal fun plan(ctx: Context): Map<String, Pick> {
-            val o = try { JSONObject(Prefs(ctx).weekendPlan) } catch (e: Exception) { return emptyMap() }
-            if (o.optString("week") != weekKey()) return emptyMap()
+            val raw = Prefs(ctx).weekendPlan
+            val week = weekKey()
+            keptPlan?.takeIf { it.first === raw && it.second == week }?.let { return it.third }
+            val o = try { JSONObject(raw) } catch (e: Exception) { return emptyMap() }
+            if (o.optString("week") != week) return emptyMap()
             val days = o.optJSONObject("days") ?: return emptyMap()
             return planDays.mapNotNull { (d, _) -> days.optJSONObject(d)?.let { j -> d to Pick.from(j) } }.toMap()
+                .also { keptPlan = Triple(raw, week, it) }
         }
 
         private fun savePlan(ctx: Context, plan: Map<String, Pick>, told: String = "") {
@@ -503,18 +516,26 @@ class WeekendActivity : Activity() {
 
     /** The pages again (family switched, plan changed), staying on the same page where it still is. */
     private fun reload() {
-        val keep = sections.getOrNull(page)?.title
-        val again = load()
-        if (again.isEmpty()) {
-            Glass.toast(this, "Aileyle uygun bir şey bulunamadı")
-            family = false
-            styleFamily()
-            return
+        val turn = ++reloads
+        // A press never waits for the lists: they are gone through away from the screen.
+        PickFile.loadAway(this, { load() }) { again ->
+            if (turn != reloads) return@loadAway
+            if (again.isEmpty()) {
+                Glass.toast(this, "Aileyle uygun bir şey bulunamadı")
+                family = false
+                styleFamily()
+                return@loadAway
+            }
+            val keep = sections.getOrNull(page)?.title
+            sections = again
+            val i = sections.indexOfFirst { it.title == keep }.takeIf { it >= 0 } ?: 0
+            // The remote may have gone down to a poster meanwhile: those are made anew.
+            go(i, focusNext = posters.hasFocus())
         }
-        sections = again
-        val i = sections.indexOfFirst { it.title == keep }.takeIf { it >= 0 } ?: 0
-        go(i, focusNext = false)
     }
+
+    /** Counts the reloads: only the last one's lists are shown. */
+    private var reloads = 0
 
     /** "Programa ekle": the chosen film goes to Friday evening, Saturday or Sunday. */
     private fun choosePlanDay() {
@@ -702,7 +723,7 @@ class WeekendActivity : Activity() {
             face.addView(img, ui.fl(ui.match, ui.match))
             Img.load(this, "w185", c.photo, ui.u(84), img)
             col.addView(face, ui.ll(ui.u(84), ui.u(84)))
-            val name = ui.text(c.name.substringBefore(' ') + " " + c.name.substringAfterLast(' ').take(1) + ".", 15, C.TEXT2, 600)
+            val name = ui.text(shortName(c.name), 15, C.TEXT2, 600)
             name.maxLines = 1
             name.ellipsize = android.text.TextUtils.TruncateAt.END
             col.addView(name, ui.ll(ui.wrap, ui.wrap, top = 8))

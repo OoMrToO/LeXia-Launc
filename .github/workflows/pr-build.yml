@@ -49,6 +49,10 @@ jobs:
           gradle-version: 8.13
       - name: Run unit and screen tests
         run: gradle testFullDebugUnitTest :nuvio:testDebugUnitTest --no-daemon
+      # The memory the tests had in use, the least of each minute.
+      - name: Test memory
+        if: ${{ always() }}
+        run: python3 scripts/memory_by_minute.py app/build/test-gc.log
       - name: Assemble Android TV variants
         run: gradle assembleFullDebug assembleSetupDebug --no-daemon
       # PR validation is the tests + successful assembly above. APK retention is optional:

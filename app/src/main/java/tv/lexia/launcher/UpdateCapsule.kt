@@ -53,6 +53,8 @@ class UpdateCapsule(private val ui: Ui) {
 
     /** Its pictures are being drawn; it comes in when they are there. */
     private var drawing = false
+    /** What the last one who asked for them wants done then. */
+    private var whenLit: () -> Unit = {}
 
     val view: TextView = ui.text("", 22, C.TEXT, 700).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -97,6 +99,7 @@ class UpdateCapsule(private val ui: Ui) {
     private fun lit(then: () -> Unit) {
         val wide = view.minWidth / k
         if (plate.art?.k == k && plate.artWide == wide) return then()
+        whenLit = then
         if (drawing) return
         drawing = true
         val size = view.paint.textSize
@@ -109,7 +112,8 @@ class UpdateCapsule(private val ui: Ui) {
             plate.art = art
             plate.artWide = wide
             view.tag = LIT
-            then()
+            // The words may have grown while it was drawn: once more, for the width they have now.
+            if (art != null && wide != view.minWidth / k) lit(whenLit) else whenLit()
         }
         Thread {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)

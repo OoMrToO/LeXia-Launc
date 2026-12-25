@@ -34,12 +34,29 @@ class PersonActivity : Activity() {
                 .putExtra(FROM_KIND, from?.kind).putExtra(FROM_ID, from?.id ?: 0))
             activity.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
+
+        /**
+         * The "-de/-da/-te/-ta" a year takes, by how it is read: 2016 (altı) 'da, 2020 (yirmi) 'de,
+         * 1974 (dört) 'te, 1940 (kırk) 'ta, 1900 (dokuz yüz) 'de, 2000 (iki bin) 'de.
+         */
+        internal fun yearIn(year: String): String {
+            val n = year.toIntOrNull() ?: return "'de"
+            val ones = listOf("", "'de", "'de", "'te", "'te", "'te", "'da", "'de", "'de", "'da")
+            val tens = listOf("", "'da", "'de", "'da", "'ta", "'de", "'ta", "'te", "'de", "'da")
+            return when {
+                n % 10 != 0 -> ones[n % 10]
+                n / 10 % 10 != 0 -> tens[n / 10 % 10]
+                else -> "'de"
+            }
+        }
     }
 
     private lateinit var ui: Ui
     private val tr = Locale("tr", "TR")
     private lateinit var grid: LinearLayout
     private lateinit var label: TextView
+    /** The rows under the first two, built once the page stands. */
+    private lateinit var later: LaterCards
     private val playback by lazy { MediaPlaybackStore(this) }
     /** The picture of their best-known work, behind the page. */
     private lateinit var back: ImageView
@@ -178,6 +195,7 @@ class PersonActivity : Activity() {
         grid.clipToPadding = false
         page.addView(grid, ui.ll(m, w))
         setContentView(frame)
+        later = LaterCards(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
         Sound.attach(this)
@@ -268,6 +286,20 @@ class PersonActivity : Activity() {
         }
     }
 
+    private var seenChanges = MediaPlaybackStore.changes
+
+    override fun onResume() {
+        super.onResume()
+        if (!::grid.isInitialized) return
+        // Back from the player or a film's page: the posters say what was watched since.
+        val marked = Prefs(this).watched
+        if (MediaPlaybackStore.changes == seenChanges && watched.containsAll(marked)) return
+        seenChanges = MediaPlaybackStore.changes
+        watched = watched + marked
+        WatchMarks.dressAgain(ui, together, playback, watched)
+        WatchMarks.dressAgain(ui, grid, playback, watched)
+    }
+
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         Pointer.handle(this, ev) || super.dispatchGenericMotionEvent(ev)
 
@@ -286,21 +318,6 @@ class PersonActivity : Activity() {
         val died = o.optString("deathday").take(4)
         if (died.isNotBlank() && died != "null") parts.add("$died${yearIn(died)} öldü")
         return parts.joinToString("  ·  ")
-    }
-
-    /**
-     * The "-de/-da/-te/-ta" a year takes, by how it is read: 2016 (altı) 'da, 2020 (yirmi) 'de,
-     * 1974 (dört) 'te, 1940 (kırk) 'ta, 1900 (dokuz yüz) 'de, 2000 (iki bin) 'de.
-     */
-    private fun yearIn(year: String): String {
-        val n = year.toIntOrNull() ?: return "'de"
-        val ones = listOf("", "'de", "'de", "'te", "'te", "'te", "'da", "'de", "'de", "'da")
-        val tens = listOf("", "'da", "'de", "'da", "'ta", "'de", "'ta", "'te", "'de", "'da")
-        return when {
-            n % 10 != 0 -> ones[n % 10]
-            n / 10 % 10 != 0 -> tens[n / 10 % 10]
-            else -> "'de"
-        }
     }
 
     /** One row for each: "BİRLİKTE YAPTIKLARI · Christopher Nolan". */
@@ -328,7 +345,7 @@ class PersonActivity : Activity() {
         val cols = 7
         var row: LinearLayout? = null
         var first: View? = null
-        works.forEachIndexed { i, p ->
+        fun add(i: Int, p: Pick) {
             if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
@@ -338,6 +355,9 @@ class PersonActivity : Activity() {
             if (first == null) first = c.tag as View
             row!!.addView(c)
         }
+        later.clear()
+        // Two rows at once, the others a card at a time: six rows in one go held the page up as it came.
+        works.forEachIndexed { i, p -> if (i < 2 * cols) add(i, p) else later.rows(grid, ahead = 2, resting = Int.MAX_VALUE) { add(i, p) } }
         ((together.getChildAt(1) as? LinearLayout)?.getChildAt(0)?.tag as? View ?: first)?.requestFocus()
     }
 

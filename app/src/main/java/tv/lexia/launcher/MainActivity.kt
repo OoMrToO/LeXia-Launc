@@ -86,6 +86,8 @@ class MainActivity : Activity() {
         private const val POSTER_H = 470
         /** "Bugün yaş günü" shows from this many films (a row of one or two looks empty). */
         private const val BDAY_MIN = 3
+        /** The rows drawn straight from a list, only while they are on ([fillPlainRows], the genre rows). */
+        private val PLAIN_ROWS = listOf("top", "tv", "netflix", "cinema", "soon", "bday", "local", "like", "g1", "g2", "g3")
         /** "Yarım kalanlar" scene cards' width (16:9). */
         private const val WIDE_W = 520
         private const val OLD_TILE = "contOld"
@@ -445,9 +447,12 @@ class MainActivity : Activity() {
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable {
         holdReleaseQueued = false
+        holdLet = true
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     private var holdReleaseQueued = false
+    /** The screen was let go after a long quiet: the next key holds it again. */
+    private var holdLet = false
 
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -1166,7 +1171,7 @@ class MainActivity : Activity() {
     }
 
     /** Big outlined rank number with the poster leaning on it, as on streaming apps. */
-    private fun topCard(rank: Int, p: Pick, rowId: String): View {
+    private fun topCard(rank: Int, p: Pick, rowId: String, face: Face = faceOf(p)): View {
         val box = FrameLayout(this)
         box.clipChildren = false
         val num = ui.outline("$rank", 210, Color.argb(200, 255, 255, 255), 4)
@@ -1183,15 +1188,15 @@ class MainActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        val strip = episodeBadge(p)
+        val strip = face.strip
         strip?.let { addBadge(poster, it, episode = true) }
-        val marks = WatchMarks.of(playback, p)
+        val marks = face.left
         WatchMarks.add(ui, poster, marks, aboveStrip = strip != null)
         // "TR Dublaj" / "TR Altyazı" when this TV has seen such a source for it (TrMarks); not over a "Sırada" label.
         if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = false)
-        if (p.key in watchedNow) addWatchedMark(poster)
+        if (face.watched) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
-        Img.poster(this, ui, p, ui.u(180), img)
+        Img.poster(this, ui, p, ui.u(180), img) { ok -> if (!ok) RowFill.again(box) }
         poster.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
@@ -1220,21 +1225,7 @@ class MainActivity : Activity() {
             (if (p.placeWeeks > 1) "  ·  ${p.placeWeeks} haftadır listede" else "")
 
     private fun refreshTop() {
-        topRow.removeAllViews()
-        top10.forEachIndexed { i, p -> topRow.addView(topCard(i + 1, p, "top")) }
-        tvRow.removeAllViews()
-        top10tv.forEachIndexed { i, p -> tvRow.addView(topCard(i + 1, p, "tv")) }
-        netflixRow.removeAllViews()
-        for (p in netflixList) netflixRow.addView(topCard(p.place, p, "netflix"))
-        cinemaRow.removeAllViews()
-        for (p in cinema) cinemaRow.addView(posterCard(p, "cinema", "", p.genres.take(2).joinToString(", ")))
-        soonRow.removeAllViews()
-        for (p in soon) soonRow.addView(posterCard(p, "soon", releaseLabel(p.release), countdown(p.release)))
-        bdayRow.removeAllViews()
-        for (p in bdayList) bdayRow.addView(posterCard(p, "bday", "", "${p.years} yaşında"))
-        localRow.removeAllViews()
-        for (p in localList.filter { it.key !in skipNow }) localRow.addView(posterCard(p, "local", "", scoreLine(p)))
-        refreshLike()
+        fillPlainRows()
         refreshForYou()
         refreshOwnRows()
         refreshNewRows()
@@ -1242,7 +1233,28 @@ class MainActivity : Activity() {
         showTopRows()
     }
 
+    /** The rows that only show a list. One that is hidden holds no posters: they cost memory and time for nothing. */
+    private fun fillPlainRows() {
+        val on = plainRowsOn()
+        rowsDrawn = on
+        fun of(id: String, films: List<Pick>) = if (id in on) films else emptyList()
+        fillTop(topRow, of("top", top10), "top") { i, _ -> i + 1 }
+        fillTop(tvRow, of("tv", top10tv), "tv") { i, _ -> i + 1 }
+        fillTop(netflixRow, of("netflix", netflixList), "netflix") { _, p -> p.place }
+        fillPosters(cinemaRow, of("cinema", cinema), "cinema") { it.genres.take(2).joinToString(", ") }
+        fillPosters(soonRow, of("soon", soon), "soon", badge = { releaseLabel(it.release) }) { countdown(it.release) }
+        fillPosters(bdayRow, of("bday", bdayList).takeIf { it.size >= BDAY_MIN }.orEmpty(), "bday") { "${it.years} yaşında" }
+        fillPosters(localRow, of("local", localList).filter { it.key !in skipNow }, "local") { scoreLine(it) }
+        refreshLike("like" in on)
+    }
+
     private fun showTopRows() {
+        // A row turned on again (Ayarlar › Satırlar, the admin page): it gets its posters now.
+        if (rowsDrawn != null && rowsDrawn != plainRowsOn()) {
+            fillPlainRows()
+            refreshGenreRows()
+            return
+        }
         val on = prefs.showPicks
         val hidden = prefs.hiddenRows
         // Rows the owner switched off for everyone (admin page) stay hidden too.
@@ -1263,7 +1275,8 @@ class MainActivity : Activity() {
         seasonShelf.visibility = vis("season", seasonRow.childCount > 0)
         followShelf.visibility = vis("follow", followRow.childCount > 0)
         mineShelf.visibility = vis("mylists", mineRow.childCount > 0)
-        for ((slot, b) in ownBlocks) b.first.visibility = vis(slot, b.second.childCount > 0 && slot in prefs.ownRows)
+        val own = prefs.ownRows
+        for ((slot, b) in ownBlocks) b.first.visibility = vis(slot, b.second.childCount > 0 && slot in own)
         contShelf.visibility = vis("cont", contRow.childCount > 0)
         platShelf.visibility = vis("plat", platRow.childCount > 0 && on)
         platNewShelf.visibility = vis("platnew", platNewRow.childCount > 0)
@@ -1313,8 +1326,7 @@ class MainActivity : Activity() {
         val sig = list.joinToString("|") { it.key + it.provider + it.added }
         if (sig == platNewSig) return
         platNewSig = sig
-        platNewRow.removeAllViews()
-        for (p in list) platNewRow.addView(posterCard(p, "platnew", "", arrivedLine(p)))
+        fillPosters(platNewRow, list, "platnew") { arrivedLine(it) }
         showTopRows()
     }
 
@@ -1595,8 +1607,12 @@ class MainActivity : Activity() {
 
     private fun updateRootHeight() {
         val lp = root.layoutParams as FrameLayout.LayoutParams
-        lp.height = screenH + extraBelow(Prefs.ROWS.size)
-        root.layoutParams = lp
+        val height = screenH + extraBelow(Prefs.ROWS.size)
+        // The same height: the whole home is not measured again for nothing.
+        if (lp.height != height) {
+            lp.height = height
+            root.layoutParams = lp
+        }
         val r = rows()
         if (level > 0 && r[level - 1].first.visibility != View.VISIBLE) shiftTo(0)
     }
@@ -1608,8 +1624,54 @@ class MainActivity : Activity() {
         return h
     }
 
+    /** What a poster says about its film now: the marks on it, and in one text ([look]) whether they changed. */
+    private class Face(
+        val strip: String?, val left: WatchMarks.State?, val watched: Boolean, val playable: Boolean, val have: Boolean, val turkish: String
+    ) {
+        val look = "$strip|${left?.fraction}|${left?.episode}|${left?.finished}|$watched|$playable|$have|$turkish"
+    }
+
+    private fun faceOf(p: Pick) = Face(
+        strip = episodeBadge(p),
+        left = WatchMarks.of(playback, p),
+        watched = p.key in watchedNow,
+        playable = playback.isAvailable(p.key),
+        have = p.provider in mine || p.where.any { it in mine },
+        turkish = TrMarks.label(this, p)
+    )
+
+    /** [row] with a poster for each of [films] ([badge], [line]); posters that are still right stay as they are. */
+    private fun fillPosters(row: ViewGroup, films: List<Pick>, rowId: String, badge: (Pick) -> String = { "" }, line: (Pick) -> String) {
+        RowFill.fill(row, films.map { p ->
+            val face = faceOf(p)
+            val b = badge(p)
+            val l = line(p)
+            RowFill.Card(p, "$b|$l|${face.look}") { posterCard(p, rowId, b, l, face) }
+        })
+    }
+
+    /** The same for the rows with a big number beside each poster. */
+    private fun fillTop(row: ViewGroup, films: List<Pick>, rowId: String, rank: (Int, Pick) -> Int) {
+        RowFill.fill(row, films.mapIndexed { i, p ->
+            val face = faceOf(p)
+            val n = rank(i, p)
+            RowFill.Card(p, "$n|${face.look}") { topCard(n, p, rowId, face) }
+        })
+    }
+
+    /** Whether [id] can be on the screen: not hidden in Ayarlar › Satırlar nor from the admin page, films on. */
+    private fun rowOn(id: String, hidden: Set<String> = prefs.hiddenRows) = id !in hidden && !Remote.rowOff(id) && prefs.showPicks
+
+    /** Which of the plain film rows were on when they were last drawn (one turned on later is drawn then). */
+    private var rowsDrawn: Set<String>? = null
+
+    private fun plainRowsOn(): Set<String> {
+        val hidden = prefs.hiddenRows
+        return PLAIN_ROWS.filterTo(HashSet()) { rowOn(it, hidden) }
+    }
+
     /** Poster with an optional date badge and a line under it, for the cinema rows. */
-    private fun posterCard(p: Pick, rowId: String, badge: String, line: String): View {
+    private fun posterCard(p: Pick, rowId: String, badge: String, line: String, face: Face = faceOf(p)): View {
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -1620,14 +1682,14 @@ class MainActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.poster(this, ui, p, ui.u(180), img)
+        Img.poster(this, ui, p, ui.u(180), img) { ok -> if (!ok) RowFill.again(col) }
         if (badge.isNotEmpty()) addBadge(poster, badge)
-        else addMoneyTag(poster, p)
-        val strip = if (badge.isEmpty()) episodeBadge(p) else null
+        else if (face.have) addMoneyTag(poster)
+        val strip = if (badge.isEmpty()) face.strip else null
         strip?.let { addBadge(poster, it, episode = true) }
-        WatchMarks.add(ui, poster, WatchMarks.of(playback, p), aboveStrip = strip != null)
-        if (p.key in watchedNow) addWatchedMark(poster)
-        else if (playback.isAvailable(p.key)) addPlayableMark(poster)
+        WatchMarks.add(ui, poster, face.left, aboveStrip = strip != null)
+        if (face.watched) addWatchedMark(poster)
+        else if (face.playable) addPlayableMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
         val title = ui.text(p.title, 18, C.TEXT, 600)
         // The row's height is fixed: a long name gets a little smaller instead of sliding (TV, 16 Aralık).
@@ -1703,9 +1765,7 @@ class MainActivity : Activity() {
      * "SENDE VAR" on films on a platform whose app is on this TV: what can be watched without a new
      * subscription, at a glance.
      */
-    private fun addMoneyTag(card: FrameLayout, p: Pick) {
-        val have = (p.where + listOfNotNull(p.provider.takeIf { it.isNotEmpty() })).any { it in mine }
-        if (!have) return
+    private fun addMoneyTag(card: FrameLayout) {
         val b = ui.text("SENDE VAR", 13, C.INK, 800)
         b.letterSpacing = 0.04f
         b.background = ui.round(Color.argb(240, 255, 255, 255), D.BADGE)
@@ -2525,15 +2585,13 @@ class MainActivity : Activity() {
         GenreRows.names = genreShown.map { it.first }
         for (i in 0 until 3) {
             val row = genreCards[i]
-            row.removeAllViews()
-            val shown = genreShown.getOrNull(i) ?: continue
-            (genreShelves[i].getChildAt(0) as? TextView)?.text = genreTitles[shown.first] ?: shown.first.uppercase(tr)
-            for (p in shown.second) {
-                val bits = ArrayList<String>()
-                if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-                if (p.year.isNotEmpty()) bits.add(p.year)
-                row.addView(posterCard(p, "g${i + 1}", "", bits.joinToString("  ·  ")))
+            val shown = genreShown.getOrNull(i)?.takeIf { rowOn("g${i + 1}") }
+            if (shown == null) {
+                row.removeAllViews()
+                continue
             }
+            (genreShelves[i].getChildAt(0) as? TextView)?.text = genreTitles[shown.first] ?: shown.first.uppercase(tr)
+            fillPosters(row, shown.second, "g${i + 1}") { scoreLine(it) }
         }
         showTopRows()
     }
@@ -2693,8 +2751,7 @@ class MainActivity : Activity() {
         val sig = list.joinToString("|") { it.key }
         if (sig == recentSig) return
         recentSig = sig
-        recentRow.removeAllViews()
-        for (p in list) recentRow.addView(posterCard(p, "recent", "", scoreLine(p)))
+        fillPosters(recentRow, list, "recent") { scoreLine(it) }
         showTopRows()
     }
 
@@ -2976,11 +3033,14 @@ class MainActivity : Activity() {
     /** Apps in the side panel instead of the row; only while the film is there to take focus. */
     private fun appsSide() = prefs.appsSide && prefs.showPicks
 
+    /** What the row of apps was drawn from: the same, and it is not drawn again. */
+    private fun dockSign(keys: List<String>, side: Boolean) = keys.joinToString("|") + "#" + prefs.cardSize + "#" + side + "#" + prefs.appShape +
+        "#" + appNews.entries.joinToString("|") { it.key + ":" + it.value.second.size }
+
     private fun refreshDock(force: Boolean = false) {
         val apps = Apps.shown(this, prefs)
         val side = appsSide()
-        val sig = apps.joinToString("|") { it.key } + "#" + prefs.cardSize + "#" + side + "#" + prefs.appShape +
-            "#" + appNews.entries.joinToString("|") { it.key + ":" + it.value.second.size }
+        val sig = dockSign(apps.map { it.key }, side)
         if (!force && sig == dockSig) return
         val first = dockSig.isEmpty()
         val focusedKey = currentFocus?.tag as? String
@@ -3395,16 +3455,19 @@ class MainActivity : Activity() {
     /** "Bugün açıldı", "Dün açıldı", "5 gün önce açıldı" or "Henüz açılmadı". */
     private fun lastOpened(key: String): String {
         val t = prefs.usedAt()[key] ?: return "Henüz açılmadı"
-        val now = Calendar.getInstance()
-        val then = Calendar.getInstance()
-        then.timeInMillis = t
-        val mins = (System.currentTimeMillis() - t) / 60000L
-        val days = ((now.timeInMillis - t) / 86400000L).toInt()
+        fun noon(at: Long) = Calendar.getInstance().apply {
+            timeInMillis = at
+            set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val now = System.currentTimeMillis()
+        val mins = (now - t) / 60000L
+        // By the calendar: opened on Monday night, on Wednesday it is two days ago, not "dün".
+        val days = Math.round((noon(now) - noon(t)) / 86400000.0).toInt()
         return when {
             mins < 1 -> "Az önce açıldı"
             mins < 60 -> "$mins dakika önce açıldı"
-            now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR) && days < 1 -> "Bugün açıldı"
-            days <= 1 -> "Dün açıldı"
+            days <= 0 -> "Bugün açıldı"
+            days == 1 -> "Dün açıldı"
             days < 30 -> "$days gün önce açıldı"
             else -> "Uzun süredir açılmadı"
         }
@@ -3696,7 +3759,8 @@ class MainActivity : Activity() {
 
     private fun refreshShelf() {
         val list = prefs.watchlist
-        val sig = list.joinToString("|") { it.key } + "#" + Episodes.version
+        // With the one put first: chosen while it was first already, its "SIRADAKİ" card did not come.
+        val sig = list.joinToString("|") { it.key } + "#" + Episodes.version + "#" + prefs.listNext
         if (sig == shelfSig) return
         shelfSig = sig
         shelfRow.removeAllViews()
@@ -3887,7 +3951,7 @@ class MainActivity : Activity() {
         }
         into.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         Img.run(this) {
-            Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/w780$path", into) { true }
+            if (width >= Img.TINY_FROM) Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/w780$path", into) { true }
             val bmp = Net.bitmap("https://image.tmdb.org/t/p/w780$path", width, true)
             runOnUiThread {
                 if (bmp != null) {
@@ -3966,7 +4030,8 @@ class MainActivity : Activity() {
         if (id in OwnRows.SLOTS) tidy.add("Bu satırı kaldır" to { closeMenu(false); dropOwnRow(id) })
         if (id == "list") {
             // Tidy Listem in one press: what you watched, and what has waited over a month.
-            val watched = prefs.watchlist.filter { it.key in prefs.watched }
+            val seen = prefs.watched
+            val watched = prefs.watchlist.filter { it.key in seen }
             val added = prefs.listAdded
             val month = System.currentTimeMillis() - 30 * 86400_000L
             val old = prefs.watchlist.filter { (added[it.key] ?: Long.MAX_VALUE) < month }
@@ -4252,7 +4317,7 @@ class MainActivity : Activity() {
         (col as ViewGroup).getChildAt(0).rotation = 0f
         val keys = currentKeys()
         prefs.order = keys + prefs.order.filter { it !in keys }
-        dockSig = keys.joinToString("|") + "#" + prefs.cardSize
+        dockSig = dockSign(keys, appsSide())
         hint.animate().alpha(0f).setDuration(D.FAST).withEndAction { hint.visibility = View.GONE }.start()
     }
 
@@ -4350,6 +4415,8 @@ class MainActivity : Activity() {
             return true
         }
         resetIdle()
+        // Somebody is here again: the release of a quiet spell (a menu left open) does not come in their middle.
+        if (holdReleaseQueued || holdLet) holdScreen()
         if (event.action == KeyEvent.ACTION_DOWN && movingRow == null && moving == null) {
             // Right closes the side panel only from its right column (in the grid it moves across).
             if (sidePanel != null && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -4446,6 +4513,7 @@ class MainActivity : Activity() {
     private fun holdScreen() {
         handler.removeCallbacks(holdRelease)
         holdReleaseQueued = false
+        holdLet = false
         if (prefs.saverMin > 0 && prefs.saverHoldMin != 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -4501,7 +4569,7 @@ class MainActivity : Activity() {
             pickIndex = 0
             showPick()
         } else picks.getOrNull(pickIndex)?.let { p -> front?.let(Img::bitmapOf)?.let { saverOn(p, it) } ?: saverWords.say(p, saverSaid(p), 0) }
-        content.animate().alpha(0f).setDuration(1400).start()
+        content.animate().alpha(0f).setStartDelay(0).setDuration(1400).start()
         tintTo(0)
         ambient.visibility = View.VISIBLE
         ambient.animate().alpha(1f).setStartDelay(600).setDuration(1200).start()
@@ -4637,7 +4705,7 @@ class MainActivity : Activity() {
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
-            content.animate().alpha(0f).setDuration(300).start()
+            content.animate().alpha(0f).setStartDelay(0).setDuration(300).start()
         }
     }
 
@@ -4703,7 +4771,7 @@ class MainActivity : Activity() {
         shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
         suitShade(500)
         if (!wakeUp()) {
-            content.animate().alpha(1f).setDuration(500).start()
+            content.animate().alpha(1f).setStartDelay(0).setDuration(500).start()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(D.MED)
                 .withEndAction { if (!idle) ambient.visibility = View.GONE }.start()
         }
@@ -4965,8 +5033,11 @@ class MainActivity : Activity() {
                     netflixList = netflix
                 }
                 if (digital.isNotEmpty()) digitalList = digital.sortedBy { it.digital }
-                refreshPlatforms()
+                // Before any poster is drawn: "SENDE VAR" reads it ("Platformlara yeni gelenler" came without it).
                 mine = have
+                // A fresh list while the remote is down on a poster: it stays on that film.
+                val spot = FocusKeep.save(this)
+                refreshPlatforms()
                 if (top.isNotEmpty() || topTv.isNotEmpty() || nowList.isNotEmpty() || soonList.isNotEmpty()) {
                     top10 = top
                     top10tv = topTv
@@ -4984,6 +5055,7 @@ class MainActivity : Activity() {
                     refreshGenreRows()
                 }
                 refreshShelf()
+                if (spot != null && FocusKeep.save(this)?.key != spot.key) FocusKeep.restore(this, spot)
                 refreshReminder()
                 if (list.isNotEmpty()) {
                     hideSkeleton()
@@ -5216,8 +5288,8 @@ class MainActivity : Activity() {
         forYouSig = sig
         forYou = list
         forYouWhy = list.associate { it.pick.key to it.long }
-        forYouRow.removeAllViews()
-        for (o in list) forYouRow.addView(posterCard(o.pick, "foryou", "", o.short))
+        val short = list.associate { it.pick.key to it.short }
+        fillPosters(forYouRow, list.map { it.pick }, "foryou") { short[it.key].orEmpty() }
     }
 
     /**
@@ -5248,7 +5320,9 @@ class MainActivity : Activity() {
             (block.first.getChildAt(0) as? TextView)?.text = row.title
             Perf.later("own-$slot") {
                 OwnRows.films(applicationContext, slot, row) { films ->
-                    val list = films.filter { !Remote.isHidden(it) && it.poster.isNotEmpty() && it.key !in prefs.watched && it.key !in prefs.disliked.keys }.take(20)
+                    val watched = prefs.watched
+                    val disliked = prefs.disliked.keys
+                    val list = films.filter { !Remote.isHidden(it) && it.poster.isNotEmpty() && it.key !in watched && it.key !in disliked }.take(20)
                     runOnUiThread { showOwnRow(slot, row, list) }
                 }
             }
@@ -5299,8 +5373,10 @@ class MainActivity : Activity() {
             }
         }
         val watchLater = prefs.watchlist.mapTo(HashSet()) { it.key } + prefs.reminders.mapTo(HashSet()) { it.key }
+        val disliked = prefs.disliked.keys
+        val watched = prefs.watched
         val follow = Follow.works(this)
-            .filter { !Remote.isHidden(it.pick) && it.pick.key !in prefs.disliked.keys && it.pick.key !in prefs.watched }
+            .filter { !Remote.isHidden(it.pick) && it.pick.key !in disliked && it.pick.key !in watched }
             .filter { it.pick.key !in watchLater }
             .distinctBy { it.pick.key }
             .take(20)
@@ -5362,7 +5438,7 @@ class MainActivity : Activity() {
     }
 
     /** Films like the liked ones (their own "similar" lists), not watched, turned down or liked already. */
-    private fun refreshLike() {
+    private fun refreshLike(on: Boolean) {
         val liked = prefs.liked.keys
         val pool = (allPicks + top10 + top10tv + cinema + genrePools.flatMap { it.second } + platformList + localList + history)
         val seen = HashSet<String>()
@@ -5372,8 +5448,7 @@ class MainActivity : Activity() {
             for (s in p.similar) if (s.poster.isNotEmpty() && s.key !in skipNow && s.key !in liked) out.add(s)
         }
         likeList = out.distinctBy { it.key }.take(14)
-        likeRow.removeAllViews()
-        for (p in likeList) likeRow.addView(posterCard(p, "like", "", scoreLine(p)))
+        fillPosters(likeRow, if (on && likeList.size >= 4) likeList else emptyList(), "like") { scoreLine(it) }
     }
 
     /** A platform the user picked in Platformlarım, or (none picked) one whose app is on this TV. */
@@ -6194,6 +6269,7 @@ class MainActivity : Activity() {
                     // Came back online: fill anything that failed to load.
                     if (prefs.showPicks && (picks.isEmpty() || picksMissed)) startPicks()
                     if (prefs.weather && weatherBox.visibility != View.VISIBLE) loadWeather()
+                    Img.again()
                 }
             }
 

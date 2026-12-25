@@ -199,6 +199,33 @@ class SettingsOrderTest {
         assertFalse(prefs.playSpeakerMode || prefs.playSoundCharacter)
     }
 
+    /** "Ayarları sıfırla": the player's own store and what stands in memory go back with the rest. */
+    @Test fun everythingGoesBackWhole() {
+        LeXiaNuvio.setNextEpisodeAuto(a, false)
+        LeXiaNuvio.setNightMode(a, "strong")
+        prefs.dnsMode = 1
+        com.nuvio.tv.LeXiaDns.mode = 1
+        com.nuvio.tv.LeXiaCinema.enabled = false
+        SettingsActivity::class.java.getDeclaredMethod("resetAll").apply { isAccessible = true }.invoke(a)
+        (a.get("playerWrites") as java.util.concurrent.ExecutorService).submit { }.get()
+        assertTrue(LeXiaNuvio.nextEpisodeAuto(a))
+        assertEquals("off", LeXiaNuvio.nightMode(a))
+        assertEquals(0, prefs.dnsMode)
+        assertEquals(0, com.nuvio.tv.LeXiaDns.mode)
+        assertTrue(com.nuvio.tv.LeXiaCinema.enabled)
+    }
+
+    @Test fun okTwiceOpensAPageOnce() {
+        Fx.lite = false
+        row("Oynatma").let { it.requestFocus(); it.performClick(); it.performClick() }
+        idle(1_000)
+        assertEquals("Oynatma", here)
+        assertEquals(2, stack.size)
+        a.onBackPressed()
+        idle(1_000)
+        assertEquals("Ayarlar", here)
+    }
+
     /** The cinema corner was a switch beside the two rows it hides: it is those two rows now. */
     @Test fun theCinemaCornerIsItsTwoRows() {
         a.getSharedPreferences("launcher", 0).edit().putBoolean("cinema", false).commit()

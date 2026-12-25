@@ -214,12 +214,14 @@ class WatchHistoryActivity : Activity() {
             } catch (_: Throwable) {
             }
             val list = history.entries()
+            // The taste behind it is worked out here, not while the page comes.
+            val line = monthLine(list)
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 entries = list
                 // The first tab with something in it: what was left half way, else Listem.
                 if (tab.isEmpty()) tab = if (leftOff().isNotEmpty()) "left" else if (prefs.watchlist.isNotEmpty()) "list" else "left"
-                summary.text = monthLine()
+                summary.text = line
                 val spot = FocusKeep.save(this)
                 buildTabs()
                 show()
@@ -232,7 +234,7 @@ class WatchHistoryActivity : Activity() {
         Pointer.handle(this, ev) || super.dispatchGenericMotionEvent(ev)
 
     /** "Bu ay 6 film, 14 bölüm izledin." */
-    private fun monthLine(): String {
+    private fun monthLine(entries: List<WatchHistory.Entry>): String {
         val start = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
         }.timeInMillis
@@ -243,24 +245,33 @@ class WatchHistoryActivity : Activity() {
         val parts = listOfNotNull("$films film".takeIf { films > 0 }, "$episodes bölüm".takeIf { episodes > 0 })
         val line = if (parts.isEmpty()) "${name.replaceFirstChar { it.titlecase(tr) }} ayında henüz bir şey bitirmedin."
         else "Bu ay ${parts.joinToString(", ")} izledin."
-        return journey().let { if (it.isEmpty()) line else "$line   $it" }
+        return journey(entries).let { if (it.isEmpty()) line else "$line   $it" }
     }
 
     /**
      * The viewing journey in a few words, only what is true and worth saying: a genre clearly on the
      * rise, a genre new this month, the series under way, a round number of films. No badges, no streaks.
      */
-    private fun journey(): String {
+    private fun journey(entries: List<WatchHistory.Entry>): String {
         val bits = ArrayList<String>()
         Taste.rising(this).firstOrNull()?.let { bits.add("Son ayda ${it.lowercase(tr)} türüne ilgin arttı") }
         Taste.discovered(this).firstOrNull { bits.isEmpty() || !bits[0].contains(it.lowercase(tr)) }
             ?.let { bits.add("Yeni keşfin: ${it.lowercase(tr)}") }
         val now = System.currentTimeMillis()
-        val going = series().count { now - it.playedAt < 30L * 24 * 60 * 60 * 1000 }
+        val going = entries.count { it.pick.isSeries && now - it.playedAt < 30L * 24 * 60 * 60 * 1000 }
         if (going > 0) bits.add("$going dizi sürüyor")
         val films = entries.count { !it.pick.isSeries && it.finishedAt > 0 }
         if (films >= 25 && bits.size < 3) bits.add("Bugüne kadar $films film bitirdin")
         return bits.take(3).joinToString("  ·  ")
+    }
+
+    /** The line again after a correction, worked out away from the screen. */
+    private fun tellMonth() {
+        val list = entries
+        looks.execute {
+            val line = monthLine(list)
+            runOnUiThread { if (!isFinishing && entries === list) summary.text = line }
+        }
     }
 
     private fun stateOf(e: WatchHistory.Entry) = WatchMarks.of(store, e.pick)
@@ -440,6 +451,14 @@ class WatchHistoryActivity : Activity() {
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
     private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()).joinToString("  ·  ")
 
+    /** "12 Kasım'da izledin"; with its year once that is over: "12 Kasım 2025'te izledin". */
+    private fun finishedLine(at: Long): String {
+        val year = Calendar.getInstance().apply { timeInMillis = at }.get(Calendar.YEAR)
+        val old = year != Calendar.getInstance().get(Calendar.YEAR)
+        val day = java.text.SimpleDateFormat(if (old) "d MMMM yyyy" else "d MMMM", tr).format(java.util.Date(at))
+        return day + (if (old) PersonActivity.yearIn("$year") else suffix(at)) + " izledin"
+    }
+
     private fun lineOf(e: WatchHistory.Entry): String {
         val last = store.last(e.pick.key)
         fun left(key: String): String? {
@@ -454,7 +473,7 @@ class WatchHistoryActivity : Activity() {
                 ?: left(last)
                 ?: about(e.pick)
             "remind" -> releaseLine(e.pick)
-            "done" -> java.text.SimpleDateFormat("d MMMM", tr).format(java.util.Date(e.finishedAt)) + suffix(e.finishedAt) + " izledin"
+            "done" -> finishedLine(e.finishedAt)
             "series" -> {
                 val m = EPISODE.find(last) ?: return "Henüz bölüm izlenmedi"
                 val s = m.groupValues[1].toInt()
@@ -627,7 +646,7 @@ class WatchHistoryActivity : Activity() {
             val acts = ArrayList<() -> Unit>()
             fun redraw() {
                 entries = history.entries()
-                summary.text = monthLine()
+                tellMonth()
                 buildTabs()
                 show()
             }

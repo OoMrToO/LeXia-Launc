@@ -72,7 +72,7 @@ class BrightPictureTest {
     private fun films(grey: Int): List<Pick> {
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(grey, grey, grey)); setHasAlpha(false) }
         val list = (1..12).map { n ->
-            val url = "https://image.tmdb.org/t/p/original/tek$grey-$n.png"
+            val url = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/tek$grey-$n.png"
             File(Net.diskCache, url.hashCode().toUInt().toString(16) + "_" + url.length).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             Pick(title = "Film $n", meta = "", overview = "Uzak bir gezegende iki aile yıllar sonra yeniden karşı karşıya gelir. Kimse geri adım atmaz.", backdrop = "/tek$grey-$n.png",
                 reason = "", trailer = "abcdefghijk", logo = "", imdb = 7.8, year = "2026", genres = listOf("Dram"), runtime = 120, poster = "/a$n.jpg", id = 950_000 + n,

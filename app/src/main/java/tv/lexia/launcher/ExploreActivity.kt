@@ -12,7 +12,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.nuvio.tv.LeXiaLogo
 import org.json.JSONObject
 import java.util.Locale
 
@@ -90,7 +89,6 @@ class ExploreActivity : Activity() {
     private var chips: LinearLayout? = null
     private val playback by lazy { MediaPlaybackStore(this) }
     /** Posters come in four at a time, not all at once. */
-    private val pool = Workers.fixed(4)
     @Volatile private var gen = 0
 
     /** Titles already on the Filmler/Diziler page (keys), so a later row leaves them out; null elsewhere. */
@@ -186,6 +184,8 @@ class ExploreActivity : Activity() {
         }
 
         private const val MAX = 30
+        /** The longest "Süz" waits for the titles' countries and languages. */
+        private const val LEARN_MS = 15_000L
         /** Rows the screen can show when a tab opens: built at once ([LaterCards] brings the others). */
         private const val FIRST_ROWS = 2
         /** Rows that come by themselves once the remote rests; past them only as it nears them. */
@@ -206,27 +206,17 @@ class ExploreActivity : Activity() {
         private const val ROOM = 400
     }
 
-    /** Picture loading; after leaving (the pool is shut) a late request is dropped, not a crash. */
-    private fun runPool(job: () -> Unit) {
-        try {
-            pool.execute(job)
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        pool.shutdownNow()
         opener?.release()
         if (::stage.isInitialized) stage.release()
     }
 
     override fun onPause() {
         super.onPause()
-        // Leaving Keşfet: its trailer player and picture loading go now, before the home screen
+        // Leaving Keşfet: its trailer player goes now, before the home screen
         // starts its own (TV, 29 Kasım: a freeze on the way out).
         if (isFinishing) {
-            pool.shutdownNow()
             opener?.release()
             if (::stage.isInitialized) stage.release()
         } else {
@@ -815,7 +805,7 @@ class ExploreActivity : Activity() {
             // What "Akıllı bul" was: ready-made searches, now inside Süz (one button less on the page).
             "Hazır seçimler" to (smart?.first ?: if (kind == "tv") "Az bilinenler, komediler, yerliler…" else "Kısa filmler, az bilinenler, komediler…")
         )
-        Dialogs.list(this, "Süz", rows, subtitle = if (kind == "tv") "Diziler" else "Filmler", icon = R.drawable.ic_search) { i ->
+        Dialogs.list(this, "Süz", rows, subtitle = if (kind == "tv") "Diziler" else "Filmler", icon = R.drawable.ic_tune) { i ->
             if (i == rows.lastIndex) chooseSmart() else openFilter(i, reopen = true)
         }
     }
@@ -884,10 +874,7 @@ class ExploreActivity : Activity() {
                     val names = listOf("Tüm ülkeler", "Türkiye", "ABD", "Birleşik Krallık", "Fransa", "Almanya", "İtalya", "İspanya", "Japonya", "Güney Kore", "Hindistan", "Kanada", "Avustralya")
                     Dialogs.chooseOne(this, "Yapım ülkesi", names, codes.indexOf(country).coerceAtLeast(0)) { selected ->
                         country = codes[selected]
-                        if (country.isEmpty()) apply() else Thread {
-                            all.filter { ofKind(it) && it.id > 0 }.forEach { item -> runCatching { TmdbDiscover.countries(kind, item.id) } }
-                            runOnUiThread { if (!isFinishing && !isDestroyed) apply() }
-                        }.start()
+                        if (country.isEmpty()) apply() else learn(all.filter { ofKind(it) && it.id > 0 && !TmdbDiscover.knowsCountries(kind, it.id) }, ::apply)
                     }
                 }
                 9, 10 -> {
@@ -910,12 +897,8 @@ class ExploreActivity : Activity() {
                     val codes = LANGS.map { it.first }
                     Dialogs.chooseOne(this, "Dil (özgün)", listOf("Tüm diller") + LANGS.map { it.second }, codes.indexOf(language) + 1) { selected ->
                         language = if (selected == 0) "" else codes[selected - 1]
-                        if (language.isEmpty()) apply() else Thread {
-                            // The language is on each title's TMDB page, read once (as for the country).
-                            all.filter { ofKind(it) && it.id > 0 && TmdbDiscover.language(kind, it.id) == null }
-                                .forEach { item -> runCatching { TmdbDiscover.countries(kind, item.id) } }
-                            runOnUiThread { if (!isFinishing && !isDestroyed) apply() }
-                        }.start()
+                        // The language is on each title's TMDB page, read once (as for the country).
+                        if (language.isEmpty()) apply() else learn(all.filter { ofKind(it) && it.id > 0 && TmdbDiscover.language(kind, it.id) == null }, ::apply)
                     }
                 }
                 12 -> Dialogs.chooseOne(this, "Kalite", listOf("Tümü", "Yalnızca 4K bulunanlar"), if (only4k) 1 else 0) {
@@ -930,6 +913,28 @@ class ExploreActivity : Activity() {
             }
         }
     }
+
+    /**
+     * The country and language of [titles] from their TMDB pages, six at a time (one after another the page
+     * stood still for up to a minute without a word), then [done]. Those that did not come in time are left out.
+     */
+    private fun learn(titles: List<Pick>, done: () -> Unit) {
+        if (titles.isEmpty()) return done()
+        Glass.toast(this, "${titles.size} yapıma bakıyorum…")
+        val asked = kind
+        val turn = ++learning
+        Thread {
+            val lanes = Workers.fixed(6)
+            for (p in titles) lanes.execute { runCatching { TmdbDiscover.countries(asked, p.id) } }
+            lanes.shutdown()
+            try { lanes.awaitTermination(LEARN_MS, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { }
+            lanes.shutdownNow()
+            // Another choice, or another tab, meanwhile: that one has the page.
+            runOnUiThread { if (!isFinishing && !isDestroyed && turn == learning && asked == kind) done() }
+        }.start()
+    }
+
+    private var learning = 0
 
     /**
      * "Akıllı bul": ready-made searches over every film and series TMDB knows (not only today's
@@ -964,7 +969,7 @@ class ExploreActivity : Activity() {
         options.add(Triple("Yerli yapımlar", "Türkiye'nin en sevilenleri", { pg ->
             TmdbDiscover.discover(kind, pg, mapOf("with_origin_country" to "TR", "vote_count.gte" to "30", "sort_by" to "popularity.desc"))
         }))
-        Dialogs.list(this, "Akıllı bul", options.map { it.first to it.second }, if (tv) "Diziler" else "Filmler", R.drawable.ic_dice) { i ->
+        Dialogs.list(this, "Hazır seçimler", options.map { it.first to it.second }, if (tv) "Diziler" else "Filmler", R.drawable.ic_dice) { i ->
             val (title, _, fetch) = options[i]
             Glass.toast(this, "$title aranıyor…")
             Thread {
@@ -1939,15 +1944,7 @@ class ExploreActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        img.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
-        val g = gen
-        runPool {
-            // A filter changed meanwhile: this card is gone, skip its poster.
-            if (isFinishing || g != gen) return@runPool
-            Img.tinyFirst(this, p.poster, "https://image.tmdb.org/t/p/w342" + p.poster, img) { g == gen }
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w342" + p.poster, ui.u(cw), true)
-            runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
-        }
+        loadInto(img, "w342", p.poster, cw)
         val seen = WatchMarks.dress(ui, poster, p, playback, watchedKeys, topFree = !tvChannel.containsKey(seenKey(p)))
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
@@ -1995,16 +1992,19 @@ class ExploreActivity : Activity() {
         return col
     }
 
-    /** The image under [path] (TMDB), into [img], four at a time; skipped if the page changed meanwhile. */
+    /**
+     * The image under [path] (TMDB), into [img], in the pictures' own queue and memory: a poster the home screen has
+     * shown is there at once (until 25 Aralık every one was read and decoded again here); not if the page changed meanwhile.
+     */
     private fun loadInto(img: ImageView, size: String, path: String, width: Int) {
-        img.setImageDrawable(Fx.Shimmer(C.CARD, 0f))
         val g = gen
-        runPool {
-            if (isFinishing || g != gen) return@runPool
-            Img.tinyFirst(this, path, "https://image.tmdb.org/t/p/$size$path", img) { g == gen }
-            val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", ui.u(width), true)
-            runOnUiThread { if (b != null && !isFinishing && g == gen) Fx.fadeIn(img, b) }
-        }
+        Img.load(this, size, path, ui.u(width), img, wanted = { g == gen })
+    }
+
+    /** A card's title logo into [logo], light enough to see; [came] when it is in. */
+    private fun loadLogo(logo: ImageView, path: String, width: Int, came: () -> Unit) {
+        val g = gen
+        Img.load(this, "w300", path, ui.u(width), logo, opaque = false, logo = true, wanted = { g == gen }) { if (it && !isFinishing) came() }
     }
 
     /** A scene card (16:9): the film's picture, its logo or name over the bottom, the bar where it was left. */
@@ -2019,7 +2019,7 @@ class ExploreActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        loadInto(img, "w1280", p.backdrop, WIDE_W)
+        loadInto(img, "w780", p.backdrop, WIDE_W)
         val shade = View(this)
         shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
         box.addView(shade, ui.fl(ui.match, ui.u(130), Gravity.BOTTOM))
@@ -2037,16 +2037,9 @@ class ExploreActivity : Activity() {
             val llp = ui.fl(ui.u(220), ui.u(70), Gravity.BOTTOM or Gravity.START)
             llp.setMargins(ui.u(18), 0, 0, ui.u(22))
             box.addView(logo, llp)
-            val g = gen
-            runPool {
-                if (isFinishing || g != gen) return@runPool
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$path", ui.u(220), false)?.let(LeXiaLogo::lit)
-                runOnUiThread {
-                    if (b == null || isFinishing || g != gen) return@runOnUiThread
-                    logo.setImageBitmap(b)
-                    logo.visibility = View.VISIBLE
-                    name.visibility = View.GONE
-                }
+            loadLogo(logo, path, 220) {
+                logo.visibility = View.VISIBLE
+                name.visibility = View.GONE
             }
         }
         val seen = WatchMarks.dress(ui, box, p, playback, watchedKeys, topFree = !tvChannel.containsKey(seenKey(p)))
@@ -2296,16 +2289,7 @@ class ExploreActivity : Activity() {
         box.addView(name, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { bottomMargin = band + ui.u(14); leftMargin = ui.u(14); rightMargin = ui.u(14) })
         var hasLogo = false
         p.logo.takeIf { it.isNotEmpty() }?.let { lp ->
-            val g = gen
-            runPool {
-                if (isFinishing || g != gen) return@runPool
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$lp", ui.u(200), false)?.let(LeXiaLogo::lit)
-                runOnUiThread {
-                    if (b == null || isFinishing || g != gen) return@runOnUiThread
-                    logo.setImageBitmap(b)
-                    hasLogo = true
-                }
-            }
+            loadLogo(logo, lp, 200) { hasLogo = true }
         }
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(listOf(p.year.take(4), p.genres.firstOrNull().orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  "), 17, C.TEXT3, 500)
@@ -2320,7 +2304,7 @@ class ExploreActivity : Activity() {
                 .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             else img.animate().scaleX(1f).scaleY(1f).setDuration(if (f) 0 else 400).start()
             val words = if (hasLogo) logo else name
-            (if (hasLogo) name else logo).alpha = 0f
+            (if (hasLogo) name else logo).let { it.animate().cancel(); it.alpha = 0f }
             words.animate().cancel()
             words.animate().alpha(if (f) 1f else 0f).setStartDelay(if (f) 250 else 0).setDuration(if (f) 600 else 200).start()
             if (f) stage.focusOn(p)
