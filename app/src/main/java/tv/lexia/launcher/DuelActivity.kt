@@ -186,6 +186,7 @@ class DuelActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
+        box.contentDescription = p.title
         val t = ui.text(p.title, 36, C.TEXT, 800)
         Img.load(this, "w780", p.backdrop, ui.u(620), img) { ok ->
             if (!ok) return@load

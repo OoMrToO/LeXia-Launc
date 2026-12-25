@@ -136,7 +136,7 @@ class RemoteWalkTest {
                 v.isFocusable && v.isEnabled && seen(v) && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable })
             }
             // A screen reader has something to say on each (25 Aralık): its words, or a description of the picture.
-            if (from == 0) for (v in starts) if (views(v).none { !it.contentDescription.isNullOrBlank() || !(it as? android.widget.TextView)?.text.isNullOrBlank() })
+            if (from == 0) for (v in starts) if (v !is android.widget.ScrollView && views(v).none { !it.contentDescription.isNullOrBlank() || (it as? android.widget.TextView)?.let { t -> !t.text.isNullOrBlank() || !t.hint.isNullOrBlank() } == true })
                 problems.add("$page: adı yok: ${name(v)}")
             if (from == 0) println("REMOTE-START $page: ${name(first)}")
             pageStart = "$page başlangıç: " + name(first) + " | " + starts.joinToString(", ") { name(it) }

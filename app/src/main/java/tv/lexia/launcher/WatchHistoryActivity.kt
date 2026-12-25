@@ -600,6 +600,7 @@ class WatchHistoryActivity : Activity() {
             if (f) showHero(e, poster)
         }
         poster.setTag(R.id.lexia_pick, p)
+        poster.contentDescription = p.title
         poster.setOnClickListener { play(e, poster) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {

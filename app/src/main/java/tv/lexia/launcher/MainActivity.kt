@@ -1212,6 +1212,7 @@ class MainActivity : Activity() {
             }
         }
         poster.setTag(R.id.lexia_pick, p)
+        poster.contentDescription = p.title
         poster.setOnClickListener { openDetail(p, poster, img) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
@@ -1518,6 +1519,7 @@ class MainActivity : Activity() {
             }
         }
         box.setTag(R.id.lexia_pick, p)
+        box.contentDescription = p.title
         box.setOnClickListener { openDetail(p, box, img) }
         box.isLongClickable = true
         box.setOnLongClickListener {
@@ -1720,6 +1722,7 @@ class MainActivity : Activity() {
             }
         }
         poster.setTag(R.id.lexia_pick, p)
+        poster.contentDescription = p.title
         poster.setOnClickListener { openDetail(p, poster, img) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
@@ -3917,6 +3920,7 @@ class MainActivity : Activity() {
         }
         // OK opens the film (TV, 29 Kasım: it only opened a menu); the menu is on a long press.
         card.setTag(R.id.lexia_pick, p)
+        card.contentDescription = p.title
         card.setOnClickListener { openDetail(p, card, img) }
         card.setTag(R.id.lexia_menu, Runnable {
             showMenu(

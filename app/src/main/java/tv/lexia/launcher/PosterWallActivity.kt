@@ -315,6 +315,7 @@ class PosterWallActivity : Activity() {
             }
         }
         box.setTag(R.id.lexia_pick, p)
+        box.contentDescription = p.title
         box.setOnClickListener { DetailActivity.grow(this, p, box, DetailActivity.rowAround(box)) }
         return c
     }

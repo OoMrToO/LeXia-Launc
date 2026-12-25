@@ -679,6 +679,7 @@ class SearchActivity : Activity() {
             }
         }
         poster.setTag(R.id.lexia_pick, p)
+        poster.contentDescription = p.title
         poster.setOnClickListener {
             if (keep) remember()
             DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster))

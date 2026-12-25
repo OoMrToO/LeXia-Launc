@@ -562,6 +562,7 @@ class PlatformMonthActivity : Activity() {
         WatchMarks.dress(ui, box, p, playback, watchedKeys, found = false, narrow = true)
         box.layoutParams = ui.ll(ui.u(150), ui.u(225), right = 18)
         box.isFocusable = true
+        box.contentDescription = p.title
         return box
     }
 

@@ -1992,6 +1992,7 @@ class ExploreActivity : Activity() {
             } else opener?.leave(poster)
         }
         poster.setTag(R.id.lexia_pick, p)
+        poster.contentDescription = p.title
         poster.setOnClickListener { DetailActivity.grow(this, p, opener?.open ?: poster, DetailActivity.rowAround(poster)) }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
@@ -2065,6 +2066,7 @@ class ExploreActivity : Activity() {
             if (f) stage.focusOn(p)
         }
         box.setTag(R.id.lexia_pick, p)
+        box.contentDescription = p.title
         box.setOnClickListener { DetailActivity.grow(this, p, box, DetailActivity.rowAround(box)) }
         col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_H)))
         col.addView(sub, ui.ll(ui.u(WIDE_W), ui.wrap, top = 12))
@@ -2319,6 +2321,7 @@ class ExploreActivity : Activity() {
             if (f) stage.focusOn(p)
         }
         box.setTag(R.id.lexia_pick, p)
+        box.contentDescription = p.title
         box.setOnClickListener { open() }
         col.addView(box, ui.ll(w, ui.u(SCENE_H)))
         col.addView(sub, ui.ll(w, ui.wrap, top = 12))
