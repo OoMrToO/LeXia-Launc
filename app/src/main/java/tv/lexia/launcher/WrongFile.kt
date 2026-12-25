@@ -25,12 +25,13 @@ internal object WrongFile {
         title: String,
         year: String,
         expectedSeason: Int? = null,
-        expectedEpisode: Int? = null
+        expectedEpisode: Int? = null,
+        isEpisode: Boolean = false
     ): Boolean {
         if (name.isBlank()) return false
         // The provider's video id may be opaque (not "tt…:season:episode"). The caller still
         // knows the selected episode; prefer those coordinates over parsing the provider id.
-        val coordinates = if (expectedSeason != null && expectedSeason > 0 &&
+        val coordinates = if (expectedSeason != null && expectedSeason >= 0 &&
             expectedEpisode != null && expectedEpisode > 0) expectedSeason to expectedEpisode
         else Regex(""":(\d+):(\d+)$""").find(key)?.let {
             it.groupValues[1].toInt() to it.groupValues[2].toInt()
@@ -47,6 +48,8 @@ internal object WrongFile {
             found ?: return false
             return found.first != coordinates.first || coordinates.second !in found.second
         }
+        // A series episode with no reliable coordinates is inconclusive; don't treat it as a film.
+        if (isEpisode) return false
         // A film: an episode's file is never it.
         if (ep != null) return true
         val want = year.take(4).toIntOrNull() ?: return false
