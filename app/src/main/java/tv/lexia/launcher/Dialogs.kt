@@ -15,7 +15,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Toast
 
 /** Small TV-friendly input dialogs. */
@@ -80,7 +79,7 @@ object Dialogs {
         val t = ui.text(text, if (long) 19 else 23, C.TEXT2, 400)
         t.setLineSpacing(0f, 1.25f)
         if (long) {
-            val scroll = ScrollView(a)
+            val scroll = GlidePage(a)
             scroll.isVerticalScrollBarEnabled = false
             // Focusable, so the arrows scroll the text before they move on to the buttons.
             scroll.isFocusable = true
@@ -243,7 +242,7 @@ object Dialogs {
             if (i == current || (focus == null && current !in rows.indices)) focus = row
         }
         // Long lists scroll; the window never grows past the screen.
-        val scroll = ScrollView(a)
+        val scroll = GlidePage(a)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false

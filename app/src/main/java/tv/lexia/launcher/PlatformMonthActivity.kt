@@ -202,6 +202,7 @@ class PlatformMonthActivity : Activity() {
         body.clipChildren = false
         body.clipToPadding = false
         frame.addView(body, ui.fl(ui.match, ui.match))
+        Hall(body, dims = false)
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -339,7 +340,7 @@ class PlatformMonthActivity : Activity() {
         posters.clipChildren = false
         posters.clipToPadding = false
         posters.setPadding(ui.u(6), ui.u(24), ui.u(60), ui.u(10))
-        val row = android.widget.HorizontalScrollView(this)
+        val row = GlideRow(this)
         row.isHorizontalScrollBarEnabled = false
         row.clipChildren = false
         row.clipToPadding = false
@@ -420,7 +421,7 @@ class PlatformMonthActivity : Activity() {
             tabs.addView(chip.first, ui.ll(ui.wrap, ui.u(70), right = 16))
             chips.add(chip)
         }
-        val tabScroll = android.widget.HorizontalScrollView(this)
+        val tabScroll = GlideRow(this)
         tabScroll.isHorizontalScrollBarEnabled = false
         tabScroll.clipChildren = false
         tabScroll.clipToPadding = false

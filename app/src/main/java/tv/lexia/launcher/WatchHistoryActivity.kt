@@ -13,7 +13,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Calendar
 import java.util.Locale
@@ -160,14 +159,16 @@ class WatchHistoryActivity : Activity() {
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
-        grid.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(80))
-        val scroll = ScrollView(this)
+        // The room under it lets the last row stand at the top as the others do (RowPage).
+        grid.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(260))
+        val scroll = RowPage(this, ui.u(10))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
         page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -20, right = -20, weight = 1f))
+        Hall(page, grid)
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.

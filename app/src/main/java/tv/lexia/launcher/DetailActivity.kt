@@ -13,10 +13,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -142,7 +140,7 @@ class DetailActivity : Activity() {
     private lateinit var notBtn: LinearLayout
     /** The page's own name (when there is no logo), in the film's light. */
     private var pageTitle: TextView? = null
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: GlidePage
     private lateinit var hero: View
     private lateinit var frame: FrameLayout
     private lateinit var back: ImageView
@@ -292,16 +290,16 @@ class DetailActivity : Activity() {
         behind.addView(shade, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
 
-        scroll = ScrollView(this)
+        scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.isSmoothScrollingEnabled = true
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
         col.setPadding(ui.u(110), 0, ui.u(110), ui.u(70))
         scroll.addView(col)
         frame.addView(scroll, ui.fl(m, m))
+        Hall(scroll, col)
 
         // First screen (as on Apple TV): the name, one line of facts, the story and the buttons on
         // the left, sitting low; the page's tabs peek under them, so the rows below are felt.
@@ -699,8 +697,7 @@ class DetailActivity : Activity() {
         for ((name, target) in parts) {
             val chip = HomeLook.segment(ui, name, false, 18)
             chip.setOnClickListener {
-                val y = (target.top - ui.u(170)).coerceAtLeast(0)
-                scroll.smoothScrollTo(0, y)
+                scroll.glideTo(target.top - ui.u(170))
             }
             // The tabs stand on the first screen: choosing one brings the name back into full view.
             val own = chip.onFocusChangeListener
@@ -1098,7 +1095,7 @@ class DetailActivity : Activity() {
 
     /** Back on the first screen's buttons or tabs: the page at its top, the name fully lit. */
     private fun heroInView() {
-        if (scroll.scrollY > 0) scroll.smoothScrollTo(0, 0)
+        scroll.glideTo(0)
         if (hero.alpha < 1f) hero.animate().alpha(1f).setDuration(D.MED).start()
     }
 
@@ -1222,10 +1219,10 @@ class DetailActivity : Activity() {
         return ui.label(s)
     }
 
-    private fun rowOf(r: LinearLayout): HorizontalScrollView {
+    private fun rowOf(r: LinearLayout): GlideRow {
         r.clipChildren = false
         r.clipToPadding = false
-        val s = HorizontalScrollView(this)
+        val s = GlideRow(this)
         s.isHorizontalScrollBarEnabled = false
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false
@@ -1250,8 +1247,7 @@ class DetailActivity : Activity() {
             val r = android.graphics.Rect()
             v.getDrawingRect(r)
             scroll.offsetDescendantRectToMyCoords(v, r)
-            val target = (r.bottom - scroll.height + ui.u(140)).coerceAtLeast(0)
-            scroll.smoothScrollTo(0, target)
+            scroll.glideTo(r.bottom - scroll.height + ui.u(140))
         }
     }
 
@@ -1876,7 +1872,7 @@ class DetailActivity : Activity() {
                 // The window's own view in focus (what currentFocus gives on the TV; tests see it too).
                 val focus = window.decorView.findFocus()
                 val onRow = focus != null && ((row != null && focus.parent === row) || (introOn && focus.parent === introRow))
-                if (onRow && focus != null && (!::scroll.isInitialized || scroll.scrollY == 0)) {
+                if (onRow && focus != null && (!::scroll.isInitialized || scroll.goal == 0)) {
                     val dir = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
                     val target = focus.focusSearch(dir)
                     // Only past the row's end: on the opening card the buttons are introRow's, not
@@ -2056,8 +2052,8 @@ class DetailActivity : Activity() {
             return
         }
         // Back from the rows first returns to the top of the page.
-        if (scroll.scrollY > 0) {
-            scroll.smoothScrollTo(0, 0)
+        if (scroll.goal > 0) {
+            scroll.glideTo(0)
             hero.animate().alpha(1f).setDuration(D.MED).start()
             playBtn.requestFocus()
             return

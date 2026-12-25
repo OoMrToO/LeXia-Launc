@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -292,7 +291,7 @@ class WeekendActivity : Activity() {
         posters.clipChildren = false
         posters.clipToPadding = false
         posters.setPadding(ui.u(10), ui.u(26), ui.u(10), ui.u(20))
-        val scroll = HorizontalScrollView(this)
+        val scroll = GlideRow(this)
         scroll.isHorizontalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
@@ -301,6 +300,7 @@ class WeekendActivity : Activity() {
         scroll.addView(posters)
         foot.addView(scroll, ui.ll(0, w, weight = 1f))
         page.addView(foot, ui.ll(m, w, top = 10, left = -10))
+        Hall(page, dims = false)
 
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)

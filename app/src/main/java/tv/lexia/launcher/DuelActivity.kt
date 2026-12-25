@@ -216,8 +216,7 @@ class DuelActivity : Activity() {
         col.alpha = 0.6f
         box.setOnFocusChangeListener { _, f ->
             // The chosen one comes forward, the other steps back a little.
-            ui.lift(col, f, 1.06f, 24)
-            if (!f) col.animate().scaleX(0.96f).scaleY(0.96f).setDuration(D.FAST).start()
+            ui.lift(col, f, 1.06f, 24, rest = 0.96f)
             ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             col.animate().alpha(if (f) 1f else 0.6f).setDuration(D.FAST).start()
             shine(f)

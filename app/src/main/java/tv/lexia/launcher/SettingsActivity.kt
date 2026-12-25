@@ -19,7 +19,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.net.Inet4Address
@@ -73,7 +72,7 @@ class SettingsActivity : Activity() {
     private var iconNow: Any? = null
     private lateinit var pageTitle: TextView
     private lateinit var descText: TextView
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: GlidePage
     private lateinit var list: LinearLayout
     /** The list with the white plate behind it, which glides from row to row. */
     private lateinit var listBox: FrameLayout
@@ -139,11 +138,10 @@ class SettingsActivity : Activity() {
         left.addView(descText, ui.ll(ui.wrap, ui.wrap, top = 22))
         root.addView(left, ui.ll(0, ui.match, weight = 0.42f))
 
-        scroll = ScrollView(this)
+        scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
-        scroll.isSmoothScrollingEnabled = true
         list = ui.vbox()
         list.clipChildren = false
         list.clipToPadding = false

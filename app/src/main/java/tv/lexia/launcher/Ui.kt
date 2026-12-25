@@ -47,8 +47,6 @@ object D {
 
     /** Focus changes and small reactions. */
     const val FAST = 200L
-    /** A focused card growing with a small spring. */
-    const val SPRING = 320L
     /** Rows and pages fading in or out. */
     const val MED = 300L
     /** Text and pictures settling after a change. */
@@ -80,10 +78,6 @@ object D {
         s < 1.09f -> GROW_CARD
         else -> GROW_SMALL
     }
-
-    /** Focus settle curve: quick out, gentle landing, no visible bounce back. */
-    fun settle(): android.view.animation.Interpolator =
-        android.view.animation.PathInterpolator(0.2f, 0.9f, 0.3f, 1f)
 }
 
 /** Builds views sized against a 1920px wide screen. */
@@ -194,7 +188,8 @@ class Ui(private val ctx: Context) {
      * A row of posters with their names under them: all start at the same height. Centred, a poster
      * whose name takes two lines stood higher than its neighbours (TV photo, 22 Aralık).
      */
-    fun posterRow(): LinearLayout = hbox().apply {
+    fun posterRow(): LinearLayout = PosterRow(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
         isBaselineAligned = false
     }
@@ -220,37 +215,20 @@ class Ui(private val ctx: Context) {
     fun fl(w: Int, h: Int, gravity: Int = Gravity.NO_GRAVITY): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(w, h, gravity)
 
-    /** Raise a focused view toward the viewer. */
     /**
-     * Focus grows a card with a small spring, like Apple TV: it goes a touch past its size and
-     * settles. Losing focus is a plain ease back. Light mode keeps the plain ease both ways.
+     * The chosen card comes toward the viewer and goes back when it is left, on its spring ([Motion]): a quick
+     * press turns it round without a stop. A direction key held: no growing while the cards fly past (it comes on
+     * letting go). [rest]: its size while it is not chosen.
      */
-    fun lift(v: View, on: Boolean, scale: Float = 1.1f, z: Number = 30) {
-        val s = D.grow(scale)
-        // The size it is heading to: OK's press (Sound.push) comes back to it, not to a size mid-growth.
-        v.setTag(R.id.lexia_lift_scale, if (on && !Fx.held) s else 1f)
-        if (Fx.held) {
-            // A direction key is held: no growing while the cards fly past (it comes on letting go).
-            v.animate().cancel()
-            v.scaleX = 1f
-            v.scaleY = 1f
-            v.translationZ = 0f
-            return
-        }
-        val spring = on && !Fx.lite
-        // Stop the previous focus animation before applying the new target. This avoids
-        // competing scale/elevation animations when the remote moves quickly.
-        v.animate().cancel()
-        v.animate()
-            .scaleX(if (on) s else 1f)
-            .scaleY(if (on) s else 1f)
-            .translationZ(if (on) uf(z) else 0f)
-            .setDuration(if (spring) D.SPRING else if (on) D.FAST else 170L)
-            .setInterpolator(if (spring) D.settle() else DecelerateInterpolator(1.8f))
-            // Grown as one picture by the graphics chip while it moves, not drawn again piece by
-            // piece every frame (picture, frame, light, name): smoother on a weak TV.
-            .withLayer()
-            .start()
+    fun lift(v: View, on: Boolean, scale: Float = 1.1f, z: Number = 30, rest: Float = 1f) {
+        val up = on && !Fx.held
+        val s = if (up) D.grow(scale) else rest
+        // The size it is heading to: OK's press (Press.push) comes back to it, not to a size mid-growth.
+        v.setTag(R.id.lexia_lift_scale, s)
+        // Grown as one picture by the graphics chip while it moves, not drawn again piece by
+        // piece every frame (picture, frame, light, name): smoother on a weak TV.
+        Motion.to(v, Motion.GROW, s, whole = true)
+        Motion.to(v, Motion.RISE, if (up) uf(z) else 0f)
     }
 
     /** Rounded text button. Primary is a light plate, the rest glass; focus turns both white. */

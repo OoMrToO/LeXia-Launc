@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.Executors
 
@@ -109,7 +108,7 @@ class MediaAddonsActivity : Activity() {
         status = ui.text("", 21, C.TEXT2, 500)
         root.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(18); bottomMargin = ui.u(14) })
 
-        val scroll = ScrollView(this).apply {
+        val scroll = GlidePage(this).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = false
             clipToPadding = false
@@ -668,7 +667,7 @@ class MediaAddonsActivity : Activity() {
                         else -> value.toString()
                     })
                 }
-                val scroll = ScrollView(this).apply {
+                val scroll = GlidePage(this).apply {
                     isVerticalScrollBarEnabled = false
                     addView(rows)
                 }
@@ -794,11 +793,11 @@ class MediaAddonsActivity : Activity() {
             (v?.background as? LiquidGlass)?.sweep(Fx.lastDir)
             return
         }
-        litCard?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(D.FAST)?.start()
+        litCard?.let { Motion.to(it, Motion.GROW, 1f) }
         litCard = v
         v ?: return
         (v.background as? LiquidGlass)?.sweep(Fx.lastDir)
-        v.animate().scaleX(1.01f).scaleY(1.01f).setDuration(D.SPRING).start()
+        Motion.to(v, Motion.GROW, 1.01f)
     }
 
     private fun cardParams() = LinearLayout.LayoutParams(
@@ -838,10 +837,7 @@ class MediaAddonsActivity : Activity() {
                 val t = view as TextView
                 t.background = if (focused) focusedLook else idle
                 t.setTextColor(if (focused) C.INK else t.idleInk)
-                val to = if (focused) D.GROW_CARD else 1f
-                t.animate().scaleX(to).scaleY(to).setDuration(if (focused) D.SPRING else D.FAST)
-                    .setInterpolator(if (focused) D.settle() else android.view.animation.DecelerateInterpolator())
-                    .start()
+                Motion.to(t, Motion.GROW, if (focused) D.GROW_CARD else 1f, whole = true)
             }
         }
 

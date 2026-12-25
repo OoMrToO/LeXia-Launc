@@ -21,7 +21,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -78,16 +77,16 @@ class SearchActivity : Activity() {
     private lateinit var retry: android.widget.TextView
     private lateinit var recentLabel: android.widget.TextView
     private lateinit var recentRow: LinearLayout
-    private lateinit var recentScroll: HorizontalScrollView
+    private lateinit var recentScroll: GlideRow
     /** "TÜRLER": while nothing is typed, genre tiles that open Keşfet on that genre. */
     private lateinit var genreLabel: android.widget.TextView
-    private lateinit var genreScroll: HorizontalScrollView
+    private lateinit var genreScroll: GlideRow
     private lateinit var titlesLabel: android.widget.TextView
     private lateinit var titlesRow: LinearLayout
-    private lateinit var titlesScroll: HorizontalScrollView
+    private lateinit var titlesScroll: GlideRow
     private lateinit var peopleLabel: android.widget.TextView
     private lateinit var peopleRow: LinearLayout
-    private lateinit var peopleScroll: HorizontalScrollView
+    private lateinit var peopleScroll: GlideRow
     internal val backs = arrayOfNulls<ImageView>(2)
     private var front = 0
 
@@ -226,6 +225,7 @@ class SearchActivity : Activity() {
         peopleScroll = scroller(peopleRow)
         peopleScroll.visibility = View.GONE
         page.addView(peopleScroll, ui.ll(m, ui.u(270)))
+        Hall(page)
 
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
@@ -612,13 +612,12 @@ class SearchActivity : Activity() {
         return r
     }
 
-    private fun scroller(row: LinearLayout): HorizontalScrollView {
-        val s = HorizontalScrollView(this)
+    private fun scroller(row: LinearLayout): GlideRow {
+        val s = GlideRow(this)
         s.isHorizontalScrollBarEnabled = false
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false
         s.clipToPadding = false
-        s.isSmoothScrollingEnabled = true
         Fx.softEdges(s, ui)
         s.addView(row)
         return s
