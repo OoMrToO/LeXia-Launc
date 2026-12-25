@@ -42,6 +42,8 @@ class HomeRestTest {
     private fun home() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         // As many frames as the TV draws; the test framework's own is a thousand a second.
+        // They come as the clock goes: by themselves, "until all is quiet" never ended (the film's bar always runs).
+        ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         // No update left over from another test: one that waits is looked for at every return.
         Updater::class.java.getDeclaredField("latest").apply { isAccessible = true }.set(Updater, 0)
@@ -58,7 +60,7 @@ class HomeRestTest {
 
     @After fun back() {
         try { c.pause().stop().destroy() } catch (_: Throwable) { }
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
+        ShadowChoreographer.setPaused(false); ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
         Net.onlyHosts = null
     }
 
@@ -116,7 +118,8 @@ class HomeRestTest {
         home()
         call("reveal", Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888), true, false)
         c.pause()
-        pass(3_000)
+        // The film's coming in (its colour, its words: at most four seconds) ends by itself; the zoom and the bar take a minute.
+        for (i in 1..8) pass(1_000)
         assertTrue("${moving()}", moving().isEmpty())
     }
 }

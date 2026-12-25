@@ -39,12 +39,14 @@ class PagesLetGoTest {
     @Before fun offline() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         // As many frames as the TV draws; the test framework's own is a thousand a second.
+        // They come as the clock goes: by themselves, "until all is quiet" never ended (the film's bar always runs).
+        ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val films = JSONArray().apply { for (i in 1..12) put(film(i).toJson()) }
         File(app.filesDir, "pick.json").writeText(JSONObject().put("picks", films).put("platforms", films).put("cinema", films).toString())
         Prefs(app).watchlist = (1..5).map { film(it) }
     }
-    @After fun back() { Net.onlyHosts = null; ShadowChoreographer.setFrameDelay(Duration.ofMillis(1)) }
+    @After fun back() { Net.onlyHosts = null; ShadowChoreographer.setPaused(false); ShadowChoreographer.setFrameDelay(Duration.ofMillis(1)) }
 
     private fun <A : Activity> closed(cls: Class<A>, extra: Pair<String, String>?): WeakReference<Activity> {
         val intent = Intent(app, cls)
