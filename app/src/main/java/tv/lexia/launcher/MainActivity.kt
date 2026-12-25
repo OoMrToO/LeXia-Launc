@@ -2422,6 +2422,8 @@ class MainActivity : Activity() {
         panel.foreground = glass
         panel.elevation = ui.uf(40)
         panel.clipChildren = false
+        // The chosen row grows into the room at the sides.
+        panel.clipToPadding = false
         panel.setPadding(ui.u(44), ui.u(70), ui.u(40), ui.u(40))
         // The panel takes on the light of the film in focus: a soft wash from the top, back to
         // plain on a shortcut.
@@ -2474,14 +2476,14 @@ class MainActivity : Activity() {
                 true
             }
         }
-        val cal = noticeRow(R.drawable.ic_calendar, "Takvim", "Önümüzdeki iki hafta: vizyonlar ve yeni bölümler", false, focused = { tint(null) })
+        val cal = noticeRow(R.drawable.ic_calendar, "Takvim", "Önümüzdeki 60 gün: vizyonlar ve yeni bölümler", false, focused = { tint(null) })
         cal.setOnClickListener {
             closeMenu(false)
             idleOff()
             startActivity(Intent(this, CalendarActivity::class.java))
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
-        val weekend = noticeRow(R.drawable.ic_film, "Hafta sonu rehberi", "Bu hafta sinemada, platformlarda ve dizilerde neler var", false, focused = { tint(null) })
+        val weekend = noticeRow(R.drawable.ic_film, "Hafta sonu rehberi", "Bu hafta sinemada ve platformlarda ne var", false, focused = { tint(null) })
         weekend.setOnClickListener {
             closeMenu(false)
             idleOff()
@@ -4604,6 +4606,8 @@ class MainActivity : Activity() {
         panel.foreground = LiquidGlass(0, 0f, maxOf(1f, ui.uf(2)), floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r))
         panel.elevation = ui.uf(40)
         panel.clipChildren = false
+        // The chosen row grows into the room at the sides.
+        panel.clipToPadding = false
         panel.setPadding(ui.u(44), ui.u(70), ui.u(40), ui.u(40))
 
         val clock = newClock()
