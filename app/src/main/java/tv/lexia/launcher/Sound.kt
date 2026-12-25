@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.Window
@@ -134,7 +135,8 @@ object Press {
             key(a, event)
             if (heldOutOfRow(a, event)) return true
             if (paced(event)) return true
-            return orig.dispatchKeyEvent(event)
+            // The page first: ◀ ▶ past a row's end may have a meaning there (the next film, the apps at the side).
+            return orig.dispatchKeyEvent(event) || atRowsEnd(a, event)
         }
     }
 
@@ -165,17 +167,53 @@ object Press {
 
     /**
      * ◀ ▶ held down runs along a row and stops at its end; it no longer jumps to the row below or
-     * above (TV, 29 Kasım: holding right flew from Keşfet's tabs down into the rows). A single press
-     * still goes wherever the focus finder sends it.
+     * above (TV, 29 Kasım: holding right flew from Keşfet's tabs down into the rows).
      */
     fun heldOutOfRow(a: Activity, e: KeyEvent): Boolean {
         if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount == 0) return false
-        val dir = when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
-            else -> return false
+        val dir = sideways(e) ?: return false
+        return leaves(a.currentFocus ?: return false, dir)
+    }
+
+    /**
+     * A single press at a row's end stays there too, once the page had no use for it (25 Aralık: ▶ on the last app came
+     * out among the films of the row below). From what stands in no row, as in a menu beside the page, it goes across.
+     */
+    fun atRowsEnd(a: Activity, e: KeyEvent): Boolean {
+        if (e.action != KeyEvent.ACTION_DOWN) return false
+        val dir = sideways(e) ?: return false
+        return endsRow(a.currentFocus ?: a.window.decorView.findFocus() ?: return false, dir)
+    }
+
+    private fun sideways(e: KeyEvent): Int? = when (e.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+        else -> null
+    }
+
+    /** [v] is the last of its row that way, and what the key would find is in another. */
+    fun endsRow(v: View, dir: Int): Boolean {
+        val row = rowOf(v) ?: return false
+        if (!leaves(v, dir)) return false
+        val next = try { v.focusSearch(dir) } catch (_: Exception) { null } ?: return false
+        return generateSequence(next.parent) { it.parent }.none { it === row }
+    }
+
+    /** The row [v] is one of several in. */
+    private fun rowOf(v: View): ViewGroup? {
+        var x = v
+        while (true) {
+            val p = x.parent as? ViewGroup ?: return null
+            // (A row of one card is a row too.)
+            if (p is android.widget.HorizontalScrollView) return p
+            if (p is android.widget.LinearLayout && p.orientation == android.widget.LinearLayout.HORIZONTAL &&
+                (0 until p.childCount).any { i -> p.getChildAt(i).let { it !== x && it.visibility == View.VISIBLE && it.hasFocusable() } }) return p
+            x = p
         }
-        val v = a.currentFocus ?: return false
+    }
+
+    /** What is next to [v] that way (or nothing) is not in its row. */
+    private fun leaves(v: View, dir: Int): Boolean {
         // Text fields and seek bars use ◀ ▶ themselves.
         if (v is android.widget.EditText || v is android.widget.SeekBar) return false
         // A wide row (a setting whose value ◀ ▶ changes) is not in a row of cards: held, it keeps

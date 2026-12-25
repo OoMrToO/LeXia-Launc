@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
@@ -239,11 +240,22 @@ class PictureFixesTest {
                 assertNotEquals(0, s.tone)
                 assertEquals(1f, s.backdrop.alpha, 0.01f)
             }
-            // A film whose picture is still on its way: not in the last film's colour meanwhile.
-            scenario.onActivity { s ->
-                posters[2].requestFocus()
-                assertEquals(0, s.tone)
+            // A film whose picture is still on its way: the last film leaves whole (its name, picture and colour), and
+            // from the first moment the new name stands there it is in neither that colour nor on that picture.
+            var last = 0
+            scenario.onActivity { s -> last = s.tone; posters[2].requestFocus() }
+            var written = 0
+            repeat(150) {
+                settle(20)
+                scenario.onActivity { s ->
+                    if (views(s.window.decorView).none { it is TextView && it.isShown && it.text.toString() == "Yolda" && it.alpha > 0.05f }) return@onActivity
+                    written++
+                    assertNotEquals("its name in the last film's colour", last, s.tone)
+                    assertTrue("its name on the last film's picture (${s.backdrop.alpha})", s.backdrop.drawable == null || s.backdrop.alpha < 0.5f)
+                }
             }
+            assertTrue("the new film's name came", written > 0)
+            scenario.onActivity { s -> assertEquals(0, s.tone); assertEquals(0f, s.backdrop.alpha, 0.01f) }
         }
     }
 }

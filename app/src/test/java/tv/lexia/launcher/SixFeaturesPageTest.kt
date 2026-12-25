@@ -28,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 import java.io.File
 
 /** 21 Aralık'ın yenilikleri on their pages: they open, they end, and nothing of them stays behind. */
@@ -89,11 +90,14 @@ class SixFeaturesPageTest {
                 poster.requestFocus()
             }
             settle(600)
-            scenario.onActivity {
-                width = line.width
+            fun open(p: Pick) {
                 val open = OpenPoster::class.java.declaredMethods.first { it.name == "openUp" }.apply { isAccessible = true }
                 val asked = OpenPoster::class.java.getDeclaredField("asked").apply { isAccessible = true }.getInt(opener)
-                open.invoke(opener, poster.getTag(R.id.lexia_pick), scene(), 0, asked)
+                open.invoke(opener, p, scene(), 0, asked)
+            }
+            scenario.onActivity {
+                width = line.width
+                open(poster.getTag(R.id.lexia_pick) as Pick)
             }
             settle(900)
             scenario.onActivity { a ->
@@ -126,6 +130,35 @@ class SixFeaturesPageTest {
                 val card = OpenPoster::class.java.getDeclaredField("card").apply { isAccessible = true }.get(opener) as View
                 assertEquals(View.GONE, card.visibility)
                 assertNull("the scene is still held", views(card).filterIsInstance<ImageView>().firstOrNull { it.drawable != null })
+                poster.requestFocus()
+            }
+            settle(600)
+            scenario.onActivity { open(poster.getTag(R.id.lexia_pick) as Pick) }
+            settle(900)
+            // Down from it: closing, it goes up with its row, and under the showcase's words with it, not over them (25 Aralık).
+            scenario.onActivity { a ->
+                val card = opener.open!!
+                val list = generateSequence(poster.parent) { it.parent }.first { it is android.widget.ScrollView } as View
+                val top = IntArray(2).also { list.getLocationInWindow(it) }[1]
+                val row = generateSequence<View>(line) { it.parent as? View }.first { it is HorizontalScrollView }
+                val below = views(list).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null && IntArray(2).also { p -> it.getLocationInWindow(p) }[1] > IntArray(2).also { p -> row.getLocationInWindow(p) }[1] + row.height }
+                below.isFocusableInTouchMode = true
+                ShadowChoreographer.setPaused(true)
+                ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+                assertTrue(below.requestFocus())
+                var least = Int.MAX_VALUE
+                var up = Int.MAX_VALUE
+                repeat(40) {
+                    shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+                    a.window.decorView.viewTreeObserver.dispatchOnPreDraw()
+                    val r = android.graphics.Rect()
+                    if (card.isShown && card.getGlobalVisibleRect(r)) least = minOf(least, r.top)
+                    if (card.isShown) up = minOf(up, IntArray(2).also { p -> card.getLocationInWindow(p) }[1])
+                }
+                ShadowChoreographer.setPaused(false)
+                ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(1))
+                assertTrue("the row did not go up", up < top)
+                assertTrue("the card over the words above the rows: from $least, the rows begin at $top", least >= top)
             }
         }
     }

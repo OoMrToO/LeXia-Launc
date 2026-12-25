@@ -303,11 +303,14 @@ class ExploreActivity : Activity() {
         Hall(page, grid)
         // Rows that scroll up are cut at the list's top edge, so they never draw over the showcase
         // and the top bar: the page lets its children draw outside (lifted posters), this box does not.
+        // (What is cut is the box within it: the list, and a poster opened over it, OpenPoster.)
         val clip = FrameLayout(this)
-        clip.addView(scroll, ui.fl(m, m))
+        val rows = FrameLayout(this)
+        rows.addView(scroll, ui.fl(m, m))
+        clip.addView(rows, ui.fl(m, m))
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
-        opener = OpenPoster(this, ui, frame, prefs, stage.web)
+        opener = OpenPoster(this, ui, rows, prefs, stage.web)
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -375,9 +378,15 @@ class ExploreActivity : Activity() {
             }
             if (dir != 0 && ::stage.isInitialized) stage.drift(dir)
             if (::stage.isInitialized) stage.wake()
+            if (dir == -2 && ::stage.isInitialized) {
+                val f = window.decorView.findFocus()
+                if (f != null && inRows(f) && stage.takesUp(f.focusSearch(View.FOCUS_UP))) return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }
+
+    private fun inRows(v: View) = ::grid.isInitialized && generateSequence(v.parent) { it.parent }.any { it === grid }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         Pointer.handle(this, ev) || super.dispatchGenericMotionEvent(ev)

@@ -146,7 +146,7 @@ class DetailActivity : Activity() {
     private lateinit var notBtn: LinearLayout
     /** The page's own name (when there is no logo), in the film's light. */
     private var pageTitle: TextView? = null
-    private lateinit var scroll: GlidePage
+    private lateinit var scroll: SectionPage
     private lateinit var hero: View
     private lateinit var frame: FrameLayout
     private lateinit var back: ImageView
@@ -301,7 +301,7 @@ class DetailActivity : Activity() {
         behind.addView(shade, ui.fl(m, m))
         frame.addView(frost, ui.fl(m, m))
 
-        scroll = GlidePage(this)
+        scroll = SectionPage(this, ui.u(24))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         val col = ui.vbox()
@@ -1315,7 +1315,7 @@ class DetailActivity : Activity() {
             val r = android.graphics.Rect()
             v.getDrawingRect(r)
             scroll.offsetDescendantRectToMyCoords(v, r)
-            scroll.glideTo(r.bottom - scroll.height + ui.u(140))
+            scroll.glideTo(scroll.stand(r, r.bottom - scroll.height + ui.u(140)))
         }
     }
 

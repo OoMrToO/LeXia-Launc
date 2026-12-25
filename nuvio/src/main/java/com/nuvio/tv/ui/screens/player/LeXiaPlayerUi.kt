@@ -1070,12 +1070,12 @@ internal fun LeXiaPlayerControls(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(start = 48.dp, end = 48.dp, top = 27.dp),
+                .padding(start = 48.dp, end = 48.dp, top = 3.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
               // At most five round buttons of one size; the rest wait under "⋯". Wide enough apart
@@ -1089,6 +1089,8 @@ internal fun LeXiaPlayerControls(
                         alpha = topShown
                         translationY = (1f - topShown) * -10.dp.toPx()
                     }
+                    // While it fades it is cut at its own edge: room there for the chosen one grown, and for the names under them.
+                    .padding(start = 26.dp, end = 20.dp, top = 24.dp, bottom = 24.dp)
               ) {
                 // Sound and subtitles together, in one LeXia panel (LeXiaSoundPanel).
                 if (uiState.audioTracks.isNotEmpty() || uiState.subtitleTracks.isNotEmpty() || uiState.addonSubtitles.isNotEmpty()) {

@@ -83,7 +83,7 @@ object Fx {
     fun edgeNudge(a: android.app.Activity, e: android.view.KeyEvent, ui: Ui) {
         if (e.action != android.view.KeyEvent.ACTION_DOWN || e.keyCode != android.view.KeyEvent.KEYCODE_DPAD_RIGHT || lite) return
         val f = a.window.decorView.findFocus() ?: return
-        if (f.focusSearch(View.FOCUS_RIGHT) != null) return
+        if (f.focusSearch(View.FOCUS_RIGHT) != null && !Press.endsRow(f, View.FOCUS_RIGHT)) return
         var p = f.parent as? View
         while (p != null && p !is android.widget.HorizontalScrollView) p = p.parent as? View
         val row = (p as? android.widget.HorizontalScrollView)?.getChildAt(0) ?: return
@@ -335,6 +335,15 @@ object Fx {
         edge.alpha = 0f
         card.addView(edge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
+        // Android leaves its shadow out from under a view that lets nothing through, and misjudges where that is while the
+        // view leans: a black wedge stood in the light under the card (25 Aralık). A hair less than opaque: it is drawn whole.
+        val shape = card.outlineProvider
+        card.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                shape.getOutline(view, outline)
+                if (outline.alpha > 0.99f) outline.alpha = 0.99f
+            }
+        }
         // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
         val colour = {
             val c = poster(card) { Img.bitmapOf(it) }?.let { accent(it) } ?: 0
@@ -438,15 +447,19 @@ object Fx {
      * the band is painted on top with SRC_ATOP inside the view's own layer, so empty space stays empty.
      * A filled button gives its corner [radius] in pixels instead: the band keeps to that shape and needs
      * no layer (Ui.lift takes the layer away when the button has grown, and the light ran over its corners).
+     * A name in letters is drawn over once more in the band's light, without its soft shadow: that was lit too, and cut
+     * off straight at the name's edge (25 Aralık). No layer either.
      */
     fun shine(v: View, radius: Float = -1f) {
         if (lite || v.width == 0 || v.visibility != View.VISIBLE) return
         val w = v.width.toFloat()
+        val name = (v as? android.widget.TextView)?.takeIf { radius < 0f && it.layout != null }
+        val layer = radius < 0f && name == null
         val band = object : android.graphics.drawable.Drawable() {
             var x = -w
             private val shape = android.graphics.RectF(0f, 0f, w, v.height.toFloat())
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                if (radius < 0f) xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                if (layer) xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
             }
             // One gradient, made once and moved (as Shimmer): not a new one on every frame.
             private val move = android.graphics.Matrix()
@@ -458,7 +471,8 @@ object Fx {
                 ).also { paint.shader = it }
                 move.setTranslate(x, 0f)
                 shader.setLocalMatrix(move)
-                if (radius < 0f) canvas.drawRect(bounds, paint)
+                if (name != null) letters(canvas, name, shader)
+                else if (layer) canvas.drawRect(bounds, paint)
                 else canvas.drawRoundRect(shape, radius, radius, paint)
             }
             override fun setAlpha(alpha: Int) {}
@@ -467,7 +481,7 @@ object Fx {
             override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
         band.setBounds(0, 0, v.width, v.height)
-        if (radius < 0f) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        if (layer) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         v.overlay.add(band)
         val a = android.animation.ValueAnimator.ofFloat(-w * 0.3f, w * 1.1f)
         a.duration = 1100
@@ -481,10 +495,28 @@ object Fx {
         a.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 v.overlay.remove(band)
-                if (radius < 0f) v.setLayerType(View.LAYER_TYPE_NONE, null)
+                if (layer) v.setLayerType(View.LAYER_TYPE_NONE, null)
             }
         })
         a.start()
+    }
+
+    /** [t]'s letters where they stand, in [light] alone. */
+    private fun letters(canvas: Canvas, t: android.widget.TextView, light: android.graphics.Shader) {
+        val words = t.layout ?: return
+        val p = words.paint
+        val own = p.shader
+        val colour = p.color
+        p.clearShadowLayer()
+        p.shader = light
+        p.color = Color.WHITE
+        val at = canvas.save()
+        canvas.translate(t.totalPaddingLeft.toFloat(), t.totalPaddingTop.toFloat())
+        words.draw(canvas)
+        canvas.restoreToCount(at)
+        p.shader = own
+        p.color = colour
+        p.setShadowLayer(t.shadowRadius, t.shadowDx, t.shadowDy, t.shadowColor)
     }
 
     /** A small picture melted into soft colour, shown while the sharp one loads. */

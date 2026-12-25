@@ -46,12 +46,15 @@ internal object NoticeCapsule {
     private var leftAt = 0L
     /** The page that waits for it. */
     private var next: Activity? = null
+    /** What it is not to cover there. */
+    private var nextClear: View? = null
     private const val LEAVE_MS = 620L
 
     /** One is on the screen, or more are to come. */
     val telling: Boolean get() = strip?.here == true
 
-    fun say(a: Activity, word: Word) {
+    /** [clear]: what stands at the top right, not to be covered. */
+    fun say(a: Activity, word: Word, clear: View? = null) {
         if (com.nuvio.tv.LeXiaCinema.quiet || a.isFinishing || a.isDestroyed) return
         val s = strip
         if (s != null && s.here && s.page === a) {
@@ -63,25 +66,28 @@ internal object NoticeCapsule {
         if (out > 0L) {
             if (waiting.none { it.title == word.title && it.line == word.line }) waiting.add(word)
             next = a
+            nextClear = clear
             clock.removeCallbacks(after)
             clock.postDelayed(after, out)
             return
         }
         off()
-        begin(a, word)
+        begin(a, word, clear)
     }
 
     /** The first of those said while the last strip was leaving. */
     private val after = Runnable {
         val a = next
+        val clear = nextClear
         next = null
+        nextClear = null
         if (a == null || a.isFinishing || a.isDestroyed || !a.hasWindowFocus() || com.nuvio.tv.LeXiaCinema.quiet) waiting.clear()
-        else waiting.removeFirstOrNull()?.let { begin(a, it) }
+        else waiting.removeFirstOrNull()?.let { begin(a, it, clear) }
     }
 
-    private fun begin(a: Activity, word: Word) {
+    private fun begin(a: Activity, word: Word, clear: View?) {
         val root = a.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout ?: return
-        strip = Strip(a, root, word).also { it.come() }
+        strip = Strip(a, root, word, clear).also { it.come() }
         clock.postDelayed(turn, STAY_MS)
     }
 
@@ -90,6 +96,7 @@ internal object NoticeCapsule {
         clock.removeCallbacks(turn)
         clock.removeCallbacks(after)
         next = null
+        nextClear = null
         waiting.clear()
         strip?.let {
             leaving = it.page
@@ -110,7 +117,7 @@ internal object NoticeCapsule {
         }
     }
 
-    private class Strip(val page: Activity, private val root: FrameLayout, var word: Word) {
+    private class Strip(val page: Activity, private val root: FrameLayout, var word: Word, private val clear: View?) {
         private val ui = Ui(page)
         private val tall = ui.u(88)
         private val pad = ui.u(14)
@@ -168,6 +175,16 @@ internal object NoticeCapsule {
             return (pad + face + ui.u(18) + words.measuredWidth + ui.u(34)).toFloat()
         }
 
+        /** How far left of the middle it stands, [wide], to leave free what is at the right. */
+        private fun aside(wide: Float): Float {
+            val at = IntArray(2)
+            val right = clear?.takeIf { it.isShown && it.width > 0 }?.let { it.getLocationInWindow(at); at[0] } ?: return 0f
+            root.getLocationInWindow(at)
+            val half = root.width / 2f
+            val middle = (right - at[0] - ui.uf(24) - wide / 2).coerceIn(minOf(half, wide / 2 + ui.uf(24)), half)
+            return middle - half
+        }
+
         private fun icon() {
             disc.scaleType = ImageView.ScaleType.FIT_CENTER
             disc.setPadding(ui.u(15), ui.u(15), ui.u(15), ui.u(15))
@@ -196,6 +213,7 @@ internal object NoticeCapsule {
         fun come() {
             word.seen()
             val wide = fill()
+            body.translationX = aside(wide)
             if (Fx.lite) {
                 body.wide = wide
                 return move(D.MED) { x -> body.alpha = x }
@@ -215,6 +233,7 @@ internal object NoticeCapsule {
         fun goOn(next: Word) {
             stop()
             val from = body.wide
+            val stood = body.translationX
             move(170) { x ->
                 words.alpha = 1f - x
                 words.translationY = -x * ui.uf(10)
@@ -225,8 +244,14 @@ internal object NoticeCapsule {
                 word = next
                 next.seen()
                 val wide = fill()
-                if (Fx.lite) body.wide = wide
-                else move(420, 0, OvershootInterpolator(0.8f)) { x -> body.wide = from + (wide - from) * x }
+                val stands = aside(wide)
+                if (Fx.lite) {
+                    body.wide = wide
+                    body.translationX = stands
+                } else move(420, 0, OvershootInterpolator(0.8f)) { x ->
+                    body.wide = from + (wide - from) * x
+                    body.translationX = stood + (stands - stood) * x
+                }
                 move(260) { x -> disc.alpha = x }
                 wordsIn(if (wide > from && !Fx.lite) 240 else 120)
             }, 180)

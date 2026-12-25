@@ -116,7 +116,8 @@ class WatchHistoryActivity : Activity() {
         page.addView(summary, ui.ll(w, w, top = 10))
 
         val hero = ui.vbox()
-        hero.gravity = Gravity.CENTER_HORIZONTAL
+        // The words stand on the buttons, which stay where they are from film to film (25 Aralık).
+        hero.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         hero.clipChildren = false
         hero.clipToPadding = false
         heroLabel = ui.label("")
@@ -410,6 +411,7 @@ class WatchHistoryActivity : Activity() {
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
             }
             grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 10))
+            words.drop()
             heroBox.visibility = View.INVISIBLE
             heroFor = null
             return
@@ -742,8 +744,21 @@ class WatchHistoryActivity : Activity() {
     /** The chosen title above the grid: its picture behind, its name in its light, what a press does. */
     private fun showHero(e: WatchHistory.Entry, poster: View?) {
         heroPoster = poster
-        if (heroFor?.pick?.key == e.pick.key && heroBox.visibility == View.VISIBLE) return
+        if (heroFor?.pick?.key == e.pick.key) return
         heroFor = e
+        val p = e.pick
+        heroPlay.visibility = if (tab == "remind") View.GONE else View.VISIBLE
+        // Only a title of the grid has the long-press list ("Seçenekler").
+        heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
+        val turns = p.backdrop != backFor
+        words.put(wait = turns && p.backdrop.isNotBlank() && back.drawable != null && back.alpha > 0f) { waited -> heroWords(e, waited, turns) }
+        if (turns) loadBack(p)
+    }
+
+    private val words = Words(::leaveBack) { listOf(heroLabel, heroTitle, heroLogo, heroMeta) }
+
+    /** What the page says about [e], together with its picture. [fresh]: that picture's colour is still to come. */
+    private fun heroWords(e: WatchHistory.Entry, waited: Boolean, fresh: Boolean) {
         val p = e.pick
         heroBox.visibility = View.VISIBLE
         // Its year and kind stand under the name: over it where it can be watched, then.
@@ -758,17 +773,14 @@ class WatchHistoryActivity : Activity() {
         val facts = listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  ")
         heroMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
         val played = store.last(p.key).isNotBlank()
-        heroPlay.visibility = if (tab == "remind") View.GONE else View.VISIBLE
         heroPlay.text = when {
             tab == "done" -> "Tekrar izle"
             tab == "left" || tab == "series" || played -> "Devam et"
             else -> "İzle"
         }
-        // Only a title of the grid has the long-press list ("Seçenekler").
-        heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
-        // A new picture brings its colour, and the name is fitted with it.
-        LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
-        if (p.backdrop == backFor) fitHero() else loadBack(p)
+        // A new title never wears the last one's colour, not even until its picture's comes; the name is fitted with it.
+        if (fresh) applyTint(0) else fitHero()
+        LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
     }
 
     /** "Detaylar" and "Seçenekler" always stand whole: a long name over them gets smaller (24 Aralık). */
@@ -805,12 +817,7 @@ class WatchHistoryActivity : Activity() {
         if (path == backFor) return
         backFor = path
         pictureSoon.removeCallbacksAndMessages(null)
-        // A new title never wears the last one's colour, not even until its picture comes.
-        applyTint(0)
-        if (path.isBlank()) {
-            back.animate().alpha(0f).setDuration(D.MED).start()
-            return
-        }
+        if (path.isBlank()) return leaveBack()
         val width = resources.displayMetrics.widthPixels
         val size = Img.backdropSize(width)
         val sharp = "https://image.tmdb.org/t/p/$size$path"
@@ -818,7 +825,8 @@ class WatchHistoryActivity : Activity() {
         // While the sharp picture is not on disk yet, the card's own (w780, already in memory) stands
         // in behind the page at once; the sharp one then fades in over it (bulanıktan nete).
         if (!Fx.lite && !Net.onDisk(sharp)) Img.anyCached("https://image.tmdb.org/t/p/w780$path")?.let { card ->
-            applyTint(Fx.accent(card))
+            val c = Fx.accent(card)
+            words.now { applyTint(c) }
             showBack(card, shade.need(card))
             here = true
         }
@@ -834,16 +842,20 @@ class WatchHistoryActivity : Activity() {
                 if (isFinishing || backFor != path) return@runOnUiThread
                 // Not come (no internet): the stand-in and its colour stay; the last title's picture does not.
                 if (b == null) {
-                    if (!here) {
-                        back.animate().alpha(0f).setDuration(D.MED).start()
-                        shade.suit(null, D.MED)
-                    }
+                    words.now()
+                    if (!here) leaveBack()
                     return@runOnUiThread
                 }
-                applyTint(c)
+                words.now { applyTint(c) }
                 showBack(b, need)
             }
         } }, 220)
+    }
+
+    /** The last title's picture goes: this one has none, or it takes long. */
+    private fun leaveBack() {
+        back.animate().alpha(0f).setDuration(D.MED).withEndAction { back.setImageDrawable(null) }.start()
+        shade.suit(null, D.MED)
     }
 
     /** [b] behind the page: over the picture there, with no dark moment between; without one, coming up from the dark. */
@@ -859,6 +871,7 @@ class WatchHistoryActivity : Activity() {
     }
 
     override fun onDestroy() {
+        words.drop()
         pictureSoon.removeCallbacksAndMessages(null)
         pictures.shutdownNow()
         looks.shutdownNow()

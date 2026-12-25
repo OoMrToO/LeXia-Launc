@@ -206,6 +206,69 @@ class MotionTest {
         assertSame(s.line.getChildAt(0), s.findFocus())
     }
 
+    /** 25 Aralık: ▶ on the home screen's last app came out in the row of films under it. */
+    @Test fun aRowsEndIsItsEnd() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun cards(n: Int) = LinearLayout(a).apply {
+            repeat(n) { addView(View(a).apply { isFocusable = true }, LinearLayout.LayoutParams(200, 160).apply { rightMargin = 24 }) }
+        }
+        val apps = cards(3)
+        val films = cards(8)
+        val side = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        repeat(2) { side.addView(View(a).apply { isFocusable = true }, LinearLayout.LayoutParams(150, 90)) }
+        val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        rows.addView(apps)
+        rows.addView(films)
+        // A menu at the left, higher than what stands beside it: from there the key does go across.
+        val page = LinearLayout(a).apply { addView(side); addView(rows, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 200 }) }
+        a.setContentView(page)
+        Press.attach(a)
+        frames(3)
+        apps.getChildAt(2).requestFocus()
+        a.press(right)
+        assertSame(apps.getChildAt(2), a.window.decorView.findFocus())
+        a.press(down)
+        val under = a.window.decorView.findFocus()
+        assertSame(films, under.parent)
+        a.press(right)
+        assertSame(films.getChildAt(films.indexOfChild(under) + 1), a.window.decorView.findFocus())
+        side.getChildAt(0).requestFocus()
+        a.press(right)
+        assertSame(rows, a.window.decorView.findFocus().parent.parent)
+        // One app only.
+        val one = Pair(View(a).apply { isFocusable = true }, HorizontalScrollView(a))
+        one.second.addView(LinearLayout(a).apply { addView(one.first, LinearLayout.LayoutParams(200, 160)) })
+        rows.addView(one.second, 0)
+        frames(3)
+        one.first.requestFocus()
+        a.press(right)
+        assertSame(one.first, a.window.decorView.findFocus())
+    }
+
+    /** A row whose cards are not in yet, or a page of rows, is not a place for the remote: nothing would be seen chosen. */
+    @Test fun anEmptyRowOrThePageItselfIsNotChosen() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val top = View(a).apply { isFocusable = true }
+        val under = View(a).apply { isFocusable = true }
+        val empty = GlideRow(a).apply { addView(LinearLayout(a), ViewGroup.LayoutParams(0, 160)) }
+        val page = RowPage(a, 20).apply { addView(LinearLayout(a)) }
+        a.setContentView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(top, LinearLayout.LayoutParams(300, 90))
+            addView(empty, LinearLayout.LayoutParams(-1, 160))
+            addView(under, LinearLayout.LayoutParams(300, 90))
+            addView(page, LinearLayout.LayoutParams(-1, 200))
+        })
+        Press.attach(a)
+        frames(3)
+        top.requestFocus()
+        a.press(down)
+        assertSame(under, a.window.decorView.findFocus())
+        assertFalse(empty.requestFocus())
+        assertFalse(page.requestFocus())
+        assertSame(under, a.window.decorView.findFocus())
+    }
+
     /** Words longer than the page under a button: the key reads on, and OK no longer presses what went out of sight. */
     @Test fun readingOnPastAButtonLeavesIt() {
         fun page(make: (Activity) -> ScrollView): Pair<Activity, ScrollView> {
@@ -227,6 +290,36 @@ class MotionTest {
             repeat(8) { a.press(down); frames(2) }
             frames(40)
             assertEquals("${s.javaClass}", 3_090 - s.height, s.scrollY)
+        }
+    }
+
+    /** The words over the next row are not cut in half by the screen's foot: the page stands so that they are under it, else whole over it (25 Aralık). */
+    @Test fun theNextRowsWordsAreNotCutAtTheFoot() {
+        for (nested in listOf(false, true)) for (over in 0..60 step 5) {
+            val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(View(a).apply { isFocusable = true }, LinearLayout.LayoutParams(300, 90))
+            val card = View(a).apply { isFocusable = true }
+            // The remote's card ends [over] before the next row's words begin.
+            col.addView(card, LinearLayout.LayoutParams(300, 200).apply { topMargin = 2_000 })
+            val words = android.widget.TextView(a).apply { text = "BENZER FİLMLER" }
+            val box = if (nested) LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }.also { col.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = over }) } else null
+            if (box != null) box.addView(words, LinearLayout.LayoutParams(-2, 30)) else col.addView(words, LinearLayout.LayoutParams(-2, 30).apply { topMargin = over })
+            col.addView(View(a), LinearLayout.LayoutParams(300, 1_500).apply { topMargin = 20 })
+            val s = SectionPage(a, 24).apply { addView(col) }
+            a.setContentView(s)
+            Press.attach(a)
+            frames(3)
+            for (from in listOf(0, 1_900, 2_600)) {
+                s.scrollTo(0, from)
+                s.glideTo(s.stand(android.graphics.Rect(0, card.top, 300, card.bottom), card.bottom + 14 - s.height))
+                frames(60)
+                val top = words.top + (box?.top ?: 0)
+                val foot = s.scrollY + s.height
+                val whole = "over $over from $from: words $top..${top + 30}, card ${card.top}..${card.bottom}, screen ${s.scrollY}..$foot"
+                assertTrue(whole, top >= foot || top + 30 + 24 <= foot)
+                assertTrue(whole, card.top >= s.scrollY && card.bottom <= foot)
+            }
         }
     }
 

@@ -47,6 +47,13 @@ class PeekTest {
         assertTrue("$left..$right in ${panel.width}", left >= 0 && right <= panel.width)
         assertTrue("all as wide as each other", cards.map { it.width }.distinct().size == 1)
         assertTrue("in the middle, under the name", kotlin.math.abs((left + right) / 2 - panel.width / 2) <= 2)
+        // The line over a short name in one piece: "YENİ" had fallen under the name.
+        val kicker = HomePeek::class.java.getDeclaredField("kicker").apply { isAccessible = true }.get(peek) as android.widget.TextView
+        for (name in listOf("TV+", "Exxen", "Netflix", "Prime Video")) {
+            peek.platform(name, emptyList())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+            assertEquals("${kicker.text}, ${kicker.width} wide in ${(kicker.parent as View).width}", 1, kicker.lineCount)
+        }
     }
 
     /** The film of the day and the posters under it each had a web player of their own: tens of megabytes twice, YouTube's page loaded twice. */

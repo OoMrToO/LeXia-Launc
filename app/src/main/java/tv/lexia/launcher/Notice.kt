@@ -21,6 +21,9 @@ internal class Notice(
     /** Not looked at yet: [seen] is what the bell has shown. */
     fun isNew(seen: Map<String, Long>) = !quiet && about.any { it !in seen }
 
+    /** It is said at the top of the home screen: not what has a button there already ("Güncelleme geldi", the Home button's). */
+    val drops: Boolean get() = id.substringBefore(':') !in listOf("upd", "home")
+
     /** For the strip at the top of the home screen: the title's own name, and under it what happened. */
     val said: Pair<String, String> get() {
         val name = pick?.title?.takeIf { it.isNotBlank() && it in title } ?: return title to sub
