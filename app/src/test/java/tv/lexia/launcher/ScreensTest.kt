@@ -30,6 +30,9 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
 class ScreensTest {
+    /** The next test in this JVM searches for itself: these sources stood in its list (25 Aralık). */
+    private val before = LeXiaNuvio.streams
+    @org.junit.After fun giveBack() { LeXiaNuvio.streams = before }
 
     private fun settle(ms: Long = 1500) {
         val end = System.currentTimeMillis() + ms

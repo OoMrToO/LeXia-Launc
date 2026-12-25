@@ -650,7 +650,7 @@ class MainActivity : Activity() {
         // (Its other rows are out of sight by themselves: fadeRows.)
         Hall(root, dims = false)
 
-        peek = HomePeek(this, ui, stage, ambience, content, shade)
+        peek = HomePeek(this, ui, stage, ambience, content, shade, heroTrailer.web)
 
         edgeTab = edgeHandle()
         content.addView(edgeTab, ui.fl(ui.u(44), ui.u(150), Gravity.START or Gravity.CENTER_VERTICAL))
@@ -1189,7 +1189,7 @@ class MainActivity : Activity() {
         if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveStrip = strip != null, aboveLine = marks?.fraction != null, topFree = false)
         if (p.key in watchedNow) addWatchedMark(poster)
         val fx = Fx.decorate(ui, poster, D.CARD)
-        Img.load(this, "w500", p.poster, ui.u(180), img)
+        Img.poster(this, ui, p, ui.u(180), img)
         poster.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.08f, 30)
             fx(f)
@@ -1618,7 +1618,7 @@ class MainActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster, ui.u(180), img)
+        Img.poster(this, ui, p, ui.u(180), img)
         if (badge.isNotEmpty()) addBadge(poster, badge)
         else addMoneyTag(poster, p)
         val strip = if (badge.isEmpty()) episodeBadge(p) else null
@@ -4993,6 +4993,7 @@ class MainActivity : Activity() {
         schedule()
         Housekeeping.prefetch(this)
         Housekeeping.warmPictures(this)
+        Housekeeping.putLogosRight(this)
         // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
         // "Dönüşümlü": a few trailers, a few pictures, in turn.
         val lasts = if (saverLite) 0L else SaverTurn.lasts(prefs.saverStyle, SAVER_TRAILERS_MS)

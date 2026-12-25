@@ -546,6 +546,21 @@ class Prefs(ctx: Context) {
         }
         set(v) = putStr("ownLooks", JSONObject(v).toString())
 
+    /** Marks put right for titles kept from before ([Logos]): "movie:438631" to the mark, or to nothing. */
+    var ownLogos: Map<String, String>
+        get() = try {
+            val o = JSONObject(p.getString("ownLogos", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isEmpty() || OWN_LOOK.matches(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(v) = putStr("ownLogos", JSONObject(v).toString())
+
+    /** The titles whose marks were looked over already. */
+    var logosSeen: Set<String>
+        get() = str("logosSeen").split(',').filter { it.isNotEmpty() }.toSet()
+        set(v) = putStr("logosSeen", v.joinToString(","))
+
     /** Listem as it is now, with when each came in and the one put first; the answer puts it back ("Geri al"). */
     fun keepList(): () -> Unit {
         val list = watchlist

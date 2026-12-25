@@ -46,6 +46,9 @@ object LeXiaRescue {
      */
     @Volatile var report: ((option: Option, ok: Boolean, reason: String, startMs: Long) -> Unit)? = null
 
+    /** LeXia is changing the source itself, and says so in its own line. */
+    @Volatile var switching = false
+
     const val REASON_NO_START = "rescue:noStart"
     const val REASON_ERROR = "rescue:error"
     const val REASON_BROKEN = "rescue:broken"

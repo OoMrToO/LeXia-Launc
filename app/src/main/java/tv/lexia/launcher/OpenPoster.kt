@@ -29,13 +29,13 @@ import android.widget.LinearLayout
  * scene, its neighbours sliding softly aside; a little later its silent trailer starts inside.
  *
  * The row itself is never laid out again: one card, made once, lies over the poster and only its
- * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. One
- * trailer player, small picture; a TV it is heavy on keeps the opening and loses the trailer.
+ * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. The
+ * trailer plays in the page's one web player, small; a TV it is heavy on keeps the opening and loses it.
  */
 internal class OpenPoster(
     private val activity: Activity, private val ui: Ui, private val frame: FrameLayout, private val prefs: Prefs,
-    /** Another trailer player waiting on the page is to give its memory back (a TV short of it). */
-    private val makeRoom: () -> Unit = {}
+    /** The page's web player: the showcase's own, with YouTube's page loaded. */
+    private val web: HeroWeb
 ) {
 
     /** The card: always its full size, showing only [shown] of itself. */
@@ -137,8 +137,6 @@ internal class OpenPoster(
         asked++
         main.removeCallbacksAndMessages(null)
         stopTrailer()
-        // Short of memory: the web player does not wait here for the next poster.
-        if (Perf.tight) main.postDelayed({ trailer?.rest() }, 3_000)
         film = null
         if (card == null || opened == 0f && move == null) {
             poster = null
@@ -177,7 +175,13 @@ internal class OpenPoster(
         if (mayPlay()) clips.execute {
             if (mine != asked) return@execute
             val found = trailerOf(p)
-            main.post { if (mine == asked) { clip = found; if (clipDue) startTrailer(mine) } }
+            main.post {
+                if (mine != asked) return@post
+                clip = found
+                // Nothing moves yet: YouTube's page is made ready now, so the trailer is there soon after the box is.
+                if (found.first.isNotBlank()) player().prepare()
+                if (clipDue) startTrailer(mine)
+            }
         }
         scenes.execute {
             if (mine != asked) return@execute
@@ -369,7 +373,7 @@ internal class OpenPoster(
 
     // ---------- The silent trailer ----------
 
-    private fun mayPlay() = prefs.heroTrailer && heavyUntil <= SystemClock.elapsedRealtime() && !clips.isShutdown
+    private fun mayPlay() = prefs.heroTrailer && weight.may(SystemClock.elapsedRealtime()) && !clips.isShutdown
 
     /**
      * The film's trailer, looked for now: a title of Keşfet's lists mostly comes without one (TV,
@@ -387,14 +391,17 @@ internal class OpenPoster(
     private fun startTrailer(mine: Int) {
         val (id, whole) = clip ?: return
         if (id.isBlank() || !mayPlay() || !may(mine)) return
-        // Two web players are too much for a TV short of memory: the page's other one goes first.
-        if (Perf.tight) makeRoom()
-        val t = trailer ?: HeroTrailer(activity, filmStage).also {
+        val t = player()
+        t.onShowing = { on -> if (on && mine == asked) watch(mine) }
+        t.start(id, whole)
+    }
+
+    private fun player(): HeroTrailer {
+        build()
+        return trailer ?: HeroTrailer(activity, filmStage, web).also {
             it.height = TRAILER_HEIGHT
             trailer = it
         }
-        t.onShowing = { on -> if (on && mine == asked) watch(mine) }
-        t.start(id, whole)
     }
 
     private fun stopTrailer() {
@@ -423,16 +430,36 @@ internal class OpenPoster(
                 last = now
                 when {
                     frames >= JUDGE_FRAMES && FilmMood.heavy(frames, late) -> {
-                        heavyUntil = SystemClock.elapsedRealtime() + REST_MS
+                        weight.told(true, SystemClock.elapsedRealtime())
                         stopTrailer()
                     }
                     SystemClock.uptimeMillis() - began < WATCH_MS -> Choreographer.getInstance().postFrameCallback(this)
-                    else -> watching = null
+                    else -> {
+                        watching = null
+                        if (frames >= JUDGE_FRAMES) weight.told(false, SystemClock.elapsedRealtime())
+                    }
                 }
             }
         }
         watching = tick
         Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    /**
+     * What the trailers in the box did to this TV. One that ran badly is put away at once, but it may have
+     * been the moment (posters coming in): two in a row, and the box shows only the scene for a day.
+     */
+    internal class Weight {
+        private var bad = 0
+        private var until = 0L
+        fun may(now: Long) = now >= until
+        fun told(heavy: Boolean, now: Long) {
+            bad = if (heavy) bad + 1 else 0
+            if (bad >= 2) {
+                bad = 0
+                until = now + REST_MS
+            }
+        }
     }
 
     companion object {
@@ -441,17 +468,17 @@ internal class OpenPoster(
         internal const val OPEN_MS = 1_000L
         private const val GROW_MS = 420L
         private const val CLOSE_MS = 220L
-        /** From the opening to asking for the silent trailer, which itself takes a second or two to come. */
-        internal const val TRAILER_MS = 1_200L
+        /** From the opening to asking for the silent trailer: as soon as the box stands open ([GROW_MS]). */
+        internal const val TRAILER_MS = 460L
         private const val TRAILER_HEIGHT = 480
         private const val WATCH_MS = 7_000L
         private const val SETTLE_MS = 1_500L
         private const val JUDGE_FRAMES = 90
-        private const val REST_MS = 3L * 24 * 60 * 60 * 1000
+        private const val REST_MS = 24L * 60 * 60 * 1000
         /** A lifted poster's height, in design units. */
         private const val HEIGHT = 324
         /** Main thread only; for the whole app. */
-        private var heavyUntil = 0L
+        private val weight = Weight()
 
         /** How far left of the poster at [x] a card [full] wide begins, to stay [edge] inside a screen [screen] wide. */
         internal fun shiftLeft(x: Float, full: Float, screen: Float, edge: Float): Float =

@@ -43,6 +43,9 @@ class PersonActivity : Activity() {
     private val playback by lazy { MediaPlaybackStore(this) }
     /** The picture of their best-known work, behind the page. */
     private lateinit var back: ImageView
+    /** How much of the picture behind has come (0 to 1), and how much of it the rows over it leave. */
+    private var came = 0f
+    private var left = 1f
     private lateinit var photo: FrameLayout
     private var name_: TextView? = null
     /** Their initials in the photo's place, until the photo comes (or for good, when there is none). */
@@ -86,7 +89,8 @@ class PersonActivity : Activity() {
         frame.addView(scroll, ui.fl(m, m))
         Hall(scroll, page)
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
-            if (back.drawable != null) back.alpha = 1f - 0.65f * (y / (screenH * 0.5f)).coerceIn(0f, 1f)
+            left = 1f - 0.65f * (y / (screenH * 0.5f)).coerceIn(0f, 1f)
+            back.alpha = came * left
         }
 
         // First screen: the name, their facts and a few lines about them on the left, the photo on the
@@ -248,7 +252,9 @@ class PersonActivity : Activity() {
         val width = resources.displayMetrics.widthPixels
         Img.load(this, Img.backdropSize(width), p.backdrop, width, back) { ok ->
             if (!ok) return@load
-            back.animate().alpha(1f).setDuration(700).start()
+            android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(700).apply {
+                addUpdateListener { came = it.animatedFraction; back.alpha = came * left }
+            }.start()
             val bmp = when (val d = back.drawable) {
                 is android.graphics.drawable.BitmapDrawable -> d.bitmap
                 is android.graphics.drawable.TransitionDrawable ->
@@ -347,7 +353,7 @@ class PersonActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster, ui.u(cw), img)
+        Img.poster(this, ui, p, ui.u(cw), img)
         // Watched to the end: a small mark; left half way: the bar the home screen shows.
         // "4K UHD" / "TR Dublaj" corners, as on the other posters (17 Aralık).
         WatchMarks.dress(ui, poster, p, playback, watched)

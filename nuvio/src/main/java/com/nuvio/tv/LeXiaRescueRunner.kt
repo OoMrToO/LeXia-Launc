@@ -148,6 +148,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                 }
                 LeXiaRescue.Need.RESCUE -> {
                     run.busy = true
+                    LeXiaRescue.switching = true
                     try {
                         rescue(viewModel, context, policy, run, broken) { status = it }
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -156,6 +157,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                         policy.rest(LeXiaRescue.REST_MS)
                     } finally {
                         run.busy = false
+                        LeXiaRescue.switching = false
                         run.switchingTo = ""
                     }
                     playedAt = -1L
@@ -179,7 +181,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.48f))))
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
                     .padding(horizontal = 22.dp, vertical = 10.dp),
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.94f), letterSpacing = 0.3.sp)
+                style = TextStyle(fontFamily = com.nuvio.tv.ui.theme.InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.94f), letterSpacing = 0.3.sp)
             )
         }
     }
@@ -292,7 +294,7 @@ private suspend fun rescue(
         LeXiaRescue.report?.let { r -> runCatching { r(o, ok, reason, ms) } }
         policy.switched()
         if (ok) {
-            say("Yeni kaynakta sürüyor  ·  ${o.name.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { o.addonName }}")
+            say("Yeni kaynakta sürüyor  ·  ${(com.nuvio.tv.ui.screens.player.lexiaSource(o.name) ?: com.nuvio.tv.ui.screens.player.lexiaSource(o.addonName)).orEmpty().take(40)}")
             return
         }
         if (policy.givenUp) break

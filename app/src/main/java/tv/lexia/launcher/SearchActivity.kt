@@ -646,10 +646,10 @@ class SearchActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w500", p.poster, ui.u(cw), img) { ok ->
+        Img.poster(this, ui, p, ui.u(cw), img) { ok ->
             // No picture behind the page to read the name's colour from (light mode, or a title with
             // only a poster): the poster just shown gives it, nothing more downloaded.
-            if (!ok || !(Fx.lite || p.backdrop.isBlank())) return@load
+            if (!ok || !(Fx.lite || p.backdrop.isBlank())) return@poster
             val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
             posterTones[p.key] = c
             if (peekFor == p.key && c != 0) HomeLook.tintTitle(peekTitle, c)

@@ -591,7 +591,7 @@ class WeekendActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        if (item.film.poster.isNotEmpty()) Img.load(this, "w500", item.film.poster, ui.u(cw), img)
+        Img.poster(this, ui, item.film, ui.u(cw), img)
         val fx = Fx.decorate(ui, card, D.CARD)
         card.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.1f, 30)
@@ -702,7 +702,13 @@ class WeekendActivity : Activity() {
     private fun fitText() {
         about.maxLines = 2
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
-        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
+        // The room between the lines: the whole of it, or a little less before the name gets smaller.
+        fun gaps(part: Float) {
+            for ((v, top) in listOf(logoView to 14, badges to 16, line to 14, about to 12, cast to 22, playBtn.parent as View to 34))
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top * part)
+        }
+        gaps(1f)
+        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }), first = listOf({ gaps(0.75f) }, { gaps(0.5f) }))
     }
 
     /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */

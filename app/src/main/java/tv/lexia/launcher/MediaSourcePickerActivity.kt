@@ -266,7 +266,7 @@ class MediaSourcePickerActivity : Activity() {
     private var curtain: View? = null
     /** The key that took the curtain down: its release is not passed on. */
     private var curtainKey = -1
-    private var playing: MediaStream? = null
+    @Volatile private var playing: MediaStream? = null
     /** The next [play] is the viewer's own choice on this page (a card pressed), not LeXia's. */
     private var byHand = false
     /** The source playing now was the viewer's own choice: the player does not replace it by itself ([com.nuvio.tv.LeXiaRescue]). */
@@ -339,6 +339,7 @@ class MediaSourcePickerActivity : Activity() {
         if (film.isSeries) LeXiaNuvio.nextEpisodeSoon = nextSoon
         com.nuvio.tv.LeXiaRescue.options = rescueOptions
         com.nuvio.tv.LeXiaRescue.report = rescueReport
+        com.nuvio.tv.LeXiaSources.read = playerSources
         // The player readied while the sources are looked for.
         com.nuvio.tv.LeXiaWarmUp.player()
         fitSound()
@@ -388,6 +389,7 @@ class MediaSourcePickerActivity : Activity() {
         if (LeXiaNuvio.nextEpisodeSoon === nextSoon) LeXiaNuvio.nextEpisodeSoon = null
         if (com.nuvio.tv.LeXiaRescue.options === rescueOptions) com.nuvio.tv.LeXiaRescue.options = null
         if (com.nuvio.tv.LeXiaRescue.report === rescueReport) com.nuvio.tv.LeXiaRescue.report = null
+        if (com.nuvio.tv.LeXiaSources.read === playerSources) com.nuvio.tv.LeXiaSources.read = null
         // The player keeps its own copy once it starts; left here, the closed page (its pictures and
         // lists) stayed in memory until the next film.
         if (isFinishing && LeXiaPlayerActivity.progress === progressRecord) LeXiaPlayerActivity.progress = null
@@ -572,6 +574,8 @@ class MediaSourcePickerActivity : Activity() {
         scroll = GlidePage(this).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
+            // A chosen button grows past the list's own edge (it was cut square at the left and the foot).
+            clipChildren = false
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1519,8 +1523,8 @@ class MediaSourcePickerActivity : Activity() {
     /** The sources in the order LeXia would start them by itself ([best] first). */
     private fun ranked(): List<MediaStream> = ranked(streams.filter { it.url !in failed })
 
-    private fun ranked(pool: List<MediaStream>): List<MediaStream> {
-        val wanted = remembered("choices")
+    /** [wanted]: the source to stay near ([signature]). */
+    private fun ranked(pool: List<MediaStream>, wanted: String = remembered("choices")): List<MediaStream> {
         val favorite = pool.filter { isFavorite(it) }
         return (if (favoriteName.isNotBlank()) favorite else pool)
             .withIndex()
@@ -1943,6 +1947,19 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
+    /** The player's own list of sources: named, marked and ordered as on this page. */
+    private val playerSources: (List<com.nuvio.tv.LeXiaSources.Given>) -> List<com.nuvio.tv.LeXiaSources.Row> = { given ->
+        val at = java.util.IdentityHashMap<MediaStream, Int>()
+        val pool = given.mapIndexed { i, g ->
+            MediaStream(g.addonName, g.name, g.description, g.url, emptyMap(), emptyList(), fileName = g.fileName, sizeBytes = g.sizeBytes).also { at[it] = i }
+        }
+        // (With a favourite site only its own are ranked: the rest come after them, none is left out.)
+        // Near the source playing now: the next episode comes from the same site when it is as good.
+        val order = playing?.let { ranked(pool, signature(it)) } ?: ranked(pool)
+        val there = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaStream, Boolean>()).apply { addAll(order) }
+        (order + pool.filter { it !in there }).map { s -> com.nuvio.tv.LeXiaSources.Row(at.getValue(s), sourceName(s), s.tags.words(), s.tags.sizeName) }
+    }
+
     /** Of the ranked [order]: keeps a Türkçe dublaj dubbed and the picture class, when such sources are there. */
     private fun rescueChoices(order: List<MediaStream>, now: MediaStream?): List<MediaStream> {
         var out = order.filter { it.tags.tier(tv) > 0 }.ifEmpty { order }
@@ -1998,16 +2015,10 @@ class MediaSourcePickerActivity : Activity() {
         val age = film.cert.ifBlank { TmdbDiscover.knownCert(film.kind, film.id).orEmpty() }
         if (age.endsWith("+")) intent.putExtra(LeXiaPlayerActivity.EXTRA_AGE, age)
         // The opening shows what this source is as badges (17 Aralık).
-        val t = stream.tags
-        val badges = listOf(
-            t.resolutionName.takeIf { t.resolution >= 720 }.orEmpty(),
-            t.hdr,
-            t.audio.takeIf { it.isNotEmpty() }?.let { listOf(it, t.channels).filter { p -> p.isNotEmpty() }.joinToString(" ") }.orEmpty(),
-            when (t.turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
-        ).filter { it.isNotEmpty() }
+        val badges = stream.tags.words()
         if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
-        // "Filme göre ses": the film's character for the player's sound (off unless chosen).
-        if (prefs.playSoundCharacter) SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
+        // The film's character for the player's sound: heard with "Filme göre ses" on, which can be turned on in the player too.
+        SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
             ?.let { intent.putExtra(LeXiaPlayerActivity.EXTRA_SOUND, it) }
     }
 
@@ -2605,7 +2616,7 @@ class MediaSourcePickerActivity : Activity() {
                 if (episodes.isEmpty()) showManualEpisodeSearch() else loadEpisodes()
             }
         }
-        content.addView(back, fullWidthParams(top = 12))
+        addButton(back, 14)
     }
 
     private fun showNoAddons() {
@@ -2613,15 +2624,15 @@ class MediaSourcePickerActivity : Activity() {
         clearContent()
         addMessageCard(
             "LeXia'ya kaynak ekle",
-            "Film ve dizi kaynaklarını bulmak için önce uyumlu bir eklenti kur. Eklenti adresi manifest üzerinden doğrulanır."
+            "Film ve dizilerin açılması için önce bir kaynak eklentisi gerekiyor. Adresini yazınca LeXia denetler ve hemen kullanır."
         )
-        val button = action("Eklenti yöneticisini aç", primary = true).apply {
+        val button = action("Kaynak ekle", primary = true).apply {
             setOnClickListener {
                 startActivity(Intent(this@MediaSourcePickerActivity, MediaAddonsActivity::class.java))
                 overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }
-        content.addView(button, fullWidthParams(top = 14))
+        addButton(button, 18)
         focusLater(button)
     }
 
@@ -2635,7 +2646,7 @@ class MediaSourcePickerActivity : Activity() {
                 overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             }
         }
-        content.addView(manager, fullWidthParams(top = 14))
+        addButton(manager, 18)
         focusLater(manager)
     }
 
@@ -3229,6 +3240,7 @@ class MediaSourcePickerActivity : Activity() {
         card.addView(TextView(this).apply {
             text = description
             textSize = 16f
+            typeface = ui.font(400)
             setTextColor(Color.argb(170, 255, 255, 255))
             setLineSpacing(0f, 1.2f)
             setPadding(0, dp(8), 0, 0)
@@ -3328,15 +3340,15 @@ class MediaSourcePickerActivity : Activity() {
         isFocusable = true
         isClickable = true
         setTextColor(Color.WHITE)
-        setPadding(dp(18), dp(12), dp(18), dp(12))
+        setPadding(dp(22), dp(12), dp(22), dp(12))
         val idle = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(26).toFloat()
             setColor(if (primary) Color.argb(64, 255, 255, 255) else Color.argb(30, 255, 255, 255))
             setStroke(dp(1), Color.argb(if (primary) 90 else 34, 255, 255, 255))
         }
         // Focused: white with dark text, so the selected button is unmistakable from the sofa.
         val focusedLook = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(26).toFloat()
             setColor(Color.WHITE)
         }
         background = idle
@@ -3390,6 +3402,13 @@ class MediaSourcePickerActivity : Activity() {
     /** A focused card grows a little on its spring; back to size when it is left. */
     private fun grow(v: View, focused: Boolean, scale: Float) =
         Motion.to(v, Motion.GROW, if (focused) D.grow(scale) else 1f)
+
+    /** A button of its own under a message: as wide as its words, a pill like LeXia's others. */
+    private fun addButton(button: View, top: Int) {
+        // It grows away from the page's left edge, where it would be cut.
+        button.pivotX = 0f
+        content.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) })
+    }
 
     private fun fullWidthParams(top: Int = 0, bottom: Int = 0) =
         LinearLayout.LayoutParams(

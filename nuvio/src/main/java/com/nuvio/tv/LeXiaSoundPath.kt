@@ -21,9 +21,16 @@ object LeXiaSoundPath {
     @Volatile var centreDb: Int = 0
         private set
 
-    /** Whether the player should decode and mix the sound itself. */
-    fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean): Boolean =
-        speakers && !optical && (night || dialogueDb > 0 || character || speakerMode)
+    /** "Diyalog netleştirme" as it was last read (dB), whatever the TV plays through. */
+    @Volatile var dialogueDb: Int = 0
+        private set
+
+    /** What [fit] found: the sound is the TV's own business, is worked on here already, or is taken from now on. */
+    enum class Fitted { AS_IT_WAS, TAKEN, TAKEN_NOW }
+
+    /** Whether the player should decode and mix the sound itself. [loud]: "Sesi yükselt" is on. */
+    fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean, loud: Boolean = false): Boolean =
+        speakers && !optical && (night || dialogueDb > 0 || character || speakerMode || loud)
 
     /** How much voices come up in a stereo film: as "Diyalog netleştirme" says, and a little with the speaker mode alone. */
     fun voiceDb(dialogueDb: Int, speakerMode: Boolean): Int = maxOf(dialogueDb.coerceIn(0, 6), if (speakerMode) 3 else 0)
@@ -31,17 +38,19 @@ object LeXiaSoundPath {
     /**
      * Fits the player's sound path to the settings and to what the TV plays through now. Reads and
      * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses";
-     * [speakerMode]: "TV hoparlörü modu".
+     * [speakerMode]: "TV hoparlörü modu"; [loud]: "Sesi yükselt" is on in the film playing (kept for the next
+     * films, it is read here: Dolby went to the TV untouched and was no louder, 25 Aralık).
      */
     @Synchronized
-    fun fit(context: Context, character: Boolean, speakerMode: Boolean) {
+    fun fit(context: Context, character: Boolean, speakerMode: Boolean, loud: Boolean = false): Fitted {
         val app = context.applicationContext
         val marks = app.getSharedPreferences("lexia_nuvio", Context.MODE_PRIVATE)
         val was = marks.getString(WAS, null)
         val dialogue = LeXiaNuvio.dialogueBoost(app)
+        dialogueDb = dialogue
         val want = wanted(
             speakers(app), LeXiaNuvio.opticalPassthrough(app),
-            LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode
+            LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode, loud || LeXiaNuvio.keptLouder(app) > 0
         )
         centreDb = if (want) dialogue else 0
         LeXiaSoundCharacter.speaker = want && speakerMode
@@ -59,10 +68,12 @@ object LeXiaSoundPath {
             // Kept before the change, so what was there always comes back.
             if (was == null) marks.edit().putString(WAS, LeXiaNuvio.soundPath(app)).commit()
             LeXiaNuvio.setPlainStereo(app)
+            return Fitted.TAKEN_NOW
         } else if (!want && was != null) {
             LeXiaNuvio.setSoundPath(app, was)
             marks.edit().remove(WAS).commit()
         }
+        return if (want) Fitted.TAKEN else Fitted.AS_IT_WAS
     }
 
     /** True when films are heard from the TV's own speakers; false when not known. */

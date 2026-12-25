@@ -416,6 +416,11 @@ object LeXiaNuvio {
                 // near every end, up to eight seconds, and Geri in that time closed the film whatever was open.
                 settings.setPostPlayRecommendationsEnabled(false)
             }
+            if (done < 9) {
+                // The film's own scenes (Diğer › Sahneler, their marks on the bar, ▶▶| between them). They are read
+                // from every file anyway, for "Girişi atla"; the switch to show them was never put on (25 Aralık).
+                settings.setExoChaptersEnabled(true)
+            }
             if (done >= 1) return@runBlocking
             settings.setPreloadNextEpisodeSources(true)
             settings.setStreamAutoPlayNextEpisodeEnabled(true)
@@ -428,7 +433,7 @@ object LeXiaNuvio {
         marks.edit().putInt("player_defaults", PLAYER_DEFAULTS).apply()
     }
 
-    private const val PLAYER_DEFAULTS = 8
+    private const val PLAYER_DEFAULTS = 9
 
     /** How many connections fetch the next film and the size of each piece ([LeXiaFourK]); written only when it changes. */
     fun setLines(context: Context, count: Int, pieceKb: Int) = kotlinx.coroutines.runBlocking {
@@ -519,14 +524,13 @@ object LeXiaNuvio {
     }
 
     /** LeXia's subtitle looks (Ayarlar › Oynatma ve Takip › Altyazı görünümü): 0 Klasik, 1 Kutulu, 2 Kalın, 3 Sarı. */
-    fun subtitleLook(context: Context): Int {
-        val s = playerSettings(context).subtitleStyle
-        return when {
-            s.textColor == SUB_YELLOW -> 3
-            android.graphics.Color.alpha(s.backgroundColor) > 0 -> 1
-            s.bold -> 2
-            else -> 0
-        }
+    fun subtitleLook(context: Context): Int = lookOf(playerSettings(context).subtitleStyle)
+
+    internal fun lookOf(s: com.nuvio.tv.data.local.SubtitleStyleSettings): Int = when {
+        s.textColor == SUB_YELLOW -> 3
+        android.graphics.Color.alpha(s.backgroundColor) > 0 -> 1
+        s.bold -> 2
+        else -> 0
     }
 
     fun setSubtitleLook(context: Context, look: Int) = kotlinx.coroutines.runBlocking {
@@ -587,13 +591,7 @@ object LeXiaNuvio {
     /** Style, size and place in one read (the settings page keeps them, not reading on every row). */
     fun subtitleLookNow(context: Context): Triple<Int, Int, Int> {
         val s = playerSettings(context).subtitleStyle
-        val look = when {
-            s.textColor == SUB_YELLOW -> 3
-            android.graphics.Color.alpha(s.backgroundColor) > 0 -> 1
-            s.bold -> 2
-            else -> 0
-        }
-        return Triple(look, s.size, s.verticalOffset)
+        return Triple(lookOf(s), s.size, s.verticalOffset)
     }
 
     /** Subtitle size, percent (Nuvio: 50…200, default 120). */
@@ -687,6 +685,9 @@ object LeXiaNuvio {
         playerSettingsStore(context).setCenterMixLevelDb(db)
     }
 
+    /** "Sesi yükselt" (dB) when it is kept for the next films; 0 otherwise. */
+    fun keptLouder(context: Context): Int = playerSettings(context).let { if (it.persistAudioAmplification) it.audioAmplificationDb else 0 }
+
     /** The player's sound path: "decoder priority|downmix|channels" (to put back with [setSoundPath]). */
     fun soundPath(context: Context): String = playerSettings(context).let {
         "${it.decoderPriority}|${it.downmixEnabled}|${it.audioOutputChannels.settingValue}"
@@ -742,7 +743,10 @@ object LeXiaNuvio {
             context = app,
             watchProgressRepository = watchProgress,
             metaRepository = metaRepository(app),
-            streamRepository = streamRepository(app),
+            // What it finds for the next episode comes in LeXia's order, the dubbed one before the first one.
+            streamRepository = LeXiaStreamOrder(streamRepository(app)) {
+                com.nuvio.tv.ui.screens.player.LeXiaPanels.player?.let { p -> p.currentSeason?.let { s -> p.currentEpisode?.let { e -> s to e } } }
+            },
             addonRepository = addonRepository(app),
             pluginManager = pluginManager(app),
             subtitleRepository = LeXiaSubtitleRepository(),

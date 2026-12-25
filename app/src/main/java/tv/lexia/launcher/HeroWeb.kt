@@ -22,7 +22,21 @@ import android.widget.FrameLayout
  * "e:<code>" an error, "t:<seconds>" where it is; "h" it gathers its first seconds, "w" it stuck and
  * gathers more, "c" it goes on ([FLOW_JS]).
  */
-internal class HeroWeb(private val activity: Activity, private val stage: FrameLayout) {
+internal class HeroWeb(private val activity: Activity, private var stage: FrameLayout) {
+
+    /**
+     * The next trailer is seen in [place]: the player goes there with YouTube's page loaded. A page with two
+     * places for a trailer (Keşfet's showcase and its opened poster) keeps one player, not two.
+     */
+    fun sitIn(place: FrameLayout) {
+        if (place === stage) return
+        stage.removeCallbacks(idleRelease)
+        val w = view
+        w?.animate()?.cancel()
+        w?.let { stage.removeView(it) }
+        stage = place
+        w?.let { stage.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+    }
 
     var view: WebView? = null
         private set
@@ -186,6 +200,23 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             tube?.told(key)?.let { facts -> stage.post { onTrailer?.invoke(key, facts) } }
             return true
         }
+        load(w, "{v:'$key',s:$startSec}", subtitles)
+        return true
+    }
+
+    /** YouTube's page made ready with nothing to play, for a trailer that is about to be asked for ([play]). */
+    fun prepare() {
+        if (loaded || System.currentTimeMillis() < restUntil) return
+        val w = ensure() ?: return
+        size(w)
+        w.alpha = 0f
+        load(w, "null", false)
+        stage.removeCallbacks(idleRelease)
+        stage.postDelayed(idleRelease, IDLE_MS)
+    }
+
+    /** The page itself; [want]: the trailer to start with, in its script's words. */
+    private fun load(w: WebView, want: String, subtitles: Boolean) {
         loaded = true
         ready = false
         loadedAt = System.currentTimeMillis()
@@ -195,7 +226,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             </head><body><div id="w"><div id="p"></div></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
-            var subsOn=$subtitles,want={v:'$key',s:$startSec};
+            var subsOn=$subtitles,want=$want;
             ${SUBS_JS}
             ${TubeInside.PAGE_JS}
             ${FLOW_JS}
@@ -204,7 +235,6 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             </script></body></html>
         """.trimIndent()
         w.loadDataWithBaseURL(Net.OLD_SITE + "/", html, "text/html", "utf-8", null)
-        return true
     }
 
     /** The trailer's sound to [level] (0..1) over [ms]. */
@@ -219,7 +249,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     fun stop() {
         val w = view ?: return
         stage.removeCallbacks(idleRelease)
-        stage.postDelayed(idleRelease, 45_000)
+        stage.postDelayed(idleRelease, IDLE_MS)
         onPlaying = null
         onEnd = null
         onError = null
@@ -248,6 +278,9 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
 
     companion object {
         private const val LATE_FRAMES = 30
+
+        /** The web player waits this long for the next trailer. */
+        private const val IDLE_MS = 45_000L
 
         /** A page whose YouTube player is not ready this long after loading is made again. */
         private const val STUCK_MS = 15_000L

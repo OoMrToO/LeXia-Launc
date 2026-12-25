@@ -44,6 +44,8 @@ class EpisodeReturnPageTest {
 
     @After fun network() {
         DetailActivity.episodeSource = null
+        org.robolectric.shadows.ShadowChoreographer.setPaused(false)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
     }
 
     private fun settle(ms: Long = 1_500) {
@@ -113,6 +115,37 @@ class EpisodeReturnPageTest {
         scenario.onActivity { a ->
             assertNotNull(card(a, "tt9:2:3"))
             assertNull(card(a, "tt9:1:1"))
+        }
+    }
+
+    /** From the first season's ninth episode up to "2. Sezon": its row stood in the middle, and changed in one jump (25 Aralık). */
+    @Test fun anotherSeasonComesInFromItsFirstEpisode() {
+        DetailActivity.episodeSource = { (1..2).flatMap { s -> (1..12).map { e -> MediaEpisode("tt9:$s:$e", "Bölüm $s-$e", s, e, released = "2024-0$s-1${e % 10}", runtime = 45) } } }
+        page { scenario ->
+            focusCard(scenario, "tt9:1:9")
+            settle(900)
+            fun row(a: DetailActivity) = generateSequence(card(a, if (card(a, "tt9:2:1") != null) "tt9:2:1" else "tt9:1:1")!!.parent) { it.parent }.first { it is GlideRow } as GlideRow
+            scenario.onActivity { a ->
+                org.junit.Assert.assertTrue("the row is on its way", row(a).scrollX > 0)
+                val chip = a.window.decorView.findViewWithTag<View>("season:2")
+                chip.isFocusableInTouchMode = true
+                // The screen's frames follow the clock the test moves.
+                org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+                org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+                chip.performClick()
+                repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+                assertEquals("from the first episode", 0, row(a).scrollX)
+                val col = card(a, "tt9:2:1")!!.parent as View
+                org.junit.Assert.assertTrue("it flows in: ${col.translationX} ${col.alpha}", col.translationX > 0f)
+            }
+            settle(900)
+            scenario.onActivity { a ->
+                val col = card(a, "tt9:2:1")!!.parent as View
+                assertEquals(0f, col.translationX, 0f)
+                assertEquals(1f, col.alpha, 0f)
+                assertNull(card(a, "tt9:1:9"))
+                assertEquals("season:2", a.window.decorView.findFocus()?.tag)
+            }
         }
     }
 

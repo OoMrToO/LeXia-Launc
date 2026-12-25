@@ -730,6 +730,9 @@ internal object TmdbDiscover {
         return try { Pick.from(p.toJson()) } catch (e: Exception) { p }
     }
 
+    /** The marks of titles kept from before, looked over once ([Logos.putRight]). Slow. */
+    internal fun putLogosRight(prefs: Prefs, titles: List<Pick>, going: () -> Boolean) = Logos.putRight(prefs, titles, going = going, ask = ::get)
+
     fun complete(p: Pick): Pick? {
         if (p.id <= 0) return null
         val kind = if (p.isSeries) "tv" else "movie"
@@ -762,26 +765,8 @@ internal object TmdbDiscover {
             }))
         }
         if (p.logo.isEmpty()) {
-            val logos = o.optJSONObject("images")?.optJSONArray("logos")
-            val all = (0 until (logos?.length() ?: 0)).mapNotNull { logos!!.optJSONObject(it) }
-            // A Turkish film never gets its English title artwork ("Between 2 Families"): its name is written instead.
-            val original = o.optString("original_language")
-            val turkish = original == "tr"
-            // Nor does a film made in another language get its English one (TV, 16 Aralık: "Başkalarının
-            // Adına" under "PROXIES"): only Turkish or language-free marks.
-            val foreign = original.isNotEmpty() && original != "en" && !turkish
-            val candidates = all.filter {
-                val path = it.optString("file_path").lowercase(java.util.Locale.ROOT)
-                val lang = it.optString("iso_639_1")
-                path.startsWith("/") && path.endsWith(".png") &&
-                    (!turkish || lang.isEmpty() || lang == "tr") && !(foreign && lang == "en")
-            }.sortedWith(compareBy(
-                { if (it.optString("iso_639_1") == "tr") 0 else if (it.optString("iso_639_1") == "en") 1 else 2 },
-                { -it.optDouble("vote_average", 0.0) },
-                { -it.optDouble("aspect_ratio", 0.0) }
-            ))
-            candidates.firstOrNull { it.optDouble("aspect_ratio", 0.0) >= 1.2 }
-                ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { out.put("logo", Net.raster(it)) }
+            // Turkish first, never a name the viewer does not see on the card: the daily list's own rule.
+            Logos.find(kind, p.id, p.title, o, ::get).takeIf { it.isNotEmpty() }?.let { out.put("logo", Net.raster(it)) }
         }
         if (p.runtime <= 0) {
             val minutes = if (kind == "tv") o.optJSONArray("episode_run_time")?.optInt(0) ?: 0 else o.optInt("runtime")

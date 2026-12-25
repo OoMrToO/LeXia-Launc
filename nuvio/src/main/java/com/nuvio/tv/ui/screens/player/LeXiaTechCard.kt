@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,18 +32,23 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.theme.InterFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
-/** The technical card's switch ("⋯ › Teknik bilgi"). */
+/** The information card's switch ("⋯ › Bilgi", and the remote's own information key). */
 object LeXiaTech {
     var shown by mutableStateOf(false)
+    /** A question of LeXia's own is on the screen ([LeXiaQuestion]). */
+    internal var asked by mutableStateOf(false)
 }
 
 /**
- * "Why does it stutter?": a small glass card at the top left with what really plays and how the
- * playback is doing, read every second: the picture (size, codec, HDR, frames a second), the
- * sound, the data rate, how much is ready ahead, frames dropped, and one line saying what is wrong
- * when something is. Opened from "⋯ › Teknik bilgi"; the same row closes it.
+ * What plays and how it goes: a small glass card at the top left, read every second: the source and its file, the
+ * picture (size, codec, HDR, frames a second), the sound, the subtitle, the data rate, how much is ready ahead,
+ * frames dropped, and one line saying what is wrong when something is. Opened from "⋯ › Bilgi" or with the remote's
+ * information key; the same again, or Geri, closes it. (Two lines and two pages until 25 Aralık, one of them the
+ * provider's own.)
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -50,6 +56,10 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
     var lines by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var verdict by remember { mutableStateOf("" to false) }
     val shown = LeXiaTech.shown
+    // Under a list or a question it would lie across it (or be cut by it): it steps aside and comes back.
+    val under by remember(viewModel) {
+        viewModel.uiState.map { it.showAudioOverlay || it.showSubtitleOverlay || it.showSubtitleStylePanel || it.showSourcesPanel || it.showEpisodesPanel || it.showChaptersPanel }.distinctUntilChanged()
+    }.collectAsState(false)
     LaunchedEffect(shown) {
         if (!shown) return@LaunchedEffect
         var lastDropped = -1
@@ -62,6 +72,11 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
             val v = runCatching { p?.videoFormat }.getOrNull()
             val a = runCatching { p?.audioFormat }.getOrNull()
             val out = ArrayList<Pair<String, String>>()
+            val st = viewModel.uiState.value
+            val file = runCatching { viewModel.controller.buildStreamInfoData() }.getOrNull()
+            lexiaSource(st.currentStreamName ?: file?.addonName)?.let { out.add("Kaynak" to it) }
+            listOfNotNull(file?.filename?.takeIf { it.isNotBlank() }, file?.fileSize?.let { size(it) })
+                .takeIf { it.isNotEmpty() }?.let { out.add("Dosya" to it.joinToString("  ·  ")) }
             val w = info.videoWidth ?: v?.width ?: 0
             val h = info.videoHeight ?: v?.height ?: 0
             val picture = buildList {
@@ -77,7 +92,14 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
             val lang = a?.language?.let { runCatching { Locale(it).getDisplayLanguage(Locale("tr", "TR")) }.getOrNull() }
                 ?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
             if (sound.isNotEmpty() || lang != null) out.add("Ses" to (sound + listOfNotNull(lang)).joinToString("  ·  "))
-            // The data rate, as the stream gives it.
+            val own = st.subtitleTracks.firstOrNull { it.isSelected }
+            val added = st.selectedAddonSubtitle
+            out.add("Altyazı" to when {
+                added != null -> "${lexiaLanguage(added.lang) ?: added.lang}  ·  Ek altyazı"
+                own != null -> (lexiaLanguage(own.language) ?: own.name) + (if (own.isForced) "  ·  Zorunlu" else "") + "  ·  Filmin içinde"
+                else -> "Kapalı"
+            })
+            // The data rate: as the stream gives it, else the file's own size over its length.
             val now = System.currentTimeMillis()
             val said = (v?.bitrate ?: -1).takeIf { it > 0 }?.plus((a?.bitrate ?: 0).coerceAtLeast(0))
                 ?: m?.let { mm ->
@@ -85,6 +107,7 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
                     val ab = runCatching { mm.getPropertyDouble("audio-bitrate") }.getOrNull() ?: 0.0
                     (vb + ab).toInt().takeIf { it > 0 }
                 }
+                ?: file?.fileBitrate?.takeIf { it > 0 }
             if (said != null) out.add("Bit hızı" to mbps(said.toLong()))
             val ahead = p?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) }
                 ?: m?.let { mm -> runCatching { mm.getPropertyDouble("demuxer-cache-duration") }.getOrNull()?.let { (it * 1000).toLong().coerceAtLeast(0L) } }
@@ -117,13 +140,13 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-        AnimatedVisibility(shown && lines.isNotEmpty(), enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+        AnimatedVisibility(shown && !under && !LeXiaTech.asked && lines.isNotEmpty(), enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
             Column(
                 Modifier.padding(start = 48.dp, top = 40.dp).width(430.dp).lexiaPanel(20).padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    "TEKNİK BİLGİ",
+                    "BİLGİ",
                     style = TextStyle(fontFamily = InterFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.55f))
                 )
                 lines.forEach { (k, v) ->
@@ -135,7 +158,9 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
                         )
                         Text(
                             v,
-                            style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFeatureSettings = "tnum")
+                            style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFeatureSettings = "tnum"),
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -150,6 +175,14 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
             }
         }
     }
+}
+
+/** "1,4 GB", "870 MB". */
+private fun size(bytes: Long): String? = when {
+    bytes <= 0 -> null
+    bytes >= 1L shl 30 -> String.format(Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble()).replace(".", ",")
+    bytes >= 100L shl 20 -> "${bytes shr 20} MB"
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1L shl 20).toDouble()).replace(".", ",")
 }
 
 private fun mbps(bits: Long): String = if (bits >= 1_000_000) String.format(Locale.US, "%.1f Mb/sn", bits / 1_000_000f).replace(".", ",")

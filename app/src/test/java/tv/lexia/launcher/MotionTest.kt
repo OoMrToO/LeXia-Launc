@@ -457,4 +457,42 @@ class MotionTest {
         assertEquals("OK is no way", 2, Fx.lastDir)
     }
 
+    // ---------- The words under a card ----------
+
+    /** A chosen poster grew onto its own name: twelve points of room under it, twelve taken by its growing (25 Aralık). */
+    @Test fun aCardsNameGivesWayToIt() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val ui = Ui(a)
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val card = View(a)
+        val name = ui.text("Film Adı", 19, Color.WHITE)
+        val facts = ui.text("2026", 16, Color.WHITE)
+        val button = ui.text("Düğme", 19, Color.WHITE).apply { isFocusable = true }
+        col.addView(card, LinearLayout.LayoutParams(200, 300))
+        col.addView(name, LinearLayout.LayoutParams(200, -2).apply { topMargin = 12 })
+        col.addView(facts, LinearLayout.LayoutParams(200, -2).apply { topMargin = 2 })
+        col.addView(button, LinearLayout.LayoutParams(200, -2))
+        a.setContentView(FrameLayout(a).apply { addView(col, FrameLayout.LayoutParams(400, 600).apply { topMargin = 200 }) })
+        frames(2)
+        fun gap() = name.top + name.translationY - (card.top + card.height / 2f + card.height * card.scaleY / 2f)
+        assertEquals(12f, gap(), 0.01f)
+        ui.lift(card, true, 1.08f)
+        val seen = ArrayList<Float>()
+        frames(40) { seen += gap() }
+        assertTrue("never nearer: $seen", seen.all { it > 11f })
+        assertEquals("$seen", 12f, seen.last(), 0.3f)
+        assertEquals("the line under it goes with it", name.translationY, facts.translationY, 0.01f)
+        assertEquals("a button keeps its place", 0f, button.translationY, 0f)
+        ui.lift(card, false, 1.08f)
+        frames(40)
+        assertEquals(0f, name.translationY, 0f)
+        assertEquals(0f, facts.translationY, 0f)
+        // Rows of a list are no cards: the words between them stay.
+        card.layoutParams = LinearLayout.LayoutParams(200, 60)
+        frames(2)
+        ui.lift(card, true, 1.08f)
+        frames(40)
+        assertEquals(0f, name.translationY, 0f)
+        ui.lift(card, false, 1.08f)
+    }
 }

@@ -58,4 +58,33 @@ class PersonPageTest {
             }
         }
     }
+
+    /** Coming late, with the rows already up, it stood at its whole light behind them until the next step down (25 Aralık). */
+    @Test fun aLatePictureComesAsDimAsTheRowsNeed() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val was = Img.fetch
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        Img.fetch = { _, _, _, _ -> Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(180, 170, 160)) } }
+        try {
+            ActivityScenario.launch<PersonActivity>(Intent(app, PersonActivity::class.java).putExtra("name", "Nuri Bilge Ceylan")).use { scenario ->
+                fun settle(n: Int = 40) = repeat(n) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }
+                scenario.onActivity { a ->
+                    settle(4)
+                    val page = all(a.window.decorView).filterIsInstance<RowPage>().single()
+                    (page.getChildAt(0) as ViewGroup).addView(View(a), android.widget.LinearLayout.LayoutParams(100, 4000))
+                    settle(2)
+                    page.scrollTo(0, 900)
+                    val film = Pick.all(org.json.JSONArray("""[{"id":7,"type":"movie","title":"Film","backdrop":"/kisi.jpg","poster":"/afis.jpg"}]"""))
+                    PersonActivity::class.java.getDeclaredMethod("showBehind", List::class.java).apply { isAccessible = true }.invoke(a, film)
+                    val back = PersonActivity::class.java.getDeclaredField("back").apply { isAccessible = true }.get(a) as ImageView
+                    for (i in 0 until 200) if (back.drawable is Fx.Shimmer) settle(1)
+                    check(back.drawable !is Fx.Shimmer) { "no picture came" }
+                    settle(30)
+                    check(kotlin.math.abs(back.alpha - 0.35f) < 0.01f) { "behind the rows at ${back.alpha}" }
+                    page.scrollTo(0, 0)
+                    check(back.alpha == 1f) { "back at the top: ${back.alpha}" }
+                }
+            }
+        } finally { Img.fetch = was; Net.onlyHosts = null; Img.clear() }
+    }
 }

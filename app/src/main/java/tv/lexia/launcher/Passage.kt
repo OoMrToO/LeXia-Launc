@@ -38,6 +38,11 @@ internal object Passage {
 
     private var carried: Carried? = null
 
+    /** The film the open page has gone on to, along its row (◀ ▶ there). */
+    private var movedTo: Pick? = null
+
+    fun movedTo(p: Pick) { movedTo = p }
+
     /** What the page of [film] opens on, once. */
     fun take(film: String): Carried? = carried?.takeIf { it.film == film }.also { carried = null }
 
@@ -61,6 +66,9 @@ internal object Passage {
             return
         }
         under?.let { root.removeView(it) }
+        // A film opened from a film's page: that page's own place in its row is kept for the way back.
+        val before = movedTo
+        movedTo = null
         val way = Crossing(a, root, film, from.takeIf { poster != null }, poster)
         root.addView(way, FrameLayout.LayoutParams(-1, -1))
         way.go(scene, width) { top, sharp ->
@@ -68,7 +76,7 @@ internal object Passage {
             try {
                 DetailActivity.open(a, p, row = row, full = full, over = true)
                 @Suppress("DEPRECATION") a.overridePendingTransition(0, 0)
-                comeBack(a, root, way)
+                comeBack(a, root, way, before)
             } catch (e: Exception) {
                 carried = null
                 root.removeView(way)
@@ -80,12 +88,15 @@ internal object Passage {
         (root.childCount - 1 downTo 0).firstNotNullOfOrNull { root.getChildAt(it) as? Crossing }
 
     /** The page is in front again: the picture goes into its card. While it is away, only its small pictures are kept. */
-    private fun comeBack(a: Activity, root: FrameLayout, way: Crossing) {
+    private fun comeBack(a: Activity, root: FrameLayout, way: Crossing, before: Pick?) {
         a.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 if (activity !== a) return
                 carried = null
                 a.application.unregisterActivityLifecycleCallbacks(this)
+                val on = movedTo
+                movedTo = before
+                if (on != null && !way.isFor(on)) way.standOn(on)
                 way.goBack { root.removeView(way) }
             }
             override fun onActivityStopped(activity: Activity) { if (activity === a) way.letGo() }
@@ -102,7 +113,7 @@ internal object Passage {
 
 /** The picture on its way: one drawing over the page, nothing laid out again on any frame. */
 internal class Crossing(
-    private val a: Activity, private val root: View, private val film: Pick, private val card: View?, poster: Bitmap?
+    private val a: Activity, private val root: View, private var film: Pick, private var card: View?, poster: Bitmap?
 ) : View(a) {
     /** One picture over the last one, coming in from [since] (ms on this view's own clock). */
     private class Layer(val picture: Bitmap, val scene: Boolean, val sharp: Boolean, val since: Long) {
@@ -135,7 +146,22 @@ internal class Crossing(
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         poster?.let { layers += Layer(it, scene = false, sharp = false, since = -FADE) }
-        if (card != null) at(card, card.scaleX)
+        card?.let { at(it, it.scaleX) }
+    }
+
+    fun isFor(p: Pick) = film.key == p.key
+
+    /** The page went on to [p] in the same row: the remote stands on its card, and the picture goes into that one. */
+    fun standOn(p: Pick) {
+        val next = DetailActivity.cardsAround(card).firstOrNull { it.first.key == p.key }?.second?.takeIf { it.isShown }
+        film = p
+        card = next
+        held = null
+        layers.clear()
+        next?.let { v ->
+            Img.bitmapOf(DetailActivity.firstPicture(v))?.let { layers += Layer(it, scene = false, sharp = false, since = -FADE) }
+            v.requestFocus()
+        }
     }
 
     /** One drawing: fading it needs no layer of its own. */
@@ -202,12 +228,14 @@ internal class Crossing(
             layers += Layer(scene, scene = true, sharp = true, since = -FADE)
         }
         back = true
-        val there = card != null && card.isAttachedToWindow && card.isShown &&
-            at(card, (card.getTag(R.id.lexia_lift_scale) as? Float) ?: card.scaleX)
+        val to = card
+        fun place() = to != null && at(to, (to.getTag(R.id.lexia_lift_scale) as? Float) ?: to.scaleX)
+        // Its row may still be on its way under the remote: it is followed there.
+        val there = to != null && to.isAttachedToWindow && to.isShown && layers.isNotEmpty() && (place() || to.isFocused)
         now = 0L
         run(if (there) RETURN else FADE) { t, over ->
             val s = (t / (if (there) RETURN else FADE).toFloat()).coerceAtMost(1f)
-            if (there) grown = 1f - GROWING.getInterpolation(s)
+            if (there) { place(); grown = 1f - GROWING.getInterpolation(s) }
             // The scene turns into the poster again; at the very end the card itself takes over.
             left = if (there) ((1f - s) / 0.2f).coerceAtMost(1f) else 1f - s
             if (over) done()

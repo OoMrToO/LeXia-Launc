@@ -116,7 +116,12 @@ class RaceToPlayerTest {
     private val servers = mutableListOf<MockWebServer>()
     private val login = mapOf("Cookie" to "sid=abc", "X-Api-Key" to "key-2", "Referer" to "https://provider.example/")
 
-    @After fun stop() { servers.forEach { runCatching { it.shutdown() } } }
+    private val before = LeXiaNuvio.streams
+    @After fun stop() {
+        LeXiaNuvio.streams = before
+        PlayerStage.freshDecoders()
+        servers.forEach { runCatching { it.shutdown() } }
+    }
 
     /** Sound that reached the TV's speaker (not silence), in samples. */
     private val heard = AtomicInteger()
@@ -157,6 +162,8 @@ class RaceToPlayerTest {
         val end = System.currentTimeMillis() + ms
         val shown = SystemClock.uptimeMillis() + ms
         while (System.currentTimeMillis() < end || SystemClock.uptimeMillis() < shown) {
+            // Who tells Compose of a changed state belongs to the first test's screen clock too ([PlayerStage.freshCompose]).
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
             if (done()) return true
             Thread.sleep(50)
@@ -409,6 +416,8 @@ class RaceToPlayerTest {
         // itself: a film is over at once, and an endless animation never lets the page open.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+        // Another test's player before this one, in the same JVM: the page would wait for that one's screen clock.
+        PlayerStage.freshCompose()
         ShadowMediaCodecList.addCodec(
             MediaCodecInfoBuilder.newBuilder().setName("c2.test.avc.decoder").setCapabilities(
                 MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
@@ -421,6 +430,7 @@ class RaceToPlayerTest {
                     .build()
             ).build()
         )
+        PlayerStage.freshDecoders()
     }
 
     private fun race(winner: Int) {

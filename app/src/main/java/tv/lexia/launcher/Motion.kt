@@ -70,7 +70,7 @@ internal object Motion {
     }
 
     /** Growing and rising: as quick as before (nine tenths there in 0.1 s), no bounce to be seen. */
-    private val FIRM = Pull(31f, 0.86f)
+    internal val FIRM = Pull(31f, 0.86f)
     private val PLAIN = Pull(26f, 1f)
     /** The lean into a move: out and back with a small swing. */
     internal val SWING = Pull(14f, 0.6f)

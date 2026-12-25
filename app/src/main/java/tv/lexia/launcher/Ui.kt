@@ -260,6 +260,20 @@ class Ui(private val ctx: Context) {
         // piece every frame (picture, frame, light, name): smoother on a weak TV.
         Motion.to(v, Motion.GROW, s, whole = true)
         Motion.to(v, Motion.RISE, if (up) uf(z) else 0f)
+        underneath(v, v.height * (s - rest) / 2f)
+    }
+
+    /**
+     * The words under a card that grows give way to it by as much ([by]), on the same spring: it came to touch its own
+     * name (25 Aralık; as Wholphin's SlidingCardText). Only words, only right under a card: a list's rows and buttons stay.
+     */
+    private fun underneath(v: View, by: Float) {
+        val col = v.parent as? LinearLayout ?: return
+        if (col.orientation != LinearLayout.VERTICAL || v.height < u(110)) return
+        for (i in col.indexOfChild(v) + 1 until col.childCount) {
+            val words = (col.getChildAt(i) as? TextView)?.takeIf { !it.isFocusable } ?: return
+            Motion.to(words, Motion.AWAY_Y, by, pull = Motion.FIRM)
+        }
     }
 
     /** Rounded text button. Primary is a light plate, the rest glass; focus turns both white. */
@@ -402,7 +416,8 @@ class Ui(private val ctx: Context) {
         val g = GradientDrawable()
         g.gradientType = GradientDrawable.RADIAL_GRADIENT
         g.colors = intArrayOf(Color.argb(90, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow)))
-        g.gradientRadius = uf(d * 1.15f)
+        // Gone before its box ends: wider, it was cut off square.
+        g.gradientRadius = uf(d * 0.8f)
         halo.background = g
         val disc = FrameLayout(ctx)
         val ring = GradientDrawable()
