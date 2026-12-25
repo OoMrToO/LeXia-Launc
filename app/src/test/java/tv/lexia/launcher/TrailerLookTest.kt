@@ -247,10 +247,14 @@ class TrailerLookTest {
             assertTrue(t.text.toString(), t.text.endsWith(".") && story.startsWith(t.text) && t.text.length > 90)
             assertTrue(t.whole())
         }
-        // One endless sentence cannot: it ends in "…" as before.
-        page(film(overview = "Uzak bir gelecekte, " + "çöllerle kaplı bir gezegende, ".repeat(16) + "bir adam.")) { page ->
+        // One endless sentence cannot: it ends after a whole word, in "…" (25 Aralık: in the middle of one before).
+        val endless = "Uzak bir gelecekte, " + "çöllerle kaplı bir gezegende, ".repeat(16) + "bir adam."
+        page(film(overview = endless)) { page ->
             page.options()
-            assertFalse(page.field<TextView>("infoStory").whole())
+            val t = page.field<TextView>("infoStory")
+            val said = t.text.toString().removeSuffix("…")
+            assertTrue(t.text.toString(), t.text.endsWith("…") && said.length > 90 && endless.startsWith(said) && endless[said.length] in " ,")
+            assertTrue(t.whole())
         }
     }
 
