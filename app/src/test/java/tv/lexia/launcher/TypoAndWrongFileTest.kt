@@ -48,6 +48,13 @@ class TypoAndWrongFileTest {
     }
 
     @Test
+    fun specialEpisodesUseSeasonZeroAndOpaqueIdsSafely() {
+        assertFalse(WrongFile.isWrong("Show.S00E01.mkv", "opaque-id", "Show", "2020", 0, 1, true))
+        assertTrue(WrongFile.isWrong("Show.S01E01.mkv", "opaque-id", "Show", "2020", 0, 1, true))
+        assertFalse(WrongFile.isWrong("Show.S01E01.mkv", "opaque-id", "Show", "2020", null, null, true))
+    }
+
+    @Test
     fun anotherFilmIsWrong() {
         assertTrue(WrongFile.isWrong("Dune.1984.1080p.BluRay.mkv", "tt1160419", "Dune", "2021"))
         assertFalse(WrongFile.isWrong("Dune.2021.2160p.mkv", "tt1160419", "Dune", "2021"))
