@@ -119,7 +119,11 @@ class LogoSizeTest {
             row.layout(0, 0, row.measuredWidth, row.measuredHeight)
             return cards.map { it.top }
         }
-        fun poster(id: Int, line: String) = call("posterCard", listOf(Pick::class.java, str, str, str), film("Film", id), "local", "", line) as View
+        fun poster(id: Int, line: String): View {
+            val film = film("Film", id)
+            val face = call("faceOf", listOf(Pick::class.java), film)!!
+            return call("posterCard", listOf(Pick::class.java, str, str, str, face.javaClass), film, "local", "", line, face) as View
+        }
         fun listed(id: Int, next: Boolean) = call("shelfCard", listOf(Pick::class.java, yes), film("Film", id), next) as View
         fun library() = call("libraryCard", listOf(yes), true) as View
 
