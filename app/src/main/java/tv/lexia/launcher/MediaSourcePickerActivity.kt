@@ -1393,8 +1393,11 @@ class MediaSourcePickerActivity : Activity() {
         lowHidden.addAll(new.filter { it.tags.belowMin(min) }.map { it.url })
         // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
         val selectedEpisode = episodes.getOrNull(episodeIndex)
-        val expectedSeason = selectedEpisode?.season?.takeIf { it > 0 } ?: typedSeason.takeIf { it > 0 }
-        val expectedEpisode = selectedEpisode?.episode?.takeIf { it > 0 } ?: typedEpisode.takeIf { it > 0 }
+        // A selected special (season 0) must not inherit stale manually typed coordinates.
+        val expectedSeason = if (selectedEpisode != null) selectedEpisode.season.takeIf { it > 0 }
+            else typedSeason.takeIf { it > 0 }
+        val expectedEpisode = if (selectedEpisode != null) selectedEpisode.episode.takeIf { it > 0 }
+            else typedEpisode.takeIf { it > 0 }
         val wrong = kept.filter {
             WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year, expectedSeason, expectedEpisode)
         }
