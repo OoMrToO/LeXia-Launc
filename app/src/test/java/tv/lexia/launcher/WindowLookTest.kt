@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +34,7 @@ class WindowLookTest {
     private val warm = Color.rgb(217, 161, 91)
 
     @Before fun setUp() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-    @After fun tearDown() { ShadowDialog.getLatestDialog()?.dismiss(); Fx.lite = false }
+    @After fun tearDown() { ShadowDialog.getLatestDialog()?.dismiss(); Fx.lite = false; Net.onlyHosts = null }
 
     private fun idle(ms: Long) { for (i in 0 until ms / 16) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
     private fun views(root: View): List<View> =
@@ -143,6 +144,16 @@ class WindowLookTest {
         whole(a.window.decorView, b)
         val gap = b.totalPaddingLeft + b.layout.getLineLeft(0) - (b.paddingLeft + b.compoundDrawables[0].bounds.width())
         assertEquals(b.compoundDrawablePadding.toFloat(), gap, 6f)
+        a.finish()
+    }
+
+    /** "Güncelleme gerekli": a full page over the home screen. */
+    @Test fun theUpdateWallsButtonIsWhole() {
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        Prefs(ApplicationProvider.getApplicationContext<Application>()).setupDone = true
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); idle(400)
+        MainActivity::class.java.getDeclaredMethod("showUpdateWall").apply { isAccessible = true }.invoke(a); idle(400)
+        whole(a.window.decorView, words(a.window.decorView, "Şimdi güncelle"))
         a.finish()
     }
 

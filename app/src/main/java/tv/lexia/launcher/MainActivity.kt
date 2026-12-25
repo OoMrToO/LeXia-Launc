@@ -2317,6 +2317,7 @@ class MainActivity : Activity() {
         val wall = FrameLayout(this)
         PageLook.back(ui, this, wall)
         wall.isClickable = true
+        wall.clipChildren = false // the button grows past its column
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
         val logo = ImageView(this)
