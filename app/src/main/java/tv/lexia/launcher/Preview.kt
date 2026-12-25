@@ -204,7 +204,6 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         return box
     }
 
-    /** The home screen in small, with the background, greeting, clock, weather and card size. */
     /**
      * Ayarlar › Altyazı görünümü: a film still with two subtitle lines in the chosen [look]
      * (0 Klasik, 1 Kutulu, 2 Kalın, 3 Sarı), [size] (Nuvio's percent), [offset] (percent above the
@@ -242,6 +241,12 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         return box
     }
 
+    /** The apps' pictures, read once: every step of a setting draws this little screen again. */
+    private val arts = HashMap<String, android.graphics.drawable.Drawable?>()
+    private fun art(key: String, read: () -> android.graphics.drawable.Drawable?) =
+        arts.getOrPut(key) { try { read() } catch (e: Exception) { null } }
+
+    /** The home screen in small, with the background, greeting, clock, weather and card size. */
     fun home(): View {
         stop()
         val box = frame()
@@ -308,12 +313,12 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
             card.background = ui.round(Color.parseColor("#2A2B30"), when (prefs.appShape) { "sharp" -> 1; "circle" -> w / 2; "square" -> w / 4; else -> 6 })
             card.clipToOutline = true
             val img = ImageView(a)
-            val banner = if (icons) null else try { app.info.loadBanner(pm) } catch (e: Exception) { null }
+            val banner = if (icons) null else art("b/${app.key}") { app.info.loadBanner(pm) }
             if (banner != null) {
                 img.setImageDrawable(banner)
                 img.scaleType = ImageView.ScaleType.CENTER_CROP
             } else {
-                Apps.iconCard(ui, card, app.key, app.info.loadIcon(pm), null,
+                Apps.iconCard(ui, card, app.key, art("i/${app.key}") { app.info.loadIcon(pm) }, null,
                     when (prefs.appShape) { "sharp" -> 1; "circle" -> w / 2; "square" -> w / 4; else -> 6 }, cw * 9 / 16)
             }
             if (banner != null) card.addView(img, ui.fl(ui.match, ui.match))

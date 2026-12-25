@@ -447,9 +447,12 @@ class MainActivity : Activity() {
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable {
         holdReleaseQueued = false
+        holdLet = true
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     private var holdReleaseQueued = false
+    /** The screen was let go after a long quiet: the next key holds it again. */
+    private var holdLet = false
 
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
@@ -4412,6 +4415,8 @@ class MainActivity : Activity() {
             return true
         }
         resetIdle()
+        // Somebody is here again: the release of a quiet spell (a menu left open) does not come in their middle.
+        if (holdReleaseQueued || holdLet) holdScreen()
         if (event.action == KeyEvent.ACTION_DOWN && movingRow == null && moving == null) {
             // Right closes the side panel only from its right column (in the grid it moves across).
             if (sidePanel != null && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -4508,6 +4513,7 @@ class MainActivity : Activity() {
     private fun holdScreen() {
         handler.removeCallbacks(holdRelease)
         holdReleaseQueued = false
+        holdLet = false
         if (prefs.saverMin > 0 && prefs.saverHoldMin != 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {

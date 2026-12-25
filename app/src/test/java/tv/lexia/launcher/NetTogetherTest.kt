@@ -125,7 +125,9 @@ class NetTogetherTest {
     /** A silent server is not waited for by every poster of a page; it is asked again soon, or at once when the internet is back. */
     @Test fun aSilentServerIsLeftAloneForAMoment() {
         var tries = 0
-        val dead = okhttp3.Dns { tries++; throw java.net.UnknownHostException(it) }
+        val dead = object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> { tries++; throw java.net.UnknownHostException(hostname) }
+        }
         val was = Net.together
         Net.together = Net.Together(listOf("https://image.tmdb.org/")) { dns(dead) }
         fun ask() = assertNull(Net.bytes("https://image.tmdb.org/t/p/w342/a.jpg"))

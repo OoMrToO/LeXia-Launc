@@ -35,7 +35,9 @@ internal object PageSaver {
     private val main = Handler(Looper.getMainLooper())
     private var page: Activity? = null
     private val fire = Runnable { start() }
-    private val letSleep = Runnable { page?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private val letSleep = Runnable { letting = false; page?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    /** [letSleep] is on its way: once per quiet spell. */
+    private var letting = false
 
     /** Pages with their own picture, or that are the home screen itself. */
     private fun skipped(a: Activity): Boolean =
@@ -46,8 +48,6 @@ internal object PageSaver {
         if (skipped(a)) return
         page = a
         watchKeys(a)
-        val prefs = Prefs(a)
-        if (prefs.saverMin > 0 && prefs.saverHoldMin != 0) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         again()
     }
 
@@ -55,25 +55,38 @@ internal object PageSaver {
         if (page !== a) return
         main.removeCallbacks(fire)
         main.removeCallbacks(letSleep)
+        letting = false
         page = null
     }
 
-    /** A key on the page: the time starts again. */
+    /** The page came, or a key on it: the time starts again, and the page holds the screen on (it may have let go meanwhile). */
     private fun again() {
         main.removeCallbacks(fire)
+        main.removeCallbacks(letSleep)
+        letting = false
         val a = page ?: return
-        val min = Prefs(a).saverMin
-        if (min > 0) main.postDelayed(fire, min * 60_000L)
+        val prefs = Prefs(a)
+        val min = prefs.saverMin
+        if (min <= 0) return
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (prefs.saverHoldMin != 0 && a.window.attributes.flags and flag == 0) a.window.addFlags(flag)
+        main.postDelayed(fire, min * 60_000L)
     }
 
     private fun start() {
         val a = page ?: return
-        if (a.isFinishing || !a.hasWindowFocus()) return again()
-        if (showable().isEmpty()) {
-            // No screensaver to show: the page does not hold the screen on for ever; after the
-            // screensaver's own while the TV's sleep setting has its say again.
-            val hold = Prefs(a).saverHoldMin
-            if (hold > 0) main.postDelayed(letSleep, hold * 60_000L)
+        if (a.isFinishing) return
+        val open = !a.hasWindowFocus()
+        if (open || showable().isEmpty()) {
+            // No screensaver to show, or a window left open over the page: it does not hold the screen on for
+            // ever; after the screensaver's own while the TV's sleep setting has its say again.
+            val prefs = Prefs(a)
+            if (prefs.saverHoldMin > 0 && !letting) {
+                letting = true
+                main.postDelayed(letSleep, prefs.saverHoldMin * 60_000L)
+            }
+            // The window may close by itself: looked at again.
+            if (open && prefs.saverMin > 0) main.postDelayed(fire, prefs.saverMin * 60_000L)
             return
         }
         a.startActivity(Intent(a, SaverActivity::class.java))

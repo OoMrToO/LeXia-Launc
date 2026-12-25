@@ -256,6 +256,40 @@ class TrailerWaitTest {
         assertTrue(back.toString(), back.any { "goOn()" in it } && back.none { "playVideo" in it })
     }
 
+    private fun TrailerActivity.awake() = window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+
+    /** One still picture is not held on the screen all night. */
+    @Test fun theScreenIsHeldOnlyWhileATrailerPlays() = page { a, _, says ->
+        assertTrue("on its way", a.awake())
+        says("p|Netflix|Ray Gunn")
+        pass(2_000)
+        assertTrue(a.awake())
+        says("pause")
+        assertFalse(a.awake())
+        says("p|Netflix|Ray Gunn")
+        assertTrue(a.awake())
+        says("end")
+        pass(1_000)
+        assertNotNull(a.field<Any?>("endCard"))
+        assertFalse(a.awake())
+    }
+
+    /** It said "0:10" after ▶ wherever the trailer was: the page tells where it led. */
+    @Test fun aSkipSaysWhereItLed() = page { a, _, says ->
+        says("p|Netflix|Ray Gunn")
+        pass(5_000)
+        val asked = ArrayList<String>()
+        TrailerActivity::class.java.getDeclaredField("web").apply { isAccessible = true }.set(a, object : WebView(a) {
+            override fun evaluateJavascript(script: String, resultCallback: android.webkit.ValueCallback<String>?) {
+                asked.add(script)
+                resultCallback?.onReceiveValue("\"74.4|140|1|2\"")
+            }
+        })
+        a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertTrue(asked.toString(), "seek(10);place()" in asked)
+        assertEquals("1:12  ·  +10 sn", a.field<TextView>("tip").text.toString())
+    }
+
     private fun shadowCall(a: TrailerActivity, name: String) {
         TrailerActivity::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(a)
     }
