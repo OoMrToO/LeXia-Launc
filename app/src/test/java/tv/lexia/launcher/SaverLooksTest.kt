@@ -159,6 +159,12 @@ class SaverLooksTest {
     private fun shown(root: View): List<Pair<Float, Int>> = views(root).filterIsInstance<ImageView>()
         .filter { it.width >= root.width && seen(it) > 0.02f }.mapNotNull { v -> Img.bitmapOf(v)?.let { seen(v) to Color.red(it.getPixel(960, 540)) } }
 
+    /** The trailer asked for now. */
+    private fun HeroTrailer.now() = HeroTrailer::class.java.getDeclaredField("current").apply { isAccessible = true }.get(this) as String
+
+    /** The page the screensaver of [over] is. */
+    private var page: Activity? = null
+
     /** The screensaver over a page, its pictures handed out by [give] (null: that one does not come). */
     private fun over(films: List<Pick>, give: (Int) -> Bitmap?, test: (View) -> Unit) {
         PageSaver.films = films
@@ -167,6 +173,7 @@ class SaverLooksTest {
             Regex("/sahne(\\d+)\\.jpg").find(url)?.let { give(it.groupValues[1].toInt()) }
         }
         val c = Robolectric.buildActivity(SaverActivity::class.java).setup()
+        page = c.get()
         try { test(c.get().window.decorView) } finally { c.get().finish(); c.pause().stop().destroy() }
     }
 
@@ -212,6 +219,16 @@ class SaverLooksTest {
         assertTrue("its words were away $gone ms", gone < 9_000)
         // The others are not asked for again and again.
         assertTrue("$asked", asked.count { "sahne2" in it } <= 4)
+    }
+
+    /** Only the pictures' own server may be down: the trailers play on all the same, as they did before. */
+    @Test fun aTrailerPlaysThoughNoPictureComes() {
+        Prefs(app).saverStyle = "trailers"
+        val films = (0..3).map { film("", names[it], "/sahne$it.jpg", 2_000_000_100 + it, "AAAAAAAAAA$it") }
+        over(films, { null }) { root ->
+            val hero = SaverActivity::class.java.getDeclaredField("trailer").apply { isAccessible = true }.get(page) as HeroTrailer
+            assertTrue("${said(root)}", until(8_000) { hero.now() in films.map { it.trailer } })
+        }
     }
 
     /** The cinema's colour is on a picture from its first moment: it jumped as the picture was handed from one layer to the next. */
@@ -407,6 +424,15 @@ class SaverLooksTest {
         home(films) { a, _ ->
             assertTrue("${said(a.saver())}", until(8_000) { views(a.saver()).any { it is ImageView && it.width in 300..700 && seen(it) > 0.9f && it.drawable != null } })
             assertFalse("${said(a.saver())}", names[0] in said(a.saver()))
+        }
+    }
+
+    @Test fun onTheHomeScreenATrailerPlaysThoughNoPictureComesToo() {
+        Prefs(app).saverStyle = "trailers"
+        val films = (0..3).map { film("", names[it], "/sahne$it.jpg", 2_000_000_100 + it, "AAAAAAAAAA$it") }
+        home(films) { a, _ ->
+            val hero = MainActivity::class.java.getDeclaredField("heroTrailer").apply { isAccessible = true }.get(a) as HeroTrailer
+            assertTrue("${said(a.saver())}", until(12_000) { hero.now() in films.map { it.trailer } && said(a.saver()).any { it in names } })
         }
     }
 

@@ -228,7 +228,8 @@ class SaverActivity : Activity() {
     private fun onTrailerDone() {
         if (trailerShown) mark(cut = false) else card.failed()
         main.removeCallbacks(next)
-        main.postDelayed(next, if (trailerShown) 1_200L else prefs.saverSec * 1000L)
+        // The line is down (no picture came either): it is not asked again and again.
+        main.postDelayed(next, if (trailerShown) 1_200L else if (missed > 0) SaverWords.NO_LINE_MS else prefs.saverSec * 1000L)
     }
 
     /** A film's picture ready for the screen: its own light, and how deep the foot under its words is. */
@@ -333,7 +334,10 @@ class SaverActivity : Activity() {
         stay(p, s.picture)
     }
 
-    /** [p]'s picture does not come: on to the next one. After three in a row the last one stays, with its own words. */
+    /**
+     * [p]'s picture does not come: on to the next one. After three in a row the last one stays, with its own
+     * words; only the pictures may be missing, so its trailer still plays.
+     */
     private fun passOver(p: Pick) {
         val last = films.firstOrNull { it.key == shownKey }
         films = films.filter { it !== p }.takeIf { it.size > 1 } ?: all
@@ -341,17 +345,15 @@ class SaverActivity : Activity() {
         val stays = last ?: p
         index = films.indexOfFirst { it.key == stays.key }.coerceAtLeast(0)
         if (words.film?.key != stays.key) say(stays, 0)
-        // The line is down: it is not asked again and again.
-        main.postDelayed(next, SaverWords.NO_LINE_MS)
+        stay(stays, front?.let(Img::bitmapOf), SaverWords.NO_LINE_MS)
     }
 
     /** The film whose picture is on the screen. */
     private var shownKey = ""
 
-    /** How long [p] stays, and its trailer. */
-    private fun stay(p: Pick, picture: Bitmap) {
+    /** [p] stays [ms], and its trailer comes. */
+    private fun stay(p: Pick, picture: Bitmap?, ms: Long = prefs.saverSec.coerceAtLeast(8) * 1000L) {
         shownKey = p.key
-        val sec = prefs.saverSec.coerceAtLeast(8)
         val t = trailer
         val trailersNow = trailersNow()
         if (!trailersNow) turn?.picture()
@@ -374,9 +376,9 @@ class SaverActivity : Activity() {
                 }
             }, 2_500)
             // A trailer that never comes leaves its picture for the usual while.
-            main.postDelayed(next, sec * 1000L + 60_000L)
+            main.postDelayed(next, ms + 60_000L)
         } else {
-            main.postDelayed(next, sec * 1000L)
+            main.postDelayed(next, ms)
         }
     }
 

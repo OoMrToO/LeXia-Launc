@@ -81,6 +81,8 @@ class MainActivity : Activity() {
         private const val SIDE_TILE_W = 284
         /** How long the screensaver's trailer marathon lasts before the pictures come back. */
         private const val SAVER_TRAILERS_MS = 30 * 60_000L
+        /** This many of the screensaver's pictures in a row that do not come: the line is down. */
+        private const val SAVER_MISSED = 3
         private const val SHELF_H = 330
         private const val TOP_H = 420
         private const val POSTER_H = 470
@@ -412,7 +414,9 @@ class MainActivity : Activity() {
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
     /** Time between films: the screensaver has its own pace. */
-    private val rotateMs: Long get() = (if (idle) prefs.saverSec else prefs.rotateSec) * 1000L
+    private val rotateMs: Long get() =
+        // The line is down: the screensaver's pictures are not asked for again and again.
+        if (idle && saverMissed >= SAVER_MISSED) SaverWords.NO_LINE_MS else (if (idle) prefs.saverSec else prefs.rotateSec) * 1000L
     private val clocks = ArrayList<TextClock>()
     private var allPicks: List<Pick> = emptyList()
     private var genreSig = "-"
@@ -5004,6 +5008,7 @@ class MainActivity : Activity() {
         onScreen?.let { SaverScenes.first(it) }
         saverTrailerCount = 0
         saverMissed = 0
+        saverAt = -1
         saverWords.clear()
         // The picture bright as a film's own: dark at its foot only, where the words and the clock stand
         // (as deep as the scene is bright there, [saverOn]), and a little at the screen's edge.
@@ -5015,7 +5020,7 @@ class MainActivity : Activity() {
             picks = list
             pickIndex = 0
             showPick()
-        } else picks.getOrNull(pickIndex)?.let { p -> front?.let(Img::bitmapOf)?.let { saverOn(p, it) } }
+        } else picks.getOrNull(pickIndex)?.let { p -> front?.let(Img::bitmapOf)?.let { saverOn(p, it) } ?: saverWords.say(p, saverSaid(p), 0) }
         content.animate().alpha(0f).setDuration(1400).start()
         tintTo(0)
         ambient.visibility = View.VISIBLE
@@ -5049,6 +5054,8 @@ class MainActivity : Activity() {
 
     /** Films in a row whose picture did not come; how deep the foot under the words is now. */
     private var saverMissed = 0
+    /** The last film asked for when none came: the next turn goes on from there, not from the one that stayed. */
+    private var saverAt = -1
     private var saverFoot = SaverWords.EDGE
     /** Films the screensaver has shown: the words' and the clock's place goes by it. */
     private var saverTurns = 0
@@ -5065,24 +5072,31 @@ class MainActivity : Activity() {
         }
         saverWords.say(p, saverSaid(p), filmColor())
         schedule()
-        handler.removeCallbacks(saverTrailer)
-        if (saverTrailersOn()) {
-            if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
-        }
+        saverTrailerSoon()
     }
 
-    /** The next film's picture does not come: on to the one after it. After three the last one stays a while, its words with it. */
+    /**
+     * The next film's picture does not come: on to the one after it. After three the last one stays a while, its
+     * words with it (with none shown yet, this one's over the dark). Only the pictures may be missing: a trailer
+     * still plays.
+     */
     private fun saverPassOver() {
         val stays = saverWords.film
-        if (++saverMissed < 3 || stays == null) {
-            if (saverMissed < picks.size) next()
-            return
-        }
-        saverMissed = 0
+        if (++saverMissed < if (stays == null) picks.size else SAVER_MISSED) return next()
+        saverMissed = maxOf(saverMissed, SAVER_MISSED)
         imageToken++
-        pickIndex = picks.indexOfFirst { it.key == stays.key }.coerceAtLeast(0)
-        handler.removeCallbacks(rotate)
-        handler.postDelayed(rotate, SaverWords.NO_LINE_MS)
+        saverAt = pickIndex
+        if (stays != null) pickIndex = picks.indexOfFirst { it.key == stays.key }.coerceAtLeast(0)
+        else picks.getOrNull(pickIndex)?.let { saverWords.say(it, saverSaid(it), 0) }
+        schedule()
+        saverTrailerSoon()
+    }
+
+    /** The trailer of the film on the screensaver follows its picture, when it is the trailers' turn. */
+    private fun saverTrailerSoon() {
+        handler.removeCallbacks(saverTrailer)
+        if (!saverTrailersOn()) return
+        if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
     }
 
     /** The film on the screensaver plays its trailer: silent, 720p (light for the TV), full screen. */
@@ -5186,6 +5200,7 @@ class MainActivity : Activity() {
         saverCard?.hide(now = true)
         saverTag?.hide(now = true)
         idle = false
+        saverAt = -1
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
@@ -6150,7 +6165,8 @@ class MainActivity : Activity() {
 
     private fun next() {
         if (picks.isEmpty()) return
-        pickIndex = after(pickIndex)
+        pickIndex = after(if (saverAt >= 0) saverAt else pickIndex)
+        saverAt = -1
         showPick()
     }
 
