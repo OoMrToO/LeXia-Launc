@@ -31,7 +31,9 @@ internal class HomePeek(
     ambience: FrameLayout,
     content: FrameLayout,
     /** What lies over the pictures. */
-    shade: Shade? = null
+    shade: Shade? = null,
+    /** The page's web player: the film of the day's own, with YouTube's page loaded. A TV has the memory for one. */
+    web: HeroWeb? = null
 ) {
 
     private val tr = Locale("tr", "TR")
@@ -64,7 +66,7 @@ internal class HomePeek(
 
     /** The silent trailer over the picture; it starts when the remote rests on one poster. */
     private val trailerStage = FrameLayout(activity)
-    private val trailer = HeroTrailer(activity, trailerStage)
+    private val trailer = HeroTrailer(activity, trailerStage, web ?: HeroWeb(activity, trailerStage))
     private var trailerFilm: Pick? = null
     private val trailerSoon = Runnable { startTrailer() }
 

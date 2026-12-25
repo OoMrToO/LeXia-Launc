@@ -702,7 +702,13 @@ class WeekendActivity : Activity() {
     private fun fitText() {
         about.maxLines = 2
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
-        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
+        // The room between the lines: the whole of it, or a little less before the name gets smaller.
+        fun gaps(part: Float) {
+            for ((v, top) in listOf(logoView to 14, badges to 16, line to 14, about to 12, cast to 22, playBtn.parent as View to 34))
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top * part)
+        }
+        gaps(1f)
+        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }), first = listOf({ gaps(0.75f) }, { gaps(0.5f) }))
     }
 
     /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */

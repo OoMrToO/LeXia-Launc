@@ -109,6 +109,14 @@ class HeroLabelsTest {
         settle(12)
         assertTrue(logo.isShown)
         assertEquals("with a logo", emptyList<String>(), cut(a, round))
+        // A square one was made much smaller for want of a little room: the lines come closer first (25 Aralık).
+        HomeLook.logo(logo, Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888), Ui(a), LogoName.Place.LIST)
+        LogoName.came(title, logo)
+        WeekendActivity::class.java.getDeclaredMethod("fitText").apply { isAccessible = true }.invoke(a)
+        settle(12)
+        val whole = (logo.getTag(R.id.lexia_logo_size) as Pair<*, *>).second as Int
+        assertTrue("${logo.height} of $whole", logo.height >= whole * 0.78f)
+        assertEquals("with a square logo", emptyList<String>(), cut(a, round))
         c.pause().stop().destroy()
     }
 

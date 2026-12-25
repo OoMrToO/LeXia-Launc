@@ -650,7 +650,7 @@ class MainActivity : Activity() {
         // (Its other rows are out of sight by themselves: fadeRows.)
         Hall(root, dims = false)
 
-        peek = HomePeek(this, ui, stage, ambience, content, shade)
+        peek = HomePeek(this, ui, stage, ambience, content, shade, heroTrailer.web)
 
         edgeTab = edgeHandle()
         content.addView(edgeTab, ui.fl(ui.u(44), ui.u(150), Gravity.START or Gravity.CENTER_VERTICAL))
