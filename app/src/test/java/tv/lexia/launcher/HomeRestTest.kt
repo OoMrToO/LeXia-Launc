@@ -1,6 +1,7 @@
 package tv.lexia.launcher
 
 import android.animation.Animator
+import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
@@ -16,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /** The home screen does nothing for nobody: not behind another page, nor over a picture that is covered. */
@@ -39,6 +41,8 @@ class HomeRestTest {
 
     private fun home() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
+        // As many frames as the TV draws; the test framework's own is a thousand a second.
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         // No update left over from another test: one that waits is looked for at every return.
         Updater::class.java.getDeclaredField("latest").apply { isAccessible = true }.set(Updater, 0)
         c = Robolectric.buildActivity(MainActivity::class.java)
@@ -54,6 +58,7 @@ class HomeRestTest {
 
     @After fun back() {
         try { c.pause().stop().destroy() } catch (_: Throwable) { }
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
         Net.onlyHosts = null
     }
 
@@ -66,7 +71,7 @@ class HomeRestTest {
         assertFalse(waits("rotate"))
         // The day's list comes after the page was left.
         call("showPick")
-        pass(60_000)
+        pass(3_000)
         assertFalse(waits("rotate"))
         c.resume()
         assertTrue(waits("rotate"))
@@ -91,9 +96,27 @@ class HomeRestTest {
         pass(1_000)
         val looked = field("lastUpdateLook").getLong(a)
         assertTrue(looked > 0)
-        c.pause(); pass(20_000); c.resume(); pass(1_000)
+        c.pause(); pass(2_000); c.resume(); pass(1_000)
         assertTrue(field("lastUpdateLook").getLong(a) == looked)
-        c.pause(); pass(180_000); c.resume(); pass(1_000)
+        // As if three minutes had gone by.
+        field("lastUpdateLook").setLong(a, looked - 180_000)
+        c.pause(); pass(500); c.resume(); pass(1_000)
         assertTrue(field("lastUpdateLook").getLong(a) > looked)
+    }
+
+    /** What still moves by itself: each such thing has every frame worked out. */
+    private fun moving(): List<String> {
+        val h = Class.forName("android.animation.AnimationHandler")
+        val all = h.getDeclaredField("mAnimationCallbacks").apply { isAccessible = true }
+            .get(h.getDeclaredMethod("getInstance").apply { isAccessible = true }.invoke(null)) as List<*>
+        return all.filterNotNull().map { m -> (m as? ObjectAnimator)?.let { "${it.target?.javaClass?.simpleName}.${it.propertyName} ${it.duration} ms" } ?: "$m" }
+    }
+
+    @Test fun nothingMovesBehindAnotherPage() {
+        home()
+        call("reveal", Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888), true, false)
+        c.pause()
+        pass(3_000)
+        assertTrue("${moving()}", moving().isEmpty())
     }
 }

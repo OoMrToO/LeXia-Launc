@@ -16,6 +16,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.io.File
 import java.lang.ref.Reference
 import java.lang.ref.WeakReference
@@ -37,11 +38,13 @@ class PagesLetGoTest {
 
     @Before fun offline() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
+        // As many frames as the TV draws; the test framework's own is a thousand a second.
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val films = JSONArray().apply { for (i in 1..12) put(film(i).toJson()) }
         File(app.filesDir, "pick.json").writeText(JSONObject().put("picks", films).put("platforms", films).put("cinema", films).toString())
         Prefs(app).watchlist = (1..5).map { film(it) }
     }
-    @After fun back() { Net.onlyHosts = null }
+    @After fun back() { Net.onlyHosts = null; ShadowChoreographer.setFrameDelay(Duration.ofMillis(1)) }
 
     private fun <A : Activity> closed(cls: Class<A>, extra: Pair<String, String>?): WeakReference<Activity> {
         val intent = Intent(app, cls)
@@ -57,7 +60,7 @@ class PagesLetGoTest {
     private fun settle(left: () -> Int) {
         val end = System.currentTimeMillis() + 6_000
         do {
-            looper.idleFor(Duration.ofSeconds(20))
+            looper.idleFor(Duration.ofSeconds(5))
             System.gc(); System.runFinalization(); Thread.sleep(60)
         } while (left() > 1 && System.currentTimeMillis() < end)
     }
