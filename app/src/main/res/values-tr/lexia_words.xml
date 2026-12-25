@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LeXia: the player library's words that came in English, or with a code in them ("movie"), said in Turkish. -->
+<resources>
+    <string name="error_stream_no_supported_addon">Yüklü eklentiler bunun için kaynak vermiyor.</string>
+    <string name="error_stream_tried_generic">Eklentilere sorulamadı: %1$s.</string>
+    <string name="error_stream_tried_issues">Eklentilere sorulamadı: %1$s.</string>
+    <string name="error_stream_tried_none">Eklentilerde kaynak bulunamadı: %1$s.</string>
+    <string name="player_error_source_startup_timeout">Kaynak %1$d saniye içinde başlamadı.</string>
+    <string name="sub_background">Zemin</string>
+    <string name="sub_bg_roundness">Köşe yuvarlaklığı</string>
+    <string name="sub_font">Yazı tipi</string>
+    <string name="sub_font_default">Varsayılan</string>
+    <string name="sub_font_mono">Daktilo</string>
+    <string name="sub_font_serif">Kitap</string>
+    <string name="sub_shadow">Gölge</string>
+</resources>

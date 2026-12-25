@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,13 +44,19 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.LeXiaTheme
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.theme.InterFamily
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** What LeXia's panels keep while the player runs. */
 internal object LeXiaPanels {
-    /** "Ses ayarları" chosen: the sound's own settings (delay, boost, night) show instead of the panel. */
-    var soundSettings by mutableStateOf(false)
+    /** The provider's own page of sound settings is never shown: they are in the panel ([SoundSettings]). */
+    val soundSettings = false
+
+    /** The player on the screen, for LeXia's own lists in it and for the work on its sound. */
+    @Volatile var player: PlayerRuntimeController? = null
+
+    /** An episode chosen from the list ([LeXiaEpisodeList]): LeXia's source page opens it. */
+    @Volatile var episode: ((com.nuvio.tv.domain.model.Video) -> Unit)? = null
 
     /**
      * The subtitle the viewer chose in the panel, kept by the player (TV, 10 Aralık: "ne seçersem
@@ -69,8 +81,8 @@ internal fun lexiaSubtitleNow(state: PlayerUiState): String {
  * Sound and subtitles in one LeXia glass panel, side by side: the sound tracks on the left, the
  * subtitles (off, the film's own, the add-ons') on the right, each chosen one ticked in the film's
  * colour. ◀ ▶ go between the two, OK chooses, Geri closes. Below each list the rest of their
- * settings: "Ses ayarları" (delay, boost, night mode) and, for subtitles, timing and look (the
- * full subtitle window). Opened with the player's sound event, so the player treats it as its own.
+ * settings, in the same place on the same glass: "Ses ayarları" ([SoundSettings]) and "Zamanlama ve görünüm"
+ * ([SubtitleSettings]). Opened with the player's sound event, so the player treats it as its own.
  */
 @Composable
 internal fun LeXiaSoundPanel(
@@ -79,13 +91,11 @@ internal fun LeXiaSoundPanel(
     modifier: Modifier = Modifier
 ) {
     val open = uiState.showAudioOverlay
-    LaunchedEffect(open) { if (!open) LeXiaPanels.soundSettings = false }
-    val visible = open && !LeXiaPanels.soundSettings
-    AnimatedVisibility(visible, enter = fadeIn(tween(160)), exit = fadeOut(tween(140)), modifier = modifier) {
+    AnimatedVisibility(open, enter = fadeIn(tween(160)), exit = fadeOut(tween(140)), modifier = modifier) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
     }
     AnimatedVisibility(
-        visible,
+        open,
         enter = fadeIn(tween(180)) + slideInHorizontally(tween(240)) { it / 10 },
         exit = fadeOut(tween(140)),
         modifier = modifier
@@ -139,25 +149,36 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     val audioFirst = remember { FocusRequester() }
     val subsFirst = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        repeat(6) {
-            delay(40)
-            val target = if (audio.isNotEmpty()) audioFirst else subsFirst
-            if (runCatching { target.requestFocus() }.isSuccess) return@LaunchedEffect
-        }
+        (if (audio.isNotEmpty()) audioFirst else subsFirst).take()
     }
+    // Which list has its settings open in its place; Geri goes back to the list, on the line it was opened from.
+    var page by remember { mutableStateOf(PanelPage.LISTS) }
+    val soundMore = remember { FocusRequester() }
+    val subsMore = remember { FocusRequester() }
+    var from by remember { mutableStateOf<FocusRequester?>(null) }
+    LaunchedEffect(page) { if (page == PanelPage.LISTS) from?.take() }
+    if (page != PanelPage.LISTS) androidx.compose.runtime.DisposableEffect(page) {
+        val back = { from = if (page == PanelPage.SOUND) soundMore else subsMore; page = PanelPage.LISTS }
+        LeXiaRemote.back = back
+        onDispose { if (LeXiaRemote.back === back) LeXiaRemote.back = null }
+    }
+    // Its settings stay while the film's sound is taken up again ([com.nuvio.tv.LeXiaSoundNow]) and has no tracks for a moment.
+    val sounds = audio.isNotEmpty() || page == PanelPage.SOUND
     val toSubs = { runCatching { subsFirst.requestFocus() }; Unit }
     val toAudio = { if (audio.isNotEmpty()) runCatching { audioFirst.requestFocus() }; Unit }
 
     Row(
         modifier
-            .fillMaxHeight()
-            .width(if (audio.isNotEmpty()) 820.dp else 440.dp)
+            // As tall as its lists are, not the whole screen's height with nothing in it (25 Aralık).
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+            .width(if (sounds) 820.dp else 440.dp)
             .lexiaPanel(28)
             .padding(horizontal = 14.dp, vertical = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (audio.isNotEmpty()) {
+        if (sounds) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
+                if (page == PanelPage.SOUND) SoundSettings(uiState, onEvent, accent) else {
                 Heading("SES")
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val chosenRow = audio.indexOfFirst { it.index == audioChosen }.coerceAtLeast(0)
@@ -186,13 +207,16 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                     accent = accent,
                     compact = true,
                     last = true,
+                    focusRequester = soundMore,
                     onRight = toSubs,
-                    onClick = { LeXiaPanels.soundSettings = true },
+                    onClick = { page = PanelPage.SOUND },
                     onFocused = {}
                 )
+                }
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
+            if (page == PanelPage.SUBTITLES) SubtitleSettings(uiState, onEvent, accent) else {
             Heading("ALTYAZI")
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 MenuRow(
@@ -247,17 +271,184 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                 accent = accent,
                 compact = true,
                 last = true,
+                focusRequester = subsMore,
                 onLeft = toAudio,
-                // The full subtitle window: timing, size, colour, position.
-                onClick = { onEvent(PlayerEvent.OnShowSubtitleOverlay) },
+                onClick = { page = PanelPage.SUBTITLES },
                 onFocused = {}
             )
+            }
         }
     }
 }
 
+private enum class PanelPage { LISTS, SOUND, SUBTITLES }
+
+/** A setting on its line: ◀ ▶ change it at once, faster while held; OK puts it back as it was at first. */
 @Composable
-private fun Heading(text: String) {
+private fun StepRow(label: String, value: String, accent: Color, focus: FocusRequester? = null, first: Boolean = false, last: Boolean = false, onOk: () -> Unit, onHint: () -> Unit = {}, onStep: (by: Int) -> Unit) {
+    val held = remember { longArrayOf(0L, 0L) }
+    fun step(way: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        held[1] = if (now - held[0] < 130) held[1] + 1 else 0
+        held[0] = now
+        onStep(if (held[1] > 8) way * 4 else way)
+    }
+    MenuRow(
+        label = label, value = "◂  $value  ▸", accent = accent, focusRequester = focus, compact = true, first = first, last = last,
+        onLeft = { step(-1) }, onRight = { step(1) }, onClick = onOk, onFocused = onHint
+    )
+}
+
+/** What the lines of a settings page do, under them. */
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, lineHeight = 18.sp, color = Dim),
+        modifier = Modifier.padding(horizontal = 18.dp)
+    )
+}
+
+private val NIGHT_NAMES = mapOf("off" to "Kapalı", "light" to "Hafif", "medium" to "Orta", "strong" to "Güçlü")
+private val DIALOGUE_STEPS = listOf(0 to "Kapalı", 3 to "Hafif", 6 to "Güçlü")
+
+private const val CINEMA_HINT = "Altındaki üçünü birden açar. TV'nin kendi hoparlörü için en iyi başlangıç."
+
+/**
+ * The sound's settings in plain words, those this film and player have, all of Ayarlar › SİNEMA SESİ
+ * among them (25 Aralık, the owner's wish): under the list, what the chosen line does.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SoundSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val now = com.nuvio.tv.LeXiaSoundNow
+    val first = remember { FocusRequester() }
+    var hint by remember { mutableStateOf(CINEMA_HINT) }
+    LaunchedEffect(Unit) { first.take() }
+    // The player takes the remote to the film as its controls go, and they go while the film's sound is
+    // taken up again: it comes back to the line it was on.
+    val lines = remember { FocusRequester() }
+    var here by remember { mutableStateOf(true) }
+    LaunchedEffect(here, uiState.showAudioOverlay) { if (!here && uiState.showAudioOverlay) lines.take() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { now.read(context) } } }
+    Heading("SES AYARLARI")
+    Column(Modifier.weight(1f).focusRequester(lines).onFocusChanged { here = it.hasFocus }.focusRestorer(first).focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        fun word(on: Boolean) = if (on) "Açık" else "Kapalı"
+        // The other player has no such work on its sound. (Not asked of the player playing: there is none
+        // for a moment while the film's sound is taken up again, and the lines went from under the remote.)
+        val worked = uiState.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
+        if (worked) {
+            val all = now.cinema
+            StepRow("Sinema sesi", if (all == null) "Kısmen" else word(all), accent, focus = first, first = true, onOk = { now.cinema(context, all != true) }, onHint = { hint = CINEMA_HINT }) {
+                now.cinema(context, it > 0)
+            }
+            StepRow("TV hoparlörü modu", word(now.speaker), accent, onOk = { now.speaker(context, !now.speaker) },
+                onHint = { hint = "Konuşma netleşir, küçük hoparlörü cızırdatan derin bas azalır. Ses sistemi bağlıyken kendiliğinden durur." }) { now.speaker(context, it > 0) }
+            StepRow("Filme göre ses", word(now.character), accent, onOk = { now.character(context, !now.character) }, onHint = {
+                hint = "Ses filmin karakterine bürünür. Bu filmde " + when (now.film) {
+                    "wide" -> "geniş, saran bir ses."
+                    "dialogue" -> "konuşma öne çıkar."
+                    else -> "ses olduğu gibi kalır."
+                }
+            }) { now.character(context, it > 0) }
+            val talk = DIALOGUE_STEPS.indexOfLast { now.dialogue >= it.first }.coerceAtLeast(0)
+            StepRow("Diyalog netleştirme", DIALOGUE_STEPS[talk].second, accent, onOk = { now.dialogue(context, 0) },
+                onHint = { hint = "Biri konuşurken sesi öne gelir, müzik ve efektler biraz geri çekilir." }) {
+                now.dialogue(context, DIALOGUE_STEPS[(talk + it.coerceIn(-1, 1)).coerceIn(0, DIALOGUE_STEPS.lastIndex)].first)
+            }
+            val modes = com.nuvio.tv.data.local.NightMode.entries
+            StepRow("Gece sesi", NIGHT_NAMES[uiState.nightMode.settingValue].orEmpty(), accent, onOk = { now.night(context, modes[0], onEvent) },
+                onHint = { hint = "Patlamalar ve müzik kısılır, fısıltılar yükselir." }) {
+                val to = (uiState.nightMode.ordinal + it.coerceIn(-1, 1)).coerceIn(0, modes.lastIndex)
+                if (to != uiState.nightMode.ordinal) now.night(context, modes[to], onEvent)
+            }
+        }
+        val gain = uiState.audioAmplificationDb
+        StepRow("Sesi yükselt", if (gain == 0) "Kapalı" else "+$gain", accent, focus = first.takeIf { !worked }, first = !worked, onOk = { now.louder(context, 0, onEvent) },
+            onHint = { hint = "TV'nin sesi sonuna kadar açıkken bile kısık kalan filmler için." }) {
+            now.louder(context, (gain + it.coerceIn(-1, 1)).coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB), onEvent)
+        }
+        val kept = uiState.persistAudioAmplification
+        val turn = { onEvent(PlayerEvent.OnSetPersistAudioAmplification(!kept)) }
+        StepRow("Sonraki filmlerde de yükselt", word(kept), accent, onOk = turn, onHint = { hint = "Kapalıyken yükseltme yalnızca bu filmde kalır." }) { if (kept != it > 0) turn() }
+        val delay = uiState.audioDelayMs
+        StepRow("Ses gecikmesi", signed(delay, "ms"), accent, last = true, onOk = { onEvent(PlayerEvent.OnSetAudioDelayMs(0)) },
+            onHint = { hint = "Ses dudaklardan önce geliyorsa artır, sonra geliyorsa azalt. OK sıfırlar." }) {
+            onEvent(PlayerEvent.OnSetAudioDelayMs((delay + it * AUDIO_DELAY_STEP_MS).coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)))
+        }
+    }
+    Line()
+    // Two lines high whatever it says: the list above it does not move.
+    Box(Modifier.height(38.dp)) { Hint(hint) }
+}
+
+private val SUB_LOOKS = listOf("Klasik", "Kutulu", "Kalın", "Sarı")
+
+/** The subtitles' time and look, seen at once in the line of example on top; every other detail one line further. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SubtitleSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.take() }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val work = androidx.compose.runtime.rememberCoroutineScope()
+    val style = uiState.editableSubtitleStyle
+    Heading("ALTYAZI AYARLARI")
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SubtitleExample(style)
+        val delay = uiState.subtitleDelayMs
+        StepRow("Zamanlama", signed(delay, "ms"), accent, focus = first, first = true, onOk = { onEvent(PlayerEvent.OnResetSubtitleDelay(showOverlay = false)) }) {
+            onEvent(PlayerEvent.OnAdjustSubtitleDelay(it * SUBTITLE_DELAY_STEP_MS, showOverlay = false))
+        }
+        StepRow("Boyut", "%${style.size}", accent, onOk = { onEvent(PlayerEvent.OnSetSubtitleSize(120)) }) {
+            onEvent(PlayerEvent.OnSetSubtitleSize((style.size + it.coerceIn(-1, 1) * 10).coerceIn(50, 200)))
+        }
+        StepRow("Yükseklik", "${style.verticalOffset}", accent, onOk = { onEvent(PlayerEvent.OnSetSubtitleVerticalOffset(5)) }) {
+            onEvent(PlayerEvent.OnSetSubtitleVerticalOffset((style.verticalOffset + it.coerceIn(-1, 1) * 5).coerceIn(-20, 50)))
+        }
+        val look = com.nuvio.tv.LeXiaNuvio.lookOf(style)
+        val dress = { to: Int -> work.launch(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.LeXiaNuvio.setSubtitleLook(context, to) }; Unit }
+        StepRow("Stil", SUB_LOOKS[look], accent, onOk = { dress(0) }) { dress((look + it.coerceIn(-1, 1) + SUB_LOOKS.size) % SUB_LOOKS.size) }
+        MenuRow(label = "Bütün ayrıntılar", accent = accent, compact = true, last = true, onClick = { onEvent(PlayerEvent.OnShowSubtitleOverlay) }, onFocused = {})
+    }
+    Line()
+    Hint("Yazı konuşmadan önce geliyorsa zamanlamayı artır, sonra geliyorsa azalt. OK ilk hâline döndürür.")
+}
+
+/** How the subtitle will look over the film, on a strip of dusk. */
+@Composable
+private fun SubtitleExample(style: com.nuvio.tv.data.local.SubtitleStyleSettings) {
+    val size = (16f * style.size / 100f).sp
+    val base = TextStyle(
+        fontFamily = when (style.fontId) {
+            com.nuvio.tv.core.player.SubtitleFonts.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+            com.nuvio.tv.core.player.SubtitleFonts.MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+            else -> androidx.compose.ui.text.font.FontFamily.Default
+        },
+        fontSize = size, fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal
+    )
+    Box(
+        Modifier.padding(horizontal = 6.dp).fillMaxWidth().height(62.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF3A4A5E), Color(0xFF8A8F96), Color(0xFF5B4B45)))),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(style.backgroundRadius.dp)).background(Color(style.backgroundColor)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+            if (style.outlineEnabled) Text(
+                "Örnek altyazı", maxLines = 1,
+                style = base.copy(
+                    color = Color(style.outlineColor),
+                    drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f * style.outlineWidth, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                )
+            )
+            Text("Örnek altyazı", maxLines = 1, style = base.copy(color = Color(style.textColor)))
+        }
+    }
+}
+
+/** "+75 ms", "-25 ms", "0 ms". */
+private fun signed(n: Int, unit: String): String = ((if (n > 0) "+$n" else "$n") + " $unit").trim()
+
+@Composable
+internal fun Heading(text: String) {
     Text(
         text,
         style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
@@ -266,7 +457,7 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun Line() {
+internal fun Line() {
     Box(
         Modifier
             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -308,11 +499,19 @@ private fun soundDetail(t: TrackInfo): String? = com.nuvio.tv.LeXiaSound.detail(
 /**
  * The player's side panels (sources, episodes) on LeXia's glass: a floating dark glass plate with
  * a lit rim, set in from the screen's edges; the panel's own plate is made clear (LeXiaTheme.Glass).
+ * The sources and the episodes are LeXia's own lists on it ([LeXiaSourceList], [LeXiaEpisodeList]), not the
+ * provider's pages; the sources of an episode that could not be found by itself are still the provider's.
  */
 @Composable
 internal fun LeXiaGlassSide(content: @Composable BoxScope.() -> Unit) {
+    // Which of the two it is, as it opens: it stays that while it slides away.
+    val sources = remember { LeXiaPanels.player?.takeIf { it._uiState.value.showSourcesPanel } }
+    val player = remember { LeXiaPanels.player }
+    val picking = player != null && player._uiState.collectAsState().value.showEpisodeStreams
     Box(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 24.dp, end = 24.dp)) {
         Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(520.dp).lexiaPanel(28))
-        LeXiaTheme.Glass { Box(Modifier.fillMaxSize(), content = content) }
+        if (sources != null) LeXiaSourceList(sources, Modifier.align(Alignment.CenterEnd))
+        else if (player != null && !picking) LeXiaEpisodeList(player, Modifier.align(Alignment.CenterEnd))
+        else LeXiaTheme.Glass { Box(Modifier.fillMaxSize(), content = content) }
     }
 }

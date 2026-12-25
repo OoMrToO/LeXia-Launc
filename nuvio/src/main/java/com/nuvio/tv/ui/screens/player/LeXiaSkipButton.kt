@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +50,6 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import androidx.compose.ui.res.stringResource
-import com.nuvio.tv.R
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
 
@@ -138,7 +137,14 @@ fun LeXiaSkipButton(
         autoHidden = autoHidden,
     )
 
-    LaunchedEffect(isVisible) { onVisibilityChanged(isVisible) }
+    LaunchedEffect(isVisible) {
+        LeXiaRemote.skipShown = isVisible
+        onVisibilityChanged(isVisible)
+        // Gone with the remote on it (by itself after ten seconds, or pressed): the remote is the film's again.
+        // It was nowhere, and ◀ ▶ did nothing until the beginning was over (25 Aralık).
+        if (!isVisible && isFocused) runCatching { LeXiaRemote.film?.requestFocus() }
+    }
+    DisposableEffect(Unit) { onDispose { LeXiaRemote.skipShown = false } }
 
     // Request focus when becoming visible or when controls hide
     // but not when the next episode card has priority, and not when focus is
@@ -253,12 +259,10 @@ fun LeXiaSkipButton(
     }
 }
 
-@Composable
-private fun lexiaSkipLabel(type: String?, targetsPostCredits: Boolean): String = when (type?.trim()?.lowercase()) {
-    "op", "opening", "mixed-op", "intro" -> stringResource(R.string.skip_intro)
-    "ed", "ending", "mixed-ed", "outro", "credits" ->
-        stringResource(if (targetsPostCredits) R.string.skip_to_post_credits else R.string.skip_ending)
-    "movie-credits" -> stringResource(if (targetsPostCredits) R.string.skip_to_post_credits else R.string.skip_movie_credits)
-    "recap" -> stringResource(R.string.skip_recap)
-    else -> stringResource(R.string.skip_generic)
+/** What the button passes over, in LeXia's words. */
+private fun lexiaSkipLabel(type: String?, targetsPostCredits: Boolean): String = when (type?.trim()?.lowercase(java.util.Locale.ROOT)) {
+    "op", "opening", "mixed-op", "intro" -> "Girişi atla"
+    "ed", "ending", "mixed-ed", "outro", "credits", "movie-credits" -> if (targetsPostCredits) "Jenerik sonrası sahneye atla" else "Jeneriği atla"
+    "recap" -> "Özeti atla"
+    else -> "Atla"
 }

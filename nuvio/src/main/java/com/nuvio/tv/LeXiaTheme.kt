@@ -62,7 +62,11 @@ object LeXiaTheme {
      */
     @Composable
     fun Glass(content: @Composable () -> Unit) {
-        val palette = androidx.compose.runtime.remember { palette(ring()).copy(backgroundElevated = Color.Transparent) }
+        val palette = androidx.compose.runtime.remember { palette(ring()).copy(
+            backgroundElevated = Color.Transparent,
+            // The words on a chosen "Kapat" are a grey nothing here can change: the plate under them stays darker than they are.
+            focusBackground = Color.White.copy(alpha = 0.10f)
+        ) }
         Provide(palette, content)
     }
 

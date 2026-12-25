@@ -3,6 +3,7 @@
 package com.nuvio.tv
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -34,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -70,7 +74,12 @@ import com.nuvio.tv.data.repository.LeXiaProgress
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
+import com.nuvio.tv.ui.screens.player.LeXiaSourceChip
 import com.nuvio.tv.ui.screens.player.selectAudioTrack
+import com.nuvio.tv.ui.screens.player.selectSubtitleTrack
+import com.nuvio.tv.ui.screens.player.cinemaTitle
+import com.nuvio.tv.ui.screens.player.lexiaLogo
+import com.nuvio.tv.ui.theme.InterFamily
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -96,7 +105,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val arguments: Map<String, String?> = extras?.keySet()?.associateWith { extras.getString(it) }.orEmpty()
         LeXiaNuvio.applyPlayerDefaults(this)
         // "Filme göre ses": this film's character, or as mixed (every start sets it, nothing carries over).
-        LeXiaSoundCharacter.mode = intent.getStringExtra(EXTRA_SOUND)?.takeIf { it == "wide" || it == "dialogue" }.orEmpty()
+        LeXiaSoundNow.begin(this, intent.getStringExtra(EXTRA_SOUND))
         LeXiaSoundCharacter.stereoSource = false
         // What this TV plays, for the sound panel: read once, off the main thread.
         LeXiaSound.warm(this)
@@ -153,6 +162,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 SoftSubtitles()
                 NextSoon(viewModel)
                 LearnIntro(viewModel)
+                Notes(viewModel)
                 Leaving()
                 ErrorCard(viewModel)
                 }
@@ -257,13 +267,14 @@ class LeXiaPlayerActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun NextSoon(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
-        val timeline by viewModel.playbackTimeline.collectAsState()
+        // Of the time only what changes something here is asked, not every tick.
+        val time = viewModel.playbackTimeline.collectAsState()
+        val length by remember { derivedStateOf { if (time.value.isLive) 0L else time.value.duration.coerceAtLeast(0L) } }
+        val ending by remember { derivedStateOf { length > 2 * NEXT_SOON_MS && length - time.value.currentPosition in 1..NEXT_SOON_MS } }
         val next = state.nextEpisode
-        val left = timeline.duration - timeline.currentPosition
-        val near = next != null && next.hasAired && !next.isOtherType && !timeline.isLive &&
-            timeline.duration > 2 * NEXT_SOON_MS && left in 1..NEXT_SOON_MS
+        val near = next != null && next.hasAired && !next.isOtherType && ending
         var asked by remember { mutableStateOf("") }
-        LaunchedEffect(timeline.duration) { LeXiaCinema.episodeMs = if (timeline.isLive) 0L else timeline.duration.coerceAtLeast(0L) }
+        LaunchedEffect(length) { LeXiaCinema.episodeMs = length }
         LaunchedEffect(near, next?.videoId) {
             if (!near || next == null || asked == next.videoId) return@LaunchedEffect
             asked = next.videoId
@@ -393,34 +404,38 @@ class LeXiaPlayerActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun KeepPlace(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
-        val timeline by viewModel.playbackTimeline.collectAsState()
         val what = "${state.currentSeason}:${state.currentEpisode}"
         val url = state.currentStreamUrl.orEmpty()
         val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
         val keep = remember { PlaceKeeper() }
         if (keep.of != what) {
             keep.of = what
-            keep.place = 0L
+            keep.place.forget()
             keep.target = 0L
         }
         if (url.isNotBlank() && url != keep.url) {
             // A switch (not the first source): where the old one really played last.
             if (keep.url.isNotBlank()) {
-                keep.target = keep.place
+                keep.target = keep.place.at
                 keep.switches++
             }
             keep.url = url
         }
-        if (playing && keep.target == 0L && timeline.currentPosition > keep.place) keep.place = timeline.currentPosition
+        val playingNow by rememberUpdatedState(playing)
+        LaunchedEffect(Unit) {
+            viewModel.playbackTimeline.collect { t ->
+                if (playingNow && keep.target == 0L) keep.place.played(t.currentPosition, android.os.SystemClock.uptimeMillis())
+            }
+        }
         LaunchedEffect(playing, keep.switches) {
             val target = keep.target
             if (!playing || target < 60_000L) return@LaunchedEffect
             kotlinx.coroutines.delay(800)
             val now = viewModel.playbackTimeline.value.currentPosition
-            if (now < 20_000L && target - now > 30_000L) {
+            if (now < LeXiaPlace.START_MS && target - now > 30_000L) {
                 viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(target))
             }
-            keep.place = maxOf(target, now)
+            keep.place.played(maxOf(target, now), android.os.SystemClock.uptimeMillis())
             keep.target = 0L
         }
     }
@@ -434,10 +449,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun ReaderRescue(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
-        val timeline by viewModel.playbackTimeline.collectAsState()
         val rescue = remember { Rescue() }
         val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
-        if (playing && rescue.target == 0L && timeline.currentPosition > 0L) rescue.place = timeline.currentPosition
+        val playingNow by rememberUpdatedState(playing)
+        LaunchedEffect(Unit) {
+            viewModel.playbackTimeline.collect { t -> if (playingNow && rescue.target == 0L && t.currentPosition > 0L) rescue.place = t.currentPosition }
+        }
         val fault = state.error?.takeIf { LeXiaResume.readerFault(it) }
         LaunchedEffect(fault) {
             if (fault == null || rescue.done) return@LaunchedEffect
@@ -465,7 +482,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private class PlaceKeeper {
         var of = ""
         var url = ""
-        var place = 0L
+        val place = LeXiaPlace()
         var target = 0L
         var switches = 0
     }
@@ -526,7 +543,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     if (now != pin.key && putBack < 3 && clock - lastPutBack > 1500L) {
                         putBack++
                         lastPutBack = clock
-                        pin.pick()
+                        unseen(viewModel, pin.pick)
                     }
                     return@collect
                 }
@@ -537,12 +554,49 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     com.nuvio.tv.ui.screens.player.isTurkish(t.language) && (t.isForced || FORCED_NAME.containsMatchIn(t.name))
                 } ?: return@collect
                 forcedDone = true
-                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSelectSubtitleTrack(forced.index))
+                // Not as the viewer's own choice: that opened the subtitle window over the film as it
+                // began and kept it there until Geri (25 Aralık), and was kept for the next time.
+                viewModel.controller.autoSubtitleSelected = true
+                viewModel.controller.selectSubtitleTrack(forced.index)
             }
         }
     }
 
-    /** Takılma hafızası: how steadily the source this player was opened with plays ([LeXiaStalls]). */
+    /** A choice made again by LeXia itself: the player opens its subtitle window and its controls with every choice, here the screen stays as it was. */
+    private fun unseen(viewModel: PlayerViewModel, pick: () -> Unit) {
+        val was = viewModel.uiState.value
+        pick()
+        viewModel.controller._uiState.update {
+            it.copy(showSubtitleOverlay = was.showSubtitleOverlay, showControls = was.showControls, showPauseOverlay = was.showPauseOverlay)
+        }
+    }
+
+    /**
+     * What the player says for a moment on plates of its own: the new source ("Source: …"), the screen's refresh rate,
+     * its engines' names. The first is said in LeXia's words on LeXia's glass, the others not at all ("Teknik bilgi"
+     * has them for who asks).
+     */
+    @androidx.compose.runtime.Composable
+    private fun Notes(viewModel: PlayerViewModel) {
+        var said by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            viewModel.uiState.collect { st ->
+                if (!st.showStreamSourceIndicator && !st.showDisplayModeInfo && !st.showPlayerEngineSwitchInfo) return@collect
+                // (LeXia's own switch says it itself, at the bottom.)
+                if (st.showStreamSourceIndicator && !LeXiaRescue.switching) said = com.nuvio.tv.ui.screens.player.lexiaSource(st.streamSourceIndicatorText.substringAfter(": "))
+                viewModel.controller._uiState.update {
+                    it.copy(showStreamSourceIndicator = false, showDisplayModeInfo = false, showPlayerEngineSwitchInfo = false)
+                }
+            }
+        }
+        LaunchedEffect(said) {
+            if (said == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(2_600)
+            said = null
+        }
+        LeXiaSourceChip(said)
+    }
+
     /**
      * Tells the sound work whether the sound chosen now is stereo in the file ([LeXiaSoundCharacter.stereoSource]).
      * And, once per file, before it is heard: the film's own sound instead of a narrator's or its makers' talk
@@ -550,6 +604,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
      */
     @androidx.compose.runtime.Composable
     private fun SoundSource(viewModel: PlayerViewModel) {
+        androidx.compose.runtime.DisposableEffect(viewModel) {
+            val panels = com.nuvio.tv.ui.screens.player.LeXiaPanels
+            val open = { v: com.nuvio.tv.domain.model.Video -> answer(RESULT_NEXT, v.id, v.season, v.episode) }
+            panels.player = viewModel.controller
+            panels.episode = open
+            onDispose {
+                if (panels.player === viewModel.controller) panels.player = null
+                if (panels.episode === open) panels.episode = null
+            }
+        }
         LaunchedEffect(Unit) {
             var looked = ""
             viewModel.uiState.collect { st ->
@@ -610,6 +674,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Takılma hafızası: how steadily the source this player was opened with plays. */
     private val stalls = LeXiaStalls()
 
     // ---------- "Devam et": what it was left on ----------
@@ -726,6 +791,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
     /** While "Bunu sevdiysen" is up: its hold on the remote ([SuggestionPanel]). */
     private var panelKeys: ((android.view.KeyEvent) -> Boolean)? = null
 
+    /** A Geri that a list of LeXia's own took is still held down. */
+    private var ownBack = false
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         lastKeyAt = android.os.SystemClock.uptimeMillis()
         if (panelKeys?.invoke(event) == true) return true
@@ -736,12 +804,78 @@ class LeXiaPlayerActivity : ComponentActivity() {
         // goes down and the picture goes dark, then given to the player as it was pressed.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack) {
             if (leaving) return true
+            val pressed = event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0
+            val list = com.nuvio.tv.ui.screens.player.LeXiaRemote.back
+            // Taken by a list of LeXia's own, or the same press coming up after the list it closed has gone.
+            val mine = if (pressed) list != null else ownBack
+            ownBack = mine && event.action != android.view.KeyEvent.ACTION_UP
+            if (mine) {
+                if (pressed) list?.invoke()
+                return true
+            }
+            // Over the film alone Geri first takes the information card away.
+            if (pressed && com.nuvio.tv.ui.screens.player.LeXiaTech.shown && willLeave()) {
+                com.nuvio.tv.ui.screens.player.LeXiaTech.shown = false
+                ownBack = true
+                return true
+            }
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && willLeave()) {
                 leaveSoftly(event)
                 return true
             }
         }
-        return pausesSoftly(event) || give(event)
+        return ownKey(event) || pausesSoftly(event) || give(event)
+    }
+
+    /**
+     * The keys of a remote that mean something else, or nothing, to the player's own page. The subtitle key and the
+     * sound key open LeXia's one panel and close it, Menü the options; ■ never starts a film that stands; ▶▶| goes to
+     * the next episode when this one has no scenes to go through.
+     */
+    private fun ownKey(event: android.view.KeyEvent): Boolean {
+        val vm = playerViewModel ?: return false
+        val st = vm.uiState.value
+        val pressed = event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_INFO) {
+            // (The provider's own page of information is never opened.)
+            val card = com.nuvio.tv.ui.screens.player.LeXiaTech
+            if (pressed && (card.shown || filmAlone(st) && !st.showLoadingOverlay)) card.shown = !card.shown
+            return true
+        }
+        if (st.error != null || st.playbackEnded || st.showLoadingOverlay) return false
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_CAPTIONS, android.view.KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                if (st.showSubtitleDelayOverlay || st.showSubtitleTimingDialog) return false
+                if (pressed) when {
+                    st.showAudioOverlay || st.showSubtitleOverlay -> vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissTransientOverlay)
+                    filmAlone(st) && (st.audioTracks.isNotEmpty() || st.subtitleTracks.isNotEmpty() || st.addonSubtitles.isNotEmpty()) -> {
+                        if (st.showPauseOverlay) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissPauseOverlay)
+                        vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnShowAudioOverlay)
+                    }
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MENU -> {
+                if (!filmAlone(st)) return false
+                if (pressed) when {
+                    com.nuvio.tv.ui.screens.player.LeXiaRemote.optionsOpen -> vm.hideControls()
+                    else -> {
+                        com.nuvio.tv.ui.screens.player.LeXiaRemote.options = true
+                        if (st.showPauseOverlay) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissPauseOverlay)
+                        else if (!st.showControls) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnToggleControls)
+                    }
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MEDIA_STOP ->
+                return !st.isPlaying && runCatching { vm.controller.userPausedManually }.getOrDefault(false)
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (st.chapters.isNotEmpty() || st.nextEpisode?.hasAired != true || !filmAlone(st)) return false
+                if (pressed) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnPlayNextEpisode)
+                return true
+            }
+        }
+        return false
     }
 
     /**
@@ -762,7 +896,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     /** No button of its own over the film for OK ("Girişi atla", the "Jenerik" card). */
     private fun okIsFree(st: com.nuvio.tv.ui.screens.player.PlayerUiState): Boolean =
-        (st.activeSkipInterval == null || st.skipIntervalDismissed) && com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.handler == null
+        !com.nuvio.tv.ui.screens.player.LeXiaRemote.skipShown && com.nuvio.tv.ui.screens.player.LeXiaCreditsBack.handler == null
 
     // ---------- Yumuşak duraklatma (24 Aralık) ----------
 
@@ -831,10 +965,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
     private var leaving by mutableStateOf(false)
     private var passingBack = false
 
-    /** Geri now would close the player: nothing open over the film (the player's own order of Geri). */
+    /** Geri now would close the player: nothing open over the film, no "Girişi atla" (the player's own order of Geri). */
     private fun willLeave(): Boolean {
         val st = playerViewModel?.uiState?.value ?: return false
-        return !st.showControls && !st.showPauseOverlay && filmAlone(st)
+        return !st.showControls && !st.showPauseOverlay && filmAlone(st) && !com.nuvio.tv.ui.screens.player.LeXiaRemote.skipShown
     }
 
     /** No panel, card or error over the film (its controls and its pause screen aside). */
@@ -933,18 +1067,20 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LaunchedEffect(leaving) {
             if (leaving) a.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) else a.snapTo(0f)
         }
-        if (a.value <= 0f) return
+        val gone by remember { derivedStateOf { a.value <= 0f } }
+        if (gone) return
         val logo = intent.getStringExtra("logo")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
         val title = intent.getStringExtra("title")?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
-        Box(Modifier.fillMaxSize().alpha(a.value).background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Color.Black), contentAlignment = Alignment.Center) {
             if (!logo.isNullOrBlank()) {
+                val context = LocalContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build(),
+                    model = remember(logo) { lexiaLogo(context, logo, soft = false) },
                     contentDescription = title, contentScale = ContentScale.Fit,
                     modifier = Modifier.height(90.dp).widthIn(max = 420.dp), alpha = 0.85f
                 )
             } else if (title.isNotBlank()) {
-                Text(title, style = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center),
+                Text(title, style = cinemaTitle(40f).copy(color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center),
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 48.dp))
             }
         }
@@ -980,24 +1116,23 @@ class LeXiaPlayerActivity : ComponentActivity() {
     @Composable
     private fun Opening(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
-        val timeline by viewModel.playbackTimeline.collectAsState()
         var started by remember { mutableStateOf(false) }
         if (!started && state.isPlaying && !state.showLoadingOverlay) started = true
-        // Time waited, for the slow creep before the first bytes come.
-        var waited by remember { mutableStateOf(0L) }
-        LaunchedEffect(Unit) {
-            while (!started) {
-                kotlinx.coroutines.delay(100)
-                waited += 100
+        // The sand: what is loaded, and before the first bytes come a slow creep with the time. Read only where it is
+        // drawn: the page was built anew ten times a second while the TV was busy opening the film (25 Aralık).
+        val fill = remember { Animatable(0f) }
+        LaunchedEffect(started) {
+            if (started) { fill.animateTo(1f, tween(450, easing = FastOutSlowInEasing)); return@LaunchedEffect }
+            val began = android.os.SystemClock.uptimeMillis()
+            while (true) {
+                val t = viewModel.playbackTimeline.value
+                val ahead = (t.bufferedPosition - t.currentPosition).coerceAtLeast(0L)
+                val fromBuffer = (ahead / START_BUFFER_MS.toFloat()).coerceIn(0f, 1f) * 0.95f
+                val fromTime = 0.3f * (1f - kotlin.math.exp(-(android.os.SystemClock.uptimeMillis() - began + 400) / 7000f))
+                val to = maxOf(fromBuffer, fromTime)
+                if (to > fill.value) fill.animateTo(to, tween(400, easing = androidx.compose.animation.core.LinearEasing)) else kotlinx.coroutines.delay(200)
             }
         }
-        val ahead = (timeline.bufferedPosition - timeline.currentPosition).coerceAtLeast(0L)
-        val fromBuffer = (ahead / START_BUFFER_MS.toFloat()).coerceIn(0f, 1f) * 0.95f
-        val fromTime = 0.3f * (1f - kotlin.math.exp(-waited / 7000f))
-        val target = if (started) 1f else maxOf(fromBuffer, fromTime).coerceAtMost(0.95f)
-        val fill by androidx.compose.animation.core.animateFloatAsState(
-            target, tween(if (started) 450 else 900, easing = FastOutSlowInEasing), label = "fill"
-        )
         val shown = remember { Animatable(1f) }
         // The film is playing: the curtain goes at once (TV, 29 Kasım: the sound came 1,5 s before
         // the picture, and the controls a key brought up stayed hidden behind it).
@@ -1012,7 +1147,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val under = state.error != null || state.showSourcesPanel || state.showEpisodesPanel || state.showAudioOverlay ||
             state.showSubtitleOverlay || state.showMoreDialog || state.showSpeedDialog
         LaunchedEffect(under) { if (under) shown.snapTo(0f) }
-        if ((started || under) && shown.value <= 0f) return
+        val gone by remember { derivedStateOf { shown.value <= 0f } }
+        if ((started || under) && gone) return
 
         fun extra(name: String) = intent.getStringExtra(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
         val logo = extra("logo")
@@ -1021,7 +1157,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .alpha(shown.value)
+                .graphicsLayer { alpha = shown.value }
                 .background(Color.Black)
         ) {
             if (!backdrop.isNullOrBlank()) {
@@ -1055,7 +1191,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             Box(contentAlignment = Alignment.Center) {
                 var logoFailed by remember { mutableStateOf(logo.isNullOrBlank()) }
                 if (!logoFailed) {
-                    val request = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build()
+                    val context = LocalContext.current
+                    val request = remember(logo) { lexiaLogo(context, logo, soft = false) }
                     val size = Modifier.height(110.dp).widthIn(max = 480.dp)
                     // Dim: the empty glass.
                     AsyncImage(
@@ -1068,7 +1205,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                         modifier = size.risingFill(fill)
                     )
                 } else {
-                    val style = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, textAlign = TextAlign.Center)
+                    val style = cinemaTitle(46f).copy(textAlign = TextAlign.Center)
                     val mod = Modifier.padding(horizontal = 48.dp).widthIn(max = 900.dp)
                     Text(title, style = style.copy(color = Color.White.copy(alpha = 0.22f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = mod)
                     Text(title, style = style.copy(color = Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = mod.risingFill(fill))
@@ -1081,7 +1218,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 Text(
                     "$season. Sezon  ·  $episode. Bölüm" +
                         (com.nuvio.tv.ui.screens.player.realEpisodeTitle(state.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
-                    style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 22.dp, start = 48.dp, end = 48.dp).widthIn(max = 900.dp)
@@ -1140,10 +1277,11 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val panel = state.showSourcesPanel || state.showEpisodesPanel || state.showAudioOverlay ||
             state.showSubtitleOverlay || state.showMoreDialog || state.showSpeedDialog || state.showPauseOverlay || state.showControls
         val picture = still
-        val shown by androidx.compose.animation.core.animateFloatAsState(
+        val shown = androidx.compose.animation.core.animateFloatAsState(
             if (show && !panel && picture != null) 1f else 0f, tween(if (show) 250 else 450, easing = FastOutSlowInEasing), label = "still"
         )
-        if (shown <= 0f || picture == null) return
+        val gone by remember { derivedStateOf { shown.value <= 0f } }
+        if (gone || picture == null) return
         val breath = androidx.compose.animation.core.rememberInfiniteTransition(label = "breath").animateFloat(
             0.45f, 0.9f,
             androidx.compose.animation.core.infiniteRepeatable(tween(1_100, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
@@ -1152,25 +1290,26 @@ class LeXiaPlayerActivity : ComponentActivity() {
         fun extra(name: String) = intent.getStringExtra(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
         val logo = extra("logo")
         val title = extra("title").orEmpty()
-        Box(Modifier.fillMaxSize().alpha(shown).background(Color.Black)) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color.Black)) {
             androidx.compose.foundation.Image(
                 picture, contentDescription = null, contentScale = ContentScale.Crop,
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            Box(Modifier.align(Alignment.Center).alpha(breath.value), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.Center).graphicsLayer { alpha = breath.value }, contentAlignment = Alignment.Center) {
                 var logoFailed by remember(logo) { mutableStateOf(logo.isNullOrBlank()) }
                 if (!logoFailed) {
+                    val context = LocalContext.current
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(logo).memoryCacheKey("opening_$logo").crossfade(false).build(),
+                        model = remember(logo) { lexiaLogo(context, logo, soft = false) },
                         contentDescription = title, contentScale = ContentScale.Fit,
                         modifier = Modifier.height(90.dp).widthIn(max = 400.dp), onError = { logoFailed = true }
                     )
                 } else if (title.isNotBlank()) {
                     Text(
                         title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 48.dp).widthIn(max = 900.dp),
-                        style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                        style = cinemaTitle(42f).copy(textAlign = TextAlign.Center)
                     )
                 }
             }
@@ -1245,8 +1384,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         try { asImageBitmap() } catch (_: Exception) { null }
 
     /** Draws only the bottom [fill] (0..1) of the content: a level rising like sand in an hourglass. */
-    private fun Modifier.risingFill(fill: Float): Modifier = this.drawWithContent {
-        val top = size.height * (1f - fill.coerceIn(0f, 1f))
+    private fun Modifier.risingFill(fill: Animatable<Float, *>): Modifier = this.drawWithContent {
+        val top = size.height * (1f - fill.value.coerceIn(0f, 1f))
         clipRect(top = top) { this@drawWithContent.drawContent() }
     }
 
@@ -1259,16 +1398,29 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val scene = LeXiaCinema.creditsScene
         val films = LeXiaCinema.suggestions
         if (scene == 0 && films.isEmpty()) return
-        val timeline by viewModel.playbackTimeline.collectAsState()
+        val time = viewModel.playbackTimeline.collectAsState()
         val state by viewModel.uiState.collectAsState()
-        val duration = timeline.duration
-        if (duration <= 0 || timeline.isLive) return
-        val left = duration - timeline.currentPosition
-        val window = (duration * 0.045).toLong().coerceIn(3 * 60_000L, 8 * 60_000L)
+        // How far the end is, in the steps that matter here: 0 not known, 1 far, 2 a little before the credits,
+        // 3 the credits, 4 their last minute and a half.
+        val stage by remember {
+            derivedStateOf {
+                val t = time.value
+                val left = t.duration - t.currentPosition
+                val window = (t.duration * 0.045).toLong().coerceIn(3 * 60_000L, 8 * 60_000L)
+                when {
+                    t.duration <= 0 || t.isLive -> 0
+                    left > window + 60_000L -> 1
+                    left > window -> 2
+                    left > 90_000L -> 3
+                    else -> 4
+                }
+            }
+        }
+        if (stage == 0) return
         val creditsNow = state.activeSkipInterval?.type?.let { it == "movie-credits" || it == "outro" || it == "ed" } == true
         var started by remember { mutableStateOf(false) }
-        if (!started && (creditsNow || left in 1..window)) started = true
-        if (left > window + 60_000L && !creditsNow) started = false
+        if (!started && (creditsNow || stage >= 3)) started = true
+        if (stage == 1 && !creditsNow) started = false
         val accent = LeXiaCinema.accent.takeIf { it != 0 }?.let { Color(it) } ?: Color(0xFF8AB4FF)
 
         // The note: twelve seconds when the credits begin.
@@ -1286,7 +1438,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         var panelClosed by remember { mutableStateOf(false) }
         val afterScene = scene and 2 != 0
         val panel = started && films.isNotEmpty() && !panelClosed && !noteShown &&
-            (!afterScene || left > 90_000L)
+            (!afterScene || stage in 1..3)
         // The panel comes: the player's controls go, so they neither cover it nor take the remote.
         LaunchedEffect(panel) {
             if (panel && viewModel.uiState.value.showControls)
@@ -1313,7 +1465,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.width(10.dp).height(10.dp).shadow(8.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = accent, spotColor = accent).background(accent, androidx.compose.foundation.shape.CircleShape))
                     androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-                    Text(text, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, letterSpacing = 0.2.sp))
+                    Text(text, style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, letterSpacing = 0.2.sp))
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -1376,7 +1528,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 .padding(start = 150.dp, end = 48.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
-            Text("BUNU SEVDİYSEN", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
+            Text("BUNU SEVDİYSEN", style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
             films.forEachIndexed { i, f ->
                 androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
                 SuggestionCard(f, accent, focus[i], focus.getOrNull(i - 1), focus.getOrNull(i + 1), onFocus = { on ->
@@ -1386,7 +1538,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
             Text(
                 if (afterScene) "OK: filmin sayfası · Geri: jeneriğe dön, sahne birazdan" else "OK: filmin sayfası · Geri: jeneriğe dön",
-                style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
+                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
             )
         }
     }
@@ -1455,12 +1607,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 16.dp, end = 18.dp)) {
                 Text(
                     film.title,
-                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 if (film.line.isNotBlank()) Text(
                     film.line,
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f)),
+                    style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f)),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1548,7 +1700,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_AGE = "lexia.player.age"
         /** What the source is, as badge words ("4K|Dolby Vision|Atmos 5.1|TR DUBLAJ"), shown under the opening's logo. */
         const val EXTRA_BADGES = "lexia.player.badges"
-        /** "wide" or "dialogue": the film's character for its sound ([LeXiaSoundCharacter]); absent as mixed. */
+        /** "wide" or "dialogue": the film's character for its sound ([LeXiaSoundNow]: heard with "Filme göre ses" on); absent as mixed. */
         const val EXTRA_SOUND = "lexia.player.sound"
 
         /** LeXia's record of where films stop; set before [intent] is started. */

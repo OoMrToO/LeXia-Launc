@@ -58,6 +58,14 @@ internal class StreamTags(
             sizeName
         ).filter { it.isNotEmpty() }
 
+    /** What the player shows of it as its icon badges ("4K", "Dolby Vision", "Atmos 5.1", "TR DUBLAJ"). */
+    fun words(): List<String> = listOf(
+        resolutionName.takeIf { resolution >= 720 }.orEmpty(),
+        hdr,
+        if (audio.isEmpty()) "" else listOf(audio, channels).filter { it.isNotEmpty() }.joinToString(" "),
+        when (turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
+    ).filter { it.isNotEmpty() }
+
     /**
      * How good a first choice this source is on a screen [screenHeight] pixels tall. A picture
      * larger than the screen is worth a little less than one that fits it exactly: it looks the
