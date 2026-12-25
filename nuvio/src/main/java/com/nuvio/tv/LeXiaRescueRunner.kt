@@ -41,8 +41,11 @@ import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -53,9 +56,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Composable
 internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, auto: Boolean) {
     var status by LeXiaRescueNote.said
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LeXiaRescueNote.said.value = null } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LeXiaRescueNote.said.value = null; LeXiaLineBack.waiting.value = LeXiaLineBack.Wait.NO } }
     val policy = remember { LeXiaRescue.Policy { android.os.SystemClock.elapsedRealtime() } }
     val run = remember { RescueRun() }
+    val engine = remember { LeXiaKeepEngine(viewModel.controller) }
     LaunchedEffect(Unit) { if (!auto) policy.chosenByHand() }
 
     // A source chosen in the player's own "Kaynak" panel: the viewer's choice, not LeXia's. (A link
@@ -69,6 +73,8 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
             if (run.what.isNotEmpty() && what != run.what) {
                 policy.newTitle(keepManual = !auto)
                 run.tried.clear()
+                run.place.forget()
+                run.fruitless = 0
             }
             run.what = what
             val url = st.currentStreamUrl.orEmpty()
@@ -88,6 +94,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
             if (lastPos >= 0 && (moved > (now - lastAt) + 5_000L || moved < -5_000L)) policy.seeked()
             lastPos = t.currentPosition
             lastAt = now
+            if (viewModel.uiState.value.let { it.isPlaying && !it.isBuffering && !it.showLoadingOverlay }) run.place.played(t.currentPosition, now)
         }
     }
 
@@ -95,15 +102,19 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
         var brokenSince = -1L
         var audioTried = false
         var playedAt = -1L
+        var seen: String? = null
         while (true) {
-            delay(1_000)
-            if (run.busy) continue
+            // Once a second, and at once on an error: until the line is known to be gone the card says it is the source.
+            withTimeoutOrNull(1_000) { viewModel.uiState.first { it.error != null && it.error != seen } }
             val st = viewModel.uiState.value
+            seen = st.error
+            if (run.busy) continue
             val t = viewModel.playbackTimeline.value
             if (t.isLive) continue
             val mpv = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false)
             val exo = if (mpv) null else viewModel.exoPlayer
             val loading = st.isBuffering || st.showLoadingOverlay
+            engine.look(exo, mpv, st.currentStreamUrl.orEmpty(), st.isPlaying && !loading)
             // The other engine (mpv) has no ExoPlayer: its pause is "not playing, not loading". Its
             // pause screen does not come while a panel is open, so that alone was not enough: a
             // pause with the sound panel open looked frozen and the source was switched under it.
@@ -140,12 +151,24 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                 brokenSince = -1L
             }
             val online = online(context)
-            when (policy.on(paused && !error, loading, t.currentPosition, online, broken)) {
+            val need = policy.on(paused && !error, loading, t.currentPosition, online, broken)
+            // The line went, not the source (or no other source answered either): the same one again once it does.
+            if (error && playedAt > 0 && run.fruitless < LeXiaLineBack.MAX_FRUITLESS && !viewerPaused(viewModel) &&
+                (!online || broken && need != LeXiaRescue.Need.RESCUE && LeXiaLineBack.ofLine(st.error))) {
+                waitForLine(viewModel, context, run)
+                brokenSince = -1L
+                // The wait was the line's: no stall of this source.
+                if (viewModel.uiState.value.error == null) policy.rest(30_000L)
+                continue
+            }
+            when (need) {
                 LeXiaRescue.Need.NOTHING -> Unit
                 LeXiaRescue.Need.OFFLINE -> {
                     status = "İnternet bağlantısı yok  ·  gelince film sürecek"
                     policy.rest(60_000L)
-                    delay(4_000); status = null
+                    // (An error meanwhile is seen at once: the card over the film speaks then.)
+                    withTimeoutOrNull(4_000) { viewModel.uiState.first { it.error != null } }
+                    status = null
                 }
                 LeXiaRescue.Need.ADVISE -> {
                     status = "Bu kaynak takılıyor  ·  Kaynak menüsünden başkası seçilebilir"
@@ -153,7 +176,10 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                     delay(5_000); status = null
                 }
                 LeXiaRescue.Need.RESCUE -> {
+                    val switches = policy.switches
                     run.busy = true
+                    // The sources it tries may need the other engine.
+                    engine.giveBack()
                     LeXiaRescue.switching = true
                     try {
                         rescue(viewModel, context, policy, run, broken) { status = it }
@@ -166,7 +192,8 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                         LeXiaRescue.switching = false
                         run.switchingTo = ""
                     }
-                    playedAt = -1L
+                    // (Still the same source, still its error: it has played.)
+                    if (policy.switches != switches || viewModel.uiState.value.error == null) playedAt = -1L
                     brokenSince = -1L
                     audioTried = false
                     delay(3_000); status = null
@@ -207,6 +234,63 @@ private class RescueRun {
     var what = ""
     var switchingTo = ""
     val tried = mutableSetOf<String>()
+    /** Where the film really played last. */
+    val place = LeXiaPlace()
+    /** Times the source answered again and still did not play. */
+    var fruitless = 0
+}
+
+/**
+ * The film stands with an error of the line: waits, the card saying so, until the source answers, and starts it again
+ * from the same minute. Comes back when it plays, or is given up, or after [LeXiaRescue.REST_MS] with the TV online
+ * (another source may do by then).
+ */
+private suspend fun waitForLine(viewModel: PlayerViewModel, context: Context, run: RescueRun) {
+    val url = viewModel.getCurrentStreamUrl()
+    val source = LeXiaRescue.Option(url, viewModel.getCurrentHeaders(), "", "", "")
+    val clock = { android.os.SystemClock.elapsedRealtime() }
+    var since = clock()
+    var looks = 0
+    var refused = 0
+    try {
+        while (viewModel.uiState.value.error != null && viewModel.getCurrentStreamUrl() == url) {
+            val online = online(context)
+            LeXiaLineBack.waiting.value = if (online) LeXiaLineBack.Wait.SOURCE else LeXiaLineBack.Wait.LINE
+            if (!online) { looks = 0; since = clock() }
+            delay(if (online) LeXiaLineBack.lookMs(looks++) else LeXiaLineBack.LINE_MS)
+            // Behind another page (or the TV asleep) nothing starts by itself.
+            if (!online || (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == false) continue
+            val p = withContext(Dispatchers.IO) { probe(source) }
+            refused = if (p.refused) refused + 1 else 0
+            if (refused >= LeXiaLineBack.MAX_REFUSED) { run.fruitless = LeXiaLineBack.MAX_FRUITLESS; return }
+            if (p.ok) {
+                if (viewModel.uiState.value.error != null && viewModel.getCurrentStreamUrl() == url) startAgain(viewModel, run)
+                return
+            }
+            if (clock() - since > LeXiaRescue.REST_MS) return
+        }
+    } finally {
+        LeXiaLineBack.waiting.value = LeXiaLineBack.Wait.NO
+    }
+}
+
+/** The same source from the minute it stood at, until it plays or says no again. */
+private suspend fun startAgain(viewModel: PlayerViewModel, run: RescueRun) {
+    val place = run.place.at
+    val began = android.os.SystemClock.elapsedRealtime()
+    run.fruitless++
+    // Tried again by itself the player begins anew: the place goes along.
+    if (place > 0L) viewModel.controller._uiState.update { it.copy(pendingSeekPosition = place) }
+    viewModel.onEvent(PlayerEvent.OnRetry)
+    while (android.os.SystemClock.elapsedRealtime() - began < LeXiaRescue.VERIFY_MS * 2) {
+        delay(300)
+        val st = viewModel.uiState.value
+        if (st.error != null) return
+        if (!st.isPlaying || st.isBuffering || st.showLoadingOverlay) continue
+        // It counts as playing once it has for a while: a source that answers and stops at once is not begun for ever.
+        if (withTimeoutOrNull(20_000) { viewModel.uiState.first { it.error != null } } == null) run.fruitless = 0
+        return
+    }
 }
 
 private fun online(context: Context): Boolean = try {
