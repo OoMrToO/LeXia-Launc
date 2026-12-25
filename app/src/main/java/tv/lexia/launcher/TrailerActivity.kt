@@ -822,13 +822,26 @@ class TrailerActivity : Activity() {
 
     /**
      * The screen stays on while a trailer plays or is on its way. Paused, or over with nothing to follow by
-     * itself, the TV's own sleep setting has its say: the page held one still picture on the screen all night.
+     * itself, it is a page left alone like the others: LeXia's screensaver comes, and later the TV's own setting has
+     * its say ([PageSaver]). Let go at once, the TV's own screensaver came (25 Aralık).
      */
     private fun keepAwake(on: Boolean) {
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if ((window.attributes.flags and flag != 0) == on) return
-        if (on) window.addFlags(flag) else window.clearFlags(flag)
+        if (on) {
+            resting = false
+            PageSaver.paused(this)
+            if (window.attributes.flags and flag == 0) window.addFlags(flag)
+            return
+        }
+        if (resting) return
+        resting = true
+        window.clearFlags(flag)
+        // Behind another page or app nothing is counted: [onResume] begins it.
+        if (!away) PageSaver.still(this)
     }
+
+    /** Nothing plays here: LeXia's screensaver may come over the page ([PageSaver]). */
+    private var resting = false
 
     // ---------- Which player ----------
 
@@ -3097,6 +3110,7 @@ class TrailerActivity : Activity() {
         // Put on Listem (or taken off) on the film's page meanwhile: the button says so.
         if (away) handler.post { listLabel?.invoke() }
         away = false
+        if (resting) PageSaver.still(this)
         if (webOnReturn) {
             webOnReturn = false
             if (!done && !isFinishing && !nativeMode && endCard == null) playInWeb(webReturnAt)

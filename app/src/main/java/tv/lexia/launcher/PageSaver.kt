@@ -51,6 +51,14 @@ internal object PageSaver {
         again()
     }
 
+    /** A page that plays a film of its own has stopped (a trailer paused, or over): left alone, it is a page like the others. */
+    fun still(a: Activity) {
+        if (a.isFinishing) return
+        page = a
+        watchKeys(a)
+        again()
+    }
+
     fun paused(a: Activity) {
         if (page !== a) return
         main.removeCallbacks(fire)
@@ -89,7 +97,8 @@ internal object PageSaver {
             if (open && prefs.saverMin > 0) main.postDelayed(fire, prefs.saverMin * 60_000L)
             return
         }
-        a.startActivity(Intent(a, SaverActivity::class.java))
+        // Over a stopped trailer only pictures: its player is still there, and two at once closed LeXia on the TV.
+        a.startActivity(Intent(a, SaverActivity::class.java).putExtra(SaverActivity.STILLS, a is TrailerActivity))
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 

@@ -24,6 +24,11 @@ import java.util.Locale
  * closes it and the page is there again; the volume keys only change the volume.
  */
 class SaverActivity : Activity() {
+    companion object {
+        /** Only pictures, no trailers: the page under it still has a player of its own. */
+        const val STILLS = "stills"
+    }
+
 
     private val ui by lazy { Ui(this) }
     private val prefs by lazy { Prefs(this) }
@@ -90,7 +95,7 @@ class SaverActivity : Activity() {
         shade.set(0 until shade.size, 0f)
         stage.addView(shade, FrameLayout.LayoutParams(-1, -1))
         // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
-        val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity")
+        val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity") || intent.getBooleanExtra(STILLS, false)
         val lasts = if (noTrailers) 0L else SaverTurn.lasts(prefs.saverStyle, 30 * 60_000L)
         turn = if (prefs.saverStyle == "mix") SaverTurn() else null
         trailer = if (lasts > 0) HeroTrailer(this, film).also { t ->

@@ -258,8 +258,24 @@ class TrailerWaitTest {
 
     private fun TrailerActivity.awake() = window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
 
-    /** One still picture is not held on the screen all night. */
+    /** One still picture is not held on the screen all night: LeXia's screensaver has its time, then the TV's own setting. */
+    @Test fun aStoppedTrailerLetsTheScreenGoAfterAWhile() = page { a, _, says ->
+        Prefs(a).run { saverMin = 1; saverHoldMin = 1 }
+        PageSaver.films = emptyList()
+        says("p|Netflix|Ray Gunn")
+        says("pause")
+        assertTrue("LeXia's screensaver may still come", a.awake())
+        pass(130_000)
+        assertFalse(a.awake())
+        says("p|Netflix|Ray Gunn")
+        assertTrue(a.awake())
+        pass(130_000)
+        assertTrue("never under a trailer that plays", a.awake())
+    }
+
+    /** "TV ayarına bırak": the TV's own setting has its say at once. */
     @Test fun theScreenIsHeldOnlyWhileATrailerPlays() = page { a, _, says ->
+        Prefs(a).saverHoldMin = 0
         assertTrue("on its way", a.awake())
         says("p|Netflix|Ray Gunn")
         pass(2_000)
