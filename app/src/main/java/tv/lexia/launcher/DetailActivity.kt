@@ -436,7 +436,7 @@ class DetailActivity : Activity() {
                 val expanded = story.maxLines == Integer.MAX_VALUE
                 story.maxLines = if (expanded) 3 else Integer.MAX_VALUE
                 story.ellipsize = if (expanded) TextUtils.TruncateAt.END else null
-                story.contentDescription = if (expanded) "Hikâye kısaltıldı. Açmak için OK tuşuna bas" else "Hikâye tamamı gösteriliyor. Kapatmak için OK tuşuna bas"
+                story.contentDescription = if (expanded) "Hikâye kısaltıldı. Tamamı için OK tuşuna bas" else "Hikâyenin tamamı açık. Kısaltmak için OK tuşuna bas"
                 tellStory()
             }
             // The plate's padding sits outside the words: they line up with the name above.
@@ -468,13 +468,13 @@ class DetailActivity : Activity() {
                 else Glass.toast(this, remindText(), long = true)
             } else if (cinemaState == "now" && fresh && cinemaFound != 1) {
                 // In cinemas and not found in the sources (yet): said, and looked for once more.
-                if (cinemaFound == 0) Glass.toast(this, "Kaynaklarda bakılıyor, bulunursa düğme İzle olur")
+                if (cinemaFound == 0) Glass.toast(this, "Kaynaklara bakıyorum. Bulunursa bu düğme “İzle” olacak")
                 else {
                     Glass.toast(this, "Henüz hiçbir kaynakta yok. Yeniden bakıyorum", long = true)
                     checkCinema(again = true)
                 }
             } else if (film.id <= 0) {
-                Glass.toast(this, "Bu içerik için TMDB kimliği bulunamadı")
+                Glass.toast(this, "Bu yapım film kataloğunda bulunamadı, açılamıyor")
             } else if (caughtUp) {
                 caughtUpMenu()
             } else {
@@ -1960,7 +1960,7 @@ class DetailActivity : Activity() {
             val like = prefs.liked[film.key]
             prefs.disliked = prefs.disliked + (film.key to film.genres)
             if (like != null) prefs.liked = prefs.liked - film.key
-            Glass.undo(this, "Bir daha önerilmez, benzerleri geride kalır") {
+            Glass.undo(this, "Bir daha önerilmez, benzerleri daha az çıkar") {
                 prefs.disliked = prefs.disliked - film.key
                 if (like != null) prefs.liked = prefs.liked + (film.key to like)
                 updateMarks()
@@ -2046,7 +2046,7 @@ class DetailActivity : Activity() {
             prefs.liked = prefs.liked + (film.key to film.genres)
             prefs.disliked = prefs.disliked - film.key
             if (!watched()) setWatched(true)
-            Glass.toast(this, "Buna benzeyen filmler artık önde")
+            Glass.toast(this, if (film.isSeries) "Buna benzeyen dizileri daha çok önereceğim" else "Buna benzeyen filmleri daha çok önereceğim")
         }
         updateMarks()
     }
@@ -2157,7 +2157,7 @@ class DetailActivity : Activity() {
             if (now + left > midnight) {
                 parts.add("gece yarısını geçer")
             } else if (midnight - (now + left) < 45 * 60_000L) {
-                parts.add("gece yarısından önce bitmesi için en geç başlangıç ${timeOfDay(midnight - left)}")
+                parts.add("en geç ${timeOfDay(midnight - left)} gibi başlarsan gece yarısından önce biter")
             }
         }
         tonight.text = parts.joinToString("  ·  ")
@@ -2467,7 +2467,7 @@ class DetailActivity : Activity() {
         if (looksSeen != Looks.version) {
             looksSeen = Looks.version
             freshPicture()
-            Glass.toast(this, if (Looks.picked(film.kind, film.id) != null) "Resmi artık her yerde bu" else "Resmini yine LeXia seçiyor")
+            Glass.toast(this, if (Looks.picked(film.kind, film.id) != null) "Seçtiğin resim artık her yerde görünecek" else "Resmi yine LeXia seçecek")
         }
         // Back from the player: "Oynat" says where it was left, the episodes how far they were watched.
         updatePlayBtn()

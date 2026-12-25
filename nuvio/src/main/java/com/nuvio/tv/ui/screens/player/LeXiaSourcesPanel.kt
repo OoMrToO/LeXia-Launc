@@ -42,7 +42,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.LeXiaSources
 import com.nuvio.tv.order
 import com.nuvio.tv.domain.model.Stream
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -107,7 +107,7 @@ internal fun LeXiaSourceList(controller: PlayerRuntimeController, modifier: Modi
             Box(Modifier.weight(1f))
             Text(
                 if (state.isLoadingSourceStreams) "Aranıyor…" else if (rows.isEmpty()) "" else "${rows.size} kaynak",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Dim), modifier = Modifier.padding(bottom = 6.dp)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, color = Dim), modifier = Modifier.padding(bottom = 6.dp)
             )
         }
         if (addons.size > 1) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -115,14 +115,14 @@ internal fun LeXiaSourceList(controller: PlayerRuntimeController, modifier: Modi
             if (one != null) Text("◂", style = TextStyle(fontSize = 13.sp, color = Dim), modifier = Modifier.padding(end = 8.dp))
             Text(
                 one ?: "Hepsi", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent),
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent),
                 modifier = Modifier.padding(end = 8.dp)
             )
             if (one != addons.last()) Text("▸", style = TextStyle(fontSize = 13.sp, color = Dim))
         }
         if (rows.isEmpty() && lines != null && !state.isLoadingSourceStreams) Text(
             "Başka kaynak bulunamadı.",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.85f)),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.85f)),
             modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 14.dp)
         )
         if (rows.isNotEmpty()) LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -178,11 +178,11 @@ private fun SourceRow(line: SourceLine, accent: Color, focus: FocusRequester?, f
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 line.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
             )
             if (line.playing) Text(
                 "Oynuyor",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (focused) Ink2.copy(alpha = 0.7f) else accent)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (focused) Ink2.copy(alpha = 0.7f) else accent)
             )
         }
         Row(Modifier.padding(top = 3.dp).height(29.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -190,7 +190,7 @@ private fun SourceRow(line: SourceLine, accent: Color, focus: FocusRequester?, f
             val rest = line.size.ifEmpty { line.note }
             if (rest.isNotEmpty()) Text(
                 rest, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, color = ink.copy(alpha = 0.6f))
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, color = ink.copy(alpha = 0.6f))
             )
         }
     }

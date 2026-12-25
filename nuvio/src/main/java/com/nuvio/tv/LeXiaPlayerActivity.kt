@@ -79,7 +79,6 @@ import com.nuvio.tv.ui.screens.player.selectAudioTrack
 import com.nuvio.tv.ui.screens.player.selectSubtitleTrack
 import com.nuvio.tv.ui.screens.player.cinemaTitle
 import com.nuvio.tv.ui.screens.player.lexiaLogo
-import com.nuvio.tv.ui.theme.InterFamily
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -1237,7 +1236,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 Text(
                     "$season. Sezon  ·  $episode. Bölüm" +
                         (com.nuvio.tv.ui.screens.player.realEpisodeTitle(state.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 22.dp, start = 48.dp, end = 48.dp).widthIn(max = 900.dp)
@@ -1484,7 +1483,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.width(10.dp).height(10.dp).shadow(8.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = accent, spotColor = accent).background(accent, androidx.compose.foundation.shape.CircleShape))
                     androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-                    Text(text, style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, letterSpacing = 0.2.sp))
+                    Text(text, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, letterSpacing = 0.2.sp))
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -1547,7 +1546,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 .padding(start = 150.dp, end = 48.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
-            Text("BUNU SEVDİYSEN", style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
+            Text("BUNU SEVDİYSEN", style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.4.sp, color = Color.White.copy(alpha = 0.72f)))
             films.forEachIndexed { i, f ->
                 androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
                 SuggestionCard(f, accent, focus[i], focus.getOrNull(i - 1), focus.getOrNull(i + 1), onFocus = { on ->
@@ -1557,7 +1556,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
             Text(
                 if (afterScene) "OK: filmin sayfası · Geri: jeneriğe dön, sahne birazdan" else "OK: filmin sayfası · Geri: jeneriğe dön",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, color = Color.White.copy(alpha = 0.5f))
             )
         }
     }
@@ -1626,12 +1625,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 16.dp, end = 18.dp)) {
                 Text(
                     film.title,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 if (film.line.isNotBlank()) Text(
                     film.line,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f)),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f)),
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }

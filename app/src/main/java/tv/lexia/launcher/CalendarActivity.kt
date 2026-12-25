@@ -496,11 +496,11 @@ class CalendarActivity : Activity() {
         }
         if (first == null) first = missedFirst
         if (shown.isEmpty()) {
-            headTag.text = "ÖNÜMÜZDEKİ İKİ HAFTA"
+            headTag.text = "ÖNÜMÜZDEKİ 60 GÜN"
             headTitle.text = if (filter.isEmpty()) "Takvim şimdilik boş" else "Bu seçimde bir şey yok"
             LogoName.name(headTitle, headLogo)
             headLine.text = ""
-            val e = ui.emptyState(R.drawable.ic_calendar, "İki hafta sessiz görünüyor",
+            val e = ui.emptyState(R.drawable.ic_calendar, "Önümüzdeki 60 günde bir şey görünmüyor",
                 "Yakında vizyona girecek ve dijitale çıkacak filmler, yeni bölümler burada görünür. " +
                     "İzlediğin ve Listem'e eklediğin dizilerin bölüm günleri buraya gelir.")
             col.addView(e, ui.ll(m, w, top = 40))

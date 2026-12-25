@@ -104,7 +104,7 @@ class HomeGuideActivity : Activity() {
         val row = ui.hbox()
         row.clipChildren = false
         for ((i, s) in steps.withIndex()) {
-            row.addView(step(i + 1, s.first, s.second), ui.ll(0, w, weight = 1f, right = if (i < steps.size - 1) 28 else 0))
+            row.addView(step(i + 1, s.first, s.second), ui.ll(0, m, weight = 1f, right = if (i < steps.size - 1) 28 else 0))
         }
         page.addView(row, ui.ll(m, w, top = 50))
 

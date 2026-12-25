@@ -2406,7 +2406,7 @@ class SettingsActivity : Activity() {
             Triple("now", "Listendeki yapım platforma geldi", "Listendeki bir film ya da dizi seçtiğin platforma gelince."),
             Triple("plat", "Platformlara yeni gelenler", "Seçtiğin platformlara son iki günde gelen yapımlar."),
             Triple("platsoon", "Yarın platformda", "Seçtiğin platformlara yarın gelecek diziler ve yeni sezonlar."),
-            Triple("platrem", "Hatırlattığın platform yapımları", "“Hatırlat” dediğin yapım platforma geldiği gün.")
+            Triple("platrem", "Platforma gelmesini beklediklerin", "“Hatırlat” dediğin yapım platforma geldiği gün.")
         )
     }
 }

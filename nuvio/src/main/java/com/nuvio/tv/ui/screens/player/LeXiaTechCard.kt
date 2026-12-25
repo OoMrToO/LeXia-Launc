@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -147,18 +147,18 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
             ) {
                 Text(
                     "BİLGİ",
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.55f))
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.55f))
                 )
                 lines.forEach { (k, v) ->
                     Row {
                         Text(
                             k,
-                            style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f)),
+                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f)),
                             modifier = Modifier.width(108.dp)
                         )
                         Text(
                             v,
-                            style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFeatureSettings = "tnum"),
+                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFeatureSettings = "tnum"),
                             maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
@@ -168,7 +168,7 @@ internal fun LeXiaTechCard(viewModel: PlayerViewModel) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (verdict.second) Color(0xFFFF9F0A) else Color(0xFF30D158)))
                     Text(
                         verdict.first,
-                        style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                        style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }

@@ -53,11 +53,18 @@ class BellPanelTest {
     private lateinit var a: MainActivity
     private lateinit var close: () -> Unit
 
+    /** The newest version another test's home has found online would be one notice more here. */
+    private fun newest(n: Int) = Updater::class.java.let { u ->
+        u.getDeclaredField("latest").apply { isAccessible = true }.set(Updater, n)
+        u.getDeclaredField("url").apply { isAccessible = true }.set(Updater, if (n > 0) "http://127.0.0.1:9/x.apk" else null)
+    }
+
     private fun home() {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         Net.onlyHosts = listOf("http://127.0.0.1:9")
+        newest(0)
         val c = Robolectric.buildActivity(MainActivity::class.java)
         c.create().start().postCreate(null).resume()
         a = c.get()
@@ -187,7 +194,8 @@ class BellPanelTest {
         home()
         val dot = MainActivity::class.java.getDeclaredField("bellDot").apply { isAccessible = true }.get(a) as TextView
         until { dot.visibility == View.VISIBLE }
-        assertEquals("2", dot.text)
+        @Suppress("UNCHECKED_CAST") val list = MainActivity::class.java.getDeclaredField("bellList").apply { isAccessible = true }.get(a) as List<Notice>
+        assertEquals("${list.map { "${it.id} quiet=${it.quiet}" }}", "2", dot.text)
         open()
         for (i in 1..20) { Thread.sleep(30); idle(30) }
         assertEquals(View.GONE, dot.visibility)

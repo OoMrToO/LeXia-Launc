@@ -385,8 +385,6 @@ class Prefs(ctx: Context) {
         // Old choices ("Max", "BluTV") read as today's name ("HBO Max").
         get() = HashSet((p.getStringSet("platforms", emptySet()) ?: emptySet()).map { PlatformCatalog.canonical(it) ?: it })
         set(v) = p.edit().putStringSet("platforms", HashSet(v)).apply()
-    /** The build whose "Yenilikler" card was already liked or disliked. */
-    var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
     /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
@@ -654,10 +652,6 @@ class Prefs(ctx: Context) {
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
     var setupDone: Boolean get() = bool("setupDone", false); set(v) = putBool("setupDone", v)
 
-    /** Last build whose "what's new" card was shown; 0 on a fresh install. */
-    var seenBuild: Int get() = int("seenBuild", 0); set(v) = putInt("seenBuild", v)
-    /** Fingerprint of the last "what's new" list shown, so the same list is not shown twice. */
-    var seenNews: String get() = str("seenNews"); set(v) = putStr("seenNews", v)
     /** Day this TV last said "I'm on" to the site (yyyy-MM-dd), so it counts once a day. */
     var pingDay: String get() = str("pingDay"); set(v) = putStr("pingDay", v)
     /** Week ("2026-W46") and month ("2026-11") this TV was last counted in. */

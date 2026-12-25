@@ -20,7 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 
 /**
  * The player's quality as LeXia's icon badges ("4K UHD", "DOLBY VISION", "ATMOS 5.1", "TR ALTYAZI"),
@@ -131,19 +131,19 @@ internal fun LeXiaQualityBadge(
             androidx.tv.material3.Text(
                 look.word,
                 maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color)
             )
             if (look.small.isNotEmpty()) androidx.tv.material3.Text(
                 look.small,
                 maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 7.sp, lineHeight = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 7.sp, lineHeight = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
             )
         }
         if (dim) androidx.compose.foundation.layout.Box(
             Modifier.size(15.dp).background(Color(0xFFFF8A70), androidx.compose.foundation.shape.CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            androidx.tv.material3.Text("!", style = TextStyle(fontFamily = InterFamily, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF111111)))
+            androidx.tv.material3.Text("!", style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF111111)))
         }
     }
 }

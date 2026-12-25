@@ -1768,7 +1768,7 @@ class MainActivity : Activity() {
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
         "soon" to "Yakında vizyonda", "plat" to "Platformlara yeni gelenler",
-        "platsoon" to "Yarın platformda", "platrem" to "Hatırlattığın platform yapımları", "now" to "Listendeki yapım platforma geldi",
+        "platsoon" to "Yarın platformda", "platrem" to "Platforma gelmesini beklediklerin", "now" to "Listendeki yapım platforma geldi",
         "ready" to "Artık izlenebilir", "dub" to "Türkçe dublajı çıktı", "night" to "Akşam planı", "listold" to "Listende bekleyenler",
         "paused" to "Ara verdiğin diziler", "season" to "Yeni sezon geliyor", "trailer" to "Yeni fragman çıktı",
         "eptrailer" to "Yeni bölüm fragmanı"
@@ -2190,9 +2190,9 @@ class MainActivity : Activity() {
         }
         val rows = three.map { p ->
             val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
-            p.title to (if (p === other) "Farklı bir şey · " else "") + bits.joinToString(" · ")
+            p.title to (if (p === other) "Alıştığından farklı · " else "") + bits.joinToString(" · ")
         }
-        Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden biri olabilir", icon = R.drawable.ic_film) { i ->
+        Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden birini deneyebilirsin", icon = R.drawable.ic_film) { i ->
             Taste.nudgeUsed(this, "undecided")
             three.getOrNull(i)?.let { openDetail(it, null, null) }
         }
@@ -2256,7 +2256,7 @@ class MainActivity : Activity() {
             row.addView(t, ui.ll(ui.wrap, ui.wrap, left = 18))
             card.addView(row, ui.ll(ui.wrap, ui.wrap, top = 22))
         }
-        val tip = ui.text("Bir tuşa bas, kapansın", 17, C.TEXT3, 500)
+        val tip = ui.text("Kapatmak için bir tuşa bas", 17, C.TEXT3, 500)
         card.addView(tip, ui.ll(ui.wrap, ui.wrap, top = 26))
         val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER)
         frame.addView(card, lp)
@@ -2305,10 +2305,7 @@ class MainActivity : Activity() {
         }, 2500)
     }
 
-    private fun showMessage(m: Remote.Message) {
-        val lines = m.text.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-        WhatsNew.card(this, ui, "DUYURU", m.title.ifEmpty { "LeXia" }, lines)
-    }
+    private fun showMessage(m: Remote.Message) = Dialogs.message(this, m.title.ifEmpty { "Duyuru" }, m.text.trim())
 
     /**
      * This version is older than the owner allows: a full screen asks to update; the rest of the
@@ -2318,7 +2315,7 @@ class MainActivity : Activity() {
         if (updateWall != null) return
         idleOff()
         val wall = FrameLayout(this)
-        wall.setBackgroundColor(Color.argb(242, 6, 7, 10))
+        PageLook.back(ui, this, wall)
         wall.isClickable = true
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
@@ -6313,7 +6310,7 @@ class MainActivity : Activity() {
         val text = try { f.readText().take(3000) } catch (_: Throwable) { return }
         handler.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
-            Dialogs.message(this, "LeXia az önce kapandı", "Bu yazının fotoğrafını atarsan sebebi düzeltilir.\n\n$text", primary = "Kapat")
+            Dialogs.message(this, "LeXia az önce kapandı", "Aşağıdaki yazının fotoğrafını gönderirsen sorun bulunup düzeltilir.\n\n$text", primary = "Kapat")
         }, 1200L)
     }
 
@@ -6442,9 +6439,6 @@ class MainActivity : Activity() {
             // "Şimdi önizle" in the settings: start the screensaver as soon as we are back.
             Saver.previewRequested = false
             handler.postDelayed({ enterIdle(force = true) }, 700)
-        } else if (prefs.setupDone && !setupShown) {
-            // Only while the home screen is really in front, so the card isn't missed.
-            handler.postDelayed({ if (!isFinishing && !idle && hasWindowFocus()) WhatsNew.maybeShow(this, ui, prefs) }, 1500)
         }
     }
 
@@ -6463,7 +6457,7 @@ class MainActivity : Activity() {
 
     /**
      * TVs with 2 GB of memory or less: offer Hafif mod once (never turned on by itself). Waits until
-     * nothing else is on screen (the Yenilikler card, a menu), the screen saver is not running.
+     * nothing else is on screen (a window, a menu), the screen saver is not running.
      */
     private val liteCheck = Runnable { suggestLite() }
 

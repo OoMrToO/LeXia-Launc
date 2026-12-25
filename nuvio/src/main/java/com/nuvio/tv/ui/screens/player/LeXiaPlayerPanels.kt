@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.nuvio.tv.LeXiaTheme
 import com.nuvio.tv.domain.model.Subtitle
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -258,7 +258,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                 if (uiState.isLoadingAddonSubtitles) {
                     Text(
                         "Altyazılar aranıyor…",
-                        style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = Dim),
+                        style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, color = Dim),
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                 }
@@ -304,7 +304,7 @@ private fun StepRow(label: String, value: String, accent: Color, focus: FocusReq
 private fun Hint(text: String) {
     Text(
         text,
-        style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, lineHeight = 18.sp, color = Dim),
+        style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, lineHeight = 18.sp, color = Dim),
         modifier = Modifier.padding(horizontal = 18.dp)
     )
 }
@@ -451,7 +451,7 @@ private fun signed(n: Int, unit: String): String = ((if (n > 0) "+$n" else "$n")
 internal fun Heading(text: String) {
     Text(
         text,
-        style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
+        style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
         modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp)
     )
 }

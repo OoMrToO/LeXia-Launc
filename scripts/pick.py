@@ -543,16 +543,12 @@ def reason_of(c):
     g = set(c.get("genres") or [])
     if r >= 8:
         return "IMDb'de haftanın en yüksek puanlı filmlerinden."
-    if g & {"Korku", "Gerilim"}:
-        return "Işıkları kapat, sesi aç."
-    if "Belgesel" in g:
-        return "Gerçek bir hikâye, merak uyandıran bir anlatım."
-    if g & {"Animasyon", "Aile"}:
-        return "Bütün aileyle izlemelik."
-    if g & {"Komedi", "Romantik"}:
-        return "Keyifli bir akşam için ideal."
     if r >= 7.3:
         return "İzleyicilerden yüksek puan alıyor."
+    # True of the film, not a mood it may not have ("Keyifli bir akşam için ideal" said nothing).
+    for name in ("Korku", "Gerilim", "Animasyon", "Komedi", "Romantik", "Belgesel", "Aile"):
+        if name in g:
+            return f"Bu hafta en çok izlenen {name.lower()} filmlerinden." if name != "Belgesel" else "Bu hafta en çok izlenen belgesellerden."
     return "Bu hafta en çok izlenen filmlerden."
 
 

@@ -138,7 +138,7 @@ internal class MediaAddonRepository(context: Context) {
         val name = json.optString("name").trim()
         val version = json.optString("version").trim()
         require(id.isNotEmpty() && name.isNotEmpty()) {
-            "Manifest dosyasında eklenti adı veya kimliği bulunamadı."
+            "Bu adreste bir eklenti bulunamadı."
         }
         // A provider repository's manifest (TVMatik's: "scrapers", no "resources") is not a Stremio
         // add-on: refused here, it is added as a provider repository instead.
@@ -209,7 +209,7 @@ internal class MediaAddonRepository(context: Context) {
      * /stream/series/{videoId}.json, so an add-on can use its own canonical episode identifier.
      */
     fun fetchEpisodes(tmdbId: Int, imdbId: String = ""): List<MediaEpisode> {
-        require(tmdbId > 0) { "Bu içerikte TMDB kimliği bulunmuyor." }
+        require(tmdbId > 0) { "Bu yapım film kataloğunda bulunamadı." }
         val lookupIds = listOfNotNull(
             imdbId.takeIf { IMDB_ID.matches(it) },
             "tmdb:$tmdbId"

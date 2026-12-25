@@ -225,7 +225,7 @@ class SettingsOrderTest {
             Film önerileri|Büyük resimdeki filmler|Günün filmleri|Sinemada şimdi|Platformlarda yeni|Büyük resim ne sıklıkta değişsin|Satırlar|Sinema köşesi|Listem
             Uygulamaların yeri|Sıralama|Kart boyutu|Kart şekli|Alfabetik sıraya döndür
             Yazı boyutu|Arka plan|Cam|Karşılama|Adın|Günaydın kartı|Saat biçimi|Hava durumu|Şehir|Ekranda yağmur ve kar|Sesler
-            Yeni bölüm çıktı|Yaklaşan bölümler|Yeni sezon geliyor|Yeni bölüm fragmanı|Ara verdiğin diziler|Artık izlenebilir|Türkçe dublajı çıktı|Hatırlattığın filmler|Yeni fragman çıktı|Akşam planı|Listende bekleyenler|Yakında vizyonda|Listendeki yapım platforma geldi|Platformlara yeni gelenler|Yarın platformda|Hatırlattığın platform yapımları|Gizlediklerini geri getir
+            Yeni bölüm çıktı|Yaklaşan bölümler|Yeni sezon geliyor|Yeni bölüm fragmanı|Ara verdiğin diziler|Artık izlenebilir|Türkçe dublajı çıktı|Hatırlattığın filmler|Yeni fragman çıktı|Akşam planı|Listende bekleyenler|Yakında vizyonda|Listendeki yapım platforma geldi|Platformlara yeni gelenler|Yarın platformda|Platforma gelmesini beklediklerin|Gizlediklerini geri getir
             Uyku zamanlayıcısı|Her gece uyku|Başlama süresi|Fragman ya da resim|Hangi filmler|Film değişim hızı|Saat|Açık kalma süresi|Şimdi önizle
             Sevdiğin türler|Komedi|Platformlar|Netflix|Bu ay platformlarda yeni|LeXia'nın öğrendikleri|Zevkimi sıfırla
             İzlediklerin|Son baktıkların|Hatırlatmalar|Listelerini yedekle|Yedekten geri yükle|Yedeği sil

@@ -618,7 +618,8 @@ object Fx {
                     if (result == android.view.PixelCopy.SUCCESS) {
                         // The blur is worked out aside: the menu's own first frames are not held up.
                         Thread {
-                            val blurred = try { repeat(passes) { boxBlur(b, 3) }; b } catch (_: Throwable) { null }
+                            // Its colour too: the window's glass takes it, and only looks it up.
+                            val blurred = try { repeat(passes) { boxBlur(b, 3) }; accent(b); b } catch (_: Throwable) { null }
                             v.post { done(blurred) }
                         }.start()
                     } else {

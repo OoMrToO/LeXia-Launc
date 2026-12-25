@@ -66,9 +66,9 @@ internal object Ticket {
         val stub = ui.vbox()
         stub.gravity = Gravity.CENTER
         stub.background = Shape(ui, cutLeft = true, dotted = true)
-        stub.setPadding(ui.u(34), ui.u(24), ui.u(30), ui.u(24))
+        stub.setPadding(ui.u(24), ui.u(24), ui.u(24), ui.u(24))
         stub.elevation = ui.uf(24)
-        stub.addView(ui.label("SAAT", GOLD))
+        stub.addView(ui.label("SAAT", GOLD), ui.ll(ui.wrap, ui.wrap))
         val time = ui.text(MovieNight.time(at), 46, C.TEXT, 800)
         stub.addView(time, ui.ll(ui.wrap, ui.wrap, top = 6))
         val brand = ui.text("LeXia", 17, C.TEXT2, 700)
@@ -96,13 +96,8 @@ internal object Ticket {
         val ui = Ui(a)
         val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         val root = FrameLayout(a)
-        // Dim at once; the blurred page comes a frame later (as Dialogs: no freeze while it opens).
-        root.background = ColorDrawable(Color.argb(170, 0, 0, 0))
-        Fx.blurWindow(a, 16, 3) { blur ->
-            if (blur != null) root.background = android.graphics.drawable.LayerDrawable(
-                arrayOf(android.graphics.drawable.BitmapDrawable(a.resources, blur), ColorDrawable(Color.argb(140, 0, 0, 0)))
-            )
-        }
+        Dialogs.frost(a, root)
+        root.clipChildren = false
         val box = ui.vbox()
         box.gravity = Gravity.CENTER_HORIZONTAL
         box.clipChildren = false

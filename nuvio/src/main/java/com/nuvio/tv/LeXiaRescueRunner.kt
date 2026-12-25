@@ -181,7 +181,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.48f))))
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(22.dp))
                     .padding(horizontal = 22.dp, vertical = 10.dp),
-                style = TextStyle(fontFamily = com.nuvio.tv.ui.theme.InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.94f), letterSpacing = 0.3.sp)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.94f), letterSpacing = 0.3.sp)
             )
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -109,7 +110,7 @@ import coil3.request.crossfade
 import coil3.request.allowHardware
 import com.nuvio.tv.LeXiaCinema
 import com.nuvio.tv.R
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.State
@@ -186,19 +187,18 @@ private object LeXiaLight {
 private fun <T> lexiaSpring() = spring<T>(dampingRatio = 0.55f, stiffness = 520f)
 
 /**
- * LeXia's liquid glass on a button at rest: smoked glass (so a word on it reads over snow too) lit from
- * above, and an edge that bends the light, brightest where [LeXiaLight] is. Under the remote the button
- * turns white as before. The plate is one brush, made once per size; only the edge follows the light.
+ * LeXia's liquid glass on a button at rest, the home screen's own (`Ui.glass`, `HomeLook.round`): a clear even
+ * plate, a sheen that is gone by its middle and an edge that bends the light, brightest where [LeXiaLight] is;
+ * smoked, as here it lies on the film (a mark on it reads over snow too). Under the remote the button turns
+ * white. Everything is made once per size; only the edge follows the light.
  */
 private fun Modifier.liquidGlass(shape: Shape, focused: Boolean): Modifier =
     if (focused) this else this.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val plate = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.24f).compositeOver(Smoke),
-            0.5f to Color.White.copy(alpha = 0.10f).compositeOver(Smoke),
-            1f to Color.White.copy(alpha = 0.06f).compositeOver(Smoke)
-        )
-        val rim = Stroke(1.2.dp.toPx())
+        // The sheen is in the plate's own paint: one layer to draw.
+        val clear = Color.White.copy(alpha = 0.18f).compositeOver(Smoke)
+        val plate = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.13f).compositeOver(clear), 0.45f to clear, 1f to clear)
+        val rim = Stroke(1.dp.toPx())
         val faint = Color.White.copy(alpha = 0.10f)
         val bright = Color.White.copy(alpha = 0.62f)
         onDrawBehind {
@@ -280,7 +280,7 @@ internal fun LeXiaQualityCard(viewModel: PlayerViewModel) {
                     Text(
                         label,
                         style = TextStyle(
-                            fontFamily = InterFamily,
+                            fontFamily = LeXiaFonts.Inter,
                             fontSize = if (i == 0) 17.sp else 15.sp,
                             fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Medium,
                             letterSpacing = 0.4.sp,
@@ -353,22 +353,22 @@ internal fun LeXiaParentalGuide(
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (age != null) {
-                    Text(age, style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    Text(age, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White),
                         modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
                     Spacer(Modifier.width(10.dp))
                 }
                 Text(
                     "İÇERİK",
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = lerp(accent, Color.White, 0.45f))
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = lerp(accent, Color.White, 0.45f))
                 )
             }
             warnings.forEachIndexed { i, w ->
                 // Line by line, as the card comes in.
                 val step = ((shown.value - i * 0.08f) / 0.6f).coerceIn(0f, 1f)
                 Row(Modifier.alpha(step), verticalAlignment = Alignment.CenterVertically) {
-                    Text(w.label, style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.92f)))
-                    Text("  ·  ", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = Color.White.copy(alpha = 0.35f)))
-                    Text(w.severity, style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f)))
+                    Text(w.label, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.92f)))
+                    Text("  ·  ", style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, color = Color.White.copy(alpha = 0.35f)))
+                    Text(w.severity, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, color = Color.White.copy(alpha = 0.6f)))
                 }
             }
         }
@@ -587,9 +587,9 @@ private fun PillButton(
         Text(
             label,
             style = TextStyle(
-                fontFamily = InterFamily,
+                fontFamily = LeXiaFonts.Inter,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 10f)
             ),
@@ -597,14 +597,14 @@ private fun PillButton(
             // Always written under the button (TV, 10 Aralık: "tuşların işlevini bilemedim"),
             // soft at rest and full under the remote.
             modifier = Modifier.graphicsLayer {
-                alpha = (0.55f + 0.45f * name) * names()
+                alpha = (0.72f + 0.28f * name) * names()
                 translationY = (1f - name) * -2.dp.toPx()
             }
         )
         if (text != null) {
             Text(
                 text,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink2),
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink2),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .background(lerp(accent, Color.White, 0.6f), RoundedCornerShape(8.dp))
@@ -719,7 +719,7 @@ private fun NextPill(
         Icon(Icons.Default.SkipNext, null, tint = fg, modifier = Modifier.size(20.dp))
         Text(
             "Sonraki bölüm",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = fg),
             modifier = Modifier.padding(start = 8.dp)
         )
     }
@@ -840,7 +840,7 @@ private fun BarBubble(time: State<PlaybackTimelineState>, words: (PlaybackTimeli
             append(parts[0])
             if (parts.size > 1) withStyle(SpanStyle(color = Color.White.copy(alpha = 0.62f), fontWeight = FontWeight.Medium)) { append("  ·  " + parts[1]) }
         },
-        style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White, fontFeatureSettings = "tnum"),
+        style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White, fontFeatureSettings = "tnum"),
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .offset(y = (-26).dp)
@@ -1109,7 +1109,7 @@ internal fun LeXiaPlayerControls(
                     names = room
                 )
               }
-                LeXiaClock(style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.3.sp))
+                LeXiaClock(style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.3.sp))
             }
         }
 
@@ -1202,7 +1202,7 @@ internal fun LeXiaPlayerControls(
                             if (meta.isNotBlank()) {
                                 Text(
                                     meta,
-                                    style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.82f), letterSpacing = 0.2.sp),
+                                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.86f)),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -1225,7 +1225,7 @@ internal fun LeXiaPlayerControls(
                         val hint by animateFloatAsState(if (topOpen || seekDelta != 0L) 0f else 1f, tween(200), label = "hint")
                         Text(
                             "▲  Seçenekler",
-                            style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.55f), letterSpacing = 0.3.sp),
+                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.55f), letterSpacing = 0.3.sp),
                             modifier = Modifier.alpha(hint)
                         )
                         if (showNext && !live) {
@@ -1315,7 +1315,7 @@ internal fun LeXiaPlayerControls(
                         play = rememberRawSvgPainter(R.raw.ic_player_play),
                         pause = rememberRawSvgPainter(R.raw.ic_player_pause)
                     )
-                    Text("Canlı · ${lexiaSpan(time.value.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
+                    Text("Canlı · ${lexiaSpan(time.value.watchedDurationMs)} izlendi", style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f)))
                 }
             }
         }
@@ -1361,10 +1361,10 @@ private fun LeXiaQuestion(shown: Boolean, title: String, words: String, yes: Str
                 Modifier.width(520.dp).lexiaPanel(28).padding(horizontal = 36.dp, vertical = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(title, style = TextStyle(fontFamily = InterFamily, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center))
+                Text(title, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center))
                 Text(
                     words,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center),
                     modifier = Modifier.padding(top = 12.dp, bottom = 24.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1403,7 +1403,7 @@ private fun QuestionButton(label: String, focus: FocusRequester, onLeft: () -> U
             .padding(horizontal = 30.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink2 else Color.White))
+        Text(label, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink2 else Color.White))
     }
 }
 
@@ -1414,7 +1414,7 @@ private fun SceneName(time: State<PlaybackTimelineState>, scenes: List<PlayerCha
     scenes.getOrNull(i)?.let {
         Text(
             lexiaScene(it.title, i),
-            style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = Color.White.copy(alpha = 0.8f)),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, color = Color.White.copy(alpha = 0.8f)),
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -1446,7 +1446,7 @@ private fun Modifier.footVeil(accent: Color): Modifier = drawWithCache {
 
 /** Times under the bar: readable from the sofa, figures of one width so they do not jitter. */
 // Quiet, as on Apple TV (TV, 10 Aralık: the times were the heaviest words on screen).
-private val TimeStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum")
+private val TimeStyle = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum")
 
 private fun formatSpeed(rate: Float): String =
     if (rate % 1f == 0f) "${rate.toInt()}×" else "${"%.2f".format(Locale.US, rate).trimEnd('0').trimEnd('.').replace('.', ',')}×"
@@ -1454,13 +1454,31 @@ private fun formatSpeed(rate: Float): String =
 /** "Normal" or "1,5×". */
 private fun speedName(rate: Float): String = if (rate == 1f) "Normal" else formatSpeed(rate)
 
-/** LeXia's glass for a floating list: dark, a faint sheen from above, a thin lit rim. */
-internal fun Modifier.lexiaPanel(radius: Int = 22): Modifier = this
-    .shadow(24.dp, RoundedCornerShape(radius.dp), ambientColor = Color.Black, spotColor = Color.Black)
-    .clip(RoundedCornerShape(radius.dp))
-    .background(Color(0xDB141418))
-    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.02f))))
-    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.16f))), RoundedCornerShape(radius.dp))
+/**
+ * LeXia's glass for a floating list, as home's panels: dark, the film's own light falling in from its upper
+ * left with a faint sheen, and a thin lit rim. One brush, made once per size.
+ */
+internal fun Modifier.lexiaPanel(radius: Int = 22): Modifier {
+    val round = RoundedCornerShape(radius.dp)
+    return this
+        .shadow(24.dp, round, ambientColor = Color.Black, spotColor = Color.Black)
+        .clip(round)
+        .drawWithCache {
+            val a = lexiaAccent()
+            // A yellow film's light is far brighter than a blue one's: each as much as the eye takes the same.
+            val much = if (LeXiaCinema.light) 0f else (0.30f - 0.16f * a.luminance()).coerceIn(0.14f, 0.30f)
+            // Dark, light and sheen are one paint: each as a layer of its own over the whole panel cost the TV more drawing.
+            fun lit(part: Float) = Color.White.copy(alpha = 0.02f + 0.05f * part).compositeOver(a.copy(alpha = much * part).compositeOver(PanelDark))
+            val glass = Brush.radialGradient(
+                0f to lit(1f), 0.45f to lit(0.42f), 1f to lit(0f),
+                center = Offset(size.width * 0.12f, 0f), radius = maxOf(size.width, size.height) * 0.95f
+            )
+            onDrawBehind { drawRect(glass) }
+        }
+        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.18f))), round)
+}
+
+private val PanelDark = Color(0xDE121215)
 
 /**
  * Under "⋯": speed (opens its own list in place), picture, scenes, info and the other player.
@@ -1651,7 +1669,7 @@ private fun PageHeading(text: String) {
         Icon(LeXiaIcons.chevronBack, null, tint = Dim, modifier = Modifier.size(14.dp))
         Text(
             text,
-            style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim),
             modifier = Modifier.padding(start = 6.dp)
         )
     }
@@ -1732,14 +1750,14 @@ internal fun MenuRow(
         }
         Text(
             label,
-            style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = fg),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = fg),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = if (icon != null || painter != null) 12.dp else 4.dp)
         )
         badge?.let { Box(Modifier.padding(start = 10.dp, end = 10.dp)) { it(focused) } }
         if (value != null) {
-            Text(value, style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = fg.copy(alpha = 0.6f)), maxLines = 1)
+            Text(value, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg.copy(alpha = 0.62f)), maxLines = 1)
         }
         if (selected) {
             Icon(
@@ -1763,7 +1781,7 @@ internal fun LeXiaAspectChip(text: String) {
         Icon(aspect, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Text(
             text,
-            style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.padding(start = 12.dp)
         )
         // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken").
@@ -1774,7 +1792,7 @@ internal fun LeXiaAspectChip(text: String) {
         }
         if (note != null) Text(
             note,
-            style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
             modifier = Modifier.padding(start = 10.dp)
         )
     }
@@ -1801,7 +1819,7 @@ internal fun LeXiaSourceChip(name: String?) {
             Icon(rememberRawSvgPainter(R.raw.ic_player_source), null, tint = Color.White, modifier = Modifier.size(20.dp))
             Text(
                 "Kaynak: $last", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                 modifier = Modifier.padding(start = 12.dp).widthIn(max = 420.dp)
             )
         }
@@ -1890,7 +1908,7 @@ internal fun LeXiaPauseOverlay(
                         Text(
                             "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
                                 (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
-                            style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f)),
+                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
@@ -1949,7 +1967,7 @@ private const val AMBIENT_AFTER_MS = 90_000L
 private const val AMBIENT_FOR_MS = 45 * 60_000L
 
 /** "OK: devam et" on both pause screens: small, but readable from the sofa. */
-private val PauseHint = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.6.sp)
+private val PauseHint = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.6.sp)
 
 /**
  * The long pause: the film's picture drifting slowly, story, and where it was left. The logo is
@@ -2015,7 +2033,7 @@ private fun LeXiaPauseAmbient(
         ) {
             Text(
                 "DURAKLATILDI",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dim, letterSpacing = 2.sp)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dim, letterSpacing = 2.sp)
             )
             // The logo's place: the overlay draws it here, glided in from the middle.
             Spacer(
@@ -2031,7 +2049,7 @@ private fun LeXiaPauseAmbient(
                 Text(
                     "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
                         (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2042,7 +2060,7 @@ private fun LeXiaPauseAmbient(
             LeXiaCinema.description.takeIf { it.isNotBlank() && LeXiaCinema.descriptionOf == ownFor }?.let {
                 Text(
                     it,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 25.sp),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 25.sp),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2058,7 +2076,7 @@ private fun LeXiaPauseAmbient(
             if (timeline.duration > 0L && minute > 0L) {
                 Text(
                     "${formatTime(timeline.currentPosition)} izlendi  ·  ${lexiaSpan(left)} kaldı  ·  bitiş ${endTime(LocalContext.current, left, uiState.playbackSpeed)}",
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f), fontFeatureSettings = "tnum")
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f), fontFeatureSettings = "tnum")
                 )
             }
             Text(
@@ -2202,7 +2220,7 @@ internal fun LeXiaPostPlayOverlay(
                                     )
                                 }
                         ) {
-                            Text(count.toString(), style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White))
+                            Text(count.toString(), style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White))
                         }
                     }
                 }
@@ -2211,20 +2229,20 @@ internal fun LeXiaPostPlayOverlay(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (still) "HÂLÂ İZLİYOR MUSUN?" else if (!next.hasAired) "YETİŞTİN" else "SONRAKİ BÖLÜM",
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
                 )
                 Text(
                     name,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 if (status != null) Text(
                     status,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.66f)),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, color = Color.White.copy(alpha = 0.66f)),
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 // "Bir bölüm daha?" is answered at a glance: when it would be over.
@@ -2232,7 +2250,7 @@ internal fun LeXiaPostPlayOverlay(
                 if (ends != null) Text(
                     ends,
                     maxLines = 1,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2351,7 +2369,7 @@ private fun PostPlayButton(
             Icon(Icons.Default.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = fg))
+        Text(label, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = fg))
     }
 }
 
@@ -2377,7 +2395,7 @@ internal fun cinemaTitle(size: Float): TextStyle {
                 )
             )
         } catch (_: Exception) {
-            InterFamily
+            LeXiaFonts.Inter
         }
     }
     val accent = LeXiaCinema.accent
@@ -2433,26 +2451,26 @@ internal fun LeXiaEndPrompt(
         ) {
             Text(
                 "SIRADAKİ BÖLÜM",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, color = accent)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, color = accent)
             )
             if (!nextEpisode.isOtherType) {
                 Text(
                     "${nextEpisode.season}. Sezon  ·  ${nextEpisode.episode}. Bölüm",
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
                 )
             }
             val name = realEpisodeTitle(nextEpisode.title) ?: nextEpisode.title.takeIf { nextEpisode.isOtherType }
             if (!name.isNullOrBlank()) {
                 Text(
                     name,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.3).sp),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.3).sp),
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
             nextEpisode.overview?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.66f), lineHeight = 23.sp),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.66f), lineHeight = 23.sp),
                     maxLines = 3, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -2492,11 +2510,11 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
         ) {
             Text(
                 "Bu kaynak açılmadı",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
             )
             Text(
                 "Bağlantı ya da kaynağın kendisi yanıt vermedi. Başka bir kaynak genellikle sorunsuz açılır.",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center, lineHeight = 23.sp)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center, lineHeight = 23.sp)
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -2519,7 +2537,7 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
                             .padding(horizontal = 26.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, style = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink2 else Color.White))
+                        Text(label, style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (on) Ink2 else Color.White))
                     }
                 }
             }
@@ -2527,7 +2545,7 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
             if (!detail.isNullOrBlank()) {
                 Text(
                     detail,
-                    style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.38f), textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, color = Color.White.copy(alpha = 0.38f), textAlign = TextAlign.Center),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -2627,13 +2645,13 @@ internal fun LeXiaCreditsCard(
         ) {
             Text(
                 "JENERİK",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Dim)
             )
             Text(
                 title.ifBlank { "Bölüm bitti" },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White),
                 modifier = Modifier.padding(top = 6.dp)
             )
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

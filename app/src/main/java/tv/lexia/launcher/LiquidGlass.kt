@@ -8,6 +8,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -48,6 +49,32 @@ class LiquidGlass(
             invalidateSelf()
         }
 
+    /**
+     * The film's own light on the plate, falling in from its upper left as in the player's lists and the bell's
+     * panel; 0: none. It is in the plate's paint, so it costs no more to draw.
+     */
+    var film = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            plate()
+            invalidateSelf()
+        }
+
+    private fun plate() {
+        fillPaint.shader = if (film == 0 || Color.alpha(fill) == 0 || box.isEmpty) null else {
+            val bright = (0.2126 * Color.red(film) + 0.7152 * Color.green(film) + 0.0722 * Color.blue(film)).toFloat() / 255f
+            // A yellow film's light is far brighter than a blue one's: each as much as the eye takes the same.
+            val much = (0.30f - 0.16f * bright).coerceIn(0.14f, 0.30f)
+            fun lit(part: Float) = Fx.blend(fill, Color.argb(Color.alpha(fill), Color.red(film), Color.green(film), Color.blue(film)), much * part)
+            RadialGradient(
+                box.left + box.width() * 0.12f, box.top, maxOf(box.width(), box.height()) * 0.95f,
+                intArrayOf(lit(1f), lit(0.42f), fill), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        fillPaint.alpha = if (fillPaint.shader == null) Color.alpha(fill) * alphaAll / 255 else alphaAll
+    }
+
     private var glide: ValueAnimator? = null
 
     /** The light glides along the rim: forward ([dir] > 0) or back. */
@@ -71,6 +98,7 @@ class LiquidGlass(
         if (radii != null) path.addRoundRect(box, radii, Path.Direction.CW)
         else path.addRoundRect(box, radius, radius, Path.Direction.CW)
         rimShader = null
+        plate()
         sheenPaint.shader = LinearGradient(
             0f, box.top, 0f, box.top + box.height() * 0.45f,
             Color.argb((34 * strength).toInt(), 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
@@ -114,7 +142,7 @@ class LiquidGlass(
 
     override fun setAlpha(alpha: Int) {
         alphaAll = alpha
-        fillPaint.alpha = Color.alpha(fill) * alpha / 255
+        fillPaint.alpha = if (fillPaint.shader == null) Color.alpha(fill) * alpha / 255 else alpha
         sheenPaint.alpha = alpha
         rimPaint.alpha = alpha
         shade()

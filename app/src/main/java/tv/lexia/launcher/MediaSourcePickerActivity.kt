@@ -621,8 +621,8 @@ class MediaSourcePickerActivity : Activity() {
     private fun loadContent() {
         if (film.id <= 0) {
             showMessage(
-                "İçerik kimliği bulunamadı",
-                "Kaynak araması için LeXia film kaydında TMDB kimliği bulunmalı."
+                "Bu yapım tanınmadı",
+                "Film kataloğunda karşılığı olmadığı için kaynak aranamıyor. Arama'dan bulup oradan açmayı dene."
             )
             return
         }
@@ -668,15 +668,15 @@ class MediaSourcePickerActivity : Activity() {
         if (notes.torrents.get() > 0) {
             reasons.add("${notes.torrents.get()} kaynak bulundu, ama hepsi torrent. LeXia torrent oynatmıyor.")
         }
-        if (notes.unplayable.get() > 0) reasons.add("${notes.unplayable.get()} kaynak oynatılabilir bir video adresi vermedi (bir web sayfası ya da YouTube bağlantısıydı).")
+        if (notes.unplayable.get() > 0) reasons.add("${notes.unplayable.get()} sonuç video değil, web sayfası ya da YouTube bağlantısıydı.")
         if (scrapers > 0 && notes.providers.get() == 0) {
-            reasons.add("Kurulu $scrapers sağlayıcının hiçbiri bu yapım için sonuç vermedi; bu sitelerde olmayabilir.")
+            reasons.add("Kurulu $scrapers sağlayıcının hiçbirinde bu yapım bulunamadı.")
             // In plain Turkish: the providers' raw English lines (and the engine's name) never on screen.
             val errors = nuvioRepository.nuvioErrorsNow().map { Names.plain(it) }.filter { it.isNotBlank() }.distinct()
             if (errors.isNotEmpty()) reasons.add("Sağlayıcıların bildirdiği hata: " + errors.joinToString(", ") + ".")
         }
         if (notes.error.isNotBlank()) reasons.add(notes.error)
-        if (imdb.isEmpty()) reasons.add("Bu yapımın IMDb kimliği bulunamadı; çoğu eklenti onsuz arama yapamaz.")
+        if (imdb.isEmpty()) reasons.add("Bu yapımın IMDb kaydı bulunamadı; çoğu eklenti onsuz arama yapamıyor.")
         if (scrapers > 0 && BuildConfig.TMDB_API_KEY.isBlank()) reasons.add("Bu sürümde TMDB anahtarı yok; sağlayıcılar yapımı tanıyamıyor.")
         if (stremio == 0 && scrapers == 0) reasons.add("Kaynak veren bir eklenti kurulu değil.")
         return reasons.joinToString(" ").ifBlank { "Kurulu eklentiler bu yapım için oynatılabilir bir kaynak vermedi." }
@@ -2353,7 +2353,7 @@ class MediaSourcePickerActivity : Activity() {
         col.addView(title, ui.ll(w, w, top = 12))
         LogoName.of(this, ui, film, title, logo, LogoName.Place.PAGE)
         col.addView(ui.text("Nasıldı?", 44, C.TEXT, 700), ui.ll(w, w, top = 34))
-        col.addView(ui.text("Cevabına göre benzer filmleri önde ya da geride tutarım.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
+        col.addView(ui.text("Cevabına göre bu tarz filmleri daha çok ya da daha az öneririm.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
         val row = ui.hbox()
         row.clipChildren = false
         row.clipToPadding = false
@@ -2367,13 +2367,13 @@ class MediaSourcePickerActivity : Activity() {
         val yes = answer("Beğendim", R.drawable.ic_heart_outline) {
             prefs.liked = prefs.liked + (key to film.genres)
             prefs.disliked = prefs.disliked - key
-            Glass.toast(this, "Buna benzeyen filmler artık önde")
+            Glass.toast(this, "Buna benzeyen filmleri daha çok önereceğim")
             finish()
         }
         answer("Beğenmedim", R.drawable.ic_not) {
             prefs.disliked = prefs.disliked + (key to film.genres)
             prefs.liked = prefs.liked - key
-            Glass.toast(this, "Benzerleri artık geride")
+            Glass.toast(this, "Bu tarz filmleri daha az önereceğim")
             finish()
         }
         answer("Geç", R.drawable.ic_next) { finish() }
