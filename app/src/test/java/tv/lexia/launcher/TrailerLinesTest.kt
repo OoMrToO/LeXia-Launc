@@ -28,6 +28,8 @@ import org.robolectric.annotation.Config
 import java.net.InetAddress
 import java.time.Duration
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A trailer's Turkish lines on the screens (24–25 Aralık): behind the home screen and in the screensaver
@@ -42,6 +44,8 @@ class TrailerLinesTest {
     private val film = javaClass.getResourceAsStream("/oynatma/betimleme.mkv")!!.readBytes()
     private val server = MockWebServer()
     private val asked = Collections.synchronizedList(ArrayList<String>())
+    /** While it is set no text is given out: what happens in the meantime can be looked at. */
+    @Volatile private var held: CountDownLatch? = null
 
     @Before fun ready() {
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
@@ -49,6 +53,7 @@ class TrailerLinesTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 asked += path
+                held?.await(20, TimeUnit.SECONDS)
                 // YouTube's own translation is refused, as it mostly is.
                 if ("tlang" in path) return MockResponse().setResponseCode(429)
                 if (path.startsWith("/film")) {
@@ -286,9 +291,12 @@ class TrailerLinesTest {
 
     @Test fun theEmbeddedPlayerTellsThePageToo() = page(pick("AAAAAAAAAB3" to "Orijinal fragman", "TURKCE00002" to "Türkçe dublaj fragman")) { page ->
         page.on("AAAAAAAAAB3")
+        // Its text comes only once the place of the lines was seen: refused at once, the page had moved on before (25 Aralık).
+        val hold = CountDownLatch(1).also { held = it }
         page.call("told", "AAAAAAAAAB3", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(own.copy(language = "ko", heard = true))))
         assertEquals("AAAAAAAAAB3", page.field<String>("id"))
-        assertTrue("over the picture's own English lines", until(3_000) { page.field<Float>("subtitleLift") > 0.25f })
+        assertTrue("over the picture's own English lines", until(10_000) { page.field<Float>("subtitleLift") > 0.25f })
+        hold.countDown()
         // Neither door gives a translation, and it does not play yet: the film's Turkish trailer.
         assertTrue(until(8_000) { page.field<String>("id") == "TURKCE00002" })
     }
