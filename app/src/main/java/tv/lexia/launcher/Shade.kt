@@ -247,6 +247,11 @@ internal object Shades {
         Shade.Slant(true, 89, 26, 0)
     )
 
+    /** The screensaver over a page: the screen's edge and the foot its words stand on, as the home screen's. */
+    const val SAVER_EDGE = 0
+    const val SAVER_FOOT = 1
+    val SAVER: List<Shade.Part> = listOf(HOME[EDGE], HOME[FOOT])
+
     /** The film page: its opening card is dark on the right, the page itself on the left. */
     val FILM_PAGE = 1..3
     val FILM_WASH = 4
