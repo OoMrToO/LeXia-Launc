@@ -82,7 +82,7 @@ class AppsActivity : Activity() {
 
     /** Rebuilds the grid when apps were installed or removed, keeping focus where it was. */
     private fun build() {
-        val apps = Apps.all(this).sortedBy { it.label.lowercase() }
+        val apps = Apps.all(this).sortedWith(Abc.by { it.label })
         val fav = Apps.favorites(prefs, Apps.all(this))
         val s = apps.joinToString("|") { it.key } + "#" + fav.sorted().joinToString(",")
         if (s == sig) return

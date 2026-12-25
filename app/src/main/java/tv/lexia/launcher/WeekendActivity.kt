@@ -522,7 +522,7 @@ class WeekendActivity : Activity() {
         PickFile.loadAway(this, { load() }) { again ->
             if (turn != reloads) return@loadAway
             if (again.isEmpty()) {
-                Glass.toast(this, "Aileyle uygun bir şey bulunamadı")
+                Glass.toast(this, "Aileyle izlenecek bir şey bulunamadı")
                 family = false
                 styleFamily()
                 return@loadAway
