@@ -2650,13 +2650,14 @@ class TrailerActivity : Activity() {
         private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(70, 255, 255, 255) }
         private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = accent; strokeCap = Paint.Cap.ROUND }
         private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+        private val r = RectF()
 
         override fun onDraw(c: Canvas) {
             val s = width.toFloat()
             val st = s * 0.08f
             track.strokeWidth = st
             arc.strokeWidth = st
-            val r = RectF(st, st, s - st, s - st)
+            r.set(st, st, s - st, s - st)
             c.drawCircle(s / 2, s / 2, s / 2 - st / 2, bg)
             c.drawArc(r, 0f, 360f, false, track)
             c.drawArc(r, -90f, 360f * fraction, false, arc)

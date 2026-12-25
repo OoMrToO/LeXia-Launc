@@ -75,7 +75,7 @@ class CleanEdgesTest {
     private fun films(story: String = long): List<Pick> {
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE); setHasAlpha(false) }
         val list = (1..12).map { n ->
-            val url = "https://image.tmdb.org/t/p/original/ak-$n.png"
+            val url = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/ak-$n.png"
             File(Net.diskCache, url.hashCode().toUInt().toString(16) + "_" + url.length).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             Pick(title = "Film $n", meta = "", overview = story, backdrop = "/ak-$n.png", reason = "", trailer = "abcdefghijk", logo = "", imdb = 7.8, year = "2026",
                 genres = listOf("Dram"), runtime = 120, poster = "/a$n.jpg", id = 960_000 + n, provider = listOf("Netflix", "Disney Plus")[n % 2], added = day(-2),

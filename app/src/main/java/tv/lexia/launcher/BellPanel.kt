@@ -203,7 +203,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
 
     // ---------- The three boxes ----------
 
-    private class Tile(val id: String, val view: FrameLayout, val pic: ImageView, val line: TextView, val glow: Glow, val open: () -> Unit) { var shown = "" }
+    private class Tile(val id: String, val view: FrameLayout, val pic: ImageView, val line: TextView, val glow: Glow, val open: () -> Unit) { var shown = ""; val size = line.textSize }
     private val tiles = ArrayList<Tile>()
     private var last: Tile? = null
     private var data: BellBoxes? = BellBoxes.now
@@ -317,6 +317,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
                 "weekend" -> BellWords.weekend(d.films)
                 else -> if (d.count > 0) "${d.count} yeni yapım" else "Yeni yapım yok"
             }
+            // From its full size again: said anew, it would get smaller each time.
+            t.line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.size)
             Fx.fitName(t.line, ui.u(148))
             val face = d.faces[when (t.id) { "calendar" -> 0; "weekend" -> 1; else -> 2 }] ?: continue
             if (t.shown == face.backdrop) continue
@@ -341,7 +343,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
     /** What [t] is about, in small, before it is opened; null: the room goes back to the list. */
     private fun peek(t: Tile?) {
         if (t === open) return
-        val had = open != null
+        // By what is on the screen: new facts for the preview that stands there do not move the list again.
+        val had = preview.visibility == View.VISIBLE
         open = t
         if (t == null || data == null) {
             if (had) { preview.visibility = View.GONE; slide(PREVIEW + PREVIEW_AIR) }
@@ -915,9 +918,10 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         if (going || list.isEmpty()) return
         val had = list
         val was = prefs.noticeHidden
+        // At once: closed with Geri while they slide, they are gone all the same.
+        host.hide(had)
         fun gone() {
             going = false
-            host.hide(had)
             list = emptyList()
             (tiles.firstOrNull()?.view ?: clear).requestFocus()
             fill(true)
@@ -937,7 +941,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         seen.forEachIndexed { k, v ->
             v.animate().translationX(ui.uf(WIDE)).alpha(0f).setStartDelay(k * 45L).setDuration(300).setInterpolator(AccelerateInterpolator(1.4f)).start()
         }
-        box.postDelayed({ if (opened) gone() }, seen.size * 45L + 300)
+        box.postDelayed({ if (opened) gone() else host.changed() }, seen.size * 45L + 300)
     }
 
     // (After everything above it has its value.)

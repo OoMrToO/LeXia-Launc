@@ -120,6 +120,9 @@ class PerfTest {
         val left = Net.trimDir(dir, 450)
         assertEquals(400, left)
         assertEquals((6 until 10).map { "f$it" }.toSet(), dir.listFiles()!!.map { it.name }.toSet())
+        // More is kept where the disk has plenty of room.
+        assertEquals(80L shl 20, Net.diskLimit(500L shl 20))
+        assertEquals(200L shl 20, Net.diskLimit(4L shl 30))
         // Already under: nothing goes.
         assertEquals(400, Net.trimDir(dir, 1000))
         assertEquals(4, dir.listFiles()!!.size)
@@ -168,7 +171,8 @@ class PerfTest {
     }
 
     @Test fun tightTvTakesTheLighterBigPicture() {
-        assertEquals("original", Img.backdropSize(1920, tight = false))
+        assertEquals("w1920_and_h1080_bestv2", Img.backdropSize(1920, tight = false))
+        assertEquals("original", Img.backdropSize(3840, tight = false))
         assertEquals("w1280", Img.backdropSize(1920, tight = true))
         assertEquals("w1280", Img.backdropSize(1280, tight = false))
     }
