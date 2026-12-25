@@ -80,6 +80,8 @@ class SeriesMemoryTest {
     private fun first(p: Pick, listed: Boolean = true) = memory.news(p, listed).firstOrNull()
 
     @Before fun setUp() {
+        // Another test class's day list, left in the same run, was counted among these (pr-build, 25 Aralık).
+        Episodes.load(JSONObject().put("episodes", JSONArray()))
         EpisodeTrailers.load(JSONObject())
         SeasonWatch.remember(JSONObject())
         prefs.watchlist = emptyList()
