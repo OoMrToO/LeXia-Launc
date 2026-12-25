@@ -84,6 +84,47 @@ class PersonPageTest {
         } finally { Net.onlyHosts = null; Img.clear() }
     }
 
+    /**
+     * Every row under the first stands at the same height, with nothing of the row above left at the screen's edge. The last
+     * one, two posters on an empty screen, has the row above it whole over it.
+     */
+    @Test fun aChosenRowStandsAloneAtTheTop() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        try {
+            ActivityScenario.launch<PersonActivity>(Intent(app, PersonActivity::class.java).putExtra("name", "Nuri Bilge Ceylan")).use { scenario ->
+                fun settle(n: Int = 30) = repeat(n) { Thread.sleep(3); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }
+                scenario.onActivity { a ->
+                    settle()
+                    val films = Pick.all(org.json.JSONArray((1..23).joinToString(",", "[", "]") { """{"id":$it,"type":"movie","year":"2026","title":"Cliff Booth'un Başına Gelen Diğer Talihsiz Serüvenler $it","poster":"/a$it.jpg"}""" }))
+                    PersonActivity::class.java.getDeclaredMethod("show", List::class.java).apply { isAccessible = true }.invoke(a, films)
+                    settle()
+                    fun box(v: View) = android.graphics.Rect().also { v.getDrawingRect(it); (a.window.decorView as ViewGroup).offsetDescendantRectToMyCoords(v, it) }
+                    all(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                    val rows = all(a.window.decorView).filterIsInstance<PosterRow>()
+                    check(rows.size == 4) { "${rows.size} rows" }
+                    // On the first screen its names are whole, moved down by the poster that grows over them too.
+                    val first = all(rows[0]).first { it.getTag(R.id.lexia_pick) != null }
+                    first.requestFocus()
+                    settle()
+                    val low = all(first.parent as View).filterIsInstance<android.widget.TextView>().maxOf { box(it).bottom + it.translationY }
+                    check(low <= a.window.decorView.height - 6) { "the words of the first row end at $low" }
+                    val tops = rows.subList(1, 3).mapIndexed { i, row ->
+                        all(row).first { it.getTag(R.id.lexia_pick) != null }.requestFocus()
+                        settle()
+                        check(box(rows[i]).bottom <= 0) { "row ${i + 2}: the one above it still ends at ${box(rows[i]).bottom}" }
+                        box(row).top
+                    }
+                    check(tops.distinct().size == 1) { "they stand at $tops" }
+                    all(rows[3]).first { it.getTag(R.id.lexia_pick) != null }.requestFocus()
+                    settle()
+                    check(box(rows[2]).top == tops[0]) { "over the last row the one above it stands at ${box(rows[2]).top}" }
+                    check(box(rows[3]).bottom <= a.window.decorView.height) { "the last row ends at ${box(rows[3]).bottom}" }
+                }
+            }
+        } finally { Net.onlyHosts = null; Img.clear() }
+    }
+
     /** Coming late, with the rows already up, it stood at its whole light behind them until the next step down (25 Aralık). */
     @Test fun aLatePictureComesAsDimAsTheRowsNeed() {
         val app = ApplicationProvider.getApplicationContext<Application>()

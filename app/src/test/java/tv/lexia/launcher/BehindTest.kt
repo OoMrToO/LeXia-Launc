@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -39,8 +40,8 @@ import java.time.Duration
 class BehindTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
-    private fun film(n: Int, backdrop: String = "/fon$n.png", release: String = "", poster: String = "") = Pick(title = "Film $n", meta = "", overview = "Bir hikâye.", backdrop = backdrop, reason = "",
-        trailer = "", logo = "", imdb = 7.5, year = "2024", genres = listOf("Dram"), runtime = 120, poster = poster, id = 910_000 + n, release = release)
+    private fun film(n: Int, backdrop: String = "/fon$n.png", release: String = "", poster: String = "", provider: String = "") = Pick(title = "Film $n", meta = "", overview = "Bir hikâye.", backdrop = backdrop, reason = "",
+        trailer = "", logo = "", imdb = 7.5, year = "2024", genres = listOf("Dram"), runtime = 120, poster = poster, id = 910_000 + n, release = release, provider = provider, added = if (provider.isEmpty()) "" else release)
 
     /** A white picture on the TV's disk, as if it had been downloaded. */
     private fun onDisk(path: String, size: String = Img.backdropSize(1920)) {
@@ -51,6 +52,7 @@ class BehindTest {
     }
 
     @Before fun setUp() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         Net.onlyHosts = listOf("http://127.0.0.1:9")
@@ -96,6 +98,48 @@ class BehindTest {
         return least
     }
 
+    /**
+     * The page goes on to the film called [new], frame by frame in real time, until its name and its picture stand there
+     * (or [WAITS] is over): how many frames that name stood over the picture of the last film, [last]: while [pictures]
+     * held only that one, or clearly while it still was the one that was seen ([come]: how far the new one is in).
+     */
+    private fun early(pictures: List<ImageView>, new: String, last: Bitmap?, come: () -> Float, title: () -> View): Int {
+        // (Going, with no other yet: gone enough once the name could be read over it.)
+        fun there() = pictures.none { it.alpha > 0.65f && Img.bitmapOf(it) === last } || pictures.any { v -> v.alpha > 0f && Img.bitmapOf(v).let { it != null && it !== last } }
+        val end = System.currentTimeMillis() + WAITS
+        var n = 0
+        do {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            // (Asked every frame: some of them count from when they first see the new picture.)
+            val share = come()
+            if (said(title()) == new && (!there() || lit(title()) > 0.35f && share < 0.35f)) n++
+            Thread.sleep(12)
+        } while ((said(title()) != new || lit(title()) < 1f || !there()) && System.currentTimeMillis() < end)
+        assertEquals("its name", new, said(title()))
+        assertTrue("its picture", there())
+        return n
+    }
+
+    /** How much of [v] is seen, with all that holds it. */
+    private fun lit(v: View) = generateSequence(v) { it.parent as? View }.fold(1f) { a, p -> a * p.alpha }
+
+    /** What [v] says on the screen: nothing while it is not seen. */
+    private fun said(v: Any?) = (v as TextView).let { if (lit(it) > 0f) it.text.toString() else "" }
+
+    /** How far the picture of [page]'s film is in. */
+    private fun come(page: Any) = page.get("behind")!!.get("turn")!!.get("come") as Float
+
+    /** The same for a picture that changes within one view, over [ms]. */
+    private fun come(v: ImageView, ms: Long): Float {
+        val d = v.drawable
+        if (d !is android.graphics.drawable.TransitionDrawable) return 1f
+        if (turning !== d) began = System.currentTimeMillis()
+        turning = d
+        return ((System.currentTimeMillis() - began) / ms.toFloat()).coerceAtMost(1f)
+    }
+    private var turning: Any? = null
+    private var began = 0L
+
     private fun Any.get(name: String): Any? {
         var c: Class<*>? = javaClass
         while (c != null) {
@@ -134,7 +178,12 @@ class BehindTest {
         stage.focusOn(film(2))
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("half way as light as before: $least of 255", least >= 250)
+        darkest(pictures) { name() == "Film 2" }
         assertEquals("Film 2", name())
+        val second = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
+        Img.clear()
+        stage.focusOn(film(1))
+        assertEquals("the last film's picture under the new name, frames", 0, early(pictures, "Film 1", second, { come(stage) }) { stage.get("title") as View })
     }
 
     @Test fun kesfetAFilmWithoutAPictureDoesNotKeepTheLastOnes() {
@@ -165,6 +214,8 @@ class BehindTest {
 
     // ---------- The other pages ----------
 
+    private val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
     @Test fun kutuphanem() {
         val a = Robolectric.buildActivity(WatchHistoryActivity::class.java).setup().get()
         val back = listOf(a.get("back") as ImageView)
@@ -180,6 +231,66 @@ class BehindTest {
         // One without a picture: the last film's goes.
         load.invoke(a, film(3, backdrop = ""))
         darkest(back) { light(back) == 0 }
+        // Along the list: the name comes with its picture, and is not kept away by one that does not come.
+        val show = WatchHistoryActivity::class.java.getDeclaredMethod("showHero", WatchHistory.Entry::class.java, View::class.java).apply { isAccessible = true }
+        fun go(n: Int) = show.invoke(a, WatchHistory.Entry(film(n), 0L, 0L), null)
+        fun name() = said(a.get("heroTitle"))
+        go(1)
+        darkest(back) { light(back) > 250 }
+        assertEquals("Film 1", name())
+        val last = Img.bitmapOf(back[0])
+        Img.clear()
+        go(2)
+        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 2", last, { come(back[0], 500) }) { a.get("heroTitle") as View })
+        // One that takes long: the last film's picture goes, the name comes, then the picture.
+        val second = Img.bitmapOf(back[0])
+        Img.clear()
+        (a.get("pictures") as java.util.concurrent.ExecutorService).execute { Thread.sleep(1_500) }
+        go(1)
+        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 1", second, { 1f }) { a.get("heroTitle") as View })
+        assertEquals("the last film's picture under the new name", 0, light(back))
+        darkest(back) { light(back) > 250 }
+        assertTrue(light(back) > 250)
+        go(4)
+        darkest(back) { light(back) == 0 }
+        assertEquals("Film 4", name())
+        a.finish()
+    }
+
+    @Test fun platformlar() {
+        val films = listOf(1, 2, 4).map { film(it, release = today, provider = "Netflix", poster = "/afis.png") }
+        onDisk("/fon1.png")
+        onDisk("/fon2.png")
+        val o = JSONObject().put("date", today)
+        for (row in listOf("picks", "platforms", "top10", "cinema", "digital")) o.put(row, JSONArray(films.map { it.toJson() }))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+        val a = Robolectric.buildActivity(PlatformMonthActivity::class.java).setup().get()
+        val back = listOf(a.backdrop)
+        fun name() = said(a.get("heroTitle"))
+        darkest(back) { light(back) > 250 && name().startsWith("Film") }
+        val cards = views(a.window.decorView).filter { it.isFocusable && it is FrameLayout && it.width == 150 }
+        fun go(n: Int) = cards[films.indexOfFirst { it.title == "Film $n" }].requestFocus()
+        go(1)
+        darkest(back) { light(back) > 250 && name() == "Film 1" }
+        val last = Img.bitmapOf(back[0])
+        Img.clear()
+        go(2)
+        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 2", last, { come(back[0], 320) }) { a.get("heroTitle") as View })
+        // One that takes long: the last film's picture goes, the name comes, then the picture.
+        val second = Img.bitmapOf(back[0])
+        Img.clear()
+        Img.start = { _, job -> Thread { Thread.sleep(3_000); job.run() }.start() }
+        go(1)
+        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 1", second, { 1f }) { a.get("heroTitle") as View })
+        Img.start = null
+        assertEquals("the last film's picture under the new name", 0, light(back))
+        darkest(back) { light(back) > 250 }
+        assertTrue(light(back) > 250)
+        go(4)
+        darkest(back) { light(back) == 0 }
+        assertEquals("Film 4", name())
+        PickFile.file(app).delete()
         a.finish()
     }
 
@@ -191,6 +302,8 @@ class BehindTest {
 
     /** [show] film 1, then film 2, then one whose picture does not come. */
     private fun change(a: Activity, item: (Pick) -> Any, show: (Any) -> Unit, whole: Int) {
+        fun title() = (a.get(if (a is CalendarActivity) "headTitle" else "title")) as View
+        fun name() = said(title())
         val both = listOf(a.get("backA") as ImageView, a.get("backB") as ImageView)
         onDisk("/fon1.png")
         onDisk("/fon2.png")
@@ -202,8 +315,19 @@ class BehindTest {
         val least = darkest(both) { both.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("half way as light as before: $least of $was", least >= was - 5)
         assertTrue("and no lighter after", kotlin.math.abs(light(both) - was) <= 3)
+        val second = both.maxBy { it.alpha }.let(Img::bitmapOf)
         show(item(film(4)))
         darkest(both) { light(both) == 0 }
+        assertEquals("a picture that does not come does not keep its name away", "Film 4", name())
+        // Back to the first one, and on to the second: the name comes with its picture.
+        show(item(film(1)))
+        darkest(both) { light(both) >= whole - 3 }
+        assertEquals("Film 1", name())
+        val before = both.maxBy { it.alpha }.let(Img::bitmapOf)
+        assertTrue(before !== second)
+        Img.clear()
+        show(item(film(2)))
+        assertEquals("the last film's picture under the new name, frames", 0, early(both, "Film 2", before, { come(a) }, ::title))
     }
 
     @Test fun takvim() {
@@ -217,8 +341,9 @@ class BehindTest {
     @Test fun sinemaGecesi() {
         onDisk("/fon1.png")
         onDisk("/fon2.png")
+        onDisk("/fon3.png")
         val c = CinemaNightActivity::class.java
-        c.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, listOf(film(1, poster = "/afis.png"), film(2, poster = "/afis.png")))
+        c.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, (1..3).map { film(it, poster = "/afis.png") })
         val a = Robolectric.buildActivity(c).setup().get()
         val stage = a.get("stage") as ViewGroup
         val pictures = views(stage).filterIsInstance<ImageView>()
@@ -229,6 +354,12 @@ class BehindTest {
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it).let { b -> b != null && b !== first } } }
         assertTrue("half way as light as before: $least of 255", least >= 250)
         assertTrue((a.get("film") as Pick).title != was)
+        // "Başka film" again: the words come up with the picture.
+        val last = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
+        Img.clear()
+        c.getDeclaredMethod("showNext", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(a, false)
+        assertEquals("the last film's picture under the new name, frames", 0,
+            early(listOf(a.get("behind")!!.get("turn")!!).flatMap { t -> listOf(t.get("one"), t.get("two")) }.map { it as ImageView }, (a.get("film") as Pick).title, last, { come(a) }) { a.get("title") as View })
         a.finish()
     }
 
@@ -241,7 +372,7 @@ class BehindTest {
         val peek = HomePeek(a, Ui(a), stage, glow, frame)
         a.setContentView(frame)
         @Suppress("UNCHECKED_CAST") val backs = (peek.get("backs") as Array<ImageView>).toList()
-        fun name() = (peek.get("title") as TextView).text.toString()
+        fun name() = if ((peek.get("panel") as View).alpha > 0f) said(peek.get("title")) else ""
         onDisk("/fon1.png")
         onDisk("/fon2.png")
         peek.film(film(1), "Sana özel")
@@ -251,6 +382,10 @@ class BehindTest {
         val least = darkest(backs) { backs.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("half way as light as before: $least of 255", least >= 250)
         assertEquals("Film 2", name())
+        Img.clear()
+        val second = backs.maxBy { it.alpha }.let(Img::bitmapOf)
+        peek.film(film(1), "Sana özel")
+        assertEquals("the last film's picture under the new name, frames", 0, early(backs, "Film 1", second, { come(peek) }) { peek.get("title") as View })
         // Late, or not coming at all: LeXia's own dark ground, not the last film.
         peek.film(film(4), "Sana özel")
         darkest(backs, more = 1_600) { name() == "Film 4" }
@@ -283,14 +418,25 @@ class BehindTest {
     @Test fun haftaSonu() {
         // The page opens on its first film.
         onDisk("/fon1.png")
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         File(app.filesDir, "pick.json").writeText(JSONObject().put("cinema", JSONArray().apply { for (n in listOf(1, 2, 4)) put(film(n, release = today).toJson()) }).toString())
         val a = Robolectric.buildActivity(WeekendActivity::class.java).setup().get()
         val end = System.currentTimeMillis() + 10_000
         while ((a.get("sections") as List<*>).isEmpty() && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); Thread.sleep(5) }
         val section = (a.get("sections") as List<Any>).first { s -> !(s.get("cover") as Boolean) }
         val of = (section.get("items") as List<Any>).associateBy { (it.get("film") as Pick).title }
-        change(a, { of.getValue(it.title) }, { show(a, "show", it, true) }, 255)
+        change(a, { of.getValue(it.title) }, { show(a, "show", it, false) }, 255)
+        // The page turned, and the remote on before its picture was in: the words are seen again.
+        Img.clear()
+        val text = a.get("text") as View
+        show(a, "show", of.getValue("Film 1"), true)
+        show(a, "show", of.getValue("Film 2"), false)
+        darkest(listOf(a.get("backA") as ImageView, a.get("backB") as ImageView)) { said(a.get("title")) == "Film 2" }
+        assertEquals(1f, text.alpha, 0f)
         a.finish()
+    }
+
+    private companion object {
+        /** No page takes longer to go on to a film whose picture is on the TV. */
+        const val WAITS = 5_000L
     }
 }

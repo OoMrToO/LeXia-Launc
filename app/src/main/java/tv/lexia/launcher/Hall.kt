@@ -114,7 +114,7 @@ internal class Hall(private val page: ViewGroup, private val list: ViewGroup = p
             // (A sliding row's own line: the row itself may still be flowing in, TabFlow.)
             val seen = (v as? HorizontalScrollView)?.getChildAt(0) ?: v
             val to = if (chosen == null || of === chosen) 1f else DARK
-            if (to < 1f) seen.forceHasOverlappingRendering(false)
+            if (to < 1f) seen.fadesBare()
             Motion.to(seen, Motion.SHOW, to, pull = Motion.DUSK)
         }
     }
@@ -260,6 +260,16 @@ internal class Hall(private val page: ViewGroup, private val list: ViewGroup = p
             }
         }
     }
+}
+
+/**
+ * Its fading needs no layer of its own, which cuts off all that stands out past its edges (a grown card, its glow). Android
+ * takes this in only when the view is drawn anew: a row lit up again was cut until something in it changed.
+ */
+internal fun View.fadesBare() {
+    if (!hasOverlappingRendering) return
+    forceHasOverlappingRendering(false)
+    invalidate()
 }
 
 /** A line of posters (Ui.posterRow): a row of its page. */

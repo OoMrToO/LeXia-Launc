@@ -401,7 +401,11 @@ open class GlideRow(ctx: Context) : HorizontalScrollView(ctx) {
     /** Where it stands, or is heading. */
     val goal: Int get() = glide.goal
 
-    init { isSmoothScrollingEnabled = false }
+    init {
+        isSmoothScrollingEnabled = false
+        // Its cards take the remote, never the row itself: one still empty was a place where nothing was seen chosen.
+        isFocusable = false
+    }
 
     fun glideTo(x: Int) = glide.to(x)
     override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int = glide.show(glide.reveal(rect))
@@ -486,12 +490,89 @@ open class GlidePage(ctx: Context) : ScrollView(ctx) {
 }
 
 /**
+ * A page of cards one under the other, some of them high (the source page). While it holds [rows], its upper edge goes
+ * through none of them: the page stands at the beginning of one, the nearest from where the chosen one is seen whole,
+ * [gap] around it and the words over it with it. The list leaves room under its last row for that.
+ */
+internal class WholePage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
+    var rows = false
+    override val reads get() = !rows
+
+    override fun place(rect: Rect): Int {
+        val list = getChildAt(0) as? ViewGroup
+        if (!rows || list == null) return super.place(rect)
+        val y = rect.centerY() - list.top
+        val at = (0 until list.childCount).firstOrNull { i -> list.getChildAt(i).let { it.visibility != View.GONE && y in it.top..it.bottom } }
+            ?: return super.place(rect)
+        val from = maxOf(0, start(list, at) - gap)
+        val to = list.getChildAt(at).bottom + gap
+        val size = height - paddingTop - paddingBottom
+        var best = -1
+        for (i in 0..at) {
+            if (list.getChildAt(i).visibility == View.GONE) continue
+            val top = if (i == 0) 0 else maxOf(0, start(list, i) - gap)
+            if (top <= from && to <= top + size && (best < 0 || Math.abs(top - goal) < Math.abs(best - goal))) best = top
+        }
+        return if (best < 0) super.place(rect) else best
+    }
+
+    /** Where the [i]th begins: with the words over it. */
+    private fun start(list: ViewGroup, i: Int): Int {
+        val over = if (i > 0) list.getChildAt(i - 1) else null
+        return if (over is android.widget.TextView && !over.isFocusable && over.visibility != View.GONE) over.top else list.getChildAt(i).top
+    }
+}
+
+/**
+ * A page of parts of any height, each with its words over it (the film's page). It stands where the chosen one is seen,
+ * and the words over the next part are not cut by the screen's foot: they are just under it, or whole, [gap] over it.
+ */
+internal class SectionPage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
+    override fun place(rect: Rect): Int = stand(rect, super.place(rect))
+
+    /** Where it stands for [rect] when it was to stand at [y]. */
+    fun stand(rect: Rect, y: Int): Int {
+        val list = getChildAt(0) as? ViewGroup ?: return y
+        // The page's beginning is laid out for itself.
+        if (y <= 0) return y
+        val foot = y + height
+        val words = over(list, list.top, foot) ?: return y
+        val whole = words.bottom + gap - height
+        return when {
+            rect.bottom <= words.top -> maxOf(0, words.top - height)
+            whole <= rect.top -> minOf(whole, maxOf(0, list.bottom - height))
+            else -> y
+        }
+    }
+
+    private val words = Rect()
+
+    /** Where the words over a part stand that [foot] goes through; [at]: where [box] begins. */
+    private fun over(box: ViewGroup, at: Int, foot: Int): Rect? {
+        for (i in 0 until box.childCount) {
+            val v = box.getChildAt(i)
+            if (v.visibility == View.GONE) continue
+            val top = at + v.top
+            val bottom = at + v.bottom
+            if (top >= foot) return null
+            if (v is android.widget.TextView && !v.isFocusable) {
+                if (bottom + gap > foot) return words.apply { set(v.left, top, v.right, bottom) }
+            } else if (bottom + gap > foot && v is android.widget.LinearLayout && v.orientation == android.widget.LinearLayout.VERTICAL) over(v, top, foot)?.let { return it }
+        }
+        return null
+    }
+}
+
+/**
  * Satırlar bütün durur (25 Aralık): a page of rows. The chosen one stands whole at its top, [gap] under the edge and the
  * words over it with it, wherever in the row the remote is; none is left cut in half above it. The first row keeps the
- * page at its beginning. The list leaves room under its last row, so that it too comes up there.
+ * page at its beginning. The list leaves room under its last row, so that it too comes up there; on a high page
+ * ([pair]) it has the row above it whole over it instead, where both fit: a few cards alone left the screen empty.
  */
-internal class RowPage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
+internal class RowPage(ctx: Context, private val gap: Int, private val pair: Boolean = false) : GlidePage(ctx) {
     override val reads get() = false
+
+    init { isFocusable = false }
 
     override fun place(rect: Rect): Int {
         val list = getChildAt(0) as? ViewGroup ?: return super.place(rect)
@@ -502,7 +583,13 @@ internal class RowPage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
         val y = rect.centerY() - list.top
         // In a row; what stands over the first or under the last one is only brought into sight.
         val i = tops.indices.firstOrNull { y in tops[it]..ends[it] } ?: return super.place(rect)
-        return if (i == 0) (ends[0] - (height - paddingTop - paddingBottom)).coerceIn(0, maxOf(0, tops[0] - gap)) else tops[i] - gap
+        val view = height - paddingTop - paddingBottom
+        return when {
+            // On a high page the row's words end at the screen's edge: room for the growing poster to move them down.
+            i == 0 -> (ends[0] + (if (pair) gap / 2 else 0) - view).coerceIn(0, maxOf(0, tops[0] - gap))
+            pair && i == tops.lastIndex && ends[i] - (tops[i - 1] - gap) <= view -> tops[i - 1] - gap
+            else -> tops[i] - gap
+        }
     }
 
     /** The chosen row back in its place, after the rows above it have changed. */

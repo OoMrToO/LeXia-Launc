@@ -2,6 +2,7 @@ package com.nuvio.tv
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +40,8 @@ import com.nuvio.tv.ui.screens.player.PlayerViewModel
 import com.nuvio.tv.ui.screens.player.isUsingMpvEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -47,7 +52,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 @Composable
 internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, auto: Boolean) {
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by LeXiaRescueNote.said
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LeXiaRescueNote.said.value = null } }
     val policy = remember { LeXiaRescue.Policy { android.os.SystemClock.elapsedRealtime() } }
     val run = remember { RescueRun() }
     LaunchedEffect(Unit) { if (!auto) policy.chosenByHand() }
@@ -169,7 +175,10 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
         }
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    // Over what stands at the foot: the controls (the film's name, the bar), or the bar and its time while skipping.
+    val under by remember { viewModel.uiState.map { if (it.showControls) 2 else if (it.showSeekOverlay) 1 else 0 }.distinctUntilChanged() }.collectAsState(0)
+    val lift = animateFloatAsState(when (under) { 2 -> 146f; 1 -> 58f; else -> 0f }, tween(220), label = "note")
+    Box(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value.dp.toPx() }, contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(status != null, enter = fadeIn(tween(400)), exit = fadeOut(tween(600))) {
             Text(
                 status.orEmpty(),
@@ -185,6 +194,11 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
             )
         }
     }
+}
+
+/** What is said at the foot of the film: no internet, a source that stalls, the one it goes on from. */
+object LeXiaRescueNote {
+    val said = mutableStateOf<String?>(null)
 }
 
 private class RescueRun {

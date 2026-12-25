@@ -578,7 +578,10 @@ class CinemaNightActivity : Activity() {
         close.requestFocus()
     }
 
+    private val words = Words { emptyList() }
+
     private fun showNext(first: Boolean) {
+        words.drop()
         val p = choose()
         if (p == null) {
             showEmpty()
@@ -594,9 +597,22 @@ class CinemaNightActivity : Activity() {
         val fade = if (Fx.lite || first) 0L else D.FAST
         content.animate().cancel()
         content.animate().alpha(if (first) 1f else 0f).setDuration(fade).withEndAction {
-            fill(p)
-            content.animate().alpha(1f).setDuration(if (Fx.lite) 0L else D.MED).start()
-            if (first || currentFocus == null) playBtn.requestFocus()
+            val picture = p.backdrop.ifEmpty { p.poster }
+            words.put(wait = behind.turns(picture)) {
+                fill(p)
+                content.animate().alpha(1f).setDuration(if (Fx.lite) 0L else D.MED).start()
+                if (first || currentFocus == null) playBtn.requestFocus()
+            }
+            behind.film(picture) { _, _ ->
+                words.now {
+                    val c = behind.tone
+                    if (c == 0 || film?.key != p.key) return@now
+                    accent = c
+                    HomeLook.stylePlay(ui, playBtn, c)
+                    if (title.visibility != View.GONE) HomeLook.tintTitle(title, c)
+                    HomeLook.glow(poster, c)
+                }
+            }
         }.start()
         prepare(p)
     }
@@ -616,14 +632,6 @@ class CinemaNightActivity : Activity() {
         accent = 0
         HomeLook.stylePlay(ui, playBtn, 0)
         HomeLook.tintTitle(title, 0)
-        behind.film(p.backdrop.ifEmpty { p.poster }) { _, _ ->
-            val c = behind.tone
-            if (c == 0 || film?.key != p.key) return@film
-            accent = c
-            HomeLook.stylePlay(ui, playBtn, c)
-            if (title.visibility != View.GONE) HomeLook.tintTitle(title, c)
-            HomeLook.glow(poster, c)
-        }
         poster.setImageDrawable(null)
         Img.load(this, "w780", p.poster, ui.u(440), poster)
         for (i in posterBox.childCount - 1 downTo 0) posterBox.getChildAt(i).let { if (it !== poster) posterBox.removeView(it) }
