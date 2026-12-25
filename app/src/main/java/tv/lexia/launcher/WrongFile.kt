@@ -14,7 +14,8 @@ internal object WrongFile {
     private val EPISODE_NUMBER = Regex("""(?i)e(\d{1,3})""")
     // Add-ons do not all use S02E05: common alternatives are 2x05 and "Season 2 Episode 5".
     private val X_EPISODE = Regex("""(?i)(?<![a-z0-9])(\d{1,2})\s*x\s*(\d{1,3})(?!\d)""")
-    private val WORD_EPISODE = Regex("""(?i)(?:season|sezon)\s*(\d{1,2})[\s._·-]*(?:episode|ep|bölüm|bolum)\s*(\d{1,3})""")
+    private val WORD_EPISODE = Regex("""(?i)(?:season|sezon)[\s._·-]*(\d{1,2})[\s._·-]*(?:episode|ep|bölüm|bolum)[\s._·-]*(\d{1,3})""")
+    private val TURKISH_EPISODE = Regex("""(?i)(?<!\d)(\d{1,2})[\s._·-]*sezon[\s._·-]*(\d{1,3})[\s._·-]*(?:bölüm|bolum)(?!\w)""")
     private val YEAR = Regex("""(?<![0-9])(19[2-9]\d|20[0-4]\d)(?![0-9])""")
 
     /** [key]: the source page's search ("tt…" a film, "tt…:2:5" an episode); [title], [year]: the film's. */
@@ -41,6 +42,7 @@ internal object WrongFile {
                     .map { n -> n.groupValues[1].toInt() }.toList()
             } ?: X_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
                 ?: WORD_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
+                ?: TURKISH_EPISODE.find(name)?.let { it.groupValues[1].toInt() to listOf(it.groupValues[2].toInt()) }
             // A plain title without an episode marker is inconclusive, not a wrong match.
             found ?: return false
             return found.first != coordinates.first || coordinates.second !in found.second
