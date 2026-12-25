@@ -31,6 +31,8 @@ class DetailScreensTest {
     @Test fun filmPage() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         File("build/shots").mkdirs()
+        // Its quiet trailer comes from the internet, sometimes in time for the drawing: Robolectric cannot draw a video surface.
+        Prefs(app).heroTrailer = false
         fun other(name: String) = Pick(
             title = name, meta = "", overview = "", backdrop = "/9SSEUrSqhljBMzRe4aBTh17rUaC.jpg", reason = "", trailer = "", logo = "",
             imdb = 8.4, year = "2026", genres = listOf("Bilim Kurgu"), runtime = 156

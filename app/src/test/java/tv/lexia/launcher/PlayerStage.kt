@@ -65,6 +65,8 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         warm()
         if (film != null) chip()
+        // Another test of this run may have asked for a picture already: the app sets its loader before anything does.
+        Class.forName("coil3.SingletonImageLoader").getMethod("reset").invoke(null)
         LeXiaImages.install(app)
         LeXiaCinema.accent = ACCENT
         LeXiaCinema.description = "Bir film."
