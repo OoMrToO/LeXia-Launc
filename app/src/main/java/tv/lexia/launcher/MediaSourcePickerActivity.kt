@@ -1392,7 +1392,12 @@ class MediaSourcePickerActivity : Activity() {
         val kept = new.filter { !it.tags.belowMin(min) }
         lowHidden.addAll(new.filter { it.tags.belowMin(min) }.map { it.url })
         // Yanlış dosya kalkanı: a file named as another episode or film stays off (kept aside, counted).
-        val wrong = kept.filter { WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year) }
+        val selectedEpisode = episodes.getOrNull(episodeIndex)
+        val expectedSeason = selectedEpisode?.season?.takeIf { it > 0 } ?: typedSeason.takeIf { it > 0 }
+        val expectedEpisode = selectedEpisode?.episode?.takeIf { it > 0 } ?: typedEpisode.takeIf { it > 0 }
+        val wrong = kept.filter {
+            WrongFile.isWrong(WrongFile.nameOf(it), mediaKey, film.title, film.year, expectedSeason, expectedEpisode)
+        }
         wrongHidden.addAll(wrong)
         // "Bu siteyi önerme": the owner's left-out sites never come.
         val sitesOff = sitesOff()
