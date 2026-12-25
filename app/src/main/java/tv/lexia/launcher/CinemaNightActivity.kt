@@ -104,7 +104,8 @@ class CinemaNightActivity : Activity() {
     private lateinit var store: MediaPlaybackStore
     private lateinit var frame: FrameLayout
     private lateinit var stage: FrameLayout
-    private lateinit var picture: ImageView
+    /** The film's picture; the next film's comes over it. */
+    private lateinit var behind: Behind
     private lateinit var shade: Shade
     private lateinit var trailer: HeroTrailer
     private lateinit var cinema: HeroCinema
@@ -370,14 +371,19 @@ class CinemaNightActivity : Activity() {
         val w = ui.wrap
         // The picture and, over it, its trailer: they move closer together when the trailer takes the screen.
         stage = FrameLayout(this)
-        picture = ImageView(this)
-        picture.scaleType = ImageView.ScaleType.CENTER_CROP
-        Fx.grade(picture)
-        stage.addView(picture, ui.fl(m, m))
+        val pictures = List(2) {
+            ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = 0f
+                Fx.grade(this)
+                stage.addView(this, ui.fl(m, m))
+            }
+        }
         frame.addView(stage, ui.fl(m, m))
         // Shade for the words, as on the film page: deep on the left and gone by two thirds of the
         // width, a long soft fall at the bottom; the picture free on the right, with the cinema screen's edge.
         shade = Shade(this, Shades.NIGHT)
+        behind = Behind(this, pictures[0], pictures[1], shade = shade)
         frame.addView(shade, ui.fl(m, m))
 
         val row = ui.hbox()
@@ -478,6 +484,8 @@ class CinemaNightActivity : Activity() {
             t.onShowing = { on ->
                 if (::cinema.isInitialized) cinema.trailerShowing(on)
                 trailerLight(on)
+                // It ended, or gathers more of itself: the film's picture again, not a dark page.
+                behind.cover(on, if (on) 900 else D.MED)
             }
             t.onCues = { if (::cinema.isInitialized) cinema.cues(it) }
         }
@@ -603,22 +611,12 @@ class CinemaNightActivity : Activity() {
         val w = why(p)
         whyLine.text = "✦  " + w
         whyLine.visibility = if (reason.text == w) View.GONE else View.VISIBLE
-        val width = resources.displayMetrics.widthPixels
-        picture.setImageDrawable(null)
         accent = 0
         HomeLook.stylePlay(ui, playBtn, 0)
         HomeLook.tintTitle(title, 0)
-        Img.load(this, Img.backdropSize(width), p.backdrop.ifEmpty { p.poster }, width, picture) { ok ->
-            if (!ok || film?.key != p.key) return@load
-            // The film's colour from its picture (a picture still fading in is the last layer).
-            val bmp = when (val d = picture.drawable) {
-                is android.graphics.drawable.BitmapDrawable -> d.bitmap
-                is android.graphics.drawable.TransitionDrawable ->
-                    (d.getDrawable(d.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                else -> null
-            }
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c == 0) return@load
+        behind.film(p.backdrop.ifEmpty { p.poster }) { _, _ ->
+            val c = behind.tone
+            if (c == 0 || film?.key != p.key) return@film
             accent = c
             HomeLook.stylePlay(ui, playBtn, c)
             if (title.visibility != View.GONE) HomeLook.tintTitle(title, c)

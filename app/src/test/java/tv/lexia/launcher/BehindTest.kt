@@ -39,8 +39,8 @@ import java.time.Duration
 class BehindTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
-    private fun film(n: Int, backdrop: String = "/fon$n.png", release: String = "") = Pick(title = "Film $n", meta = "", overview = "Bir hikâye.", backdrop = backdrop, reason = "",
-        trailer = "", logo = "", imdb = 7.5, year = "2024", genres = listOf("Dram"), runtime = 120, poster = "", id = 910_000 + n, release = release)
+    private fun film(n: Int, backdrop: String = "/fon$n.png", release: String = "", poster: String = "") = Pick(title = "Film $n", meta = "", overview = "Bir hikâye.", backdrop = backdrop, reason = "",
+        trailer = "", logo = "", imdb = 7.5, year = "2024", genres = listOf("Dram"), runtime = 120, poster = poster, id = 910_000 + n, release = release)
 
     /** A white picture on the TV's disk, as if it had been downloaded. */
     private fun onDisk(path: String, size: String = Img.backdropSize(1920)) {
@@ -210,6 +210,25 @@ class BehindTest {
         val a = Robolectric.buildActivity(CalendarActivity::class.java).setup().get()
         val c = CalendarActivity::class.java
         change(a, { make(c, "Item", it, "2026-12-26", "Vizyonda", false, "cinema", emptyList<String>()) }, { show(a, "showHead", it) }, 140)
+        a.finish()
+    }
+
+    /** "Başka film": the next film's picture over the last one's. */
+    @Test fun sinemaGecesi() {
+        onDisk("/fon1.png")
+        onDisk("/fon2.png")
+        val c = CinemaNightActivity::class.java
+        c.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, listOf(film(1, poster = "/afis.png"), film(2, poster = "/afis.png")))
+        val a = Robolectric.buildActivity(c).setup().get()
+        val stage = a.get("stage") as ViewGroup
+        val pictures = views(stage).filterIsInstance<ImageView>()
+        darkest(pictures) { light(pictures) > 250 }
+        val first = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
+        val was = (a.get("film") as Pick).title
+        c.getDeclaredMethod("showNext", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(a, false)
+        val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it).let { b -> b != null && b !== first } } }
+        assertTrue("half way as light as before: $least of 255", least >= 250)
+        assertTrue((a.get("film") as Pick).title != was)
         a.finish()
     }
 
