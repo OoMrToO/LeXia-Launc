@@ -96,6 +96,57 @@ class OneShadeTest {
         one(page(CinemaNightActivity::class.java))
     }
 
+    /** "2. SEZON TAMAM": two shades until 25 Aralık, and none of them knew a bright picture. */
+    @Test fun seasonDone() {
+        val host = page(Activity::class.java)
+        val was = Img.fetch
+        Img.fetch = { _, _, _, _ -> android.graphics.Bitmap.createBitmap(64, 36, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) } }
+        try {
+            SeasonDone.show(host, film(3), 2, emptyList(), null) {}
+            val root = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+            fun layers() = views(root).filter { v -> v !is ViewGroup && v !is ImageView && v !is TextView && v.width.toLong() * v.height > root.width.toLong() * root.height / 5 }
+            settle(80)
+            assertEquals(layers().map { "${it.javaClass.simpleName} ${it.width}x${it.height}" }.toString(), 1, layers().size)
+            val shade = layers().single() as Shade
+            assertEquals("behind its words, on a white picture", 1f, shade[Shades.DONE_BRIGHT], 0.01f)
+        } finally { Img.fetch = was; Img.clear(); host.finish() }
+    }
+
+    /** The time watched read "6" of "6 sa 56 dk", and the chosen button's round end was cut off at the left (25 Aralık). */
+    @Test fun seasonDoneIsWhole() {
+        val host = page(Activity::class.java)
+        SeasonDone.show(host, film(3), 2, (1..8).map { MediaEpisode("e$it", "Bölüm $it", 2, it, runtime = 52) }, {}) {}
+        settle(40)
+        val root = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val time = views(root).filterIsInstance<TextView>().first { it.text.startsWith("6") }
+        assertEquals("6 sa 56 dk", time.text.toString().replace('\u00a0', ' '))
+        assertEquals("lines", 1, time.lineCount)
+        assertTrue("${time.width} for ${time.layout.getLineWidth(0)}", time.width >= time.layout.getLineWidth(0))
+        val go = views(root).first { it.isFocused }
+        assertTrue("it grows: ${go.scaleX}", go.scaleX > 1.02f)
+        // It grows over its box's edges: no box around it cuts what goes past them.
+        val cut = generateSequence(go.parent as? ViewGroup) { it.parent as? ViewGroup }.takeWhile { it.width < root.width }.filter { it.clipChildren || it.clipToPadding && it.paddingLeft > 0 }
+        assertEquals(emptyList<String>(), cut.map { it.javaClass.simpleName }.toList())
+        val holder = generateSequence(go.parent as? ViewGroup) { it.parent as? ViewGroup }.first { it.width >= root.width }
+        assertTrue("the page cuts it", !holder.clipChildren)
+        host.finish()
+    }
+
+    /** "Nasıldı?" after a film: the same page, the same shade. */
+    @Test fun howWasIt() {
+        val was = Img.fetch
+        Img.fetch = { _, _, _, _ -> android.graphics.Bitmap.createBitmap(64, 36, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) } }
+        val a = page(MediaSourcePickerActivity::class.java, Intent(app, MediaSourcePickerActivity::class.java).putExtra("media.pick", film(3).toJson().toString()))
+        try {
+            MediaSourcePickerActivity::class.java.getDeclaredMethod("showLikedScreen", String::class.java).apply { isAccessible = true }.invoke(a, film(3).key)
+            settle(80)
+            val box = MediaSourcePickerActivity::class.java.getDeclaredField("likedScreen").apply { isAccessible = true }.get(a) as ViewGroup
+            val layers = views(box).filter { v -> v !is ViewGroup && v !is ImageView && v !is TextView && v.width.toLong() * v.height > box.width.toLong() * box.height / 5 }
+            assertEquals(layers.map { "${it.javaClass.simpleName} ${it.width}x${it.height}" }.toString(), 1, layers.size)
+            assertEquals("behind its words, on a white picture", 1f, (layers.single() as Shade)[Shades.DONE_BRIGHT], 0.01f)
+        } finally { Img.fetch = was; Img.clear(); a.finish() }
+    }
+
     /** The film page lights the side its words stand on: the opening card's on the right, the page's on the left. */
     @Test fun theFilmPagesShadeFollowsItsWords() {
         val a = page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()))

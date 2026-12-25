@@ -2327,17 +2327,15 @@ class MediaSourcePickerActivity : Activity() {
         val w = ui.wrap
         val box = android.widget.FrameLayout(this)
         box.setBackgroundColor(Color.BLACK)
+        box.clipChildren = false
         val picture = ImageView(this)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
         picture.alpha = 0f
         box.addView(picture, ui.fl(m, m))
-        val left = View(this)
-        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(210, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(40, 0, 0, 0))
-        box.addView(left, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.TRANSPARENT, Color.argb(200, 0, 0, 0))
-        box.addView(low, ui.fl(m, (resources.displayMetrics.heightPixels * 0.5f).toInt(), Gravity.BOTTOM))
+        Fx.grade(picture)
+        // As a finished season's page ([SeasonDone]).
+        val shade = Shade(this, Shades.DONE)
+        box.addView(shade, ui.fl(m, m))
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
@@ -2388,12 +2386,20 @@ class MediaSourcePickerActivity : Activity() {
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(600).start()
             // Also while it still fades in over its placeholder (the colour was lost then).
-            val bmp = Img.bitmapOf(picture)
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) {
-                filmAccent = c
-                HomeLook.tintTitle(title, c)
-            }
+            val bmp = Img.bitmapOf(picture) ?: return@load
+            // Off the main thread: the picture's colour, and how bright it is behind the words.
+            Thread {
+                val c = Fx.accent(bmp)
+                val need = shade.need(bmp)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    shade.suit(need, if (Fx.lite) 0 else 700)
+                    if (c != 0) {
+                        filmAccent = c
+                        HomeLook.tintTitle(title, c)
+                    }
+                }
+            }.start()
         }
         // The page under it takes no keys while this is up.
         root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS

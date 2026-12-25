@@ -100,7 +100,7 @@ class PersonActivity : Activity() {
         head.clipToPadding = false
         head.gravity = Gravity.BOTTOM
         head.setPadding(0, ui.u(70), 0, 0)
-        head.minimumHeight = screenH - ui.u(480)
+        head.minimumHeight = screenH - ui.u(510)
         val info = ui.vbox()
         info.clipChildren = false
         info.clipToPadding = false
@@ -176,7 +176,7 @@ class PersonActivity : Activity() {
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
-        page.addView(grid, ui.ll(m, w, left = -10))
+        page.addView(grid, ui.ll(m, w))
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -312,7 +312,7 @@ class PersonActivity : Activity() {
             row.clipChildren = false
             row.clipToPadding = false
             for (p in films.take(7)) row.addView(card(p))
-            together.addView(row, ui.ll(ui.match, ui.wrap, left = -10))
+            together.addView(row, ui.ll(ui.match, ui.wrap))
         }
     }
 
@@ -342,7 +342,8 @@ class PersonActivity : Activity() {
     }
 
     private fun card(p: Pick): View {
-        val cw = 200
+        // Seven of them from the words' edge to the photo's (they ended 140 short of it until 25 Aralık).
+        val cw = 220
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -376,7 +377,7 @@ class PersonActivity : Activity() {
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.layoutParams = ui.ll(ui.u(cw), ui.wrap, right = 26)
         col.tag = poster
         return col
     }
