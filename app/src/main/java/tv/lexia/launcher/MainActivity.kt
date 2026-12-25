@@ -81,6 +81,8 @@ class MainActivity : Activity() {
         private const val SIDE_TILE_W = 284
         /** How long the screensaver's trailer marathon lasts before the pictures come back. */
         private const val SAVER_TRAILERS_MS = 30 * 60_000L
+        /** This many of the screensaver's pictures in a row that do not come: the line is down. */
+        private const val SAVER_MISSED = 3
         private const val SHELF_H = 330
         private const val TOP_H = 420
         private const val POSTER_H = 470
@@ -131,7 +133,6 @@ class MainActivity : Activity() {
     private lateinit var daylight: View
     private var daylightColor = -1
     private lateinit var ambient: FrameLayout
-    private lateinit var ambientTitle: TextView
 
     // Top bar
     private lateinit var greeting: TextView
@@ -286,8 +287,6 @@ class MainActivity : Activity() {
     private lateinit var homePill: TextView
     private lateinit var weatherLayer: WeatherLayer
     private lateinit var blackout: View
-    private lateinit var ambientMeta: TextView
-    private lateinit var ambientTag: TextView
     /** Home screen films set aside while the screensaver shows cinema films. */
     private var savedPicks: List<Pick>? = null
     /** Films that came out on this day in earlier years, for the screensaver. */
@@ -298,9 +297,8 @@ class MainActivity : Activity() {
     private lateinit var bell: FrameLayout
     private lateinit var bellDot: TextView
     private var savedIndex = 0
-    private lateinit var ambientLine: TextView
-    /** Screensaver: "Film gecesine 2 sa 10 dk · Dune". */
-    private lateinit var nightLine: TextView
+    /** The screensaver's words: over them its plan line, "Film gecesine 2 sa 10 dk · Dune". */
+    private lateinit var saverWords: SaverWords
     private lateinit var ambientClock: RollingClock
     /** The clock in the top bar, where the screensaver's clock flies back to. */
     private var barClock: RollingClock? = null
@@ -416,7 +414,9 @@ class MainActivity : Activity() {
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
     /** Time between films: the screensaver has its own pace. */
-    private val rotateMs: Long get() = (if (idle) prefs.saverSec else prefs.rotateSec) * 1000L
+    private val rotateMs: Long get() =
+        // The line is down: the screensaver's pictures are not asked for again and again.
+        if (idle && saverMissed >= SAVER_MISSED) SaverWords.NO_LINE_MS else (if (idle) prefs.saverSec else prefs.rotateSec) * 1000L
     private val clocks = ArrayList<TextClock>()
     private var allPicks: List<Pick> = emptyList()
     private var genreSig = "-"
@@ -3341,8 +3341,8 @@ class MainActivity : Activity() {
         val plan = MovieNight.get(prefs)?.takeIf { !Remote.isOff("night") }
         val now = System.currentTimeMillis()
         val ahead = plan != null && plan.at > now
-        nightLine.visibility = if (ahead) View.VISIBLE else View.GONE
-        if (ahead) nightLine.text = "Akşam planına ${MovieNight.left(plan!!.at)}  ·  ${plan.film.title}"
+        saverWords.plan.visibility = if (ahead) View.VISIBLE else View.GONE
+        if (ahead) saverWords.plan.text = "Akşam planına ${MovieNight.left(plan!!.at)}  ·  ${plan.film.title}"
         if (plan != null && !ahead && prefs.movieNightShown != plan.at && now < plan.at + 2 * 3600_000L) {
             if (idle) exitIdle()
             closeMenu(false)
@@ -3430,43 +3430,11 @@ class MainActivity : Activity() {
         val box = FrameLayout(this)
         box.alpha = 0f
         box.visibility = View.GONE
-        val col = ui.vbox()
-        val tag = ui.label("GÜNÜN FİLMLERİ")
-        ambientTag = tag
-        ambientTitle = ui.text("", 44, C.TEXT, 600)
-        ambientTitle.setShadowLayer(ui.uf(24), 0f, ui.uf(3), Color.argb(150, 0, 0, 0))
-        ambientMeta = ui.text("", 20, C.TEXT2, 600)
-        ambientMeta.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-        ambientLine = ui.text("", 22, C.TEXT2, 400)
-        ambientLine.maxWidth = ui.u(900)
-        ambientLine.maxLines = 2
-        ambientLine.ellipsize = TextUtils.TruncateAt.END
-        ambientLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-        // Long names, facts and headings stop before the clock on the right (TV, 17 Aralık: they ran
-        // under it and off the screen): the name on two lines, the rest on one, then "…".
-        ambientTitle.maxWidth = ui.u(1100)
-        ambientTitle.maxLines = 2
-        ambientTitle.ellipsize = TextUtils.TruncateAt.END
-        for (t in listOf(ambientMeta, tag)) {
-            t.maxWidth = ui.u(1100)
-            t.maxLines = 1
-            t.ellipsize = TextUtils.TruncateAt.END
-        }
-        nightLine = ui.text("", 22, Color.parseColor("#FFD9A8"), 600)
-        nightLine.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-        nightLine.visibility = View.GONE
-        nightLine.maxWidth = ui.u(1100)
-        nightLine.maxLines = 1
-        nightLine.ellipsize = TextUtils.TruncateAt.END
-        col.addView(nightLine, ui.ll(ui.wrap, ui.wrap, bottom = 28))
-        col.addView(tag)
-        col.addView(ambientTitle, ui.ll(ui.wrap, ui.wrap, top = 10))
-        col.addView(ambientMeta, ui.ll(ui.wrap, ui.wrap, top = 10))
-        col.addView(ambientLine, ui.ll(ui.wrap, ui.wrap, top = 8))
+        saverWords = SaverWords(this, ui)
         val clp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
         clp.leftMargin = ui.u(110)
         clp.bottomMargin = ui.u(90)
-        box.addView(col, clp)
+        box.addView(saverWords, clp)
         val right = ui.hbox()
         ambientWeather = ui.hbox()
         ambientWeatherIcon = ImageView(this)
@@ -3492,7 +3460,7 @@ class MainActivity : Activity() {
         return box
     }
 
-    /** The screensaver's heading of a film shown on another page (as [setAmbient]'s). */
+    /** The screensaver's heading of a film shown on another page (as [saverSaid]'s). */
     private fun saverHeading(p: Pick, todays: Boolean): String {
         val ahead = daysUntil(p.release)?.let { it > 0 } == true
         return when {
@@ -3507,15 +3475,12 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Screensaver text: name, IMDb and genres, and one short line about the film. */
-    private fun setAmbient(p: Pick) {
-        ambientTitle.text = p.title
-        val bits = ArrayList<String>()
-        val ahead = daysUntil(p.release)?.let { it > 0 } == true
-        if (p.years > 0) bits.add("${p.years} yıl önce bugün gösterime girdi")
+    /** Screensaver text: its heading, IMDb and genres, and one short line about the film (a countdown for a reminded one). */
+    private fun saverSaid(p: Pick): SaverWords.Said {
         val days = daysUntil(p.release)
-        val countdownFilm = ahead && savedPicks != null && prefs.isReminded(p)
-        ambientTag.text = when {
+        val ahead = savedPicks != null && days != null && days > 0
+        val countdownFilm = ahead && prefs.isReminded(p)
+        val heading = when {
             countdownFilm -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             savedPicks == null -> "GÜNÜN FİLMLERİ"
@@ -3524,34 +3489,10 @@ class MainActivity : Activity() {
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr)
             else -> "ŞU AN SİNEMALARDA"
         }
-        if (savedPicks != null && ahead) bits.add(countdown(p.release))
-        if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-        if (p.year.isNotEmpty()) bits.add(p.year)
-        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
-        ambientMeta.text = bits.joinToString("   ·   ")
+        val facts = SaverWords.facts(p, if (ahead) countdown(p.release) else "")
         // A film you asked to be reminded of: a large countdown instead of its slogan.
-        if (countdownFilm && days != null) {
-            ambientLine.text = if (days == 1) "Yarın vizyonda" else "Vizyona $days gün"
-            ambientLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(64))
-            ambientLine.typeface = ui.font(700)
-            ambientLine.setTextColor(C.TEXT)
-            ambientLine.letterSpacing = -0.02f
-            return
-        }
-        // The film's slogan, large and light; else its own story in two lines.
-        val slogan = p.tagline.trim()
-        if (slogan.isNotEmpty()) {
-            ambientLine.text = slogan
-            ambientLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
-            ambientLine.typeface = ui.font(400)
-            ambientLine.setTextColor(C.TEXT)
-            ambientLine.letterSpacing = -0.01f
-        } else {
-            ambientLine.text = p.overview.trim().ifEmpty { p.reason }
-            ambientLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(22))
-            ambientLine.setTextColor(C.TEXT2)
-            ambientLine.letterSpacing = 0f
-        }
+        if (countdownFilm) return SaverWords.Said(heading, facts, if (days == 1) "Yarın vizyonda" else "Vizyona $days gün", SaverWords.Look.COUNTDOWN)
+        return SaverWords.of(p, heading, facts)
     }
 
     // ---------- Apps dock ----------
@@ -5064,18 +5005,24 @@ class MainActivity : Activity() {
         val onScreen = picks.getOrNull(pickIndex)?.takeIf { it.backdrop.isNotEmpty() }
         // Trailers shown lately wait at the back (SaverMemory).
         val list = (listOfNotNull(onScreen) + SaverMemory.order(prefs, saverFilms())).distinctBy { it.key }
+        onScreen?.let { SaverScenes.first(it) }
         saverTrailerCount = 0
+        saverMissed = 0
+        saverAt = -1
+        saverWords.clear()
+        // The picture bright as a film's own: dark at its foot only, where the words and the clock stand
+        // (as deep as the scene is bright there, [saverOn]), and a little at the screen's edge.
+        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 1400)
+        shade.to(Shades.EDGE, SaverWords.EDGE, 1400)
         if (list.size > 1) {
             savedPicks = picks
             savedIndex = pickIndex
             picks = list
             pickIndex = 0
             showPick()
-        }
+        } else picks.getOrNull(pickIndex)?.let { p -> front?.let(Img::bitmapOf)?.let { saverOn(p, it) } ?: saverWords.say(p, saverSaid(p), 0) }
         content.animate().alpha(0f).setDuration(1400).start()
-        shade.to(Shades.EDGE..Shades.TOP, 0.35f, 1400)
         tintTo(0)
-        picks.getOrNull(pickIndex)?.let { setAmbient(it) }
         ambient.visibility = View.VISIBLE
         ambient.animate().alpha(1f).setStartDelay(600).setDuration(1200).start()
         if (prefs.saverHoldMin > 0) handler.postDelayed(holdRelease, prefs.saverHoldMin * 60000L)
@@ -5105,10 +5052,59 @@ class MainActivity : Activity() {
     private fun saverVolumeKey(event: KeyEvent): Boolean =
         prefs.saverSound == 1 && saverKeys.onKey(event, if (::heroTrailer.isInitialized) heroTrailer else null)
 
+    /** Films in a row whose picture did not come; how deep the foot under the words is now. */
+    private var saverMissed = 0
+    /** The last film asked for when none came: the next turn goes on from there, not from the one that stayed. */
+    private var saverAt = -1
+    private var saverFoot = SaverWords.EDGE
+    /** Films the screensaver has shown: the words' and the clock's place goes by it. */
+    private var saverTurns = 0
+
+    /** [p]'s picture is on the screensaver: now its words come, and its time and its trailer begin (kullanıcı, 24 Aralık). */
+    private fun saverOn(p: Pick, picture: Bitmap) {
+        saverMissed = 0
+        SaverScenes.seen(p)
+        saverFoot = SaverWords.foot(picture)
+        shade.to(Shades.FOOT, saverFoot, 1200)
+        SaverWords.place(saverTurns++).let { (x, y) ->
+            saverWords.standAt(ui.uf(x), ui.uf(y))
+            (ambientClock.parent as View).animate().translationX(ui.uf(x)).translationY(ui.uf(y)).setDuration(2400).start()
+        }
+        saverWords.say(p, saverSaid(p), filmColor())
+        schedule()
+        saverTrailerSoon()
+    }
+
+    /**
+     * The next film's picture does not come: on to the one after it. After three the last one stays a while, its
+     * words with it (with none shown yet, this one's over the dark). Only the pictures may be missing: a trailer
+     * still plays.
+     */
+    private fun saverPassOver() {
+        val stays = saverWords.film
+        if (++saverMissed < if (stays == null) picks.size else SAVER_MISSED) return next()
+        saverMissed = maxOf(saverMissed, SAVER_MISSED)
+        imageToken++
+        saverAt = pickIndex
+        if (stays != null) pickIndex = picks.indexOfFirst { it.key == stays.key }.coerceAtLeast(0)
+        else picks.getOrNull(pickIndex)?.let { saverWords.say(it, saverSaid(it), 0) }
+        schedule()
+        saverTrailerSoon()
+    }
+
+    /** The trailer of the film on the screensaver follows its picture, when it is the trailers' turn. */
+    private fun saverTrailerSoon() {
+        handler.removeCallbacks(saverTrailer)
+        if (!saverTrailersOn()) return
+        if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
+    }
+
     /** The film on the screensaver plays its trailer: silent, 720p (light for the TV), full screen. */
     private fun startSaverTrailer() {
         if (!saverTrailersOn() || !::heroTrailer.isInitialized) return
         val p = picks.getOrNull(pickIndex) ?: return
+        // Its picture is still on the way: the trailer comes after it ([saverOn]).
+        if (saverWords.film?.key != p.key) return
         if (p.homeTrailer.isBlank()) return
         // Shown lately: its picture only, unless every film's trailer was.
         if (!SaverMemory.allow(prefs, picks, p)) return
@@ -5123,8 +5119,7 @@ class MainActivity : Activity() {
                 frame.addView(c, FrameLayout.LayoutParams(-1, -1))
                 saverCard = c
             }
-            val pic = ((if (backA.alpha >= backB.alpha) backA else backB).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            card.show(p, pic, inList(p), ambientTag.text.toString())
+            card.show(p, front?.let(Img::bitmapOf), inList(p), saverWords.heading)
             ambient.animate().cancel()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(450).start()
         }
@@ -5132,7 +5127,7 @@ class MainActivity : Activity() {
         (saverTag ?: SaverNowTag(this, ui).also { t ->
             frame.addView(t, FrameLayout.LayoutParams(-1, -1))
             saverTag = t
-        }).prepare(p, ambientTag.text.toString())
+        }).prepare(p, saverWords.heading)
         // Fragman sesi (Ayarlar › Ekran koruyucu): silent, on the volume key, or with sound.
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
@@ -5154,13 +5149,13 @@ class MainActivity : Activity() {
         ambient.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(if (on) 900L else 600L).start()
         // The trailer plays clean from its first second: no rain or snow, no shade over it.
         weather(!on)
-        shade.to(Shades.BRIGHT, if (on) 0f else boostLevel, if (on) 900L else 600L)
-        if (on) shade.to(Shades.EDGE..Shades.TOP, 0f, 900)
+        shade.to(Shades.EDGE, if (on) 0f else SaverWords.EDGE, if (on) 900L else 600L)
+        shade.to(Shades.FOOT, if (on) 0f else saverFoot, if (on) 900L else 600L)
+        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 600)
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
             content.animate().alpha(0f).setDuration(300).start()
-            shade.to(Shades.EDGE..Shades.TOP, 0.35f, 600)
         }
     }
 
@@ -5205,6 +5200,7 @@ class MainActivity : Activity() {
         saverCard?.hide(now = true)
         saverTag?.hide(now = true)
         idle = false
+        saverAt = -1
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverTrailersUntil = 0L
@@ -5983,7 +5979,7 @@ class MainActivity : Activity() {
     private fun saverFilms(): List<Pick> {
         // Never the trailer of what is all watched ("KAÇIRMA" stood over a film just finished, 23 Aralık).
         val watched = prefs.watched
-        return (countdownFilms() + saverRest()).distinctBy { it.key }.filterNot { WatchMarks.seen(playback, watched, it) }
+        return (countdownFilms() + SaverScenes.order(saverRest())).distinctBy { it.key }.filterNot { WatchMarks.seen(playback, watched, it) }
     }
 
     /** Films you asked to be reminded of, coming within 30 days: first in the screensaver, with a countdown. */
@@ -6169,9 +6165,14 @@ class MainActivity : Activity() {
 
     private fun next() {
         if (picks.isEmpty()) return
-        pickIndex = (pickIndex + 1) % picks.size
+        pickIndex = after(if (saverAt >= 0) saverAt else pickIndex)
+        saverAt = -1
         showPick()
     }
+
+    /** The film after the [i]th; while the screensaver plays trailers, one whose trailer comes. */
+    private fun after(i: Int): Int =
+        if (saverTrailersOn() && saverTurn?.trailers != false) SaverMemory.coming(prefs, picks, i + 1) else (i + 1) % picks.size
 
     /**
      * Rain or snow falls only over the film at the top (or the screensaver's picture): down in the rows
@@ -6235,20 +6236,10 @@ class MainActivity : Activity() {
         if (::heroTrailer.isInitialized) heroTrailer.stop()
         queueHeroTrailer()
         handler.removeCallbacks(saverTrailer)
-        if (saverTrailersOn()) {
-            if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
-        }
         buildProgress()
         schedule()
         loadBackdrop(pickIndex)
         buttons.visibility = View.VISIBLE
-        if (idle) {
-            for (v in listOf(ambientTitle, ambientMeta, ambientLine)) v.animate().alpha(0f).setDuration(400).start()
-            ambientTitle.postDelayed({
-                setAmbient(p)
-                for (v in listOf(ambientTitle, ambientMeta, ambientLine)) v.animate().alpha(1f).setDuration(800).start()
-            }, 420)
-        }
         val bind = {
             tagView.text = when {
                 p.key == resumeKey -> "KALDIĞIN YERDEN"
@@ -6379,15 +6370,18 @@ class MainActivity : Activity() {
         val p = picks.getOrNull(index) ?: return
         imageToken += 1
         val token = imageToken
-        val cached = backdrops[p.backdrop]
+        val path = scene(p)
+        val cached = backdrops[path]
         if (cached != null) {
             showBackdrop(cached)
-            prefetch(index + 1)
+            if (idle) saverOn(p, cached)
+            prefetch(index)
             return
         }
         // A small copy comes first and shows as soft colour; the sharp picture then settles over it.
+        // Not on the screensaver: there the last film stays, with its words, until the next one is sharp.
         var sharp = false
-        if (p.backdrop.isNotEmpty()) Thread {
+        if (p.backdrop.isNotEmpty() && !idle) Thread {
             val small = Net.bitmap("https://image.tmdb.org/t/p/w300${p.backdrop}", 300, true)?.let { Fx.soften(it) }
             runOnUiThread {
                 if (small != null && !sharp && token == imageToken) {
@@ -6397,27 +6391,43 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
-        fetchBackdrop(p.backdrop) { bmp ->
+        fetchBackdrop(path) { bmp ->
             sharp = true
-            if (token == imageToken && bmp != null) showBackdrop(bmp)
-            prefetch(index + 1)
+            // Gone on to another film meanwhile: that one sees to its own neighbour.
+            if (token != imageToken) return@fetchBackdrop
+            if (bmp != null) {
+                showBackdrop(bmp)
+                if (idle) saverOn(p, bmp)
+            } else if (idle) return@fetchBackdrop saverPassOver()
+            prefetch(index)
         }
     }
+
+    /** The picture [p] is shown with: the screensaver takes another of its own each time it comes round. */
+    private fun scene(p: Pick) = if (idle) SaverScenes.of(p) else p.backdrop
 
     /** The film whose soft placeholder is on screen, so its sharp picture fades in without a cut. */
     private var softToken = -1
 
+    /** The picture of the film after the [index]th is read now (on the screensaver its logo too). */
     private fun prefetch(index: Int) {
-        if (picks.isEmpty()) return
-        val p = picks[index % picks.size]
-        if (!backdrops.containsKey(p.backdrop)) fetchBackdrop(p.backdrop) { }
+        if (picks.size < 2) return
+        val p = picks[after(index)]
+        val path = scene(p)
+        if (!backdrops.containsKey(path)) fetchBackdrop(path) { }
+        if (idle) saverWords.ahead(p)
     }
+
+    /** Pictures on their way, and who waits for each: one asked for ahead is not fetched again at its turn. */
+    private val fetching = HashMap<String, ArrayList<(Bitmap?) -> Unit>>()
 
     private fun fetchBackdrop(path: String, done: (Bitmap?) -> Unit) {
         if (path.isEmpty()) {
             done(null)
             return
         }
+        fetching[path]?.let { it.add(done); return }
+        fetching[path] = arrayListOf(done)
         val width = resources.displayMetrics.widthPixels
         val size = Img.homeBackdropSize(width)
         Thread {
@@ -6430,7 +6440,7 @@ class MainActivity : Activity() {
                 ?: if (size != "w1280") Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true, fullColour = Img.homeFullColour) else null
             runOnUiThread {
                 if (bmp != null) backdrops[path] = bmp
-                done(bmp)
+                fetching.remove(path)?.forEach { it(bmp) }
             }
         }.start()
     }
@@ -6453,7 +6463,8 @@ class MainActivity : Activity() {
                 blackout.animate().cancel()
                 blackout.animate().alpha(0f).setDuration(380).start()
             }
-            reveal(bmp)
+            // The film the screensaver begins with is on the screen already: it just goes on.
+            if (idle && front?.let(Img::bitmapOf) === bmp) useFilmColor(bmp) else reveal(bmp)
             return
         }
         // Dip to black, then open on the next film, like a cut in the cinema.

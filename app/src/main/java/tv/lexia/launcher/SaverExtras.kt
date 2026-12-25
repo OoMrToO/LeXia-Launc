@@ -45,6 +45,17 @@ object SaverMemory {
         return fresh + rest.sortedBy { m[it.key] ?: 0L }
     }
 
+    /**
+     * The place in [films], from [from] on, of one whose trailer comes: one that has none, or whose trailer was
+     * seen while others' were not, is passed over while trailers play (TV, 17 Aralık: pictures stood there without
+     * theirs; the home screen's own screensaver too since 25 Aralık).
+     */
+    fun coming(prefs: Prefs, films: List<Pick>, from: Int): Int {
+        val at = from.mod(films.size)
+        val ok = allowed(prefs, films)
+        return films.indices.map { (at + it) % films.size }.firstOrNull { films[it].homeTrailer.isNotBlank() && ok(films[it]) } ?: at
+    }
+
     /** May the screensaver play [p]'s trailer? A resting one only when no film in [films] has a fresh one. */
     /** [allow] for every film at once: the record is read once. */
     fun allowed(prefs: Prefs, films: List<Pick>): (Pick) -> Boolean {
@@ -69,6 +80,41 @@ object SaverMemory {
 
     fun said(p: Pick, added: Boolean): String =
         if (added) "Listene eklendi: ${p.title}" else "Listenden çıkarıldı: ${p.title}"
+}
+
+/**
+ * The pictures the screensaver showed while LeXia runs (kullanıcı, 24 Aralık: "görsellerinin mantığı"): films seen
+ * last wait at the back, so a long evening does not begin with the same ones each time, and a film that comes
+ * round again comes with another of its own scenes. Main thread only.
+ */
+internal object SaverScenes {
+    /** How often each film was shown; the one seen last stands last. */
+    private val times = LinkedHashMap<String, Int>()
+
+    fun seen(p: Pick) {
+        val n = times.remove(p.key) ?: 0
+        times[p.key] = n + 1
+    }
+
+    /** [p] is on the screen already: it goes on with the picture it has. */
+    fun first(p: Pick) { times.remove(p.key) }
+
+    fun order(films: List<Pick>): List<Pick> {
+        if (times.isEmpty()) return films
+        val at = HashMap<String, Int>()
+        for (k in times.keys) at[k] = at.size + 1
+        return films.sortedBy { at[it.key] ?: 0 }
+    }
+
+    /** The picture [p] comes with this time; one chosen by hand ("Resmini seç") always. */
+    fun of(p: Pick): String {
+        val n = times[p.key] ?: 0
+        if (n == 0 || p.looks.size < 2 || Looks.picked(p.kind, p.id) != null) return p.backdrop
+        val all = (listOf(p.backdrop) + p.looks.map { it.path }).distinct()
+        return all[n % all.size]
+    }
+
+    internal fun forget() = times.clear()
 }
 
 /**

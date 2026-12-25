@@ -214,7 +214,7 @@ internal object HomeLook {
         t.text = if (all.isEmpty() || rows(all) <= lines) all else SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }
             .toList().asReversed().firstOrNull { rows(it) <= lines }
             // Not when that is just a word or two of it.
-            ?.takeIf { rows(it) * 2 > lines } ?: all
+            ?.takeIf { it.length > 35 && rows(it) * 2 >= lines } ?: all
     }
 
     /** The yellow IMDb box and the score beside it. */
