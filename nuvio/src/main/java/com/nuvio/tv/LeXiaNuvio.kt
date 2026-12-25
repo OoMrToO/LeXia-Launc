@@ -411,6 +411,11 @@ object LeXiaNuvio {
                 settings.setSubtitleHdrBrightness(HDR_SUB_LEVELS[2])
                 settings.setSubtitleHdrStyleEnabled(true)
             }
+            if (done < 8) {
+                // The player's own "watch this next" at a film's end never shows in LeXia, but it was looked for
+                // near every end, up to eight seconds, and Geri in that time closed the film whatever was open.
+                settings.setPostPlayRecommendationsEnabled(false)
+            }
             if (done >= 1) return@runBlocking
             settings.setPreloadNextEpisodeSources(true)
             settings.setStreamAutoPlayNextEpisodeEnabled(true)
@@ -423,7 +428,7 @@ object LeXiaNuvio {
         marks.edit().putInt("player_defaults", PLAYER_DEFAULTS).apply()
     }
 
-    private const val PLAYER_DEFAULTS = 7
+    private const val PLAYER_DEFAULTS = 8
 
     /** How many connections fetch the next film and the size of each piece ([LeXiaFourK]); written only when it changes. */
     fun setLines(context: Context, count: Int, pieceKb: Int) = kotlinx.coroutines.runBlocking {

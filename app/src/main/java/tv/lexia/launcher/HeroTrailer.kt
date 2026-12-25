@@ -50,8 +50,24 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     /** Called when the trailer ends or fails, so the hero can carry on. */
     var onFinished: (() -> Unit)? = null
 
-    /** The trailer's Turkish subtitle lines as they come (empty between lines); shown only on the full screen. */
+    /**
+     * The trailer's Turkish lines as they come (empty between them, and while they are not to be seen:
+     * [TrailerPrompter]). A page that takes none costs nothing.
+     */
     var onCues: ((List<androidx.media3.common.text.Cue>) -> Unit)? = null
+    private val prompter = TrailerPrompter { onCues?.invoke(it) }
+
+    /** What is known of the trailer playing: from YouTube, else only what the catalogue calls it. */
+    private fun facts() = prompter.facts ?: TrailerFacts("", "", emptyList(), label(current))
+
+    /** The trailer's picture has words written into it (subtitles): nothing over its foot, no moving closer. */
+    val wordsInPicture: Boolean get() = facts().let { it.subtitled || it.foreignWords }
+
+    /** How far over the screen's foot the lines stand at least, a part of its height ([TrailerPrompter.lift]). */
+    val captionLift: Float get() = prompter.lift
+
+    private fun label(id: String): String =
+        film?.let { f -> f.trailers.firstOrNull { it.key == id }?.label ?: StreailerTrailers.cached(f)?.takeIf { it.key == id }?.label }.orEmpty()
 
     /** Called with true when the trailer's first frame shows, false when the picture comes back. */
     var onShowing: ((Boolean) -> Unit)? = null
@@ -69,12 +85,13 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     fun setHeard(on: Boolean) {
         if (onWeb) {
             webHeard = on
+            prompter.heard = on
             web.volume(if (on) SOUND_LEVEL else 0f, if (on) 1_200 else 500)
-            web.subtitles(webCaptions())
             return
         }
         val p = player ?: return
         if (!withSound) return
+        prompter.heard = on
         stage.removeCallbacks(soundUp)
         volumeRise?.cancel()
         volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, if (on) loud(shownSource) else 0f).apply {
@@ -94,7 +111,6 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (onWeb) {
             webHeard = true
             web.volume(SOUND_LEVEL, 2_500)
-            web.subtitles(webCaptions())
             return@Runnable
         }
         val p = player ?: return@Runnable
@@ -125,15 +141,12 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
     /** It waited this long for the rest of it (no internet): the picture stays. */
     private val waitedOut = Runnable { if (waiting) finish(token) }
 
-    /**
-     * YouTube's own captions in the embedded player follow LeXia's rule for its own (SaverActivity,
-     * HeroCinema): shown only while the trailer is silent; never when its sound comes by itself.
-     */
-    private fun webCaptions() = captionsOn(onCues != null, sound, webHeard)
+    /** YouTube's own captions, when LeXia's lines cannot be had ([HeroWeb.youTubesOwn]). */
+    private fun webCaptions() = captionsOn(onCues != null, sound)
 
     /**
-     * An original trailer with no Turkish subtitles at all: the film's Turkish one to play instead
-     * (its key), or null to keep it. Asked once per start, on the main thread (the screensaver).
+     * An original trailer nobody wrote down: the film's Turkish one to play instead (its key), or null
+     * to keep it. Asked once per start, on the main thread (the screensaver).
      */
     var turkishInstead: ((String) -> String?)? = null
 
@@ -181,10 +194,8 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
             val official = if (rejected) try { StreailerTrailers.officialInstead(youtubeId) } catch (_: Exception) { null } else null
             activity.runOnUiThread {
                 if (mine != token || activity.isFinishing) return@runOnUiThread
-                val title = source?.title?.lowercase(java.util.Locale("tr", "TR")).orEmpty()
-                val instead = if (source != null && at == 0L && source.turkishSubtitles == null && !source.turkishAudio &&
-                    "dubla" !in title && "altyaz" !in title) turkishInstead?.invoke(youtubeId) else null
-                if (instead != null && instead != youtubeId) begin(instead)
+                val instead = source?.let { instead(youtubeId, TrailerFacts(it, label(youtubeId)).wordless) }
+                if (instead != null) begin(instead)
                 else if (rejected) official?.let { begin(it) } ?: finish(mine)
                 else if (source != null) play(source, mine)
                 // YouTube asks LeXia to prove it is not a bot (20 Aralık): its embedded player instead.
@@ -195,12 +206,27 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         }
     }
 
+    /** The film's Turkish trailer in place of [id], when this one starts and there is [nothing] to read ([turkishInstead]). */
+    private fun instead(id: String, nothing: Boolean): String? =
+        if (resumeAt == 0L && nothing) turkishInstead?.invoke(id)?.takeIf { it != id } else null
+
     /** The trailer in YouTube's embedded player: silent until shown, the same fade in and out. */
     private fun playWeb(id: String, mine: Int) {
         onWeb = true
         webHeard = false
         webShown = false
         withSound = sound || soundOnKey
+        prompter.heard = sound && !soundOnKey
+        web.onTrailer = told@{ of, told ->
+            if (mine != token || of != id) return@told
+            val facts = told.copy(label = label(id))
+            val other = if (webShown) null else instead(id, facts.wordless)
+            if (other != null) begin(other)
+            else if (onCues != null) prompter.ask(id, facts, web.agent, null) { l ->
+                if (l == null) web.youTubesOwn(id) else web.lines(id, l.lines)
+            }
+        }
+        web.onLine = { of, line -> prompter.due(of, line) }
         web.onPlaying = playing@{ channel ->
             if (mine != token) return@playing
             // Anyone's upload found by a YouTube search: only from an official channel (17 Aralık).
@@ -313,27 +339,18 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
                 val alt = if (texture.alpha == 0f) nextOne(current) else null
                 if (alt != null) begin(alt) else finish(mine)
             }
-
-            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-                if (mine == token) onCues?.invoke(cueGroup.cues)
-            }
         })
+        // Its Turkish lines are LeXia's own ([TrailerWords]), not a track of the video's.
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+        prompter.heard = sound && !soundOnKey
+        if (onCues != null) prompter.ask(current, TrailerFacts(source, label(current)), source.userAgent, { exo.currentPosition }) { l ->
+            // Written down, but nobody would translate it now; not on the screen yet: as with nothing to read.
+            if (l == null && texture.alpha == 0f) instead(current, true)?.let { begin(it) }
+        }
         val item = MediaItem.Builder().setUri(source.video)
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        // Its Turkish subtitles (its own, or YouTube's translation) come along, for the full screen.
-        val hints = HashMap<String, SubtitleHint>()
-        // Not over a dubbed trailer, nor over one whose picture already has Turkish subtitles.
-        val title = source.title.lowercase(java.util.Locale("tr", "TR"))
-        source.turkishSubtitles?.takeUnless { source.turkishAudio || "dubla" in title || "altyaz" in title }?.let { address ->
-            val uri = android.net.Uri.parse(address)
-            hints[uri.toString()] = SubtitleHint("tr", SubtitleText.VTT)
-            item.setSubtitleConfigurations(listOf(
-                MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(SubtitleText.VTT).setLanguage("tr")
-                    .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
-            ))
-            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setPreferredTextLanguage("tr").build()
-        }
-        val sources = DefaultMediaSourceFactory(SubtitleFixDataSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent), hints))
+        val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
         // Without sound only the picture is loaded; with it, YouTube's separate sound track too.
         val picture = sources.createMediaSource(item.build())
         // A single file and an HLS list carry their sound in the picture; else YouTube's separate track
@@ -433,7 +450,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         } else {
             old?.release()
         }
-        onCues?.invoke(emptyList())
+        prompter.stop()
         if (onWeb) {
             if (!waiting && web.view?.alpha?.let { it > 0f } == true) onShowing?.invoke(false)
             waiting = false
@@ -483,11 +500,11 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
          * screen. YouTube has 2K and 4K in VP9/AV1: a TV without their decoder gets 1080p by itself.
          */
         /**
-         * The embedded player's captions: only where the page shows captions ([wanted]), and only
-         * while the trailer is silent (not when its sound comes by itself, [autoSound], nor once the
-         * volume key brought it in, [heard]). LeXia's own captions do the same (SaverActivity, HeroCinema).
+         * YouTube's own captions in the embedded player: only where the page shows lines ([wanted]), and
+         * not on the home screen's trailer, whose sound comes by itself ([autoSound]): they would stand
+         * under the page's own words. The page's script gives a dubbed trailer none.
          */
-        internal fun captionsOn(wanted: Boolean, autoSound: Boolean, heard: Boolean) = wanted && !autoSound && !heard
+        internal fun captionsOn(wanted: Boolean, autoSound: Boolean) = wanted && !autoSound
 
         fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 

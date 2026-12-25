@@ -3,12 +3,33 @@
 // come up whenever it waits or starts again, and go only once it has played 4.2 seconds. Paused, it
 // shows nothing new, and it goes on loading but no longer tells how much; slowed down, it tells. Used by test_heroweb.js and test_trailerpage.js; no device, no network.
 const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const dir = path.join(__dirname, "../app/src/main/java/tv/lexia/launcher");
+
+/** A script kept in a Kotlin file (`const val NAME = """…"""`), with the Kotlin constants in it filled in. */
+function kotlin(file, name) {
+  const text = fs.readFileSync(path.join(dir, file), "utf8");
+  const value = (n) => {
+    const at = text.indexOf(`const val ${n} = `);
+    if (at < 0) throw new Error(`${n} not found in ${file}`);
+    const rest = text.slice(at + `const val ${n} = `.length);
+    if (rest.startsWith('"""')) return rest.slice(3, rest.indexOf('"""', 3)).replace(/\$([A-Z]+)/g, (_, m) => value(m));
+    if (rest.startsWith('"')) return rest.match(/^(?:"[^"]*"\s*\+?\s*)+/)[0].match(/"[^"]*"/g).map((q) => q.slice(1, -1)).join("");
+    return rest.match(/^[\d_]+/)[0].replace(/_/g, "");
+  };
+  return value(name);
+}
 
 const WORDS_MS = 4200;
 const STEP = 50;
 
-/** Runs a page's [script] with a player whose video comes at [rate] seconds a second. */
-function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", title = "Ray Gunn | Official Trailer | Netflix", captions = true, tells = true }) {
+/**
+ * Runs a page's [script] with a player whose video comes at [rate] seconds a second. [inside]: LeXia's own
+ * script runs in YouTube's frame (TubeInside), hides its words and tells where the end screen starts ([end], ms).
+ */
+function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", title = "Ray Gunn | Official Trailer | Netflix", captions = true, tells = true, inside = false, end = 0 }) {
   let now = 0;
   let jobs = [];
   let ids = 0;
@@ -32,12 +53,14 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
     getCurrentTime: () => (yt.old === null ? yt.pos : yt.old), // after a jump it tells the old place until it plays
     getDuration: () => length,
     getVideoLoadedFraction: () => (tells ? yt.toldEnd / length : 0),
-    getVideoData: () => ({ author, title }),
+    getVideoData: () => ({ author, title, video_id: "oAmCTknTA6I" }),
     getPlaybackQuality: () => "hd1080",
     setPlaybackRate(r) { yt.pace = r; },
     getOption: () => (captions ? [{ languageCode: "en", kind: "" }] : []),
-    setOption() {}, loadModule() {}, unloadModule() {},
+    setOption(_, key, v) { if (key === "track") yt.track = v; }, loadModule() {}, unloadModule() { yt.track = null; },
   };
+  const ears = [];
+  const word = (data, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin }));
   const doc = { getElementById: (id) => boxes[id] || null };
   let shownTitle = "";
   Object.defineProperty(doc, "title", {
@@ -56,12 +79,15 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
     YT: { Player: function (id, o) { api = o; return player; } },
     setTimeout: (f, ms) => add(f, ms, 0), clearTimeout: drop,
     setInterval: (f, ms) => add(f, ms, ms), clearInterval: drop,
+    addEventListener: (type, f) => { if (type === "message") ears.push(f); },
   };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   vm.runInContext("onYouTubeIframeAPIReady()", ctx);
+  if (inside) word("lexia|in");
   api.events.onReady({ target: player });
+  if (inside) word(`lexia|oAmCTknTA6I|${end}`);
   /** What the viewer saw: [clock, place in the trailer, YouTube's words on the screen, its sign in the middle, captions in view]. */
   const seen = [];
   const fits = () => Object.values(boxes).some((b) => b.style.height === "100vh");
@@ -86,10 +112,10 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
       if (j.every) j.at = now + j.every; else drop(j.id);
       j.f();
     }
-    if (!covered && (yt.state === 1 || yt.state === 3)) seen.push({ now, pos: yt.pos, state: yt.state, words: yt.words && fits(), sign: yt.words, captions: fits(), volume: yt.muted ? 0 : yt.volume });
+    if (!covered && (yt.state === 1 || yt.state === 3)) seen.push({ now, pos: yt.pos, state: yt.state, words: !inside && yt.words && fits(), sign: !inside && yt.words, captions: fits(), volume: yt.muted ? 0 : yt.volume });
   }
   return {
-    yt, heard, seen, boxes,
+    yt, heard, seen, boxes, word,
     clock: () => now,
     covered: () => covered,
     /** Where the viewer last saw the trailer. */
@@ -111,4 +137,4 @@ function whole(seen) {
   return "";
 }
 
-module.exports = { simulate, whole };
+module.exports = { simulate, whole, kotlin };

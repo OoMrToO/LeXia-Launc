@@ -52,7 +52,7 @@ class TrailerLoudnessTest {
     }
 
     @Test fun behindThePagesTheSameSoftenedLevel() {
-        val loud = TrailerSource("https://v", null, false, "ua", null, 1080, level = 0.5f)
+        val loud = TrailerSource("https://v", null, false, "ua", emptyList(), 1080, level = 0.5f)
         assertEquals(HeroTrailer.loud(null) * 0.5f, HeroTrailer.loud(loud), 0.001f)
     }
 }

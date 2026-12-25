@@ -52,9 +52,11 @@ internal object TrailerAmbience {
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = Gravity.CENTER_VERTICAL
                 row.alpha = 0f
-                row.addView(ui.text(label, 20, Color.argb(220, 255, 255, 255), 600))
-                row.addView(ui.text("  ·  ", 20, Color.argb(100, 255, 255, 255), 400))
-                row.addView(ui.text(value, 20, Color.argb(150, 255, 255, 255), 500))
+                row.addView(ui.text(label, 20, Color.argb(235, 255, 255, 255), 600))
+                row.addView(ui.text("  ·  ", 20, Color.argb(130, 255, 255, 255), 400))
+                row.addView(ui.text(value, 20, Color.argb(200, 255, 255, 255), 500))
+                // It stands on the bare picture: a soft shade of its own under every word.
+                for (i in 0 until row.childCount) (row.getChildAt(i) as TextView).setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(190, 0, 0, 0))
                 rows.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, rowHeight))
             }
             line.background = ui.round(accent, 2)

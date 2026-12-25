@@ -41,6 +41,8 @@ class StreailerTrailersTest {
 
     @After fun tearDown() {
         StreailerTrailers.clearForTests()
+        // This test's answer is not left for the ones after it (TrailerLinesTest played its trailer, 25 Aralık).
+        StreailerTrailers.fetch = { null }
         StreailerTrailers.now = System::currentTimeMillis
         StreailerTrailers.complete = { TmdbDiscover.complete(it) }
     }

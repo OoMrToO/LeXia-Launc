@@ -6,6 +6,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { simulate, whole, kotlin } = require("./youtube_sim.js");
 
 const source = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/HeroWeb.kt"), "utf8");
 function constant(name) {
@@ -18,10 +19,8 @@ const SUBS = constant("SUBS_JS");
 const FLOW = constant("FLOW_JS");
 const PAGE = constant("PAGE_JS");
 
-/** TrailerTrim.JS with its Kotlin numbers filled in. */
-const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
-const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
-  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = ([\\d_]+)`))[1].replace(/_/g, ""));
+const TRIM = kotlin("TrailerTrim.kt", "JS");
+const INSIDE = kotlin("TubeInside.kt", "PAGE_JS");
 
 /** A page as HeroWeb loads it with [first], and a fake YouTube that becomes ready when told. */
 function page(first, start = 0, video = {}) {
@@ -72,9 +71,12 @@ function page(first, start = 0, video = {}) {
     clearInterval: () => { tick = null; },
     setTimeout: (f, ms) => { timers.push(f); waits.push([f, ms]); return waits.length; },
     clearTimeout: (n) => { if (waits[n - 1]) waits[n - 1] = null; },
+    addEventListener: (type, f) => { if (type === "message") ears.push(f); },
   };
+  ctx.window = ctx;
+  const ears = [];
   vm.createContext(ctx);
-  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${FLOW}\n${TRIM}\n${PAGE}`, ctx);
+  vm.runInContext(`var subsOn=false,want={v:'${first}',s:${start}};\n${SUBS}\n${INSIDE}\n${FLOW}\n${TRIM}\n${PAGE}`, ctx);
   return {
     ctx,
     calls,
@@ -85,6 +87,7 @@ function page(first, start = 0, video = {}) {
     state: (n) => { v.state = n; player.opts.events.onStateChange({ target: player, data: n }); },
     v,
     box,
+    word: (data, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin })),
     tick: () => tick && tick(),
     /** The trailer runs on by [sec], its clock and the page's own timers with it. */
     play(sec) {
@@ -366,7 +369,7 @@ test("picked up further on, nothing is passed", () => {
   assert.strictEqual(told(p).length, 1);
 });
 
-test("the others play as they are: distributors, Netflix's card, Box Office Türkiye's old videos", () => {
+test("the others play to their last moment: distributors, Box Office Türkiye's old videos, a card nobody told of", () => {
   for (const video of [{ author: "WarnerBrosTurkey", title: "F1 | Türkçe Alt Yazılı Fragman" }, { author: "Netflix", title: "X | Trailer" },
     { author: "Box Office Türkiye", title: "Ayla - Fragman" }, { author: "Box Office Türkiye", title: "Venom 3'e Bir Bakış | Bilmeniz Gerekenler" }]) {
     const p = playing({ ...video, length: 120 });
@@ -374,9 +377,25 @@ test("the others play as they are: distributors, Netflix's card, Box Office Tür
     assert.strictEqual(told(p).length, 1);
     p.v.now = 100;
     const at = p.play(30);
-    const want = video.author === "Netflix" ? 107.6 : 119.6;
-    assert.ok(Math.abs(at - want) <= 0.15, `${video.title} ended at ${at}`);
+    assert.ok(Math.abs(at - 119.6) <= 0.15, `${video.title} ended at ${at}`);
   }
+});
+
+// kullanıcı, 24 Aralık: "bazı kanallar logo veriyo, bazı fragmanlar erken kapanıyor sonunu göremiyorum".
+test("a page's own card is left out where YouTube's end screen starts; a film still running under it is not cut", () => {
+  for (const [author, want] of [["Netflix", 108.2], ["Apple TV", 108.2], ["WarnerBrosTurkey", 119.6], ["Sony Filmleri Türkiye", 119.6]]) {
+    const p = playing({ author, title: "X | Trailer", length: 120 });
+    p.word("lexia|L6lmu3Sl3EI|108200");
+    p.v.now = 100;
+    const at = p.play(30);
+    assert.ok(Math.abs(at - want) <= 0.15, `${author} ended at ${at}`);
+  }
+  // Another trailer's end screen, or another page's word, says nothing about this one.
+  const p = playing({ author: "Netflix", title: "X | Trailer", length: 120 });
+  p.word("lexia|BBBBBBBBBBB|50000");
+  p.word("lexia|L6lmu3Sl3EI|50000", "https://example.com");
+  p.v.now = 100;
+  assert.ok(Math.abs(p.play(30) - 119.6) <= 0.15);
 });
 
 test("the next trailer in the same player: its logo is passed too", () => {
@@ -393,10 +412,9 @@ test("the next trailer in the same player: its logo is passed too", () => {
 
 // kullanıcı, 24 Aralık (TV fotoğrafı): the trailer stuck, and YouTube's title, "Diğer videolar" and logo
 // stood on the screen. Against the player as it really behaves (youtube_sim.js).
-const { simulate, whole } = require("./youtube_sim.js");
 const box = () => ({ w: { style: { top: "-20vh", height: "140vh" } } });
 const PLAYER = "pl";
-const real = (o = {}) => simulate(`var subsOn=true,want={v:'oAmCTknTA6I',s:0};\n${SUBS}\n${FLOW}\n${TRIM}\n${PAGE}`, { boxes: box(), ...o });
+const real = (o = {}) => simulate(`var subsOn=true,want={v:'oAmCTknTA6I',s:0};\n${SUBS}\n${INSIDE}\n${FLOW}\n${TRIM}\n${PAGE}`, { boxes: box(), ...o });
 
 test("the trailer sticks: the film's picture covers it, and it goes on where it was, with nothing of YouTube's on it", () => {
   const p = real();
@@ -572,4 +590,62 @@ test("waiting on its very last frames, while it melts away, is no wait any more"
   p.yt.busy = 800;
   p.go(3);
   assert.deepStrictEqual(p.said(), ["p", "end"]);
+});
+
+// 24 Aralık: where the TV's web engine allows it, a script of LeXia's own runs inside YouTube's player
+// (TubeInside): its words, logo and other videos are not drawn at all.
+const inside = (o = {}) => real({ inside: true, ...o });
+
+test("with its words hidden inside, the player fits the screen from the start and stays so", () => {
+  const p = inside();
+  assert.strictEqual(p.boxes.w.style.height, "100vh");
+  p.go(10);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  assert.strictEqual(p.boxes.w.style.height, "100vh");
+  p.run("go('BBBBBBBBBBB',0)");
+  assert.strictEqual(p.boxes.w.style.height, "100vh");
+});
+
+test("with its words hidden inside, a blink just stands for a moment, and a longer wait is back at once", () => {
+  const p = inside();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.go(0.8);
+  p.yt.rate = 40;
+  p.go(8);
+  assert.deepStrictEqual(p.said(), ["p"], "a blink is not covered");
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5), "a longer one is");
+  const at = p.at();
+  p.go(4);
+  p.yt.rate = 40;
+  assert.ok(p.until(() => !p.covered(), 2), "back within two seconds of the line's return");
+  p.go(3);
+  assert.strictEqual(whole(p.seen), "");
+  assert.ok(p.at() > at + 2);
+});
+
+test("YouTube's own end does not show inside: the last frame melts away, nothing black over it", () => {
+  const p = playing({ length: 8 });
+  p.word("lexia|in");
+  p.v.now = 8;
+  p.state(0);
+  assert.strictEqual(p.titles.at(-1), "end");
+  assert.notStrictEqual(p.box.style.opacity, 0);
+});
+
+test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could not have them", () => {
+  const p = inside();
+  p.go(14);
+  assert.ok(!p.yt.track || !p.yt.track.languageCode);
+  p.run("tubeSubs=true;subs(pl)");
+  p.go(2);
+  assert.strictEqual(p.yt.track.translationLanguage.languageCode, "tr");
+  p.run("go('BBBBBBBBBBB',0)");
+  p.go(6);
+  assert.ok(!p.yt.track || !p.yt.track.languageCode, "the next one starts without");
 });

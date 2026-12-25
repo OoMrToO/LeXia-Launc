@@ -178,6 +178,45 @@ internal object HomeLook {
     private const val LEAST = 0.74f
     private const val WORD_LEAST = 0.62f
 
+    /**
+     * A film's logo as strong to the eye as the next one (24 Aralık). They come long and thin, square and
+     * everything between; held to one box, a long one was a thread beside the others. Each gets about the
+     * same [weight] (its area), within [wide] × [tall]; one drawn small is not blown up past half as much again.
+     */
+    fun logoSize(w: Int, h: Int, wide: Float, tall: Float, weight: Float): Pair<Int, Int> {
+        val ratio = w.toFloat() / maxOf(1, h)
+        val x = minOf(kotlin.math.sqrt(weight * ratio), wide, minOf(tall * ratio, w * 1.5f))
+        return maxOf(1, Math.round(x)) to maxOf(1, Math.round(x / ratio))
+    }
+
+    /** [b] into [v] by [logoSize]; its sizes in the design's own points. */
+    fun logo(v: ImageView, b: android.graphics.Bitmap, ui: Ui, wide: Int, tall: Int, weight: Int) {
+        val (w, h) = logoSize(b.width, b.height, ui.uf(wide), ui.uf(tall), ui.uf(weight) * ui.uf(1))
+        v.scaleType = ImageView.ScaleType.FIT_CENTER
+        v.layoutParams = v.layoutParams.apply { width = w; height = h }
+        v.setImageBitmap(b)
+    }
+
+    // What ends a sentence: not the point of "Dr.", "J. K." or "1. Dünya Savaşı".
+    private val SENTENCE_END = Regex("""(?<!\d|(?:^|[^\p{L}])\p{Lu}\p{L}{0,2}|Prof)[.!?…]+["”’)]*(?=\s+["“‘(]?[\p{Lu}\d])""")
+
+    /**
+     * [text] into [t], as far as its lines hold whole sentences over [width]: a story broken off in the
+     * middle of one read as a fault (24 Aralık). One whose sentences are too long for that stays whole
+     * and ends in "…". A few text measures, when the words change only.
+     */
+    fun story(t: TextView, text: String, width: Int) {
+        val all = text.trim().replace(Regex("\\s+"), " ")
+        fun rows(part: String) = android.text.StaticLayout.Builder.obtain(part, 0, part.length, t.paint, width)
+            .setLineSpacing(t.lineSpacingExtra, t.lineSpacingMultiplier).setIncludePad(false)
+            .setBreakStrategy(t.breakStrategy).setHyphenationFrequency(t.hyphenationFrequency).build().lineCount
+        val lines = t.maxLines
+        t.text = if (all.isEmpty() || rows(all) <= lines) all else SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }
+            .toList().asReversed().firstOrNull { rows(it) <= lines }
+            // Not when that is just a word or two of it.
+            ?.takeIf { rows(it) * 2 > lines } ?: all
+    }
+
     /** The yellow IMDb box and the score beside it. */
     fun imdb(ui: Ui, score: Double): LinearLayout {
         val box = ui.hbox()

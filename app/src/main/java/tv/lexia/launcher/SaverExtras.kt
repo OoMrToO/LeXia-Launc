@@ -147,10 +147,6 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.maxWidth = ui.u(1400)
-        logo.adjustViewBounds = true
-        logo.maxWidth = ui.u(620)
-        logo.maxHeight = ui.u(170)
-        logo.scaleType = ImageView.ScaleType.FIT_CENTER
         title.gravity = Gravity.CENTER
         title.maxWidth = ui.u(1200)
         title.maxLines = 2
@@ -192,8 +188,11 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         LogoName.name(title, logo)
         logo.setImageDrawable(null)
         if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
-        if (p.logo.isNotEmpty()) Img.load(a, "w500", p.logo, ui.u(620), logo, opaque = false, skipDark = true) { ok ->
-            if (film === p) { if (ok) LogoName.came(title, logo) else LogoName.name(title, logo) }
+        if (p.logo.isNotEmpty()) Img.load(a, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, skipDark = true) { ok ->
+            if (film === p) {
+                Img.bitmapOf(logo)?.takeIf { ok }?.let { HomeLook.logo(logo, it, ui, 760, 230, 105_000) }
+                if (ok) LogoName.came(title, logo) else LogoName.name(title, logo)
+            }
         }
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year)
@@ -283,10 +282,6 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
             intArrayOf(Color.argb(150, 0, 0, 0), Color.argb(60, 0, 0, 0), Color.TRANSPARENT)
         )
         addView(shade, ui.fl(ui.match, ui.u(240), Gravity.TOP))
-        logo.adjustViewBounds = true
-        logo.maxWidth = ui.u(230)
-        logo.maxHeight = ui.u(46)
-        logo.scaleType = ImageView.ScaleType.FIT_START
         title.maxLines = 1
         title.maxWidth = ui.u(520)
         title.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -336,8 +331,9 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         title.visibility = View.VISIBLE
         logo.setImageDrawable(null)
         logo.visibility = View.GONE
-        if (p.logo.isNotEmpty()) Img.load(a, "w300", p.logo, ui.u(230), logo, opaque = false, skipDark = true) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(a, "w300", p.logo, ui.u(260), logo, opaque = false, skipDark = true) { ok ->
             if (ok && film === p) {
+                Img.bitmapOf(logo)?.let { HomeLook.logo(logo, it, ui, 260, 70, 10_600) }
                 logo.visibility = View.VISIBLE
                 title.visibility = View.GONE
             }

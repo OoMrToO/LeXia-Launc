@@ -34,21 +34,55 @@ class TrailerTrimTest {
         }
     }
 
-    @Test fun otherChannelsAreLeftAlone() {
-        for (other in listOf("WarnerBrosTurkey", "UIP Türkiye", "Boxoffice Trailers", "Beyond the Box Office", "")) {
+    /**
+     * kullanıcı, 24 Aralık: "bazı fragmanlar erken kapanıyor, sonunu göremiyorum". The distributors' own
+     * trailers run on under YouTube's end screen: the film's name and "şu tarihte sinemalarda" stand
+     * there (measured on 1251 trailers). Only a page that is known to put its own card there is cut.
+     */
+    @Test fun aFilmStillRunningUnderTheEndScreenIsNeverCut() {
+        for (other in listOf("WarnerBrosTurkey", "Warner Bros.", "UIP Türkiye", "Sony Filmleri Türkiye", "Paramount Pictures",
+            "KanalD", "TRT 1", "puhutv", "Signature Entertainment", "Boxoffice Trailers", "Beyond the Box Office", "Bir Hayran", "")) {
             assertFalse(other, TrailerTrim.framed(other, zelda))
             assertEquals(0L, TrailerTrim.start(other, zelda))
-            assertEquals(0L, TrailerTrim.end(other, zelda, 161_000L, 0L))
-            assertEquals(150_000L, TrailerTrim.end(other, zelda, 161_000L, 150_000L))
+            assertEquals(other, 0L, TrailerTrim.end(other, zelda, 161_000L, 0L))
+            assertEquals(other, 0L, TrailerTrim.end(other, zelda, 161_000L, 150_000L))
         }
         assertTrue(TrailerTrim.framed("Box Office Turkiye", zelda))
     }
 
-    @Test fun netflixsCard() {
-        assertEquals(0L, TrailerTrim.start("Netflix Türkiye", "X | Fragman"))
-        assertEquals(107_600L, TrailerTrim.end("Netflix Türkiye", "X | Fragman", 120_000L, 0L))
-        assertEquals(100_000L, TrailerTrim.end("Netflix", "X", 120_000L, 100_000L))
-        assertEquals(0L, TrailerTrim.end("Netflix", "X", 45_000L, 0L))
+    /** The pages whose own card ("SUBSCRIBE", "Abone Ol", their logo) comes up just where the end screen starts. */
+    @Test fun aPagesOwnCardIsLeftOut() {
+        for (page in listOf("Netflix", "Netflix Türkiye", "Netflix Anime", "Apple TV", "Prime Video", "Amazon Prime Video Türkiye",
+            "HBO Max", "HBO", "Focus Features", "Crunchyroll", "Shudder", "tabii resmi", "Beşiktaş Kültür Merkezi (BKM)", "Özen Film", "MUBI Türkiye")) {
+            assertEquals(page, 110_000L, TrailerTrim.end(page, "X | Fragman", 120_000L, 110_000L))
+            assertEquals(page, 0L, TrailerTrim.start(page, "X | Fragman"))
+            // Short teasers have the card too.
+            assertEquals(page, 30_000L, TrailerTrim.end(page, "X | Teaser", 40_000L, 30_000L))
+        }
+        // Only the page itself, not one with its name inside.
+        assertEquals(0L, TrailerTrim.end("HBO Hayranları", "X", 120_000L, 110_000L))
+    }
+
+    /** Where the end screen starts is not known: some have no card, and their name and date went with the old cut. */
+    @Test fun nothingIsCutWithoutKnowingWhere() {
+        for (page in listOf("Netflix", "Netflix Türkiye", "Apple TV", "Prime Video"))
+            assertEquals(page, 0L, TrailerTrim.end(page, "X | Fragman", 120_000L, 0L))
+    }
+
+    /** A long end screen is the channel's promotion; a short one stands over the show's own title. */
+    @Test fun someOnlyWithALongEndScreen() {
+        assertEquals(100_000L, TrailerTrim.end("atv", "X 5. Bölüm Fragmanı", 120_000L, 100_000L))
+        assertEquals(0L, TrailerTrim.end("atv", "X 5. Bölüm Fragmanı", 120_000L, 114_800L))
+        assertEquals(0L, TrailerTrim.end("Show TV", "X | Fragman", 120_000L, 114_700L))
+        assertEquals(111_000L, TrailerTrim.end("CBS", "X", 120_000L, 111_000L))
+    }
+
+    /** NOW's red "ABONE OL" comes 4 to 5 seconds before the end screen, Kanal 7's card too. */
+    @Test fun aCardThatComesBeforeTheEndScreen() {
+        assertEquals(105_000L, TrailerTrim.end("NOW", "X 8. Bölüm Fragmanı", 120_000L, 108_500L))
+        assertEquals(105_000L, TrailerTrim.end("NOW", "X 8. Bölüm Fragmanı", 120_000L, 0L))
+        assertEquals(110_200L, TrailerTrim.end("Kanal 7", "X Fragman", 120_000L, 115_000L))
+        assertEquals(0L, TrailerTrim.end("NOW", "X", 25_000L, 0L))
     }
 
     /** kullanıcı, 23 Aralık: trailers went before "şu tarihte sinemalarda" could be read. */

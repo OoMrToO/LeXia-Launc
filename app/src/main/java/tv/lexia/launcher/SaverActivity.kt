@@ -132,7 +132,6 @@ class SaverActivity : Activity() {
         captions.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
         captions.visibility = View.GONE
         stage.addView(captions, FrameLayout.LayoutParams(-1, -1))
-        soundKeys.onHeardChanged = { renderCaptions() }
         card = SaverNextCard(this, ui)
         card.onGaveUp = { words.animate().alpha(1f).setDuration(500).start() }
         stage.addView(card, FrameLayout.LayoutParams(-1, -1))
@@ -146,7 +145,9 @@ class SaverActivity : Activity() {
 
     private fun renderCaptions() {
         if (!::captions.isInitialized) return
-        val show = trailerShowing && prefs.saverSound != 2 && !soundKeys.heard && currentCues.isNotEmpty()
+        // Whether they are to be seen is the trailer's (kullanıcı, 25 Aralık: silent always, with its sound only an original one's).
+        val show = trailerShowing && currentCues.isNotEmpty()
+        if (show) TrailerCaptions.place(captions, ui.uf(86), trailer?.captionLift ?: 0f)
         captions.setCues(if (show) currentCues else null)
         captions.visibility = if (show) View.VISIBLE else View.GONE
     }

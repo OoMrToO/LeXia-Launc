@@ -58,6 +58,7 @@ class OfficialTrailerTest {
 
     @After fun tearDown() {
         StreailerTrailers.clearForTests()
+        StreailerTrailers.fetch = { null }
         StreailerTrailers.complete = { TmdbDiscover.complete(it) }
     }
 
