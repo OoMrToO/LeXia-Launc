@@ -670,7 +670,7 @@ private fun TransportPlayButton(
             }
             .focusable()
     ) {
-        Icon(if (isPlaying) pause else play, if (isPlaying) "Durdur" else "Oynat", tint = if (focused) Color(0xFF0B0B0D) else Color.White, modifier = Modifier.size(24.dp))
+        Icon(if (isPlaying) pause else play, if (isPlaying) "Duraklat" else "Oynat", tint = if (focused) Color(0xFF0B0B0D) else Color.White, modifier = Modifier.size(24.dp))
     }
 }
 
