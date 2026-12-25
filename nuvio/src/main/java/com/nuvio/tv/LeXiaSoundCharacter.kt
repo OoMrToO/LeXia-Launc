@@ -18,6 +18,10 @@ import kotlin.math.max
  *   a stereo or downmixed film fills the room; the bass stays in the middle, as mixers keep it.
  * - "dialogue": the middle, where voices sit, comes forward and the sides step back a little.
  *
+ * "Akıllı diyalog" (25 Aralık): all that brings voices forward follows the film ([LeXiaVoiceSense]):
+ * the whole of it while someone speaks, and what is around them steps back a little; once they are
+ * done the music and the effects have their room again.
+ *
  * A few multiplications a sample on the final stereo PCM, no delay (Media3 would not account for
  * one), so nothing the TV feels. Sound sent on untouched to a sound system (passthrough) and more
  * than two channels are not processed. Levels are kept: what is raised is balanced, and a loud
@@ -39,17 +43,28 @@ object LeXiaSoundCharacter {
     /** A processor for one audio sink (each player its own; they all follow [mode]). */
     fun newProcessor(): AudioProcessor = Processor()
 
-    internal class Gains(val mid: Float, val side: Float, val out: Float)
+    /** How loud the middle comes out, the sides (above the bass) and the bass at the sides. */
+    private class Gains(val mid: Float, val side: Float, val bass: Float) {
+        /** [part] of the way from here to [to]. */
+        fun towards(to: Gains, part: Float) =
+            Gains(mid + (to.mid - mid) * part, side + (to.side - side) * part, bass + (to.bass - bass) * part)
+    }
 
-    private val AS_MIXED = Gains(1f, 1f, 1f)
-    private val WIDE = Gains(mid = 1.0f, side = 1.55f, out = 0.92f)
-    private val DIALOGUE = Gains(mid = 1.26f, side = 0.78f, out = 0.88f)
+    /** What a film sounds like while nobody speaks, and while someone does. */
+    private class Character(val quiet: Gains, val talk: Gains)
 
-    /** Mid gain, side gain (above the bass) and output level for [mode]; null as mixed. */
-    internal fun gainsFor(mode: String): Gains? = when (mode) {
+    private val PLAIN = Gains(1f, 1f, 1f)
+    private val AS_MIXED = Character(PLAIN, PLAIN)
+    /** The sides 3.8 dB over the middle; as voices come, most of that goes and they are as loud as mixed. */
+    private val WIDE = Character(Gains(mid = 0.92f, side = 1.426f, bass = 0.92f), Gains(mid = 1f, side = 1.15f, bass = 1f))
+    private val DIALOGUE = Gains(mid = 1.109f, side = 0.686f, bass = 0.88f).let { Character(PLAIN.towards(it, LeXiaSpeakerTone.ALWAYS), it) }
+    /** What "Diyalog netleştirme" and the speaker mode leave of the sides while someone speaks (-1.5 dB). */
+    private const val STEP_BACK = 0.84f
+
+    private fun characterFor(mode: String): Character = when (mode) {
         "wide" -> WIDE
         "dialogue" -> DIALOGUE
-        else -> null
+        else -> AS_MIXED
     }
 
     /** The highest a sample may go. */
@@ -68,8 +83,13 @@ object LeXiaSoundCharacter {
         private var rate = 0
         private var lowSide = 0f
         private var lowCoef = 0f
-        // Ramped from the last gains so a change is never a jump.
-        private var gains = AS_MIXED
+        private val sense = LeXiaVoiceSense()
+        /** How surely someone speaks (0 to 1), as the sound follows it: gliding, never at once. */
+        private var talk = 0f
+        // The gains now: each piece starts from the last one's, so a change is never a jump.
+        private var mid = 1f
+        private var side = 1f
+        private var bass = 1f
         // The piece being worked on, as the film's samples and as middle and side.
         private var floats = FloatArray(0)
         private var shorts = ShortArray(0)
@@ -84,7 +104,7 @@ object LeXiaSoundCharacter {
             }
         }
 
-        override fun isActive(): Boolean = super.isActive() && (gainsFor(mode) != null || speaker || voiceDb > 0)
+        override fun isActive(): Boolean = super.isActive() && (characterFor(mode) !== AS_MIXED || speaker || voiceDb > 0)
 
         /** Each step goes over the whole piece at once: several times lighter than sample by sample (24 Aralık). */
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -97,8 +117,6 @@ object LeXiaSoundCharacter {
                 sides.configure(r)
                 lowCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / r).toFloat()
             }
-            // "dialogue" already brings the voices of the middle forward: not twice.
-            tone.set(r, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0)
             inputBuffer.order(ByteOrder.nativeOrder())
             output.order(ByteOrder.nativeOrder())
             val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -107,6 +125,11 @@ object LeXiaSoundCharacter {
             if (m.size < n) { m = FloatArray(n); s = FloatArray(n) }
             if (float) readFloat(inputBuffer, n) else read16(inputBuffer, n)
             inputBuffer.position(inputBuffer.position() + n * frameBytes)
+            sense.hear(m, s, n, r)
+            val most = n / (LeXiaSpeakerTone.RAMP_S * r)
+            talk += (sense.talk - talk).coerceIn(-most, most)
+            // "dialogue" already brings the voices of the middle forward: not twice.
+            tone.set(r, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0, talk)
             tone.run(m, s, n)
             character(n)
             hold(n)
@@ -144,27 +167,32 @@ object LeXiaSoundCharacter {
 
         /** The film's character: the middle, the side above the bass, and the level of both. */
         private fun character(n: Int) {
-            val from = gains
-            val to = gainsFor(mode) ?: AS_MIXED
-            if (from === to && to === AS_MIXED) return
-            gains = to
-            var a = from.mid * from.out
-            var high = from.side * from.out
-            var low = from.out - high
-            val da = (to.mid * to.out - a) / n
-            val dHigh = (to.side * to.out - high) / n
-            val dLow = (to.out - to.side * to.out - low) / n
+            val to = characterFor(mode)
+            val back = if (voiceDb > 0 && to !== DIALOGUE) STEP_BACK else 1f
+            val midTo = to.quiet.mid + (to.talk.mid - to.quiet.mid) * talk
+            val sideTo = to.quiet.side + (to.talk.side * back - to.quiet.side) * talk
+            val bassTo = to.quiet.bass + (to.talk.bass - to.quiet.bass) * talk
+            if (mid == 1f && side == 1f && bass == 1f && midTo == 1f && sideTo == 1f && bassTo == 1f) return
+            var a = mid
+            var high = side
+            var low = bass - side
+            val da = (midTo - a) / n
+            val dHigh = (sideTo - high) / n
+            val dLow = (bassTo - sideTo - low) / n
+            mid = midTo
+            side = sideTo
+            bass = bassTo
             val m = m; val s = s
             val coef = lowCoef
-            var bass = lowSide
+            var deep = lowSide
             for (i in 0 until n) {
                 a += da; high += dHigh; low += dLow
                 val x = s[i]
-                bass += coef * (x - bass)
+                deep += coef * (x - deep)
                 m[i] *= a
-                s[i] = x * high + bass * low
+                s[i] = x * high + deep * low
             }
-            lowSide = bass
+            lowSide = deep
         }
 
         /**
@@ -180,7 +208,7 @@ object LeXiaSoundCharacter {
                 if (p > top) top = p
             }
             if (top <= CEILING && atRest) return
-            val least = 1f / max(gains.side, 1f)
+            val least = mid / max(side, mid)
             var g = 1f
             var w = 1f
             for (i in 0 until n) {
@@ -220,6 +248,8 @@ object LeXiaSoundCharacter {
 
         override fun onFlush() {
             lowSide = 0f
+            sense.reset()
+            talk = 0f
             tone.reset()
             limiter.reset()
             sides.reset()
@@ -228,7 +258,7 @@ object LeXiaSoundCharacter {
 
         override fun onReset() {
             onFlush()
-            gains = AS_MIXED
+            mid = 1f; side = 1f; bass = 1f
         }
     }
 

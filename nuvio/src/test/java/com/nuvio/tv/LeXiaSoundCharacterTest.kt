@@ -77,13 +77,31 @@ class LeXiaSoundCharacterTest {
         for (i in 0 until bass.size / 2) assertEquals(bass[2 * i], bass[2 * i + 1], 1e-6f)
     }
 
-    @Test fun dialogueBringsTheMiddleForward() {
-        val voice = run("dialogue", tone(1000.0), tone(1000.0))
-        val edge = run("dialogue", tone(1000.0), { i -> -tone(1000.0)(i) })
-        val tail = voice.size / 2
-        val mid = (tail until voice.size).map { abs(voice[it]) }.average()
-        val sides = (tail until edge.size).map { abs(edge[it]) }.average()
-        assertTrue("voice $mid vs side $sides", mid > sides * 1.3)
+    /** How much louder a faint tone of [hz] comes out, in the middle or at the [sides], while someone is [talking] or not. */
+    private fun heard(mode: String, hz: Double, talking: Boolean, sides: Boolean = false): Double {
+        val voice = { i: Int -> if (talking) LikeSpeech.at(i) else 0f }
+        val faint = tone(hz, 0.02f)
+        val out = run(mode, { i -> voice(i) + faint(i) }, { i -> voice(i) + if (sides) -faint(i) else faint(i) }, frames = 96_000)
+        return levelAt(hz, out, sides) / 0.02
+    }
+
+    @Test fun dialogueBringsTheMiddleForwardWhileSomeoneSpeaks() {
+        val voice = heard("dialogue", 1000.0, talking = true)
+        val sides = heard("dialogue", 1000.0, talking = true, sides = true)
+        assertTrue("voice $voice vs side $sides", voice > sides * 1.5)
+        // Nobody speaks: the music keeps most of its room.
+        val musicSides = heard("dialogue", 1000.0, talking = false, sides = true)
+        assertTrue("music at the sides $musicSides", musicSides > sides * 1.2)
+        val music = heard("dialogue", 1000.0, talking = false)
+        assertTrue("its middle $music", music < voice * 0.96 && music > 1.0)
+    }
+
+    @Test fun aWideFilmDrawsInALittleWhileSomeoneSpeaks() {
+        val open = heard("wide", 2000.0, talking = false, sides = true)
+        assertTrue("open $open", open in 1.38..1.45)
+        val speaking = heard("wide", 2000.0, talking = true, sides = true)
+        assertTrue("speaking $speaking", speaking in 1.05..1.25)
+        assertTrue("the voice", heard("wide", 500.0, talking = true) > heard("wide", 500.0, talking = false) * 1.05)
     }
 
     /** The loudness (rms) of the last half second of [out]. */
@@ -103,14 +121,45 @@ class LeXiaSoundCharacterTest {
         assertTrue("clear ${gainAt(3200.0)}", gainAt(3200.0) in 1.25..1.4)
     }
 
-    @Test fun voicesComeUpOnlyInAStereoFilm() {
+    /** "Akıllı diyalog" (25 Aralık): all of it while someone speaks, a part of it when a quiet line could be missed. */
+    @Test fun voicesComeUpWhileSomeoneSpeaks() {
         LeXiaSoundCharacter.voiceDb = 6
-        assertEquals(1.0, gainAt(1500.0), 0.01)
         LeXiaSoundCharacter.stereoSource = true
-        assertTrue("voice ${gainAt(1500.0)}", gainAt(1500.0) in 1.9..2.05)
-        // The edges stay as they are.
-        val edge = run("", tone(1500.0, 0.1f), { i -> -tone(1500.0, 0.1f)(i) }, frames = 48000)
-        assertEquals(0.1 / kotlin.math.sqrt(2.0), level(edge), 0.001)
+        val speaking = heard("", 1500.0, talking = true)
+        assertTrue("speaking $speaking", speaking in 1.9..2.05)
+        val music = heard("", 1500.0, talking = false)
+        assertTrue("music $music", music in 1.3..1.5)
+        // A 5.1 film has its own voice channel, raised in the mix.
+        LeXiaSoundCharacter.stereoSource = false
+        assertEquals(1.0, heard("", 1500.0, talking = true), 0.01)
+    }
+
+    @Test fun theSidesStepBackALittleWhileSomeoneSpeaks() {
+        LeXiaSoundCharacter.voiceDb = 3
+        for (stereo in listOf(true, false)) {
+            LeXiaSoundCharacter.stereoSource = stereo
+            val speaking = heard("", 2000.0, talking = true, sides = true)
+            assertTrue("speaking $speaking", speaking in 0.8..0.88)
+            assertEquals("nobody speaks", 1.0, heard("", 2000.0, talking = false, sides = true), 0.005)
+        }
+        // Without "Diyalog netleştirme" and the speaker mode, nothing is touched at all.
+        LeXiaSoundCharacter.voiceDb = 0
+        assertEquals(1.0, heard("", 2000.0, talking = true, sides = true), 0.0001)
+    }
+
+    /** What follows the voice glides: a tone under it is never cut by a step. */
+    @Test fun nothingJumpsWhenSomeoneStartsToSpeak() {
+        LeXiaSoundCharacter.voiceDb = 6
+        LeXiaSoundCharacter.stereoSource = true
+        val under = tone(100.0, 0.05f)
+        val said = { i: Int -> if (i < 48_000) 0f else LikeSpeech.at(i - 48_000) }
+        for (mode in listOf("", "wide", "dialogue")) for (piece in listOf(40, 1024, 6000)) {
+            val out = run(mode, { i -> said(i) + under(i) }, { i -> said(i) - under(i) }, frames = 96_000, pieces = List(2_400) { piece })
+            // The sides hold only the tone: its steepest step is 0.00131 of full scale a sample at most, times the widest gain.
+            var step = 0f
+            for (i in 4_801 until 96_000) step = maxOf(step, abs((out[2 * i] - out[2 * i + 1]) - (out[2 * i - 2] - out[2 * i - 1])) / 2)
+            assertTrue("$mode in pieces of $piece: $step", step < 0.05f * 2 * Math.PI.toFloat() * 100 / 48000 * 1.5f)
+        }
     }
 
     @Test fun aLoudSceneIsHeldNotCut() {
@@ -202,12 +251,12 @@ class LeXiaSoundCharacterTest {
         assertTrue(run16("wide", 4_800, { Short.MAX_VALUE }, { Short.MIN_VALUE }).all { it in -32768..32767 })
     }
 
-    /** How loud a tone of [hz] is in the middle of [out] (last half). */
-    private fun middleAt(hz: Double, out: FloatArray): Double {
+    /** How loud a tone of [hz] is in the middle of [out], or at its [sides] (last half). */
+    private fun levelAt(hz: Double, out: FloatArray, sides: Boolean = false): Double {
         val n = out.size / 4
         var a = 0.0; var b = 0.0
         for (i in n until 2 * n) {
-            val x = (out[2 * i] + out[2 * i + 1]) / 2.0
+            val x = (out[2 * i] + (if (sides) -out[2 * i + 1] else out[2 * i + 1])) / 2.0
             a += x * sin(2 * Math.PI * hz * i / 48000)
             b += x * kotlin.math.cos(2 * Math.PI * hz * i / 48000)
         }
@@ -218,8 +267,8 @@ class LeXiaSoundCharacterTest {
         // A voice in the middle, effects at the sides that go over full scale once opened.
         val voice = tone(500.0, 0.3f)
         val around = tone(2000.0, 0.6f)
-        val quiet = middleAt(500.0, run("wide", voice, voice, frames = 48000))
-        val loud = middleAt(500.0, run("wide", { i -> voice(i) + around(i) }, { i -> voice(i) - around(i) }, frames = 48000))
+        val quiet = levelAt(500.0, run("wide", voice, voice, frames = 48000))
+        val loud = levelAt(500.0, run("wide", { i -> voice(i) + around(i) }, { i -> voice(i) - around(i) }, frames = 48000))
         assertEquals(quiet, loud, quiet * 0.02)
     }
 

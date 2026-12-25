@@ -917,7 +917,8 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Diyalog netleştirme",
-                "Konuşmalar müziğin ve efektlerin önüne çıkar (5.1 seste konuşma kanalı, stereo seste konuşma tonları yükseltilir). Yeni oynatıcıda çalışır.",
+                "Biri konuşmaya başlayınca sesi öne çıkar, arkadaki müzik ve efektler hafifçe geri çekilir; konuşma bitince geri gelirler. " +
+                    "Yeni oynatıcıda çalışır.",
                 listOf(0, 3, 6), listOf("Kapalı", "Hafif (+3 dB)", "Güçlü (+6 dB)"),
                 { shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } } },
                 { saveLater("dialogue", it) { LeXiaNuvio.setDialogueBoost(applicationContext, it); fitSound() } }

@@ -9,7 +9,7 @@ import kotlin.math.sqrt
  * The tone work of "TV hoparlörü modu" and of "Diyalog netleştirme" on stereo films (22 Aralık), on
  * a piece of stereo sound as middle and side: what small speakers cannot play is taken off the
  * bottom, the consonants come up a little, and on a stereo film the voice band of the middle comes
- * up. The peaks this makes are held at the very end ([LeXiaSoundCharacter]). No delay; at most three
+ * up while someone speaks ([LeXiaVoiceSense]). The peaks this makes are held at the very end ([LeXiaSoundCharacter]). No delay; at most three
  * small filters, each over the whole piece in one go.
  */
 internal class LeXiaSpeakerTone {
@@ -25,8 +25,8 @@ internal class LeXiaSpeakerTone {
     private var voiceTo = 0f
     private var step = 0f
 
-    /** Before each piece: what is wanted now. [voiceDb] 0: the voices as mixed. */
-    fun set(sampleRate: Int, speaker: Boolean, voiceDb: Int) {
+    /** Before each piece: what is wanted now. [voiceDb] 0: the voices as mixed; [talk]: how surely someone speaks (0 to 1). */
+    fun set(sampleRate: Int, speaker: Boolean, voiceDb: Int, talk: Float) {
         if (rate != sampleRate) {
             rate = sampleRate
             val r = sampleRate.toDouble()
@@ -40,7 +40,7 @@ internal class LeXiaSpeakerTone {
             voice.peak(VOICE_HZ, 0.6, voiceDb.toDouble(), sampleRate.toDouble())
         }
         speakerTo = if (speaker) 1f else 0f
-        voiceTo = if (voiceDb > 0) 1f else 0f
+        voiceTo = if (voiceDb > 0) ALWAYS + (1 - ALWAYS) * talk else 0f
     }
 
     /** [n] frames of the middle [m] and the side [s], worked on where they are. */
@@ -139,13 +139,16 @@ internal class LeXiaSpeakerTone {
         fun reset() { z1 = 0f; z2 = 0f; w1 = 0f; w2 = 0f }
     }
 
-    private companion object {
-        /** Below this a TV's small speakers only rattle. */
-        const val LOW_HZ = 70.0
-        const val CLEAR_HZ = 3200.0
-        const val CLEAR_DB = 2.5
-        const val VOICE_HZ = 1500.0
+    internal companion object {
+        /** So much of what lifts the voices stays when nobody seems to speak: a quiet line can be missed. */
+        const val ALWAYS = 0.4f
+        /** What follows the film glides this long from none to all of it. */
         const val RAMP_S = 0.2f
+        /** Below this a TV's small speakers only rattle. */
+        private const val LOW_HZ = 70.0
+        private const val CLEAR_HZ = 3200.0
+        private const val CLEAR_DB = 2.5
+        private const val VOICE_HZ = 1500.0
 
         fun towards(now: Float, to: Float, step: Float) = if (now < to) minOf(to, now + step) else maxOf(to, now - step)
     }
