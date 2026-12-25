@@ -1212,6 +1212,7 @@ class DetailActivity : Activity() {
         if (film.id <= 0) return
         val asked = film
         Thread {
+            Perf.belowScreen()
             val x = try { TmdbDiscover.extras(asked.kind, asked.id) } catch (e: Exception) { null } ?: return@Thread
             runOnUiThread {
                 if (isFinishing || isDestroyed || film.key != asked.key) return@runOnUiThread
@@ -1593,6 +1594,7 @@ class DetailActivity : Activity() {
     private fun enrichSeason(number: Int) {
         if (!turkishSeasons.add(number)) return
         Thread {
+            Perf.belowScreen()
             val turkish = try { MediaAddonRepository(this).tmdbSeason(film.id, number) } catch (_: Exception) { emptyMap() }
             // Episodes TMDB has no Turkish name or summary for: the add-on's English ones, put into
             // Turkish by Gemini once a season (Smart; kept on the TV).
@@ -2309,13 +2311,13 @@ class DetailActivity : Activity() {
             val episode = continueEpisode
             if (episode.isEmpty() || episode == sourcesReadiedFor) return@Runnable
             sourcesReadiedFor = episode
-            Thread { try { Housekeeping.findEpisodeSources(app, p, episode) } catch (_: Exception) {} }.start()
+            Thread { Perf.belowScreen(); try { Housekeeping.findEpisodeSources(app, p, episode) } catch (_: Exception) {} }.start()
             // Its subtitles too, so the episode starts with them (SubtitleCache).
             SubtitleCache.warm(app, "series", episode)
         } else {
             if (sourcesReadiedFor.isNotEmpty() || isUpcoming() || cinemaState == "soon") return@Runnable
             sourcesReadiedFor = p.key
-            Thread { try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
+            Thread { Perf.belowScreen(); try { Housekeeping.findSources(app, p) } catch (_: Exception) {} }.start()
             SubtitleCache.warm(app, "movie", p.imdbId.ifBlank { "tmdb:${p.id}" })
         }
     }
@@ -2402,6 +2404,7 @@ class DetailActivity : Activity() {
         if (Fx.lite || film.id <= 0 || scenes.isNotEmpty()) return
         val p = film
         Thread {
+            Perf.belowScreen()
             val found = try { TmdbDiscover.scenes(p) } catch (_: Exception) { emptyList() }
             runOnUiThread {
                 if (isFinishing || isDestroyed || found.isEmpty() || seasonChosen) return@runOnUiThread
@@ -2411,6 +2414,9 @@ class DetailActivity : Activity() {
             }
         }.start()
     }
+
+    /** The scene on the page drawing nearer: it rests while another page is in front. */
+    private var sceneMove: android.animation.Animator? = null
 
     /**
      * Film sayfasında sahne resimleri yavaşça değişir: every [SCENE_MS] the next scene fades in over
@@ -2443,14 +2449,17 @@ class DetailActivity : Activity() {
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(SCENE_FADE).start()
             suit(Img.bitmapOf(target)?.let(shade::need), SCENE_FADE)
-            android.animation.ObjectAnimator.ofPropertyValuesHolder(
+            sceneMove = android.animation.ObjectAnimator.ofPropertyValuesHolder(
                 target,
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f),
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.05f)
             ).apply {
                 duration = SCENE_MS + SCENE_FADE
                 interpolator = android.view.animation.LinearInterpolator()
-            }.start()
+                start()
+                // It came in after the page was left.
+                if (!front) pause()
+            }
             // The one before fades out only once the new one has come in.
             other?.let { o -> o.postDelayed({ if (sceneFront == i) o.alpha = 0f }, SCENE_FADE) }
             sceneFront = i
@@ -2461,6 +2470,7 @@ class DetailActivity : Activity() {
     private fun completeFromTmdb(originsOnly: Boolean = false) {
         val before = film
         Thread {
+            Perf.belowScreen()
             val full = if (originsOnly) (try { TmdbDiscover.origins(before) } catch (e: Exception) { null } ?: before)
             else (try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: before)
                 .let { try { TmdbDiscover.learn(it) } catch (e: Exception) { it } }
@@ -2538,6 +2548,7 @@ class DetailActivity : Activity() {
         stopPageTrailer()
         leaveMood(now = true)
         back.removeCallbacks(sceneTurn)
+        sceneMove?.pause()
     }
 
     override fun onDestroy() {
@@ -2550,6 +2561,7 @@ class DetailActivity : Activity() {
     override fun onResume() {
         super.onResume()
         front = true
+        sceneMove?.resume()
         queuePageTrailer()
         if (::frame.isInitialized) { frame.removeCallbacks(everyMinute); everyMinute.run() }
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
@@ -2605,6 +2617,7 @@ class DetailActivity : Activity() {
         val app = applicationContext
         val p = film
         Thread {
+            Perf.belowScreen()
             val found = try { Housekeeping.findSources(app, p).isNotEmpty() } catch (_: Exception) { false }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -2619,6 +2632,7 @@ class DetailActivity : Activity() {
     /** Whether the film is on pick.json's "Sinemada" or "Yakında" list (read once, off the main thread). */
     private fun loadCinemaState() {
         Thread {
+            Perf.belowScreen()
             val lists = cinemaLists(this) ?: return@Thread
             val state = when (film.key) {
                 in lists.first -> "now"

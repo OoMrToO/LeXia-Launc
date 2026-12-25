@@ -37,6 +37,7 @@ internal object Housekeeping {
         val app = ctx.applicationContext
         val dir = app.cacheDir
         Thread {
+            Perf.belowScreen()
             forgetLiveTv(app)
             try {
                 val files = dir.walkBottomUp().filter { it.isFile && it.name != "update.apk" }.toList()
@@ -74,6 +75,7 @@ internal object Housekeeping {
         if (LeXiaCinema.playing || System.currentTimeMillis() - prefs.reposRefreshedAt < REFRESH_MS) return
         if (!refreshing.compareAndSet(false, true)) return
         Thread {
+            Perf.belowScreen()
             try {
                 val repo = NuvioJsRepository(app)
                 val all = repo.installedRepositories()
@@ -109,6 +111,7 @@ internal object Housekeeping {
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         if (!prefs.warmPictures || prefs.picturesWarmed == today || LeXiaCinema.playing || !warming.compareAndSet(false, true)) return
         Thread {
+            Perf.belowScreen()
             try {
                 val o = PickFile.json(app) ?: throw IllegalStateException()
                 val posters = LinkedHashSet<String>()
@@ -141,6 +144,7 @@ internal object Housekeeping {
         val app = ctx.applicationContext
         if (LeXiaCinema.playing || !marking.compareAndSet(false, true)) return
         Thread {
+            Perf.belowScreen()
             try {
                 val prefs = Prefs(app)
                 val kept = prefs.watchlist + prefs.myLists.flatMap { it.second } + WatchHistory(app).entries().map { it.pick }
@@ -159,6 +163,7 @@ internal object Housekeeping {
         stop = false
         if (LeXiaCinema.playing || !prefetching.compareAndSet(false, true)) return
         Thread {
+            Perf.belowScreen()
             try {
                 val prefs = Prefs(app)
                 val addons = MediaAddonRepository(app)
@@ -266,8 +271,8 @@ internal object Housekeeping {
     fun warmSources(ctx: Context) {
         if (sourcesWarm.get()) return
         val app = ctx.applicationContext
-        Perf.later("sourcesWarm") {
-            if (!hasSources(app) || !sourcesWarm.compareAndSet(false, true)) return@later
+        Perf.fetch("sourcesWarm") {
+            if (!hasSources(app) || !sourcesWarm.compareAndSet(false, true)) return@fetch
             val urls = MediaAddonRepository(app).installedAddons().filter { it.enabled }.map { it.baseUrl }
             runBlocking { LeXiaNuvio.warmSources(app, urls) }
         }

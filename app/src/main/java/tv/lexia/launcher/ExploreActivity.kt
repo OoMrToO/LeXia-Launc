@@ -142,7 +142,7 @@ class ExploreActivity : Activity() {
             val app = ctx.applicationContext
             // On the quiet lane, once at a time: coming home often does not read the list again and again.
             Perf.later("explore-list") { parsed(app) }
-            Perf.later("rising") { TmdbDiscover.loadRising() }
+            Perf.fetch("rising") { TmdbDiscover.loadRising() }
         }
 
         /** A genre's two colours (dark, bright), for its tile here and in the search page. */

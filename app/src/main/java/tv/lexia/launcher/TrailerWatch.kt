@@ -78,6 +78,7 @@ internal object TrailerWatch {
         if (System.currentTimeMillis() - old.optLong("at") < DAY_MS) return
         busy = true
         Thread {
+            Perf.belowScreen()
             try {
                 val titles = watched(Prefs(app), SeriesMemory(MediaPlaybackStore(app)))
                 val ids = old.optJSONObject("ids") ?: JSONObject()

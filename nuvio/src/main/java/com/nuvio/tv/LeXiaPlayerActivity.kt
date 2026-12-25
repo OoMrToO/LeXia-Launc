@@ -1276,9 +1276,10 @@ class LeXiaPlayerActivity : ComponentActivity() {
             kotlinx.coroutines.delay(1_500)
             while (true) {
                 copyPicture()?.let { b ->
-                    val soft = try {
-                        com.nuvio.tv.ui.util.BlurTransformation(6).transform(b, coil3.size.Size.ORIGINAL)
-                    } catch (_: Exception) { b }
+                    // Off the main thread: worked out there every four seconds, all through the film.
+                    val soft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        try { com.nuvio.tv.ui.util.BlurTransformation(6).transform(b, coil3.size.Size.ORIGINAL) } catch (_: Exception) { b }
+                    }
                     still = soft.asImageBitmapSafe()
                 }
                 kotlinx.coroutines.delay(4_000)
