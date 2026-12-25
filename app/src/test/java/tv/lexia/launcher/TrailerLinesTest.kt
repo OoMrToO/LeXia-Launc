@@ -25,9 +25,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.net.InetAddress
 import java.time.Duration
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A trailer's Turkish lines on the screens (24–25 Aralık): behind the home screen and in the screensaver
@@ -42,21 +45,32 @@ class TrailerLinesTest {
     private val film = javaClass.getResourceAsStream("/oynatma/betimleme.mkv")!!.readBytes()
     private val server = MockWebServer()
     private val asked = Collections.synchronizedList(ArrayList<String>())
+    /** While it is set no text is given out: what happens in the meantime can be looked at. */
+    @Volatile private var held: CountDownLatch? = null
+    /** The film waits for its text: a busy machine must not play a line before it is there. */
+    @Volatile private var textFirst: CountDownLatch? = null
 
     @Before fun ready() {
+        // The clock goes only as the test lets it: an animation run through in one step took it 2,2 s further, the
+        // film ran after it, and a line of two seconds was over before anyone looked (pr-build, 25 Aralık).
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 asked += path
+                held?.await(20, TimeUnit.SECONDS)
                 // YouTube's own translation is refused, as it mostly is.
                 if ("tlang" in path) return MockResponse().setResponseCode(429)
                 if (path.startsWith("/film")) {
+                    textFirst?.await(20, TimeUnit.SECONDS)
                     val from = Regex("bytes=(\\d+)-").find(request.getHeader("Range").orEmpty())?.groupValues?.get(1)?.toInt() ?: 0
                     return MockResponse().setResponseCode(if (from > 0) 206 else 200).setHeader("Accept-Ranges", "bytes")
                         .apply { if (from > 0) setHeader("Content-Range", "bytes $from-${film.lastIndex}/${film.size}") }
                         .setBody(Buffer().write(film, from, film.size - from))
                 }
+                textFirst?.countDown()
                 return MockResponse().setBody("""{"events":[{"tStartMs":500,"dDurationMs":2000,"segs":[{"utf8":"Kim o?"}]},{"tStartMs":2500,"dDurationMs":60000,"segs":[{"utf8":"Benim."}]}]}""")
             }
         }
@@ -70,6 +84,8 @@ class TrailerLinesTest {
     @After fun tearDown() {
         blocked.setLong(YouTubeStreams, 0L)
         server.shutdown()
+        ShadowChoreographer.setPaused(false)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
     }
 
     private fun until(ms: Long, done: () -> Boolean): Boolean {
@@ -123,6 +139,7 @@ class TrailerLinesTest {
     }
 
     @Test fun anOriginalTrailersLinesAreSeenWithTheSoundToo() {
+        textFirst = CountDownLatch(1)
         val t = hero(pick("AAAAAAAAAA1" to "Orijinal fragman")) { soundOnKey = true }
         t.plays(source("F1 | Official Trailer", own))
         assertTrue("its line", until(20_000) { lines == "Kim o?" })
@@ -136,6 +153,7 @@ class TrailerLinesTest {
 
     /** kullanıcı, 25 Aralık: "dublajlı film fragmanında sessizdeyken … sesi açınca gelmesi mantıklı olmaz". */
     @Test fun aDubbedTrailersLinesAreForTheSilence() {
+        textFirst = CountDownLatch(1)
         val t = hero(pick("AAAAAAAAAA2" to "Türkçe dublaj fragman")) { soundOnKey = true }
         t.plays(source("Deneme | Türkçe Dublajlı Fragman", own, heard))
         assertTrue("silent: its line", until(20_000) { lines == "Kim o?" })
@@ -256,6 +274,7 @@ class TrailerLinesTest {
     private val SubtitleView.said: String get() = field<List<Cue>>("cues").joinToString { it.text.toString() }
 
     @Test fun theTrailerPageShowsThem() = page(pick("AAAAAAAAAB1" to "Orijinal fragman")) { page ->
+        textFirst = CountDownLatch(1)
         page.call("playNative", source("F1 | Official Trailer", own), 0)
         assertTrue("its line", until(20_000) { page.seen == "Kim o?" })
         assertTrue(page.field("hasSubtitles"))
@@ -286,9 +305,12 @@ class TrailerLinesTest {
 
     @Test fun theEmbeddedPlayerTellsThePageToo() = page(pick("AAAAAAAAAB3" to "Orijinal fragman", "TURKCE00002" to "Türkçe dublaj fragman")) { page ->
         page.on("AAAAAAAAAB3")
+        // Its text comes only once the place of the lines was seen: refused at once, the page had moved on before (25 Aralık).
+        val hold = CountDownLatch(1).also { held = it }
         page.call("told", "AAAAAAAAAB3", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(own.copy(language = "ko", heard = true))))
         assertEquals("AAAAAAAAAB3", page.field<String>("id"))
-        assertTrue("over the picture's own English lines", until(3_000) { page.field<Float>("subtitleLift") > 0.25f })
+        assertTrue("over the picture's own English lines", until(10_000) { page.field<Float>("subtitleLift") > 0.25f })
+        hold.countDown()
         // Neither door gives a translation, and it does not play yet: the film's Turkish trailer.
         assertTrue(until(8_000) { page.field<String>("id") == "TURKCE00002" })
     }

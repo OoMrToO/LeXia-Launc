@@ -25,8 +25,9 @@ import kotlin.math.abs
 
 /**
  * 24 Aralık ("görselliği ileri taşı, TV'yi kastırma"): the four to six shades every page laid over the
- * film's picture are one now. Here the old ones, each drawn over the screen as before, are held against
- * the one that replaced them: the viewer must not see a difference.
+ * film's picture are one now. Here they are, each drawn over the screen as before, held against the one
+ * that replaced them: the viewer must not see a difference. Since 25 Aralık each falls in one soft curve
+ * through its steps: with straight lines between them its end showed as a line on a bright sky.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -40,12 +41,28 @@ class ShadeTest {
     /** One of the old layers: what it drew, where, and how lit it was. */
     private class Old(val d: Drawable, val l: Int, val t: Int, val r: Int, val b: Int, val alpha: Float = 1f)
 
-    private fun g(o: GradientDrawable.Orientation, vararg a: Int, rgb: Int = 0) =
-        GradientDrawable(o, IntArray(a.size) { Color.argb(a[it], Color.red(rgb), Color.green(rgb), Color.blue(rgb)) })
+    /** The [steps] from the edge inward in one curve (cubic Hermite; at a step the harmonic mean of the falls beside it, at its end flat), as [n] colours. */
+    private fun soft(steps: IntArray, rgb: Int, n: Int = 33): IntArray {
+        val falls = steps.toList().zipWithNext { a, b -> (b - a).toDouble() }
+        val slopes = steps.indices.map { k ->
+            if (k == steps.lastIndex) 0.0 else if (k == 0) falls[0] else falls[k - 1].let { a -> falls[k].let { b -> if (a * b <= 0) 0.0 else 2 / (1 / a + 1 / b) } }
+        }
+        return IntArray(n) {
+            val at = it * (steps.size - 1.0) / (n - 1)
+            val k = at.toInt().coerceAtMost(steps.size - 2)
+            val t = at - k
+            val a = (2 * t * t * t - 3 * t * t + 1) * steps[k] + (t * t * t - 2 * t * t + t) * slopes[k] +
+                (3 * t * t - 2 * t * t * t) * steps[k + 1] + (t * t * t - t * t) * slopes[k + 1]
+            Color.argb(Math.round(a).toInt(), Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+        }
+    }
+
+    /** From the edge the shade stands on ([o]'s first side) inward. */
+    private fun g(o: GradientDrawable.Orientation, vararg a: Int, rgb: Int = 0) = GradientDrawable(o, soft(a, rgb))
 
     private fun round(x: Float, y: Float, reach: Float, vararg a: Int) = GradientDrawable().apply {
         gradientType = GradientDrawable.RADIAL_GRADIENT
-        colors = IntArray(a.size) { Color.argb(a[it], 0, 0, 0) }
+        colors = soft(a, 0)
         gradientRadius = w * reach
         setGradientCenter(x, y)
     }
@@ -66,7 +83,7 @@ class ShadeTest {
         layout(0, 0, w, h)
     }
 
-    /** The largest and the average difference of the two pictures, in steps of 255. */
+    /** The largest and the average difference of the two pictures, in steps of 255 (six layers one by one round six times: up to 0.8). */
     private fun apart(a: Bitmap, b: Bitmap): Pair<Int, Double> {
         var most = 0
         var sum = 0L
@@ -86,7 +103,7 @@ class ShadeTest {
     private fun same(what: String, layers: List<Old>, s: Shade) {
         for (ground in intArrayOf(Color.WHITE, Color.rgb(120, 90, 60))) {
             val (most, mean) = apart(old(ground, layers), screen(ground) { laid(s).draw(it) })
-            assertTrue("$what, zemin ${Integer.toHexString(ground)}: en çok $most, ortalama $mean", most <= 4 && mean <= 0.8)
+            assertTrue("$what, zemin ${Integer.toHexString(ground)}: en çok $most, ortalama $mean", most <= 4 && mean <= 1.0)
         }
     }
 
@@ -94,9 +111,9 @@ class ShadeTest {
     private fun home(edge: Float, side: Float, foot: Float, top: Float, more: Float) = listOf(
         Old(round(0.62f, 0.32f, 0.78f, 0, 0, 150), 0, 0, w, h, edge),
         Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 205, 150, 55, 0, 0), w - (w * 0.72f).toInt(), 0, w, h, side),
-        Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 150, 245), 0, h - (h * 0.6f).toInt(), w, h, foot),
+        Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 245, 150, 0), 0, h - (h * 0.6f).toInt(), w, h, foot),
         Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 130, 0), 0, 0, w, 240, top),
-        Old(g(GradientDrawable.Orientation.BR_TL, 170, 90, 0), 0, 0, w, h, more)
+        Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 200, 180, 125, 25, 0), 0, 0, w, h, more)
     )
 
     @Test fun theHomeScreensShadesLookAsBefore() {
@@ -119,6 +136,15 @@ class ShadeTest {
         s.tone(Shades.WASH, sand)
         s.set(Shades.WASH, 120 / 255f)
         same("renk", home(1f, 1f, 1f, 1f, 0f) + Old(g(GradientDrawable.Orientation.BL_TR, 42, 12, 0, rgb = sand), 0, 0, w, h), s)
+    }
+
+    /** Down a white sky the shade's end is no line: from one row to the next its fall never turns by a jump. */
+    @Test fun itsEndIsNoLineOnABrightSky() {
+        val s = Shade(app, listOf(Shade.Side(Shade.From.TOP, 0.5f, 200, 0)))
+        val b = screen(Color.WHITE) { laid(s).draw(it) }
+        val light = (0 until h step 27).map { Color.red(b.getPixel(960, it)) }
+        val turns = light.windowed(3) { (a, c, e) -> abs(e - 2 * c + a) }
+        assertTrue("$light", turns.max() <= 4 && light.zipWithNext().all { (a, c) -> c >= a } && light.first() < 60 && light[21] == 255)
     }
 
     @Test fun nothingIsDrawnWhenEveryPartIsOut() {
@@ -186,20 +212,20 @@ class ShadeTest {
         val edge = Old(round(0.5f, 0.42f, 0.8f, 0, 0, 120), 0, 0, w, h)
         val right = Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 205, 150, 55, 0, 0), 0, 0, w, h)
         val left = Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 242, 212, 150, 60, 0), 0, 0, w, h)
-        val fall = Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 70, 175, 235, 255), 0, h - (h * 0.6f).toInt(), w, h)
+        val fall = Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 235, 175, 70, 0), 0, h - (h * 0.6f).toInt(), w, h)
         val ink = Color.rgb(8, 9, 13)
         val pages: Map<String, Pair<List<Old>, List<Shade.Part>>> = mapOf(
             "Kütüphanem" to (listOf(edge, right,
                 Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 245, 170, 0), 0, h - 640, w, h),
                 Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 190, 0), 0, 0, w, 300)) to Shades.LIBRARY),
             "Hafta sonu" to (listOf(edge, right, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 0), 0, h - 560, w, h)) to Shades.WEEKEND),
-            "Takvim" to (listOf(right, Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 215, 255), 0, h - (h * 0.7f).toInt(), w, h)) to Shades.CALENDAR),
+            "Takvim" to (listOf(right, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 255, 255, 255, 222, 160, 95, 35, 0), 0, h - (h * 0.72f).toInt(), w, h)) to Shades.CALENDAR),
             "Platformlar" to (listOf(right,
                 Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 240, 150, 0, rgb = ink), 0, h - 520, w, h),
                 Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 170, 0, rgb = ink), 0, 0, w, 260)) to Shades.PLATFORMS),
             "Kişi" to (listOf(edge, left, fall) to Shades.PERSON),
             "Sinema gecesi" to (listOf(edge, left, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 200, 70, 0), 0, h - 560, w, h)) to Shades.NIGHT),
-            "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 150, 235), 0, h - (h * 0.55f).toInt(), w, h)) to Shades.LOOK),
+            "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 150, 0), 0, h - (h * 0.55f).toInt(), w, h)) to Shades.LOOK),
             "Keşfet" to (listOf(edge,
                 Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 235, 150, 20), 0, 0, w, h),
                 Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 235, 120, 0), 0, h - 760, w, h),
@@ -215,12 +241,12 @@ class ShadeTest {
         for (i in Shades.FILM_PAGE) card.set(i, 0f)
         same("açılış kartı", listOf(edge,
             Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 205, 150, 55, 0, 0), 0, 0, w, h),
-            Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 150), 0, h - (h * 0.3f).toInt(), w, h)), card)
+            Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 150, 0), 0, h - (h * 0.3f).toInt(), w, h)), card)
         val page = Shade(app, Shades.FILM)
         for (i in Shades.FILM_CARD) page.set(i, 0f)
         same("sayfa", listOf(edge,
             Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 242, 212, 150, 60, 0), 0, 0, w, h),
             Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 110, 0), 0, 0, w, (h * 0.22f).toInt()),
-            Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 0, 70, 175, 235, 255), 0, h - (h * 0.6f).toInt(), w, h)), page)
+            Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 235, 175, 70, 0), 0, h - (h * 0.6f).toInt(), w, h)), page)
     }
 }

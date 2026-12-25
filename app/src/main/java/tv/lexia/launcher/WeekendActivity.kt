@@ -100,8 +100,7 @@ class WeekendActivity : Activity() {
 
     private lateinit var backA: ImageView
     private lateinit var backB: ImageView
-    /** The one of the two that holds the film chosen now. */
-    private var shownBack: ImageView? = null
+    private lateinit var behind: Behind
     private lateinit var segments: LinearLayout
     private lateinit var label: TextView
     private lateinit var heading: TextView
@@ -119,7 +118,6 @@ class WeekendActivity : Activity() {
     private var tint = 0
     private lateinit var posters: LinearLayout
     private lateinit var text: LinearLayout
-    private var imageToken = 0
 
     /** The film's silent trailer behind the page, a few seconds after it is chosen. */
     private lateinit var trailerStage: FrameLayout
@@ -171,14 +169,13 @@ class WeekendActivity : Activity() {
         trailerStage = FrameLayout(this)
         frame.addView(trailerStage, ui.fl(m, m))
         trailer = HeroTrailer(this, trailerStage)
-        trailer.onShowing = { on ->
-            if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start()
-            // It gathers more of itself: the film's picture meanwhile, not a dark page.
-            else if (trailer.waiting) shownBack?.animate()?.alpha(1f)?.setDuration(D.MED)?.start()
-        }
         // As the home screen (HomeLook): dark from the right, where the words stand; the cinema screen's
         // edge over the picture and its trailer, as on the film page.
-        frame.addView(Shade(this, Shades.WEEKEND), ui.fl(m, m))
+        val shade = Shade(this, Shades.WEEKEND)
+        behind = Behind(this, backA, backB, shade = shade)
+        // It ended, or gathers more of itself: the film's picture again, not a dark page.
+        trailer.onShowing = { on -> behind.cover(on, if (on) 900 else D.MED) }
+        frame.addView(shade, ui.fl(m, m))
 
         val page = ui.vbox()
         page.clipChildren = false
@@ -215,10 +212,6 @@ class WeekendActivity : Activity() {
         label = ui.label("", Color.parseColor("#FFD9A8"))
         text.addView(label, ui.ll(w, w))
         logoView = ImageView(this)
-        logoView.adjustViewBounds = true
-        logoView.maxHeight = ui.u(150)
-        logoView.maxWidth = ui.u(620)
-        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         text.addView(logoView, ui.ll(w, w, top = 14))
         title = ui.text("", 68, C.TEXT, 800)
@@ -402,7 +395,8 @@ class WeekendActivity : Activity() {
             .filter { mine.isEmpty() || it.provider in mine }
             .filter { PlatformCatalog.valid(it.provider) }
             .filter { it.key !in skip }
-            .map { Item(it, it.provider.ifEmpty { "Platformlara yeni geldi" }) }
+            // (Its platform has a badge of its own.)
+            .map { Item(it, if (it.provider.isEmpty() || Episodes.daysUntil(it.added) == null) "Platformlara yeni geldi" else PlatformMonthActivity.came(it).replaceFirstChar { c -> c.titlecase(tr) }) }
         if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))
 
         // New episodes from today to Sunday.
@@ -624,7 +618,7 @@ class WeekendActivity : Activity() {
             title.text = weekendDates().split(' ').joinToString(" ") { w -> w.lowercase(tr).replaceFirstChar { it.titlecase(tr) } }
             badges.visibility = View.GONE
             line.text = item.line
-            about.text = "Bu hafta neler var, sayfa sayfa. Beğendiğini Programa ekle; o gün ana ekran hatırlatır."
+            HomeLook.story(about, "Bu hafta neler var, sayfa sayfa. Beğendiğini Programa ekle; o gün ana ekran hatırlatır.", ui.u(820))
             about.visibility = View.VISIBLE
             cast.removeAllViews()
         } else {
@@ -644,7 +638,7 @@ class WeekendActivity : Activity() {
             meta.text = p.details(2)
             meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
             line.text = item.line
-            about.text = p.overview
+            HomeLook.story(about, p.overview, ui.u(820))
             about.visibility = if (p.overview.isEmpty()) View.GONE else View.VISIBLE
             showCast(p)
             if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
@@ -656,55 +650,25 @@ class WeekendActivity : Activity() {
         updateListBtn()
         updatePlanBtn()
         fitText()
-        val token = ++imageToken
-        val width = resources.displayMetrics.widthPixels
-        Thread {
-            // Not decoded when the remote has already moved to another film (about 8 MB each).
-            val b = Net.bitmap("https://image.tmdb.org/t/p/" + Img.backdropSize(width) + p.backdrop, width, true) { token == imageToken }
-            val c = b?.let { Fx.accent(it) } ?: 0
-            runOnUiThread {
-                if (b == null || token != imageToken || isFinishing) return@runOnUiThread
-                applyTint(c)
-                val front = if (backA.alpha >= backB.alpha) backA else backB
-                val back = if (front === backA) backB else backA
-                back.setImageBitmap(b)
-                shownBack = back
-                (back.parent as? FrameLayout)?.let { parent ->
-                    // Keep the pictures under the shades and text.
-                    parent.removeView(back)
-                    parent.addView(back, 1)
-                }
-                back.alpha = 0f
-                back.scaleX = 1.04f
-                back.scaleY = 1.04f
-                back.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(900).start()
-                front.animate().alpha(0f).setDuration(900).start()
-            }
-        }.start()
+        behind.film(p.backdrop) { v, small ->
+            applyTint(behind.tone)
+            if (v == null) return@film
+            // It settles as it comes in; the sharp one goes on from where its small copy is.
+            val from = if (Fx.lite) 1f else small?.scaleX ?: 1.04f
+            v.animate().cancel()
+            v.scaleX = from
+            v.scaleY = from
+            if (from != 1f) v.animate().scaleX(1f).scaleY(1f).setDuration(900).start()
+        }
     }
 
     /** Counts the films shown, so a late logo is not put over another one's words. */
     private var logoAsk = 0
 
     private fun loadLogo(p: Pick) {
-        val path = p.logo.takeIf { it.isNotEmpty() } ?: return
-        val want = p.key
         val ask = logoAsk
-        LogoName.wait(title, logoView)
-        Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(620), false)?.takeIf { !Img.isDark(it) }
-            runOnUiThread {
-                // The week's cover may show the same film's picture with its own words: not over those.
-                if (isFinishing || shown?.film?.key != want || logoAsk != ask) return@runOnUiThread
-                if (b == null) {
-                    LogoName.name(title, logoView)
-                    return@runOnUiThread
-                }
-                logoView.setImageBitmap(b)
-                LogoName.came(title, logoView)
-                fitText()
-            }
-        }.start()
+        // The week's cover may show the same film's picture with its own words: not over those.
+        LogoName.of(this, ui, p, title, logoView, LogoName.Place.LIST, on = { !isFinishing && shown?.film?.key == p.key && logoAsk == ask }) { fitText() }
     }
 
     /** Up to five leading actors: a round photo and the name; OK opens their page. */
@@ -738,7 +702,7 @@ class WeekendActivity : Activity() {
     private fun fitText() {
         about.maxLines = 2
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
-        HomeLook.fit(text, title, tint, logoView, ui.u(150), listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
+        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
     }
 
     /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */

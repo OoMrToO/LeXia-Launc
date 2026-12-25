@@ -52,6 +52,7 @@ class PosterWallActivity : Activity() {
     private lateinit var glow: GradientDrawable
     private lateinit var info: LinearLayout
     private lateinit var titleText: TextView
+    private lateinit var logo: ImageView
     private lateinit var metaText: TextView
     /** The yellow IMDb box before the facts (HomeLook); hidden without a score. */
     private lateinit var imdbBox: LinearLayout
@@ -126,7 +127,15 @@ class PosterWallActivity : Activity() {
         titleText = ui.text("", 52, C.TEXT, 800)
         titleText.setLines(1)
         titleText.ellipsize = TextUtils.TruncateAt.END
-        info.addView(titleText, ui.ll(m, w))
+        // Its logo or its name, on a line of one height: the wall under it stays where it is.
+        val name = FrameLayout(this)
+        name.clipChildren = false
+        logo = ImageView(this)
+        logo.visibility = View.GONE
+        name.addView(titleText, ui.fl(m, w, Gravity.CENTER_VERTICAL))
+        name.addView(logo, ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START))
+        info.clipChildren = false
+        info.addView(name, ui.ll(m, ui.u(LogoName.Place.SLIM.tall)))
         val metaRow = ui.hbox()
         metaRow.gravity = Gravity.CENTER_VERTICAL
         imdbBox = HomeLook.imdb(ui, 0.0)
@@ -150,7 +159,8 @@ class PosterWallActivity : Activity() {
         wall.clipToPadding = false
         // Room on top keeps the first row's grown poster whole (inside the wall: the scroll clips
         // the wall to its own bounds).
-        wall.setPadding(ui.u(20), ui.u(26), ui.u(20), ui.u(120))
+        // As wide as the screen: at the page's edge the first poster's light was cut off (25 Aralık).
+        wall.setPadding(ui.u(110), ui.u(26), ui.u(110), ui.u(120))
         scroll = WallScroll()
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
@@ -159,7 +169,7 @@ class PosterWallActivity : Activity() {
         // Rows that scroll up are cut under the film's name, never drawn over it.
         val clip = FrameLayout(this)
         clip.addView(scroll, ui.fl(m, m))
-        page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
+        page.addView(clip, ui.ll(m, 0, left = -110, right = -110, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
@@ -357,6 +367,7 @@ class PosterWallActivity : Activity() {
         shownPick = p
         if (p == null) {
             titleText.text = ""
+            LogoName.name(titleText, logo)
             metaText.text = ""
             imdbBox.visibility = View.GONE
             aboutText.text = ""
@@ -364,10 +375,11 @@ class PosterWallActivity : Activity() {
             return
         }
         titleText.text = p.title
+        LogoName.of(this, ui, p, titleText, logo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && shownPick === p })
         metaText.text = meta(p)
         imdbBox.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
         imdbScore.text = String.format(tr, "%.1f", p.imdb)
-        aboutText.text = p.overview
+        HomeLook.story(aboutText, p.overview, ui.u(1000))
         info.animate().cancel()
         if (Fx.lite || Fx.held) info.alpha = 1f
         else {

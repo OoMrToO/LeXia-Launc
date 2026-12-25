@@ -234,7 +234,7 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         LogoName.name(title, logo)
         logo.setImageDrawable(null)
         if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
-        if (p.logo.isNotEmpty()) Img.load(a, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, skipDark = true) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(a, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, logo = true) { ok ->
             if (film === p) {
                 Img.bitmapOf(logo)?.takeIf { ok }?.let { HomeLook.logo(logo, it, ui, 760, 230, 105_000) }
                 if (ok) LogoName.came(title, logo) else LogoName.name(title, logo)
@@ -377,7 +377,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         title.visibility = View.VISIBLE
         logo.setImageDrawable(null)
         logo.visibility = View.GONE
-        if (p.logo.isNotEmpty()) Img.load(a, "w300", p.logo, ui.u(260), logo, opaque = false, skipDark = true) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(a, "w300", p.logo, ui.u(260), logo, opaque = false, logo = true) { ok ->
             if (ok && film === p) {
                 Img.bitmapOf(logo)?.let { HomeLook.logo(logo, it, ui, 260, 70, 10_600) }
                 logo.visibility = View.VISIBLE

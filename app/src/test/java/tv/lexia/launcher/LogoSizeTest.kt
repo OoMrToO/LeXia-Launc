@@ -88,7 +88,7 @@ class LogoSizeTest {
         }
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         var came: Boolean? = null
-        Img.load(a, "w780", "/l.png", 720, ImageView(a), opaque = false, skipDark = true) { came = it }
+        Img.load(a, "w780", "/l.png", 720, ImageView(a), opaque = false, logo = true) { came = it }
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(listOf("w780/l.png", "w500/l.png"), asked)
         assertEquals(true, came)

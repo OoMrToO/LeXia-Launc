@@ -124,7 +124,8 @@ class MainActivity : Activity() {
     private var tintAnim: ValueAnimator? = null
     /** Every shade over the film's picture, drawn as one ([Shades.HOME]). */
     private lateinit var shade: Shade
-    private var boostLevel = 0f
+    /** How deep it is behind the words on the film of the day's picture ([Shade.need]). */
+    private var bright: FloatArray? = null
     private lateinit var daylight: View
     private var daylightColor = -1
     private lateinit var ambient: FrameLayout
@@ -356,8 +357,6 @@ class MainActivity : Activity() {
     private var shelfSig = "-"
     private var lastPicks = 0L
     private var lastWeather = 0L
-    /** The film print's grain over the picture; gone in light mode (which can come on later). */
-    private var grain: View? = null
     /** Looks for a new version every 30 minutes while the home screen is open. */
     private val updateCheck = object : Runnable {
         override fun run() {
@@ -489,9 +488,6 @@ class MainActivity : Activity() {
             stage.addView(b, ui.fl(m, m))
         }
         frame.addView(stage, ui.fl(m, m))
-        // Sinematik evren: the picture as a film print (still grain, no work while nothing moves).
-        grain = Fx.grain(this)
-        frame.addView(grain, ui.fl(m, m))
         heroTrailer = HeroTrailer(this, stage).also { t ->
             // In the screensaver's trailer marathon the next film comes as soon as one ends; a
             // trailer that could not play leaves its picture for the usual while.
@@ -528,6 +524,7 @@ class MainActivity : Activity() {
         // so they read on any picture; the picture bright on the left. The colour of the chosen app or
         // film is in it too, softly.
         shade = Shade(this, Shades.HOME)
+        shade.hold(Shades.ROW, 0f, 0)
         frame.addView(shade, ui.fl(m, m))
         // The light of the hour used to lie over the picture and made films look washed out (the
         // viewer asked it gone): it stays hidden. The focused app's colour stays, softer than before.
@@ -653,7 +650,7 @@ class MainActivity : Activity() {
         // (Its other rows are out of sight by themselves: fadeRows.)
         Hall(root, dims = false)
 
-        peek = HomePeek(this, ui, stage, ambience, content)
+        peek = HomePeek(this, ui, stage, ambience, content, shade)
 
         edgeTab = edgeHandle()
         content.addView(edgeTab, ui.fl(ui.u(44), ui.u(150), Gravity.START or Gravity.CENTER_VERTICAL))
@@ -771,7 +768,7 @@ class MainActivity : Activity() {
         greeting.letterSpacing = -0.01f
         greeting.maxLines = 1
         greeting.ellipsize = TextUtils.TruncateAt.END
-        dateText = ui.text("", 17, C.TEXT3, 600)
+        dateText = ui.text("", 17, C.TEXT2, 600)
         dateText.letterSpacing = 0.18f
         dateText.maxLines = 1
         dateText.ellipsize = TextUtils.TruncateAt.END
@@ -957,12 +954,15 @@ class MainActivity : Activity() {
         greetingBox.alpha = 0f
         greetingBox.translationY = ui.uf(14)
         greetingBox.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+        if (::shade.isInitialized) shade.hold(Shades.HELLO, 1f, 600)
         handler.postDelayed(greetingAway, GREETING_MS)
     }
 
     private fun hideGreeting() {
         if (!::greetingBox.isInitialized) return
         greetingBox.animate().cancel()
+        // The picture has its light back with it.
+        if (::shade.isInitialized) shade.hold(Shades.HELLO, 0f, 900)
         greetingBox.animate().alpha(0f).translationY(-ui.uf(18)).setDuration(700)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.4f))
             .withEndAction { greetingBox.visibility = View.INVISIBLE }.start()
@@ -1043,10 +1043,6 @@ class MainActivity : Activity() {
 
         tagView = ui.label("")
         logoView = ImageView(this)
-        logoView.adjustViewBounds = true
-        logoView.maxHeight = ui.u(190)
-        logoView.maxWidth = ui.u(700)
-        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         titleView = ui.text("", 84, C.TEXT, 800)
         titleView.gravity = Gravity.CENTER
@@ -1171,9 +1167,7 @@ class MainActivity : Activity() {
     private fun topCard(rank: Int, p: Pick, rowId: String): View {
         val box = FrameLayout(this)
         box.clipChildren = false
-        val num = ui.text("$rank", 210, Color.argb(200, 255, 255, 255), 800)
-        num.paint.style = android.graphics.Paint.Style.STROKE
-        num.paint.strokeWidth = ui.uf(4)
+        val num = ui.outline("$rank", 210, Color.argb(200, 255, 255, 255), 4)
         num.letterSpacing = -0.06f
         num.includeFontPadding = false
         val nlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
@@ -1878,13 +1872,13 @@ class MainActivity : Activity() {
             val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "Artık $where: " }
             out.add(Notice("platrem:${p.key}:${p.added}:${stage(maxOf(d, 0))}", R.drawable.ic_tv, t + p.title,
                 (if (p.newSeason) "Yeni sezon" else "Yeni") + "  ·  Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p,
-                tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
+                tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         val remindedPlat = platRemind.map { it.key }.toSet()
         for (p in PlatformMonthActivity.soon(this).filter { it.key !in remindedPlat }.take(40)) {
             if (Episodes.daysUntil(p.added) != 1 || !myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
             out.add(Notice("platsoon:${p.key}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
-                if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
+                if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {
@@ -2719,7 +2713,7 @@ class MainActivity : Activity() {
             name.ellipsize = TextUtils.TruncateAt.END
             name.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
             info.addView(name, ui.ll(ui.match, ui.wrap, top = 6))
-            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, skipDark = true) { ok ->
+            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, logo = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     name.visibility = View.GONE
@@ -2976,7 +2970,7 @@ class MainActivity : Activity() {
     private fun arrivedTag(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }
         val when_ = when {
-            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else p.provider.uppercase(tr).ifEmpty { "PLATFORMA BAĞLI" }
+            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else capitals(p.provider).ifEmpty { "PLATFORMA BAĞLI" }
             d == 0 -> "BUGÜN GÖRÜLDÜ"
             d == 1 -> "DÜN GÖRÜLDÜ"
             else -> "$d GÜN ÖNCE GÖRÜLDÜ"
@@ -3438,7 +3432,7 @@ class MainActivity : Activity() {
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr) +
                 (p.release.take(4).takeIf { it != Calendar.getInstance().get(Calendar.YEAR).toString() }?.let { " $it" } ?: "")
             todays -> "GÜNÜN FİLMLERİ"
-            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             else -> "ŞU AN SİNEMALARDA"
         }
     }
@@ -3453,7 +3447,7 @@ class MainActivity : Activity() {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             savedPicks == null -> "GÜNÜN FİLMLERİ"
             saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
-            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr)
             else -> "ŞU AN SİNEMALARDA"
         }
@@ -4411,11 +4405,15 @@ class MainActivity : Activity() {
         level = target
         // Down in the rows the trailer stops; back on the film it starts again after a while.
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
+        shade.hold(Shades.ROW, if (target > 0) 1f else 0f, 600)
         weather(true)
         Motion.to(root, Motion.AWAY_Y, -extraBelow(target).toFloat(), pull = Motion.PAGE)
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
         hero.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
-        if (target <= 0) peek.hide()
+        if (target <= 0) {
+            peek.hide()
+            suitShade(600)
+        }
         fadeRows()
     }
 
@@ -4977,7 +4975,8 @@ class MainActivity : Activity() {
         saverWords.clear()
         // The picture bright as a film's own: dark at its foot only, where the words and the clock stand
         // (as deep as the scene is bright there, [saverOn]), and a little at the screen's edge.
-        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 1400)
+        for (i in listOf(Shades.SIDE, Shades.TOP)) shade.to(i, 0f, 1400)
+        shade.suit(null, 1400)
         shade.to(Shades.EDGE, SaverWords.EDGE, 1400)
         if (list.size > 1) {
             savedPicks = picks
@@ -5116,7 +5115,8 @@ class MainActivity : Activity() {
         weather(!on)
         shade.to(Shades.EDGE, if (on) 0f else SaverWords.EDGE, if (on) 900L else 600L)
         shade.to(Shades.FOOT, if (on) 0f else saverFoot, if (on) 900L else 600L)
-        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 600)
+        for (i in listOf(Shades.SIDE, Shades.TOP)) shade.to(i, 0f, 600)
+        shade.suit(null, 600)
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
@@ -5184,7 +5184,7 @@ class MainActivity : Activity() {
         }
         weather(true)
         shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
-        shade.to(Shades.BRIGHT, boostLevel, 500)
+        suitShade(500)
         if (!wakeUp()) {
             content.animate().alpha(1f).setDuration(500).start()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(D.MED)
@@ -5256,7 +5256,7 @@ class MainActivity : Activity() {
         lastPicks = System.currentTimeMillis()
         picksMissed = false
         val came = netCame
-        val logoWidth = ui.u(700)
+        val logoWidth = ui.u(LogoName.Place.PAGE.asked)
         Thread {
             // An unexpected fault must not leave "loading" on: the list would never be asked again. It
             // still goes on to the app's own fault record.
@@ -5427,9 +5427,7 @@ class MainActivity : Activity() {
             // long at start (TV, 13 Aralık). The rest come after the rows, in the background.
             val logoQueue = heroFilms.map { it.logo }.filter { it.isNotEmpty() && !logos.containsKey(it) }.distinct()
             for (logo in logoQueue.take(FIRST_LOGOS)) {
-                Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)
-                    ?.takeIf { !Img.isDark(it) }
-                    ?.let { got[logo] = it }
+                Img.logo(logo, logoWidth)?.let { got[logo] = it }
             }
             val news = newsFor(plat, date)
             // Which platforms (by name) have their app on this TV: "SENDE VAR" on posters.
@@ -5481,7 +5479,7 @@ class MainActivity : Activity() {
             }
             for (logo in logoQueue.drop(FIRST_LOGOS)) {
                 if (isFinishing || isDestroyed) break
-                val bmp = Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)?.takeIf { !Img.isDark(it) } ?: continue
+                val bmp = Img.logo(logo, logoWidth) ?: continue
                 runOnUiThread { if (!logos.containsKey(logo)) logos[logo] = bmp }
             }
         }
@@ -5891,9 +5889,9 @@ class MainActivity : Activity() {
         moodKey = key
         // Title artwork for the hero, ready before the film comes up.
         if (m.logo.isNotEmpty() && !logos.containsKey(m.logo)) {
-            val w = ui.u(700)
+            val w = ui.u(LogoName.Place.PAGE.asked)
             Thread {
-                val bmp = Net.bitmap("https://image.tmdb.org/t/p/w500" + m.logo, w, false)?.takeIf { !Img.isDark(it) }
+                val bmp = Img.logo(m.logo, w)
                 if (bmp != null) runOnUiThread { logos[m.logo] = bmp }
             }.start()
         }
@@ -6013,7 +6011,7 @@ class MainActivity : Activity() {
                 1 -> "YARIN"
                 else -> releaseLabel(p.digital).uppercase(tr)
             }
-            val where = PlatformCatalog.validNames(p.where).take(2).joinToString(", ").uppercase(tr)
+            val where = capitals(PlatformCatalog.validNames(p.where).take(2).joinToString(", "))
             tags.getOrPut(p.key) { "PLATFORMA GELİYOR  ·  $day" + (if (where.isNotEmpty()) "  ·  $where" else "") }
         }
         val top = top10.filter(::ok).take(10).onEach { p ->
@@ -6166,7 +6164,12 @@ class MainActivity : Activity() {
         shade.to(Shades.TOP, if (on) 0.3f else 1f, time)
         shade.to(Shades.SIDE, if (on) 0.7f else 1f, time)
         shade.to(Shades.FOOT, if (on) 0.8f else 1f, time)
-        shade.to(Shades.BRIGHT, if (on) 0f else boostLevel, time)
+        if (on) shade.suit(null, time) else suitShade(time)
+    }
+
+    /** The shade behind the words as the picture on the screen needs it: the film of the day's, or in the rows the poster's. */
+    private fun suitShade(ms: Long) {
+        if (level > 0) peek.suit(ms) else shade.suit(bright, ms)
     }
 
     private fun startHeroTrailer() {
@@ -6220,7 +6223,7 @@ class MainActivity : Activity() {
             }
             val logo = logos[p.logo]
             if (logo != null) {
-                logoView.setImageBitmap(logo)
+                HomeLook.logo(logoView, logo, ui, LogoName.Place.PAGE)
                 logoView.visibility = View.VISIBLE
                 titleView.visibility = View.GONE
             } else {
@@ -6260,7 +6263,7 @@ class MainActivity : Activity() {
             trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             updateListBtn()
             // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
-            taglineView.text = p.tagline
+            HomeLook.story(taglineView, p.tagline, ui.u(900))
             taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
             metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
             heroPlay.text = if (resuming) "Devam et" else "İzle"
@@ -6444,10 +6447,9 @@ class MainActivity : Activity() {
 
     /** The film's colour reaches the progress bar and, while a hero button is focused, the room light. */
     private fun useFilmColor(bmp: Bitmap) {
-        // How bright the picture is where the words sit (left and bottom).
-        val light = Fx.brightness(bmp, 0f, 0.3f, 0.6f, 1f)
-        boostLevel = ((light - 0.36f) / 0.26f).coerceIn(0f, 1f)
-        if (!idle) shade.to(Shades.BRIGHT, boostLevel, 700)
+        // How bright the picture is where the words stand. (The left was looked at until 25 Aralık, and they are on the right.)
+        bright = shade.need(bmp)
+        if (!idle) suitShade(700)
         val c = Fx.accent(bmp)
         filmTint = if (c == 0) 0 else Color.argb(120, Color.red(c), Color.green(c), Color.blue(c))
         // A pale version on the bar so it still reads as white-ish light, not a coloured stripe.
@@ -6838,7 +6840,6 @@ class MainActivity : Activity() {
         // As App sets it for every page: also light where this TV draws the home screen slowly.
         saverLite = prefs.lite || Guard.fragile(this, "MainActivity")
         Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
-        grain?.visibility = if (Fx.rich) View.VISIBLE else View.GONE
         NightSleep.schedule(this)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).

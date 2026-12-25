@@ -170,6 +170,37 @@ class PickMetadataTest(unittest.TestCase):
         logos = [{"file_path": "/QmYp7yDk9.PNG", "iso_639_1": "en", "aspect_ratio": 3.0, "vote_average": 5.0}]
         self.assertEqual("/QmYp7yDk9.PNG", pick.choose_logo(logos))
 
+    def test_a_mark_in_letters_the_viewer_cannot_read_is_not_used(self):
+        # 25 Aralık: "Olay" stood under its Tamil mark, "Signal" under its Korean one.
+        def mark(path, lang):
+            return {"file_path": path, "iso_639_1": lang, "aspect_ratio": 3, "vote_average": 5}
+        for lang in ("ta", "ko", "ja", "th", "zh", "cn", "hi", "ar", "ru"):
+            self.assertEqual("", pick.choose_logo([mark("/own.png", lang)], original=lang), lang)
+        # Turkish or language-free ones are still taken; a Spanish one is read.
+        self.assertEqual("/tr.png", pick.choose_logo([mark("/own.png", "ko"), mark("/tr.png", "tr")], original="ko"))
+        self.assertEqual("/free.png", pick.choose_logo([mark("/own.png", "ko"), mark("/free.png", None)], original="ko"))
+        self.assertEqual("/own.png", pick.choose_logo([mark("/own.png", "es")], original="es"))
+
+    def test_the_english_mark_when_the_film_goes_by_its_english_name(self):
+        marks = [{"file_path": "/godzilla.png", "iso_639_1": "en", "aspect_ratio": 3, "vote_average": 5}]
+        self.assertEqual("", pick.choose_logo(marks, original="ja"))
+        self.assertEqual("/godzilla.png", pick.choose_logo(marks, original="ja", english=True))
+        # Never on a Turkish film.
+        self.assertEqual("", pick.choose_logo(marks, turkish=True, original="tr", english=True))
+
+    def test_a_foreign_film_under_its_english_name_is_asked_for_its_english_mark(self):
+        def answer(path, **params):
+            if path.endswith("/images"):
+                return {"logos": [{"file_path": "/en.png", "iso_639_1": "en", "aspect_ratio": 3, "vote_average": 5}]}
+            return {"title": "Godzilla Minus Zero", "name": "Signal"}
+        real, pick.tmdb = pick.tmdb, answer
+        try:
+            self.assertEqual("/en.png", pick.logo_of({"type": "movie", "id": 1, "lang": "ja", "title": "Godzilla: Minus Zero"}))
+            self.assertEqual("", pick.logo_of({"type": "movie", "id": 1, "lang": "ja", "title": "Godzilla Eksi Sıfır"}))
+            self.assertEqual("/en.png", pick.logo_of({"type": "tv", "id": 2, "lang": "ko", "title": "Signal"}))
+        finally:
+            pick.tmdb = real
+
     def test_turkey_provider_aliases_merge_blutv_and_skip_storefronts(self):
         detail = {
             "credits": {},

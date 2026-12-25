@@ -474,18 +474,9 @@ class MediaSourcePickerActivity : Activity() {
         headTitle = titleText
         // The film's logo instead of its name, when it has one that shows on a dark page.
         if (film.logo.isNotBlank()) {
-            val logo = ImageView(this).apply {
-                adjustViewBounds = true
-                maxHeight = dp(64)
-                maxWidth = dp(360)
-                scaleType = ImageView.ScaleType.FIT_START
-                visibility = View.GONE
-            }
+            val logo = ImageView(this)
             heading.addView(logo, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            LogoName.wait(titleText, logo)
-            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, skipDark = true) { ok ->
-                if (ok) LogoName.came(titleText, logo) else LogoName.name(titleText, logo)
-            }
+            LogoName.of(this, ui, film, titleText, logo, LogoName.Place.LINE)
         }
         heading.addView(titleText)
         // One line of facts, as on the film page: the IMDb box, then year · length · genres.
@@ -2291,7 +2282,7 @@ class MediaSourcePickerActivity : Activity() {
                 visibility = View.GONE
             }
             col.addView(logo, 0, LinearLayout.LayoutParams(-2, -2))
-            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, skipDark = true) { ok ->
+            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, logo = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     name.visibility = View.GONE
@@ -2347,7 +2338,11 @@ class MediaSourcePickerActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
         HomeLook.tintTitle(title, filmAccent)
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        col.addView(logo, ui.ll(w, w, top = 18))
         col.addView(title, ui.ll(w, w, top = 12))
+        LogoName.of(this, ui, film, title, logo, LogoName.Place.PAGE)
         col.addView(ui.text("Nasıldı?", 44, C.TEXT, 700), ui.ll(w, w, top = 34))
         col.addView(ui.text("Cevabına göre benzer filmleri önde ya da geride tutarım.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
         val row = ui.hbox()

@@ -44,29 +44,24 @@ object Fx {
         android.graphics.ColorMatrixColorFilter(sat)
     }
 
-    private var grainTile: Bitmap? = null
+    private val grainTile by lazy {
+        val r = java.util.Random(7)
+        val px = IntArray(160 * 160) { (127.5 + r.nextGaussian() * 2.7).toInt().let { g -> Color.rgb(g, g, g) } }
+        Bitmap.createBitmap(px, 160, 160, Bitmap.Config.ARGB_8888)
+    }
 
     /**
-     * A film's grain over the big pictures: barely there, still (it never moves, so nothing is drawn
-     * again for it), and the same small tile repeated. None in light mode.
+     * Film dokusu: a film print's grain, barely there, put into a full-screen picture once as it is read, off the main
+     * thread (Net.bitmap); most in the middle tones, black stays black. It lay over the whole screen as a layer of its
+     * own before (until 25 Aralık), painted again on every frame, and so only on the roomiest TVs. None where the TV is
+     * short of memory or in light mode.
      */
-    fun grain(ctx: android.content.Context): View {
-        val v = View(ctx)
-        v.isFocusable = false
-        if (!rich) v.visibility = View.GONE
-        val tile = grainTile ?: Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).also { b ->
-            val r = java.util.Random(7)
-            val px = IntArray(160 * 160) {
-                val g = r.nextInt(256)
-                Color.argb(r.nextInt(13), g, g, g)
-            }
-            b.setPixels(px, 0, 160, 0, 0, 160, 160)
-            grainTile = b
-        }
-        v.background = android.graphics.drawable.BitmapDrawable(ctx.resources, tile).apply {
-            setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
-        }
-        return v
+    fun grain(b: Bitmap) {
+        if (lite || Perf.tight || !b.isMutable || b.width < 1000) return
+        val p = android.graphics.Paint()
+        p.shader = android.graphics.BitmapShader(grainTile, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+        p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY)
+        android.graphics.Canvas(b).drawPaint(p)
     }
 
     /**
@@ -306,12 +301,6 @@ object Fx {
     /** Light mode: skip the heavier touches (tilt, light sweep, blur) on slower TVs. */
     @Volatile var lite = false
 
-    /**
-     * Still effects that cost a full-screen layer (grain, shelf light): only on a roomy TV and not
-     * in light mode (14 Aralık: the TV grew heavy after they came).
-     */
-    val rich: Boolean get() = !lite && Perf.tier >= 2
-
     /** Last weather shown on the home screen, for previews elsewhere. */
     @Volatile var weatherTemp = ""
     @Volatile var weatherIcon = 0
@@ -417,18 +406,20 @@ object Fx {
         return null
     }
 
-    /** Average lightness (0..1) of the part of [b] between fractions [l]..[r] across and [t]..[btm] down. */
-    fun brightness(b: Bitmap, l: Float, t: Float, r: Float, btm: Float): Float = try {
+    /**
+     * Average lightness (0..1) of the part of [b] between fractions [l]..[r] across and [t]..[btm] down;
+     * [share]: of only so much of it, the lightest.
+     */
+    fun brightness(b: Bitmap, l: Float, t: Float, r: Float, btm: Float, share: Float = 1f): Float = try {
         val s = Bitmap.createScaledBitmap(b, 40, 24, true)
-        var sum = 0.0
-        var n = 0
+        val each = ArrayList<Double>()
         for (x in (l * 40).toInt() until (r * 40).toInt()) for (y in (t * 24).toInt() until (btm * 24).toInt()) {
             val p = s.getPixel(x, y)
-            sum += (0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)) / 255.0
-            n++
+            each.add((0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)) / 255.0)
         }
         if (s !== b) s.recycle()
-        if (n == 0) 0f else (sum / n).toFloat()
+        val n = Math.round(each.size * share)
+        if (n == 0) 0f else (if (n < each.size) each.apply { sortDescending() }.subList(0, n) else each).average().toFloat()
     } catch (e: Throwable) {
         0f
     }

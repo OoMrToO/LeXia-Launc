@@ -74,7 +74,11 @@ internal object SeasonDone {
         title.maxWidth = ui.u(1050)
         title.ellipsize = TextUtils.TruncateAt.END
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
+        val logo = ImageView(a)
+        logo.visibility = View.GONE
+        col.addView(logo, ui.ll(w, w, top = 24))
         col.addView(title, ui.ll(w, w, top = 18))
+        LogoName.of(a, ui, film, title, logo, LogoName.Place.PAGE)
 
         // The numbers, large: episodes, time, days.
         val stats = ui.hbox()

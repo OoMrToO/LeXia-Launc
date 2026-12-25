@@ -88,7 +88,7 @@ class SearchActivity : Activity() {
     private lateinit var peopleRow: LinearLayout
     private lateinit var peopleScroll: GlideRow
     internal val backs = arrayOfNulls<ImageView>(2)
-    private var front = 0
+    private lateinit var turn: Dissolve
 
     /** Bumped on every search, so an answer that comes late is dropped. */
     private var token = 0
@@ -99,6 +99,7 @@ class SearchActivity : Activity() {
     private val posterTones = HashMap<String, Int>()
     /** Under the titles: the chosen one's name in its own light, IMDb and a line of facts (HomeLook). */
     private lateinit var peek: LinearLayout
+    private lateinit var peekLogo: ImageView
     private lateinit var peekTitle: TextView
     private lateinit var peekMeta: LinearLayout
     private var peekFor = ""
@@ -125,6 +126,7 @@ class SearchActivity : Activity() {
             frame.addView(b, ui.fl(m, m))
             backs[i] = b
         }
+        turn = Dissolve(backs[0]!!, backs[1]!!, most = 0.75f)
         val shade = View(this)
         shade.background = ui.gradient(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -203,7 +205,15 @@ class SearchActivity : Activity() {
         peekTitle.letterSpacing = -0.02f
         peekTitle.maxLines = 1
         peekTitle.ellipsize = TextUtils.TruncateAt.END
-        peek.addView(peekTitle, ui.ll(ui.u(1500), w))
+        // Its logo or its name, on the same line: the rows under it stay where they are.
+        val name = FrameLayout(this)
+        name.clipChildren = false
+        peekLogo = ImageView(this)
+        peekLogo.visibility = View.GONE
+        name.addView(peekTitle, ui.fl(ui.u(1500), w, Gravity.CENTER_VERTICAL))
+        name.addView(peekLogo, ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START))
+        peek.clipChildren = false
+        peek.addView(name, ui.ll(m, ui.u(LogoName.Place.SLIM.tall)))
         peekMeta = ui.hbox()
         peekMeta.gravity = Gravity.CENTER_VERTICAL
         peek.addView(peekMeta, ui.ll(w, w, top = 10))
@@ -738,6 +748,7 @@ class SearchActivity : Activity() {
         peekFor = p.key
         peekTitle.text = p.title
         HomeLook.tintTitle(peekTitle, 0)
+        LogoName.of(this, ui, p, peekTitle, peekLogo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && peekFor == p.key })
         peekMeta.removeAllViews()
         if (p.imdb > 0) peekMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
         val score = TmdbDiscover.score["${p.kind}:${p.id}"]
@@ -786,16 +797,9 @@ class SearchActivity : Activity() {
                     if (isFinishing || backFor != path) return@runOnUiThread
                     backTone = tone
                     if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
-                    if (b == null) return@runOnUiThread
-                    val next = 1 - front
-                    val nv = backs[next] ?: return@runOnUiThread
-                    val fv = backs[front] ?: return@runOnUiThread
-                    nv.setImageBitmap(b)
-                    nv.animate().cancel()
-                    nv.alpha = 0f
-                    nv.animate().alpha(0.75f).setDuration(700).start()
-                    fv.animate().alpha(0f).setDuration(700).start()
-                    front = next
+                    // Nor the last title's under this one's name when it does not come.
+                    if (b == null) return@runOnUiThread clearBack()
+                    turn.to(android.graphics.drawable.BitmapDrawable(resources, b))
                 }
             }
         }
@@ -803,12 +807,7 @@ class SearchActivity : Activity() {
     }
 
     /** The last title's picture goes, the same soft 700 ms as a change; the dark page stays. */
-    private fun clearBack() {
-        for (v in backs) v?.let {
-            it.animate().cancel()
-            it.animate().alpha(0f).setDuration(700).start()
-        }
-    }
+    private fun clearBack() = turn.to(null)
 
     // ---------- Keyboard ----------
 

@@ -145,8 +145,39 @@ class Ui(private val ctx: Context) {
     fun miniText(s: CharSequence, size: Number, color: Int = C.TEXT, weight: Int = 400): TextView =
         build(s, size.toFloat(), color, weight)
 
-    private fun build(s: CharSequence, size: Float, color: Int, weight: Int): TextView {
-        val t = TextView(ctx)
+    /** A big number (or letters) as a thin line, [stroke] wide, with nothing inside: the places in the rows with ranks. */
+    fun outline(s: CharSequence, size: Number, color: Int, stroke: Number): TextView =
+        build(s, D.type(size.toFloat()), color, 800, Outline(ctx, uf(stroke)))
+
+    /**
+     * The font builds some letters from strokes that lie over each other (the "4"), and as a line their hidden edges ran
+     * through it: here each is one shape (25 Aralık).
+     */
+    private class Outline(ctx: Context, stroke: Float) : TextView(ctx) {
+        private val shape = android.graphics.Path()
+        private var drawn = ""
+
+        init {
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = stroke
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val now = text.toString()
+            if (drawn != now) {
+                paint.getTextPath(now, 0, now.length, 0f, 0f, shape)
+                shape.op(shape, android.graphics.Path.Op.UNION)
+                drawn = now
+            }
+            paint.color = currentTextColor
+            canvas.save()
+            canvas.translate(totalPaddingLeft.toFloat(), baseline.toFloat())
+            canvas.drawPath(shape, paint)
+            canvas.restore()
+        }
+    }
+
+    private fun build(s: CharSequence, size: Float, color: Int, weight: Int, t: TextView = TextView(ctx)): TextView {
         t.text = s
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(size) * textScale)
         t.setTextColor(color)
@@ -323,7 +354,7 @@ class Ui(private val ctx: Context) {
             "blutv" in n -> Color.parseColor("#0091FF") to Color.WHITE
             else -> Color.parseColor("#8A6CFF") to Color.WHITE
         }
-        t.text = if (name.isEmpty()) "SİNEMADA" else "▶  " + name.uppercase(java.util.Locale("tr", "TR"))
+        t.text = if (name.isEmpty()) "SİNEMADA" else "▶  " + capitals(name)
         t.setTextColor(ink)
         t.background = round(bg, D.BADGE)
     }
@@ -444,3 +475,8 @@ class Ui(private val ctx: Context) {
         return box
     }
 }
+
+/** [s] in Turkish capitals, a platform's name as it writes itself: "NETFLIX · DÜN GELDİ" (tabii is Turkish: "TABİİ"). */
+internal fun capitals(s: String): String = FOREIGN.fold(s.uppercase(java.util.Locale("tr", "TR"))) { t, name -> t.replace(name.replace('I', 'İ'), name) }
+
+private val FOREIGN = listOf("NETFLIX", "DISNEY", "PRIME VIDEO", "MUBI", "DISCOVERY", "BEIN", "FILMBOX")

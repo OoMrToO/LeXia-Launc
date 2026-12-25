@@ -75,17 +75,12 @@ internal object HomeLook {
      * The words over a page's buttons keep to [box]'s height: with a long name the names under the
      * round buttons were cut in half or gone (24 Aralık). The [title] (and [logo]) take less room
      * step by step until all of it fits, down to 60%; then [more], one after another. What fits
-     * stays as large as it was. A few measures, only when the words change.
+     * stays as large as it was. [first] comes before all of it: the lines a little closer, so that a square
+     * logo is not made smaller for want of a few points (25 Aralık). A few measures, only when the words change.
      */
-    fun fit(box: LinearLayout, title: TextView, c: Int, logo: ImageView? = null, logoMax: Int = 0, more: List<() -> Unit> = emptyList()) {
+    fun fit(box: LinearLayout, title: TextView, c: Int, logo: ImageView? = null, more: List<() -> Unit> = emptyList(), first: List<() -> Unit> = emptyList()) {
         tintTitle(title, c)
-        // An ImageView does not measure itself again for a new limit: the words were fitted to the
-        // logo's old, smaller size, and it grew over the buttons' names later.
-        fun limit(most: Int) {
-            logo?.maxHeight = most
-            logo?.requestLayout()
-        }
-        limit(logoMax)
+        logo?.let { sized(it, 1f) }
         if (box.width <= 0 || box.height <= 0) return
         val full = title.textSize
         val wide = View.MeasureSpec.makeMeasureSpec(box.width, View.MeasureSpec.EXACTLY)
@@ -97,10 +92,10 @@ internal object HomeLook {
         val smaller = listOf(0.9f, 0.8f, 0.7f, 0.6f).map { k ->
             {
                 title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full * k)
-                limit(Math.round(logoMax * k))
+                logo?.let { sized(it, k) }
             }
         }
-        val steps = (smaller + more).iterator()
+        val steps = (first + smaller + more).iterator()
         while (!fits() && steps.hasNext()) steps.next()()
         box.requestLayout()
         // The name's light spans the size it has now.
@@ -191,30 +186,57 @@ internal object HomeLook {
 
     /** [b] into [v] by [logoSize]; its sizes in the design's own points. */
     fun logo(v: ImageView, b: android.graphics.Bitmap, ui: Ui, wide: Int, tall: Int, weight: Int) {
-        val (w, h) = logoSize(b.width, b.height, ui.uf(wide), ui.uf(tall), ui.uf(weight) * ui.uf(1))
+        v.setTag(R.id.lexia_logo_size, logoSize(b.width, b.height, ui.uf(wide), ui.uf(tall), ui.uf(weight) * ui.uf(1)))
         v.scaleType = ImageView.ScaleType.FIT_CENTER
-        v.layoutParams = v.layoutParams.apply { width = w; height = h }
+        sized(v, 1f)
         v.setImageBitmap(b)
+    }
+
+    fun logo(v: ImageView, b: android.graphics.Bitmap, ui: Ui, place: LogoName.Place) {
+        // (A name in letters has this air in its own line.)
+        (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.bottomMargin = ui.u(place.air)
+        logo(v, b, ui, place.wide, place.tall, place.weight)
+    }
+
+    /** The logo in [v], [k] of its own size here (it gives way to a page's words: [fit]). */
+    private fun sized(v: ImageView, k: Float) {
+        val (w, h) = v.getTag(R.id.lexia_logo_size) as? Pair<*, *> ?: return
+        v.layoutParams = v.layoutParams.apply { width = Math.round((w as Int) * k); height = Math.round((h as Int) * k) }
     }
 
     // What ends a sentence: not the point of "Dr.", "J. K." or "1. Dünya Savaşı".
     private val SENTENCE_END = Regex("""(?<!\d|(?:^|[^\p{L}])\p{Lu}\p{L}{0,2}|Prof)[.!?…]+["”’)]*(?=\s+["“‘(]?[\p{Lu}\d])""")
 
     /**
-     * [text] into [t], as far as its lines hold whole sentences over [width]: a story broken off in the
-     * middle of one read as a fault (24 Aralık). One whose sentences are too long for that stays whole
-     * and ends in "…". A few text measures, when the words change only.
+     * [text] into [t], as far as its [lines] hold whole sentences over [width]: a story broken off in the
+     * middle of one read as a fault (24 Aralık). One whose sentences are too long for that ends after a
+     * whole word, in "…". [more] stands after what is not all of it. In the middle of the screen the lines
+     * come out about as long as each other, not one word alone in the last. A few text measures, when the
+     * words change only.
      */
-    fun story(t: TextView, text: String, width: Int) {
+    fun story(t: TextView, text: String, width: Int, lines: Int = t.maxLines, more: CharSequence = "") {
         val all = text.trim().replace(Regex("\\s+"), " ")
-        fun rows(part: String) = android.text.StaticLayout.Builder.obtain(part, 0, part.length, t.paint, width)
+        if (t.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.CENTER_HORIZONTAL) t.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+        fun rows(part: CharSequence) = android.text.StaticLayout.Builder.obtain(part, 0, part.length, t.paint, width)
             .setLineSpacing(t.lineSpacingExtra, t.lineSpacingMultiplier).setIncludePad(false)
             .setBreakStrategy(t.breakStrategy).setHyphenationFrequency(t.hyphenationFrequency).build().lineCount
-        val lines = t.maxLines
-        t.text = if (all.isEmpty() || rows(all) <= lines) all else SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }
-            .toList().asReversed().firstOrNull { rows(it) <= lines }
+        if (all.isEmpty() || rows(all) <= lines) {
+            t.text = all
+            return
+        }
+        fun ended(part: String): CharSequence = if (more.isEmpty()) part else android.text.TextUtils.concat(part, "  ", more)
+        t.text = SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }.toList().asReversed()
             // Not when that is just a word or two of it.
-            ?.takeIf { it.length > 35 && rows(it) * 2 >= lines } ?: all
+            .firstOrNull { rows(ended(it)) <= lines && it.length > 35 && rows(it) * 2 >= lines }?.let(::ended)
+            ?: run {
+                val ends = Regex(" ").findAll(all).map { it.range.first }.toList()
+                fun upTo(i: Int) = ended(all.substring(0, ends[i]).trimEnd(',', ';', ':', '.', '-', '–', ' ') + "…")
+                // The most words that fit.
+                var low = 0
+                var high = ends.size - 1
+                while (low < high) { val mid = (low + high + 1) / 2; if (rows(upTo(mid)) <= lines) low = mid else high = mid - 1 }
+                if (ends.isEmpty()) all else upTo(low)
+            }
     }
 
     /** The yellow IMDb box and the score beside it. */

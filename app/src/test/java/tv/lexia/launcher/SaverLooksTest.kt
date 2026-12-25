@@ -337,7 +337,10 @@ class SaverLooksTest {
         val long = "Tom Baker ve sevgili eşi Kate ise bir düzine çocuk sahibi olarak hayatın belki daha ucuz değil ama kesinlikle daha " +
             "iyi olacağını düşünür ve büyük bir eve taşınmaya karar verirler."
         assertEquals("Modern Amerikan ailesi ortalama 1.87 çocuk sahibidir.", told("Modern Amerikan ailesi ortalama 1.87 çocuk sahibidir. $long"))
-        assertEquals("Yıl 1973. $long", told("Yıl 1973. $long"))
+        // A first sentence of two words is not the whole story: it goes on, and ends after a whole word.
+        val on = told("Yıl 1973. $long")
+        assertTrue(on, on.endsWith("…") && "Yıl 1973. $long".startsWith(on.dropLast(1) + " "))
+        assertTrue(on, on.length > "Yıl 1973. ".length + 100)
     }
 
     @Test fun itsLogoStandsForItsName() = over(films(2, logo(4f)), { scene(40) }) { root ->

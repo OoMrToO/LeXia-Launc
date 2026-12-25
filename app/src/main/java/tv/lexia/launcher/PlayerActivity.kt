@@ -692,7 +692,7 @@ class PlayerActivity : Activity() {
                 visibility = View.GONE
             }
             heading.addView(logo, ui.ll(ui.wrap, ui.wrap))
-            Img.load(this, "w500", logoPath, ui.u(560), logo, opaque = false, skipDark = true) { ok ->
+            Img.load(this, "w500", logoPath, ui.u(560), logo, opaque = false, logo = true) { ok ->
                 if (!ok) return@load
                 logo.visibility = View.VISIBLE
                 // The logo is the film's name; only the episode stays as text.

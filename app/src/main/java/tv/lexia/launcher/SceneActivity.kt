@@ -225,7 +225,7 @@ class SceneActivity : Activity() {
         LogoName.name(title, logo)
         logo.setImageDrawable(null)
         if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
-        if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(320), logo, opaque = false, skipDark = true) { ok ->
+        if (p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(320), logo, opaque = false, logo = true) { ok ->
             if (shownFilm == f) { if (ok) LogoName.came(title, logo) else LogoName.name(title, logo) }
         }
         val bits = ArrayList<String>()

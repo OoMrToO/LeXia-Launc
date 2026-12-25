@@ -72,7 +72,11 @@ class LookActivity : Activity() {
         title.ellipsize = TextUtils.TruncateAt.END
         title.setShadowLayer(ui.uf(24), 0f, ui.uf(3), Color.argb(140, 0, 0, 0))
         HomeLook.tintTitle(title, 0)
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        words.addView(logo, ui.ll(w, w, top = 16, bottom = 6))
         words.addView(title, ui.ll(w, w, top = 10))
+        LogoName.of(this, ui, film, title, logo, LogoName.Place.LINE)
         note = ui.text("Resimler getiriliyor…", 21, C.TEXT2, 500)
         words.addView(note, ui.ll(w, w, top = 10))
         col.addView(words, ui.ll(m, w))

@@ -204,7 +204,14 @@ class DuelActivity : Activity() {
         col.addView(box, ui.ll(ui.u(620), ui.u(350)))
         // A long name gets a little smaller before it ends in "…" (as under the posters).
         Fx.fitName(t, ui.u(620), 0.72f)
-        col.addView(t, ui.ll(ui.u(620), ui.wrap, top = 24))
+        // Its logo or its name, on a line of one height: the two cards stand level.
+        val name = FrameLayout(this)
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        name.addView(t, ui.fl(ui.match, ui.wrap, Gravity.CENTER_VERTICAL))
+        name.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER_VERTICAL or Gravity.START))
+        col.addView(name, ui.ll(ui.u(620), ui.u(LogoName.Place.SLIM.tall), top = 24))
+        LogoName.of(this, ui, p, t, logo, LogoName.Place.SLIM)
         val bits = ArrayList<String>()
         if (p.runtime > 0) bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
         if (p.genres.isNotEmpty()) bits.add(p.genres.first())
@@ -239,8 +246,7 @@ class DuelActivity : Activity() {
         img.scaleX = 0.82f
         img.scaleY = 0.82f
         // As the home screen's film (HomeLook): the words centred on the right, the name in its light.
-        val shade = View(this)
-        shade.background = HomeLook.rightShade(ui)
+        val shade = Shade(this, Shades.ALONE)
         frame.addView(shade, ui.fl(ui.match, ui.match))
         var tone = 0
         val col = ui.vbox()
@@ -254,7 +260,11 @@ class DuelActivity : Activity() {
         t.maxLines = 2
         t.ellipsize = android.text.TextUtils.TruncateAt.END
         t.gravity = Gravity.CENTER
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 20))
         col.addView(t, ui.ll(ui.wrap, ui.wrap, top = 14))
+        LogoName.of(this, ui, p, t, logo, LogoName.Place.PAGE) { if (logo.visibility == View.VISIBLE) logo.postDelayed({ Fx.shine(logo) }, 700) }
         if (p.tagline.isNotBlank()) {
             val tag = ui.text(p.tagline, 28, C.TEXT, 400)
             tag.gravity = Gravity.CENTER
@@ -289,7 +299,7 @@ class DuelActivity : Activity() {
         frame.addView(col, lp)
         Img.load(this, Img.backdropSize(w), p.backdrop, w, img) {
             // The film's colour from the picture itself (nothing else downloaded).
-            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
+            val c = Img.bitmapOf(img)?.let { b -> shade.suit(shade.need(b), 600); Fx.accent(b) } ?: 0
             if (c != 0) {
                 tone = c
                 HomeLook.tintTitle(t, c)

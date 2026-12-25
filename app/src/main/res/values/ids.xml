@@ -12,6 +12,8 @@
     <!-- What the springs are doing with a view (Motion). -->
     <item name="lexia_motion" type="id" />
     <item name="lexia_logo_wait" type="id" />
+    <item name="lexia_logo_ask" type="id" />
+    <item name="lexia_logo_size" type="id" />
     <item name="lexia_drift" type="id" />
     <item name="lexia_accent" type="id" />
     <!-- How a card takes its picture's colour (Fx.decorate), or the colour itself on a tile that has its own. -->

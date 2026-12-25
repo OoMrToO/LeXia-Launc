@@ -52,8 +52,10 @@ class WatchHistoryActivity : Activity() {
     private var seenChanges = -1
     /** Above the grid (HomeLook): the chosen title's picture behind, its name in its light, İzle and round buttons. */
     private lateinit var back: ImageView
+    private lateinit var shade: Shade
     private lateinit var heroLabel: TextView
     private lateinit var heroTitle: TextView
+    private lateinit var heroLogo: ImageView
     private lateinit var heroMeta: LinearLayout
     private lateinit var heroPlay: TextView
     private lateinit var heroInfo: LinearLayout
@@ -91,7 +93,8 @@ class WatchHistoryActivity : Activity() {
         Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
         // With the cinema screen's edge (sinematik evren).
-        frame.addView(Shade(this, Shades.LIBRARY), ui.fl(m, m))
+        shade = Shade(this, Shades.LIBRARY)
+        frame.addView(shade, ui.fl(m, m))
         val page = ui.vbox()
         page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
@@ -124,6 +127,9 @@ class WatchHistoryActivity : Activity() {
         heroTitle.maxWidth = ui.u(900)
         heroTitle.maxLines = 2
         heroTitle.ellipsize = TextUtils.TruncateAt.END
+        heroLogo = ImageView(this)
+        heroLogo.visibility = View.GONE
+        hero.addView(heroLogo, ui.ll(w, w, top = 16))
         hero.addView(heroTitle, ui.ll(w, w, top = 10))
         heroMeta = ui.hbox()
         heroMeta.gravity = Gravity.CENTER_VERTICAL
@@ -160,14 +166,15 @@ class WatchHistoryActivity : Activity() {
         grid.clipChildren = false
         grid.clipToPadding = false
         // The room under it lets the last row stand at the top as the others do (RowPage).
-        grid.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(260))
+        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
+        grid.setPadding(ui.u(110), ui.u(10), ui.u(110), ui.u(260))
         val scroll = RowPage(this, ui.u(10))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
-        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -20, right = -20, weight = 1f))
+        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -110, right = -110, weight = 1f))
         Hall(page, grid)
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
@@ -431,6 +438,8 @@ class WatchHistoryActivity : Activity() {
     }
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
+    private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()).joinToString("  ·  ")
+
     private fun lineOf(e: WatchHistory.Entry): String {
         val last = store.last(e.pick.key)
         fun left(key: String): String? {
@@ -443,7 +452,7 @@ class WatchHistoryActivity : Activity() {
         return when (tab) {
             "list", "recent" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
                 ?: left(last)
-                ?: listOfNotNull(e.pick.year.takeIf { it.isNotBlank() }, if (e.pick.isSeries) "Dizi" else e.pick.genres.firstOrNull()).joinToString("  ·  ")
+                ?: about(e.pick)
             "remind" -> releaseLine(e.pick)
             "done" -> java.text.SimpleDateFormat("d MMMM", tr).format(java.util.Date(e.finishedAt)) + suffix(e.finishedAt) + " izledin"
             "series" -> {
@@ -718,7 +727,12 @@ class WatchHistoryActivity : Activity() {
         heroFor = e
         val p = e.pick
         heroBox.visibility = View.VISIBLE
-        heroLabel.text = lineOf(e).uppercase(tr)
+        // Its year and kind stand under the name: over it where it can be watched, then.
+        heroLabel.text = capitals(lineOf(e).takeIf { it != about(p) } ?: when {
+            p.provider.isNotBlank() -> TrailerActivity.locative(p.provider)
+            tab == "list" -> "Listende"
+            else -> "Son baktıkların"
+        })
         heroTitle.text = p.title
         heroMeta.removeAllViews()
         if (p.imdb > 0) heroMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
@@ -734,6 +748,7 @@ class WatchHistoryActivity : Activity() {
         // Only a title of the grid has the long-press list ("Seçenekler").
         heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
         // A new picture brings its colour, and the name is fitted with it.
+        LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
         if (p.backdrop == backFor) fitHero() else loadBack(p)
     }
 
@@ -745,7 +760,7 @@ class WatchHistoryActivity : Activity() {
         }
         gaps(16, 30)
         // The largest letters ("Yazı boyu") need the lines closer too.
-        HomeLook.fit(heroBox, heroTitle, tint, more = listOf({ gaps(6, 12) }))
+        HomeLook.fit(heroBox, heroTitle, tint, heroLogo, listOf({ gaps(6, 12) }), first = listOf({ gaps(12, 24) }))
     }
 
     /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
@@ -771,7 +786,6 @@ class WatchHistoryActivity : Activity() {
         if (path == backFor) return
         backFor = path
         pictureSoon.removeCallbacksAndMessages(null)
-        standIn = ""
         // A new title never wears the last one's colour, not even until its picture comes.
         applyTint(0)
         if (path.isBlank()) {
@@ -781,12 +795,13 @@ class WatchHistoryActivity : Activity() {
         val width = resources.displayMetrics.widthPixels
         val size = Img.backdropSize(width)
         val sharp = "https://image.tmdb.org/t/p/$size$path"
+        var here = false
         // While the sharp picture is not on disk yet, the card's own (w780, already in memory) stands
         // in behind the page at once; the sharp one then fades in over it (bulanıktan nete).
         if (!Fx.lite && !Net.onDisk(sharp)) Img.anyCached("https://image.tmdb.org/t/p/w780$path")?.let { card ->
             applyTint(Fx.accent(card))
-            showBack(card, fade = false)
-            standIn = path
+            showBack(card, shade.need(card))
+            here = true
         }
         // The page's picture in full (as the other pages' own): downloaded only once the
         // remote has stayed on the title 220 ms, and not at all for a title passed meanwhile.
@@ -795,29 +810,32 @@ class WatchHistoryActivity : Activity() {
             val b = Net.bitmap(sharp, width, true) { backFor == path }
                 ?: if (size != "w1280" && backFor == path) Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) { backFor == path } else null
             val c = b?.let { Fx.accent(it) } ?: 0
+            val need = b?.let { shade.need(it) }
             runOnUiThread {
                 if (isFinishing || backFor != path) return@runOnUiThread
-                // Not come (no internet): the stand-in and its colour stay.
-                if (b == null) return@runOnUiThread
+                // Not come (no internet): the stand-in and its colour stay; the last title's picture does not.
+                if (b == null) {
+                    if (!here) {
+                        back.animate().alpha(0f).setDuration(D.MED).start()
+                        shade.suit(null, D.MED)
+                    }
+                    return@runOnUiThread
+                }
                 applyTint(c)
-                showBack(b, fade = standIn == path)
+                showBack(b, need)
             }
         } }, 220)
     }
 
-    /** The title whose card picture stands in behind the page until its sharp one comes. */
-    private var standIn = ""
-
-    /** [b] behind the page: over the stand-in of the same title ([fade]), else coming up from dark. */
-    private fun showBack(b: Bitmap, fade: Boolean) {
+    /** [b] behind the page: over the picture there, with no dark moment between; without one, coming up from the dark. */
+    private fun showBack(b: Bitmap, need: FloatArray?) {
+        shade.suit(need, 500)
         back.animate().cancel()
-        if (fade && back.drawable != null) {
-            Fx.fadeIn(back, b, 500)
-            back.animate().alpha(1f).setDuration(D.SLOW).start()
-            return
+        if (back.drawable != null && back.alpha > 0f) Fx.fadeIn(back, b, 500)
+        else {
+            back.alpha = 0f
+            back.setImageBitmap(b)
         }
-        back.alpha = 0f
-        back.setImageBitmap(b)
         back.animate().alpha(1f).setDuration(D.SLOW).start()
     }
 

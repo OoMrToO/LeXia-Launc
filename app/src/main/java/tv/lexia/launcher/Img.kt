@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.LruCache
 import android.widget.ImageView
+import com.nuvio.tv.LeXiaLogo
 
 /**
  * Bitmap cache with a size limit in megabytes, used like a map. Smaller on a tight TV, and given
@@ -172,7 +173,7 @@ object Img {
     private const val INSTANT_MS = 120L
 
     /**
-     * Loads a TMDB image into [into]; [skipDark] drops logos too dark to see on the hero. [over]: what
+     * Loads a TMDB image into [into]; [logo]: a title logo, one too dark to see made lighter (LeXiaLogo). [over]: what
      * [into] shows stays, and the new picture comes in over it. [done] is not called for an ask that a
      * newer one on the same view has replaced.
      */
@@ -183,7 +184,7 @@ object Img {
         width: Int,
         into: ImageView,
         opaque: Boolean = true,
-        skipDark: Boolean = false,
+        logo: Boolean = false,
         urgent: Boolean = false,
         over: Boolean = false,
         done: (Boolean) -> Unit = {}
@@ -224,10 +225,10 @@ object Img {
                 ?: fetch(url, width, opaque) { !a.isFinishing && into.tag === ask }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
             // A logo's larger copy did not: the usual one.
-            val less = if (size == "original") "w1280" else if (skipDark && size != "w500") "w500" else ""
+            val less = if (size == "original") "w1280" else if (logo && size != "w500") "w500" else ""
             if (bmp == null && less.isNotEmpty() && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
                 bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask }
-            if (bmp != null && skipDark && isDark(bmp)) bmp = null
+            if (bmp != null && logo) bmp = LeXiaLogo.lit(bmp)
             // Its colour with it, here: the card or page that takes it on does not stop to work it out.
             if (bmp != null && opaque) Fx.accent(bmp)
             a.runOnUiThread {
@@ -294,29 +295,14 @@ object Img {
     }
 
     /**
-     * The title logo [path], sharp when drawn [width] wide; null when it does not come or is too dark
-     * to see. Call it off the main thread.
+     * The title logo [path], sharp when drawn [width] wide and light enough to see; null when it does
+     * not come. Call it off the main thread.
      */
     fun logo(path: String, width: Int, wanted: () -> Boolean = { true }): Bitmap? {
         val size = logoSize(width)
         val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, false, wanted = wanted)
             ?: if (size != "w500" && wanted()) Net.bitmap("https://image.tmdb.org/t/p/w500$path", width, false, wanted = wanted) else null
-        return b?.takeIf { !isDark(it) }
-    }
-
-    /** True for logos so dark they would vanish on the dark hero. */
-    fun isDark(b: Bitmap): Boolean {
-        val s = Bitmap.createScaledBitmap(b, 32, 12, true)
-        var sum = 0.0
-        var n = 0
-        for (x in 0 until s.width) for (y in 0 until s.height) {
-            val p = s.getPixel(x, y)
-            if (Color.alpha(p) < 100) continue
-            sum += (0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)) / 255.0
-            n++
-        }
-        if (s !== b) s.recycle()
-        return n > 0 && sum / n < 0.35
+        return b?.let(LeXiaLogo::lit)
     }
 
     /** The picture an [ImageView] shows, also while it still fades in over its placeholder (its last layer). */

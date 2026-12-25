@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.nuvio.tv.LeXiaLogo
 import org.json.JSONObject
 import java.util.Locale
 
@@ -290,7 +291,7 @@ class ExploreActivity : Activity() {
         filterBar.gravity = Gravity.CENTER_VERTICAL
         tabBar.addView(filterBar)
         head.addView(tabBar, ui.ll(0, w, weight = 1f))
-        countText = ui.text("", 20, C.TEXT3, 500)
+        countText = ui.text("", 20, C.TEXT2, 500)
         head.addView(countText, ui.ll(w, w))
         page.addView(head, ui.ll(m, w))
 
@@ -1228,7 +1229,7 @@ class ExploreActivity : Activity() {
         val name = pageName()
         countText.text = if (sub) "$name  ·  ${mine.size} $noun" else "${mine.size} $noun"
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
-        stage.feature(showcaseOf(today, mine), if (sub) name.uppercase(tr) else "ÖNE ÇIKANLAR")
+        stage.feature(showcaseOf(today, mine), if (sub) capitals(name) else "ÖNE ÇIKANLAR")
         // "Kaldığın yerden" lives on the home screen and in Kütüphanem; Keşfet is for finding new things (13 Aralık).
         // Order (13 Aralık, owner's choice): the week's most watched first, then what is new and
         // coming on streaming in one row; platform arrivals live in the Platformlar tab.
@@ -1591,7 +1592,7 @@ class ExploreActivity : Activity() {
 
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
     private fun addRowTitle(title: String): View {
-        val label = ui.label(title.uppercase(tr).replace("IMDB", "IMDb"))
+        val label = ui.label(capitals(title).replace("IMDB", "IMDb"))
         grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
         return label
     }
@@ -2039,7 +2040,7 @@ class ExploreActivity : Activity() {
             val g = gen
             runPool {
                 if (isFinishing || g != gen) return@runPool
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$path", ui.u(220), false)?.takeIf { !Img.isDark(it) }
+                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$path", ui.u(220), false)?.let(LeXiaLogo::lit)
                 runOnUiThread {
                     if (b == null || isFinishing || g != gen) return@runOnUiThread
                     logo.setImageBitmap(b)
@@ -2127,16 +2128,13 @@ class ExploreActivity : Activity() {
         col.clipChildren = false
         val stageBox = FrameLayout(this)
         stageBox.clipChildren = false
-        fun digits(): TextView = ui.text(n.toString(), 250, Color.WHITE, 800).also {
-            it.includeFontPadding = false
-            it.letterSpacing = -0.06f
-        }
-        val outline = digits()
-        outline.paint.style = android.graphics.Paint.Style.STROKE
-        outline.paint.strokeWidth = ui.uf(3)
-        outline.setTextColor(Color.argb(150, 255, 255, 255))
+        val outline = ui.outline(n.toString(), 250, Color.argb(150, 255, 255, 255), 3)
         // A faint fill at rest (white, fading down), the film's colour once chosen.
-        val fill = digits()
+        val fill = ui.text(n.toString(), 250, Color.WHITE, 800)
+        for (t in listOf(outline, fill)) {
+            t.includeFontPadding = false
+            t.letterSpacing = -0.06f
+        }
         fun restFill() {
             val h = (fill.height.takeIf { it > 0 } ?: fill.lineHeight).toFloat()
             fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
@@ -2301,7 +2299,7 @@ class ExploreActivity : Activity() {
             val g = gen
             runPool {
                 if (isFinishing || g != gen) return@runPool
-                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$lp", ui.u(200), false)?.takeIf { !Img.isDark(it) }
+                val b = Net.bitmap("https://image.tmdb.org/t/p/w300$lp", ui.u(200), false)?.let(LeXiaLogo::lit)
                 runOnUiThread {
                     if (b == null || isFinishing || g != gen) return@runOnUiThread
                     logo.setImageBitmap(b)

@@ -132,15 +132,33 @@ def logo_of(c):
         logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language=langs).get("logos", [])
     except Exception:
         return ""
-    return choose_logo(logos, c.get("lang") == "tr", c.get("lang") or "")
+    english = False
+    if orig not in ("", "en", "tr") and any((x.get("iso_639_1") or "").lower() == "en" for x in logos):
+        try:
+            english = in_english(c, tmdb(f'{c["type"]}/{c["id"]}', language="en-US"))
+        except Exception:
+            pass
+    return choose_logo(logos, c.get("lang") == "tr", c.get("lang") or "", english)
 
 
-def choose_logo(logos, turkish=False, original=""):
+def in_english(c, en):
+    """The name on the card is the film's English one ([en]: its English page): "Godzilla Minus Zero"."""
+    name = plain_title(c.get("title"))
+    return bool(name) and name in (plain_title(en.get("title")), plain_title(en.get("name")))
+
+
+# Languages written in letters a Turkish viewer does not read.
+OTHER_LETTERS = set("am ar be bg bn cn el fa gu he hi hy ja ka kk km kn ko ky lo mk ml mn mr my ne pa ps ru si sr ta te tg th uk ur zh".split())
+
+
+def choose_logo(logos, turkish=False, original="", english=False):
     """Choose a usable title mark; SVG and wrong-language wordmarks are not used.
 
     A film made in another language (Spanish, Korean…) does not get an English mark: it would
     show a name the viewer never sees on the card (TV, 16 Aralık: "Başkalarının Adına" under a
-    "PROXIES" mark). Turkish first, then the film's own language; else no mark (the name is written).
+    "PROXIES" mark), unless that is its name here too ([english]). Turkish first, then the film's own
+    language when its letters are read here (25 Aralık: "Olay" stood under its Tamil mark, "Signal"
+    under its Korean one); else no mark (the name is written).
     """
     original = (original or "").lower()
     usable = []
@@ -152,7 +170,9 @@ def choose_logo(logos, turkish=False, original=""):
             continue
         if turkish and lang not in ("", "tr"):
             continue
-        if original and original not in ("en", "tr") and lang == "en":
+        if original and original not in ("en", "tr") and lang == "en" and not english:
+            continue
+        if lang and lang == original and lang in OTHER_LETTERS:
             continue
         # Only Turkish, English, the film's own language or a language-free mark (TV, 16 Aralık:
         # the Swedish "Permafrost" came with its Chinese mark when every language was fetched).
@@ -162,7 +182,7 @@ def choose_logo(logos, turkish=False, original=""):
         if 0 < aspect < 1.2:
             continue
         score = float(x.get("vote_average") or 0)
-        rank = 0 if lang == "tr" else (1 if lang == "en" or (original and lang == original) else 2)
+        rank = 0 if lang == "tr" else 1 if lang == "en" else 2 if original and lang == original else 3
         usable.append((rank, -score, aspect, path))
     if not usable:
         return ""
