@@ -171,6 +171,8 @@ android.testOptions.unitTests.all {
     it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }
 dependencies {
+    // Says whether the TV has compiled LeXia's list of code yet (SpeedHints).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.46.1")

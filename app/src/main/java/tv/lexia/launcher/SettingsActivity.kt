@@ -102,6 +102,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
         prefs = Prefs(this)
+        SpeedHints.look()
 
         val root = ui.hbox()
         root.background = ui.gradient(
@@ -1965,6 +1966,8 @@ class SettingsActivity : Activity() {
 
     private fun timingsPage() = Page("Açılış süreleri", R.drawable.ic_clock, AMBER) {
         listOf(Note("Bu TV'de ölçülen son 10 açılış. Bir şey yavaş geliyorsa bu sayfanın fotoğrafını göndermen yeter.")) +
+            Row("TV hazırlığı", "“Tamam”: TV, LeXia'yı hızlı çalışacak biçimde hazırladı. “Bekliyor”: bunu boş kaldığında yapacak; o zamana kadar sayfalar daha ağır açılır.",
+                value = { SpeedHints.state().ifEmpty { "Soruluyor" } }) +
             Timings.names.map { (kind, name) -> Row(name, value = { Timings.line(this, kind).ifEmpty { "Henüz ölçülmedi" } }) } +
             Row("Ölçümleri sıfırla", "Süreler baştan ölçülür; ayarların değişmez.", action = {
                 Timings.clear(this)

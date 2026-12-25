@@ -11,6 +11,8 @@ import android.widget.Toast
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        // The TV would not take the update with its speed list: the next try goes without it.
+        if (SpeedHints.toBlame(status) && intent.getBooleanExtra(SpeedHints.EXTRA, false)) SpeedHints.refused(ctx)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
