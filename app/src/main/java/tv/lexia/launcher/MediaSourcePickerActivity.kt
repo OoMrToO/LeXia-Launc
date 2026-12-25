@@ -2717,14 +2717,16 @@ class MediaSourcePickerActivity : Activity() {
         frame.addView(horizontal, android.widget.FrameLayout.LayoutParams(-1, -1))
         frame.addView(page, android.widget.FrameLayout.LayoutParams(-1, -1))
         backdropLoading = film.backdrop
-        Img.load(this, "w1280", film.backdrop, resources.displayMetrics.widthPixels, picture, opaque = false) { ok ->
+        // The film page's own picture, already here (until 25 Aralık another size of it was downloaded for this page).
+        val width = resources.displayMetrics.widthPixels
+        Img.load(this, Img.backdropSize(width), film.backdrop, width, picture, opaque = false) { ok ->
             val bmp = if (ok) Img.bitmapOf(picture) else null
             // The recommended card waiting for this same picture takes it as it is (no second copy).
             if (backdropLoading == film.backdrop) backdropLoading = ""
             cardWaiting?.let { (path, thumb) ->
                 cardWaiting = null
                 if (path != film.backdrop) return@let
-                if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w1280", path, dp(176), thumb, opaque = false)
+                if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w300", path, dp(176), thumb, opaque = false)
             }
             // Melted on a thread: on the main thread it held up the page's first moves.
             if (bmp != null) Thread {
@@ -3115,12 +3117,11 @@ class MediaSourcePickerActivity : Activity() {
         // a film without one shows its poster, small (w300: a big poster for a small card is waste).
         val back = film.backdrop
         if (back.isNotBlank()) {
-            val url = if (back.startsWith("http")) back else "https://image.tmdb.org/t/p/w1280$back"
-            val have = Img.cached(url, dp(176))
+            val have = Img.cached(Img.backdrop(back, resources.displayMetrics.widthPixels), dp(176))
             when {
                 have != null -> thumb.setImageBitmap(have)
                 backdropLoading == back -> cardWaiting = back to thumb
-                else -> Img.load(this, "w1280", back, dp(176), thumb, opaque = false)
+                else -> Img.load(this, "w300", back, dp(176), thumb, opaque = false)
             }
         } else if (film.poster.isNotBlank()) Img.load(this, "w300", film.poster, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

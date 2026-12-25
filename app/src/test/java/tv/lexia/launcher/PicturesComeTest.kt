@@ -111,6 +111,38 @@ class PicturesComeTest {
         assertEquals(listOf("old.jpg"), asked)
     }
 
+    /** The first letter in the search box: the popular titles there are not built again. */
+    @Test fun theFirstLetterLeavesThePopularTitlesAlone() {
+        val were = SearchActivity.pool
+        SearchActivity.pool = Pick.all(org.json.JSONArray((1..6).joinToString(",", "[", "]") { """{"id":$it,"type":"movie","title":"Film $it","poster":"/s$it.jpg"}""" }))
+        val page = Robolectric.buildActivity(SearchActivity::class.java)
+        try {
+            val a = page.setup().get()
+            idle(500)
+            fun posters(v: android.view.View): List<android.view.View> = (if (v.getTag(R.id.lexia_pick) != null) listOf(v) else emptyList()) +
+                ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { posters(g.getChildAt(it)) } }.orEmpty())
+            fun box(v: android.view.View): android.widget.EditText? = v as? android.widget.EditText
+                ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { box(g.getChildAt(it)) } }
+            val first = posters(a.window.decorView)
+            assertEquals(6, first.size)
+            box(a.window.decorView)!!.setText("a")
+            idle(1_000)
+            assertEquals(first, posters(a.window.decorView))
+        } finally {
+            page.pause().stop().destroy()
+            SearchActivity.pool = were
+        }
+    }
+
+    @Test fun oldFinishesCarryTheirYear() {
+        assertEquals("'te", PersonActivity.yearIn("2025"))
+        assertEquals("'da", PersonActivity.yearIn("2026"))
+        assertEquals("'da", PersonActivity.yearIn("2030"))
+        assertEquals("'de", PersonActivity.yearIn("2000"))
+        assertEquals("Zendaya", WeekendActivity.shortName("Zendaya"))
+        assertEquals("Timothée C.", WeekendActivity.shortName("Timothée Chalamet"))
+    }
+
     @Test fun aRowKeepsTheCardsThatAreStillRight() {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         val row = LinearLayout(a)
