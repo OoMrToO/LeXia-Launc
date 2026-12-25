@@ -54,13 +54,13 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         override val down get() = if (along) null else line
     }
 
-    /** The cinema screen's edge: from [x], [y] (0..1) outward over [reach] screen widths, and on past it. */
-    class Round(x: Float, y: Float, reach: Float, vararg steps: Int) : Part(Color.BLACK, 1f) {
+    /** The cinema screen's edge: from [x], [y] (0..1) outward over [reach] screen widths, [tall] screen heights up and down, and on past it. */
+    class Round(x: Float, y: Float, reach: Float, vararg steps: Int, tall: Float = reach * ACROSS / DOWN) : Part(Color.BLACK, 1f) {
         override val whole by lazy(LazyThreadSafetyMode.NONE) {
             table { px, py ->
-                val dx = px - x
-                val dy = (py - y) * DOWN / ACROSS
-                ramp(steps, sqrt(dx * dx + dy * dy) / reach)
+                val dx = (px - x) / reach
+                val dy = (py - y) / tall
+                ramp(steps, sqrt(dx * dx + dy * dy))
             }
         }
     }
@@ -148,7 +148,8 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
     private fun put(of: FloatArray, i: Int, s: Float) {
         if (of[i] == s) return
         of[i] = s
-        again()
+        // Nothing of it is seen either way: nothing to draw again.
+        if ((if (of === strength) held else strength)[i] > 0f) again()
     }
 
     private fun again() {
@@ -270,8 +271,11 @@ internal object Shades {
     // Bright pictures (snow, sky, a white room) get a deeper shade behind the words, and only those (Shade.suit;
     // measured on 315 real ones, 25 Aralık): on the right, where a film's words stand, reaching a little further in…
     private fun wordsBright() = Shade.Side(Shade.From.RIGHT, 1f, 200, 180, 125, 25, 0).over(0.45f, 0.2f, 1f, 0.8f)
-    /** …and at the top left, where the page's name and its tabs are. */
-    private fun nameBright() = Shade.Round(0.15f, 0f, 0.75f, 200, 170, 90, 0).over(0f, 0f, 0.6f, 0.2f)
+    /**
+     * …and at the top left, where the page's name and its tabs are: wide and low, so that the picture under them keeps
+     * its light (as deep down as across, it took half of it from every other film).
+     */
+    private fun nameBright() = Shade.Round(0.15f, 0f, 0.85f, 200, 170, 90, 0, tall = 0.42f).over(0f, 0f, 0.6f, 0.2f)
 
     const val EDGE = 0
     const val SIDE = 1
@@ -281,6 +285,9 @@ internal object Shades {
     const val BRIGHT = 4
     /** The focused app's or the film's own colour, a hint from the corner. */
     const val WASH = 5
+    /** Only on a bright picture too: behind the greeting while it is there, and in the rows behind the row's own name. */
+    const val HELLO = 6
+    const val ROW = 7
     val HOME: List<Shade.Part> = listOf(
         Shade.Round(0.62f, 0.32f, 0.78f, 0, 0, 150),
         Shade.Side(Shade.From.RIGHT, 0.72f, 205, 150, 55, 0, 0),
@@ -288,7 +295,8 @@ internal object Shades {
         Shade.Side(Shade.From.TOP, 240 / HIGH, 130, 0),
         wordsBright(),
         Shade.Slant(true, 89, 26, 0),
-        nameBright()
+        nameBright(),
+        Shade.Round(0.1f, 0.585f, 0.5f, 145, 130, 50, 0, tall = 0.13f).over(0f, 0.52f, 0.5f, 0.64f)
     )
 
     /** The screensaver over a page: the screen's edge and the foot its words stand on, as the home screen's. */

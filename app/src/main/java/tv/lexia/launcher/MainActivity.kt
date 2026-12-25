@@ -524,6 +524,7 @@ class MainActivity : Activity() {
         // so they read on any picture; the picture bright on the left. The colour of the chosen app or
         // film is in it too, softly.
         shade = Shade(this, Shades.HOME)
+        shade.hold(Shades.ROW, 0f, 0)
         frame.addView(shade, ui.fl(m, m))
         // The light of the hour used to lie over the picture and made films look washed out (the
         // viewer asked it gone): it stays hidden. The focused app's colour stays, softer than before.
@@ -953,12 +954,15 @@ class MainActivity : Activity() {
         greetingBox.alpha = 0f
         greetingBox.translationY = ui.uf(14)
         greetingBox.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(DecelerateInterpolator(2f)).start()
+        if (::shade.isInitialized) shade.hold(Shades.HELLO, 1f, 600)
         handler.postDelayed(greetingAway, GREETING_MS)
     }
 
     private fun hideGreeting() {
         if (!::greetingBox.isInitialized) return
         greetingBox.animate().cancel()
+        // The picture has its light back with it.
+        if (::shade.isInitialized) shade.hold(Shades.HELLO, 0f, 900)
         greetingBox.animate().alpha(0f).translationY(-ui.uf(18)).setDuration(700)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.4f))
             .withEndAction { greetingBox.visibility = View.INVISIBLE }.start()
@@ -4405,6 +4409,7 @@ class MainActivity : Activity() {
         level = target
         // Down in the rows the trailer stops; back on the film it starts again after a while.
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
+        shade.hold(Shades.ROW, if (target > 0) 1f else 0f, 600)
         weather(true)
         Motion.to(root, Motion.AWAY_Y, -extraBelow(target).toFloat(), pull = Motion.PAGE)
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
