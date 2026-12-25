@@ -248,7 +248,8 @@ class RemoteWalkTest {
         while (todo.isNotEmpty()) {
             val v = todo.removeFirst()
             if (!reached.add(v)) continue
-            for ((_, d) in dirs) v.focusSearch(d)?.let { if (it !in reached) todo.add(it) }
+            // (◀ ▶ do not leave a row at its end.)
+            for ((_, d) in dirs) if (d != View.FOCUS_LEFT && d != View.FOCUS_RIGHT || !Press.endsRow(v, d)) v.focusSearch(d)?.let { if (it !in reached) todo.add(it) }
         }
         return shown.filter { it !in reached }
     }

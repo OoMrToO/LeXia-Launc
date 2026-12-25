@@ -59,7 +59,7 @@ internal object TabFlow {
                 val v = holder.getChildAt(i)
                 if (v.visibility != View.VISIBLE || !v.getGlobalVisibleRect(seen)) continue
                 out += Out(v, v.translationX, v.alpha)
-                v.forceHasOverlappingRendering(false)
+                v.fadesBare()
                 holder.startViewTransition(v)
                 holder.removeViewInLayout(v)
             }
@@ -83,7 +83,7 @@ internal object TabFlow {
             if (coming.isEmpty()) return
             came = now()
             for (v in coming) {
-                v.forceHasOverlappingRendering(false)
+                v.fadesBare()
                 v.alpha = 0f
                 v.translationX = way * far
             }

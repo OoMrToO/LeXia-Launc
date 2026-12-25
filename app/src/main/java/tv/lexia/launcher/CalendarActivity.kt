@@ -114,6 +114,7 @@ class CalendarActivity : Activity() {
     private lateinit var trailerStage: FrameLayout
     private lateinit var trailer: HeroTrailer
     private val trailerSoon = Runnable { startTrailer() }
+    private lateinit var head: LinearLayout
     private lateinit var headTag: TextView
     private lateinit var headLogo: ImageView
     private lateinit var headTitle: TextView
@@ -185,8 +186,9 @@ class CalendarActivity : Activity() {
 
         // Top: the page's name on the left; the chosen card centred on the right (HomeLook).
         page.addView(ui.label("TAKVİM  ·  ÖNÜMÜZDEKİ 60 GÜN"))
-        val head = ui.vbox()
-        head.gravity = Gravity.CENTER_HORIZONTAL
+        // The words stand on the buttons; those, the days and the cards stay where they are from film to film (25 Aralık).
+        head = ui.vbox()
+        head.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         head.clipChildren = false
         head.clipToPadding = false
         headTag = ui.label("")
@@ -221,7 +223,8 @@ class CalendarActivity : Activity() {
         acts.addView(trailerBtn, ui.ll(w, w, left = 8, right = 8))
         acts.addView(infoBtn, ui.ll(w, w, left = 8, right = 8))
         head.addView(acts, ui.ll(w, w, top = 24))
-        val hlp = ui.ll(ui.u(900), w, top = -10)
+        head.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) head.post { fitHead() } }
+        val hlp = ui.ll(ui.u(900), ui.u(376), top = -10)
         hlp.gravity = Gravity.END
         page.addView(head, hlp)
 
@@ -735,6 +738,8 @@ class CalendarActivity : Activity() {
 
     // ---------- The top ----------
 
+    private val words = Words { listOf(headTag, headTitle, headLogo, headLine) }
+
     private fun showHead(item: Item) {
         current = item
         val p = item.pick
@@ -742,31 +747,46 @@ class CalendarActivity : Activity() {
             chosenDay = item.date
             styleDays()
         }
-        val n = Episodes.daysUntil(item.date) ?: 0
-        val whenText = when {
-            n == 0 -> "Bugün"
-            n == 1 -> "Yarın"
-            n < 0 -> "${-n} gün önce"
-            else -> "$n gün sonra"
+        val picture = p.backdrop.ifEmpty { p.poster }
+        words.put(wait = behind.turns(picture)) { waited ->
+            val n = Episodes.daysUntil(item.date) ?: 0
+            val whenText = when {
+                n == 0 -> "Bugün"
+                n == 1 -> "Yarın"
+                n < 0 -> "${-n} gün önce"
+                else -> "$n gün sonra"
+            }
+            headTag.text = (whenText + "  ·  " + item.line.substringBefore("  ·  ")).uppercase(tr)
+            headTitle.text = p.title
+            HomeLook.story(headLine, p.overview.ifEmpty { p.details() }, ui.u(820))
+            LogoName.name(headTitle, headLogo)
+            applyTone(0)
+            LogoName.of(this, ui, p, headTitle, headLogo, LogoName.Place.LINE, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && current?.pick?.key == p.key }) { fitHead() }
+            updateButtons()
         }
-        headTag.text = (whenText + "  ·  " + item.line.substringBefore("  ·  ")).uppercase(tr)
-        headTitle.text = p.title
-        LogoName.name(headTitle, headLogo)
-        applyTone(0)
-        LogoName.of(this, ui, p, headTitle, headLogo, LogoName.Place.LINE, after = LogoName.REST_MS, on = { !isFinishing && current?.pick?.key == p.key })
-        HomeLook.story(headLine, p.overview.ifEmpty { p.details() }, ui.u(820))
-        updateButtons()
         // Cross-fade the picture behind; the trailer after a breath.
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
         if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
-        behind.film(p.backdrop.ifEmpty { p.poster }) { _, _ -> applyTone(behind.tone) }
+        behind.film(picture) { _, _ ->
+            words.now { applyTone(behind.tone) }
+        }
+    }
+
+    /** Two lines about a film under a tall logo: the lines a little closer, then the logo smaller. */
+    private fun fitHead() {
+        fun gaps(part: Float) {
+            for ((v, top) in listOf(headLogo to 10, headTitle to 8, headLine to 10, remindBtn.parent as View to 24))
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top * part)
+        }
+        gaps(1f)
+        HomeLook.fit(head, headTitle, tone, headLogo, first = listOf({ gaps(0.6f) }))
     }
 
     /** The chosen card's colour reaches its name, the main button and the line above. */
     private fun applyTone(c: Int) {
         tone = c
-        HomeLook.tintTitle(headTitle, c)
+        fitHead()
         HomeLook.stylePlay(ui, remindBtn, c)
         headTag.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
     }

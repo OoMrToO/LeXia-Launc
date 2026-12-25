@@ -122,6 +122,23 @@ class HallTest {
         assertTrue(Motion.quiet)
     }
 
+    /**
+     * What the TV's graphics chip was told of [v]: it fades on a layer of its own, which costs, and cuts off what stands out
+     * past its edges (Kütüphanem, Takvim, 25 Aralık: half a line under the chosen card, its rim only later).
+     */
+    private fun layered(v: View) = v.alpha < 1f &&
+        (View::class.java.getDeclaredField("mRenderNode").apply { isAccessible = true }.get(v) as android.graphics.RenderNode).hasOverlappingRendering()
+
+    @Test fun theyFadeOnNoLayerFromTheFirstFrameOn() {
+        page()
+        onScreen(a.window.decorView)
+        line(0).getChildAt(0).requestFocus()
+        frames(20) { onScreen(a.window.decorView); for (i in 0..2) assertFalse("row $i, ${line(i).alpha}", layered(line(i))) }
+        assertTrue(line(1).alpha < 0.7f)
+        line(1).getChildAt(0).requestFocus()
+        frames(20) { onScreen(a.window.decorView); for (i in 0..2) assertFalse("row $i, ${line(i).alpha}", layered(line(i))) }
+    }
+
     @Test fun theLightsGoDownSoftly() {
         page()
         line(0).getChildAt(0).requestFocus()

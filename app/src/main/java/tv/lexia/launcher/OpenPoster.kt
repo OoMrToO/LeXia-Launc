@@ -33,7 +33,9 @@ import android.widget.LinearLayout
  * trailer plays in the page's one web player, small; a TV it is heavy on keeps the opening and loses it.
  */
 internal class OpenPoster(
-    private val activity: Activity, private val ui: Ui, private val frame: FrameLayout, private val prefs: Prefs,
+    private val activity: Activity, private val ui: Ui,
+    /** The box the rows are cut at: the card goes under the words above them with its row, not over them. */
+    private val frame: FrameLayout, private val prefs: Prefs,
     /** The page's web player: the showcase's own, with YouTube's page loaded. */
     private val web: HeroWeb
 ) {
@@ -246,15 +248,15 @@ internal class OpenPoster(
         val y0 = (nowAt[1] - frameAt[1]).toFloat()
         val full = h0 * 16f / 9f
         if (w0 < 1f || full <= w0) return
-        val edge = ui.uf(60)
-        // It opens to the right; near the screen's end as much to the left as is missing.
+        val edge = ui.uf(20)
+        // It opens to the right; near the rows' end as much to the left as is missing.
         val left = shiftLeft(x0, full, frame.width.toFloat(), edge)
         if (c.parent == null) frame.addView(c, FrameLayout.LayoutParams(full.toInt(), h0.toInt()))
         else c.layoutParams = c.layoutParams.also { it.width = full.toInt(); it.height = h0.toInt() }
         c.translationX = x0 - left
         c.translationY = y0
         base = x0 - left to y0
-        own.getLocationInWindow(baseAt)
+        spot(own, baseAt)
         start = RectF(left, 0f, left + w0, h0)
         size = full to h0
         scene.setImageBitmap(b)
@@ -350,9 +352,18 @@ internal class OpenPoster(
         val c = card ?: return
         val own = cell ?: return
         if (!own.isAttachedToWindow) return
-        own.getLocationInWindow(nowAt)
+        spot(own, nowAt)
         c.translationX = base.first + (nowAt[0] - baseAt[0])
         c.translationY = base.second + (nowAt[1] - baseAt[1])
+    }
+
+    /** Where [v] is in the box the card is in: that box moves too as the page above it grows (25 Aralık: the card slid off its poster). */
+    private fun spot(v: View, into: IntArray) {
+        v.getLocationInWindow(into)
+        val (x, y) = into
+        frame.getLocationInWindow(into)
+        into[0] = x - into[0]
+        into[1] = y - into[1]
     }
 
     private fun closed() {

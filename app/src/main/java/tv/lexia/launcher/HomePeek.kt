@@ -98,7 +98,8 @@ internal class HomePeek(
         head.orientation = LinearLayout.VERTICAL
         head.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         head.clipChildren = false
-        head.addView(kicker)
+        // (As wide as its own words: as wide as a short name under it, "TV+'TA YENİ" broke in two.)
+        head.addView(kicker, ui.ll(ui.wrap, ui.wrap))
         logo.visibility = View.GONE
         head.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 14))
         title.gravity = Gravity.CENTER
@@ -146,51 +147,55 @@ internal class HomePeek(
     fun film(p: Pick, row: String, why: String = "") = run { Preload.soon(activity, p); filmNow(p, row, why) }
 
     private fun filmNow(p: Pick, row: String, why: String) = later(p.key) {
-        kicker.text = capitals(row)
-        kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
-        title.text = p.title
-        tone = 0
-        HomeLook.tintTitle(title, 0)
-        head.minimumHeight = ui.u(LogoName.Place.LIST.tall + 40)
-        meta.text = facts(p)
-        meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
-        score.removeAllViews()
-        if (p.imdb > 0) score.addView(HomeLook.imdb(ui, p.imdb))
-        score.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
-        HomeLook.story(story, why.ifBlank { p.tagline }, ui.u(900))
-        story.visibility = if (story.text.isNullOrBlank()) View.GONE else View.VISIBLE
-        strip.visibility = View.GONE
-        LogoName.of(activity, ui, p, title, logo, LogoName.Place.LIST, on = { key == p.key })
+        together(p.backdrop) {
+            kicker.text = capitals(row)
+            kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
+            title.text = p.title
+            tone = 0
+            HomeLook.tintTitle(title, 0)
+            head.minimumHeight = ui.u(LogoName.Place.LIST.tall + 40)
+            meta.text = facts(p)
+            meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            score.removeAllViews()
+            if (p.imdb > 0) score.addView(HomeLook.imdb(ui, p.imdb))
+            score.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
+            HomeLook.story(story, why.ifBlank { p.tagline }, ui.u(900))
+            story.visibility = if (story.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            strip.visibility = View.GONE
+            LogoName.of(activity, ui, p, title, logo, LogoName.Place.LIST, on = { key == p.key })
+        }
         picture(p.backdrop)
         queueTrailer(p)
     }
 
     /** A platform's tile: its name, how many new, and its newest few as scene cards. */
     fun platform(name: String, films: List<Pick>) = later("platform:$name") {
-        kicker.text = capitals("${TrailerActivity.locative(name)} yeni")
-        kicker.visibility = View.VISIBLE
-        title.text = name
-        tone = 0
-        HomeLook.tintTitle(title, 0)
-        head.minimumHeight = 0
-        LogoName.name(title, logo)
-        score.removeAllViews()
-        score.visibility = View.GONE
-        val films2 = films.count { it.isSeries }
-        val movies = films.size - films2
-        meta.text = listOfNotNull(
-            "$movies film".takeIf { movies > 0 },
-            "$films2 dizi".takeIf { films2 > 0 }
-        ).joinToString("  ·  ")
-        meta.visibility = View.VISIBLE
-        story.visibility = View.GONE
-        strip.removeAllViews()
-        // Four of them, whole, in the panel's 1000 (the fourth was cut off at the right until 25 Aralık).
-        films.filter { it.backdrop.isNotEmpty() }.take(4).forEachIndexed { i, p -> strip.addView(mini(p), ui.ll(ui.wrap, ui.wrap, left = if (i == 0) 0 else 16)) }
-        strip.visibility = if (strip.childCount > 0) View.VISIBLE else View.GONE
         // None of them with a picture: the LeXia background, not the film seen before.
-        val first = films.firstOrNull { it.backdrop.isNotEmpty() }
-        picture(first?.backdrop.orEmpty())
+        val path = films.firstOrNull { it.backdrop.isNotEmpty() }?.backdrop.orEmpty()
+        together(path) {
+            kicker.text = capitals("${TrailerActivity.locative(name)} yeni")
+            kicker.visibility = View.VISIBLE
+            title.text = name
+            tone = 0
+            HomeLook.tintTitle(title, 0)
+            head.minimumHeight = 0
+            LogoName.name(title, logo)
+            score.removeAllViews()
+            score.visibility = View.GONE
+            val films2 = films.count { it.isSeries }
+            val movies = films.size - films2
+            meta.text = listOfNotNull(
+                "$movies film".takeIf { movies > 0 },
+                "$films2 dizi".takeIf { films2 > 0 }
+            ).joinToString("  ·  ")
+            meta.visibility = View.VISIBLE
+            story.visibility = View.GONE
+            strip.removeAllViews()
+            // Four of them, whole, in the panel's 1000 (the fourth was cut off at the right until 25 Aralık).
+            films.filter { it.backdrop.isNotEmpty() }.take(4).forEachIndexed { i, p -> strip.addView(mini(p), ui.ll(ui.wrap, ui.wrap, left = if (i == 0) 0 else 16)) }
+            strip.visibility = if (strip.childCount > 0) View.VISIBLE else View.GONE
+        }
+        picture(path)
         stopTrailer()
     }
 
@@ -229,10 +234,6 @@ internal class HomePeek(
             if (id != key || !showing) {
                 key = id
                 fill()
-                panel.animate().cancel()
-                panel.visibility = View.VISIBLE
-                panel.alpha = if (showing) 0.3f else 0f
-                panel.animate().alpha(1f).setDuration(if (Fx.lite) 0 else 320).start()
             }
             showing = true
         }
@@ -240,10 +241,26 @@ internal class HomePeek(
         handler.postDelayed(r, if (showing) 220 else 120)
     }
 
+    private val words = Words { listOf(panel) }
+
+    /** The panel's words, with the picture [path]; coming down from the top that one takes the film of the day's place. */
+    private fun together(path: String, write: () -> Unit) {
+        val was = showing
+        words.put(wait = path.isNotEmpty() && !behind.has(path) && !(was && behind.dark)) { waited ->
+            write()
+            panel.visibility = View.VISIBLE
+            if (waited) return@put
+            panel.animate().cancel()
+            panel.alpha = if (was) 0.3f else 0f
+            panel.animate().alpha(1f).setDuration(if (Fx.lite) 0 else 320).start()
+        }
+    }
+
     /** Back at the top: the panel and the picture go, the home screen's film comes back. */
     fun hide() {
         pending?.let { handler.removeCallbacks(it) }
         pending = null
+        words.drop()
         stopTrailer()
         if (!showing) return
         showing = false
@@ -269,13 +286,15 @@ internal class HomePeek(
         }
         glow.next()
         behind.film(path) { v, _ ->
-            tone = behind.tone
             glow.to(if (v == null) null else (glowCache.get(path) ?: glowCache.get(path + SMALL))?.let { android.graphics.drawable.BitmapDrawable(activity.resources, it) })
-            // The small lines over the picture take its light (vibrancy).
-            Fx.vibrant(kicker, C.TEXT2, tone)
-            Fx.vibrant(meta, C.TEXT2, tone)
-            // The name in the picture's own light.
-            if (title.visibility != View.GONE) HomeLook.tintTitle(title, tone)
+            words.now {
+                tone = behind.tone
+                // The small lines over the picture take its light (vibrancy).
+                Fx.vibrant(kicker, C.TEXT2, tone)
+                Fx.vibrant(meta, C.TEXT2, tone)
+                // The name in the picture's own light.
+                if (title.visibility != View.GONE) HomeLook.tintTitle(title, tone)
+            }
         }
     }
 
@@ -309,6 +328,7 @@ internal class HomePeek(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        words.drop()
         trailer.release()
     }
 

@@ -439,10 +439,11 @@ class SearchActivity : Activity() {
         token++
         val list = pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20)
         titlesLabel.text = "BUGÜN POPÜLER"
-        status.text = if (box.text.length == 1 && box.text[0].isDigit()) KEYS_HINT
-            else if (list.isEmpty()) "Bir film, dizi ya da oyuncu adı yaz" else ""
+        status.text = if (box.text.length == 1 && box.text[0].isDigit()) KEYS_HINT else ""
         showRecent(true)
         showGenres(true)
+        // Under the films there is room already; without them it follows what is above.
+        (genreLabel.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(if (list.isEmpty()) 34 else 4)
         titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, list.map { titleCard(it) })

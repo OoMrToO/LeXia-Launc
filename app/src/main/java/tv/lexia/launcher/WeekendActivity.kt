@@ -230,7 +230,8 @@ class WeekendActivity : Activity() {
         page.addView(top, ui.ll(m, w))
 
         text = ui.vbox()
-        text.gravity = Gravity.CENTER
+        // The words stand on the buttons, which stay where they are from film to film (25 Aralık).
+        text.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         text.clipChildren = false
         text.clipToPadding = false
         label = ui.label("", Color.parseColor("#FFD9A8"))
@@ -588,9 +589,6 @@ class WeekendActivity : Activity() {
         posters.removeAllViews()
         for (item in s.items) posters.addView(poster(item))
         show(s.items.first(), force = true)
-        text.alpha = 0f
-        text.translationX = ui.uf(30)
-        text.animate().alpha(1f).translationX(0f).setDuration(D.SLOW).start()
         if (focusNext) nextBtn.requestFocus()
     }
 
@@ -616,6 +614,10 @@ class WeekendActivity : Activity() {
         return card
     }
 
+    /** The page has turned: its words are still to slide in. */
+    private var turned = false
+    private val words = Words { listOf(title, logoView, badges, meta, line, about, cast) }
+
     /** Puts [item] in the large picture and the text. */
     private fun show(item: Item, force: Boolean = false) {
         if (!force && shown === item) return
@@ -625,46 +627,59 @@ class WeekendActivity : Activity() {
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
         logoAsk++
-        LogoName.name(title, logoView)
-        if (cover) {
-            // The cover: the weekend's dates big, what is in it, the week's film behind.
-            title.text = weekendDates().split(' ').joinToString(" ") { w -> w.lowercase(tr).replaceFirstChar { it.titlecase(tr) } }
-            badges.visibility = View.GONE
-            line.text = item.line
-            HomeLook.story(about, "Bu hafta neler var, sayfa sayfa. Beğendiğini Programa ekle; o gün ana ekran hatırlatır.", ui.u(820))
-            about.visibility = View.VISIBLE
-            cast.removeAllViews()
-        } else {
-            title.text = p.title
-            loadLogo(p)
-            badges.visibility = View.VISIBLE
-            val where = when {
-                item.line.contains("vizyon") -> ""
-                p.provider.isNotEmpty() -> p.provider
-                else -> p.where.firstOrNull()
-            }
-            ui.setWhere(whereBadge, where)
-            imdbBadge.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
-            imdbScore.text = String.format(tr, "%.1f", p.imdb)
-            certBadge.text = p.cert
-            certBadge.visibility = if (p.cert.isEmpty()) View.GONE else View.VISIBLE
-            meta.text = p.details(2)
-            meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
-            line.text = item.line
-            HomeLook.story(about, p.overview, ui.u(820))
-            about.visibility = if (p.overview.isEmpty()) View.GONE else View.VISIBLE
-            showCast(p)
-            if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
+        if (!cover && !Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
+        if (force) {
+            turned = true
+            text.animate().cancel()
+            text.alpha = 0f
         }
-        for (b in listOf(trailerBtn, planBtn, listBtn, infoBtn)) b.visibility = if (cover) View.GONE else View.VISIBLE
-        if (!cover && p.trailer.isEmpty()) trailerBtn.visibility = View.GONE
-        // Out to watch: İzle first; in cinemas (or the cover) it stays away.
-        playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0) View.GONE else View.VISIBLE
-        updateListBtn()
-        updatePlanBtn()
-        fitText()
+        words.put(wait = behind.turns(p.backdrop)) {
+            LogoName.name(title, logoView)
+            if (cover) {
+                // The cover: the weekend's dates big, what is in it, the week's film behind.
+                title.text = weekendDates().split(' ').joinToString(" ") { w -> w.lowercase(tr).replaceFirstChar { it.titlecase(tr) } }
+                badges.visibility = View.GONE
+                line.text = item.line
+                HomeLook.story(about, "Bu hafta neler var, sayfa sayfa. Beğendiğini Programa ekle; o gün ana ekran hatırlatır.", ui.u(820))
+                about.visibility = View.VISIBLE
+                cast.removeAllViews()
+            } else {
+                title.text = p.title
+                loadLogo(p)
+                badges.visibility = View.VISIBLE
+                val where = when {
+                    item.line.contains("vizyon") -> ""
+                    p.provider.isNotEmpty() -> p.provider
+                    else -> p.where.firstOrNull()
+                }
+                ui.setWhere(whereBadge, where)
+                imdbBadge.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
+                imdbScore.text = String.format(tr, "%.1f", p.imdb)
+                certBadge.text = p.cert
+                certBadge.visibility = if (p.cert.isEmpty()) View.GONE else View.VISIBLE
+                meta.text = p.details(2)
+                meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
+                line.text = item.line
+                HomeLook.story(about, p.overview, ui.u(820))
+                about.visibility = if (p.overview.isEmpty()) View.GONE else View.VISIBLE
+                showCast(p)
+            }
+            for (b in listOf(trailerBtn, planBtn, listBtn, infoBtn)) b.visibility = if (cover) View.GONE else View.VISIBLE
+            if (!cover && p.trailer.isEmpty()) trailerBtn.visibility = View.GONE
+            // Out to watch: İzle first; in cinemas (or the cover) it stays away.
+            playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0) View.GONE else View.VISIBLE
+            updateListBtn()
+            updatePlanBtn()
+            fitText()
+            // A new page's words slide in, with their picture.
+            if (turned) {
+                turned = false
+                text.translationX = ui.uf(30)
+                text.animate().alpha(1f).translationX(0f).setDuration(D.SLOW).start()
+            }
+        }
         behind.film(p.backdrop) { v, small ->
-            applyTint(behind.tone)
+            words.now { applyTint(behind.tone) }
             if (v == null) return@film
             // It settles as it comes in; the sharp one goes on from where its small copy is.
             val from = if (Fx.lite) 1f else small?.scaleX ?: 1.04f

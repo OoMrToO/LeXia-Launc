@@ -266,6 +266,24 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         if (featured.isNotEmpty()) showFeatured(at)
     }
 
+    /**
+     * Up from the rows' first one: its buttons are away while the remote is below, so the bar over them took it, and the
+     * way to "İzle" was up and down again (25 Aralık). [over]: what would take it now.
+     */
+    fun takesUp(over: View?): Boolean {
+        if (big || featured.isEmpty() || !panel.isShown) return false
+        val at = IntArray(2)
+        panel.getLocationInWindow(at)
+        val top = at[1]
+        if (over != null) {
+            over.getLocationInWindow(at)
+            // Something of the page's between the two, or a row.
+            if (at[1] >= top) return false
+        }
+        enterShowcase()
+        return buttons.getChildAt(0)?.requestFocus() == true
+    }
+
     private fun leaveShowcase() {
         big = false
         handler.removeCallbacks(fillTick)
@@ -309,37 +327,18 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     private fun show(p: Pick, compact: Boolean) {
         val same = current?.key == p.key
         current = p
-        // A new picture is on its way: the words wait for it (a moment at most), so the new name
-        // never sits over the last film's picture.
-        val waiting = textPending?.first?.key == p.key
-        val waits = !same && !Fx.lite && p.backdrop.isNotEmpty() && !behind.has(p.backdrop)
-        if (waiting || waits) {
-            textPending = p to compact
-            if (!waiting) {
-                handler.removeCallbacks(textLate)
-                handler.postDelayed(textLate, Behind.WAIT)
-            }
-        } else {
-            textPending = null
-            handler.removeCallbacks(textLate)
-            words(p, compact, fresh = !same)
-        }
+        this.compact = compact
+        // Its words are on their way already: in the form that is right by then.
+        if (!same || !words.wait) words.put(wait = !same && behind.turns(p.backdrop)) { waited -> write(p, this.compact, fresh = !same, waited) }
         picture(p)
     }
 
-    private var textPending: Pair<Pick, Boolean>? = null
-    private val textLate = Runnable { textNow() }
-
-    /** The words of the film whose picture is coming, now (the picture is in, or took too long). */
-    private fun textNow() {
-        val (p, compact) = textPending ?: return
-        textPending = null
-        handler.removeCallbacks(textLate)
-        if (current?.key == p.key) words(p, compact, fresh = true)
-    }
+    /** The form the words are to have: small over the rows, or the showcase's. */
+    private var compact = false
+    private val words = Words(own = true) { listOf(kicker, title, logo, about) }
 
     /** The lines a new film's words come in by, in order (the logo joins when it is in). */
-    private fun enter(compact: Boolean) {
+    private fun enter(compact: Boolean, waited: Boolean) {
         val lines = listOf(title, meta, story)
         panel.animate().cancel()
         handler.removeCallbacks(quiet)
@@ -348,8 +347,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         if (Fx.lite || compact) {
             // Under the remote in the rows: quick, all at once.
             lines.forEach { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f }
-            panel.alpha = if (Fx.lite) 1f else 0.35f
-            if (!Fx.lite) panel.animate().alpha(1f).setStartDelay(0).setDuration(260).start()
+            panel.alpha = if (Fx.lite) 1f else if (waited) 0f else 0.35f
+            if (!Fx.lite) panel.animate().alpha(1f).setStartDelay(0).setDuration(if (waited) Words.IN else 260).start()
             return
         }
         // The showcase: the name first, then the facts, then the story, each rising a little.
@@ -364,8 +363,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         }
     }
 
-    private fun words(p: Pick, compact: Boolean, fresh: Boolean) {
-        if (fresh) enter(compact)
+    private fun write(p: Pick, compact: Boolean, fresh: Boolean, waited: Boolean) {
+        if (fresh) enter(compact, waited)
         kicker.text = if (compact) "" else kickerText
         kicker.visibility = if (!compact && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         title.text = p.title
@@ -377,7 +376,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         val here = if (!fresh && logo.visibility == View.VISIBLE) Img.bitmapOf(logo) else null
         if (here != null) HomeLook.logo(logo, here, ui, place)
         // (The words of the next film may be waiting for its picture: this one's logo is not put over them.)
-        else LogoName.of(activity, ui, p, title, logo, place, on = { current?.key == p.key && textPending == null })
+        else LogoName.of(activity, ui, p, title, logo, place, on = { current?.key == p.key && !words.wait })
     }
 
     /** The story of the film whose words stand here, in full. */
@@ -401,13 +400,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     /** The film's picture fills the page; its words, its colour and the slow zoom come with it. */
     private fun picture(p: Pick) = behind.film(p.backdrop) { v, small ->
-        textNow()
-        val tone = behind.tone
-        // The small lines over the picture take its light (vibrancy).
-        Fx.vibrant(kicker, C.TEXT2, tone)
-        Fx.vibrant(meta, C.TEXT2, tone)
-        this.tone = tone
-        playBtn?.let { HomeLook.stylePlay(ui, it, tone) }
+        words.now {
+            val tone = behind.tone
+            // The small lines over the picture take its light (vibrancy).
+            Fx.vibrant(kicker, C.TEXT2, tone)
+            Fx.vibrant(meta, C.TEXT2, tone)
+            this.tone = tone
+            playBtn?.let { HomeLook.stylePlay(ui, it, tone) }
+        }
         if (v != null) slowZoom(v, small)
     }
 
@@ -476,6 +476,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         zoom?.cancel()
         handler.removeCallbacks(fillTick)
         handler.removeCallbacksAndMessages(null)
+        words.drop()
         trailer.release()
     }
 

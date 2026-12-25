@@ -162,6 +162,9 @@ class SettingsActivity : Activity() {
         plate.background = ui.round(Color.WHITE, D.PLATE)
         plate.alpha = 0f
         plate.elevation = ui.uf(8)
+        plate.animate().setUpdateListener { ink() }
+        // The page lays it out as nothing: where it stands is [plateAt], drawn anew after every layout.
+        plate.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> stand() }
         listBox.addView(plate, FrameLayout.LayoutParams(0, 0))
         listBox.addView(list, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         list.elevation = ui.uf(9)
@@ -215,8 +218,10 @@ class SettingsActivity : Activity() {
         carried = null
         tone(page)
         plate.animate().cancel()
+        plateRun?.cancel()
         plate.alpha = 0f
         plateOn = null
+        looks.clear()
         pageTitle.text = page.title
         showIcon(page.iconRes, null, false)
         disc.visibility = if (page.preview.isEmpty()) View.VISIBLE else View.GONE
@@ -437,6 +442,7 @@ class SettingsActivity : Activity() {
         v.addView(desc, ui.ll(ui.match, ui.wrap, left = if (sign != null) 78 else if (r.icon != null) 70 else 0, bottom = 24, top = -6))
 
         val segFits = r.choices?.let { c -> c.size in 3..4 && c.sumOf { it.length } <= 34 } == true
+        // Chosen, as it looks: from the plate's coming over it to its leaving, not from the key.
         var focused = false
         // On the white plate the text must be dark and strong enough to read from the sofa.
         val inkSoft = Color.argb(190, 11, 11, 13)
@@ -487,14 +493,13 @@ class SettingsActivity : Activity() {
                 it.setColorFilter(if (focused) C.INK else Color.argb(225, 255, 255, 255), PorterDuff.Mode.SRC_IN)
                 it.background = ui.round(if (focused) Color.argb(18, 11, 11, 13) else Color.argb(26, 255, 255, 255), 27)
             }
-            desc.visibility = if (focused && r.desc.isNotEmpty()) View.VISIBLE else View.GONE
             marks.forEach { it.chosen(focused) }
             show()
         }
         style()
+        looks.add(Look(v, line, desc) { on -> if (on != focused) { focused = on; style() } })
         v.setOnFocusChangeListener { _, f ->
-            focused = f
-            style()
+            desc.visibility = if (f && r.desc.isNotEmpty()) View.VISIBLE else View.GONE
             if (f) {
                 ((v.parent as? View)?.background as? LiquidGlass)?.sweep(Fx.lastDir)
                 glideTo(v)
@@ -643,11 +648,51 @@ class SettingsActivity : Activity() {
     /** The row the plate sits behind. */
     private var plateOn: View? = null
 
-    /** The white plate glides to [row] and takes its size (it grows when the description opens). */
+    /** Where the plate stands in [listBox], and its way to the next row. */
+    private val plateAt = android.graphics.RectF()
+    private var plateRun: android.animation.ValueAnimator? = null
+
+    /** A row as the plate finds it: its first [line], the [desc] under it, and how it is [write]n on the plate and off it. */
+    private class Look(val row: View, val line: View, val desc: View, val write: (Boolean) -> Unit)
+    private val looks = ArrayList<Look>()
+
+    /** The top of [v] in the list, wherever it is on its way. */
+    private fun topIn(v: View): Float {
+        var y = 0f
+        var p: View? = v
+        while (p != null && p !== listBox) { y += p.y; p = p.parent as? View }
+        return y
+    }
+
+    /** Dark on the plate, light beside it, on its way too: what it passes over never goes out for a moment. */
+    private fun ink() {
+        val up = plate.alpha >= 0.5f
+        for (l in looks) {
+            val y = topIn(l.line)
+            // Of two rows changing places only the carried one is on the plate.
+            val on = up && y + l.line.height / 2f in plateAt.top..plateAt.bottom && (carried == null || l.row === plateOn)
+            l.write(on)
+            if (l.desc.visibility != View.VISIBLE) continue
+            // The second line comes with the plate's edge, not before it.
+            val h = maxOf(1, l.desc.height)
+            l.desc.alpha = if (!on) 0f else ((plateAt.bottom - y - l.line.height) / h).coerceIn(0f, 1f)
+        }
+    }
+
+    private fun stand() {
+        plate.translationX = plateAt.left
+        plate.translationY = plateAt.top
+        plate.right = plate.left + plateAt.width().toInt()
+        plate.bottom = plate.top + plateAt.height().toInt()
+    }
+
+    /**
+     * The white plate glides to [row] and takes its size (it grows when the description opens). The edge that goes
+     * ahead is there at once and the other follows: both rows can be read while it is on its way.
+     */
     private fun glideTo(row: View) {
         row.post {
             if (!row.isAttachedToWindow) return@post
-            val lp = plate.layoutParams as FrameLayout.LayoutParams
             // Rows sit inside their section's pane: add up the offsets to the list.
             var x = row.left.toFloat()
             var y = row.top.toFloat()
@@ -659,37 +704,38 @@ class SettingsActivity : Activity() {
             }
             x += list.left
             y += list.top
+            val to = android.graphics.RectF(x, y, x + row.width, y + row.height)
             val first = plate.alpha < 0.05f || plateOn == null || Fx.lite
             plateOn = row
-            if (lp.width != row.width || lp.height != row.height) {
-                if (first) {
-                    lp.width = row.width
-                    lp.height = row.height
-                    plate.layoutParams = lp
-                } else {
-                    val w0 = lp.width
-                    val h0 = lp.height
-                    val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
-                    a.duration = 220
-                    a.interpolator = android.view.animation.DecelerateInterpolator(2f)
-                    a.addUpdateListener {
-                        val t = it.animatedValue as Float
-                        lp.width = (w0 + (row.width - w0) * t).toInt()
-                        lp.height = (h0 + (row.height - h0) * t).toInt()
-                        plate.layoutParams = lp
-                    }
-                    a.start()
-                }
-            }
+            plateRun?.cancel()
             plate.animate().cancel()
             if (first) {
-                plate.translationX = x
-                plate.translationY = y
-                plate.animate().alpha(1f).setDuration(D.FAST).start()
+                plateAt.set(to)
+                stand()
+                ink()
             } else {
-                plate.animate().translationX(x).translationY(y).alpha(1f).setDuration(220)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+                val from = android.graphics.RectF(plateAt)
+                val down = to.top + to.bottom > from.top + from.bottom
+                val ease = android.view.animation.DecelerateInterpolator(2f)
+                plateRun = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 220
+                    interpolator = null
+                    addUpdateListener {
+                        val t = it.animatedFraction
+                        val late = ease.getInterpolation(t)
+                        val soon = ease.getInterpolation(minOf(1f, t * 2.4f))
+                        fun at(a: Float, b: Float, k: Float) = a + (b - a) * k
+                        plateAt.set(
+                            at(from.left, to.left, soon), at(from.top, to.top, if (down) late else soon),
+                            at(from.right, to.right, soon), at(from.bottom, to.bottom, if (down) soon else late)
+                        )
+                        stand()
+                        ink()
+                    }
+                    start()
+                }
             }
+            if (plate.alpha < 1f) plate.animate().alpha(1f).setDuration(D.FAST).start()
         }
     }
 

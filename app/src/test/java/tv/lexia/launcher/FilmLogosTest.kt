@@ -155,7 +155,7 @@ class FilmLogosTest {
     private fun card(a: Activity, ok: (View) -> Boolean = { it is FrameLayout && it.width in 100..700 && it.height > 160 }) {
         fun first() = views(a.window.decorView).firstOrNull { it.isShown && it.isFocusable && ok(it) }
         repeat(20) { if (first() == null) settle(160) }
-        first()!!.requestFocus()
+        (first() ?: error("${a.javaClass.simpleName}: ${views(a.window.decorView).filter { it.isShown && it.isFocusable }.map { "${it.javaClass.simpleName} ${it.width}x${it.height}" }}")).requestFocus()
         settle(1_600)
     }
 
@@ -247,6 +247,48 @@ class FilmLogosTest {
     }
 
     private fun place(v: View) = android.graphics.Rect().also { r -> IntArray(2).let { at -> v.getLocationInWindow(at); r.set(at[0], at[1], at[0] + v.width, at[1] + v.height) } }
+
+    /** 25 Aralık: a flat logo after a square one, two lines after one, and İzle, the days and the cards themselves moved up. */
+    @Test fun nothingMovesFromFilmToFilm() {
+        val story = "Uzak bir gezegende iki aile yıllar sonra yeniden karşı karşıya gelir."
+        val shapes = listOf(6f, 1.1f, 0f, 3f, 9f, 2f)
+        for (r in shapes) films(r)
+        val list = shapes.mapIndexed { i, r ->
+            Pick(title = if (i == 2) "Yıldızların Altında Bir Yaz Gecesi" else "Film Adı $i", meta = "", overview = if (i % 2 == 0) story else "$story Kimse geri adım atmaz, ta ki kum fırtınası her şeyi değiştirene kadar bekler.",
+                backdrop = "/arka${i + 1}.png", reason = "", trailer = "", logo = if (r > 0) "/lg${(r * 10).toInt()}-ffffffff.png" else "", imdb = 7.8, year = "2026",
+                genres = listOf("Dram"), runtime = 120, poster = "/a$i.jpg", id = 970_000 + i, provider = "Netflix", added = day(-2), release = day(1), digital = day(1), tagline = "")
+        }
+        val o = JSONObject().put("date", day(0))
+        for (row in listOf("picks", "platforms", "top10", "cinema", "digital")) o.put(row, JSONArray(list.map { it.toJson() }))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+        Prefs(app).watchlist = list
+        val moved = ArrayList<String>()
+        for ((name, open) in listOf<Pair<String, () -> Activity>>(
+            "Kütüphanem" to { page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")) },
+            "Takvim" to { page(CalendarActivity::class.java) },
+            "Platformlar" to { page(PlatformMonthActivity::class.java) },
+            "Hafta sonu" to { page(WeekendActivity::class.java).also { a -> views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600) } }
+        )) {
+            val a = open()
+            card(a)
+            val root = a.window.decorView
+            val rows = generateSequence(root.findFocus()) { it.parent as? View }.last { it is android.widget.ScrollView || it is android.widget.HorizontalScrollView }
+            val still = views(root).filter { v -> v.isShown && v.isFocusable && generateSequence(v) { it.parent as? View }.none { it === rows } } + rows
+            var was: List<Int>? = null
+            val cards = views(rows).filter { it.isShown && it.isFocusable && it is FrameLayout && it.width in 100..700 && it.height > 160 }.take(shapes.size)
+            assertTrue("$name: ${cards.size} kart", cards.size >= 4)
+            for ((i, one) in cards.withIndex()) {
+                one.requestFocus()
+                settle(1_600)
+                val now = still.map { place(it).top }
+                was?.let { w -> now.indices.filter { now[it] != w[it] }.take(3).forEach { moved += "$name, film $i: ${(views(still[it]).filterIsInstance<TextView>().firstOrNull()?.text ?: "kartlar")} ${w[it]} -> ${now[it]}" } }
+                was = now
+            }
+            a.finish()
+        }
+        assertEquals("", moved.joinToString("\n"))
+    }
 
     /** What stands over the name, in the facts and under them says a thing once. */
     @Test fun nothingIsSaidTwice() {

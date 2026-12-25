@@ -2401,11 +2401,11 @@ class MainActivity : Activity() {
     private fun announce(unread: List<Notice>) {
         if (unread.isEmpty() || menu != null || !hasWindowFocus() || NoticeCapsule.telling) return
         val told = NoticeLog.read(prefs.noticeToldAt).keys + prefs.noticesTold.map(NoticeLog::about)
-        val fresh = unread.filter { n -> n.about.any { it !in told } && n.id.substringBefore(':') != "home" }
+        val fresh = unread.filter { n -> n.about.any { it !in told } && n.drops }
         fun tell(icon: Int, words: Pair<String, String>, pick: Pick?, of: List<Notice>) = NoticeCapsule.say(this, NoticeCapsule.Word(icon, words.first, words.second, pick) {
             val now = System.currentTimeMillis()
             prefs.noticeToldAt = NoticeLog.write(NoticeLog.read(prefs.noticeToldAt) + of.flatMap { it.about }.associateWith { now })
-        })
+        }, clear = barCluster)
         val named = if (fresh.size > 3) fresh.take(2) else fresh
         for (n in named) tell(n.icon, n.said, n.pick ?: n.films.firstOrNull(), listOf(n))
         val more = fresh.drop(named.size)
@@ -5012,6 +5012,9 @@ class MainActivity : Activity() {
             prefs.heroSource + platformList.size + "/" + cinema.size + "/" + prefs.platforms.sorted().joinToString(",") + "#" + shortEvening()
         if (sig == genreSig || allPicks.isEmpty()) return
         genreSig = sig
+        val choice = g.sorted().joinToString(",") + "#" + Remote.filmSig() + "#" + prefs.heroSource + "#" + prefs.platforms.sorted().joinToString(",")
+        val sameChoice = choice == heroChoice
+        heroChoice = choice
         val base = heroPool()
         val unseen = base.filter { it.key !in skipNow }.ifEmpty { base }
         val match = if (g.isEmpty()) unseen else unseen.filter { p -> p.genres.any { it in g } }
@@ -5045,17 +5048,31 @@ class MainActivity : Activity() {
             val rest = next.filter { it.key != left.key }
             next = if (leftFirst) listOf(left) + rest else rest.ifEmpty { listOf(left) }
         }
-        if (savedPicks != null) {
+        // The lists come in one after the other as the home screen opens: the film it has begun with stays (25 Aralık:
+        // it came up, went dark, and came once more), unless another one has to come first now.
+        fun stays(was: List<Pick>, at: Int): Int {
+            val on = was.getOrNull(at) ?: return -1
+            val first = pinPick() != null || leftFirst
+            if (first && next.firstOrNull()?.key != was.first().key) return -1
+            // The day's list comes a moment after yesterday's: the film on the screen has its turn, the new ones come
+            // after it; not one watched meanwhile, nor against what the owner has chosen since.
+            if (sameChoice && on.key !in skipNow && on.key != left?.key && next.none { it.key == on.key }) next = next + on
+            return next.indexOfFirst { it.key == on.key }
+        }
+        savedPicks?.let {
             // The screensaver is showing cinema films; swap in after it ends.
+            val kept = stays(it, savedIndex)
             savedPicks = next
-            savedIndex = if (pinPick() != null || next.isEmpty()) 0 else heroStart % next.size
+            savedIndex = if (kept >= 0) kept else if (pinPick() != null || next.isEmpty()) 0 else heroStart % next.size
             return
         }
+        val kept = stays(picks, pickIndex)
+        val scene = picks.getOrNull(pickIndex)?.let(::scene)
         picks = next
         // Each start of the TV begins on another film; a featured film (admin page) or the one left
         // half way always comes first.
-        pickIndex = if (pinPick() != null || leftFirst || next.isEmpty()) 0 else heroStart % next.size
-        showPick()
+        pickIndex = if (kept >= 0) kept else if (pinPick() != null || leftFirst || next.isEmpty()) 0 else heroStart % next.size
+        if (kept >= 0 && !idle && scene(next[kept]) == scene) keepPick(next[kept]) else showPick()
     }
 
     /** The film or series last left half way (İzlediklerim), if it was played in the last two weeks. */
@@ -5452,6 +5469,9 @@ class MainActivity : Activity() {
 
     private var pinFilmKeys: Set<String> = emptySet()
 
+    /** What the owner had chosen for the hero when it was last worked out ([applyGenres]). */
+    private var heroChoice = ""
+
     /**
      * What the screensaver plays: films in cinemas and coming soon, films that came out on this
      * day in earlier years, both in turn ("mix"), or empty to keep today's films.
@@ -5716,6 +5736,88 @@ class MainActivity : Activity() {
         }
     }
 
+    /** [p]'s words, in their places. */
+    private fun words(p: Pick) {
+        tagView.text = when {
+            p.key == resumeKey -> "KALDIĞIN YERDEN"
+            p.key in pinFilmKeys -> "LEXIA SEÇKİSİ"
+            shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN -> "BU AKŞAM İÇİN KISA"
+            p.key == moodFilmKey && pickIndex != 0 -> "HAVAYA GÖRE"
+            // The platform's name is on the coloured badge under the title.
+            p.provider.isNotEmpty() -> arrivedTag(p)
+            p.isSeries -> "HAFTANIN DİZİLERİ"
+            "cinema" in prefs.heroKinds && cinema.any { it.key == p.key } -> "ŞU AN SİNEMADA"
+            pickIndex == 0 -> "GÜNÜN FİLMİ"
+            else -> "BU HAFTA ÖNE ÇIKANLAR"
+        }
+        val logo = logos[p.logo]
+        if (logo != null) {
+            HomeLook.logo(logoView, logo, ui, LogoName.Place.PAGE)
+            logoView.visibility = View.VISIBLE
+            titleView.visibility = View.GONE
+        } else {
+            logoView.visibility = View.GONE
+            titleView.visibility = View.VISIBLE
+            titleView.text = p.title
+        }
+        if (p.imdb > 0) {
+            badge.visibility = View.VISIBLE
+            imdbScore.text = String.format(tr, "%.1f", p.imdb)
+        } else {
+            badge.visibility = View.GONE
+        }
+        certView.text = p.cert
+        certView.visibility = if (p.cert.isEmpty()) View.GONE else View.VISIBLE
+        // Where to watch it: the platform it is new on, else one it streams on, else cinemas.
+        val inCinema = cinema.any { it.key == p.key }
+        ui.setWhere(whereView, when {
+            p.provider.isNotEmpty() -> p.provider
+            inCinema -> ""
+            p.where.isNotEmpty() -> p.where.first()
+            else -> null
+        })
+        val parts = ArrayList<String>()
+        if (p.year.isNotEmpty()) parts.add(p.year)
+        if (p.runtime > 0) parts.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
+        if (p.genres.isNotEmpty()) parts.add(p.genres.joinToString(", "))
+        metaView.text = if (parts.isNotEmpty() && p.imdb > 0) parts.joinToString("   ·   ")
+        else p.meta.replace("  ·  ", "   ·   ")
+        whyView.text = if (shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN && p.key !in pinFilmKeys)
+            "Yarın iş var: bu akşam ${shortTime(p.runtime)} biten bir film." else p.reason
+        whyView.visibility = if (p.reason.isEmpty()) View.GONE else View.VISIBLE
+        descView.text = p.overview
+        val resuming = p.key == resumeKey
+        resumeBtn.visibility = if (resuming) View.VISIBLE else View.GONE
+        if (resuming) resumeBtn.text = resumeLabel(p)
+        trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
+        updateListBtn()
+        // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
+        HomeLook.story(taglineView, p.tagline, ui.u(900))
+        taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
+        metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
+        heroPlay.text = if (resuming) "Devam et" else "İzle"
+        heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
+        HomeLook.tintTitle(titleView, filmColor())
+    }
+
+    /** The film on the screen stands in the new lists as well: only what is said of it is brought up to date. */
+    private fun keepPick(p: Pick) {
+        val lines = (0 until heroText.childCount).map(heroText::getChildAt)
+        val stood = lines.filter { it.visibility == View.VISIBLE }
+        words(p)
+        for (v in lines) if (v.visibility == View.VISIBLE && v !in stood) {
+            v.animate().cancel()
+            v.translationY = 0f
+            v.alpha = 0f
+            v.animate().alpha(1f).setStartDelay(0).setDuration(D.MED).start()
+        }
+        // Its trailer plays: the film turns once that is over.
+        if (::heroTrailer.isInitialized && heroTrailer.active) return
+        queueHeroTrailer()
+        buildProgress()
+        schedule()
+    }
+
     private fun showPick() {
         val p = picks.getOrNull(pickIndex) ?: return
         if (::heroTrailer.isInitialized) heroTrailer.stop()
@@ -5725,71 +5827,9 @@ class MainActivity : Activity() {
         schedule()
         loadBackdrop(pickIndex)
         buttons.visibility = View.VISIBLE
-        val bind = {
-            tagView.text = when {
-                p.key == resumeKey -> "KALDIĞIN YERDEN"
-                p.key in pinFilmKeys -> "LEXIA SEÇKİSİ"
-                shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN -> "BU AKŞAM İÇİN KISA"
-                p.key == moodFilmKey && pickIndex != 0 -> "HAVAYA GÖRE"
-                // The platform's name is on the coloured badge under the title.
-                p.provider.isNotEmpty() -> arrivedTag(p)
-                p.isSeries -> "HAFTANIN DİZİLERİ"
-                "cinema" in prefs.heroKinds && cinema.any { it.key == p.key } -> "ŞU AN SİNEMADA"
-                pickIndex == 0 -> "GÜNÜN FİLMİ"
-                else -> "BU HAFTA ÖNE ÇIKANLAR"
-            }
-            val logo = logos[p.logo]
-            if (logo != null) {
-                HomeLook.logo(logoView, logo, ui, LogoName.Place.PAGE)
-                logoView.visibility = View.VISIBLE
-                titleView.visibility = View.GONE
-            } else {
-                logoView.visibility = View.GONE
-                titleView.visibility = View.VISIBLE
-                titleView.text = p.title
-            }
-            if (p.imdb > 0) {
-                badge.visibility = View.VISIBLE
-                imdbScore.text = String.format(tr, "%.1f", p.imdb)
-            } else {
-                badge.visibility = View.GONE
-            }
-            certView.text = p.cert
-            certView.visibility = if (p.cert.isEmpty()) View.GONE else View.VISIBLE
-            // Where to watch it: the platform it is new on, else one it streams on, else cinemas.
-            val inCinema = cinema.any { it.key == p.key }
-            ui.setWhere(whereView, when {
-                p.provider.isNotEmpty() -> p.provider
-                inCinema -> ""
-                p.where.isNotEmpty() -> p.where.first()
-                else -> null
-            })
-            val parts = ArrayList<String>()
-            if (p.year.isNotEmpty()) parts.add(p.year)
-            if (p.runtime > 0) parts.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
-            if (p.genres.isNotEmpty()) parts.add(p.genres.joinToString(", "))
-            metaView.text = if (parts.isNotEmpty() && p.imdb > 0) parts.joinToString("   ·   ")
-            else p.meta.replace("  ·  ", "   ·   ")
-            whyView.text = if (shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN && p.key !in pinFilmKeys)
-                "Yarın iş var: bu akşam ${shortTime(p.runtime)} biten bir film." else p.reason
-            whyView.visibility = if (p.reason.isEmpty()) View.GONE else View.VISIBLE
-            descView.text = p.overview
-            val resuming = p.key == resumeKey
-            resumeBtn.visibility = if (resuming) View.VISIBLE else View.GONE
-            if (resuming) resumeBtn.text = resumeLabel(p)
-            trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
-            updateListBtn()
-            // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
-            HomeLook.story(taglineView, p.tagline, ui.u(900))
-            taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
-            metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
-            heroPlay.text = if (resuming) "Devam et" else "İzle"
-            heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
-            HomeLook.tintTitle(titleView, filmColor())
-        }
         heroText.animate().cancel()
         heroText.animate().alpha(0f).translationY(ui.uf(10)).setDuration(240).withEndAction {
-            bind()
+            words(p)
             if (Fx.lite) {
                 for (i in 0 until heroText.childCount) heroText.getChildAt(i).apply { animate().cancel(); alpha = 1f; translationY = 0f }
                 heroText.translationY = ui.uf(16)

@@ -401,7 +401,11 @@ open class GlideRow(ctx: Context) : HorizontalScrollView(ctx) {
     /** Where it stands, or is heading. */
     val goal: Int get() = glide.goal
 
-    init { isSmoothScrollingEnabled = false }
+    init {
+        isSmoothScrollingEnabled = false
+        // Its cards take the remote, never the row itself: one still empty was a place where nothing was seen chosen.
+        isFocusable = false
+    }
 
     fun glideTo(x: Int) = glide.to(x)
     override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int = glide.show(glide.reveal(rect))
@@ -492,6 +496,8 @@ open class GlidePage(ctx: Context) : ScrollView(ctx) {
  */
 internal class RowPage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
     override val reads get() = false
+
+    init { isFocusable = false }
 
     override fun place(rect: Rect): Int {
         val list = getChildAt(0) as? ViewGroup ?: return super.place(rect)

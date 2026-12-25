@@ -275,7 +275,8 @@ class PlatformMonthActivity : Activity() {
 
         // The chosen film, centred on the right: where it came, its name in its light, İzle and round buttons.
         val hero = ui.vbox()
-        hero.gravity = android.view.Gravity.CENTER
+        // The words stand on the buttons, which stay where they are from film to film (25 Aralık).
+        hero.gravity = android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM
         hero.clipChildren = false
         hero.clipToPadding = false
         // Where it came and when (the page's own name stands at the top).
@@ -334,6 +335,7 @@ class PlatformMonthActivity : Activity() {
         hlp.gravity = android.view.Gravity.END
         body.addView(hero, hlp)
         heroTitle = title
+        lines = listOf(where, title, logo, meta)
         heroPlay = play
         heroWhere = where
 
@@ -362,12 +364,16 @@ class PlatformMonthActivity : Activity() {
         }
         fun choose(p: Pick) {
             shown = p
-            title.text = p.title
-            LogoName.of(this, ui, p, title, logo, LogoName.Place.LIST, after = LogoName.REST_MS, on = { !isFinishing && shown.key == p.key })
-            meta.removeAllViews()
-            if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-            where.text = capitals(line(p))
-            meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
+            words.put(wait = p.backdrop.isNotBlank() && backdrop.drawable != null && backdrop.alpha > 0f && pictureOf != p.backdrop) { waited ->
+                title.text = p.title
+                LogoName.of(this, ui, p, title, logo, LogoName.Place.LIST, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && shown.key == p.key })
+                meta.removeAllViews()
+                if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+                where.text = capitals(line(p))
+                meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
+                // The new film never wears the last one's colour, not even until its picture comes.
+                paintTone(0)
+            }
             trailer.visibility = if (hasTrailer(p)) View.VISIBLE else View.GONE
             // No Turkish or English trailer in the list (an Italian film, TV 17 Aralık): the trailer
             // add-on, then the film's own-language one, looked up in the background.
@@ -488,20 +494,28 @@ class PlatformMonthActivity : Activity() {
 
     /** Counts [showPicture]'s choices; only the latest one's picture may colour the page. */
     private var pictureTurn = 0
+    /** Whose picture stands behind the page, and the words waiting for the next one's. */
+    private var pictureOf = ""
+    private var lines = emptyList<View>()
+    private val words = Words(::leaveBack) { lines }
+
+    /** The last film's picture goes: this one has none, or one that takes long. */
+    private fun leaveBack() {
+        pictureOf = ""
+        backdrop.animate().cancel()
+        backdrop.animate().alpha(0f).setDuration(D.MED).withEndAction { backdrop.setImageDrawable(null) }.start()
+        shade.suit(null, D.MED)
+    }
 
     /** The film's picture behind the page, a moment after the remote stops on it. */
     private fun showPicture(p: Pick) {
         pictureSoon.removeCallbacksAndMessages(null)
         // Which choice this is: an answer for an earlier one (its picture came late) changes nothing.
         val turn = ++pictureTurn
-        // The new film never wears the last one's colour, not even until its picture comes.
-        paintTone(0)
         if (p.backdrop.isBlank()) {
-            // Nor its picture: the last film's goes (and one still on its way is not shown).
+            // (Nor is one still on its way shown.)
             backdrop.tag = ""
-            backdrop.animate().cancel()
-            backdrop.animate().alpha(0f).setDuration(D.MED).start()
-            return
+            return leaveBack()
         }
         pictureSoon.postDelayed({
             if (isFinishing) return@postDelayed
@@ -514,9 +528,13 @@ class PlatformMonthActivity : Activity() {
             val wide = resources.displayMetrics.widthPixels
             Img.load(this, Img.backdropSize(wide), p.backdrop, wide, backdrop, opaque = false) { ok ->
                 if (turn != pictureTurn) return@load
+                pictureOf = if (ok) p.backdrop else ""
                 val b = Img.bitmapOf(backdrop)
                 if (ok && backdrop.alpha < 1f) backdrop.animate().alpha(1f).setDuration(D.SLOW).start()
-                paintTone(if (ok && b != null) Fx.accent(b) else 0)
+                // It did not come: the last film's does not stay under this one's name.
+                if (!ok) backdrop.animate().alpha(0f).setDuration(D.MED).start()
+                val c = if (ok && b != null) Fx.accent(b) else 0
+                words.now { paintTone(c) }
                 shade.suit(if (ok && b != null) shade.need(b) else null, D.SLOW)
             }
         }, 260)
@@ -547,6 +565,7 @@ class PlatformMonthActivity : Activity() {
     }
 
     override fun onDestroy() {
+        words.drop()
         // The picture asked a moment after the remote stops: not for a page already gone.
         pictureSoon.removeCallbacksAndMessages(null)
         super.onDestroy()

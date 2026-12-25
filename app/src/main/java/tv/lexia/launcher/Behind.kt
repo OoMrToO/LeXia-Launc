@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 
@@ -96,6 +97,84 @@ internal class Dissolve(private val one: ImageView, private val two: ImageView, 
 }
 
 /**
+ * Ad ve resim birlikte (25 Aralık): the words about a film on a page with its picture behind. They wait for that picture
+ * (at most [Behind.WAIT]); as it comes the last film's go, and the new ones come up while it takes over, so that a name
+ * never stands over another film's picture. A film passed over writes none. [lines]: what is written; [late]: that picture
+ * takes too long, the last film's has to go from behind the words; [own]: the page brings its new words in itself.
+ */
+internal class Words(private val late: () -> Unit = {}, private val own: Boolean = false, private val lines: () -> List<View>) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var next: ((Boolean) -> Unit)? = null
+    private var then: () -> Unit = {}
+    /** The last film's words are on their way out; and: they are gone, or going. */
+    private var going = false
+    private var away = false
+    private val over = Runnable {
+        late()
+        now()
+    }
+    private val write = Runnable {
+        val show = next ?: return@Runnable
+        val more = then
+        drop()
+        if (own) back()
+        show(true)
+        more()
+        if (!own) back()
+    }
+
+    /** A film's words are still to be written. */
+    val wait: Boolean get() = next != null
+
+    /** [show] writes the film's words: with its picture ([now]), or at once when there is none to [wait] for. It is told whether they waited. */
+    fun put(wait: Boolean, show: (Boolean) -> Unit) {
+        drop()
+        if (!wait || Fx.lite) {
+            if (own && away) back()
+            show(false)
+            if (away) back()
+            return
+        }
+        next = show
+        handler.postDelayed(over, Behind.WAIT)
+    }
+
+    /** The picture is coming in (or will not come). [then]: what its film's words take from it, once they are written. */
+    fun now(then: () -> Unit = {}) {
+        if (next == null) return then()
+        this.then = then
+        if (going) return
+        handler.removeCallbacks(over)
+        going = true
+        away = true
+        for (v in lines()) v.animate().alpha(0f).setStartDelay(0).setDuration(OUT).start()
+        handler.postDelayed(write, OUT)
+    }
+
+    private fun back() {
+        away = false
+        for (v in lines()) {
+            v.animate().cancel()
+            v.alpha = if (own) 1f else 0f
+            if (!own) v.animate().alpha(1f).setStartDelay(0).setDuration(IN).start()
+        }
+    }
+
+    fun drop() {
+        handler.removeCallbacksAndMessages(null)
+        next = null
+        then = {}
+        going = false
+    }
+
+    companion object {
+        /** The last film's words go, the new one's come: half way with the pictures ([Dissolve.MS]). */
+        const val OUT = 180L
+        const val IN = 320L
+    }
+}
+
+/**
  * The film's picture behind the home screen's rows, Keşfet, Takvim and Hafta sonu, and its change for the next film's
  * ([Dissolve]). The big picture is several megabytes: until it is here its small copy stands in, softly. A film without
  * a picture, or one whose picture is late, does not have the last film's under its name. [full]: in full colour in light
@@ -125,6 +204,12 @@ internal class Behind(
 
     /** The picture [path] is on the page already. */
     fun has(path: String) = path.isNotEmpty() && shown == path
+
+    /** The page stands in the dark: its film has no picture. */
+    val dark: Boolean get() = bare
+
+    /** Another film's picture is on the page, and [path]'s is to take its place: its words wait for it ([Words]). */
+    fun turns(path: String) = path.isNotEmpty() && shown.isNotEmpty() && shown != path && !bare
 
     /**
      * From now on the page is about the film with the picture [path]. [came]: it is coming in, on the first view given;

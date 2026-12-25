@@ -439,7 +439,7 @@ class MediaSourcePickerActivity : Activity() {
         // ◀ ▶ held down stays in its row of sources (as on every LeXia page).
         if (Press.heldOutOfRow(this, event)) return true
         if (event.action == KeyEvent.ACTION_DOWN) Motion.key()
-        return super.dispatchKeyEvent(event)
+        return super.dispatchKeyEvent(event) || Press.atRowsEnd(this, event)
     }
 
     // ---------- Screen ----------
