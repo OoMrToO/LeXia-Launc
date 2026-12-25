@@ -456,7 +456,8 @@ class TrailerActivity : Activity() {
     private var trayOpen = false
     private val scrubDone = Runnable {
         knob.animate().alpha(0f).setDuration(D.MED).start()
-        tip.animate().alpha(0f).setDuration(D.MED).start()
+        // The film's small name, away while the time stood in its place, comes back.
+        tip.animate().alpha(0f).setDuration(D.MED).withEndAction { if (!trayOpen) mini.animate().alpha(1f).setDuration(D.MED).start() }.start()
     }
     private var countdown: Runnable? = null
 
@@ -2097,6 +2098,9 @@ class TrailerActivity : Activity() {
         tip.text = clock(target.toDouble()) + "  ·  " + (if (skipSum >= 0) "+" else "−") + Math.abs(skipSum) + " sn"
         tip.animate().cancel()
         tip.alpha = 1f
+        // At the bar's start the time stands where the film's small name is: one at a time (25 Aralık).
+        mini.animate().cancel()
+        mini.alpha = 0f
         knob.animate().cancel()
         knob.alpha = 1f
         handler.removeCallbacks(scrubDone)

@@ -341,6 +341,29 @@ class TrailerLookTest {
         look(film(), "waitTitle")
     }
 
+    /** Skipping, options down: the time over the bar does not stand on the film's small name (or logo), which comes back after it. */
+    @Test fun theTimeOverTheBarAndTheFilmsNameDoNotMeet() {
+        fun look(film: Pick) = page(film) { page ->
+            page.call("showInfo")
+            until(600) { false }
+            val mini = page.field<View>("mini")
+            val tip = page.field<TextView>("tip")
+            assertTrue("its name stands over the bar", mini.on() && mini.alpha == 1f)
+            page.call("skip", 10)
+            until(260) { false }
+            assertTrue("where it goes", tip.on())
+            assertTrue("${tip.text} on the film's name (${mini.alpha})", mini.alpha < 0.05f || !Rect.intersects(tip.place(page.frame), mini.place(page.frame)))
+            assertTrue("the name comes back", until(3_000) { mini.alpha == 1f && tip.alpha == 0f })
+            // Skipping, then the options: the name does not come back over them.
+            page.call("skip", 10)
+            page.options()
+            until(2_500) { false }
+            assertEquals("over the open options", 0f, mini.alpha, 0.01f)
+        }
+        look(film())
+        look(film(logo = logo(3f)))
+    }
+
     @Test fun aPersonWithNoPhotoHasInitials() = page(film()) { page ->
         page.call("toggleCast", page.call("film"))
         until(500) { false }

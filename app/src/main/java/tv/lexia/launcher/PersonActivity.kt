@@ -76,7 +76,7 @@ class PersonActivity : Activity() {
         frame.addView(back, ui.fl(m, m))
         // With the cinema screen's edge, as on the film page.
         frame.addView(Shade(this, Shades.PERSON), ui.fl(m, m))
-        val scroll = RowPage(this, ui.u(60))
+        val scroll = RowPage(this, ui.u(60), pair = true)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
@@ -84,7 +84,8 @@ class PersonActivity : Activity() {
         val page = ui.vbox()
         page.clipChildren = false
         page.clipToPadding = false
-        page.setPadding(ui.u(110), 0, ui.u(110), ui.u(80))
+        // The room under it lets the last row stand at the top as the others do (RowPage).
+        page.setPadding(ui.u(110), 0, ui.u(110), ui.u(620))
         scroll.addView(page)
         frame.addView(scroll, ui.fl(m, m))
         Hall(scroll, page)
@@ -332,7 +333,8 @@ class PersonActivity : Activity() {
             if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
-                grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
+                // As far apart as the chosen row stands from the screen's edge: nothing of the one above is left there (25 Aralık).
+                grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 62))
             }
             val c = card(p)
             if (first == null) first = c.tag as View

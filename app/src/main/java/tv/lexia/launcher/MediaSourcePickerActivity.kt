@@ -201,7 +201,7 @@ class MediaSourcePickerActivity : Activity() {
     private var imdb = ""
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
-    private lateinit var scroll: GlidePage
+    private lateinit var scroll: WholePage
     private lateinit var status: TextView
     private lateinit var sourceControls: LinearLayout
     private lateinit var sortButton: TextView
@@ -448,6 +448,7 @@ class MediaSourcePickerActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(44), dp(28), dp(44), dp(24))
+            clipToPadding = false
         }
 
         val top = LinearLayout(this).apply {
@@ -571,11 +572,12 @@ class MediaSourcePickerActivity : Activity() {
         }
         root.addView(sourceControls)
 
-        scroll = GlidePage(this).apply {
+        scroll = WholePage(this, dp(8)).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             // A chosen button grows past the list's own edge (it was cut square at the left and the foot).
             clipChildren = false
+            setPadding(dp(24), 0, dp(24), 0)
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -583,7 +585,8 @@ class MediaSourcePickerActivity : Activity() {
             clipToPadding = false
         }
         scroll.addView(content)
-        root.addView(ui.clipBox(scroll), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Wider than its cards on both sides: the chosen one's rim is whole there as it grows (25 Aralık).
+        root.addView(ui.clipBox(scroll), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(24); rightMargin = -dp(24) })
         setContentView(withBackdrop(root))
     }
 
@@ -596,8 +599,15 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun clearContent(showSourceControls: Boolean = false) {
         content.removeAllViews()
+        listRows(false)
         // The row only holds "Tüm kaynaklar" now (the rest is under Seçenekler).
         sourceControls.visibility = if (showSourceControls && favoriteName.isNotBlank()) View.VISIBLE else View.GONE
+    }
+
+    /** The page holds the sources' rows: none is cut in half at its top, and there is room for that under the last one. */
+    private fun listRows(on: Boolean) {
+        scroll.rows = on
+        content.setPadding(0, 0, 0, if (on) dp(140) else 0)
     }
 
     /** Sırala, Grupla, Bitince uyu: one sheet; each row switches its choice. */
@@ -1354,6 +1364,8 @@ class MediaSourcePickerActivity : Activity() {
      * rows of cards), instead of an empty page with one line of text. The first sources replace it.
      */
     private fun addSkeleton() {
+        // Nothing to choose yet, nothing to read: ▼ leaves the page in its place.
+        scroll.rows = true
         val glow = Color.argb(34, 255, 255, 255)
         val hero = View(this).apply { background = Fx.Shimmer(glow, dp(22).toFloat()) }
         content.addView(hero, LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(4); bottomMargin = dp(26) })
@@ -2553,6 +2565,7 @@ class MediaSourcePickerActivity : Activity() {
         // On the filter while the list fills: the remote stays on it.
         val onFilter = (currentFocus?.tag as? String)?.takeIf { it.startsWith("filter:") }
         clearContent(showSourceControls = true)
+        listRows(true)
         var focus: View? = null
         var firstCard: View? = null
         // On top, large: the source LeXia would start itself; the remote starts on it (TV, 29 Kasım:
@@ -3395,7 +3408,8 @@ class MediaSourcePickerActivity : Activity() {
             } else if (c is TextView && c.background == null) {
                 if (focused) {
                     val idle = idleInk.getOrPut(c) { c.currentTextColor }
-                    c.setTextColor(if (idle == Color.WHITE) C.INK else Color.argb(175, 11, 11, 13))
+                    // The card's main word (white, or nearly) in full ink, the rest a little lighter.
+                    c.setTextColor(if (Color.alpha(idle) >= 220 && idle or (0xFF shl 24) == Color.WHITE) C.INK else Color.argb(175, 11, 11, 13))
                 } else {
                     idleInk[c]?.let { c.setTextColor(it) }
                 }
