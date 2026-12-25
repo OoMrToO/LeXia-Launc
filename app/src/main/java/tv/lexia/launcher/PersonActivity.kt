@@ -337,7 +337,7 @@ class PersonActivity : Activity() {
     private fun show(works: List<Pick>) {
         grid.removeAllViews()
         if (works.isEmpty()) {
-            grid.addView(ui.emptyState(R.drawable.ic_film, "Film bulunamadı", "Bu kişinin TMDB'de kayıtlı bir filmi ya da dizisi yok.", size = 0), ui.ll(ui.match, ui.wrap, top = 10))
+            grid.addView(ui.emptyState(R.drawable.ic_film, "Yapım bulunamadı", "Bu kişinin TMDB'de kayıtlı bir filmi ya da dizisi yok.", size = 0), ui.ll(ui.match, ui.wrap, top = 10))
             return
         }
         // How many of them the viewer has watched to the end (the posters carry "İzledin").
