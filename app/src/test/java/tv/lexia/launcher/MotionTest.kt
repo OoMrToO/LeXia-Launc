@@ -293,6 +293,36 @@ class MotionTest {
         }
     }
 
+    /** The words over the next row are not cut in half by the screen's foot: the page stands so that they are under it, else whole over it (25 Aralık). */
+    @Test fun theNextRowsWordsAreNotCutAtTheFoot() {
+        for (nested in listOf(false, true)) for (over in 0..60 step 5) {
+            val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(View(a).apply { isFocusable = true }, LinearLayout.LayoutParams(300, 90))
+            val card = View(a).apply { isFocusable = true }
+            // The remote's card ends [over] before the next row's words begin.
+            col.addView(card, LinearLayout.LayoutParams(300, 200).apply { topMargin = 2_000 })
+            val words = android.widget.TextView(a).apply { text = "BENZER FİLMLER" }
+            val box = if (nested) LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }.also { col.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = over }) } else null
+            if (box != null) box.addView(words, LinearLayout.LayoutParams(-2, 30)) else col.addView(words, LinearLayout.LayoutParams(-2, 30).apply { topMargin = over })
+            col.addView(View(a), LinearLayout.LayoutParams(300, 1_500).apply { topMargin = 20 })
+            val s = SectionPage(a, 24).apply { addView(col) }
+            a.setContentView(s)
+            Press.attach(a)
+            frames(3)
+            for (from in listOf(0, 1_900, 2_600)) {
+                s.scrollTo(0, from)
+                s.glideTo(s.stand(android.graphics.Rect(0, card.top, 300, card.bottom), card.bottom + 14 - s.height))
+                frames(60)
+                val top = words.top + (box?.top ?: 0)
+                val foot = s.scrollY + s.height
+                val whole = "over $over from $from: words $top..${top + 30}, card ${card.top}..${card.bottom}, screen ${s.scrollY}..$foot"
+                assertTrue(whole, top >= foot || top + 30 + 24 <= foot)
+                assertTrue(whole, card.top >= s.scrollY && card.bottom <= foot)
+            }
+        }
+    }
+
     @Test fun aPageOfWordsGlidesToo() {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         val s = GlidePage(a)

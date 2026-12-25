@@ -4697,7 +4697,13 @@ class MainActivity : Activity() {
             picks = it
             pickIndex = savedIndex.coerceIn(0, maxOf(0, it.size - 1))
             savedPicks = null
+            wordsOld = true
+        }
+        // The home screen's film comes over the screensaver's with no dark between; the same one just stays (25 Aralık).
+        if (wordsOld) {
+            waking = true
             showPick()
+            waking = false
         }
         weather(true)
         shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
@@ -5818,6 +5824,12 @@ class MainActivity : Activity() {
         schedule()
     }
 
+    /** The screensaver has gone on to other films under the home screen's faded words: they are written anew on waking. */
+    private var wordsOld = false
+    /** Waking, and the picture (its number, [imageToken]) that comes for it: over the last one, without a dip to black. */
+    private var waking = false
+    private var wokenFor = -1
+
     private fun showPick() {
         val p = picks.getOrNull(pickIndex) ?: return
         if (::heroTrailer.isInitialized) heroTrailer.stop()
@@ -5826,6 +5838,13 @@ class MainActivity : Activity() {
         buildProgress()
         schedule()
         loadBackdrop(pickIndex)
+        // The screensaver has words of its own: the home screen's fade away with it as they are (until 25 Aralık they were
+        // taken down and written again while it faded, and for every film after that, unseen).
+        if (idle) {
+            wordsOld = true
+            return
+        }
+        wordsOld = false
         buttons.visibility = View.VISIBLE
         heroText.animate().cancel()
         heroText.animate().alpha(0f).translationY(ui.uf(10)).setDuration(240).withEndAction {
@@ -5895,6 +5914,7 @@ class MainActivity : Activity() {
         val p = picks.getOrNull(index) ?: return
         imageToken += 1
         val token = imageToken
+        if (waking) wokenFor = token
         val path = scene(p)
         val cached = backdrops[path]
         if (cached != null) {
@@ -5981,7 +6001,8 @@ class MainActivity : Activity() {
             if (dip != null) dip = bmp else reveal(bmp, keepMotion = true)
             return
         }
-        if (front == null || idle) {
+        val woken = wokenFor == imageToken
+        if (front == null || idle || woken) {
             if (dip != null) {
                 // The screensaver came in the middle of a dip: that one is over, the dark lifts.
                 dip = null
@@ -5989,7 +6010,7 @@ class MainActivity : Activity() {
                 blackout.animate().alpha(0f).setDuration(380).start()
             }
             // The film the screensaver begins with is on the screen already: it just goes on.
-            if (idle && front?.let(Img::bitmapOf) === bmp) useFilmColor(bmp) else reveal(bmp)
+            if ((idle || woken) && front?.let(Img::bitmapOf) === bmp) useFilmColor(bmp) else reveal(bmp)
             return
         }
         // Dip to black, then open on the next film, like a cut in the cinema.

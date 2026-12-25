@@ -121,6 +121,72 @@ class HomeFilmTest {
         assertTrue(title(), title().startsWith("Film"))
     }
 
+    // ---------- The screensaver, and back ----------
+
+    private fun call(name: String, vararg args: Any) = MainActivity::class.java.declaredMethods.first { it.name == name && it.parameterCount == args.size }.apply { isAccessible = true }.invoke(home, *args)
+    private val content get() = field("content").get(home) as View
+    private val dark get() = (field("blackout").get(home) as View).alpha
+    private fun picture() = (field("front").get(home) as? android.widget.ImageView)?.let(Img::bitmapOf)
+
+    /** Every film's picture is at hand, the one on the screen its own. */
+    private fun withPictures() {
+        val cache = field("backdrops").get(home) as BitmapCache
+        // The screensaver has films of its own after the one on the screen.
+        field("cinema").set(home, (7..9).map { film(it) })
+        val all = (1..9).map { n -> android.graphics.Bitmap.createBitmap(192, 108, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(25 * n, 60, 90)) }.also { cache["/s$n.jpg"] = it } }
+        call("showPick")
+        frames(130)
+        assertTrue("its picture", picture() in all)
+    }
+
+    /** The home screen goes away as it is: its words are not taken down and written again on the way (25 Aralık). */
+    @Test fun theHomeScreenFadesWholeIntoTheScreensaver() {
+        withPictures()
+        val was = title()
+        val tag = (field("tagView").get(home) as TextView).text.toString()
+        call("enterIdle", true)
+        assertTrue("the screensaver has its own films", (field("picks").get(home) as List<*>).size > 1 && field("savedPicks").get(home) != null)
+        var least = 1f
+        frames(100) {
+            if (content.alpha < 0.03f) return@frames
+            assertEquals(was, title())
+            assertEquals(tag, (field("tagView").get(home) as TextView).text.toString())
+            for (i in 0 until words.childCount) words.getChildAt(i).takeIf { it.visibility == View.VISIBLE }?.let { least = minOf(least, it.alpha * words.alpha) }
+        }
+        assertEquals("its words", 1f, least, 0f)
+        assertEquals(0f, content.alpha, 0f)
+        call("exitIdle")
+        frames(120)
+        assertEquals(was, title())
+        assertEquals(1f, content.alpha, 0f)
+        for (i in 0 until words.childCount) words.getChildAt(i).takeIf { it.visibility == View.VISIBLE }?.let { assertEquals(1f, it.alpha * words.alpha, 0f) }
+    }
+
+    /** Woken with the same picture up: it stays, no dark comes over it. With another film's: the home screen's own comes over it, with no dark either. */
+    @Test fun wakingDoesNotGoDark() {
+        withPictures()
+        val own = picture()
+        call("enterIdle", true)
+        frames(120)
+        assertEquals("the screensaver begins with it", own, picture())
+        call("exitIdle")
+        frames(100) { assertEquals("dark", 0f, dark, 0f); assertEquals(own, picture()) }
+
+        call("enterIdle", true)
+        frames(120)
+        call("next")
+        frames(120)
+        assertNotEquals("another film", own, picture())
+        call("exitIdle")
+        frames(100) { assertEquals("dark", 0f, dark, 0f) }
+        assertEquals("the home screen's film", own, picture())
+        // From film to film the cut through the dark is as it was.
+        call("next")
+        var most = 0f
+        frames(60) { most = maxOf(most, dark) }
+        assertTrue("$most", most > 0.8f)
+    }
+
     @Test fun oneOutsideTheNewChoiceGoes() {
         val was = title()
         Prefs(home).genres = setOf("Komedi")

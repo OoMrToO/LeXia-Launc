@@ -524,6 +524,46 @@ internal class WholePage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
 }
 
 /**
+ * A page of parts of any height, each with its words over it (the film's page). It stands where the chosen one is seen,
+ * and the words over the next part are not cut by the screen's foot: they are just under it, or whole, [gap] over it.
+ */
+internal class SectionPage(ctx: Context, private val gap: Int) : GlidePage(ctx) {
+    override fun place(rect: Rect): Int = stand(rect, super.place(rect))
+
+    /** Where it stands for [rect] when it was to stand at [y]. */
+    fun stand(rect: Rect, y: Int): Int {
+        val list = getChildAt(0) as? ViewGroup ?: return y
+        // The page's beginning is laid out for itself.
+        if (y <= 0) return y
+        val foot = y + height
+        val words = over(list, list.top, foot) ?: return y
+        val whole = words.bottom + gap - height
+        return when {
+            rect.bottom <= words.top -> maxOf(0, words.top - height)
+            whole <= rect.top -> minOf(whole, maxOf(0, list.bottom - height))
+            else -> y
+        }
+    }
+
+    private val words = Rect()
+
+    /** Where the words over a part stand that [foot] goes through; [at]: where [box] begins. */
+    private fun over(box: ViewGroup, at: Int, foot: Int): Rect? {
+        for (i in 0 until box.childCount) {
+            val v = box.getChildAt(i)
+            if (v.visibility == View.GONE) continue
+            val top = at + v.top
+            val bottom = at + v.bottom
+            if (top >= foot) return null
+            if (v is android.widget.TextView && !v.isFocusable) {
+                if (bottom + gap > foot) return words.apply { set(v.left, top, v.right, bottom) }
+            } else if (bottom + gap > foot && v is android.widget.LinearLayout && v.orientation == android.widget.LinearLayout.VERTICAL) over(v, top, foot)?.let { return it }
+        }
+        return null
+    }
+}
+
+/**
  * Satırlar bütün durur (25 Aralık): a page of rows. The chosen one stands whole at its top, [gap] under the edge and the
  * words over it with it, wherever in the row the remote is; none is left cut in half above it. The first row keeps the
  * page at its beginning. The list leaves room under its last row, so that it too comes up there; on a high page
