@@ -65,7 +65,7 @@ object LeXiaPictureFit {
             private const val MPV_POLL_MS = 500L
         }
 
-        private val rootRef = WeakReference<View>(null)
+        private var rootRef = WeakReference<View>(null)
         private val tick = object : Runnable {
             override fun run() {
                 val root = rootRef.get() ?: return
@@ -88,7 +88,7 @@ object LeXiaPictureFit {
         }
 
         fun attach(root: View) {
-            rootRef.clear()
+            rootRef = WeakReference(root)
             root.addOnAttachStateChangeListener(attachListener)
             if (root.isAttachedToWindow) root.post(tick)
         }
@@ -265,7 +265,6 @@ object LeXiaPictureFit {
         // at scale 1.
         private var mpvView = WeakReference<NuvioMpvSurfaceView>(null)
         private var mpvSearch = 0L
-        private var mpvApplied = ""
         private var mpvAskedAt = 0L
         @Volatile private var mpvApplied = ""
         private val mpvBusy = AtomicBoolean(false)
