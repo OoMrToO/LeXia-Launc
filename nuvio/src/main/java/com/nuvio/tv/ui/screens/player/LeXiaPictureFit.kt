@@ -6,7 +6,6 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -14,6 +13,8 @@ import com.nuvio.tv.R
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Nuvio shows a fit (crop, stretch, zoom…) by scaling the video's frame (View.scaleX/scaleY).
@@ -33,13 +34,7 @@ object LeXiaPictureFit {
         private set
 
     fun attach(activity: Activity) {
-        val root = activity.window.decorView
-        val fixer = Fixer()
-        val listener = ViewTreeObserver.OnPreDrawListener {
-            runCatching { fixer.check(root) }
-            true
-        }
-        root.viewTreeObserver.addOnPreDrawListener(listener)
+        Fixer().attach(activity.window.decorView)
     }
 
     /**
@@ -65,6 +60,39 @@ object LeXiaPictureFit {
     const val AFTER_WAKE_MS = 2_500L
 
     private class Fixer {
+        companion object {
+            private const val CHECK_INTERVAL_MS = 250L
+            private const val MPV_POLL_MS = 500L
+        }
+
+        private val rootRef = WeakReference<View>(null)
+        private val tick = object : Runnable {
+            override fun run() {
+                val root = rootRef.get() ?: return
+                if (!root.isAttachedToWindow) return
+                runCatching { check(root) }
+                root.postDelayed(this, CHECK_INTERVAL_MS)
+            }
+        }
+        private val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                view.removeCallbacks(tick)
+                view.post(tick)
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                view.removeCallbacks(tick)
+                val frame = texture?.parent as? AspectRatioFrameLayout
+                if (frame != null) giveBack(frame, textureExo.get())
+            }
+        }
+
+        fun attach(root: View) {
+            rootRef.clear()
+            root.addOnAttachStateChangeListener(attachListener)
+            if (root.isAttachedToWindow) root.post(tick)
+        }
+
         private var player = WeakReference<PlayerView>(null)
         private var lastSearch = 0L
         /** What was last done: mode, sizes. Nothing changes while it stays the same. */
@@ -239,6 +267,11 @@ object LeXiaPictureFit {
         private var mpvSearch = 0L
         private var mpvApplied = ""
         private var mpvAskedAt = 0L
+        @Volatile private var mpvApplied = ""
+        private val mpvBusy = AtomicBoolean(false)
+        private val mpvExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
+        }
         private var modeField: java.lang.reflect.Field? = null
 
         private fun mpvCheck(root: View) {
@@ -250,39 +283,57 @@ object LeXiaPictureFit {
             }
             if (v.width <= 0 || v.height <= 0) return
             if (v.scaleX != 1f || v.scaleY != 1f) { v.scaleX = 1f; v.scaleY = 1f }
-            // Not on every frame: asking the other player for the film's shape waits on its own
-            // lock, and the page draws up to 60 times a second while the bar moves.
+            // libmpv property calls may wait for its playback lock. Keep both reads and writes
+            // off the UI thread; a single worker also prevents stale requests piling up.
             val now = SystemClock.uptimeMillis()
-            if (now - mpvAskedAt < 300) return
+            if (now - mpvAskedAt < MPV_POLL_MS || !mpvBusy.compareAndSet(false, true)) return
             mpvAskedAt = now
-            val mode = mpvMode(v) ?: return
-            val video = runCatching {
-                v.mpv.getPropertyDouble("video-params/aspect")?.toFloat()
-            }.getOrNull()?.takeIf { it > 0f }
-            val viewAspect = ((v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 } ?: v).let { it.width.toFloat() / it.height }
-            val key = "$mode|$video|$viewAspect"
-            if (key == mpvApplied) return
-            val wide = video != null && video > viewAspect
-            val narrow = video != null && video < viewAspect
-            // panscan 1 fills the screen by cutting the film's edges; video-zoom is log2 of the zoom.
-            val (panscan, zoom, keep) = when (mode) {
-                AspectMode.ORIGINAL -> Triple(0.0, 0.0, true)
-                AspectMode.FULL_SCREEN -> Triple(1.0, 0.0, true)
-                AspectMode.STRETCH -> Triple(0.0, 0.0, false)
-                AspectMode.SLIGHT_ZOOM -> Triple(0.0, ln2(1.15), true)
-                AspectMode.CINEMA_ZOOM -> Triple(0.0, ln2(1.33), true)
-                AspectMode.VERTICAL_STRETCH -> Triple(if (wide) 1.0 else 0.0, 0.0, true)
-                AspectMode.HORIZONTAL_STRETCH -> Triple(if (narrow) 1.0 else 0.0, 0.0, true)
+            val mode = mpvMode(v) ?: run { mpvBusy.set(false); return }
+            val parent = (v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 }
+            val viewAspect = (parent ?: v).let { it.width.toFloat() / it.height }
+            try {
+                mpvExecutor.execute {
+                    try {
+                        if (!v.isAttachedToWindow) return@execute
+                        val video = runCatching {
+                            v.mpv.getPropertyDouble("video-params/aspect")?.toFloat()
+                        }.getOrNull()?.takeIf { it > 0f }
+                        val key = "$mode|$video|$viewAspect"
+                        var ok = true
+                        if (key != mpvApplied) {
+                            val wide = video != null && video > viewAspect
+                            val narrow = video != null && video < viewAspect
+                            // panscan 1 fills the screen by cutting the film's edges; video-zoom is log2 of the zoom.
+                            val (panscan, zoom, keep) = when (mode) {
+                                AspectMode.ORIGINAL -> Triple(0.0, 0.0, true)
+                                AspectMode.FULL_SCREEN -> Triple(1.0, 0.0, true)
+                                AspectMode.STRETCH -> Triple(0.0, 0.0, false)
+                                AspectMode.SLIGHT_ZOOM -> Triple(0.0, ln2(1.15), true)
+                                AspectMode.CINEMA_ZOOM -> Triple(0.0, ln2(1.33), true)
+                                AspectMode.VERTICAL_STRETCH -> Triple(if (wide) 1.0 else 0.0, 0.0, true)
+                                AspectMode.HORIZONTAL_STRETCH -> Triple(if (narrow) 1.0 else 0.0, 0.0, true)
+                            }
+                            ok = runCatching {
+                                v.mpv.setPropertyString("keepaspect", if (keep) "yes" else "no")
+                                v.mpv.setPropertyDouble("panscan", panscan)
+                                v.mpv.setPropertyDouble("video-zoom", zoom)
+                            }.isSuccess
+                            // Needing the film's shape and not knowing it yet: ask again on the next poll.
+                            val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
+                            if (ok && (!needsVideo || video != null)) mpvApplied = key
+                        }
+                        rootRef.get()?.post {
+                            if (mpvView.get() === v && v.isAttachedToWindow) {
+                                status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
+                            }
+                        }
+                    } finally {
+                        mpvBusy.set(false)
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                mpvBusy.set(false)
             }
-            val ok = runCatching {
-                v.mpv.setPropertyString("keepaspect", if (keep) "yes" else "no")
-                v.mpv.setPropertyDouble("panscan", panscan)
-                v.mpv.setPropertyDouble("video-zoom", zoom)
-            }.isSuccess
-            // Needing the film's shape and not knowing it yet: asked again on a later frame.
-            val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
-            if (ok && (!needsVideo || video != null)) mpvApplied = key
-            status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
         }
 
         private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
