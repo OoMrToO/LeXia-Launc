@@ -40,7 +40,7 @@ class HomeRestTest {
     private fun home() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         // No update left over from another test: one that waits is looked for at every return.
-        Updater.latest = 0
+        Updater::class.java.getDeclaredField("latest").apply { isAccessible = true }.set(Updater, 0)
         c = Robolectric.buildActivity(MainActivity::class.java)
         c.create().start().postCreate(null).resume()
         Activity::class.java.getDeclaredField("mDecor").apply { isAccessible = true }.set(a, a.window.decorView)
