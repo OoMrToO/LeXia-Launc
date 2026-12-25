@@ -2242,7 +2242,8 @@ internal fun LeXiaPostPlayOverlay(
                     status,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, color = Color.White.copy(alpha = 0.66f)),
+                    // "40 sn içinde duracak" is what the question is about; on the other cards the episode's end is.
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = if (still) FontWeight.SemiBold else FontWeight.Medium, color = Color.White.copy(alpha = if (still) 0.92f else 0.66f)),
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 // "Bir bölüm daha?" is answered at a glance: when it would be over.
@@ -2250,7 +2251,7 @@ internal fun LeXiaPostPlayOverlay(
                 if (ends != null) Text(
                     ends,
                     maxLines = 1,
-                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = if (still) FontWeight.Medium else FontWeight.SemiBold, color = Color.White.copy(alpha = if (still) 0.66f else 0.86f)),
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -36,6 +36,8 @@ class PlayerLookTest {
         var glassFoot = listOf<Int>()
         /** How wide a button's name stands, and how wide home's own letters make it. */
         var nameWide = 0f; var nameAsHome = 0f
+        /** The same of "Girişi atla", and where its button begins; where the film's name and the bar begin. */
+        var skipWide = 0f; var skipAsHome = 0f; var skipLeft = 0f
         /** How much warmer the sound list is at its upper left than at its foot (the film's colour is a warm one). */
         var warmth = 0
         /** The film's colour at the foot: the largest step between two neighbouring lines over the bar. */
@@ -151,6 +153,11 @@ class PlayerLookTest {
             // The opening is over, the film's giriş comes.
             stage.step(900) { stage.playing { it.copy(activeSkipInterval = SkipInterval(60.0, 140.0, "intro", "introdb")) } }
             s.skip = stage.texts().map { it.first }.filter { "tla" in it }
+            stage.text("Girişi atla")?.let { r ->
+                s.skipWide = r.width
+                s.skipAsHome = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui(stage.page).font(600); textSize = 32f }.measureText("Girişi atla")
+                s.skipLeft = r.left - 100
+            }
             stage.see("6-atla")
             stage.step(500) { stage.playing() }
 
@@ -207,6 +214,11 @@ class PlayerLookTest {
         assertTrue("centres $logoCentres", logoCentres.all { abs(it - 960f) <= 2f })
     }
     @Test fun theSkipButtonSpeaksLeXia() = assertEquals(listOf("Girişi atla"), look().skip)
+    @Test fun theSkipButtonStandsInLine() = look().run {
+        assertEquals("home's letters", skipAsHome, skipWide, 3f)
+        assertEquals("under the film's name and the bar", barUp!!.left, skipLeft, 12f)
+    }
+
     @Test fun aRunningFilmDoesNotRebuildItsControls() = look().run {
         // Twenty ticks of the clock. (Once or twice is something the player heard from the net in that time; each part looks then.)
         assertTrue("$again, changed: $changed", again.all { (part, times) -> times <= if (part.endsWith("BarTimes")) 13 else 3 })
