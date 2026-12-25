@@ -824,6 +824,7 @@ class MainActivity : Activity() {
 
         // No internet: the network button shows (it opens the TV's network settings); online it is not needed.
         val net = ui.iconButton(R.drawable.ic_wifi, 60)
+        net.contentDescription = "Ağ ayarları"
         (net.layoutParams as LinearLayout.LayoutParams).rightMargin = ui.u(24)
         netImg = net.getChildAt(0) as ImageView
         net.setOnClickListener { SystemSettings.open(this, SystemSettings.Screen.NETWORK) }
