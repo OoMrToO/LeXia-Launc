@@ -349,13 +349,14 @@ class TrailerLookTest {
             val mini = page.field<View>("mini")
             val tip = page.field<TextView>("tip")
             assertTrue("its name stands over the bar", mini.on() && mini.alpha == 1f)
-            page.call("skip", 10)
+            // (The embedded player answers where it went; here nobody does, so its answer is said for it.)
+            page.call("skipped", 10, 42.0)
             until(260) { false }
             assertTrue("where it goes", tip.on())
             assertTrue("${tip.text} on the film's name (${mini.alpha})", mini.alpha < 0.05f || !Rect.intersects(tip.place(page.frame), mini.place(page.frame)))
             assertTrue("the name comes back", until(3_000) { mini.alpha == 1f && tip.alpha == 0f })
             // Skipping, then the options: the name does not come back over them.
-            page.call("skip", 10)
+            page.call("skipped", 10, 52.0)
             page.options()
             until(2_500) { false }
             assertEquals("over the open options", 0f, mini.alpha, 0.01f)
