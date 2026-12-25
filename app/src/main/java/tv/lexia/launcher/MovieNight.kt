@@ -100,12 +100,8 @@ object MovieNight {
         img.alpha = 0f
         root.addView(img, ui.fl(ui.match, ui.match))
         // As the home screen's film (HomeLook): dark from the right, the words centred there.
-        val shade = View(a)
-        shade.background = HomeLook.rightShade(ui)
+        val shade = Shade(a, Shades.ALONE)
         root.addView(shade, ui.fl(ui.match, ui.match))
-        val low = View(a)
-        low.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
-        root.addView(low, ui.fl(ui.match, ui.u(420), Gravity.BOTTOM))
 
         var tone = 0
         val col = ui.vbox()
@@ -119,12 +115,16 @@ object MovieNight {
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.gravity = Gravity.CENTER
+        val logo = ImageView(a)
+        logo.visibility = View.GONE
+        col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 20))
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 14))
+        LogoName.of(a, ui, film, title, logo, LogoName.Place.PAGE)
         col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400).also { it.gravity = Gravity.CENTER; it.alpha = 0.9f }, ui.ll(ui.wrap, ui.wrap, top = 16))
         val meta = ui.hbox()
         meta.gravity = Gravity.CENTER_VERTICAL
         if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
-        if (film.meta.isNotEmpty()) meta.addView(ui.text(film.meta, 22, C.TEXT2, 500))
+        meta.addView(ui.text(film.details(), 22, C.TEXT2, 500))
         col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 20))
 
         // The ticket waits at the bottom left; "İzle" tears its stub off and starts the film.
@@ -178,10 +178,12 @@ object MovieNight {
             val w = a.resources.displayMetrics.widthPixels
             Thread {
                 val b = Net.bitmap("https://image.tmdb.org/t/p/" + (Img.backdropSize(w)) + film.backdrop, w, true)
+                val c = b?.let { Fx.accent(it) } ?: 0
+                val need = b?.let(shade::need)
                 a.runOnUiThread {
                     if (b != null && d.isShowing) {
+                        shade.suit(need, 2_400)
                         // The film's own colour: its name, İzle and the label.
-                        val c = Fx.accent(b)
                         if (c != 0) {
                             tone = c
                             HomeLook.tintTitle(title, c)

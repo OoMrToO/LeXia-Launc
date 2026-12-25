@@ -94,13 +94,16 @@ class PlatformMonthActivity : Activity() {
         }
 
         /** "Netflix · 3 gün önce geldi", "Disney+ · Yeni sezon · 20 Aralık'ta", "Netflix · Yeni dizi · yarın". */
-        internal fun line(p: Pick): String {
+        internal fun line(p: Pick): String = "${p.provider}  ·  ${came(p)}"
+
+        /** "3 gün önce geldi", "Yeni sezon · 20 Aralık'ta", "Yeni dizi · yarın". */
+        internal fun came(p: Pick): String {
             val d = Episodes.daysUntil(p.added)
             val tr = Locale("tr", "TR")
             val date = runCatching {
                 java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(p.added)!!)
             }.getOrNull()
-            val what = when {
+            return when {
                 d == null -> if (p.newSeason) "Yeni sezon" else "Son 30 günde"
                 d > 0 -> (if (p.newSeason) "Yeni sezon" else "Yeni dizi") + " · " + when (d) {
                     1 -> "yarın"
@@ -112,7 +115,6 @@ class PlatformMonthActivity : Activity() {
                     else -> "${-d} gün önce geldi"
                 }
             }
-            return "${p.provider}  ·  $what"
         }
 
         /** Platform name to the Listem films found there; free ones under "" ; with nothing known left out. */
@@ -276,23 +278,21 @@ class PlatformMonthActivity : Activity() {
         hero.gravity = android.view.Gravity.CENTER
         hero.clipChildren = false
         hero.clipToPadding = false
-        val where = ui.label(when (name) {
-            ALL -> "PLATFORMLARA YENİ GELENLER"
-            SOON -> "PLATFORMLARDA YAKINDA"
-            else -> "${TrailerActivity.locative(name)} YENİ"
-        }.uppercase(tr))
+        // Where it came and when (the page's own name stands at the top).
+        val where = ui.label("")
         hero.addView(where, ui.ll(ui.wrap, ui.wrap))
         val title = ui.text("", 76, C.TEXT, 800)
         title.letterSpacing = -0.02f
         title.gravity = android.view.Gravity.CENTER
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        hero.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 16))
         hero.addView(title, ui.ll(ui.wrap, ui.wrap, top = 12))
         val meta = ui.hbox()
         meta.gravity = android.view.Gravity.CENTER_VERTICAL
         hero.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 16))
-        val arrived = ui.text("", 22, C.TEXT2, 600)
-        hero.addView(arrived, ui.ll(ui.wrap, ui.wrap, top = 10))
         val buttons = ui.hbox()
         buttons.gravity = android.view.Gravity.TOP
         buttons.clipChildren = false
@@ -363,9 +363,10 @@ class PlatformMonthActivity : Activity() {
         fun choose(p: Pick) {
             shown = p
             title.text = p.title
+            LogoName.of(this, ui, p, title, logo, LogoName.Place.LIST, after = LogoName.REST_MS, on = { !isFinishing && shown.key == p.key })
             meta.removeAllViews()
             if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-            arrived.text = line(p)
+            where.text = capitals(line(p))
             meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
             trailer.visibility = if (hasTrailer(p)) View.VISIBLE else View.GONE
             // No Turkish or English trailer in the list (an Italian film, TV 17 Aralık): the trailer

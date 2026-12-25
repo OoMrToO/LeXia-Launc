@@ -99,6 +99,7 @@ class SearchActivity : Activity() {
     private val posterTones = HashMap<String, Int>()
     /** Under the titles: the chosen one's name in its own light, IMDb and a line of facts (HomeLook). */
     private lateinit var peek: LinearLayout
+    private lateinit var peekLogo: ImageView
     private lateinit var peekTitle: TextView
     private lateinit var peekMeta: LinearLayout
     private var peekFor = ""
@@ -204,7 +205,15 @@ class SearchActivity : Activity() {
         peekTitle.letterSpacing = -0.02f
         peekTitle.maxLines = 1
         peekTitle.ellipsize = TextUtils.TruncateAt.END
-        peek.addView(peekTitle, ui.ll(ui.u(1500), w))
+        // Its logo or its name, on the same line: the rows under it stay where they are.
+        val name = FrameLayout(this)
+        name.clipChildren = false
+        peekLogo = ImageView(this)
+        peekLogo.visibility = View.GONE
+        name.addView(peekTitle, ui.fl(ui.u(1500), w, Gravity.CENTER_VERTICAL))
+        name.addView(peekLogo, ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START))
+        peek.clipChildren = false
+        peek.addView(name, ui.ll(m, ui.u(LogoName.Place.SLIM.tall)))
         peekMeta = ui.hbox()
         peekMeta.gravity = Gravity.CENTER_VERTICAL
         peek.addView(peekMeta, ui.ll(w, w, top = 10))
@@ -739,6 +748,7 @@ class SearchActivity : Activity() {
         peekFor = p.key
         peekTitle.text = p.title
         HomeLook.tintTitle(peekTitle, 0)
+        LogoName.of(this, ui, p, peekTitle, peekLogo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && peekFor == p.key })
         peekMeta.removeAllViews()
         if (p.imdb > 0) peekMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
         val score = TmdbDiscover.score["${p.kind}:${p.id}"]

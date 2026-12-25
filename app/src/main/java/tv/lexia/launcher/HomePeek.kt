@@ -45,6 +45,7 @@ internal class HomePeek(
     private val glow = Dissolve(glows[0], glows[1])
 
     private val panel = LinearLayout(activity)
+    private val head = LinearLayout(activity)
     private val kicker = ui.label("", C.TEXT2)
     private val logo = ImageView(activity)
     private val title = ui.text("", 72, C.TEXT, 800)
@@ -91,19 +92,22 @@ internal class HomePeek(
         panel.alpha = 0f
         panel.visibility = View.GONE
         kicker.gravity = Gravity.CENTER
-        panel.addView(kicker)
-        logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        logo.adjustViewBounds = true
-        logo.maxWidth = ui.u(640)
+        // Which row, then the logo (or the name): they stand on the line under them, which stays where it is from film to film.
+        head.orientation = LinearLayout.VERTICAL
+        head.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        head.clipChildren = false
+        head.addView(kicker)
         logo.visibility = View.GONE
-        panel.addView(logo, ui.ll(ui.wrap, ui.u(150), top = 12))
+        head.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 14))
         title.gravity = Gravity.CENTER
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.letterSpacing = -0.02f
         title.maxWidth = ui.u(940)
         title.setShadowLayer(ui.uf(36), 0f, ui.uf(6), Color.argb(150, 0, 0, 0))
-        panel.addView(title, ui.ll(ui.wrap, ui.wrap, top = 8))
+        head.addView(title, ui.ll(ui.wrap, ui.wrap, top = 8))
+        panel.clipChildren = false
+        panel.addView(head, ui.ll(ui.wrap, ui.wrap))
         story.gravity = Gravity.CENTER
         story.maxLines = 2
         story.maxWidth = ui.u(900)
@@ -140,19 +144,12 @@ internal class HomePeek(
     fun film(p: Pick, row: String, why: String = "") = run { Preload.soon(activity, p); filmNow(p, row, why) }
 
     private fun filmNow(p: Pick, row: String, why: String) = later(p.key) {
-        kicker.text = row.uppercase(tr)
+        kicker.text = capitals(row)
         kicker.visibility = if (row.isBlank()) View.GONE else View.VISIBLE
         title.text = p.title
         tone = 0
-        // A film with a logo keeps its place for it a moment, so its name is not written first and
-        // then swapped; none, or a late one: the name.
-        handler.removeCallbacks(nameLate)
-        if (p.logo.isEmpty()) name()
-        else {
-            title.visibility = View.GONE
-            logo.visibility = View.INVISIBLE
-            handler.postDelayed(nameLate, LOGO_WAIT_MS)
-        }
+        HomeLook.tintTitle(title, 0)
+        head.minimumHeight = ui.u(LogoName.Place.LIST.tall + 40)
         meta.text = facts(p)
         meta.visibility = if (meta.text.isNullOrBlank()) View.GONE else View.VISIBLE
         score.removeAllViews()
@@ -161,19 +158,20 @@ internal class HomePeek(
         HomeLook.story(story, why.ifBlank { p.tagline }, ui.u(900))
         story.visibility = if (story.text.isNullOrBlank()) View.GONE else View.VISIBLE
         strip.visibility = View.GONE
-        loadLogo(p)
+        LogoName.of(activity, ui, p, title, logo, LogoName.Place.LIST, on = { key == p.key })
         picture(p.backdrop)
         queueTrailer(p)
     }
 
     /** A platform's tile: its name, how many new, and its newest few as scene cards. */
     fun platform(name: String, films: List<Pick>) = later("platform:$name") {
-        kicker.text = "${TrailerActivity.locative(name)} yeni".uppercase(tr)
+        kicker.text = capitals("${TrailerActivity.locative(name)} yeni")
         kicker.visibility = View.VISIBLE
         title.text = name
         tone = 0
-        handler.removeCallbacks(nameLate)
-        name()
+        HomeLook.tintTitle(title, 0)
+        head.minimumHeight = 0
+        LogoName.name(title, logo)
         score.removeAllViews()
         score.visibility = View.GONE
         val films2 = films.count { it.isSeries }
@@ -259,39 +257,6 @@ internal class HomePeek(
 
     /** The picture's own light, for the name (0 until it is in). */
     private var tone = 0
-    private val nameLate = Runnable { name() }
-
-    /** The name in letters, instead of a logo. */
-    private fun name() {
-        logo.visibility = View.GONE
-        title.visibility = View.VISIBLE
-        HomeLook.tintTitle(title, tone)
-    }
-
-    private fun loadLogo(p: Pick) {
-        val path = p.logo.takeIf { it.isNotEmpty() } ?: return
-        val want = p.key
-        // A thread each (a shared queue could wait behind a download stuck on a slow connection);
-        // a film already left is skipped before any work.
-        Thread {
-            if (key != want) return@Thread
-            val b = Img.logo(path, ui.u(640)) { key == want }
-            activity.runOnUiThread {
-                if (activity.isFinishing || key != want) return@runOnUiThread
-                handler.removeCallbacks(nameLate)
-                if (b == null) {
-                    if (title.visibility != View.VISIBLE) name()
-                    return@runOnUiThread
-                }
-                logo.setImageBitmap(b)
-                logo.visibility = View.VISIBLE
-                title.visibility = View.GONE
-                logo.animate().cancel()
-                logo.alpha = if (Fx.lite) 1f else 0f
-                if (!Fx.lite) logo.animate().alpha(1f).setDuration(D.MED).start()
-            }
-        }.start()
-    }
 
     /** The film's picture and its atmosphere come in together, in place of the last ones; none: the LeXia background. */
     private fun picture(path: String) {
@@ -308,7 +273,7 @@ internal class HomePeek(
             Fx.vibrant(kicker, C.TEXT2, tone)
             Fx.vibrant(meta, C.TEXT2, tone)
             // The name in the picture's own light.
-            if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, tone)
+            if (title.visibility != View.GONE) HomeLook.tintTitle(title, tone)
         }
     }
 
@@ -348,8 +313,6 @@ internal class HomePeek(
     companion object {
         /** How long the remote rests on a poster before its trailer starts. */
         private const val TRAILER_AFTER_MS = 3_500L
-        /** How long a film's logo is waited for before its name is written instead. */
-        private const val LOGO_WAIT_MS = 600L
         private const val SMALL = " small"
         /** A platform's small card, as wide as four side by side allow. */
         private const val MINI = 236

@@ -103,7 +103,7 @@ class HeroLabelsTest {
         }
         assertEquals(names.toSet(), seen.toSet())
         // The film's logo in place of its name, as tall as it may be.
-        logo.setImageBitmap(Bitmap.createBitmap(620, 300, Bitmap.Config.ARGB_8888))
+        HomeLook.logo(logo, Bitmap.createBitmap(620, 300, Bitmap.Config.ARGB_8888), Ui(a), LogoName.Place.LIST)
         LogoName.came(title, logo)
         WeekendActivity::class.java.getDeclaredMethod("fitText").apply { isAccessible = true }.invoke(a)
         settle(12)
@@ -125,7 +125,7 @@ class HeroLabelsTest {
         val logo = field("logoView") as ImageView
         val title = field("title") as TextView
         val colour = WeekendActivity::class.java.getDeclaredMethod("applyTint", Int::class.java).apply { isAccessible = true }
-        logo.setImageBitmap(Bitmap.createBitmap(620, 300, Bitmap.Config.ARGB_8888))
+        HomeLook.logo(logo, Bitmap.createBitmap(620, 300, Bitmap.Config.ARGB_8888), Ui(a), LogoName.Place.LIST)
         LogoName.came(title, logo)
         WeekendActivity::class.java.getDeclaredMethod("fitText").apply { isAccessible = true }.invoke(a)
         settle(12)

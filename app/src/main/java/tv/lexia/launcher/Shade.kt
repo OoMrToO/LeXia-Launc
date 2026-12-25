@@ -346,6 +346,8 @@ internal object Shades {
         words, Shade.Side(Shade.From.BOTTOM, 520 / HIGH, 240, 150, 0, tone = ink), Shade.Side(Shade.From.TOP, 260 / HIGH, 170, 0, tone = ink),
         wordsBright(), nameBright()
     )
+    /** One film alone on the screen, its words centred on the right: a duel won, the evening's plan. */
+    val ALONE: List<Shade.Part> = listOf(words, Shade.Side(Shade.From.BOTTOM, 420 / HIGH, 170, 0), wordsBright())
     val LOOK: List<Shade.Part> = listOf(edge, Shade.Side(Shade.From.BOTTOM, 0.55f, 235, 150, 0))
     val EXPLORE: List<Shade.Part> = listOf(
         edge, Shade.Side(Shade.From.LEFT, 1f, 235, 150, 20),

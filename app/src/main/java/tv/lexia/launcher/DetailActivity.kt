@@ -330,10 +330,6 @@ class DetailActivity : Activity() {
             top.addView(reason, ui.ll(w, w, top = 10))
         }
         val logo = ImageView(this)
-        logo.adjustViewBounds = true
-        logo.maxHeight = ui.u(180)
-        logo.maxWidth = ui.u(640)
-        logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
         val title = ui.text(film.title, 72, C.TEXT, 800)
         title.letterSpacing = -0.025f
@@ -357,13 +353,11 @@ class DetailActivity : Activity() {
         showOriginalName()
         top.addView(original, ui.ll(w, w, top = 8))
         if (film.logo.isNotEmpty()) {
-            LogoName.wait(title, logo)
-            Img.load(this, Img.logoSize(ui.u(640)), film.logo, ui.u(640), logo, opaque = false, skipDark = true) { ok ->
-                if (ok) {
-                    LogoName.came(title, logo)
-                    logo.postDelayed({ Fx.shine(logo) }, 700)
-                } else LogoName.name(title, logo)
+            LogoName.of(this, ui, film, title, logo, LogoName.Place.PAGE) {
+                showOriginalName()
+                if (logo.visibility == View.VISIBLE) logo.postDelayed({ Fx.shine(logo) }, 700)
             }
+            showOriginalName()
         }
         if (film.tagline.isNotEmpty()) {
             val t = ui.text(film.tagline, 22, C.TEXT, 400)
@@ -848,10 +842,6 @@ class DetailActivity : Activity() {
         // The film's logo; its name in large letters when there is none, or it is late (LogoName).
         val name = FrameLayout(this)
         val logo = ImageView(this)
-        logo.adjustViewBounds = true
-        logo.maxHeight = ui.u(230)
-        logo.maxWidth = ui.u(760)
-        logo.scaleType = ImageView.ScaleType.FIT_CENTER
         logo.visibility = View.GONE
         val title = ui.text(film.title, 84, C.TEXT, 800)
         title.gravity = Gravity.CENTER
@@ -868,10 +858,7 @@ class DetailActivity : Activity() {
         introParts.add(name)
         if (film.logo.isNotEmpty()) {
             // The same picture as the page's own logo (one copy in the cache).
-            LogoName.wait(title, logo)
-            Img.load(this, Img.logoSize(ui.u(720)), film.logo, ui.u(720), logo, opaque = false, skipDark = true) { ok ->
-                if (ok) LogoName.came(title, logo) else LogoName.name(title, logo)
-            }
+            LogoName.of(this, ui, film, title, logo, LogoName.Place.OPENING)
         }
         if (film.tagline.isNotEmpty()) {
             val t = ui.text(film.tagline, 30, C.TEXT, 400)
@@ -1140,7 +1127,7 @@ class DetailActivity : Activity() {
             mark.scaleType = ImageView.ScaleType.FIT_START
             mark.visibility = View.GONE
             bar.addView(mark, ui.ll(ui.wrap, ui.wrap, right = 30))
-            Img.load(this, "w500", film.logo, ui.u(300), mark, opaque = false, skipDark = true) { ok ->
+            Img.load(this, "w500", film.logo, ui.u(300), mark, opaque = false, logo = true) { ok ->
                 if (ok) {
                     mark.visibility = View.VISIBLE
                     t.visibility = View.GONE
@@ -2236,13 +2223,14 @@ class DetailActivity : Activity() {
 
     private var originalName: TextView? = null
 
-    /** "Orijinal adı: …" under the name, only when it differs from the name shown. */
+    /** "Orijinal adı: …" under the name, only when it differs from it; under a logo, often in the film's own language, the Turkish name too. */
     private fun showOriginalName() {
         val v = originalName ?: return
         val tr = java.util.Locale("tr", "TR")
         val o = film.originalTitle.trim()
         val differs = o.isNotEmpty() && o.lowercase(tr) != film.title.trim().lowercase(tr)
-        v.text = if (differs) "Orijinal adı:  $o" else ""
+        val original = "Orijinal adı:  $o"
+        v.text = if (!differs) "" else if (pageTitle?.visibility == View.GONE) "${film.title}   ·   $original" else original
         v.visibility = if (differs) View.VISIBLE else View.GONE
     }
 

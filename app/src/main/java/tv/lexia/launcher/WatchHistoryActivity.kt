@@ -55,6 +55,7 @@ class WatchHistoryActivity : Activity() {
     private lateinit var shade: Shade
     private lateinit var heroLabel: TextView
     private lateinit var heroTitle: TextView
+    private lateinit var heroLogo: ImageView
     private lateinit var heroMeta: LinearLayout
     private lateinit var heroPlay: TextView
     private lateinit var heroInfo: LinearLayout
@@ -126,6 +127,9 @@ class WatchHistoryActivity : Activity() {
         heroTitle.maxWidth = ui.u(900)
         heroTitle.maxLines = 2
         heroTitle.ellipsize = TextUtils.TruncateAt.END
+        heroLogo = ImageView(this)
+        heroLogo.visibility = View.GONE
+        hero.addView(heroLogo, ui.ll(w, w, top = 16))
         hero.addView(heroTitle, ui.ll(w, w, top = 10))
         heroMeta = ui.hbox()
         heroMeta.gravity = Gravity.CENTER_VERTICAL
@@ -434,6 +438,8 @@ class WatchHistoryActivity : Activity() {
     }
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
+    private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()).joinToString("  ·  ")
+
     private fun lineOf(e: WatchHistory.Entry): String {
         val last = store.last(e.pick.key)
         fun left(key: String): String? {
@@ -446,7 +452,7 @@ class WatchHistoryActivity : Activity() {
         return when (tab) {
             "list", "recent" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
                 ?: left(last)
-                ?: listOfNotNull(e.pick.year.takeIf { it.isNotBlank() }, if (e.pick.isSeries) "Dizi" else e.pick.genres.firstOrNull()).joinToString("  ·  ")
+                ?: about(e.pick)
             "remind" -> releaseLine(e.pick)
             "done" -> java.text.SimpleDateFormat("d MMMM", tr).format(java.util.Date(e.finishedAt)) + suffix(e.finishedAt) + " izledin"
             "series" -> {
@@ -721,7 +727,12 @@ class WatchHistoryActivity : Activity() {
         heroFor = e
         val p = e.pick
         heroBox.visibility = View.VISIBLE
-        heroLabel.text = lineOf(e).uppercase(tr)
+        // Its year and kind stand under the name: over it where it can be watched, then.
+        heroLabel.text = capitals(lineOf(e).takeIf { it != about(p) } ?: when {
+            p.provider.isNotBlank() -> TrailerActivity.locative(p.provider)
+            tab == "list" -> "Listende"
+            else -> "Son baktıkların"
+        })
         heroTitle.text = p.title
         heroMeta.removeAllViews()
         if (p.imdb > 0) heroMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
@@ -737,6 +748,7 @@ class WatchHistoryActivity : Activity() {
         // Only a title of the grid has the long-press list ("Seçenekler").
         heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
         // A new picture brings its colour, and the name is fitted with it.
+        LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
         if (p.backdrop == backFor) fitHero() else loadBack(p)
     }
 
@@ -748,7 +760,7 @@ class WatchHistoryActivity : Activity() {
         }
         gaps(16, 30)
         // The largest letters ("Yazı boyu") need the lines closer too.
-        HomeLook.fit(heroBox, heroTitle, tint, more = listOf({ gaps(6, 12) }))
+        HomeLook.fit(heroBox, heroTitle, tint, heroLogo, listOf({ gaps(6, 12) }), first = listOf({ gaps(12, 24) }))
     }
 
     /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */

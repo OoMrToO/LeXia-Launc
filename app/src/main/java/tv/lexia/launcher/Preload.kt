@@ -53,7 +53,7 @@ object Preload {
                 } else better(p)
                 // The film page's own picture and logo, at the sizes it asks for.
                 if (page.backdrop.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/" + Img.backdropSize(width) + page.backdrop)
-                if (page.logo.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/" + Img.logoSize(width * 640 / 1920) + page.logo)
+                if (page.logo.startsWith("/")) Net.keep("https://image.tmdb.org/t/p/" + Img.logoSize(width * LogoName.Place.PAGE.asked / 1920) + page.logo)
             } catch (e: Exception) {
             } finally {
                 busy.set(false)

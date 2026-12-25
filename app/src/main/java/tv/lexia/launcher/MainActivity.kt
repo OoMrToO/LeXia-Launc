@@ -1043,10 +1043,6 @@ class MainActivity : Activity() {
 
         tagView = ui.label("")
         logoView = ImageView(this)
-        logoView.adjustViewBounds = true
-        logoView.maxHeight = ui.u(190)
-        logoView.maxWidth = ui.u(700)
-        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         titleView = ui.text("", 84, C.TEXT, 800)
         titleView.gravity = Gravity.CENTER
@@ -1876,13 +1872,13 @@ class MainActivity : Activity() {
             val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "Artık $where: " }
             out.add(Notice("platrem:${p.key}:${p.added}:${stage(maxOf(d, 0))}", R.drawable.ic_tv, t + p.title,
                 (if (p.newSeason) "Yeni sezon" else "Yeni") + "  ·  Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p,
-                tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
+                tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         val remindedPlat = platRemind.map { it.key }.toSet()
         for (p in PlatformMonthActivity.soon(this).filter { it.key !in remindedPlat }.take(40)) {
             if (Episodes.daysUntil(p.added) != 1 || !myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
             out.add(Notice("platsoon:${p.key}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
-                if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = p.provider.uppercase(tr)) { openDetail(p, null, null) })
+                if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
         for ((p, name, day) in nowStreaming()) {
@@ -2717,7 +2713,7 @@ class MainActivity : Activity() {
             name.ellipsize = TextUtils.TruncateAt.END
             name.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
             info.addView(name, ui.ll(ui.match, ui.wrap, top = 6))
-            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, skipDark = true) { ok ->
+            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, logo = true) { ok ->
                 if (ok) {
                     logo.visibility = View.VISIBLE
                     name.visibility = View.GONE
@@ -2974,7 +2970,7 @@ class MainActivity : Activity() {
     private fun arrivedTag(p: Pick): String {
         val d = daysUntil(p.added)?.let { -it }
         val when_ = when {
-            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else p.provider.uppercase(tr).ifEmpty { "PLATFORMA BAĞLI" }
+            d == null || d < 0 -> return if (p.newSeason) "YENİ SEZON" else capitals(p.provider).ifEmpty { "PLATFORMA BAĞLI" }
             d == 0 -> "BUGÜN GÖRÜLDÜ"
             d == 1 -> "DÜN GÖRÜLDÜ"
             else -> "$d GÜN ÖNCE GÖRÜLDÜ"
@@ -3436,7 +3432,7 @@ class MainActivity : Activity() {
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr) +
                 (p.release.take(4).takeIf { it != Calendar.getInstance().get(Calendar.YEAR).toString() }?.let { " $it" } ?: "")
             todays -> "GÜNÜN FİLMLERİ"
-            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             else -> "ŞU AN SİNEMALARDA"
         }
     }
@@ -3451,7 +3447,7 @@ class MainActivity : Activity() {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             savedPicks == null -> "GÜNÜN FİLMLERİ"
             saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
-            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr)
             else -> "ŞU AN SİNEMALARDA"
         }
@@ -5260,7 +5256,7 @@ class MainActivity : Activity() {
         lastPicks = System.currentTimeMillis()
         picksMissed = false
         val came = netCame
-        val logoWidth = ui.u(700)
+        val logoWidth = ui.u(LogoName.Place.PAGE.asked)
         Thread {
             // An unexpected fault must not leave "loading" on: the list would never be asked again. It
             // still goes on to the app's own fault record.
@@ -5431,9 +5427,7 @@ class MainActivity : Activity() {
             // long at start (TV, 13 Aralık). The rest come after the rows, in the background.
             val logoQueue = heroFilms.map { it.logo }.filter { it.isNotEmpty() && !logos.containsKey(it) }.distinct()
             for (logo in logoQueue.take(FIRST_LOGOS)) {
-                Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)
-                    ?.takeIf { !Img.isDark(it) }
-                    ?.let { got[logo] = it }
+                Img.logo(logo, logoWidth)?.let { got[logo] = it }
             }
             val news = newsFor(plat, date)
             // Which platforms (by name) have their app on this TV: "SENDE VAR" on posters.
@@ -5485,7 +5479,7 @@ class MainActivity : Activity() {
             }
             for (logo in logoQueue.drop(FIRST_LOGOS)) {
                 if (isFinishing || isDestroyed) break
-                val bmp = Net.bitmap("https://image.tmdb.org/t/p/w500" + logo, logoWidth, false)?.takeIf { !Img.isDark(it) } ?: continue
+                val bmp = Img.logo(logo, logoWidth) ?: continue
                 runOnUiThread { if (!logos.containsKey(logo)) logos[logo] = bmp }
             }
         }
@@ -5895,9 +5889,9 @@ class MainActivity : Activity() {
         moodKey = key
         // Title artwork for the hero, ready before the film comes up.
         if (m.logo.isNotEmpty() && !logos.containsKey(m.logo)) {
-            val w = ui.u(700)
+            val w = ui.u(LogoName.Place.PAGE.asked)
             Thread {
-                val bmp = Net.bitmap("https://image.tmdb.org/t/p/w500" + m.logo, w, false)?.takeIf { !Img.isDark(it) }
+                val bmp = Img.logo(m.logo, w)
                 if (bmp != null) runOnUiThread { logos[m.logo] = bmp }
             }.start()
         }
@@ -6017,7 +6011,7 @@ class MainActivity : Activity() {
                 1 -> "YARIN"
                 else -> releaseLabel(p.digital).uppercase(tr)
             }
-            val where = PlatformCatalog.validNames(p.where).take(2).joinToString(", ").uppercase(tr)
+            val where = capitals(PlatformCatalog.validNames(p.where).take(2).joinToString(", "))
             tags.getOrPut(p.key) { "PLATFORMA GELİYOR  ·  $day" + (if (where.isNotEmpty()) "  ·  $where" else "") }
         }
         val top = top10.filter(::ok).take(10).onEach { p ->
@@ -6229,7 +6223,7 @@ class MainActivity : Activity() {
             }
             val logo = logos[p.logo]
             if (logo != null) {
-                logoView.setImageBitmap(logo)
+                HomeLook.logo(logoView, logo, ui, LogoName.Place.PAGE)
                 logoView.visibility = View.VISIBLE
                 titleView.visibility = View.GONE
             } else {

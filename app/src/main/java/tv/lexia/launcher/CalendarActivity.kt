@@ -121,10 +121,6 @@ class CalendarActivity : Activity() {
         headTag = ui.label("")
         head.addView(headTag, ui.ll(w, w))
         headLogo = ImageView(this)
-        headLogo.adjustViewBounds = true
-        headLogo.maxHeight = ui.u(110)
-        headLogo.maxWidth = ui.u(560)
-        headLogo.scaleType = ImageView.ScaleType.FIT_CENTER
         headLogo.visibility = View.GONE
         head.addView(headLogo, ui.ll(w, w, top = 10))
         headTitle = ui.text("", 64, C.TEXT, 800)
@@ -747,7 +743,7 @@ class CalendarActivity : Activity() {
         headTitle.text = p.title
         LogoName.name(headTitle, headLogo)
         applyTone(0)
-        loadLogo(p)
+        LogoName.of(this, ui, p, headTitle, headLogo, LogoName.Place.LINE, after = LogoName.REST_MS, on = { !isFinishing && current?.pick?.key == p.key })
         HomeLook.story(headLine, p.overview.ifEmpty { p.details() }, ui.u(820))
         updateButtons()
         // Cross-fade the picture behind; the trailer after a breath.
@@ -763,24 +759,6 @@ class CalendarActivity : Activity() {
         HomeLook.tintTitle(headTitle, c)
         HomeLook.stylePlay(ui, remindBtn, c)
         headTag.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
-    }
-
-    private fun loadLogo(p: Pick) {
-        val path = p.logo.takeIf { it.isNotEmpty() } ?: return
-        val want = p.key
-        LogoName.wait(headTitle, headLogo)
-        Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(560), false)?.takeIf { !Img.isDark(it) }
-            runOnUiThread {
-                if (isFinishing || current?.pick?.key != want) return@runOnUiThread
-                if (b == null) {
-                    LogoName.name(headTitle, headLogo)
-                    return@runOnUiThread
-                }
-                headLogo.setImageBitmap(b)
-                LogoName.came(headTitle, headLogo)
-            }
-        }.start()
     }
 
     private fun startTrailer() {

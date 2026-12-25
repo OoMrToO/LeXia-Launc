@@ -387,7 +387,7 @@ class SaverActivity : Activity() {
         val heading = when {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             PageSaver.tags.containsKey(p.key) -> PageSaver.tags.getValue(p.key)
-            p.provider.isNotEmpty() -> "YENİ  ·  " + p.provider.uppercase(tr)
+            p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             else -> "GÜNÜN FİLMLERİ"
         }
         val (x, y) = SaverWords.place(turns)

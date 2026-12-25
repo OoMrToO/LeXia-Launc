@@ -52,6 +52,7 @@ class PosterWallActivity : Activity() {
     private lateinit var glow: GradientDrawable
     private lateinit var info: LinearLayout
     private lateinit var titleText: TextView
+    private lateinit var logo: ImageView
     private lateinit var metaText: TextView
     /** The yellow IMDb box before the facts (HomeLook); hidden without a score. */
     private lateinit var imdbBox: LinearLayout
@@ -126,7 +127,15 @@ class PosterWallActivity : Activity() {
         titleText = ui.text("", 52, C.TEXT, 800)
         titleText.setLines(1)
         titleText.ellipsize = TextUtils.TruncateAt.END
-        info.addView(titleText, ui.ll(m, w))
+        // Its logo or its name, on a line of one height: the wall under it stays where it is.
+        val name = FrameLayout(this)
+        name.clipChildren = false
+        logo = ImageView(this)
+        logo.visibility = View.GONE
+        name.addView(titleText, ui.fl(m, w, Gravity.CENTER_VERTICAL))
+        name.addView(logo, ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START))
+        info.clipChildren = false
+        info.addView(name, ui.ll(m, ui.u(LogoName.Place.SLIM.tall)))
         val metaRow = ui.hbox()
         metaRow.gravity = Gravity.CENTER_VERTICAL
         imdbBox = HomeLook.imdb(ui, 0.0)
@@ -358,6 +367,7 @@ class PosterWallActivity : Activity() {
         shownPick = p
         if (p == null) {
             titleText.text = ""
+            LogoName.name(titleText, logo)
             metaText.text = ""
             imdbBox.visibility = View.GONE
             aboutText.text = ""
@@ -365,6 +375,7 @@ class PosterWallActivity : Activity() {
             return
         }
         titleText.text = p.title
+        LogoName.of(this, ui, p, titleText, logo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && shownPick === p })
         metaText.text = meta(p)
         imdbBox.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
         imdbScore.text = String.format(tr, "%.1f", p.imdb)

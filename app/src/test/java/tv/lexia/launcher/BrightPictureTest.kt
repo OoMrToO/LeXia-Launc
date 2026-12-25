@@ -97,8 +97,7 @@ class BrightPictureTest {
     private class Line(val text: String, val x: Int, val y: Int, val big: Boolean, val contrast: Double)
 
     /** Every line of the page's own words over the picture (none on a card or a button), and how it stands out from what is behind it. */
-    private fun lines(a: Activity, chips: Boolean = false): List<Line> {
-        val root = a.window.decorView
+    private fun lines(root: View, chips: Boolean = false): List<Line> {
         val all = views(root)
         class Place(val t: TextView, val x: Int, val y: Int, val w: Int, val h: Int, val c: Int, val a: Float, val text: String)
         val places = all.filterIsInstance<TextView>().mapNotNull { t ->
@@ -128,8 +127,8 @@ class BrightPictureTest {
     }
 
     /** All of [a]'s words are read; [least]: how many lines there have to be. */
-    private fun read(a: Activity, least: Int = 4) {
-        val all = lines(a)
+    private fun read(a: Activity, least: Int = 4, root: View = a.window.decorView) {
+        val all = lines(root)
         assertTrue("${a.javaClass.simpleName}: only ${all.map { it.text }}", all.size >= least)
         val hard = all.filter { it.contrast < if (it.big) 3.0 else 4.5 }
         assertTrue("${a.javaClass.simpleName}: hard to read: ${hard.map { "${it.text.take(20)} %.1f (${it.x}, ${it.y})".format(it.contrast) }}", hard.isEmpty())
@@ -165,12 +164,26 @@ class BrightPictureTest {
     @Test fun platformDugmeleri() {
         films(255)
         val a = page(PlatformMonthActivity::class.java).also(::card)
-        val all = lines(a, chips = true).filter { it.y < 200 }
+        val all = lines(a.window.decorView, chips = true).filter { it.y < 200 }
         assertTrue("chips: ${all.map { it.text }}", all.size >= 4)
         assertTrue("hard to read: ${all.filter { it.contrast < 4.5 }.map { "${it.text} %.1f".format(it.contrast) }}", all.all { it.contrast >= 4.5 })
         a.finish()
     }
     @Test fun kutuphanem() { films(255); read(page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also(::card)) }
+    @Test fun duellonunKazanani() {
+        DuelActivity.pending = films(255).take(2)
+        val a = page(DuelActivity::class.java)
+        views(a.window.decorView).first { it.isFocusable && it is FrameLayout }.performClick()
+        settle(2_400)
+        read(a)
+    }
+    @Test fun aksamPlani() {
+        val p = films(255)[0]
+        val a = page(Activity::class.java)
+        MovieNight.card(a, Ui(a), MovieNight.Plan(p, System.currentTimeMillis())) {}
+        settle(2_400)
+        read(a, root = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView)
+    }
     @Test fun anaEkran() { films(255); read(home()) }
     @Test fun anaEkranSatirlari() { films(255); val a = home(); views(a.window.decorView).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus(); settle(2_400); read(a) }
 

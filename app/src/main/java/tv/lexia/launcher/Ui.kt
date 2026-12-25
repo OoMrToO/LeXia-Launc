@@ -354,7 +354,7 @@ class Ui(private val ctx: Context) {
             "blutv" in n -> Color.parseColor("#0091FF") to Color.WHITE
             else -> Color.parseColor("#8A6CFF") to Color.WHITE
         }
-        t.text = if (name.isEmpty()) "SİNEMADA" else "▶  " + name.uppercase(java.util.Locale("tr", "TR"))
+        t.text = if (name.isEmpty()) "SİNEMADA" else "▶  " + capitals(name)
         t.setTextColor(ink)
         t.background = round(bg, D.BADGE)
     }
@@ -475,3 +475,8 @@ class Ui(private val ctx: Context) {
         return box
     }
 }
+
+/** [s] in Turkish capitals, a platform's name as it writes itself: "NETFLIX · DÜN GELDİ" (tabii is Turkish: "TABİİ"). */
+internal fun capitals(s: String): String = FOREIGN.fold(s.uppercase(java.util.Locale("tr", "TR"))) { t, name -> t.replace(name.replace('I', 'İ'), name) }
+
+private val FOREIGN = listOf("NETFLIX", "DISNEY", "PRIME VIDEO", "MUBI", "DISCOVERY", "BEIN", "FILMBOX")

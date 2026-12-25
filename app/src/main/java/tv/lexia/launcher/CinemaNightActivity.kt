@@ -393,10 +393,6 @@ class CinemaNightActivity : Activity() {
         val kicker = ui.label("SİNEMA GECESİ")
         col.addView(kicker)
         logo = ImageView(this)
-        logo.adjustViewBounds = true
-        logo.maxHeight = ui.u(190)
-        logo.maxWidth = ui.u(760)
-        logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(w, w, top = 22))
         title = ui.text("", 72, C.TEXT, 800)
@@ -597,9 +593,7 @@ class CinemaNightActivity : Activity() {
 
     private fun fill(p: Pick) {
         title.text = p.title
-        LogoName.name(title, logo)
-        logo.setImageDrawable(null)
-        if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
+        LogoName.of(this, ui, p, title, logo, LogoName.Place.PAGE, on = { film?.key == p.key }) { if (logo.visibility == View.VISIBLE) logo.postDelayed({ Fx.shine(logo) }, 600) }
         meta.text = facts(p)
         // The IMDb box (HomeLook) before the facts, as on the film page.
         if (metaRow.childCount > 1) metaRow.removeViewAt(0)
@@ -636,13 +630,6 @@ class CinemaNightActivity : Activity() {
         TrMarks.addBadge(ui, posterBox, p)
         // Above the poster, which stands out on its own shadow.
         for (i in 0 until posterBox.childCount) posterBox.getChildAt(i).let { if (it !== poster) it.translationZ = ui.uf(32) }
-        if (p.logo.isNotEmpty()) Img.load(this, Img.logoSize(ui.u(760)), p.logo, ui.u(760), logo, opaque = false, skipDark = true) { ok ->
-            if (film?.key != p.key) return@load
-            if (ok) {
-                LogoName.came(title, logo)
-                logo.postDelayed({ Fx.shine(logo) }, 600)
-            } else LogoName.name(title, logo)
-        }
     }
 
     // ---------- Getting it ready ----------

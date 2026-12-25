@@ -109,10 +109,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         // The showcase: bottom left of its space, as on Apple TV.
         val text = ui.vbox()
         text.addView(kicker)
-        logo.scaleType = ImageView.ScaleType.FIT_START
-        logo.adjustViewBounds = true
         logo.visibility = View.GONE
-        text.addView(logo, ui.ll(ui.u(620), ui.u(170), top = 12))
+        text.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 16))
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.letterSpacing = -0.02f
@@ -372,23 +370,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         kicker.visibility = if (!compact && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         title.text = p.title
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, if (compact) titleBig * 44f / 64f else titleBig)
-        logo.layoutParams = logo.layoutParams.also { it.height = ui.u(if (compact) 110 else 170) }
-        // Its logo is here already (only the size changed): it stays. One on its way: its place is
-        // kept a moment, so the name is not written first and then swapped. None: the name.
-        val here = !fresh && logoFor == p.key
-        handler.removeCallbacks(nameLate)
-        if (!here) {
-            logoFor = ""
-            if (p.logo.isEmpty()) name()
-            else if (fresh || title.visibility != View.VISIBLE) {
-                title.visibility = View.GONE
-                logo.visibility = View.INVISIBLE
-                handler.postDelayed(nameLate, LOGO_WAIT_MS)
-            }
-        }
+        val place = if (compact) LogoName.Place.LINE else LogoName.Place.PAGE
         meta.text = facts(p)
         tell(p.overview)
-        if (!here) loadLogo(p)
+        // Its logo is here already and only the size changes: it stays.
+        val here = if (!fresh && logo.visibility == View.VISIBLE) Img.bitmapOf(logo) else null
+        if (here != null) HomeLook.logo(logo, here, ui, place)
+        // (The words of the next film may be waiting for its picture: this one's logo is not put over them.)
+        else LogoName.of(activity, ui, p, title, logo, place, on = { current?.key == p.key && textPending == null })
     }
 
     /** The story of the film whose words stand here, in full. */
@@ -401,16 +390,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         story.visibility = if (all.isBlank()) View.GONE else View.VISIBLE
     }
 
-    /** The film whose logo is shown; empty while its name is written, or neither is in yet. */
-    private var logoFor = ""
-    private val nameLate = Runnable { name() }
-
-    /** The name in letters, instead of a logo. */
-    private fun name() {
-        logo.visibility = View.GONE
-        title.visibility = View.VISIBLE
-    }
-
     /** "2024 · 2 sa 12 dk · Bilim Kurgu, Macera · IMDb 8.1". */
     private fun facts(p: Pick): String {
         val parts = ArrayList<String>()
@@ -418,32 +397,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         if (p.imdb > 0) parts.add(String.format(tr, "IMDb %.1f", p.imdb))
         if (p.cert.isNotEmpty()) parts.add(p.cert)
         return parts.joinToString("   ·   ")
-    }
-
-    private fun loadLogo(p: Pick) {
-        val path = p.logo.takeIf { it.isNotEmpty() } ?: return
-        val key = p.key
-        Thread {
-            val b = Img.logo(path, ui.u(620))
-            activity.runOnUiThread {
-                // The words of a film may still wait for its picture: not over the last film's name.
-                if (activity.isFinishing || current?.key != key || textPending != null) return@runOnUiThread
-                handler.removeCallbacks(nameLate)
-                if (b == null) {
-                    if (title.visibility != View.VISIBLE) name()
-                    return@runOnUiThread
-                }
-                logoFor = key
-                logo.setImageBitmap(b)
-                logo.visibility = View.VISIBLE
-                title.visibility = View.GONE
-                logo.animate().cancel()
-                if (!Fx.lite) {
-                    logo.alpha = 0f
-                    logo.animate().alpha(1f).setStartDelay(0).setDuration(420).start()
-                }
-            }
-        }.start()
     }
 
     /** The film's picture fills the page; its words, its colour and the slow zoom come with it. */

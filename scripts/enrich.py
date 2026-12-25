@@ -156,7 +156,7 @@ def free_fixes(d):
             except Exception:
                 logos = []
             turkish = (dd.get("original_language") or "") == "tr"
-            path = pick.choose_logo(logos, turkish, dd.get("original_language") or "")
+            path = pick.choose_logo(logos, turkish, dd.get("original_language") or "", pick.in_english(x, dd))
             if path:
                 x["logo"] = path
                 fixed += 1

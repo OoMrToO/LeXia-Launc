@@ -212,10 +212,6 @@ class WeekendActivity : Activity() {
         label = ui.label("", Color.parseColor("#FFD9A8"))
         text.addView(label, ui.ll(w, w))
         logoView = ImageView(this)
-        logoView.adjustViewBounds = true
-        logoView.maxHeight = ui.u(150)
-        logoView.maxWidth = ui.u(620)
-        logoView.scaleType = ImageView.ScaleType.FIT_CENTER
         logoView.visibility = View.GONE
         text.addView(logoView, ui.ll(w, w, top = 14))
         title = ui.text("", 68, C.TEXT, 800)
@@ -399,7 +395,8 @@ class WeekendActivity : Activity() {
             .filter { mine.isEmpty() || it.provider in mine }
             .filter { PlatformCatalog.valid(it.provider) }
             .filter { it.key !in skip }
-            .map { Item(it, it.provider.ifEmpty { "Platformlara yeni geldi" }) }
+            // (Its platform has a badge of its own.)
+            .map { Item(it, if (it.provider.isEmpty() || Episodes.daysUntil(it.added) == null) "Platformlara yeni geldi" else PlatformMonthActivity.came(it).replaceFirstChar { c -> c.titlecase(tr) }) }
         if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))
 
         // New episodes from today to Sunday.
@@ -669,24 +666,9 @@ class WeekendActivity : Activity() {
     private var logoAsk = 0
 
     private fun loadLogo(p: Pick) {
-        val path = p.logo.takeIf { it.isNotEmpty() } ?: return
-        val want = p.key
         val ask = logoAsk
-        LogoName.wait(title, logoView)
-        Thread {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w500$path", ui.u(620), false)?.takeIf { !Img.isDark(it) }
-            runOnUiThread {
-                // The week's cover may show the same film's picture with its own words: not over those.
-                if (isFinishing || shown?.film?.key != want || logoAsk != ask) return@runOnUiThread
-                if (b == null) {
-                    LogoName.name(title, logoView)
-                    return@runOnUiThread
-                }
-                logoView.setImageBitmap(b)
-                LogoName.came(title, logoView)
-                fitText()
-            }
-        }.start()
+        // The week's cover may show the same film's picture with its own words: not over those.
+        LogoName.of(this, ui, p, title, logoView, LogoName.Place.LIST, on = { !isFinishing && shown?.film?.key == p.key && logoAsk == ask }) { fitText() }
     }
 
     /** Up to five leading actors: a round photo and the name; OK opens their page. */
@@ -720,7 +702,7 @@ class WeekendActivity : Activity() {
     private fun fitText() {
         about.maxLines = 2
         cast.visibility = if (cast.childCount > 0) View.VISIBLE else View.GONE
-        HomeLook.fit(text, title, tint, logoView, ui.u(150), listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
+        HomeLook.fit(text, title, tint, logoView, listOf({ about.maxLines = 1 }, { cast.visibility = View.GONE }))
     }
 
     /** The shown film's colour reaches its name, İzle, the page's segment and the chosen ring. */
