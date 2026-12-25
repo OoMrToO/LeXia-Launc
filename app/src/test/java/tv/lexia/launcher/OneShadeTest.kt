@@ -132,12 +132,12 @@ class FrostTest {
         genres = listOf("Dram"), runtime = 120, poster = "/p$id.jpg", id = id, release = "2026-01-01", cast = cast, similar = like
     )
 
-    private fun page(): DetailActivity {
+    private fun page(light: Int = android.graphics.Color.rgb(180, 170, 160)): DetailActivity {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         // A bright scene: where the frost ended, the black under it showed as a line across the screen.
         val scene = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888)
-        scene.eraseColor(android.graphics.Color.rgb(180, 170, 160))
+        scene.eraseColor(light)
         Img.keep("https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/b3.jpg", scene, 1920)
         val p = film(3, (1..12).map { CastMember("Oyuncu $it", "Rol", "") }, (4..14).map { film(it) })
         val c = Robolectric.buildActivity(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true))
@@ -182,6 +182,63 @@ class FrostTest {
         scroll.scrollTo(0, 200)
         settle(4)
         assertTrue("on the way up they are back", back.isShown && shade.isShown)
+        a.finish()
+    }
+
+    /** Snow, sky, a white room: the frost stayed so light that the rows' small grey words were hard to read on it. */
+    @Test fun theRowsReadOnABrightFilm() {
+        val a = page(android.graphics.Color.rgb(248, 248, 248))
+        (field(a, "scroll") as android.widget.ScrollView).scrollTo(0, 700)
+        settle(4)
+        fun light(v: Float) = if (v <= 0.03928f) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        val under = edge(a).max() / 255f
+        val words = under + (1 - under) * android.graphics.Color.alpha(C.TEXT3) / 255f
+        val contrast = (light(words) + 0.05) / (light(under) + 0.05)
+        assertTrue("$contrast over ${under * 255}", contrast >= 3.3)
+        assertTrue("the film's light is gone", under * 255 >= 50)
+        a.finish()
+    }
+
+    /** The strip with the film's name at the top: what goes by under it showed through its words. */
+    @Test fun nothingShowsThroughTheStrip() {
+        val a = page()
+        val scroll = field(a, "scroll") as android.widget.ScrollView
+        val strip = field(a, "stuck") as View
+        scroll.scrollTo(0, 640)
+        settle(4)
+        fun drawn() = android.graphics.Bitmap.createBitmap(1920, 1080, android.graphics.Bitmap.Config.ARGB_8888).also { a.window.decorView.draw(android.graphics.Canvas(it)) }
+        val with = drawn()
+        scroll.visibility = View.INVISIBLE
+        val without = drawn()
+        assertTrue("${strip.height}", strip.height in 80..140)
+        val most = (0 until strip.height - 2 step 2).maxOf { y -> (0 until 1920 step 2).maxOf { x -> kotlin.math.abs(android.graphics.Color.green(with.getPixel(x, y)) - android.graphics.Color.green(without.getPixel(x, y))) } }
+        assertTrue("seen through it: $most of 255", most <= 3)
+        a.finish()
+    }
+
+    /** "Hakkında": the story began far below its heading, half way down the taller list of facts beside it. */
+    @Test fun theStoryBeginsUnderItsHeading() {
+        val a = page()
+        val story = field(a, "aboutStory") as View
+        val facts = field(a, "aboutFacts") as View
+        assertTrue("${story.height} beside ${facts.height}", facts.height > story.height)
+        assertTrue("${story.top} and ${facts.top}", story.top - facts.top in 0..12)
+        a.finish()
+    }
+
+    /** "Şu an ulaşılamadı", an empty list: the light behind the round sign was cut off square. */
+    @Test fun theLightBehindAnEmptyPagesSignFadesOut() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val halo = Ui(a).emptyState(R.drawable.ic_heart, "Boş", "Henüz bir şey yok.").getChildAt(0)
+        val g = halo.background
+        val w = halo.layoutParams.width
+        val h = halo.layoutParams.height
+        val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        g.setBounds(0, 0, w, h)
+        g.draw(android.graphics.Canvas(b))
+        val rim = (0 until w).maxOf { maxOf(android.graphics.Color.alpha(b.getPixel(it, 0)), android.graphics.Color.alpha(b.getPixel(it, h - 1))) }
+        assertTrue("$rim of 255 where it ends", rim <= 3)
+        assertTrue(android.graphics.Color.alpha(b.getPixel(w / 2, h / 2)) > 70)
         a.finish()
     }
 }

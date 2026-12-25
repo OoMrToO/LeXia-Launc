@@ -171,8 +171,9 @@ class PlayerKeysTest {
         assertEquals(1, st.texts().count { it.first.contains("ilgi") })
         st.key(OK)
         assertTrue("no card", st.until(3000) { card() })
-        val seen = st.texts().map { it.first }
-        assertTrue("$seen", listOf("Kaynak", "Dosya", "Görüntü", "Ses", "Altyazı").all { it in seen } && seen.any { it.contains("film.mkv") })
+        fun seen() = st.texts().map { it.first }
+        // What it says comes in once the film's own streams are read.
+        assertTrue("${seen()}", st.until(3000) { seen().let { s -> listOf("Kaynak", "Dosya", "Görüntü", "Ses", "Altyazı").all { it in s } && s.any { it.contains("film.mkv") } } })
         assertEquals("kumanda", over())
         assertEquals("Diğer", st.chosen())
         assertTrue("the controls stayed: ${over()}", st.until(8000) { over().isEmpty() })

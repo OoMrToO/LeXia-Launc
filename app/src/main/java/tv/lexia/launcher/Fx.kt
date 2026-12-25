@@ -646,6 +646,23 @@ object Fx {
         }
     }
 
+    /**
+     * Small picture [b] dimmed for words to stand on: [keep] of its light, and never more than about [most] (0..1) of
+     * the whole however bright it is. Dark places stay as they are and every place keeps its colour.
+     */
+    fun dusk(b: Bitmap, keep: Float, most: Float) {
+        val px = IntArray(b.width * b.height)
+        b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        for (i in px.indices) {
+            val c = px[i]
+            val light = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f * keep
+            val over = light / most
+            val by = keep / Math.cbrt(1.0 + over * over * over).toFloat()
+            px[i] = Color.rgb((Color.red(c) * by + 4).toInt().coerceAtMost(255), (Color.green(c) * by + 5).toInt().coerceAtMost(255), (Color.blue(c) * by + 7).toInt().coerceAtMost(255))
+        }
+        b.setPixels(px, 0, b.width, 0, 0, b.width, b.height)
+    }
+
     private fun boxBlur(b: Bitmap, r: Int) {
         val w = b.width
         val h = b.height

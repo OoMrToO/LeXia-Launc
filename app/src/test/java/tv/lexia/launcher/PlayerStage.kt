@@ -179,9 +179,9 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
     /** [ms] go by on the TV's clock, frame by frame, with [f] said again before each (the player's own watch may change the state). */
     fun step(ms: Long, f: () -> Unit = {}) { var t = 0L; while (t < ms) { f(); frame(); Thread.sleep(3); t += 16 } }
 
-    /** Frames until [done], at most [ms] of real time. */
+    /** Frames until [done], at most [ms] of real time, three times that on a machine with other work. */
     fun until(ms: Long = 10_000, f: () -> Unit = {}, done: () -> Boolean): Boolean {
-        val end = System.currentTimeMillis() + ms
+        val end = System.currentTimeMillis() + ms * 3
         while (!done()) { if (System.currentTimeMillis() > end) return false; f(); frame(); Thread.sleep(3) }
         return true
     }

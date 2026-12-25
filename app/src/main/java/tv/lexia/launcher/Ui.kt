@@ -402,7 +402,8 @@ class Ui(private val ctx: Context) {
         val g = GradientDrawable()
         g.gradientType = GradientDrawable.RADIAL_GRADIENT
         g.colors = intArrayOf(Color.argb(90, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow)))
-        g.gradientRadius = uf(d * 1.15f)
+        // Gone before its box ends: wider, it was cut off square.
+        g.gradientRadius = uf(d * 0.8f)
         halo.background = g
         val disc = FrameLayout(ctx)
         val ring = GradientDrawable()

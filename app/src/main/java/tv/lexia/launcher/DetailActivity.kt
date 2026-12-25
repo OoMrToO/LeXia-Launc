@@ -39,6 +39,9 @@ class DetailActivity : Activity() {
         private const val SCENE_FADE = 1_600L
         /** The dark over the frost, so the rows read on it. */
         private val FROST_DIM = Color.argb(120, 8, 10, 14)
+        /** How much of the film's light the frost keeps, and the most of it on a bright one (snow, sky, a white room). */
+        private const val FROST_KEEP = 0.53f
+        private const val FROST_MOST = 0.25f
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -756,7 +759,7 @@ class DetailActivity : Activity() {
             // Under the whole frost nothing can be seen: the TV is not made to paint it either.
             val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
             if (behind.visibility != seen) behind.visibility = seen
-            val t = ((y - screenH * 0.42f) / (screenH * 0.18f)).coerceIn(0f, 1f)
+            val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
             stuck.alpha = t
             stuck.translationY = -ui.uf(18) * (1 - t)
         }
@@ -1091,9 +1094,10 @@ class DetailActivity : Activity() {
     private fun frostOf(b: android.graphics.Bitmap) {
         // A poster melted into the page's picture is small and soft already.
         val soft = (if (b.width < 200) b.copy(android.graphics.Bitmap.Config.ARGB_8888, true) else Fx.blurred(b)) ?: return
-        android.graphics.Canvas(soft).drawColor(FROST_DIM)
+        Fx.dusk(soft, FROST_KEEP, FROST_MOST)
         frost.background = null
         frost.setImageBitmap(soft)
+        if (::stuck.isInitialized) stuck.invalidate()
     }
 
     /** Back on the first screen's buttons or tabs: the page at its top, the name fully lit. */
@@ -1110,9 +1114,22 @@ class DetailActivity : Activity() {
         val bar = ui.hbox()
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(ui.u(110), ui.u(24), ui.u(110), ui.u(24))
+        // The frost itself, a little deeper: what goes by under the strip is gone, not seen through its words.
         bar.background = android.graphics.drawable.LayerDrawable(
             arrayOf(
-                android.graphics.drawable.ColorDrawable(Color.argb(215, 14, 14, 18)),
+                object : android.graphics.drawable.ColorDrawable(Color.rgb(14, 14, 18)) {
+                    private val deeper = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                        colorFilter = android.graphics.LightingColorFilter(Color.rgb(150, 150, 154), 0)
+                    }
+                    override fun draw(canvas: android.graphics.Canvas) {
+                        val b = (frost.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return super.draw(canvas)
+                        canvas.save()
+                        canvas.clipRect(bounds)
+                        canvas.concat(frost.imageMatrix)
+                        canvas.drawBitmap(b, 0f, 0f, deeper)
+                        canvas.restore()
+                    }
+                },
                 ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(40, 255, 255, 255), Color.TRANSPARENT)
             )
         ).also { it.setLayerHeight(1, maxOf(1, ui.u(2))); it.setLayerGravity(1, Gravity.BOTTOM) }
@@ -1180,6 +1197,9 @@ class DetailActivity : Activity() {
         val box = ui.vbox()
         box.addView(label("HAKKINDA"))
         val body = ui.hbox()
+        body.gravity = Gravity.TOP
+        // The two begin on one line: each word's own space above it is another size.
+        body.isBaselineAligned = false
         val story = ui.text(film.overview.ifBlank { "Bu yapımın Türkçe özeti yok." }, 22, Color.argb(225, 255, 255, 255), 400)
         aboutStory = story
         story.setLineSpacing(0f, 1.3f)
