@@ -139,6 +139,8 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("androidx.annotation:annotation-experimental:1.3.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // A script of LeXia's own inside YouTube's embedded player (TubeInside).
+    implementation("androidx.webkit:webkit:1.14.0")
     // Sandboxed Nuvio JS scraper runtime.
     // Nuvio's own build of the JavaScript engine its scrapers are written against (from NuvioTV's app/libs).
     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))

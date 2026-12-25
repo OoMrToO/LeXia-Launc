@@ -257,6 +257,19 @@ internal object Shades {
         words, Shade.Side(Shade.From.BOTTOM, 0.3f, 150, 0)
     )
 
+    /**
+     * Under the trailer page's controls, over the lower [TRAILER_HIGH] of the screen: a foot for the bar and
+     * the times, and with the options up ([TRAILER_WORDS]) as far as their words reach, deepest on the left
+     * where they stand. The name and the facts stood on the bare picture (24 Aralık).
+     */
+    const val TRAILER_HIGH = 760
+    val TRAILER_WORDS = 1..2
+    val TRAILER: List<Shade.Part> = listOf(
+        Shade.Side(Shade.From.BOTTOM, 520f / TRAILER_HIGH, 232, 205, 140, 55, 0),
+        Shade.Side(Shade.From.BOTTOM, 1f, 150, 150, 135, 80, 0, first = 0f),
+        Shade.Slant(true, 205, 150, 45, 0)
+    )
+
     /** The screen's edge alone. */
     val PLAIN: List<Shade.Part> = listOf(edge)
     val PERSON: List<Shade.Part> = listOf(edge, left, fall)

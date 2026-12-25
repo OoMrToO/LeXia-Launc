@@ -39,6 +39,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import java.util.concurrent.Executors
 
 /**
@@ -63,10 +64,18 @@ class TrailerActivity : Activity() {
         private const val SUBTITLE_LOW = 0.09f
         /** How strongly the film's colours glow around a wide trailer. */
         private const val GLOW_ALPHA = 0.45f
-        /** How bright the film's picture stays while its trailer loads (the words over it stay readable). */
-        private const val STILL_ALPHA = 0.7f
+        /** How bright the film's picture stays while its trailer loads: the hall is dark already, and its logo stands out. */
+        private const val STILL_ALPHA = 0.5f
+        /** The options stand this much lower than they are laid out (design points): over the bar with no hole between. */
+        private const val TRAY_REST = 50
+        private const val STORY_WIDE = 1050
+        /** The end card's words. */
+        private const val END_WIDE = 900
+        /** The film's logo is loaded this wide: its largest place, in the middle of the screen. */
+        private const val LOGO_WIDE = 780
         /** How long the last sound takes to go down when a trailer is cut before the channel's own card. */
         private const val END_FADE_MS = 350L
+        private val TR = java.util.Locale("tr", "TR")
         private const val EXTRA_ID = "id"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_LIST = "list"
@@ -311,9 +320,14 @@ class TrailerActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var webLoaded = false
+    /** LeXia's own script in YouTube's frame; null when this TV's web engine is too old for it. */
+    private var tube: TubeInside? = null
     /** LeXia's own player and its picture; made the first time a trailer plays in it. */
     private var exo: ExoPlayer? = null
     private var playerView: PlayerView? = null
+    /** The trailer's Turkish lines ([TrailerPrompter]), over the picture of either player. */
+    private lateinit var captions: SubtitleView
+    private val prompter = TrailerPrompter { if (::captions.isInitialized) captions.setCues(it) }
     /** The controls' block (story, buttons, bar): the subtitles rise above it while it shows. */
     private var infoFoot: View? = null
     private var subtitleLift = SUBTITLE_LOW
@@ -341,11 +355,10 @@ class TrailerActivity : Activity() {
     private lateinit var infoTitle: TextView
     /** The film's title artwork, instead of its name when there is one. */
     private lateinit var infoLogo: ImageView
-    /** Two lines of its story. */
+    /** Its story, in whole sentences. */
     private lateinit var infoStory: TextView
-    /** The trailer has subtitles (native player): "Altyazı" turns them on and off. */
+    /** The trailer has Turkish lines: "Altyazı" turns them on and off. */
     private var hasSubtitles = false
-    private var subtitlesOn = true
     private lateinit var infoMeta: LinearLayout
     private lateinit var buttons: LinearLayout
     private lateinit var nextCard: LinearLayout
@@ -364,6 +377,9 @@ class TrailerActivity : Activity() {
     private lateinit var pauseBox: LinearLayout
     private lateinit var pauseLogo: ImageView
     private lateinit var pauseTitle: TextView
+    /** While a trailer loads, in the same place: the film's logo (or name), [status] under it. */
+    private lateinit var waitLogo: ImageView
+    private lateinit var waitTitle: TextView
     /** "+30 sn" while skipping with the arrows held. */
     /** Seek target shown in the player HUD; real frame thumbnails need source-side indexes. */
     private var seekTargetSeconds = -1L
@@ -426,6 +442,9 @@ class TrailerActivity : Activity() {
     private var trayPlay: TextView? = null
     private var endPlay: TextView? = null
     private var endTitle: TextView? = null
+    private var endLogo: ImageView? = null
+    /** The shade under the controls ([Shades.TRAILER]). */
+    private lateinit var veil: Shade
     /** The controls' upper floor (story and buttons): it slides up with ▲ and down with ▼. */
     private lateinit var tray: LinearLayout
     /** On the lower floor, left above the bar: the film's small logo (or name) while the tray is down. */
@@ -530,7 +549,6 @@ class TrailerActivity : Activity() {
         val p = exo ?: return
         val src = shownSource ?: return
         val length = p.duration
-        if (length <= 60_000 && !TrailerTrim.framed(src.channel, src.title)) return
         val end = TrailerTrim.end(src.channel, src.title, length, src.endAt)
         if (end <= 0 || length <= 0) return
         val left = end - p.currentPosition
@@ -556,10 +574,10 @@ class TrailerActivity : Activity() {
     /** Just as the card would come up: the clock looks twice a second only. */
     private val cutSoon = Runnable { cutEndCard() }
 
-    /** Within the channel's own frame, where the film's trailer starts and ends in LeXia's player (ms); null for the rest. */
+    /** Where the film's own part of the video starts and ends in LeXia's player (ms), without what its channel put around it. */
     private fun ownFrame(p: Player): LongRange? {
         val src = shownSource ?: return null
-        if (p.duration <= 0 || !TrailerTrim.framed(src.channel, src.title)) return null
+        if (p.duration <= 0) return null
         val end = TrailerTrim.end(src.channel, src.title, p.duration, src.endAt).takeIf { it > 0 } ?: p.duration
         return TrailerTrim.start(src.channel, src.title)..end
     }
@@ -614,8 +632,7 @@ class TrailerActivity : Activity() {
         shield.animate().cancel()
         shield.alpha = 1f
         showStill()
-        status.text = "Fragman yükleniyor…"
-        status.animate().alpha(1f).setDuration(D.MED).start()
+        showWait("Fragman yükleniyor…")
     }
 
     /** It goes on where it was. */
@@ -630,8 +647,61 @@ class TrailerActivity : Activity() {
     private fun waitOver() {
         if (!waiting) return
         waiting = false
-        status.animate().alpha(0f).setDuration(D.MED).start()
+        hideWait()
     }
+
+    /** The film's logo (or name) in the middle and [line] under it, while its trailer is on its way; [after] ms, softly. */
+    private fun showWait(line: String, after: Long = 0L) {
+        status.text = line
+        fillWait()
+        for (v in listOf(waitLogo, waitTitle, status)) v.animate().alpha(1f).setStartDelay(after).setDuration(D.MED).start()
+    }
+
+    private fun hideWait() {
+        for (v in listOf(waitLogo, waitTitle, status)) v.animate().alpha(0f).setStartDelay(0).setDuration(D.MED).start()
+    }
+
+    private fun fillWait() {
+        val late = waitLogo.visibility != View.VISIBLE && status.alpha > 0f && !playing
+        fillMiddle(waitLogo, waitTitle)
+        // It came after its line: softly.
+        if (late && waitLogo.visibility == View.VISIBLE) {
+            waitLogo.alpha = 0f
+            waitLogo.animate().alpha(1f).setStartDelay(0).setDuration(D.MED).start()
+        }
+    }
+
+    /** In the middle of the screen: a place for the film's logo or name, and [line] under it. */
+    private fun middle(line: TextView): Triple<LinearLayout, ImageView, TextView> {
+        val box = ui.vbox()
+        box.gravity = Gravity.CENTER_HORIZONTAL
+        val logo = ImageView(this)
+        logo.visibility = View.GONE
+        box.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        val name = ui.text("", 72, C.TEXT, 800)
+        name.gravity = Gravity.CENTER
+        name.maxWidth = ui.u(1300)
+        name.maxLines = 2
+        name.ellipsize = TextUtils.TruncateAt.END
+        box.addView(name, ui.ll(ui.wrap, ui.wrap))
+        box.addView(line, ui.ll(ui.wrap, ui.wrap, top = 34))
+        frame.addView(box, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
+        return Triple(box, logo, name)
+    }
+
+    /** The film as it stands over its facts, its logo or its name, large into [logo] and [name]. */
+    private fun fillMiddle(logo: ImageView, name: TextView) {
+        val b = filmLogo()
+        if (b != null) HomeLook.logo(logo, b, ui, LOGO_WIDE, 330, 150_000)
+        logo.visibility = if (b != null) View.VISIBLE else View.GONE
+        name.text = film()?.title ?: currentTitle
+        // Its logo is still on its way: the name keeps the place, unseen.
+        name.visibility = if (name.text.isBlank()) View.GONE else infoTitle.visibility
+        HomeLook.tintTitle(name, filmTint)
+    }
+
+    /** The film's logo, when it has one and it is here. */
+    private fun filmLogo(): android.graphics.Bitmap? = if (infoLogo.visibility == View.VISIBLE) Img.bitmapOf(infoLogo) else null
 
     private fun shieldTo(a: Float) {
         shield.animate().cancel()
@@ -679,6 +749,10 @@ class TrailerActivity : Activity() {
 
         shield = View(this)
         shield.setBackgroundColor(Color.BLACK)
+        captions = SubtitleView(this)
+        TrailerCaptions.style(captions, ui)
+        captions.setBottomPaddingFraction(subtitleLift)
+        frame.addView(captions, ui.fl(ui.match, ui.match))
         frame.addView(shield, ui.fl(ui.match, ui.match))
         still = ImageView(this)
         still.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -693,31 +767,23 @@ class TrailerActivity : Activity() {
         frame.addView(curtainLow, ui.fl(ui.match, half, Gravity.BOTTOM))
 
 
-        pauseBox = ui.vbox()
-        pauseBox.gravity = Gravity.CENTER_HORIZONTAL
-        pauseLogo = ImageView(this)
-        pauseLogo.adjustViewBounds = true
-        pauseLogo.maxWidth = ui.u(500)
-        pauseLogo.maxHeight = ui.u(330)
-        pauseLogo.scaleType = ImageView.ScaleType.FIT_CENTER
-        pauseBox.addView(pauseLogo, ui.ll(ui.wrap, ui.wrap))
-        pauseTitle = ui.text("", 72, C.TEXT, 800)
-        pauseTitle.gravity = Gravity.CENTER
-        pauseTitle.maxWidth = ui.u(1300)
-        pauseTitle.maxLines = 2
-        pauseTitle.ellipsize = android.text.TextUtils.TruncateAt.END
-        pauseTitle.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(150, 0, 0, 0))
-        pauseBox.addView(pauseTitle, ui.ll(ui.wrap, ui.wrap))
         val pauseHint = ui.text("OK: devam et   ·   ▲ seçenekler", 20, C.TEXT2, 600)
         pauseHint.letterSpacing = 0.04f
-        pauseBox.addView(pauseHint, ui.ll(ui.wrap, ui.wrap, top = 34))
+        middle(pauseHint).let { (box, logo, name) ->
+            pauseBox = box
+            pauseLogo = logo
+            pauseTitle = name
+        }
         pauseBox.alpha = 0f
         pauseBox.visibility = View.GONE
-        frame.addView(pauseBox, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
 
-
-        status = ui.text(if (title.isEmpty()) "Fragman yükleniyor…" else "$title  ·  fragman yükleniyor…", 26, C.TEXT2, 500)
-        frame.addView(status, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
+        status = ui.text("", 26, C.TEXT, 500)
+        status.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        middle(status).let { (_, logo, name) ->
+            waitLogo = logo
+            waitTitle = name
+        }
+        for (v in listOf(waitLogo, waitTitle, status)) v.alpha = 0f
 
         currentTitle = title
         buildControls()
@@ -726,6 +792,8 @@ class TrailerActivity : Activity() {
         setContentView(frame)
         // No card before the first trailer (the viewer asked): the guide at the top left says it all.
         bindFilm()
+        // Not for one that is there at once (it goes on from the film's page): no words in a blink.
+        showWait("Fragman yükleniyor…", after = 250L)
         // The film's details stay hidden while the trailer plays (TV photo, 20 Aralık: they covered
         // the picture); the remote's ⓘ (or ▲) brings them up, ⓘ again puts them away.
         info.alpha = 0f
@@ -762,6 +830,7 @@ class TrailerActivity : Activity() {
     private fun startTrailer(startSec: Int) {
         if (done || isFinishing) return
         waiting = false
+        prompter.stop()
         handler.removeCallbacks(giveUp)
         handler.removeCallbacks(nativeTooSlow)
         // Another trailer was playing here (the next of a marathon, a second trailer of the film):
@@ -882,6 +951,75 @@ class TrailerActivity : Activity() {
      */
     private fun currentTrailerDubbed(): Boolean = trailerLanguage().let { it == "dub" || it == "sub" }
 
+    /** What the film's list or the trailer add-on calls the trailer on screen. */
+    private fun catalogueLabel(): String {
+        val f = film() ?: return ""
+        return (f.trailers.firstOrNull { it.key == id }?.label ?: StreailerTrailers.cached(f)?.takeIf { it.key == id }?.label).orEmpty()
+    }
+
+    /**
+     * The trailer's Turkish lines are fetched while it plays ([TrailerWords]). One that speaks Turkish has
+     * none here: it is heard. [clock]: LeXia's own player; none in YouTube's embedded one, which tells itself.
+     */
+    private fun askLines(facts: TrailerFacts, agent: String, fromStart: Boolean, clock: (() -> Long)?) {
+        val mine = id
+        fun has(lines: Boolean) {
+            if (hasSubtitles == lines) return
+            hasSubtitles = lines
+            if (buttons.findFocus() == null) bindFilm()
+        }
+        if (facts.spoken) {
+            prompter.stop()
+            has(false)
+            return
+        }
+        prompter.ask(id, facts, agent, clock) { l ->
+            has(l?.lines?.isNotEmpty() == true)
+            fillLabel()
+            when {
+                l == null && fromStart && !playing && turkishInstead() -> Unit
+                clock != null -> Unit
+                l == null -> {
+                    tube?.youTubesOwn(mine)
+                    web?.evaluateJavascript("tubeSubs=true;subs(player)", null)
+                }
+                else -> tube?.lines(mine, l.lines)
+            }
+        }
+        placeSubtitles()
+    }
+
+    /** There is nothing to read in an original trailer: the film's dubbed or Turkish-subtitled one plays instead, once, with a short word. */
+    private fun turkishInstead(): Boolean {
+        val f = film() ?: return false
+        if (!switchedFor.add(f.key)) return false
+        val alt = turkishTrailer(f)?.takeIf { it != id } ?: return false
+        web?.evaluateJavascript("try{halt();}catch(x){}", null)
+        id = alt
+        shownSource = null
+        Glass.toast(this, "Türkçe fragmana geçildi")
+        startTrailer(0)
+        return true
+    }
+
+    /** YouTube's embedded player has a trailer: what it is and what it carries, before it plays. */
+    private fun told(of: String, facts: TrailerFacts) {
+        if (nativeMode || done || isFinishing || of != id) return
+        known(facts.title)
+        val all = facts.copy(label = catalogueLabel())
+        if (!playing && all.wordless && turkishInstead()) return
+        askLines(all, web?.settings?.userAgentString.orEmpty(), !playing, null)
+    }
+
+    /** Now the video itself is known: its badge says what it really is (as in LeXia's player). */
+    private fun known(title: String) {
+        if (webTitleFor == id) return
+        val before = trailerLanguage()
+        webTitle = title
+        webTitleFor = id
+        if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
+    }
+
     /** The embedded player's video title ("… Türkçe Altyazılı Fragman") and which trailer it is of. */
     private var webTitle: String? = null
     private var webTitleFor = ""
@@ -893,21 +1031,8 @@ class TrailerActivity : Activity() {
         // Now the video itself is known: its badge says what it really is.
         val before = trailerLanguage()
         shownSource = source
-        // An original trailer with no subtitles at all: the film's dubbed or Turkish-subtitled one
-        // plays instead, once, with a short word.
-        val f = film()
-        val lang = trailerLanguage()
-        if (source.turkishSubtitles == null && startSec == 0 && lang != "dub" && lang != "sub" && lang != "tr" &&
-            f != null && switchedFor.add(f.key)) {
-            val alt = turkishTrailer(f)
-            if (alt != null && alt != id) {
-                id = alt
-                shownSource = null
-                Glass.toast(this, "Türkçe fragmana geçildi")
-                startTrailer(0)
-                return
-            }
-        }
+        val facts = TrailerFacts(source, catalogueLabel())
+        if (startSec == 0 && facts.wordless && turkishInstead()) return
         if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
         web?.let {
             it.evaluateJavascript("try{halt();}catch(x){}", null)
@@ -921,12 +1046,8 @@ class TrailerActivity : Activity() {
             v.setBackgroundColor(Color.TRANSPARENT)
             v.isFocusable = false
             v.descendantFocusability = FrameLayout.FOCUS_BLOCK_DESCENDANTS
-            v.subtitleView?.apply {
-                TrailerCaptions.style(this, ui)
-                setBottomPaddingFraction(subtitleLift)
-            }
-            // Under the black shield and the controls, where the web view sits too.
-            frame.addView(v, frame.indexOfChild(shield), ui.fl(ui.match, ui.match))
+            // Under the lines, the black shield and the controls, where the web view sits too.
+            frame.addView(v, frame.indexOfChild(captions), ui.fl(ui.match, ui.match))
             playerView = v
         }
         view.visibility = View.VISIBLE
@@ -938,37 +1059,16 @@ class TrailerActivity : Activity() {
             .setLoadControl(TrailerBuffer.control())
             .build().also { p ->
                 p.addListener(nativeListener)
-                // Subtitles only in Turkish: a Turkish track if the trailer has one, otherwise none.
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage("tr")
-                    .setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, !subtitlesOn).build()
+                // Its Turkish lines are LeXia's own ([TrailerWords]), not a track of the video's.
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, true).build()
                 exo = p
             }
         view.player = player
 
-        val hints = HashMap<String, SubtitleHint>()
+        askLines(facts, source.userAgent, startSec == 0) { exo?.currentPosition ?: 0L }
         val item = MediaItem.Builder().setUri(source.video)
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        // A Turkish-dubbed trailer needs no subtitles, even if YouTube offers a translated track.
-        val subtitleAddress = source.turkishSubtitles?.takeUnless { currentTrailerDubbed() }
-        val hadSubtitles = hasSubtitles
-        hasSubtitles = subtitleAddress != null
-        if (hadSubtitles != hasSubtitles && buttons.findFocus() == null) bindFilm()
-        subtitleAddress?.let { address ->
-            val uri = Uri.parse(address)
-            hints[uri.toString()] = SubtitleHint("tr", SubtitleText.VTT)
-            item.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(uri)
-                        .setMimeType(SubtitleText.VTT)
-                        .setLanguage("tr")
-                        .setSelectionFlags(MediaC.SELECTION_FLAG_DEFAULT)
-                        .build()
-                )
-            )
-        }
-        val sources = DefaultMediaSourceFactory(
-            SubtitleFixDataSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent), hints)
-        )
+        val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
         val picture = sources.createMediaSource(item.build())
         val media = if (source.audio != null) {
             MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
@@ -1050,6 +1150,9 @@ class TrailerActivity : Activity() {
             load(w, startSec)
         } else {
             w.evaluateJavascript("noSubs=${currentTrailerDubbed()};play('${jsId(id)}')", null)
+            // The same trailer again in the same player: YouTube does not tell it twice.
+            val again = id
+            tube?.told(again)?.let { facts -> handler.post { told(again, facts) } }
             handler.removeCallbacks(giveUp)
             handler.postDelayed(giveUp, 15000)
         }
@@ -1067,6 +1170,7 @@ class TrailerActivity : Activity() {
         val current = web === w
         if (current) {
             web = null
+            tube = null
             webLoaded = false
         }
         (w.parent as? android.view.ViewGroup)?.removeView(w)
@@ -1156,13 +1260,7 @@ class TrailerActivity : Activity() {
                         // A YouTube search answer plays only from an official channel (17 Aralık).
                         val rest = t!!.substringAfter("p|", "")
                         val channel = rest.substringBefore('|')
-                        if (rest.contains('|') && webTitleFor != id) {
-                            val before = trailerLanguage()
-                            webTitle = rest.substringAfter('|')
-                            webTitleFor = id
-                            // Now the video itself is known: its badge says what it really is (as in LeXia's player).
-                            if (trailerLanguage() != before && buttons.findFocus() == null) bindFilm()
-                        }
+                        if (rest.contains('|')) known(rest.substringAfter('|'))
                         if (StreailerTrailers.unofficial(id, channel, film())) {
                             view.evaluateJavascript("halt()", null)
                             leaveUnofficial()
@@ -1185,6 +1283,10 @@ class TrailerActivity : Activity() {
                         else if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
                 }
             }
+        }
+        tube = TubeInside.into(w)?.also { t ->
+            t.onTrailer = { of, facts -> if (web === w) told(of, facts) }
+            t.onLine = { of, line -> if (web === w && !nativeMode) prompter.due(of, line) }
         }
         // Above the film's glow (at the bottom), never under it: the glow lay over YouTube's picture
         // and washed it out (TV photo, 2 Aralık). Its black covers the glow; the bands stay dark.
@@ -1209,12 +1311,12 @@ class TrailerActivity : Activity() {
             <script>
             // want: a trailer asked for while YouTube's player was still loading; it plays, not the first (it was lost, 22 Aralık).
             var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
-            // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part inside its frame.
+            // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part of the video.
             ${TrailerTrim.JS}
-            var begun=false,from=0,to=0,turn=0,soon=null,who='',what='',long=0;
-            // YouTube knows the length exactly only once the trailer plays: the cut follows it.
-            function sized(){var len=0;try{len=player.getDuration();}catch(x){}if(!(cut>0)||!(len>0)||len===long)return;
-              long=len;var tr=lexiaTrim(who,what,len);cut=tr.to;to=tr.framed?tr.to:0;}
+            var begun=false,from=0,to=0,turn=0,soon=null,who='',what='',which='';
+            // YouTube knows the length exactly only once the trailer plays, and its end screen may be told later: the cut follows.
+            function sized(){if(!begun||ending)return;var len=0;try{len=player.getDuration();}catch(x){}if(!(len>0))return;
+              var tr=lexiaTrim(who,what,len,ends[which]);cut=to=tr.to;from=tr.from;}
             var lastQ='';
             setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
             // ending: the pause made here to cut the end card is not the viewer's (it would draw the pause look over the end).
@@ -1240,7 +1342,7 @@ class TrailerActivity : Activity() {
                   onStateChange:function(e){if(i!==cur||lexiaFlow(e.target,e.data))return;
                     if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
                       var len=0,now=0;try{len=e.target.getDuration();now=e.target.getCurrentTime()||0;}catch(x){}
-                      who=a;what=d.title;long=len;var tr=lexiaTrim(a,d.title,len);cut=tr.to;from=tr.from;to=tr.framed?tr.to:0;
+                      who=a;what=d.title;which=d.video_id;var tr=lexiaTrim(a,d.title,len,ends[which]);cut=to=tr.to;from=tr.from;
                       if(!begun){begun=true;
                         // Past the channel's logo while the film's picture still covers the screen; told once the film itself plays.
                         if(now<from-0.3||(to>0&&now>=to-1)){var n=turn;e.target.seekTo(from,true);
@@ -1258,11 +1360,13 @@ class TrailerActivity : Activity() {
             // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
             var noSubs=${currentTrailerDubbed()};
             ${HeroWeb.SUBS_JS}
+            // YouTube's words hidden inside its own frame, and where its end screen starts.
+            ${TubeInside.PAGE_JS}
             // It does not come fast enough: the film's picture covers it ("w") until it goes on ("c").
             ${HeroWeb.FLOW_JS}
             function flSay(m){document.title=m;}
             function flUp(){fadeTo(aim,600);}
-            function subs(pl){lexiaSubs(pl,!noSubs);}
+            function subs(pl){lexiaSubs(pl,!noSubs&&(!inside||tubeSubs));}
             // Both players' boxes fit the screen while captions show (HeroWeb.SUBS_JS `fit`).
             function lexiaBoxes(){return [document.getElementById('w0'),document.getElementById('w1')];}
             var aim=100;
@@ -1290,7 +1394,7 @@ class TrailerActivity : Activity() {
               flMine=true;lexiaJump(player,t);if(waits)player.playVideo();}
             // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
             function place(){return (player&&player.getDuration)?(lexiaAt(player)+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
-            function play(v){hushed();lexiaReset(player);document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v){hushed();lexiaReset(player);tubeSubs=false;document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
@@ -1309,34 +1413,30 @@ class TrailerActivity : Activity() {
     private fun buildControls() {
         info = FrameLayout(this)
         info.clipChildren = false
-        val top = View(this)
-        top.background = ui.gradient(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(150, 0, 0, 0), Color.TRANSPARENT)
-        info.addView(top, ui.fl(ui.match, ui.u(300), Gravity.TOP))
-        val low = View(this)
-        low.background = ui.gradient(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(215, 0, 0, 0), Color.TRANSPARENT)
-        info.addView(low, ui.fl(ui.match, ui.u(470), Gravity.BOTTOM))
+        // Fading it needs no layer of its own: nothing in it lies over another word.
+        info.forceHasOverlappingRendering(false)
+        veil = Shade(this, Shades.TRAILER)
+        info.addView(veil, ui.fl(ui.match, ui.u(Shades.TRAILER_HIGH), Gravity.BOTTOM))
 
         // Bottom left, over the buttons: the film's logo (or name), facts and story, as on Apple TV.
         val head = ui.vbox()
         infoLabel = ui.label("")
         head.addView(infoLabel)
         infoLogo = ImageView(this)
-        infoLogo.scaleType = ImageView.ScaleType.FIT_START
-        infoLogo.adjustViewBounds = true
         infoLogo.visibility = View.GONE
-        head.addView(infoLogo, ui.ll(ui.u(560), ui.u(150), top = 14))
+        head.addView(infoLogo, ui.ll(ui.wrap, ui.wrap, top = 14))
         infoTitle = ui.text("", 58, C.TEXT, 800)
         infoTitle.letterSpacing = -0.02f
-        infoTitle.maxLines = 1
+        infoTitle.maxLines = 2
         infoTitle.ellipsize = TextUtils.TruncateAt.END
         head.addView(infoTitle, ui.ll(ui.u(1300), ui.wrap, top = 10))
         infoMeta = ui.hbox()
         head.addView(infoMeta, ui.ll(ui.wrap, ui.wrap, top = 16))
         infoStory = ui.text("", 22, Color.argb(215, 255, 255, 255), 400)
-        infoStory.maxLines = 2
+        infoStory.maxLines = 3
         infoStory.ellipsize = TextUtils.TruncateAt.END
         infoStory.setLineSpacing(0f, 1.2f)
-        head.addView(infoStory, ui.ll(ui.u(1050), ui.wrap, top = 14))
+        head.addView(infoStory, ui.ll(ui.u(STORY_WIDE), ui.wrap, top = 14))
 
         // Bottom, two floors (as on Apple TV): above, the story and the buttons, which slide up with
         // ▲ and down with ▼; below, only the film's small logo, the bar and the times.
@@ -1346,6 +1446,7 @@ class TrailerActivity : Activity() {
         tray = ui.vbox()
         tray.clipChildren = false
         tray.clipToPadding = false
+        tray.forceHasOverlappingRendering(false)
         tray.addView(head, ui.ll(ui.match, ui.wrap, bottom = 30))
         val row = ui.hbox()
         row.clipChildren = false
@@ -1383,19 +1484,15 @@ class TrailerActivity : Activity() {
         floor.clipChildren = false
         mini = FrameLayout(this)
         miniLogo = ImageView(this)
-        miniLogo.adjustViewBounds = true
-        miniLogo.maxHeight = ui.u(60)
-        miniLogo.maxWidth = ui.u(300)
-        miniLogo.scaleType = ImageView.ScaleType.FIT_START
         mini.addView(miniLogo, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
         miniTitle = ui.text("", 28, C.TEXT, 700)
         miniTitle.maxLines = 1
         miniTitle.ellipsize = TextUtils.TruncateAt.END
-        miniTitle.maxWidth = ui.u(700)
+        miniTitle.maxWidth = ui.u(1300)
         mini.addView(miniTitle, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
         floor.addView(mini, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
         // As in the film player: where the options are, a quiet word on the right.
-        val up = ui.text("▲  Seçenekler", 28, Color.argb(140, 255, 255, 255), 500)
+        val up = ui.text("▲  Seçenekler", 28, Color.argb(215, 255, 255, 255), 500)
         up.letterSpacing = 0.02f
         chevron = up
         floor.addView(up, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END))
@@ -1452,70 +1549,33 @@ class TrailerActivity : Activity() {
     /** Title, badges and buttons for the trailer on screen. */
     private fun bindFilm() {
         val p = film()
-        infoLabel.text = if (flow != null) "FRAGMAN AKIŞI  ·  SANA GÖRE" else if (list.size > 1) "FRAGMAN MARATONU  ·  ${at + 1} / ${list.size}" else "FRAGMAN"
+        fillLabel()
         infoTitle.text = p?.title ?: currentTitle
         LogoName.name(infoTitle, infoLogo)
-        infoStory.text = p?.overview.orEmpty()
+        HomeLook.story(infoStory, p?.overview.orEmpty(), ui.u(STORY_WIDE))
         infoStory.visibility = if (infoStory.text.isNullOrBlank()) View.GONE else View.VISIBLE
         p?.logo?.takeIf { it.isNotEmpty() }?.let { path ->
             val want = id
             LogoName.wait(infoTitle, infoLogo)
             Thread {
-                val b = Img.logo(path, ui.u(560))
+                val b = Img.logo(path, ui.u(LOGO_WIDE))
                 runOnUiThread {
                     if (isFinishing || id != want) return@runOnUiThread
-                    if (b == null) {
-                        LogoName.name(infoTitle, infoLogo)
-                        return@runOnUiThread
+                    if (b == null) LogoName.name(infoTitle, infoLogo)
+                    else {
+                        HomeLook.logo(infoLogo, b, ui, 760, 190, 84_000)
+                        LogoName.came(infoTitle, infoLogo)
                     }
-                    infoLogo.setImageBitmap(b)
-                    LogoName.came(infoTitle, infoLogo)
                     fillMini()
+                    fillWait()
                 }
             }.start()
+            // Not here after its while: the name, in the middle too.
+            handler.postDelayed({ if (id == want) fillWait() }, LogoName.WAIT_MS + 50)
         }
         infoMeta.removeAllViews()
         if (p != null) {
-            val where = ui.whereBadge()
-            ui.setWhere(where, when {
-                p.provider.isNotEmpty() -> p.provider
-                upcoming(p) -> null
-                p.where.isNotEmpty() -> p.where.first()
-                else -> null
-            })
-            if (where.visibility == View.VISIBLE) infoMeta.addView(where, ui.ll(ui.wrap, ui.wrap, right = 18))
-            if (p.imdb > 0) infoMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-            val bits = ArrayList<String>()
-            if (upcoming(p)) bits.add(releaseText(p))
-            if (p.year.isNotEmpty() && !upcoming(p)) bits.add(p.year)
-            if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
-            infoMeta.addView(ui.text(bits.joinToString("   ·   "), 21, C.TEXT2, 500))
-            // Identify both the trailer format and its language using the catalogue label.
-            p.trailers.firstOrNull { it.key == id }?.let { v ->
-                val l = v.label.lowercase(java.util.Locale("tr", "TR"))
-                val language = when (trailerLanguage()) {
-                    "dub" -> "TÜRKÇE DUBLAJ"
-                    "sub" -> "TÜRKÇE ALTYAZILI"
-                    "orig" -> "ORİJİNAL SES"
-                    "tr" -> "TÜRKÇE"
-                    else -> "DİL BELİRTİLMEMİŞ"
-                }
-                val kind = when {
-                    "teaser" in l || "tanıtım" in l -> "TEASER"
-                    "final" in l -> "FİNAL FRAGMANI"
-                    "official" in l || "resmi" in l || "resmî" in l -> "RESMÎ FRAGMAN"
-                    "trailer" in l || "fragman" in l -> "FRAGMAN"
-                    else -> ""
-                }
-                // An episode's trailer says whose: "79. BÖLÜM FRAGMANI".
-                val episode = Regex("^(\\d+\\. sezon )?\\d+\\. bölüm ").containsMatchIn(l)
-                val badgeText = if (episode) l.uppercase(java.util.Locale("tr", "TR")) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
-                if (episode || badgeText.isNotEmpty() && language != "DİL BELİRTİLMEMİŞ") {
-                    val badge = ui.certBadge(badgeText)
-                    badge.letterSpacing = 0.06f
-                    infoMeta.addView(badge, ui.ll(ui.wrap, ui.wrap, left = 22))
-                }
-            }
+            fillFacts(infoMeta, p)
             filmColor(p)
             loadGuideFacts(p)
             if (flow == null) prepareSources(p) // the endless flow has no end card to say it on
@@ -1561,6 +1621,52 @@ class TrailerActivity : Activity() {
             nextCard.visibility = View.GONE
         }
         fillHint()
+    }
+
+    /** The film's facts in one row: where it is watched, its score, when it came or comes, its genres; within [most]. */
+    private fun fillFacts(row: LinearLayout, p: Pick, most: Int = Int.MAX_VALUE) {
+        val where = ui.whereBadge()
+        ui.setWhere(where, when {
+            p.provider.isNotEmpty() -> p.provider
+            upcoming(p) -> null
+            p.where.isNotEmpty() -> p.where.first()
+            else -> null
+        })
+        if (where.visibility == View.VISIBLE) row.addView(where, ui.ll(ui.wrap, ui.wrap, right = 18))
+        if (p.imdb > 0) row.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
+        val date = if (upcoming(p)) releaseText(p) else p.year
+        fun words(genres: Int) = listOf(date, p.genres.take(genres).joinToString(", ")).filter { it.isNotEmpty() }.joinToString("   ·   ")
+        val t = ui.text(words(2), 21, C.TEXT2, 500)
+        row.addView(t)
+        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        if (row.measuredWidth > most) t.text = words(1)
+    }
+
+    /**
+     * Over the film's name: which trailer this is and in which language ("RESMÎ FRAGMAN  ·  TÜRKÇE ALTYAZILI",
+     * "79. BÖLÜM FRAGMANI"), in a marathon how far along. LeXia's own Turkish lines over an original one are said too.
+     */
+    private fun fillLabel() {
+        val called = catalogueLabel().lowercase(TR)
+        // An episode's trailer says whose.
+        val episode = Regex("^(\\d+\\. sezon )?\\d+\\. bölüm ").containsMatchIn(called)
+        val lines = if (!prompter.off && prompter.lines?.lines?.isNotEmpty() == true) "TÜRKÇE ALTYAZI" else ""
+        val language = when (trailerLanguage()) {
+            "dub" -> "TÜRKÇE DUBLAJ"
+            "sub" -> "TÜRKÇE ALTYAZILI"
+            "orig" -> listOf("ORİJİNAL SES", lines).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            "tr" -> "TÜRKÇE"
+            else -> lines
+        }
+        val kind = when {
+            flow != null -> "FRAGMAN AKIŞI  ·  SANA GÖRE"
+            list.size > 1 -> "FRAGMAN MARATONU  ·  ${at + 1} / ${list.size}"
+            "teaser" in called || "tanıtım" in called -> "TEASER"
+            "final" in called -> "FİNAL FRAGMANI"
+            "official" in called || "resmi" in called || "resmî" in called -> "RESMÎ FRAGMAN"
+            else -> "FRAGMAN"
+        }
+        infoLabel.text = if (episode) called.uppercase(TR) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
@@ -1692,7 +1798,7 @@ class TrailerActivity : Activity() {
             // closed LeXia on the TV during marathons. The next one loads when its turn comes.
         }
         hidePauseLogo()
-        status.animate().alpha(0f).setDuration(D.MED).start()
+        hideWait()
         // A moment after it starts: YouTube shows its title over the first frames.
         handler.postDelayed({ if (playing && !paused && !waiting && endCard == null) shieldTo(0f) }, 600)
         handler.removeCallbacks(hideInfo)
@@ -1721,11 +1827,7 @@ class TrailerActivity : Activity() {
     /** The film's logo in the middle while paused; the controls come back with ▲ or the arrows. */
     private fun showPauseLogo() {
         if (!paused || endCard != null) return
-        val logo = infoLogo.drawable?.takeIf { infoLogo.visibility == View.VISIBLE }
-        pauseLogo.setImageDrawable(logo)
-        pauseLogo.visibility = if (logo != null) View.VISIBLE else View.GONE
-        pauseTitle.text = film()?.title ?: currentTitle
-        pauseTitle.visibility = if (logo == null && pauseTitle.text.isNotBlank()) View.VISIBLE else View.GONE
+        fillMiddle(pauseLogo, pauseTitle)
         if (pauseBox.visibility == View.VISIBLE && pauseBox.alpha >= 1f) return
         pauseBox.animate().cancel()
         pauseBox.visibility = View.VISIBLE
@@ -1762,18 +1864,19 @@ class TrailerActivity : Activity() {
      * rise softly above them, and come back down to their place when the controls fade.
      */
     private fun placeSubtitles() {
-        val sv = playerView?.subtitleView ?: return
         val foot = infoFoot ?: return
         val h = frame.height
+        val low = maxOf(SUBTITLE_LOW, prompter.lift)
+        val top = foot.top + if (trayOpen) ui.u(TRAY_REST) else 0
         val target = if (info.alpha > 0.05f && h > 0 && foot.height > 0)
-            ((h - foot.top).toFloat() / h + 0.02f).coerceIn(SUBTITLE_LOW, 0.8f) else SUBTITLE_LOW
+            ((h - top).toFloat() / h + 0.02f).coerceIn(low, 0.8f) else low
         if (kotlin.math.abs(target - subtitleLift) < 0.005f) return
         subtitleAnim?.cancel()
         subtitleAnim = android.animation.ValueAnimator.ofFloat(subtitleLift, target).apply {
             duration = if (Fx.lite) 0L else 350L
             addUpdateListener {
                 subtitleLift = it.animatedValue as Float
-                sv.setBottomPaddingFraction(subtitleLift)
+                captions.setBottomPaddingFraction(subtitleLift)
             }
             start()
         }
@@ -1948,13 +2051,15 @@ class TrailerActivity : Activity() {
         if (open) {
             tray.visibility = View.VISIBLE
             tray.alpha = 0f
-            tray.translationY = ui.uf(46)
-            tray.animate().alpha(1f).translationY(0f).setDuration(if (Fx.lite) 0L else 380L).setInterpolator(ease).start()
+            tray.translationY = ui.uf(TRAY_REST + 46)
+            tray.animate().alpha(1f).translationY(ui.uf(TRAY_REST)).setDuration(if (Fx.lite) 0L else 380L).setInterpolator(ease).start()
+            veil.to(Shades.TRAILER_WORDS, 1f, if (Fx.lite) 0L else 380L)
             mini.animate().alpha(0f).setDuration(D.FAST).start()
             chevron.animate().alpha(0f).setDuration(D.FAST).start()
         } else {
-            tray.animate().alpha(0f).translationY(ui.uf(34)).setDuration(if (Fx.lite) 0L else 260L)
+            tray.animate().alpha(0f).translationY(ui.uf(TRAY_REST + 34)).setDuration(if (Fx.lite) 0L else 260L)
                 .withEndAction { if (!trayOpen) tray.visibility = View.GONE }.start()
+            veil.to(Shades.TRAILER_WORDS, 0f, if (Fx.lite) 0L else 260L)
             fillMini()
             mini.animate().alpha(1f).setDuration(D.MED).start()
             chevron.animate().alpha(if (buttons.childCount > 0) 0.7f else 0f).setDuration(D.MED).start()
@@ -1963,8 +2068,8 @@ class TrailerActivity : Activity() {
 
     /** The small logo (or name) on the lower floor, from the film's. */
     private fun fillMini() {
-        val logo = infoLogo.drawable?.takeIf { infoLogo.visibility == View.VISIBLE }
-        miniLogo.setImageDrawable(logo)
+        val logo = filmLogo()
+        if (logo != null) HomeLook.logo(miniLogo, logo, ui, 330, 110, 18_000)
         miniLogo.visibility = if (logo != null) View.VISIBLE else View.GONE
         miniTitle.text = film()?.title ?: infoTitle.text
         miniTitle.visibility = if (logo == null) View.VISIBLE else View.GONE
@@ -2251,6 +2356,7 @@ class TrailerActivity : Activity() {
         if (done || endCard != null) return
         prefs.trailerAt = prefs.trailerAt - id
         waitOver()
+        prompter.stop()
         // The flow goes straight on; after many trailers with no key pressed it waits here instead.
         if (flowTurning) return
         if (flow != null && at < list.size - 1 && ++flowAlone < TrailerFlow.ALONE) {
@@ -2294,8 +2400,17 @@ class TrailerActivity : Activity() {
         card.clipToPadding = false
         val head = ui.label(if (flow != null) "FRAGMAN AKIŞI  ·  BU FRAGMAN SONA ERDİ" else if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ", barColor)
         card.addView(head, ui.ll(ui.wrap, ui.wrap))
+        // The film's own logo, as large as on the home screen; its name when it has none.
+        val logo = filmLogo()
+        val image = ImageView(this)
+        image.visibility = if (logo != null) View.VISIBLE else View.GONE
+        card.addView(image, ui.ll(ui.wrap, ui.wrap, top = 24))
+        if (logo != null) HomeLook.logo(image, logo, ui, 700, 190, 110_000)
+        endLogo = image
         val t = ui.text(p?.title ?: currentTitle, 84, C.TEXT, 800)
+        t.visibility = if (logo != null) View.GONE else View.VISIBLE
         t.letterSpacing = -0.02f
+        t.maxWidth = ui.u(END_WIDE)
         t.maxLines = 2
         t.ellipsize = TextUtils.TruncateAt.END
         t.gravity = Gravity.CENTER
@@ -2309,11 +2424,12 @@ class TrailerActivity : Activity() {
             tag.ellipsize = TextUtils.TruncateAt.END
             tag.alpha = 0.9f
             tag.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-            card.addView(tag, ui.ll(ui.wrap, ui.wrap, top = 14))
+            card.addView(tag, ui.ll(ui.wrap, ui.wrap, top = if (logo != null) 24 else 14))
         }
-        if (infoMeta.childCount > 0) {
-            (infoMeta.parent as? LinearLayout)?.removeView(infoMeta)
-            card.addView(infoMeta, ui.ll(ui.wrap, ui.wrap, top = 20))
+        if (p != null) {
+            val facts = ui.hbox()
+            fillFacts(facts, p, ui.u(END_WIDE))
+            card.addView(facts, ui.ll(ui.wrap, ui.wrap, top = 20))
         }
 
         if (p != null) {
@@ -2355,7 +2471,7 @@ class TrailerActivity : Activity() {
         if (p != null) round(roundButton("Detaylar", R.drawable.ic_info) { details(p) })
         round(roundButton("Kapat", R.drawable.ic_close) { close() })
         card.addView(row, ui.ll(ui.wrap, ui.wrap, top = 44))
-        val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
+        val lp = ui.fl(ui.u(END_WIDE), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
         lp.rightMargin = ui.u(120)
         box.addView(card, lp)
 
@@ -2455,12 +2571,8 @@ class TrailerActivity : Activity() {
         endCard = null
         endPlay = null
         endTitle = null
+        endLogo = null
         endStatus = null
-        // The badges were lent to the card: back under the title.
-        if (infoMeta.parent !== infoTitle.parent) {
-            (infoMeta.parent as? android.view.ViewGroup)?.removeView(infoMeta)
-            (infoTitle.parent as LinearLayout).addView(infoMeta, ui.ll(ui.wrap, ui.wrap, top = 14))
-        }
     }
 
     private fun replay() {
@@ -2500,11 +2612,10 @@ class TrailerActivity : Activity() {
         paused = false
         shieldTo(1f)
         currentTitle = titles.getOrElse(at) { "" }
-        status.text = if (currentTitle.isEmpty()) "Sıradaki fragman…" else if (flow != null) currentTitle else "$currentTitle  ·  ${at + 1} / ${list.size}"
-        status.animate().alpha(1f).setDuration(D.FAST).start()
         progress = 0f
         placeKnob()
         bindFilm()
+        showWait(if (flow != null) "Sıradaki fragman" else "Sıradaki fragman  ·  ${at + 1} / ${list.size}")
         startTrailer(0)
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, 15000)
@@ -2581,6 +2692,7 @@ class TrailerActivity : Activity() {
             info.animate().alpha(0f).setDuration(200).start()
             pauseBox.animate().cancel()
             pauseBox.animate().alpha(0f).setDuration(200).start()
+            hideWait()
             for ((v, dir) in listOf(curtainTop to -1f, curtainLow to 1f)) {
                 v.animate().cancel()
                 v.visibility = View.VISIBLE
@@ -2733,9 +2845,8 @@ class TrailerActivity : Activity() {
             shieldTo(1f)
             progress = 0f
             placeKnob()
-            status.text = "${p.title}  ·  ${v.label.lowercase(java.util.Locale("tr", "TR"))}"
-            status.animate().alpha(1f).setDuration(D.FAST).start()
             bindFilm()
+            showWait(v.label)
             showInfo()
             startTrailer(0)
             handler.removeCallbacks(giveUp)
@@ -2771,14 +2882,11 @@ class TrailerActivity : Activity() {
             order.map { (k, name) -> name to (if (k in byLang) "" else "Bu filmde yok") },
             order.indexOfFirst { it.first == now }
         )
-        val subs = if (hasSubtitles) Dialogs.Column("Altyazı", listOf("Kapalı" to "", "Açık" to ""), if (subtitlesOn) 1 else 0) else null
+        val subs = if (hasSubtitles) Dialogs.Column("Altyazı", listOf("Kapalı" to "", "Açık" to ""), if (prompter.off) 0 else 1) else null
         Dialogs.columns(this, "Ses ve Altyazı", listOfNotNull(sound, subs), subtitle = p.title, icon = R.drawable.ic_cc) { c, i ->
             if (c == 1) {
-                subtitlesOn = i == 1
-                exo?.let { e ->
-                    e.trackSelectionParameters = e.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, !subtitlesOn).build()
-                }
+                prompter.off = i == 0
+                fillLabel()
                 return@columns
             }
             if (order[i].first == now) return@columns
@@ -2811,6 +2919,10 @@ class TrailerActivity : Activity() {
             bg.setColor(Color.parseColor("#2A2B30"))
             ph.background = bg
             ph.clipToOutline = true
+            // No photo, or not yet: their initials, as in the film player.
+            val initials = ui.text(c.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase(TR), 24, C.TEXT2, 600)
+            initials.gravity = Gravity.CENTER
+            ph.addView(initials, ui.fl(ui.match, ui.match))
             val img = ImageView(this)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             ph.addView(img, ui.fl(ui.match, ui.match))
@@ -2927,6 +3039,7 @@ class TrailerActivity : Activity() {
     /** The video and its decoder go now (on the way out), not after the page has left. */
     private fun releasePlayers() {
         handler.removeCallbacksAndMessages(null)
+        prompter.stop()
         volumeFade?.cancel()
         playerView?.player = null
         exo?.let {
@@ -2939,6 +3052,7 @@ class TrailerActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        prompter.stop()
         finder.shutdownNow()
         sourceWorker.shutdownNow()
         volumeFade?.cancel()

@@ -15,13 +15,13 @@ import java.util.concurrent.TimeUnit
  * [audio] is null when [video] already carries the sound (an HLS list or a single file).
  * [userAgent] is the one the addresses were given to; YouTube refuses them to another.
  */
-internal class TrailerSource(
+internal data class TrailerSource(
     val video: String,
     val audio: String?,
     val hls: Boolean,
     val userAgent: String,
-    /** A Turkish subtitle file (WebVTT), when the trailer has one. */
-    val turkishSubtitles: String?,
+    /** The texts it carries, for its Turkish lines ([TrailerWords]). */
+    val texts: List<TrailerText>,
     val height: Int,
     /** The video's own title on YouTube ("… Türkçe Altyazılı Fragman"): tells what it really is. */
     val title: String = "",
@@ -99,7 +99,8 @@ internal object YouTubeStreams {
     private val KEY = Regex("\"INNERTUBE_API_KEY\":\"([^\"]+)\"")
     private val VISITOR = Regex("\"VISITOR_DATA\":\"([^\"]+)\"")
 
-    private val http = OkHttpClient.Builder()
+    /** Also for a trailer's texts ([TrailerWords]): the line to YouTube is open already. */
+    internal val http = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
@@ -246,45 +247,16 @@ internal object YouTubeStreams {
             count[0]++
             if (botCheck(answer.optJSONObject("playabilityStatus"))) count[1]++
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
-            // Subtitles only if their file really has lines: YouTube sometimes gives an address whose
-            // file comes back empty, and the trailer then played with none and no Turkish one instead.
-            if (found.turkishSubtitles != null && hasLines(found.turkishSubtitles, client.userAgent)) return found
-            // None (or an empty file) from this app of YouTube's: the next ones are asked for the
-            // subtitles only, so they still come from YouTube in step with the picture.
+            if (found.texts.isNotEmpty()) return found
+            // This app of YouTube's lists no texts: the next ones are asked for them only.
             for (other in clients) {
                 if (other === client || Thread.currentThread().isInterrupted) continue
-                val more = try { player(id, other) } catch (_: Exception) { continue }
-                val subtitles = turkishSubtitles(more) ?: continue
-                if (!hasLines(subtitles, other.userAgent)) continue
-                return TrailerSource(found.video, found.audio, found.hls, found.userAgent, subtitles,
-                    found.height, found.title, found.turkishAudio, found.channel, found.endAt, found.level)
+                val texts = try { texts(player(id, other)) } catch (_: Exception) { continue }
+                if (texts.isNotEmpty()) return found.copy(texts = texts)
             }
-            return TrailerSource(found.video, found.audio, found.hls, found.userAgent, null,
-                found.height, found.title, found.turkishAudio, found.channel, found.endAt, found.level)
+            return found
         }
         return null
-    }
-
-    /** A WebVTT subtitle address whose file has at least one timed line. */
-    private fun hasLines(address: String, userAgent: String): Boolean = try {
-        http.newCall(Request.Builder().url(address).header("User-Agent", userAgent).build()).execute().use { r ->
-            if (!r.isSuccessful) return@use false
-            val text = r.body?.byteStream()?.use { it.readNBytesCompat(512 * 1024) }?.toString(Charsets.UTF_8).orEmpty()
-            "-->" in text
-        }
-    } catch (_: Exception) {
-        false
-    }
-
-    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        while (out.size() < limit) {
-            val n = read(buf, 0, minOf(buf.size, limit - out.size()))
-            if (n < 0) break
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
     }
 
     /** The visitor id YouTube gives every new browser; the player service wants one. */
@@ -381,7 +353,7 @@ internal object YouTubeStreams {
         val status = answer.optJSONObject("playabilityStatus")?.let { text(it, "status") }.orEmpty()
         if (status.isNotEmpty() && status != "OK") return null
         val data = answer.optJSONObject("streamingData") ?: return null
-        val subtitles = turkishSubtitles(answer)
+        val texts = texts(answer)
         val adaptive = items(data.optJSONArray("adaptiveFormats")).filter { text(it, "url").startsWith("https://") }
 
         val pictures = adaptive
@@ -417,17 +389,17 @@ internal object YouTubeStreams {
                 compareBy<JSONObject> { if (text(it, "mimeType").startsWith("audio/mp4")) 0 else 1 }
                     .thenByDescending { it.optLong("bitrate") }
             ).first()
-            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, subtitles, picture.optInt("height"), title, turkish.isNotEmpty(), channel, endAt, level(answer, sound))
+            return TrailerSource(text(picture, "url"), text(sound, "url"), false, userAgent, texts, picture.optInt("height"), title, turkish.isNotEmpty(), channel, endAt, level(answer, sound))
         }
 
         val list = text(data, "hlsManifestUrl")
-        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, subtitles, 0, title, channel = channel, endAt = endAt, level = level(answer, null))
+        if (list.startsWith("https://")) return TrailerSource(list, null, true, userAgent, texts, 0, title, channel = channel, endAt = endAt, level = level(answer, null))
 
         val single = items(data.optJSONArray("formats"))
             .filter { text(it, "url").startsWith("https://") && text(it, "mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
             ?: return null
-        return TrailerSource(text(single, "url"), null, false, userAgent, subtitles, single.optInt("height"), title, channel = channel, endAt = endAt, level = level(answer, single))
+        return TrailerSource(text(single, "url"), null, false, userAgent, texts, single.optInt("height"), title, channel = channel, endAt = endAt, level = level(answer, single))
     }
 
     /**
@@ -455,28 +427,9 @@ internal object YouTubeStreams {
         return if (start >= 20_000 && (length == 0L || length - start in 1..30_000)) start else 0L
     }
 
-    /** The trailer's own Turkish subtitles (not machine-made ones), as a WebVTT address. */
-    private fun turkishSubtitles(answer: JSONObject): String? {
-        val tracks = answer.optJSONObject("captions")
-            ?.optJSONObject("playerCaptionsTracklistRenderer")
-            ?.optJSONArray("captionTracks")
-        val all = items(tracks)
-        val own = all.firstOrNull {
-            text(it, "languageCode").startsWith("tr", ignoreCase = true) && text(it, "kind") != "asr"
-        }
-        // No Turkish subtitles of its own: another language's, translated to Turkish by YouTube
-        // (English first, people-made before machine-made).
-        // YouTube's own speech captions in Turkish mean the trailer speaks Turkish (dubbed): no subtitles.
-        val spokenTurkish = all.any { text(it, "kind") == "asr" && text(it, "languageCode").startsWith("tr", ignoreCase = true) }
-        val other = if (own != null || spokenTurkish) null else all.sortedWith(compareBy(
-            { if (text(it, "kind") == "asr") 1 else 0 },
-            { if (text(it, "languageCode").startsWith("en", ignoreCase = true)) 0 else 1 }
-        )).firstOrNull()
-        val track = own ?: other ?: return null
-        val base = text(track, "baseUrl")
-        if (!base.startsWith("https://")) return null
-        val clean = base.replace(Regex("[&?]fmt=[^&]*"), "").replace(Regex("[&?]tlang=[^&]*"), "")
-        val sep = if ('?' in clean) "&" else "?"
-        return clean + sep + "fmt=vtt" + (if (own == null) "&tlang=tr" else "")
-    }
+    /** Every text YouTube lists for the video; [TrailerWords] chooses. */
+    internal fun texts(answer: JSONObject): List<TrailerText> =
+        items(answer.optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")?.optJSONArray("captionTracks"))
+            .map { TrailerText(text(it, "languageCode"), text(it, "kind") == "asr", text(it, "baseUrl")) }
+            .filter { it.address.startsWith("https://") }
 }

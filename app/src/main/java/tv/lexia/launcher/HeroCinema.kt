@@ -39,8 +39,8 @@ internal class HeroCinema(
      * bands and no slow zoom, which would cut the lines at the bottom.
      */
     private val wordsInPicture: () -> Boolean = { false },
-    /** Our own subtitles may show: the trailer is not dubbed and has no Turkish words in its picture. */
-    private val captionsAllowed: () -> Boolean = { false },
+    /** How far over the foot the trailer's Turkish lines stand at least, a part of the height ([TrailerPrompter.lift]). */
+    private val captionLift: () -> Float = { 0f },
     /** The screensaver names the film itself (top-left): the logo and "OK: Detaylar" stay away. */
     private val nameShownElsewhere: () -> Boolean = { false }
 ) {
@@ -55,8 +55,6 @@ internal class HeroCinema(
     private val title = ui.text("", 34, C.TEXT, 700)
     /** The trailer's Turkish lines, only while it has the whole screen: in the bottom band, as in a cinema. */
     private val subtitles = androidx.media3.ui.SubtitleView(activity)
-    private var captionsOn = false
-    private var soundHeard = false
     private var currentCues: List<androidx.media3.common.text.Cue> = emptyList()
 
     /** The trailer has the whole screen. */
@@ -106,33 +104,10 @@ internal class HeroCinema(
         frame.addView(subtitles, ui.fl(ui.match, ui.match))
     }
 
-    /** The trailer's subtitle lines as they come. */
+    /** The trailer's Turkish lines as they come; whether they are to be seen is [TrailerPrompter]'s. */
     fun cues(list: List<androidx.media3.common.text.Cue>) {
         currentCues = list
-        subtitles.setCues(if (on && captionsOn) list else null)
-    }
-
-    /** A volume-key sound choice also chooses whether the Turkish captions are needed. */
-    fun soundHeard(heard: Boolean) {
-        soundHeard = heard
-        if (!on) return
-        val show = !heard && captionsAllowed()
-        if (show == captionsOn) return
-        captionsOn = show
-        subtitles.animate().cancel()
-        if (show) {
-            subtitles.setCues(currentCues)
-            subtitles.alpha = 0f
-            subtitles.visibility = View.VISIBLE
-            subtitles.animate().alpha(1f).setDuration(350).start()
-        } else {
-            subtitles.animate().alpha(0f).setDuration(250).withEndAction {
-                if (on && !captionsOn) {
-                    subtitles.setCues(null)
-                    subtitles.visibility = View.GONE
-                }
-            }.start()
-        }
+        if (on) subtitles.setCues(list)
     }
 
     /** The trailer's picture came (true) or went (false). */
@@ -202,16 +177,13 @@ internal class HeroCinema(
             stage.animate().cancel()
             stage.animate().scaleX(ZOOM).scaleY(ZOOM).setDuration(20_000).setInterpolator(DecelerateInterpolator()).start()
         }
-        // Our subtitles: inside the bottom band (as in a cinema), or low over a picture with no bands.
-        captionsOn = !soundHeard && captionsAllowed()
-        if (captionsOn) {
-            val h = (subtitles.parent as? View)?.height ?: 0
-            if (h > 0) subtitles.setBottomPaddingFraction((if (clear) ui.uf(56) else ui.uf(24)) / h)
-            subtitles.setCues(currentCues)
-            subtitles.alpha = 0f
-            subtitles.visibility = View.VISIBLE
-            subtitles.animate().alpha(1f).setStartDelay(1400).setDuration(600).start()
-        }
+        // Our subtitles: inside the bottom band (as in a cinema), low over a picture with no bands, or
+        // over the lines the picture itself has at its foot.
+        TrailerCaptions.place(subtitles, if (clear) ui.uf(56) else ui.uf(24), captionLift())
+        subtitles.setCues(currentCues)
+        subtitles.alpha = 0f
+        subtitles.visibility = View.VISIBLE
+        subtitles.animate().alpha(1f).setStartDelay(1400).setDuration(600).start()
         // The name sits above the band, or just above the picture's own subtitle line.
         (caption.layoutParams as? FrameLayout.LayoutParams)?.let {
             it.bottomMargin = if (clear) ui.u(64) else bandH + ui.u(20)
@@ -259,7 +231,6 @@ internal class HeroCinema(
         shade.animate().alpha(0f).setStartDelay(0).setDuration(300).withEndAction { if (!on) shade.visibility = View.GONE }.start()
         caption.animate().cancel()
         caption.animate().alpha(0f).setStartDelay(0).setDuration(300).withEndAction { if (!on) caption.visibility = View.GONE }.start()
-        captionsOn = false
         subtitles.animate().cancel()
         subtitles.animate().alpha(0f).setStartDelay(0).setDuration(250).withEndAction {
             if (!on) {

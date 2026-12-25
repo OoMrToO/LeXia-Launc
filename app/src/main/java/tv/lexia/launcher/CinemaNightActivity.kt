@@ -489,17 +489,8 @@ class CinemaNightActivity : Activity() {
             this, ui, frame, row, stage, shade,
             film = { film },
             logo = { logo.drawable?.takeIf { logo.visibility == View.VISIBLE } },
-            // A trailer not known to be dubbed or original may carry Turkish subtitles in its picture.
-            wordsInPicture = {
-                val key = trailer.where()?.first
-                val label = film?.trailers?.firstOrNull { it.key == key }?.label?.lowercase(tr).orEmpty()
-                !("dubla" in label || "orijinal" in label || "original" in label) || "altyaz" in label
-            },
-            captionsAllowed = {
-                val key = trailer.where()?.first
-                val label = film?.trailers?.firstOrNull { it.key == key }?.label?.lowercase(tr).orEmpty()
-                "dubla" !in label && "altyaz" !in label && "türkçe" !in label
-            }
+            wordsInPicture = { trailer.wordsInPicture },
+            captionLift = { trailer.captionLift }
         )
     }
 

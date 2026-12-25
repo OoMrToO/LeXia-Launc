@@ -550,18 +550,10 @@ class MainActivity : Activity() {
             veils = listOf(weatherLayer, daylight),
             film = { picks.getOrNull(pickIndex) },
             logo = { logoView.drawable?.takeIf { logoView.visibility == View.VISIBLE } },
-            // A trailer not known to be dubbed or original may carry Turkish subtitles in its picture.
-            wordsInPicture = {
-                val key = if (::heroTrailer.isInitialized) heroTrailer.where()?.first else null
-                val label = picks.getOrNull(pickIndex)?.trailers?.firstOrNull { it.key == key }?.label?.lowercase(tr).orEmpty()
-                !("dubla" in label || "orijinal" in label || "original" in label) || "altyaz" in label
-            },
-            captionsAllowed = { heroCaptionsAllowed(heroTrailer.where()?.first, picks.getOrNull(pickIndex)) },
+            wordsInPicture = { heroTrailer.wordsInPicture },
+            captionLift = { heroTrailer.captionLift },
             nameShownElsewhere = { idle }
         )
-        saverKeys.onHeardChanged = { heard ->
-            if (::heroStage.isInitialized) heroStage.soundHeard(heard)
-        }
 
         root = ui.vbox()
         root.clipChildren = false
@@ -6182,20 +6174,6 @@ class MainActivity : Activity() {
     }
 
     /**
-     * After a few seconds on a film, its picture turns into its trailer without sound; the film
-     * stays until the trailer ends (Ayarlar › Görünüm). Not on weak TVs, nor in the screensaver.
-     */
-    /**
-     * While the trailer plays the shades over the picture lighten, so it shows in full colour:
-     * only the side and the bottom behind the text stay (lighter), the vignette and the top go.
-     */
-    /** Our subtitles on the full-screen trailer: not on a dubbed one, nor one with Turkish words in its picture. */
-    private fun heroCaptionsAllowed(key: String?, p: Pick?): Boolean {
-        val label = p?.trailers?.firstOrNull { it.key == key }?.label?.lowercase(tr).orEmpty()
-        return "dubla" !in label && "altyaz" !in label && "türkçe" !in label
-    }
-
-    /**
      * Rain or snow falls only over the film at the top (or the screensaver's picture): down in the rows
      * it drew the whole screen again on every frame, just while the cards need the TV.
      */
@@ -6207,6 +6185,10 @@ class MainActivity : Activity() {
         } else weatherLayer.animate().alpha(0f).setDuration(600).withEndAction { weatherLayer.stop() }.start()
     }
 
+    /**
+     * While the trailer plays the shades over the picture lighten, so it shows in full colour:
+     * only the side and the bottom behind the text stay (lighter), the vignette and the top go.
+     */
     private fun trailerLight(on: Boolean) {
         if (!::shade.isInitialized) return
         val time = if (on) 1400L else 600L

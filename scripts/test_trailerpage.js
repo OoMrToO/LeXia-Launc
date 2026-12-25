@@ -6,6 +6,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { simulate, whole, kotlin } = require("./youtube_sim.js");
 
 const dir = path.join(__dirname, "../app/src/main/java/tv/lexia/launcher");
 const heroWeb = fs.readFileSync(path.join(dir, "HeroWeb.kt"), "utf8");
@@ -18,10 +19,8 @@ const cut = (text, a, b) => {
 const SUBS = cut(heroWeb, 'const val SUBS_JS = """', '"""');
 const FLOW = cut(heroWeb, 'const val FLOW_JS = """', '"""');
 
-/** TrailerTrim.JS with its Kotlin numbers filled in. */
-const trimSource = fs.readFileSync(path.join(__dirname, "../app/src/main/java/tv/lexia/launcher/TrailerTrim.kt"), "utf8");
-const TRIM = trimSource.slice(trimSource.indexOf('const val JS = """') + 18, trimSource.lastIndexOf('"""'))
-  .replace(/\$([A-Z]+)/g, (_, name) => trimSource.match(new RegExp(`const val ${name} = ([\\d_]+)`))[1].replace(/_/g, ""));
+const TRIM = kotlin("TrailerTrim.kt", "JS");
+const INSIDE = kotlin("TubeInside.kt", "PAGE_JS");
 
 /** The page's script as the TV loads it with [first] at [start]. */
 function pageScript(first, start) {
@@ -32,6 +31,7 @@ function pageScript(first, start) {
     .replace("${currentTrailerDubbed()}", () => "false")
     .replace("${HeroWeb.SUBS_JS}", () => SUBS)
     .replace("${HeroWeb.FLOW_JS}", () => FLOW)
+    .replace("${TubeInside.PAGE_JS}", () => INSIDE)
     .replace("${TrailerTrim.JS}", () => TRIM);
   assert.ok(!script.includes("${"), "a Kotlin value this test does not fill in");
   return script;
@@ -62,7 +62,7 @@ function open(first, start = 0, video = {}) {
     loadVideoById(v) { calls.push(["load", this.id, v]); }
     cueVideoById(v) { calls.push(["cue", this.id, v]); }
     getPlayerState() { return v.state; }
-    getVideoData() { return { author: v.author, title: v.title }; }
+    getVideoData() { return { author: v.author, title: v.title, video_id: v.id || first }; }
     getDuration() { return v.length; }
     getCurrentTime() { return v.now; }
     getPlaybackQuality() { return ""; }
@@ -76,7 +76,10 @@ function open(first, start = 0, video = {}) {
     YT: { Player },
     setInterval: (f) => { every.push(f); return every.length; }, clearInterval: () => {},
     setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: (n) => { if (timers[n - 1]) timers[n - 1] = [() => {}, 0]; },
+    addEventListener: (type, f) => { if (type === "message") ears.push(f); },
   };
+  ctx.window = ctx;
+  const ears = [];
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   return {
@@ -88,6 +91,7 @@ function open(first, start = 0, video = {}) {
     v,
     timers,
     title: () => ctx.document.title,
+    word: (data, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin })),
     tick: () => every.forEach((f) => f()),
     later: () => timers.splice(0).forEach(([f]) => f()),
   };
@@ -215,22 +219,53 @@ test("Box Office Türkiye: YouTube says nothing after the jump: told all the sam
   assert.strictEqual(q.title(), "");
 });
 
-test("the others play as they did", () => {
+test("the others play to their end: distributors, Box Office Türkiye's old videos, a card nobody told of", () => {
   for (const video of [{ author: "WarnerBrosTurkey", title: "F1 | Türkçe Alt Yazılı Fragman" }, { author: "Netflix", title: "X | Trailer" }, { author: "Box Office Türkiye", title: "Ayla - Fragman" }]) {
     const p = playing({ ...video, length: 120 });
     assert.ok(p.title().startsWith("p|"), video.title);
     assert.ok(!p.calls.some((c) => c[0] === "seek"));
     p.v.now = 100;
     assert.strictEqual(p.run("place()"), "100|120|1|0");
+    p.v.now = 119.5;
     p.tick();
-    assert.notStrictEqual(p.title(), "end");
-    p.v.now = 107;
-    p.tick();
-    assert.notStrictEqual(p.title(), "end");
-    p.v.now = 107.6;
-    p.tick();
-    assert.strictEqual(p.title() === "end", video.author === "Netflix", video.title);
+    assert.notStrictEqual(p.title(), "end", video.title);
   }
+});
+
+// kullanıcı, 24 Aralık: "bazı kanallar logo veriyo, bazı fragmanlar erken kapanıyor sonunu göremiyorum".
+test("a page's own card is left out where YouTube's end screen starts, and the bar ends there; a film under it is not cut", () => {
+  for (const [author, cutAt] of [["Netflix", 108.2], ["Apple TV", 108.2], ["WarnerBrosTurkey", 0]]) {
+    const p = playing({ author, title: "X | Trailer", length: 120 });
+    p.v.now = 100;
+    p.word("lexia|L6lmu3Sl3EI|108200");
+    p.tick();
+    assert.strictEqual(p.run("place()"), `100|${cutAt || 120}|1|0`, author);
+    p.run("seek(30)");
+    assert.strictEqual(p.v.now, cutAt ? 107.2 : 130, "skipping stays before the card");
+    p.v.now = 108.2;
+    p.tick();
+    assert.strictEqual(p.title() === "end", !!cutAt, author);
+    p.tick();
+    p.state(2);
+    assert.strictEqual(p.title() === "end", !!cutAt, "told once, and its pause is not the viewer's");
+  }
+  const p = playing({ author: "Netflix", title: "X | Trailer", length: 120 });
+  p.word("lexia|BBBBBBBBBBB|50000");
+  p.word("lexia|L6lmu3Sl3EI|50000", "https://example.com");
+  p.v.now = 100;
+  p.tick();
+  assert.strictEqual(p.run("place()"), "100|120|1|0", "another trailer's, another page's");
+});
+
+test("told before it plays: the end is right from the first moment", () => {
+  const p = open("L6lmu3Sl3EI", 0, { author: "Netflix", title: "X | Trailer", length: 120 });
+  p.apiReady();
+  p.word("lexia|in");
+  p.word("lexia|L6lmu3Sl3EI|108200");
+  p.ready();
+  p.v.now = 1;
+  p.state(1);
+  assert.strictEqual(p.run("place()"), "1|108.2|1|0");
 });
 
 test("the next trailer in the same player: its logo is passed too", () => {
@@ -247,7 +282,6 @@ test("the next trailer in the same player: its logo is passed too", () => {
 
 // kullanıcı, 24 Aralık (TV fotoğrafı): the trailer stuck, and YouTube's title, "Diğer videolar" and logo
 // stood on the screen. Against the player as it really behaves (youtube_sim.js).
-const { simulate, whole } = require("./youtube_sim.js");
 const box = () => ({ w0: { style: { top: "-20vh", height: "140vh" } }, w1: { style: { top: "-20vh" } } });
 const PLAYER = "player";
 const real = (o = {}) => simulate(pageScript("oAmCTknTA6I", 0), { boxes: box(), ...o });
@@ -617,7 +651,7 @@ test("back from the film's page (its sound had gone down with the curtain): hear
 });
 
 test("cut before the channel's own card, its last sound goes down with it; gone back, it is heard again", () => {
-  const p = real();
+  const p = real({ inside: true, end: 107600 });
   p.go(8);
   p.run("seek(98)");
   assert.ok(p.until(() => p.yt.pos > 107.6 - 1.2 && p.yt.state === 1, 5), `at ${p.yt.pos}`);
@@ -632,4 +666,49 @@ test("cut before the channel's own card, its last sound goes down with it; gone 
   p.run("play('BBBBBBBBBBB')");
   p.go(6);
   assert.strictEqual(p.yt.volume, 100, "the next one is heard");
+});
+
+// 24 Aralık: where the TV's web engine allows it, a script of LeXia's own runs inside YouTube's player (TubeInside).
+const inside = (o = {}) => real({ inside: true, ...o });
+
+test("with its words hidden inside, both boxes fit the screen from the start and stay so", () => {
+  const p = inside();
+  assert.deepStrictEqual([p.boxes.w0.style.height, p.boxes.w1.style.height], ["100vh", "100vh"]);
+  p.go(10);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.run("play('BBBBBBBBBBB')");
+  assert.deepStrictEqual([p.boxes.w0.style.height, p.boxes.w1.style.height], ["100vh", "100vh"]);
+});
+
+test("with its words hidden inside, a blink just stands for a moment, and a longer wait is back at once", () => {
+  const p = inside();
+  p.go(20);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  p.go(0.8);
+  p.yt.rate = 40;
+  p.go(8);
+  assert.ok(!p.said().includes("w"), "a blink is not covered");
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.go(4);
+  p.yt.rate = 40;
+  assert.ok(p.until(() => !p.covered(), 2));
+  p.go(3);
+  assert.strictEqual(whole(p.seen), "");
+});
+
+test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could not have them", () => {
+  const p = inside();
+  p.go(14);
+  assert.ok(!p.yt.track || !p.yt.track.languageCode);
+  p.run("tubeSubs=true;subs(player)");
+  p.go(2);
+  assert.strictEqual(p.yt.track.translationLanguage.languageCode, "tr");
+  p.run("play('BBBBBBBBBBB')");
+  p.go(6);
+  assert.ok(!p.yt.track || !p.yt.track.languageCode, "the next one starts without");
 });

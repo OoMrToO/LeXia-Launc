@@ -35,6 +35,27 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
     /** It stuck (true: YouTube's player is not to be seen) and goes on where it was (false). */
     var onWait: ((Boolean) -> Unit)? = null
 
+    /** What YouTube tells of a trailer, before it plays; and which of the lines given to [lines] is due. */
+    var onTrailer: ((id: String, facts: TrailerFacts) -> Unit)? = null
+    var onLine: ((id: String, line: Int) -> Unit)? = null
+
+    /** LeXia's own script in YouTube's frame; null when this TV's web engine is too old for it. */
+    private var tube: TubeInside? = null
+
+    /** The browser YouTube's addresses were given to. */
+    val agent: String get() = view?.settings?.userAgentString.orEmpty()
+
+    /** The Turkish lines of trailer [id]: they keep time in there, and come back through [onLine]. */
+    fun lines(id: String, lines: List<TrailerLine>) {
+        tube?.lines(id, lines)
+    }
+
+    /** LeXia could not have the lines of [id]: YouTube's own captions, as before. */
+    fun youTubesOwn(id: String) {
+        tube?.youTubesOwn(id)
+        view?.evaluateJavascript("tubeSubs=true;if(pl&&ready)subs(pl)", null)
+    }
+
     /** The trailer asked for last is there and gathers its first seconds: not one that will not open. */
     var coming = false
         private set
@@ -103,6 +124,10 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                 }
             }
         }
+        tube = TubeInside.into(w)?.also { t ->
+            t.onTrailer = { id, facts -> if (view === w) onTrailer?.invoke(id, facts) }
+            t.onLine = { id, line -> if (view === w) onLine?.invoke(id, line) }
+        }
         stage.addView(w, FrameLayout.LayoutParams(-1, -1))
         view = w
         return w
@@ -121,6 +146,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         if (view !== w) return
         stage.removeCallbacks(idleRelease)
         view = null
+        tube = null
         loaded = false
         ready = false
         val now = System.currentTimeMillis()
@@ -131,6 +157,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         onEnd = null
         onError = null
         onWait = null
+        onTrailer = null
+        onLine = null
         // Told after this call: the engine is still tearing down, a new page made inside it could go too.
         if (failed != null) stage.post(failed)
     }
@@ -154,6 +182,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         w.visibility = View.VISIBLE
         if (loaded) {
             w.evaluateJavascript("subsOn=$subtitles;go('$key',$startSec)", null)
+            // The same trailer again in the same player: YouTube does not tell it twice.
+            tube?.told(key)?.let { facts -> stage.post { onTrailer?.invoke(key, facts) } }
             return true
         }
         loaded = true
@@ -167,6 +197,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             <script>
             var subsOn=$subtitles,want={v:'$key',s:$startSec};
             ${SUBS_JS}
+            ${TubeInside.PAGE_JS}
             ${FLOW_JS}
             ${TrailerTrim.JS}
             ${PAGE_JS}
@@ -174,11 +205,6 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         """.trimIndent()
         w.loadDataWithBaseURL(Net.OLD_SITE + "/", html, "text/html", "utf-8", null)
         return true
-    }
-
-    /** The trailer's captions on or off now (off while its sound is heard, as LeXia's own captions). */
-    fun subtitles(on: Boolean) {
-        view?.evaluateJavascript("subsOn=$on;if(pl&&ready)subs(pl)", null)
     }
 
     /** The trailer's sound to [level] (0..1) over [ms]. */
@@ -198,6 +224,8 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         onEnd = null
         onError = null
         onWait = null
+        onTrailer = null
+        onLine = null
         w.evaluateJavascript("halt()", null)
         w.animate().cancel()
         if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { w.visibility = View.INVISIBLE }.start()
@@ -208,6 +236,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
         stage.removeCallbacks(idleRelease)
         val w = view ?: return
         view = null
+        tube = null
         loaded = false
         ready = false
         try {
@@ -260,14 +289,14 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
                       var d={};try{d=pl.getVideoData()||{};}catch(x){}
                       var a=String(d.author||'');var len=0,now=0;try{len=pl.getDuration();now=pl.getCurrentTime()||0;}catch(x){}
                       // What the channel puts around the trailer ([TrailerTrim]): its logo first, a card at the end.
-                      who=a;what=d.title;var tr=lexiaTrim(a,d.title,len);
+                      who=a;what=d.title;var tr=lexiaTrim(a,d.title,len,0);
                       if(!begun){begun=true;
                         // Past the logo before anything is shown; told once the film itself plays.
                         if(now<tr.from-0.3){var w=want;pl.seekTo(tr.from,true);
                           setTimeout(function(){try{if(want===w&&!said&&!flow&&pl.getPlayerState()===1)ready1(a);}catch(x){}},900);return;}}
                       ready1(a);}
                     // YouTube's own end shows its other videos: covered.
-                    else if(e.data===0){veil(true);if(said)ended();}},
+                    else if(e.data===0){if(!inside)veil(true);if(said)ended();}},
                   onError:function(e){say('e:'+e.data);}
                 }});
             }
@@ -286,15 +315,15 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
             // up to the channel's own card, else to the end but for the blink the picture melts away in.
             // The length is asked each time: YouTube knows it exactly only once the trailer plays.
             function left(){var len=0,t=0;try{len=pl.getDuration();t=pl.getCurrentTime();}catch(x){}if(!(len>10))return 99;
-              var to=lexiaTrim(who,what,len).to;return (to>0?to:len-0.4)-t;}
+              var to=lexiaTrim(who,what,len,want?ends[want.v]:0).to;return (to>0?to:len-0.4)-t;}
             function last(){clearTimeout(soon);if(!said)return;var l=left();if(l>0.05){soon=setTimeout(last,Math.max(150,l*1000));return;}
               // Its last frames go on slowly while it melts away; paused or over, YouTube would draw on it.
               try{pl.setPlaybackRate(0.25);}catch(x){}ended();}
             function ended(){said=false;over=true;flOn=false;clearInterval(tick);clearTimeout(soon);say('end');}
             function veil(on){try{document.getElementById('w').style.opacity=on?0:1;}catch(x){}}
-            function subs(p){lexiaSubs(p,subsOn);}
+            function subs(p){lexiaSubs(p,subsOn&&(!inside||tubeSubs));}
             function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
-            function go(v,s){lexiaReset(pl);said=false;begun=false;over=false;clearTimeout(soon);veil(false);subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function go(v,s){lexiaReset(pl);tubeSubs=false;said=false;begun=false;over=false;clearTimeout(soon);veil(false);subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
             function vol(t,ms){clearInterval(fading);aim=t;if(!pl||!pl.setVolume)return;if(flQuiet)flLoud=t>0;else if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
@@ -337,8 +366,9 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
               if(s===0){lexiaReset(p);return false;}
               if(flow)return true;
               var my=++flSeq;
-              // The viewer's own skip or start may take a moment; the trailer's own stop may not.
-              if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},flMine?1000:300);
+              // The viewer's own skip or start may take a moment; the trailer's own stop may not. With
+              // YouTube's words hidden inside ([TubeInside]) a short stop just stands on its picture.
+              if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},inside?(flMine?4000:1200):flMine?1000:300);
               if(s===1)flMine=false;
               return false;}
             function flStart(p){flow=0;flOn=true;flPace(p,1);flBase=flNow(p);var f=flGo;flGo=null;if(f)f();}
@@ -352,7 +382,7 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
               if(!flQuiet){flQuiet=true;flLoud=false;try{flLoud=!p.isMuted();p.mute();}catch(x){}}
               flGather(p);}
             function flGather(p){flow=1;var my=++flSeq,n=0,run=false,back=false;
-              function again(){var to=Math.max(flBase,flAt-4.7);back=flAt-to<1;try{p.seekTo(to,true);}catch(x){}}
+              function again(){var to=Math.max(flBase,flAt-(inside?0.3:4.7));back=flAt-to<1;try{p.seekTo(to,true);}catch(x){}}
               again();flPace(p,0.25);try{p.playVideo();}catch(x){}
               (function look(){if(my!==flSeq)return;var plays=flState(p)===1,t=flNow(p),a=flAhead(p,flAt);
                 // Its clock may still tell the old place just after the jump back.
@@ -453,9 +483,9 @@ internal class HeroWeb(private val activity: Activity, private val stage: FrameL
          * picture does not move (a 16:9 trailer fills a 16:9 screen either way). Each new trailer
          * starts tall again (`go`), so its title is not seen.
          */
-        const val SUBS_JS = """var subTries=0,fitSeq=0,fitDue=false,calm=true;
+        const val SUBS_JS = """var subTries=0,fitSeq=0,fitDue=false,calm=true,inside=false;
             function lexiaBoxes(){return [document.getElementById&&document.getElementById('w')];}
-            function fitSet(on){try{var l=lexiaBoxes();for(var i=0;i<l.length;i++){var e=l[i];if(!e)continue;e.style.top=on?'0':'-20vh';e.style.height=on?'100vh':'140vh';}}catch(x){}}
+            function fitSet(on){if(inside)on=true;try{var l=lexiaBoxes();for(var i=0;i<l.length;i++){var e=l[i];if(!e)continue;e.style.top=on?'0':'-20vh';e.style.height=on?'100vh':'140vh';}}catch(x){}}
             function fit(on){var my=++fitSeq;if(!on){fitDue=false;fitSet(false);return;}
               setTimeout(function(){if(my!==fitSeq)return;fitDue=true;if(calm)fitSet(true);},3500);}
             function subsOff(p){fit(false);try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
