@@ -129,7 +129,6 @@ class Prefs(ctx: Context) {
     var heroTrailerSound: Boolean get() = bool("heroTrailerSound", true); set(v) = putBool("heroTrailerSound", v)
     var ambience: Boolean get() = bool("ambience", true); set(v) = putBool("ambience", v)
     /** "Şu an sinemalarda" and "Yakında vizyonda" rows. */
-    var cinema: Boolean get() = bool("cinema", true); set(v) = putBool("cinema", v)
     /** Chosen city; empty means detect from the connection. */
     var city: String get() = str("city"); set(v) = putStr("city", v)
     var cityLat: Float get() = p.getFloat("lat", 0f); set(v) = p.edit().putFloat("lat", v).apply()
@@ -261,6 +260,11 @@ class Prefs(ctx: Context) {
                 set.add("cont")
                 p.edit().putStringSet("hiddenRows", HashSet(set)).putBoolean("contRowAdded", true).apply()
             }
+            // "Sinema köşesi" was kept apart from the rows it hides: it is the same two rows now, once.
+            if (!bool("cinema", true)) {
+                set += listOf("cinema", "soon")
+                p.edit().putStringSet("hiddenRows", HashSet(set)).remove("cinema").apply()
+            }
             return set
         }
         set(v) = p.edit().putStringSet("hiddenRows", HashSet(v)).apply()
@@ -381,8 +385,6 @@ class Prefs(ctx: Context) {
         // Old choices ("Max", "BluTV") read as today's name ("HBO Max").
         get() = HashSet((p.getStringSet("platforms", emptySet()) ?: emptySet()).map { PlatformCatalog.canonical(it) ?: it })
         set(v) = p.edit().putStringSet("platforms", HashSet(v)).apply()
-    /** The build whose "Yenilikler" card was already liked or disliked. */
-    var votedBuild: Int get() = int("votedBuild", 0); set(v) = putInt("votedBuild", v)
     /** Larger text everywhere, for reading from across the room. */
     var bigText: Boolean get() = bool("bigText", false); set(v) = putBool("bigText", v)
     /** Ayarlar › Görünüm › Yazı boyutu: 0 Küçük, 1 Normal, 2 Büyük, 3 Çok büyük (the old "Büyük yazı" is 2). */
@@ -650,10 +652,6 @@ class Prefs(ctx: Context) {
     var setupStarted: Boolean get() = bool("setupStarted", false); set(v) = putBool("setupStarted", v)
     var setupDone: Boolean get() = bool("setupDone", false); set(v) = putBool("setupDone", v)
 
-    /** Last build whose "what's new" card was shown; 0 on a fresh install. */
-    var seenBuild: Int get() = int("seenBuild", 0); set(v) = putInt("seenBuild", v)
-    /** Fingerprint of the last "what's new" list shown, so the same list is not shown twice. */
-    var seenNews: String get() = str("seenNews"); set(v) = putStr("seenNews", v)
     /** Day this TV last said "I'm on" to the site (yyyy-MM-dd), so it counts once a day. */
     var pingDay: String get() = str("pingDay"); set(v) = putStr("pingDay", v)
     /** Week ("2026-W46") and month ("2026-11") this TV was last counted in. */
@@ -710,7 +708,6 @@ class Prefs(ctx: Context) {
     /** The owner's message already shown as a card (its id). */
     var remoteSeen: String get() = str("remoteSeen"); set(v) = putStr("remoteSeen", v)
 
-    /** Notices already seen in the bell panel. */
     /** Notice kinds turned off in Ayarlar › Bildirimler ("ep", "new", "rel", "soon", "plat", "now", "night", "listold"). */
     var noticeOff: Set<String>
         get() = HashSet(p.getStringSet("noticeOff", emptySet()) ?: emptySet())
@@ -720,14 +717,13 @@ class Prefs(ctx: Context) {
     var noticesTold: Set<String>
         get() = HashSet(p.getStringSet("noticesTold", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticesTold", HashSet(v)).apply()
-    var noticesRead: Set<String>
-        get() = HashSet(p.getStringSet("noticesRead", emptySet()) ?: emptySet())
-        set(v) = p.edit().putStringSet("noticesRead", HashSet(v)).apply()
+    /** The same since #294, as JSON {what it is about: when} ([NoticeLog]); kept a month. */
+    var noticeToldAt: String get() = str("noticeToldAt"); set(v) = putStr("noticeToldAt", v)
 
-    /** Notices put away in the bell ("Bunu gizle", "Temizle"), as JSON {id: when}; kept a month. */
+    /** Notices put away in the bell ("Bunu gizle", "Temizle"), as JSON {what it is about: when}; kept a month. */
     var noticeHidden: String get() = str("noticeHidden"); set(v) = putStr("noticeHidden", v)
 
-    /** When each notice was first seen in the bell, as JSON {id: when}: read ones go after three days. */
+    /** When each thing was first seen in the bell, as JSON {what it is about: when} ([NoticeLog]). */
     var noticeSeenAt: String get() = str("noticeSeenAt"); set(v) = putStr("noticeSeenAt", v)
 
     /** Platforms whose "yeni yapım" notices are turned off from the bell (e.g. "MUBI"). */

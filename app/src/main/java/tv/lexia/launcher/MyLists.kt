@@ -68,7 +68,7 @@ object MyLists {
         val prefs = Prefs(a)
         val lists = prefs.myLists
         if (lists.isEmpty()) {
-            Glass.toast(a, "Henüz listen yok. Film sayfasında “Listeme ekle”yi basılı tut.")
+            Glass.toast(a, "Henüz listen yok. Film sayfasında “Listeme ekle”ye basılı tutunca yapılır.")
             return
         }
         Dialogs.list(a, "Listelerim", lists.map { it.first to count(it.second) }, icon = R.drawable.ic_check) { i ->

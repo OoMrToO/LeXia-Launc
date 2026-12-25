@@ -40,10 +40,10 @@ object ExitReason {
             if (e.timestamp <= p.exitSeen) return
             p.exitSeen = e.timestamp
             val what = when (e.reason) {
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> "Yerel kod çöktü"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "LeXia'nın bir parçası çöktü"
                 ApplicationExitInfo.REASON_ANR -> "Sayfa yanıt vermedi (donma)"
                 ApplicationExitInfo.REASON_LOW_MEMORY -> "Bellek yetmedi"
-                else -> "Fazla kaynak kullanıldı"
+                else -> "TV'yi fazla zorladı"
             }
             val time = SimpleDateFormat("d MMMM HH:mm", Locale("tr", "TR")).format(Date(e.timestamp))
             val about = e.description.orEmpty()

@@ -79,6 +79,43 @@ class BellCardTest {
     private fun cut(texts: List<TextView>) =
         texts.filter { t -> t.layout?.let { l -> (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } } == true }.map { it.text.toString() }
 
+    /** What a page cuts off [v] once it has grown by [lift] under the remote: nothing up to the page itself. */
+    private fun cutOff(v: View, lift: Float, page: View): List<String> {
+        val dx = v.width * (lift - 1) / 2
+        val dy = v.height * (lift - 1) / 2
+        var l = v.left - dx; var t = v.top - dy; var r = v.right + dx; var b = v.bottom + dy
+        val out = ArrayList<String>()
+        var p = v.parent as? ViewGroup
+        while (p != null && p !== page) {
+            val pads = p.clipToPadding && (p.paddingLeft or p.paddingTop or p.paddingRight or p.paddingBottom) != 0
+            if (pads && (l < p.paddingLeft || t < p.paddingTop || r > p.width - p.paddingRight || b > p.height - p.paddingBottom))
+                out += "${p.javaClass.simpleName} at its room: $l..$r of ${p.paddingLeft}..${p.width - p.paddingRight}"
+            if ((p.parent as? ViewGroup)?.clipChildren == true && (l < 0 || t < 0 || r > p.width || b > p.height))
+                out += "${p.javaClass.simpleName} at its edge: $l..$r of 0..${p.width}"
+            l += p.left; r += p.left; t += p.top; b += p.top
+            p = p.parent as? ViewGroup
+        }
+        return out
+    }
+
+    private fun until(what: () -> Boolean) { for (i in 1..200) { if (what()) return; Thread.sleep(25); idle(25) } }
+
+    private fun rowOf(root: View, name: String) =
+        generateSequence(words(root).first { it.text.toString() == name } as View) { it.parent as? View }.first { it.isFocusable }
+
+    /** The chosen row's white plate was cut at both ends, and its line ended in "n…" (25 Aralık). */
+    @Test fun theBoxesAtTheTopAreWholeAndTrue() {
+        val (home, a) = home()
+        a.call("openNotices")
+        until { words(a.view("menu")).any { it.text.startsWith("Bu hafta") || it.text.startsWith("Bugün") || it.text.startsWith("Vizyonda") } }
+        idle(1_500)
+        val bell = a.view("menu")
+        for (name in listOf("Takvim", "Hafta sonu", "Platformlar")) assertEquals(name, emptyList<String>(), cutOff(rowOf(bell, name), 1.08f, bell))
+        assertEquals(emptyList<String>(), cut(words(bell)))
+        a.finish()
+        home.pause().stop().destroy()
+    }
+
     /** In İzlediklerim, played [days] ago. */
     private fun played(vararg titles: Pair<Pick, Int>) = WatchHistory::class.java.getDeclaredMethod("write", List::class.java).apply { isAccessible = true }
         .invoke(WatchHistory(app), titles.map { (p, days) -> WatchHistory.Entry(p, System.currentTimeMillis() - days * day, 0L) })
@@ -112,7 +149,7 @@ class BellCardTest {
         assertEquals(emptyList<String>(), cut(texts).filter { "bölüm" in it })
         // Whichever day of the week it is.
         val kicker = texts.first { "10. sezon 13. bölüm  ·  " in it.text }
-        val room = (kicker.parent as View).width
+        val room = 552 - 2 * 26
         for (d in listOf("Pazartesi", "Çarşamba", "Perşembe", "Cumartesi", "28 Haz"))
             assertTrue(d, Layout.getDesiredWidth("10. sezon 13. bölüm  ·  $d", kicker.paint) <= room)
         a.finish()
@@ -164,7 +201,7 @@ class BellCardTest {
         assertTrue("${rows.map { it.text }}", rows.any { it.text.toString() == "10. sezon 13. bölüm izlenmiş sayılır" })
         assertTrue(rows.none { it.text.startsWith("Hepsini") })
         generateSequence(rows.first { it.text.toString() == "Bunu başka yerde izledim" } as View) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick()
-        idle(400)
+        until { words(bell).any { "10. sezon 14. bölüm" in it.text } }
         // The card is the next episode's day now; the home screen's row has let it go; the record knows it.
         assertTrue("${words(bell).map { it.text }}", words(bell).any { "10. sezon 14. bölüm" in it.text })
         assertTrue(store.isFinished("tt550011:10:13"))

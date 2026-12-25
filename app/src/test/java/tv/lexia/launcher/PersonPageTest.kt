@@ -59,6 +59,31 @@ class PersonPageTest {
         }
     }
 
+    /** Seven posters end where the photo above them ends; an eighth of the page was empty beside them (25 Aralık). */
+    @Test fun aFullRowEndsUnderThePhoto() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Net.onlyHosts = listOf("http://127.0.0.1:9")
+        try {
+            ActivityScenario.launch<PersonActivity>(Intent(app, PersonActivity::class.java).putExtra("name", "Nuri Bilge Ceylan")).use { scenario ->
+                fun settle(n: Int = 20) = repeat(n) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)) }
+                scenario.onActivity { a ->
+                    settle()
+                    val films = Pick.all(org.json.JSONArray((1..9).joinToString(",", "[", "]") { """{"id":$it,"type":"movie","title":"Film $it","poster":"/a$it.jpg"}""" }))
+                    PersonActivity::class.java.getDeclaredMethod("show", List::class.java).apply { isAccessible = true }.invoke(a, films)
+                    a.window.decorView.findFocus()?.clearFocus()
+                    settle()
+                    fun box(v: View) = android.graphics.Rect().also { v.getDrawingRect(it); (a.window.decorView as ViewGroup).offsetDescendantRectToMyCoords(v, it) }
+                    val posters = all(a.window.decorView).filter { it.getTag(R.id.lexia_pick) != null }.map { box(it) }
+                    val row = posters.filter { it.top == posters[0].top }
+                    check(row.size == 7) { "${row.size} in a row" }
+                    val photo = box(PersonActivity::class.java.getDeclaredField("photo").apply { isAccessible = true }.get(a) as View)
+                    check(kotlin.math.abs(row.last().right - photo.right) <= 6) { "the row ends at ${row.last().right}, the photo at ${photo.right}" }
+                    check(row.last().bottom <= 990) { "their names stand on the first screen: ${row.last().bottom}" }
+                }
+            }
+        } finally { Net.onlyHosts = null; Img.clear() }
+    }
+
     /** Coming late, with the rows already up, it stood at its whole light behind them until the next step down (25 Aralık). */
     @Test fun aLatePictureComesAsDimAsTheRowsNeed() {
         val app = ApplicationProvider.getApplicationContext<Application>()

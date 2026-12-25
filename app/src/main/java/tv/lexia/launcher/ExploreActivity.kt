@@ -654,9 +654,9 @@ class ExploreActivity : Activity() {
     private fun openMoreMenu() {
         if (isFinishing) return
         val acts = ArrayList<Pair<Pair<String, String>, () -> Unit>>()
-        acts.add(("Rastgele" to "Seçimine göre bir yapım") to { randomPick() })
+        acts.add(("Rastgele" to if (kind == "tv") "Seçimlerine uyan bir dizi seçer" else "Seçimlerine uyan bir film seçer") to { randomPick() })
         // Kendi listeler: one opens here as a grid, like a ready-made search.
-        acts.add(("Listelerim" to "") to {
+        acts.add(("Listelerim" to "Kendi yaptığın listeler") to {
             MyLists.browse(this) { name, items ->
                 smart = name to items
                 buildFilters()
@@ -665,12 +665,12 @@ class ExploreActivity : Activity() {
             }
         })
         // Afiş duvarı: the same list as large posters, on its own page.
-        acts.add(("Afiş duvarı" to "") to { PosterWallActivity.open(this, kind == "tv") })
+        acts.add(("Afiş duvarı" to "Aynı yapımlar, büyük afişlerle") to { PosterWallActivity.open(this, kind == "tv") })
         // Trailers of what is shown, one after another, in LeXia's own player.
         if (prefs.trailerInApp) {
             // One press, no list to choose: trailers in the owner's taste, one after another.
-            acts.add(("Fragman akışı" to "Zevkine göre, ardı ardına") to { startFlow() })
-            acts.add(("Fragman maratonu" to "") to { chooseMarathon() })
+            acts.add(("Fragman akışı" to "Zevkine göre, arka arkaya") to { startFlow() })
+            acts.add(("Fragman maratonu" to "Konusunu sen seç") to { chooseMarathon() })
         }
         Dialogs.list(this, "Keşfet", acts.map { it.first }, icon = R.drawable.ic_compass) { i -> acts.getOrNull(i)?.second?.invoke() }
     }
@@ -754,7 +754,7 @@ class ExploreActivity : Activity() {
 
     private fun randomPick() {
         val candidates = (if (filtering()) all.filter { matches(it) } else all.filter { ofKind(it) }).filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-        if (candidates.isEmpty()) { Glass.toast(this, "Mevcut seçimde rastgele öneri bulunamadı"); return }
+        if (candidates.isEmpty()) { Glass.toast(this, "Bu seçimlere uyan yapım yok, birini gevşet"); return }
         // Films: Sinema Gecesi picks one from this choice (Listem's other films stay out); series keep
         // the film page's "Başka öner".
         if (kind == "tv") Surprise.start(this, candidates, "Keşfet seçimlerine göre")
@@ -806,14 +806,14 @@ class ExploreActivity : Activity() {
             "Puan" to if (minScore > 0) "IMDb ${minScore.toInt()} ve üstü" else "Tüm puanlar",
             "Durum" to stateName(),
             "Sırala" to sortName(),
-            "Yerli / yabancı" to when (origin) { "local" -> "Yerli listesi"; "foreign" -> "Yerli listesi dışında"; else -> "Tümü" },
+            "Yerli / yabancı" to when (origin) { "local" -> "Yalnızca yerli"; "foreign" -> "Yalnızca yabancı"; else -> "Tümü" },
             "Yapım ülkesi" to (country.takeIf { it.isNotEmpty() }?.let { countryName(it) } ?: "Tüm ülkeler"),
             "Oyuncu" to actor.ifEmpty { "Tüm oyuncular" },
             "Yönetmen" to director.ifEmpty { "Tüm yönetmenler" },
             "Dil" to (language.takeIf { it.isNotEmpty() }?.let { languageName(it) } ?: "Tüm diller"),
             "Kalite" to if (only4k) "Yalnızca 4K" else "Tümü",
             // What "Akıllı bul" was: ready-made searches, now inside Süz (one button less on the page).
-            "Hazır seçimler" to (smart?.first ?: "Bu akşam kısa, 8+ bilim kurgu…")
+            "Hazır seçimler" to (smart?.first ?: if (kind == "tv") "Az bilinenler, komediler, yerliler…" else "Kısa filmler, az bilinenler, komediler…")
         )
         Dialogs.list(this, "Süz", rows, subtitle = if (kind == "tv") "Diziler" else "Filmler", icon = R.drawable.ic_search) { i ->
             if (i == rows.lastIndex) chooseSmart() else openFilter(i, reopen = true)
@@ -878,7 +878,7 @@ class ExploreActivity : Activity() {
                         state = v[it]; apply()
                     }
                 }
-                7 -> Dialogs.chooseOne(this, "Yerli / yabancı", listOf("Tümü", "Yerli listesinde", "Yerli listesi dışında"), listOf("", "local", "foreign").indexOf(origin).coerceAtLeast(0)) { origin = listOf("", "local", "foreign")[it]; apply() }
+                7 -> Dialogs.chooseOne(this, "Yerli / yabancı", listOf("Tümü", "Yalnızca yerli", "Yalnızca yabancı"), listOf("", "local", "foreign").indexOf(origin).coerceAtLeast(0)) { origin = listOf("", "local", "foreign")[it]; apply() }
                 8 -> {
                     val codes = listOf("", "TR", "US", "GB", "FR", "DE", "IT", "ES", "JP", "KR", "IN", "CA", "AU")
                     val names = listOf("Tüm ülkeler", "Türkiye", "ABD", "Birleşik Krallık", "Fransa", "Almanya", "İtalya", "İspanya", "Japonya", "Güney Kore", "Hindistan", "Kanada", "Avustralya")
@@ -955,13 +955,13 @@ class ExploreActivity : Activity() {
         options.add(Triple("Az bilinen ama çok iyi gerilimler", "Az oy almış, puanı yüksek", { pg ->
             TmdbDiscover.discover(kind, pg, mapOf("vote_average.gte" to "7.2", "vote_count.gte" to "150", "vote_count.lte" to "1500", "sort_by" to "vote_average.desc"), genre = if (tv) "Suç" else "Gerilim")
         }))
-        options.add(Triple("Kafa yormayan komediler", "Hafif, keyifli", { pg -> TmdbDiscover.discover(kind, pg, good + ("sort_by" to "popularity.desc"), genre = "Komedi") }))
-        options.add(Triple("Duygusal ${noun}ler", "Dram, iyi bir hikâye", { pg -> TmdbDiscover.discover(kind, pg, good + ("sort_by" to "popularity.desc"), genre = "Dram") }))
+        options.add(Triple("Kafa yormayan komediler", "En sevilen komediler", { pg -> TmdbDiscover.discover(kind, pg, good + ("sort_by" to "popularity.desc"), genre = "Komedi") }))
+        options.add(Triple("Duygusal ${noun}ler", "En sevilen dramlar", { pg -> TmdbDiscover.discover(kind, pg, good + ("sort_by" to "popularity.desc"), genre = "Dram") }))
         options.add(Triple("Ailece izlemelik", "Animasyon ve aile", { pg -> TmdbDiscover.discover(kind, pg, good + ("sort_by" to "popularity.desc"), genre = "Aile") }))
-        options.add(Triple("Tüm zamanların en iyileri", "En çok oy alanlar arasında en yüksek puanlılar", { pg ->
+        options.add(Triple("Tüm zamanların en iyileri", "En az 5 bin oy almış, en yüksek puanlılar", { pg ->
             TmdbDiscover.discover(kind, pg, mapOf("vote_count.gte" to "5000", "sort_by" to "vote_average.desc"))
         }))
-        options.add(Triple("Yerli yapımlar", "Türkiye'den, en sevilenler", { pg ->
+        options.add(Triple("Yerli yapımlar", "Türkiye'nin en sevilenleri", { pg ->
             TmdbDiscover.discover(kind, pg, mapOf("with_origin_country" to "TR", "vote_count.gte" to "30", "sort_by" to "popularity.desc"))
         }))
         Dialogs.list(this, "Akıllı bul", options.map { it.first to it.second }, if (tv) "Diziler" else "Filmler", R.drawable.ic_dice) { i ->

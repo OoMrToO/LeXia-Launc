@@ -56,6 +56,7 @@ class SetupActivity : Activity() {
         page = ui.vbox()
         page.gravity = Gravity.CENTER_HORIZONTAL
         page.clipChildren = false
+        page.clipToPadding = false
         // One glass card a step, like the home guide's cards.
         page.background = ui.glass(C.GLASS, D.PANEL, 2)
         page.setPadding(ui.u(90), ui.u(56), ui.u(90), ui.u(64))
@@ -226,7 +227,7 @@ class SetupActivity : Activity() {
                 setTexts(
                     R.drawable.ic_heart, "Ne tür filmler seversin?",
                     "Birkaç tür seç; ana ekrandaki öneriler ve “Sana göre” satırları ilk günden onlarla başlar. " +
-                        "Sonra Ayarlar › Ana ekran › Sevdiğin türler'den değiştirebilirsin."
+                        "Sonra Ayarlar › Zevkin ve platformların'dan değiştirebilirsin."
                 )
                 buttons.addView(genreGrid())
             }

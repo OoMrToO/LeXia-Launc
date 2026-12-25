@@ -73,7 +73,8 @@ internal object PageLook {
             d?.setBounds(0, 0, ui.u(28), ui.u(28))
             b.setCompoundDrawables(d, null, null, null)
         }
-        b.minWidth = ui.u(260)
+        // (With a mark no least width: the word would stand in the middle and leave its mark at the edge.)
+        if (icon == 0) b.minWidth = ui.u(260)
         return b
     }
 

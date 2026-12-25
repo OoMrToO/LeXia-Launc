@@ -49,8 +49,13 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
     class News(
         val kind: String, val id: String, val pick: Pick, val title: String, val tag: String, val sub: String,
         val badge: String, val unit: String = "", val days: Int? = null, val episode: String = "",
-        val trailer: EpisodeTrailers.Found? = null, val video: String = "", val waiting: List<Ep> = emptyList()
-    )
+        val trailer: EpisodeTrailers.Found? = null, val video: String = "", val waiting: List<Ep> = emptyList(),
+        /** Only good to know (next week's episode): in the bell, without calling the owner to it. */
+        val quiet: Boolean = false
+    ) {
+        /** Where the owner is in it ("2. bölümü bitirdin"). */
+        var left = ""
+    }
 
     /** New episodes of a series watched up to date: [next] to watch, [count] of them. */
     class Fresh(val next: Ep, val count: Int) {
@@ -265,6 +270,8 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
                         "${coming.season}. sezon", number(left), unit(left), left))
             }
         }
+        val at = BellWords.left(place)
+        for (n in news) n.left = at
         return news
     }
 
@@ -304,7 +311,8 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         return News("ep", "ep:${p.key}:${n.date}:${stage(left)}", p,
             (if (tonight) "Bu akşam ${what.lowercase(TR)}: " else ahead(left, what.lowercase(TR))) + p.title, what.uppercase(TR),
             Ep.of(n)?.label ?: what, if (tonight) "BU AKŞAM" else number(left), unit(left), left,
-            waiting = if (left == 0) listOfNotNull(Ep.of(n)) else emptyList())
+            waiting = if (left == 0) listOfNotNull(Ep.of(n)) else emptyList(),
+            quiet = left > 0 && n.kind != "premiere" && n.kind != "finale")
     }
 
     private fun number(d: Int) = when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" }
@@ -327,7 +335,7 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         private val EPISODE_ID = Regex("^(.+):\\d+:\\d+$")
         private val TR = java.util.Locale("tr", "TR")
 
-        /** A countdown's id changes at a week and at each of the last three days, so it comes back new then. */
+        /** A countdown's id changes as its day comes near; it is told once and again on the day ([NoticeLog.about]). */
         fun stage(d: Int) = if (d <= 3) "$d" else "w"
 
         fun ahead(d: Int, what: String) = when (d) {

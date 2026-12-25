@@ -45,7 +45,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.Video
-import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.LeXiaFonts
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -89,19 +89,19 @@ internal fun LeXiaEpisodeList(controller: PlayerRuntimeController, modifier: Mod
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Heading("BÖLÜMLER")
             Box(Modifier.weight(1f))
-            if (rows.isNotEmpty()) Text("${rows.size} bölüm", style = TextStyle(fontFamily = InterFamily, fontSize = 12.sp, color = Dim), modifier = Modifier.padding(bottom = 6.dp))
+            if (rows.isNotEmpty()) Text("${rows.size} bölüm", style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 12.sp, color = Dim), modifier = Modifier.padding(bottom = 6.dp))
         }
         if (seasons.size > 1 && season != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (season != seasons.first()) Text("◂", style = TextStyle(fontSize = 13.sp, color = Dim), modifier = Modifier.padding(end = 8.dp))
             Text(
                 if (season == 0) "Özel bölümler" else "$season. Sezon",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent), modifier = Modifier.padding(end = 8.dp)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent), modifier = Modifier.padding(end = 8.dp)
             )
             if (season != seasons.last()) Text("▸", style = TextStyle(fontSize = 13.sp, color = Dim))
         }
         if (rows.isEmpty()) Text(
             if (state.isLoadingEpisodes) "Bölümler geliyor…" else "Bölüm listesi şu an gelmedi.",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = Color.White.copy(alpha = 0.85f)),
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.85f)),
             modifier = Modifier.focusRequester(rest).focusable().padding(start = 16.dp, top = 8.dp)
         )
         else LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -164,7 +164,7 @@ private fun EpisodeRow(line: EpisodeLine, accent: Color, focus: FocusRequester?,
             if (!line.video.thumbnail.isNullOrBlank()) AsyncImage(line.video.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (line.out) 1f else 0.45f)
             else Text(
                 "${line.video.episode ?: ""}", modifier = Modifier.align(Alignment.Center),
-                style = TextStyle(fontFamily = InterFamily, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f))
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.5f))
             )
             // How far it was watched: a line in the film's colour at the picture's foot.
             if (line.part > 0.02f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.5f))) {
@@ -174,16 +174,16 @@ private fun EpisodeRow(line: EpisodeLine, accent: Color, focus: FocusRequester?,
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
             Text(
                 line.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
             )
             if (line.note.isNotEmpty()) Text(
                 line.note, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, color = ink.copy(alpha = 0.6f))
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, color = ink.copy(alpha = 0.6f))
             )
         }
         if (line.playing) Text(
             "Oynuyor", modifier = Modifier.padding(end = 8.dp),
-            style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (focused) Ink2.copy(alpha = 0.7f) else accent)
+            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (focused) Ink2.copy(alpha = 0.7f) else accent)
         )
     }
 }

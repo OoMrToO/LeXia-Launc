@@ -190,6 +190,9 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
         return true
     }
 
+    /** The controls stay: the player takes them away three seconds of real time after the last key, which on a busy machine is any moment. */
+    fun stay() { (controller.javaClass.methods.first { it.name.startsWith("getHideControlsJob") }.invoke(controller) as kotlinx.coroutines.Job?)?.cancel() }
+
     fun key(k: Int) { for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) page.dispatchKeyEvent(KeyEvent(a, k)) }
 
     fun shot(): Bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { page.window.decorView.draw(Canvas(it)) }

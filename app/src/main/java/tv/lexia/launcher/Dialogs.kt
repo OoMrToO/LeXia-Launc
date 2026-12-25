@@ -165,19 +165,8 @@ object Dialogs {
     fun chooseOne(a: Activity, title: String, items: List<String>, current: Int, done: (Int) -> Unit) =
         list(a, title, items.map { it to "" }, current = current, done = done)
 
-    fun confirm(a: Activity, title: String, message: String, done: () -> Unit) {
-        val (d, ui, card) = sheet(a, 0, title, message)
-        val bar = ui.hbox()
-        val yes = ui.pill("Evet", 64, 23, primary = true)
-        val no = ui.pill("Vazgeç", 64, 23)
-        yes.setOnClickListener { d.dismiss(); done() }
-        no.setOnClickListener { d.dismiss() }
-        bar.addView(yes)
-        bar.addView(no)
-        (no.layoutParams as? LinearLayout.LayoutParams)?.rightMargin = 0
-        card.addView(bar, ui.ll(ui.wrap, ui.wrap, left = 24, top = 34))
-        show(d, card, yes)
-    }
+    fun confirm(a: Activity, title: String, message: String, done: () -> Unit) =
+        message(a, title, message, "Evet", "Vazgeç", onPrimary = done)
 
     /**
      * The LeXia list window: an optional icon and a title, a quiet line under it, then one row per
@@ -219,7 +208,16 @@ object Dialogs {
                 row.addView(marks, ui.ll(0, ui.wrap, weight = 1f))
             } else row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
             val v = ui.text(r.second, 23, C.TEXT3, 500)
-            if (r.second.isNotEmpty()) row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 20))
+            v.maxLines = 1
+            v.ellipsize = TextUtils.TruncateAt.END
+            if (r.second.isNotEmpty()) {
+                // A long value gives way, never the row's name (as wide as it stands under the remote).
+                t.typeface = ui.font(600)
+                val room = ui.u(if (i == current) 540 else 588) - t.paint.measureText(r.first).toInt() - ui.u(8)
+                t.typeface = ui.font(500)
+                v.maxWidth = maxOf(room, ui.u(200))
+                row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 20))
+            }
             val check = ImageView(a)
             check.setImageResource(R.drawable.ic_check)
             check.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
@@ -321,22 +319,29 @@ object Dialogs {
         show(d, card, focus)
     }
 
-    /** A full-screen window with the dark glass card in the middle and its heading. */
-    private fun sheet(a: Activity, icon: Int, title: String, subtitle: String, wide: Boolean = false): Triple<Dialog, Ui, LinearLayout> {
-        val ui = Ui(a)
-        val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
-        val root = FrameLayout(a)
-        // Frosted glass behind the window, as on Apple TV: the page blurred, then dimmed.
-        // Dim at once; the blurred page comes a frame later (copied by the graphics chip, no freeze).
+    /**
+     * Frosted glass behind a window, as on Apple TV: the page blurred, then dimmed. Dim at once; the blurred page
+     * comes a frame later (copied by the graphics chip, no freeze) and gives [glass] its own light.
+     */
+    internal fun frost(a: Activity, root: View, glass: LiquidGlass? = null) {
         root.background = ColorDrawable(Color.argb(150, 0, 0, 0))
         Fx.blurWindow(a, 16, 3) { blur ->
-            if (blur != null) root.background = android.graphics.drawable.LayerDrawable(
+            if (blur == null) return@blurWindow
+            root.background = android.graphics.drawable.LayerDrawable(
                 arrayOf(
                     android.graphics.drawable.BitmapDrawable(a.resources, blur),
                     ColorDrawable(Color.argb(125, 0, 0, 0))
                 )
             )
+            glass?.film = Fx.accent(blur)
         }
+    }
+
+    /** A full-screen window with the dark glass card in the middle and its heading. */
+    private fun sheet(a: Activity, icon: Int, title: String, subtitle: String, wide: Boolean = false): Triple<Dialog, Ui, LinearLayout> {
+        val ui = Ui(a)
+        val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val root = FrameLayout(a)
         root.setOnClickListener { d.dismiss() }
         val card = ui.vbox()
         card.isClickable = true
@@ -345,6 +350,7 @@ object Dialogs {
         // Liquid Glass: the light on its rim glides as the remote moves.
         val glass = ui.glass(Color.parseColor("#F21C1C21"), D.PANEL, 2)
         card.background = glass
+        frost(a, root, glass)
         card.elevation = ui.uf(40)
         card.setPadding(ui.u(50), ui.u(56), ui.u(50), ui.u(46))
         val head = ui.hbox()

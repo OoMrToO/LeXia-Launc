@@ -159,7 +159,8 @@ fun LeXiaSkipButton(
         visible = isVisible,
         enter = fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
         exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
-        modifier = modifier
+        // In line with the film's name and the bar, which begin at 56.
+        modifier = modifier.padding(start = 56.dp - com.nuvio.tv.ui.theme.NuvioTheme.spacing.xxl)
     ) {
         Card(
             onClick = onSkip,
@@ -234,7 +235,9 @@ fun LeXiaSkipButton(
                         text = lexiaSkipLabel(lastType, targetsPostCredits),
                         color = if (isFocused) Color(0xFF0B0B0D) else Color.White,
                         fontSize = 16.sp,
+                        fontFamily = com.nuvio.tv.LeXiaFonts.Inter,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        letterSpacing = 0.sp,
                         modifier = Modifier.padding(start = 10.dp)
                     )
                 }

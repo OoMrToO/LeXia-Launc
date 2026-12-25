@@ -332,7 +332,7 @@ class CinemaNightActivity : Activity() {
         mood?.let { (name, _) -> parts.add(moodSaid(name)) }
         if (p.key in outsideNow) {
             val g = p.genres.firstOrNull()?.lowercase(tr).orEmpty()
-            return "Farklı bir şey: çok beğenilmiş bir $g filmi, belki seversin."
+            return if (g.isEmpty()) "Alıştığından farklı, çok beğenilmiş bir film." else "Alıştığından farklı, çok beğenilmiş bir $g filmi."
         }
         if (p.key in listem) parts.add("Listende bekliyordu")
         // Said only as sure as LeXia is: a long liking, or what the last days show.

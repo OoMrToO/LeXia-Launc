@@ -32,6 +32,14 @@ class PlayerLookTest {
     private class Seen {
         /** Brightness (0–255) down the middle of a resting round button, from its top edge. */
         var glass = listOf<Int>()
+        /** The lower half of the button, less the film beside it: home's plate stands there too. */
+        var glassFoot = listOf<Int>()
+        /** How wide a button's name stands, and how wide home's own letters make it. */
+        var nameWide = 0f; var nameAsHome = 0f
+        /** The same of "Girişi atla", and where its button begins; where the film's name and the bar begin. */
+        var skipWide = 0f; var skipAsHome = 0f; var skipLeft = 0f
+        /** How much warmer the sound list is at its upper left than at its foot (the film's colour is a warm one). */
+        var warmth = 0
         /** The film's colour at the foot: the largest step between two neighbouring lines over the bar. */
         var glowStep = 0
         /** The brightest difference between the clock's corner and the same line far from it, as the film starts. */
@@ -45,6 +53,8 @@ class PlayerLookTest {
         var logoCentres = listOf<Float>(); var skip = listOf<String>()
         /** How often each of LeXia's own parts was put together again while the film ran ten seconds with the controls up. */
         var again = mapOf<String, Int>()
+        /** What the player itself changed meanwhile (nothing: the film only ran). */
+        var changed = listOf<String>()
     }
 
     private fun lum(c: Int) = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)).toInt()
@@ -94,7 +104,10 @@ class PlayerLookTest {
                 override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) { if ("LeXia" in info) count.merge(info.substringBefore(" ("), 1, Int::plus) }
                 override fun traceEventEnd() {}
             })
+            stage.stay()
+            val before = stage.now
             for (i in 1..20) { stage.time(48 * min + i * 500L, 124 * min); stage.step(500) }
+            s.changed = (before.toString().split(", ") zip stage.now.toString().split(", ")).filter { it.first != it.second }.map { "${it.first} -> ${it.second}" }
             Composer.setTracer(object : CompositionTracer {
                 override fun isTraceInProgress() = false
                 override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {}
@@ -103,9 +116,14 @@ class PlayerLookTest {
             s.again = count.toSortedMap()
 
             // ▲: the options, then "Diğer" and its list.
-            stage.key(KeyEvent.KEYCODE_DPAD_UP); stage.step(900, controls)
+            stage.key(KeyEvent.KEYCODE_DPAD_UP); stage.until(3000, controls) { stage.chosen().isNotEmpty() }; stage.step(900, controls)
             val shown = stage.see("2-secenek")
-            stage.text("Diğer")?.let { r -> s.glass = (3..40).map { lum(shown.getPixel(r.center.x.toInt() - 26, 54 + it)) } }
+            stage.text("Diğer")?.let { r -> s.glass = (3..40).map { lum(shown.getPixel(r.center.x.toInt() - 26, 54 + it)) }
+                s.glassFoot = (46..72).map { lum(shown.getPixel(r.center.x.toInt() - 26, 54 + it)) - lum(shown.getPixel(r.center.x.toInt() - 70, 54 + it)) } }
+            stage.text("Ses ve Altyazı")?.let { r ->
+                s.nameWide = r.width
+                s.nameAsHome = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui(stage.page).font(600); textSize = 26f }.measureText("Ses ve Altyazı")
+            }
             s.namesLit = lit(shown)
             // (The list by its own steps, not by the clock: on a busy machine the remote stood elsewhere when OK came.)
             stage.key(KeyEvent.KEYCODE_DPAD_RIGHT); stage.until(3000, controls) { stage.chosen() == "Diğer" }
@@ -124,12 +142,22 @@ class PlayerLookTest {
             s.channels = stage.texts().filter { it.first == "5.1" }.minByOrNull { it.second.top }?.second
             s.tick = stage.pictures().filter { it.first == "Seçili" }.minByOrNull { it.second.left }?.second
             s.panel = stage.text("Ses ayarları"); s.lastSubtitle = stage.texts().filter { it.first == "İngilizce" }.maxByOrNull { it.second.left }?.second
-            stage.see("5-ses")
+            stage.see("5-ses").let { b ->
+                val l = stage.texts().minByOrNull { it.second.left }!!.second.left.toInt()
+                fun warm(y: Int): Int { val c = b.getPixel(l, y); return Color.red(c) - Color.blue(c) }
+                val top = stage.texts().minOf { it.second.top }.toInt()
+                s.warmth = warm(top - 14) - warm(s.panel!!.bottom.toInt() + 30)
+            }
             stage.step(400) { stage.playing() }
 
             // The opening is over, the film's giriş comes.
             stage.step(900) { stage.playing { it.copy(activeSkipInterval = SkipInterval(60.0, 140.0, "intro", "introdb")) } }
             s.skip = stage.texts().map { it.first }.filter { "tla" in it }
+            stage.text("Girişi atla")?.let { r ->
+                s.skipWide = r.width
+                s.skipAsHome = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui(stage.page).font(600); textSize = 32f }.measureText("Girişi atla")
+                s.skipLeft = r.left - 100
+            }
             stage.see("6-atla")
             stage.step(500) { stage.playing() }
 
@@ -152,6 +180,13 @@ class PlayerLookTest {
         assertTrue("glass lets the film through: $g", g.max() < 165)
         assertTrue("and still stands out from it: $g", g.max() > 60)
     }
+    /** Home's glass (25 Aralık, "görünümleri eşlemediğimiz yer kalmamalı"): a sheen above, an even plate below. */
+    @Test fun theGlassIsHomes() = look().run {
+        assertTrue("its foot is lost in the film: $glassFoot", glassFoot.min() >= 10)
+        assertTrue("no sheen: $glass", glass[8] > glass.last() + 4)
+    }
+    @Test fun theNamesAreInHomesLetters() = look().run { assertTrue("found", nameWide > 0); assertEquals(nameAsHome, nameWide, 2f) }
+    @Test fun theListsCarryTheFilmsLight() = look().run { assertTrue("$warmth", warmth in 8..60) }
     @Test fun theColourAtTheFootHasNoEdge() = look().run { assertTrue("a step of $glowStep", glowStep <= 3) }
     @Test fun theAgeCardMakesRoomForTheClock() = look().run { assertTrue("the card stands under the clock ($underClock)", underClock <= 3) }
     @Test fun theListHangsUnderTheNames() = look().run {
@@ -179,9 +214,14 @@ class PlayerLookTest {
         assertTrue("centres $logoCentres", logoCentres.all { abs(it - 960f) <= 2f })
     }
     @Test fun theSkipButtonSpeaksLeXia() = assertEquals(listOf("Girişi atla"), look().skip)
+    @Test fun theSkipButtonStandsInLine() = look().run {
+        assertEquals("home's letters", skipAsHome, skipWide, 3f)
+        assertEquals("under the film's name and the bar", barUp!!.left, skipLeft, 12f)
+    }
+
     @Test fun aRunningFilmDoesNotRebuildItsControls() = look().run {
         // Twenty ticks of the clock. (Once or twice is something the player heard from the net in that time; each part looks then.)
-        assertTrue("$again", again.all { (part, times) -> times <= if (part.endsWith("BarTimes")) 13 else 3 })
+        assertTrue("$again, changed: $changed", again.all { (part, times) -> times <= if (part.endsWith("BarTimes")) 13 else 3 })
         assertTrue("the whole page of controls", again.filterKeys { it.endsWith("LeXiaPlayerControls") }.values.sum() <= 2)
     }
 }

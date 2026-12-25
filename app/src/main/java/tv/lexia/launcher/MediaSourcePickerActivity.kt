@@ -621,8 +621,8 @@ class MediaSourcePickerActivity : Activity() {
     private fun loadContent() {
         if (film.id <= 0) {
             showMessage(
-                "İçerik kimliği bulunamadı",
-                "Kaynak araması için LeXia film kaydında TMDB kimliği bulunmalı."
+                "Bu yapım tanınmadı",
+                "Film kataloğunda karşılığı olmadığı için kaynak aranamıyor. Arama'dan bulup oradan açmayı dene."
             )
             return
         }
@@ -668,15 +668,15 @@ class MediaSourcePickerActivity : Activity() {
         if (notes.torrents.get() > 0) {
             reasons.add("${notes.torrents.get()} kaynak bulundu, ama hepsi torrent. LeXia torrent oynatmıyor.")
         }
-        if (notes.unplayable.get() > 0) reasons.add("${notes.unplayable.get()} kaynak oynatılabilir bir video adresi vermedi (bir web sayfası ya da YouTube bağlantısıydı).")
+        if (notes.unplayable.get() > 0) reasons.add("${notes.unplayable.get()} sonuç video değil, web sayfası ya da YouTube bağlantısıydı.")
         if (scrapers > 0 && notes.providers.get() == 0) {
-            reasons.add("Kurulu $scrapers sağlayıcının hiçbiri bu yapım için sonuç vermedi; bu sitelerde olmayabilir.")
+            reasons.add("Kurulu $scrapers sağlayıcının hiçbirinde bu yapım bulunamadı.")
             // In plain Turkish: the providers' raw English lines (and the engine's name) never on screen.
             val errors = nuvioRepository.nuvioErrorsNow().map { Names.plain(it) }.filter { it.isNotBlank() }.distinct()
             if (errors.isNotEmpty()) reasons.add("Sağlayıcıların bildirdiği hata: " + errors.joinToString(", ") + ".")
         }
         if (notes.error.isNotBlank()) reasons.add(notes.error)
-        if (imdb.isEmpty()) reasons.add("Bu yapımın IMDb kimliği bulunamadı; çoğu eklenti onsuz arama yapamaz.")
+        if (imdb.isEmpty()) reasons.add("Bu yapımın IMDb kaydı bulunamadı; çoğu eklenti onsuz arama yapamıyor.")
         if (scrapers > 0 && BuildConfig.TMDB_API_KEY.isBlank()) reasons.add("Bu sürümde TMDB anahtarı yok; sağlayıcılar yapımı tanıyamıyor.")
         if (stremio == 0 && scrapers == 0) reasons.add("Kaynak veren bir eklenti kurulu değil.")
         return reasons.joinToString(" ").ifBlank { "Kurulu eklentiler bu yapım için oynatılabilir bir kaynak vermedi." }
@@ -2327,17 +2327,15 @@ class MediaSourcePickerActivity : Activity() {
         val w = ui.wrap
         val box = android.widget.FrameLayout(this)
         box.setBackgroundColor(Color.BLACK)
+        box.clipChildren = false
         val picture = ImageView(this)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
         picture.alpha = 0f
         box.addView(picture, ui.fl(m, m))
-        val left = View(this)
-        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(210, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(40, 0, 0, 0))
-        box.addView(left, ui.fl(m, m))
-        val low = View(this)
-        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.TRANSPARENT, Color.argb(200, 0, 0, 0))
-        box.addView(low, ui.fl(m, (resources.displayMetrics.heightPixels * 0.5f).toInt(), Gravity.BOTTOM))
+        Fx.grade(picture)
+        // As a finished season's page ([SeasonDone]).
+        val shade = Shade(this, Shades.DONE)
+        box.addView(shade, ui.fl(m, m))
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
@@ -2355,7 +2353,7 @@ class MediaSourcePickerActivity : Activity() {
         col.addView(title, ui.ll(w, w, top = 12))
         LogoName.of(this, ui, film, title, logo, LogoName.Place.PAGE)
         col.addView(ui.text("Nasıldı?", 44, C.TEXT, 700), ui.ll(w, w, top = 34))
-        col.addView(ui.text("Cevabına göre benzer filmleri önde ya da geride tutarım.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
+        col.addView(ui.text("Cevabına göre bu tarz filmleri daha çok ya da daha az öneririm.", 22, C.TEXT2, 500), ui.ll(w, w, top = 10))
         val row = ui.hbox()
         row.clipChildren = false
         row.clipToPadding = false
@@ -2369,13 +2367,13 @@ class MediaSourcePickerActivity : Activity() {
         val yes = answer("Beğendim", R.drawable.ic_heart_outline) {
             prefs.liked = prefs.liked + (key to film.genres)
             prefs.disliked = prefs.disliked - key
-            Glass.toast(this, "Buna benzeyen filmler artık önde")
+            Glass.toast(this, "Buna benzeyen filmleri daha çok önereceğim")
             finish()
         }
         answer("Beğenmedim", R.drawable.ic_not) {
             prefs.disliked = prefs.disliked + (key to film.genres)
             prefs.liked = prefs.liked - key
-            Glass.toast(this, "Benzerleri artık geride")
+            Glass.toast(this, "Bu tarz filmleri daha az önereceğim")
             finish()
         }
         answer("Geç", R.drawable.ic_next) { finish() }
@@ -2388,12 +2386,20 @@ class MediaSourcePickerActivity : Activity() {
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(600).start()
             // Also while it still fades in over its placeholder (the colour was lost then).
-            val bmp = Img.bitmapOf(picture)
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) {
-                filmAccent = c
-                HomeLook.tintTitle(title, c)
-            }
+            val bmp = Img.bitmapOf(picture) ?: return@load
+            // Off the main thread: the picture's colour, and how bright it is behind the words.
+            Thread {
+                val c = Fx.accent(bmp)
+                val need = shade.need(bmp)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    shade.suit(need, if (Fx.lite) 0 else 700)
+                    if (c != 0) {
+                        filmAccent = c
+                        HomeLook.tintTitle(title, c)
+                    }
+                }
+            }.start()
         }
         // The page under it takes no keys while this is up.
         root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS

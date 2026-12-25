@@ -73,7 +73,9 @@ internal object LogoName {
         /** Where there is room for one line of letters more or less. */
         LINE(640, 124, 47_000, 10),
         /** One line beside a page's rows: Arama, Afiş duvarı. */
-        SLIM(480, 84, 26_000, 0);
+        SLIM(480, 84, 26_000, 0),
+        /** On a card of its own picture: the bell's. */
+        CARD(330, 92, 20_000, 4);
 
         /** The width it is asked for: one of two, so that every page finds the same picture in memory. */
         val asked: Int get() = if (wide > 500) 780 else 500

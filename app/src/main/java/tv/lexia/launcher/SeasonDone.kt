@@ -5,7 +5,6 @@ import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -46,17 +45,14 @@ internal object SeasonDone {
 
         val root = FrameLayout(a)
         root.setBackgroundColor(Color.BLACK)
+        root.clipChildren = false
         val picture = ImageView(a)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
         picture.alpha = 0f
         root.addView(picture, ui.fl(m, m))
-        val left = View(a)
-        left.background = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT,
-            Color.argb(242, 0, 0, 0), Color.argb(210, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(25, 0, 0, 0))
-        root.addView(left, ui.fl(m, m))
-        val low = View(a)
-        low.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.TRANSPARENT, Color.argb(215, 0, 0, 0))
-        root.addView(low, ui.fl(m, (a.resources.displayMetrics.heightPixels * 0.5f).toInt(), Gravity.BOTTOM))
+        Fx.grade(picture)
+        val shade = Shade(a, Shades.DONE)
+        root.addView(shade, ui.fl(m, m))
 
         val col = ui.vbox()
         col.clipChildren = false
@@ -84,7 +80,8 @@ internal object SeasonDone {
         val stats = ui.hbox()
         fun stat(value: String, what: String) {
             val box = ui.vbox()
-            box.addView(ui.text(value, 44, C.TEXT, 800))
+            // Its own width: without it the number was only as wide as the word under it ("6" of "6 sa 56 dk").
+            box.addView(ui.text(value, 44, C.TEXT, 800), ui.ll(w, w))
             box.addView(ui.text(what, 18, C.TEXT2, 500), ui.ll(w, w, top = 2))
             stats.addView(box, ui.ll(w, w, right = 48))
         }
@@ -175,14 +172,21 @@ internal object SeasonDone {
             film.backdrop.ifEmpty { film.poster }, a.resources.displayMetrics.widthPixels, picture) { ok ->
             if (!ok) return@load
             picture.animate().alpha(1f).setDuration(if (Fx.lite) 0L else 700L).start()
-            val bmp = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                ?: ((picture.drawable as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) } as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) {
-                accent = c
-                HomeLook.tintTitle(title, c)
-                play?.let { HomeLook.stylePlay(ui, it, c) }
-            }
+            val bmp = Img.bitmapOf(picture)
+            // Off the main thread: the picture's colour, and how bright it is behind the words.
+            if (bmp != null) Thread {
+                val c = Fx.accent(bmp)
+                val need = shade.need(bmp)
+                a.runOnUiThread {
+                    if (!d.isShowing) return@runOnUiThread
+                    shade.suit(need, if (Fx.lite) 0 else 700)
+                    if (c != 0) {
+                        accent = c
+                        HomeLook.tintTitle(title, c)
+                        play?.let { HomeLook.stylePlay(ui, it, c) }
+                    }
+                }
+            }.start()
         }
         if (!Fx.lite) {
             col.alpha = 0f
