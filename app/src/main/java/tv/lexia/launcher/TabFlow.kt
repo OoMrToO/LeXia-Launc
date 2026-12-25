@@ -45,12 +45,14 @@ internal object TabFlow {
         private val coming = ArrayList<View>()
         private val at = IntArray(2)
         private var top = 0
+        private var left = 0
         private var clock: ValueAnimator? = null
         private var came = 0f
 
         /** What the screen shows leaves the list but is drawn on; what an earlier flow ([last]) took out goes on with it. */
         fun takeOut(last: Flow?) {
             top = place()
+            left = at[0]
             last?.out?.forEach { out += Out(it.v, it.v.translationX, it.v.alpha) }
             val seen = Rect()
             for (i in holder.childCount - 1 downTo keep) {
@@ -103,11 +105,12 @@ internal object TabFlow {
         }
 
         private fun frame(t: Float) {
-            // The list may have been scrolled back or moved down meanwhile: they stay at their height.
+            // The list (or a row of cards) may have been scrolled back or moved down meanwhile: they stay where they were.
             val down = (top - place()).toFloat()
+            val aside = (left - at[0]).toFloat()
             val gone = (t / OUT).coerceAtMost(1f)
             for (o in out) {
-                o.v.translationX = o.x + (-way * far - o.x) * LEAVING.getInterpolation(gone)
+                o.v.translationX = aside + o.x + (-way * far - o.x) * LEAVING.getInterpolation(gone)
                 o.v.translationY = down
                 o.v.alpha = o.a * (1f - gone)
             }

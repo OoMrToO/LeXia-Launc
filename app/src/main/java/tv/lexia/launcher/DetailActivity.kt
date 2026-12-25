@@ -1496,9 +1496,14 @@ class DetailActivity : Activity() {
             }
             pill.setOnClickListener {
                 if (shownSeason == number) return@setOnClickListener
+                val way = if (seasons.indexOf(number) > seasons.indexOf(shownSeason)) 1 else -1
                 shownSeason = number
                 renderSeasons()
-                renderEpisodes()
+                // Its episodes flow in from the side the season lies on, the first of them first (25 Aralık).
+                TabFlow.turn(episodeRow, way) {
+                    renderEpisodes()
+                    (episodeRow.parent as? GlideRow)?.scrollTo(0, 0)
+                }
                 showSeason(number)
                 seasonRow.findViewWithTag<View>("season:$number")?.requestFocus()
             }
