@@ -224,8 +224,6 @@ class DetailActivity : Activity() {
             Fx.grade(v)
             behind.addView(v, ui.fl(m, m))
         }
-        // A film print's grain over the film's pictures (sinematik evren).
-        behind.addView(Fx.grain(this), ui.fl(m, m))
         // The genre's air over the picture, once and briefly (FilmMood); under the trailer and the words.
         mood = FilmMood(this)
         behind.addView(mood, ui.fl(m, m))
@@ -235,8 +233,10 @@ class DetailActivity : Activity() {
         pageTrailer = HeroTrailer(this, trailerStage)
         pageTrailer?.onShowing = { on ->
             if (on) leaveMood()
-            // The trailer plays without the dark edge, as on the home screen.
+            // The trailer plays without the dark edge, as on the home screen, nor what a bright picture needed.
+            playing = on
             shade.to(Shades.EDGE, if (on) 0f else 1f, if (on) 1400 else 600)
+            shade.suit(if (on) null else need, if (on) 1400 else 600)
         }
         // The shades that keep the words readable on any picture, with the cinema screen's edge: on the
         // page deep on the left where they stand and gone by two thirds of the width, a light veil at the
@@ -269,6 +269,8 @@ class DetailActivity : Activity() {
                 else -> null
             }
             bmp?.let { frostOf(it) }
+            ownNeed = bmp?.let(shade::need)
+            suit(ownNeed, 700)
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c != 0) {
                 filmAccent = c
@@ -370,6 +372,7 @@ class DetailActivity : Activity() {
             t.maxLines = 2
             t.ellipsize = TextUtils.TruncateAt.END
             t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+            HomeLook.story(t, film.tagline, ui.u(860))
             top.addView(t, ui.ll(w, w, top = 14))
         }
         // One line of facts: IMDb · year · length · genres · age rating, then what the best copy
@@ -428,12 +431,13 @@ class DetailActivity : Activity() {
                 styleStory(focused)
                 ui.lift(v, focused, 1.015f, 14)
             }
+            tellStory()
             story.setOnClickListener {
                 val expanded = story.maxLines == Integer.MAX_VALUE
                 story.maxLines = if (expanded) 3 else Integer.MAX_VALUE
                 story.ellipsize = if (expanded) TextUtils.TruncateAt.END else null
                 story.contentDescription = if (expanded) "Hikâye kısaltıldı. Açmak için OK tuşuna bas" else "Hikâye tamamı gösteriliyor. Kapatmak için OK tuşuna bas"
-                story.text = storyText ?: film.overview
+                tellStory()
             }
             // The plate's padding sits outside the words: they line up with the name above.
             top.addView(story, ui.ll(w, w, left = -20, top = 22 - 12))
@@ -566,6 +570,13 @@ class DetailActivity : Activity() {
         top.addView(buttons, ui.ll(w, w, top = 34))
         // Quiet notes under the buttons: tonight's timing, where it streams, the found copies' voices.
         tonight = ui.text("", 18, C.TEXT2, 500)
+        // (As a letter, the clock came from another font and stood there as small as a dot.)
+        getDrawable(R.drawable.ic_clock)?.mutate()?.let {
+            it.setTint(C.TEXT2)
+            it.setBounds(0, 0, ui.u(22), ui.u(22))
+            tonight.setCompoundDrawables(it, null, null, null)
+            tonight.compoundDrawablePadding = ui.u(10)
+        }
         top.addView(tonight, ui.ll(w, w, top = 18))
         updateTonight()
         dozeLine = ui.text("", 18, C.TEXT2, 500)
@@ -778,6 +789,8 @@ class DetailActivity : Activity() {
         // The shades of what is opened: over the picture the page came with they come in softly.
         val on = listOf(Shades.EDGE) + if (full) Shades.FILM_PAGE else Shades.FILM_CARD
         shade.set(if (full) Shades.FILM_CARD else Shades.FILM_PAGE, 0f)
+        // The card's words stand on the right, the page's on the left (dark enough there for any picture).
+        shade.hold(Shades.FILM_BRIGHT, if (full) 0f else 1f, 0)
         shade.set(on, if (came != null) 0f else 1f)
         shade.to(on, 1f, 480)
         if (full) {
@@ -868,6 +881,7 @@ class DetailActivity : Activity() {
             t.maxWidth = ui.u(840)
             t.alpha = 0.9f
             t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
+            HomeLook.story(t, film.tagline, ui.u(840))
             col.addView(t, ui.ll(w, w, top = 26))
             introParts.add(t)
         }
@@ -959,6 +973,7 @@ class DetailActivity : Activity() {
         intro.animate().alpha(0f).translationX(ui.uf(40)).setDuration(240)
             .withEndAction { if (!introOn) intro.visibility = View.INVISIBLE }.start()
         shade.to(Shades.FILM_CARD, 0f, 240)
+        shade.hold(Shades.FILM_BRIGHT, 0f, 240)
         shade.to(Shades.FILM_PAGE, 1f, 360)
         scroll.animate().cancel()
         scroll.alpha = 1f
@@ -979,6 +994,7 @@ class DetailActivity : Activity() {
         intro.animate().cancel()
         intro.animate().alpha(1f).translationX(0f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
         shade.to(Shades.FILM_CARD, 1f, 320)
+        shade.hold(Shades.FILM_BRIGHT, 1f, 320)
         shade.to(Shades.FILM_PAGE, 0f, 320)
         scroll.animate().cancel()
         scroll.animate().alpha(0f).setDuration(220).withEndAction {
@@ -1533,6 +1549,23 @@ class DetailActivity : Activity() {
     private var storyView: TextView? = null
     /** The story shown now: the chosen season's own, else the series' (null). */
     private var storyText: String? = null
+    private var storyTold = ""
+
+    /** The story on the page: open, all of it; closed, whole sentences in its three lines and that there is more. */
+    private fun tellStory() {
+        val v = storyView ?: return
+        val text = storyText ?: film.overview
+        storyTold = text
+        if (v.maxLines == Integer.MAX_VALUE) { v.text = text; return }
+        val more = android.text.SpannableString("Devamı")
+        val face = ui.font(700)
+        more.setSpan(object : android.text.style.MetricAffectingSpan() {
+            override fun updateMeasureState(p: android.text.TextPaint) { p.typeface = face }
+            override fun updateDrawState(p: android.text.TextPaint) { p.typeface = face }
+        }, 0, more.length, 0)
+        HomeLook.story(v, text, v.maxWidth - v.paddingLeft - v.paddingRight, more = more)
+    }
+
     /** A season was chosen on the page: the page now shows that season. */
     private var seasonChosen = false
 
@@ -1544,15 +1577,14 @@ class DetailActivity : Activity() {
         seasonChosen = true
         val own = MediaAddonRepository(this).seasonStory(film.id, number)
         storyText = own.ifBlank { null }
-        storyView?.let { v ->
-            val text = storyText ?: film.overview
-            if (v.text.toString() != text) {
-                v.animate().cancel()
-                v.animate().alpha(0f).setDuration(160).withEndAction {
-                    v.text = text
-                    v.animate().alpha(1f).setDuration(220).start()
-                }.start()
-            }
+        val text = storyText ?: film.overview
+        storyView?.takeIf { storyTold != text }?.let { v ->
+            storyTold = text
+            v.animate().cancel()
+            v.animate().alpha(0f).setDuration(160).withEndAction {
+                tellStory()
+                v.animate().alpha(1f).setDuration(220).start()
+            }.start()
         }
         if (Fx.lite) return
         val stills = episodeList.filter { it.season == number && it.thumbnail.isNotBlank() }.map { it.thumbnail }.distinct()
@@ -2112,7 +2144,7 @@ class DetailActivity : Activity() {
                 parts.add("gece yarısından önce bitmesi için en geç başlangıç ${timeOfDay(midnight - left)}")
             }
         }
-        tonight.text = "◷  " + parts.joinToString("  ·  ")
+        tonight.text = parts.joinToString("  ·  ")
         tonight.visibility = View.VISIBLE
     }
 
@@ -2264,6 +2296,17 @@ class DetailActivity : Activity() {
     private var sceneAt = -1
     private var sceneFront = -1
 
+    /** How deep it is behind the opening card's words ([Shade.need]) on the picture shown now, and on the page's own. */
+    private var need: FloatArray? = null
+    private var ownNeed: FloatArray? = null
+    /** The trailer plays over the picture. */
+    private var playing = false
+
+    private fun suit(of: FloatArray?, ms: Long) {
+        need = of
+        if (!playing) shade.suit(of, ms)
+    }
+
     /** The film's other scene pictures, asked of TMDB once the page's own picture is in. Not in light mode. */
     private fun loadScenes() {
         if (Fx.lite || film.id <= 0 || scenes.isNotEmpty()) return
@@ -2294,6 +2337,7 @@ class DetailActivity : Activity() {
             sceneAt = -1
             sceneViews.forEach { it.animate().alpha(0f).setDuration(SCENE_FADE).start() }
             sceneFront = -1
+            suit(ownNeed, SCENE_FADE)
             return@Runnable
         }
         val i = if (sceneFront == 0) 1 else 0
@@ -2308,6 +2352,7 @@ class DetailActivity : Activity() {
             behind.addView(target, behind.indexOfChild(back) + 2)
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(SCENE_FADE).start()
+            suit(Img.bitmapOf(target)?.let(shade::need), SCENE_FADE)
             android.animation.ObjectAnimator.ofPropertyValuesHolder(
                 target,
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f),
@@ -2615,6 +2660,8 @@ class DetailActivity : Activity() {
                 else -> null
             }
             bmp?.let { frostOf(it) }
+            ownNeed = bmp?.let(shade::need)
+            suit(ownNeed, D.MED)
         }
     }
 

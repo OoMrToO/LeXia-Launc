@@ -2127,16 +2127,13 @@ class ExploreActivity : Activity() {
         col.clipChildren = false
         val stageBox = FrameLayout(this)
         stageBox.clipChildren = false
-        fun digits(): TextView = ui.text(n.toString(), 250, Color.WHITE, 800).also {
-            it.includeFontPadding = false
-            it.letterSpacing = -0.06f
-        }
-        val outline = digits()
-        outline.paint.style = android.graphics.Paint.Style.STROKE
-        outline.paint.strokeWidth = ui.uf(3)
-        outline.setTextColor(Color.argb(150, 255, 255, 255))
+        val outline = ui.outline(n.toString(), 250, Color.argb(150, 255, 255, 255), 3)
         // A faint fill at rest (white, fading down), the film's colour once chosen.
-        val fill = digits()
+        val fill = ui.text(n.toString(), 250, Color.WHITE, 800)
+        for (t in listOf(outline, fill)) {
+            t.includeFontPadding = false
+            t.letterSpacing = -0.06f
+        }
         fun restFill() {
             val h = (fill.height.takeIf { it > 0 } ?: fill.lineHeight).toFloat()
             fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,

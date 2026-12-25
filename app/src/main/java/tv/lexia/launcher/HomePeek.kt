@@ -29,15 +29,20 @@ internal class HomePeek(
     private val ui: Ui,
     stage: FrameLayout,
     ambience: FrameLayout,
-    content: FrameLayout
+    content: FrameLayout,
+    /** What lies over the pictures. */
+    shade: Shade? = null
 ) {
 
     private val tr = Locale("tr", "TR")
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val backs = arrayOf(ImageView(activity), ImageView(activity))
     private val glows = arrayOf(ImageView(activity), ImageView(activity))
-    private var front = 0
-    @Volatile private var pictureFor = ""
+    private val behind = Behind(activity, backs[0], backs[1], full = { Img.homeFullColour }, work = { path, b -> glowOf(path, b) }, shade = shade, empty = {
+        ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
+    })
+    /** The picture's atmosphere, changing with it. */
+    private val glow = Dissolve(glows[0], glows[1])
 
     private val panel = LinearLayout(activity)
     private val kicker = ui.label("", C.TEXT2)
@@ -76,13 +81,9 @@ internal class HomePeek(
         }
         trailer.sound = false
         trailer.onShowing = { on ->
-            backs.forEachIndexed { i, b ->
-                b.animate().cancel()
-                b.animate().alpha(if (on || i != front) 0f else 1f).setDuration(900).start()
-            }
+            behind.cover(on, 900)
             // The still picture's atmosphere steps back over the moving one, so it does not veil it.
-            glows[front].animate().cancel()
-            if (glows[front].drawable != null) glows[front].animate().alpha(if (on) 0.5f else 1f).setDuration(900).start()
+            glow.level(if (on) 0.5f else 1f, 900)
         }
         // On the right, centred: as the film of the day at the top (HomeLook).
         panel.orientation = LinearLayout.VERTICAL
@@ -157,11 +158,11 @@ internal class HomePeek(
         score.removeAllViews()
         if (p.imdb > 0) score.addView(HomeLook.imdb(ui, p.imdb))
         score.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
-        story.text = why.ifBlank { p.tagline }
+        HomeLook.story(story, why.ifBlank { p.tagline }, ui.u(900))
         story.visibility = if (story.text.isNullOrBlank()) View.GONE else View.VISIBLE
         strip.visibility = View.GONE
         loadLogo(p)
-        picture(p.backdrop, p.key)
+        picture(p.backdrop)
         queueTrailer(p)
     }
 
@@ -184,11 +185,12 @@ internal class HomePeek(
         meta.visibility = View.VISIBLE
         story.visibility = View.GONE
         strip.removeAllViews()
-        films.filter { it.backdrop.isNotEmpty() }.take(4).forEach { strip.addView(mini(it)) }
+        // Four of them, whole, in the panel's 1000 (the fourth was cut off at the right until 25 Aralık).
+        films.filter { it.backdrop.isNotEmpty() }.take(4).forEachIndexed { i, p -> strip.addView(mini(p), ui.ll(ui.wrap, ui.wrap, left = if (i == 0) 0 else 16)) }
         strip.visibility = if (strip.childCount > 0) View.VISIBLE else View.GONE
         // None of them with a picture: the LeXia background, not the film seen before.
         val first = films.firstOrNull { it.backdrop.isNotEmpty() }
-        picture(first?.backdrop.orEmpty(), first?.key ?: "platform:$name")
+        picture(first?.backdrop.orEmpty())
         stopTrailer()
     }
 
@@ -215,6 +217,9 @@ internal class HomePeek(
 
     /** The home screen is left or the screensaver starts: the trailer stops, the picture stays. */
     fun pause() = stopTrailer()
+
+    /** The shade over the page as the poster's picture needs it. */
+    fun suit(ms: Long) = behind.suit(ms)
 
     /** Waits a breath, so moving quickly along a row does not flash every film. */
     private fun later(id: String, fill: () -> Unit) {
@@ -243,11 +248,10 @@ internal class HomePeek(
         if (!showing) return
         showing = false
         key = ""
-        pictureFor = ""
         panel.animate().cancel()
         panel.animate().alpha(0f).setDuration(D.MED).withEndAction { if (!showing) panel.visibility = View.GONE }.start()
-        backs.forEach { it.animate().cancel(); it.animate().alpha(0f).setDuration(600).start() }
-        glows.forEach { it.animate().cancel(); it.animate().alpha(0f).setDuration(600).start() }
+        behind.leave(600)
+        glow.level(0f, 600)
     }
 
     /** Year, length (or seasons), the main genre: IMDb is in its own box beside it. */
@@ -289,60 +293,23 @@ internal class HomePeek(
         }.start()
     }
 
-    private fun picture(path: String, id: String) {
-        if (pictureFor == id) return
-        pictureFor = id
-        if (path.isEmpty()) {
-            show(null, null)
-            Fx.vibrant(kicker, C.TEXT2, 0)
-            Fx.vibrant(meta, C.TEXT2, 0)
-            return
+    /** The film's picture and its atmosphere come in together, in place of the last ones; none: the LeXia background. */
+    private fun picture(path: String) {
+        // From the top of the page: over the film of the day.
+        if (!showing) {
+            behind.enter(600)
+            glow.level(1f, 600)
         }
-        Thread {
-            if (pictureFor != id) return@Thread
-            // The full picture on screens wider than 1280, as the home screen's own: no soft upscaling.
-            val size = Img.homeBackdropSize(activity.resources.displayMetrics.widthPixels)
-            val wanted = { pictureFor == id && !activity.isFinishing }
-            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size$path", activity.resources.displayMetrics.widthPixels, true, fullColour = Img.homeFullColour, wanted = wanted)
-                ?: if (size != "w1280" && pictureFor == id && !activity.isFinishing)
-                    Net.bitmap("https://image.tmdb.org/t/p/w1280$path", activity.resources.displayMetrics.widthPixels, true, fullColour = Img.homeFullColour, wanted = wanted) else null
-            // Moved on while it loaded: no work for a film no longer under the remote.
-            val glow = if (b != null && pictureFor == id) glowOf(path, b) else null
-            val tone = if (b != null && pictureFor == id && !Fx.lite) Fx.accent(b) else 0
-            activity.runOnUiThread {
-                if (activity.isFinishing || pictureFor != id || !showing) return@runOnUiThread
-                show(b, glow)
-                // The small lines over the picture take its light (vibrancy).
-                Fx.vibrant(kicker, C.TEXT2, tone)
-                Fx.vibrant(meta, C.TEXT2, tone)
-                // The name in the picture's own light.
-                this.tone = tone
-                if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, tone)
-            }
-        }.start()
-    }
-
-    /** The picture and its atmosphere come in together, the old ones go; none: the LeXia background. */
-    private fun show(b: Bitmap?, glow: Bitmap?) {
-        val next = 1 - front
-        val ms = if (Fx.lite) 0L else 700L
-        if (b != null) backs[next].setImageBitmap(b)
-        else backs[next].setImageDrawable(ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
-        ))
-        backs[next].animate().cancel()
-        backs[next].alpha = 0f
-        backs[next].animate().alpha(1f).setDuration(ms).start()
-        backs[front].animate().cancel()
-        backs[front].animate().alpha(0f).setDuration(ms).start()
-        glows[next].animate().cancel()
-        glows[next].setImageBitmap(glow)
-        glows[next].alpha = 0f
-        if (glow != null) glows[next].animate().alpha(1f).setDuration(ms).start()
-        glows[front].animate().cancel()
-        glows[front].animate().alpha(0f).setDuration(ms).start()
-        front = next
+        glow.next()
+        behind.film(path) { v, _ ->
+            tone = behind.tone
+            glow.to(if (v == null) null else (glowCache.get(path) ?: glowCache.get(path + SMALL))?.let { android.graphics.drawable.BitmapDrawable(activity.resources, it) })
+            // The small lines over the picture take its light (vibrancy).
+            Fx.vibrant(kicker, C.TEXT2, tone)
+            Fx.vibrant(meta, C.TEXT2, tone)
+            // The name in the picture's own light.
+            if (title.visibility == View.VISIBLE) HomeLook.tintTitle(title, tone)
+        }
     }
 
     /** One of a platform's newest, small: its picture and its name. */
@@ -366,11 +333,10 @@ internal class HomePeek(
         box.addView(name, nlp)
         // In the picture queue (bounded), not a thread each: four per platform tile passed over.
         Img.run(activity, Runnable {
-            val b = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, ui.u(260), true) { !activity.isFinishing }
+            val b = Net.bitmap("https://image.tmdb.org/t/p/w300" + p.backdrop, ui.u(MINI), true) { !activity.isFinishing }
             activity.runOnUiThread { if (b != null && !activity.isFinishing) Fx.fadeIn(img, b) }
         })
-        col.addView(box, ui.ll(ui.u(260), ui.u(146)))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 16)
+        col.addView(box, ui.ll(ui.u(MINI), ui.u(MINI * 9 / 16)))
         return col
     }
 
@@ -384,6 +350,9 @@ internal class HomePeek(
         private const val TRAILER_AFTER_MS = 3_500L
         /** How long a film's logo is waited for before its name is written instead. */
         private const val LOGO_WAIT_MS = 600L
+        private const val SMALL = " small"
+        /** A platform's small card, as wide as four side by side allow. */
+        private const val MINI = 236
 
         /** Atmospheres already made, by picture: about 60 KB each, so a whole row stays cheap. */
         private val glowCache = android.util.LruCache<String, Bitmap>(24)
@@ -398,7 +367,9 @@ internal class HomePeek(
          */
         private fun glowOf(path: String, b: Bitmap): Bitmap? {
             if (Fx.lite) return null
-            glowCache.get(path)?.let { return it }
+            // The small copy's, until the sharp picture is in and has its own.
+            val key = if (b.width < 1000) path + SMALL else path
+            glowCache.get(key)?.let { return it }
             val g = Fx.blurred(b, 12, 4) ?: return null
             return try {
                 val w = g.width
@@ -421,7 +392,7 @@ internal class HomePeek(
                 // A copy of an opaque photo may say it has no transparency: the fade would be lost.
                 g.setHasAlpha(true)
                 g.setPixels(px, 0, w, 0, 0, w, h)
-                glowCache.put(path, g)
+                glowCache.put(key, g)
                 g
             } catch (e: Throwable) {
                 null

@@ -39,7 +39,7 @@ class CalendarActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var backA: ImageView
     private lateinit var backB: ImageView
-    private var front: ImageView? = null
+    private lateinit var behind: Behind
     private lateinit var trailerStage: FrameLayout
     private lateinit var trailer: HeroTrailer
     private val trailerSoon = Runnable { startTrailer() }
@@ -94,18 +94,17 @@ class CalendarActivity : Activity() {
             Fx.grade(b)
             frame.addView(b, ui.fl(m, (screenH * 0.72f).toInt()))
         }
+        // As the home screen (HomeLook): dark from the right, where the chosen card's words stand.
+        val shade = Shade(this, Shades.CALENDAR)
+        behind = Behind(this, backA, backB, most = 0.55f, shade = shade)
         // The chosen card's silent trailer, behind the shades like its picture.
         trailerStage = FrameLayout(this)
         trailerStage.alpha = 0.7f
         frame.addView(trailerStage, ui.fl(m, (screenH * 0.72f).toInt()))
         trailer = HeroTrailer(this, trailerStage)
-        trailer.onShowing = { on ->
-            if (on) for (b in listOf(backA, backB)) b.animate().alpha(0f).setDuration(900).start()
-            // It gathers more of itself: the film's picture meanwhile, not a dark page.
-            else if (trailer.waiting) front?.animate()?.alpha(0.55f)?.setDuration(D.MED)?.start()
-        }
-        // As the home screen (HomeLook): dark from the right, where the chosen card's words stand.
-        frame.addView(Shade(this, Shades.CALENDAR), ui.fl(m, m))
+        // It ended, or gathers more of itself: the film's picture again, not a dark page.
+        trailer.onShowing = { on -> behind.cover(on, if (on) 900 else D.MED) }
+        frame.addView(shade, ui.fl(m, m))
 
         val page = ui.vbox()
         page.clipChildren = false
@@ -186,17 +185,18 @@ class CalendarActivity : Activity() {
         col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
-        col.setPadding(0, ui.u(20), 0, ui.u(260))
+        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
+        col.setPadding(ui.u(80), ui.u(20), ui.u(80), ui.u(260))
         scroll.addView(col)
         below.addView(scroll, ui.fl(m, m))
         month = GlidePage(this)
         month.isVerticalScrollBarEnabled = false
         month.visibility = View.GONE
         monthGrid = ui.vbox()
-        monthGrid.setPadding(0, ui.u(20), 0, ui.u(120))
+        monthGrid.setPadding(ui.u(80), ui.u(20), ui.u(80), ui.u(120))
         month.addView(monthGrid)
         below.addView(month, ui.fl(m, m))
-        page.addView(below, ui.ll(m, 0, weight = 1f, left = -30, right = -30))
+        page.addView(below, ui.ll(m, 0, weight = 1f, left = -110, right = -110))
         Hall(page, col)
 
         setContentView(frame)
@@ -748,22 +748,13 @@ class CalendarActivity : Activity() {
         LogoName.name(headTitle, headLogo)
         applyTone(0)
         loadLogo(p)
-        headLine.text = p.overview.ifEmpty { p.details() }
+        HomeLook.story(headLine, p.overview.ifEmpty { p.details() }, ui.u(820))
         updateButtons()
         // Cross-fade the picture behind; the trailer after a breath.
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
         if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
-        val target = if (front === backA) backB else backA
-        val old = front
-        Img.load(this, Img.backdropSize(resources.displayMetrics.widthPixels), p.backdrop.ifEmpty { p.poster }, resources.displayMetrics.widthPixels, target) { ok ->
-            if (!ok) return@load
-            if (current === item) applyTone(Img.bitmapOf(target)?.let { Fx.accent(it) } ?: 0)
-            // Both pictures sit under the shades; one fades in as the other fades out.
-            target.animate().alpha(0.55f).setDuration(D.SLOW).start()
-            old?.animate()?.alpha(0f)?.setDuration(D.SLOW)?.start()
-            front = target
-        }
+        behind.film(p.backdrop.ifEmpty { p.poster }) { _, _ -> applyTone(behind.tone) }
     }
 
     /** The chosen card's colour reaches its name, the main button and the line above. */

@@ -265,9 +265,15 @@ class TrailerWaitTest {
     private fun wait(t: HeroTrailer, on: Boolean) =
         HeroTrailer::class.java.getDeclaredField("waiting").apply { isAccessible = true }.setBoolean(t, on)
 
-    private fun comesBack(a: Activity, picture: ImageView, level: Float) {
+    /** The page's picture ([level]: how strongly it shows it) under its trailer, while that waits, and after its end. */
+    private fun comesBack(a: Activity, level: Float) {
         val t = a.javaClass.getDeclaredField("trailer").apply { isAccessible = true }.get(a) as HeroTrailer
-        picture.alpha = level
+        val behind = a.javaClass.getDeclaredField("behind").apply { isAccessible = true }.get(a) as Behind
+        val turn = Behind::class.java.getDeclaredField("turn").apply { isAccessible = true }.get(behind) as Dissolve
+        turn.to(android.graphics.drawable.BitmapDrawable(a.resources, android.graphics.Bitmap.createBitmap(32, 18, android.graphics.Bitmap.Config.ARGB_8888)))
+        pass(1_500)
+        val picture = turn.front
+        assertEquals(level, picture.alpha)
         t.onShowing!!(true)
         pass(1_500)
         assertEquals(0f, picture.alpha)
@@ -279,14 +285,14 @@ class TrailerWaitTest {
         t.onShowing!!(true)
         pass(1_500)
         assertEquals(0f, picture.alpha)
+        t.onShowing!!(false)
+        pass(1_500)
+        assertEquals("nor when the trailer has ended", level, picture.alpha)
     }
 
     @Test fun theCalendarsPictureComesBackWhileItWaits() {
         val a = Robolectric.buildActivity(CalendarActivity::class.java).setup().get()
-        fun f(n: String) = CalendarActivity::class.java.getDeclaredField(n).apply { isAccessible = true }
-        val b = f("backB").get(a) as ImageView
-        f("front").set(a, b)
-        comesBack(a, b, 0.55f)
+        comesBack(a, 0.55f)
         a.finish()
     }
 
@@ -297,9 +303,7 @@ class TrailerWaitTest {
             .declaredConstructors.first { it.parameterCount == with.size }.apply { isAccessible = true }.newInstance(*with)
         f("sections").set(a, listOf(make("Section", "", "", listOf(make("Item", film("OYNAR000001"), "")), false)))
         WeekendActivity::class.java.getDeclaredMethod("build").apply { isAccessible = true }.invoke(a)
-        val b = f("backB").get(a) as ImageView
-        f("shownBack").set(a, b)
-        comesBack(a, b, 1f)
+        comesBack(a, 1f)
         a.finish()
     }
 }

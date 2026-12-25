@@ -88,7 +88,7 @@ class SearchActivity : Activity() {
     private lateinit var peopleRow: LinearLayout
     private lateinit var peopleScroll: GlideRow
     internal val backs = arrayOfNulls<ImageView>(2)
-    private var front = 0
+    private lateinit var turn: Dissolve
 
     /** Bumped on every search, so an answer that comes late is dropped. */
     private var token = 0
@@ -125,6 +125,7 @@ class SearchActivity : Activity() {
             frame.addView(b, ui.fl(m, m))
             backs[i] = b
         }
+        turn = Dissolve(backs[0]!!, backs[1]!!, most = 0.75f)
         val shade = View(this)
         shade.background = ui.gradient(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -786,16 +787,9 @@ class SearchActivity : Activity() {
                     if (isFinishing || backFor != path) return@runOnUiThread
                     backTone = tone
                     if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
-                    if (b == null) return@runOnUiThread
-                    val next = 1 - front
-                    val nv = backs[next] ?: return@runOnUiThread
-                    val fv = backs[front] ?: return@runOnUiThread
-                    nv.setImageBitmap(b)
-                    nv.animate().cancel()
-                    nv.alpha = 0f
-                    nv.animate().alpha(0.75f).setDuration(700).start()
-                    fv.animate().alpha(0f).setDuration(700).start()
-                    front = next
+                    // Nor the last title's under this one's name when it does not come.
+                    if (b == null) return@runOnUiThread clearBack()
+                    turn.to(android.graphics.drawable.BitmapDrawable(resources, b))
                 }
             }
         }
@@ -803,12 +797,7 @@ class SearchActivity : Activity() {
     }
 
     /** The last title's picture goes, the same soft 700 ms as a change; the dark page stays. */
-    private fun clearBack() {
-        for (v in backs) v?.let {
-            it.animate().cancel()
-            it.animate().alpha(0f).setDuration(700).start()
-        }
-    }
+    private fun clearBack() = turn.to(null)
 
     // ---------- Keyboard ----------
 

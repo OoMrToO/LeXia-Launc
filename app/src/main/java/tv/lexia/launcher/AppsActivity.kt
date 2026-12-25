@@ -57,14 +57,15 @@ class AppsActivity : Activity() {
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
-        grid.setPadding(ui.u(24), ui.u(24), ui.u(24), ui.u(80))
+        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
+        grid.setPadding(ui.u(110), ui.u(24), ui.u(110), ui.u(80))
         val scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
-        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -24, right = -24, weight = 1f))
+        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -110, right = -110, weight = 1f))
 
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)

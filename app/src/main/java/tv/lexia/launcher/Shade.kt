@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.View
 import kotlin.math.sqrt
 
@@ -26,11 +27,18 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         internal open val across: FloatArray? get() = null
         internal open val down: FloatArray? get() = null
         internal open val whole: FloatArray? get() = null
+
+        /** Where the words stand that this part is there for on a bright picture (parts of the screen); null: it is always there. */
+        internal var place: RectF? = null
+            private set
+
+        /** Only over a picture that is bright from [l] to [r] across and [t] to [b] down, as deep as that one needs ([suit]). */
+        fun over(l: Float, t: Float, r: Float, b: Float): Part = apply { place = RectF(l, t, r, b) }
     }
 
     enum class From { LEFT, RIGHT, TOP, BOTTOM }
 
-    /** From an edge inward over [reach] of the screen; [steps] (0..255) evenly spaced, as a gradient's colours. */
+    /** From an edge inward over [reach] of the screen; [steps] (0..255) evenly spaced, in one soft curve through them. */
     class Side(from: From, reach: Float, vararg steps: Int, tone: Int = Color.BLACK, first: Float = 1f) : Part(tone, first) {
         private val along = from == From.LEFT || from == From.RIGHT
         private val line by lazy(LazyThreadSafetyMode.NONE) {
@@ -67,7 +75,7 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
     }
 
     val size get() = parts.size
-    private val strength = FloatArray(parts.size) { parts[it].first }
+    private val strength = FloatArray(parts.size) { if (parts[it].place == null) parts[it].first else 0f }
     /** What is let through of each part while something else has the screen (the trailer on its stage). */
     private val held = FloatArray(parts.size) { 1f }
     private val tones = IntArray(parts.size) { parts[it].tone }
@@ -113,6 +121,21 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
             start()
         }
     }
+
+    /** Part [i] is there for a bright picture only. */
+    fun forBright(i: Int) = parts[i].place != null
+
+    /**
+     * How deep each part for a bright picture has to be over [b] (snow, sky, a white room), from the lighter half of it
+     * where the words stand. Any thread.
+     */
+    fun need(b: Bitmap): FloatArray = FloatArray(parts.size) { i ->
+        val p = parts[i].place ?: return@FloatArray 0f
+        ((Fx.brightness(b, p.left, p.top, p.right, p.bottom, 0.5f) - 0.3f) / 0.35f).coerceIn(0f, 1f)
+    }
+
+    /** The picture that is coming in needs this much of them ([need]); null: there is none, or a trailer plays over it. */
+    fun suit(need: FloatArray?, ms: Long) { for (i in parts.indices) if (forBright(i)) to(i, need?.get(i) ?: 0f, ms) }
 
     /** The colour of part [i] (black unless said). */
     fun tone(i: Int, c: Int) {
@@ -206,11 +229,25 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         private val blue = FloatArray(ACROSS * DOWN)
         private val dots = IntArray(ACROSS * DOWN)
 
-        /** [steps] (0..255) evenly spaced over 0..1; the last one goes on past the end. */
+        /**
+         * [steps] (0..255) evenly spaced over 0..1; the last one goes on past the end. One soft curve through them: with
+         * straight lines from step to step, a shade's end showed as a line down a bright sky (25 Aralık). The curve never
+         * leaves the two steps it is between (Fritsch and Carlson's monotone cubic) and lands flat at the end.
+         */
         private fun ramp(steps: IntArray, t: Float): Float {
             val at = t.coerceIn(0f, 1f) * (steps.size - 1)
             val i = at.toInt().coerceAtMost(steps.size - 2)
-            return (steps[i] + (steps[i + 1] - steps[i]) * (at - i)) / 255f
+            fun rise(k: Int) = (steps[k + 1] - steps[k]).toFloat()
+            fun slope(k: Int): Float = when {
+                k == steps.size - 1 -> 0f
+                k == 0 -> rise(0)
+                rise(k - 1) * rise(k) <= 0f -> 0f
+                else -> 2f * rise(k - 1) * rise(k) / (rise(k - 1) + rise(k))
+            }
+            val f = at - i
+            val g = f * f * (3f - 2f * f)
+            val bend = f * (1f - f) * ((1f - f) * slope(i) - f * slope(i + 1))
+            return (steps[i] + rise(i) * g + bend) / 255f
         }
 
         private inline fun table(at: (Float, Float) -> Float) = FloatArray(ACROSS * DOWN) { k ->
@@ -230,11 +267,17 @@ internal object Shades {
     /** A long, soft fall to black under the first screen, where the rows begin. */
     private val fall = Shade.Side(Shade.From.BOTTOM, 0.6f, 255, 235, 175, 70, 0)
 
+    // Bright pictures (snow, sky, a white room) get a deeper shade behind the words, and only those (Shade.suit;
+    // measured on 315 real ones, 25 Aralık): on the right, where a film's words stand, reaching a little further in…
+    private fun wordsBright() = Shade.Side(Shade.From.RIGHT, 1f, 200, 180, 125, 25, 0).over(0.45f, 0.2f, 1f, 0.8f)
+    /** …and at the top left, where the page's name and its tabs are. */
+    private fun nameBright() = Shade.Round(0.15f, 0f, 0.75f, 200, 170, 90, 0).over(0f, 0f, 0.6f, 0.2f)
+
     const val EDGE = 0
     const val SIDE = 1
     const val FOOT = 2
     const val TOP = 3
-    /** Bright pictures (snow, sky, a white room) get a deeper shade behind the words. */
+    /** Only on a bright picture, behind the words. */
     const val BRIGHT = 4
     /** The focused app's or the film's own colour, a hint from the corner. */
     const val WASH = 5
@@ -243,8 +286,9 @@ internal object Shades {
         Shade.Side(Shade.From.RIGHT, 0.72f, 205, 150, 55, 0, 0),
         Shade.Side(Shade.From.BOTTOM, 0.6f, 245, 150, 0),
         Shade.Side(Shade.From.TOP, 240 / HIGH, 130, 0),
-        Shade.Slant(false, 170, 90, 0),
-        Shade.Slant(true, 89, 26, 0)
+        wordsBright(),
+        Shade.Slant(true, 89, 26, 0),
+        nameBright()
     )
 
     /** The screensaver over a page: the screen's edge and the foot its words stand on, as the home screen's. */
@@ -256,10 +300,11 @@ internal object Shades {
     val FILM_PAGE = 1..3
     val FILM_WASH = 4
     val FILM_CARD = 5..6
+    const val FILM_BRIGHT = 7
     val FILM: List<Shade.Part> = listOf(
         edge, left, Shade.Side(Shade.From.TOP, 0.22f, 110, 0), fall,
         Shade.Slant(true, 95, 35, 0),
-        words, Shade.Side(Shade.From.BOTTOM, 0.3f, 150, 0)
+        words, Shade.Side(Shade.From.BOTTOM, 0.3f, 150, 0), wordsBright()
     )
 
     /**
@@ -280,13 +325,18 @@ internal object Shades {
     val PERSON: List<Shade.Part> = listOf(edge, left, fall)
     val NIGHT: List<Shade.Part> = listOf(edge, left, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 255, 200, 70, 0))
     val LIBRARY: List<Shade.Part> = listOf(
-        edge, words, Shade.Side(Shade.From.BOTTOM, 640 / HIGH, 245, 170, 0), Shade.Side(Shade.From.TOP, 300 / HIGH, 190, 0)
+        edge, words, Shade.Side(Shade.From.BOTTOM, 640 / HIGH, 245, 170, 0), Shade.Side(Shade.From.TOP, 300 / HIGH, 190, 0),
+        wordsBright(), nameBright()
     )
-    val WEEKEND: List<Shade.Part> = listOf(edge, words, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 235, 0))
-    val CALENDAR: List<Shade.Part> = listOf(words, Shade.Side(Shade.From.BOTTOM, 0.7f, 255, 215, 0))
+    val WEEKEND: List<Shade.Part> = listOf(edge, words, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 235, 0), wordsBright(), nameBright())
+    /** Its picture ends at 72% of the height: all black there (a bright one left a line, 25 Aralık). */
+    val CALENDAR: List<Shade.Part> = listOf(
+        words, Shade.Side(Shade.From.BOTTOM, 0.72f, 255, 255, 255, 255, 222, 160, 95, 35, 0), wordsBright(), nameBright()
+    )
     private val ink = Color.rgb(8, 9, 13)
     val PLATFORMS: List<Shade.Part> = listOf(
-        words, Shade.Side(Shade.From.BOTTOM, 520 / HIGH, 240, 150, 0, tone = ink), Shade.Side(Shade.From.TOP, 260 / HIGH, 170, 0, tone = ink)
+        words, Shade.Side(Shade.From.BOTTOM, 520 / HIGH, 240, 150, 0, tone = ink), Shade.Side(Shade.From.TOP, 260 / HIGH, 170, 0, tone = ink),
+        wordsBright(), nameBright()
     )
     val LOOK: List<Shade.Part> = listOf(edge, Shade.Side(Shade.From.BOTTOM, 0.55f, 235, 150, 0))
     val EXPLORE: List<Shade.Part> = listOf(

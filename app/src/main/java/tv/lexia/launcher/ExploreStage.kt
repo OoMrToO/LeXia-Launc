@@ -29,10 +29,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     private val back = FrameLayout(activity)
     private val pictures = arrayOf(ImageView(activity), ImageView(activity))
-    private var front = 0
+    private val behind = Behind(activity, pictures[0], pictures[1])
     private val trailerStage = FrameLayout(activity)
     private val trailer = HeroTrailer(activity, trailerStage)
-    private var pictureFor = ""
 
     /** The showcase itself: sits at the top of the page, above the rows. */
     val panel = FrameLayout(activity)
@@ -91,13 +90,12 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             Fx.grade(it)
             back.addView(it, ui.fl(ui.match, ui.match))
         }
-        back.addView(Fx.grain(activity), ui.fl(ui.match, ui.match))
         back.addView(trailerStage, ui.fl(ui.match, ui.match))
         // With the cinema screen's edge (sinematik evren).
         back.addView(Shade(activity, Shades.EXPLORE), ui.fl(ui.match, ui.match))
         frame.addView(back, 0, ui.fl(ui.match, ui.match))
         trailer.onShowing = { on ->
-            pictures.forEach { it.animate().alpha(if (on) 0f else if (it == pictures[front]) 1f else 0f).setDuration(900).start() }
+            behind.cover(on, 900)
             handler.removeCallbacks(quiet)
             if (on) handler.postDelayed(quiet, QUIET_MS) else showAbout()
         }
@@ -289,6 +287,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         buttons.visibility = if (big) View.VISIBLE else View.GONE
         dots.visibility = if (big && featured.size > 1) View.VISIBLE else View.GONE
         story.maxLines = if (big) 2 else 1
+        tell(tale)
         kicker.text = if (big) kickerText else ""
         kicker.visibility = if (big && kickerText.isNotEmpty()) View.VISIBLE else View.GONE
         val h = ui.u(if (big) BIG else SMALL)
@@ -315,12 +314,12 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         // A new picture is on its way: the words wait for it (a moment at most), so the new name
         // never sits over the last film's picture.
         val waiting = textPending?.first?.key == p.key
-        val waits = !same && !Fx.lite && p.backdrop.isNotEmpty() && pictureFor != p.key
+        val waits = !same && !Fx.lite && p.backdrop.isNotEmpty() && !behind.has(p.backdrop)
         if (waiting || waits) {
             textPending = p to compact
             if (!waiting) {
                 handler.removeCallbacks(textLate)
-                handler.postDelayed(textLate, TEXT_WAIT_MS)
+                handler.postDelayed(textLate, Behind.WAIT)
             }
         } else {
             textPending = null
@@ -388,9 +387,18 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             }
         }
         meta.text = facts(p)
-        story.text = p.overview
-        story.visibility = if (p.overview.isBlank()) View.GONE else View.VISIBLE
+        tell(p.overview)
         if (!here) loadLogo(p)
+    }
+
+    /** The story of the film whose words stand here, in full. */
+    private var tale = ""
+
+    /** Of it, as many whole sentences as the lines there are now hold. */
+    private fun tell(all: String) {
+        tale = all
+        HomeLook.story(story, all, ui.u(1000))
+        story.visibility = if (all.isBlank()) View.GONE else View.VISIBLE
     }
 
     /** The film whose logo is shown; empty while its name is written, or neither is in yet. */
@@ -438,62 +446,42 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         }.start()
     }
 
-    /** The film's picture fills the page, cross-fading from the last one. */
-    private fun picture(p: Pick) {
-        if (p.backdrop.isEmpty() || pictureFor == p.key) return
-        pictureFor = p.key
-        val key = p.key
-        Thread {
-            // The full picture on screens wider than 1280: no soft upscaling.
-            val size = Img.backdropSize(activity.resources.displayMetrics.widthPixels)
-            // Passed over while it downloaded: kept on disk, not decoded (about 8 MB each, as HomePeek).
-            val wanted = { pictureFor == key && !activity.isFinishing }
-            val b: Bitmap? = Net.bitmap("https://image.tmdb.org/t/p/$size" + p.backdrop, activity.resources.displayMetrics.widthPixels, true, wanted = wanted)
-                ?: if (size != "w1280" && wanted()) Net.bitmap("https://image.tmdb.org/t/p/w1280" + p.backdrop, activity.resources.displayMetrics.widthPixels, true, wanted = wanted) else null
-            val tone = if (b != null && pictureFor == key && !Fx.lite) Fx.accent(b) else 0
-            activity.runOnUiThread {
-                if (b == null || activity.isFinishing || pictureFor != key) return@runOnUiThread
-                textNow()
-                // The small lines over the picture take its light (vibrancy).
-                Fx.vibrant(kicker, C.TEXT2, tone)
-                Fx.vibrant(meta, C.TEXT2, tone)
-                this.tone = tone
-                playBtn?.let { HomeLook.stylePlay(ui, it, tone) }
-                val next = 1 - front
-                val inView = pictures[next]
-                val outView = pictures[front]
-                inView.setImageBitmap(b)
-                inView.animate().cancel()
-                inView.alpha = 0f
-                val ms = if (Fx.lite) 0L else 700L
-                inView.animate().alpha(if (trailer.active) 0f else 1f).setDuration(ms).start()
-                outView.animate().alpha(0f).setDuration(ms).start()
-                front = next
-                slowZoom(inView)
-            }
-        }.start()
+    /** The film's picture fills the page; its words, its colour and the slow zoom come with it. */
+    private fun picture(p: Pick) = behind.film(p.backdrop) { v, small ->
+        textNow()
+        val tone = behind.tone
+        // The small lines over the picture take its light (vibrancy).
+        Fx.vibrant(kicker, C.TEXT2, tone)
+        Fx.vibrant(meta, C.TEXT2, tone)
+        this.tone = tone
+        playBtn?.let { HomeLook.stylePlay(ui, it, tone) }
+        if (v != null) slowZoom(v, small)
     }
 
     private var zoom: android.animation.Animator? = null
     private var zoomRight = true
 
-    /** As on the home screen: the picture comes in slowly closer (Ken Burns), towards one side, then the other. */
-    private fun slowZoom(v: ImageView) {
+    /**
+     * As on the home screen: the picture comes in slowly closer (Ken Burns), towards one side, then the other. The sharp
+     * one goes on from where its [small] copy is.
+     */
+    private fun slowZoom(v: ImageView, small: ImageView?) {
         zoom?.cancel()
         zoom = null
         val dm = activity.resources.displayMetrics
-        v.pivotX = (v.width.takeIf { it > 0 } ?: dm.widthPixels) * (if (zoomRight) 0.7f else 0.3f)
-        v.pivotY = (v.height.takeIf { it > 0 } ?: dm.heightPixels) * 0.35f
-        zoomRight = !zoomRight
-        v.scaleX = 1.02f
-        v.scaleY = 1.02f
+        if (small == null) zoomRight = !zoomRight
+        v.pivotX = small?.pivotX ?: ((v.width.takeIf { it > 0 } ?: dm.widthPixels) * (if (zoomRight) 0.3f else 0.7f))
+        v.pivotY = small?.pivotY ?: ((v.height.takeIf { it > 0 } ?: dm.heightPixels) * 0.35f)
+        val from = small?.scaleX?.coerceIn(1.02f, 1.1f) ?: 1.02f
+        v.scaleX = from
+        v.scaleY = from
         if (Fx.lite) return
         val a = android.animation.ObjectAnimator.ofPropertyValuesHolder(
             v,
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.02f, 1.1f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.02f, 1.1f)
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, from, 1.1f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, from, 1.1f)
         )
-        a.duration = 24_000
+        a.duration = (24_000 * (1.1f - from) / 0.08f).toLong().coerceAtLeast(1)
         a.interpolator = android.view.animation.LinearInterpolator()
         a.start()
         zoom = a
@@ -544,8 +532,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         const val SMALL = 330
         private const val TURN_MS = 9_000L
         private const val TRAILER_AFTER_MS = 5_000L
-        /** How long a new film's words wait for its picture. */
-        private const val TEXT_WAIT_MS = 700L
         /** How long a film's logo is waited for before its name is written instead. */
         private const val LOGO_WAIT_MS = 600L
         /** How long the trailer plays before the facts and story step back. */

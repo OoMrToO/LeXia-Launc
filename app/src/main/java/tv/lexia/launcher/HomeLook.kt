@@ -201,20 +201,35 @@ internal object HomeLook {
     private val SENTENCE_END = Regex("""(?<!\d|(?:^|[^\p{L}])\p{Lu}\p{L}{0,2}|Prof)[.!?…]+["”’)]*(?=\s+["“‘(]?[\p{Lu}\d])""")
 
     /**
-     * [text] into [t], as far as its lines hold whole sentences over [width]: a story broken off in the
-     * middle of one read as a fault (24 Aralık). One whose sentences are too long for that stays whole
-     * and ends in "…". A few text measures, when the words change only.
+     * [text] into [t], as far as its [lines] hold whole sentences over [width]: a story broken off in the
+     * middle of one read as a fault (24 Aralık). One whose sentences are too long for that ends after a
+     * whole word, in "…". [more] stands after what is not all of it. In the middle of the screen the lines
+     * come out about as long as each other, not one word alone in the last. A few text measures, when the
+     * words change only.
      */
-    fun story(t: TextView, text: String, width: Int) {
+    fun story(t: TextView, text: String, width: Int, lines: Int = t.maxLines, more: CharSequence = "") {
         val all = text.trim().replace(Regex("\\s+"), " ")
-        fun rows(part: String) = android.text.StaticLayout.Builder.obtain(part, 0, part.length, t.paint, width)
+        if (t.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.CENTER_HORIZONTAL) t.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+        fun rows(part: CharSequence) = android.text.StaticLayout.Builder.obtain(part, 0, part.length, t.paint, width)
             .setLineSpacing(t.lineSpacingExtra, t.lineSpacingMultiplier).setIncludePad(false)
             .setBreakStrategy(t.breakStrategy).setHyphenationFrequency(t.hyphenationFrequency).build().lineCount
-        val lines = t.maxLines
-        t.text = if (all.isEmpty() || rows(all) <= lines) all else SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }
-            .toList().asReversed().firstOrNull { rows(it) <= lines }
+        if (all.isEmpty() || rows(all) <= lines) {
+            t.text = all
+            return
+        }
+        fun ended(part: String): CharSequence = if (more.isEmpty()) part else android.text.TextUtils.concat(part, "  ", more)
+        t.text = SENTENCE_END.findAll(all).map { all.substring(0, it.range.last + 1) }.toList().asReversed()
             // Not when that is just a word or two of it.
-            ?.takeIf { it.length > 35 && rows(it) * 2 >= lines } ?: all
+            .firstOrNull { rows(ended(it)) <= lines && it.length > 35 && rows(it) * 2 >= lines }?.let(::ended)
+            ?: run {
+                val ends = Regex(" ").findAll(all).map { it.range.first }.toList()
+                fun upTo(i: Int) = ended(all.substring(0, ends[i]).trimEnd(',', ';', ':', '.', '-', '–', ' ') + "…")
+                // The most words that fit.
+                var low = 0
+                var high = ends.size - 1
+                while (low < high) { val mid = (low + high + 1) / 2; if (rows(upTo(mid)) <= lines) low = mid else high = mid - 1 }
+                if (ends.isEmpty()) all else upTo(low)
+            }
     }
 
     /** The yellow IMDb box and the score beside it. */

@@ -124,7 +124,8 @@ class MainActivity : Activity() {
     private var tintAnim: ValueAnimator? = null
     /** Every shade over the film's picture, drawn as one ([Shades.HOME]). */
     private lateinit var shade: Shade
-    private var boostLevel = 0f
+    /** How deep it is behind the words on the film of the day's picture ([Shade.need]). */
+    private var bright: FloatArray? = null
     private lateinit var daylight: View
     private var daylightColor = -1
     private lateinit var ambient: FrameLayout
@@ -356,8 +357,6 @@ class MainActivity : Activity() {
     private var shelfSig = "-"
     private var lastPicks = 0L
     private var lastWeather = 0L
-    /** The film print's grain over the picture; gone in light mode (which can come on later). */
-    private var grain: View? = null
     /** Looks for a new version every 30 minutes while the home screen is open. */
     private val updateCheck = object : Runnable {
         override fun run() {
@@ -489,9 +488,6 @@ class MainActivity : Activity() {
             stage.addView(b, ui.fl(m, m))
         }
         frame.addView(stage, ui.fl(m, m))
-        // Sinematik evren: the picture as a film print (still grain, no work while nothing moves).
-        grain = Fx.grain(this)
-        frame.addView(grain, ui.fl(m, m))
         heroTrailer = HeroTrailer(this, stage).also { t ->
             // In the screensaver's trailer marathon the next film comes as soon as one ends; a
             // trailer that could not play leaves its picture for the usual while.
@@ -653,7 +649,7 @@ class MainActivity : Activity() {
         // (Its other rows are out of sight by themselves: fadeRows.)
         Hall(root, dims = false)
 
-        peek = HomePeek(this, ui, stage, ambience, content)
+        peek = HomePeek(this, ui, stage, ambience, content, shade)
 
         edgeTab = edgeHandle()
         content.addView(edgeTab, ui.fl(ui.u(44), ui.u(150), Gravity.START or Gravity.CENTER_VERTICAL))
@@ -771,7 +767,7 @@ class MainActivity : Activity() {
         greeting.letterSpacing = -0.01f
         greeting.maxLines = 1
         greeting.ellipsize = TextUtils.TruncateAt.END
-        dateText = ui.text("", 17, C.TEXT3, 600)
+        dateText = ui.text("", 17, C.TEXT2, 600)
         dateText.letterSpacing = 0.18f
         dateText.maxLines = 1
         dateText.ellipsize = TextUtils.TruncateAt.END
@@ -1171,9 +1167,7 @@ class MainActivity : Activity() {
     private fun topCard(rank: Int, p: Pick, rowId: String): View {
         val box = FrameLayout(this)
         box.clipChildren = false
-        val num = ui.text("$rank", 210, Color.argb(200, 255, 255, 255), 800)
-        num.paint.style = android.graphics.Paint.Style.STROKE
-        num.paint.strokeWidth = ui.uf(4)
+        val num = ui.outline("$rank", 210, Color.argb(200, 255, 255, 255), 4)
         num.letterSpacing = -0.06f
         num.includeFontPadding = false
         val nlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
@@ -4415,7 +4409,10 @@ class MainActivity : Activity() {
         Motion.to(root, Motion.AWAY_Y, -extraBelow(target).toFloat(), pull = Motion.PAGE)
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
         hero.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
-        if (target <= 0) peek.hide()
+        if (target <= 0) {
+            peek.hide()
+            suitShade(600)
+        }
         fadeRows()
     }
 
@@ -4977,7 +4974,8 @@ class MainActivity : Activity() {
         saverWords.clear()
         // The picture bright as a film's own: dark at its foot only, where the words and the clock stand
         // (as deep as the scene is bright there, [saverOn]), and a little at the screen's edge.
-        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 1400)
+        for (i in listOf(Shades.SIDE, Shades.TOP)) shade.to(i, 0f, 1400)
+        shade.suit(null, 1400)
         shade.to(Shades.EDGE, SaverWords.EDGE, 1400)
         if (list.size > 1) {
             savedPicks = picks
@@ -5116,7 +5114,8 @@ class MainActivity : Activity() {
         weather(!on)
         shade.to(Shades.EDGE, if (on) 0f else SaverWords.EDGE, if (on) 900L else 600L)
         shade.to(Shades.FOOT, if (on) 0f else saverFoot, if (on) 900L else 600L)
-        for (i in listOf(Shades.SIDE, Shades.TOP, Shades.BRIGHT)) shade.to(i, 0f, 600)
+        for (i in listOf(Shades.SIDE, Shades.TOP)) shade.to(i, 0f, 600)
+        shade.suit(null, 600)
         // The full-screen trailer's way out brings the home screen back: not while the screensaver runs.
         if (!on) {
             content.animate().cancel()
@@ -5184,7 +5183,7 @@ class MainActivity : Activity() {
         }
         weather(true)
         shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
-        shade.to(Shades.BRIGHT, boostLevel, 500)
+        suitShade(500)
         if (!wakeUp()) {
             content.animate().alpha(1f).setDuration(500).start()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(D.MED)
@@ -6166,7 +6165,12 @@ class MainActivity : Activity() {
         shade.to(Shades.TOP, if (on) 0.3f else 1f, time)
         shade.to(Shades.SIDE, if (on) 0.7f else 1f, time)
         shade.to(Shades.FOOT, if (on) 0.8f else 1f, time)
-        shade.to(Shades.BRIGHT, if (on) 0f else boostLevel, time)
+        if (on) shade.suit(null, time) else suitShade(time)
+    }
+
+    /** The shade behind the words as the picture on the screen needs it: the film of the day's, or in the rows the poster's. */
+    private fun suitShade(ms: Long) {
+        if (level > 0) peek.suit(ms) else shade.suit(bright, ms)
     }
 
     private fun startHeroTrailer() {
@@ -6260,7 +6264,7 @@ class MainActivity : Activity() {
             trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
             updateListBtn()
             // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
-            taglineView.text = p.tagline
+            HomeLook.story(taglineView, p.tagline, ui.u(900))
             taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
             metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
             heroPlay.text = if (resuming) "Devam et" else "İzle"
@@ -6444,10 +6448,9 @@ class MainActivity : Activity() {
 
     /** The film's colour reaches the progress bar and, while a hero button is focused, the room light. */
     private fun useFilmColor(bmp: Bitmap) {
-        // How bright the picture is where the words sit (left and bottom).
-        val light = Fx.brightness(bmp, 0f, 0.3f, 0.6f, 1f)
-        boostLevel = ((light - 0.36f) / 0.26f).coerceIn(0f, 1f)
-        if (!idle) shade.to(Shades.BRIGHT, boostLevel, 700)
+        // How bright the picture is where the words stand. (The left was looked at until 25 Aralık, and they are on the right.)
+        bright = shade.need(bmp)
+        if (!idle) suitShade(700)
         val c = Fx.accent(bmp)
         filmTint = if (c == 0) 0 else Color.argb(120, Color.red(c), Color.green(c), Color.blue(c))
         // A pale version on the bar so it still reads as white-ish light, not a coloured stripe.
@@ -6838,7 +6841,6 @@ class MainActivity : Activity() {
         // As App sets it for every page: also light where this TV draws the home screen slowly.
         saverLite = prefs.lite || Guard.fragile(this, "MainActivity")
         Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
-        grain?.visibility = if (Fx.rich) View.VISIBLE else View.GONE
         NightSleep.schedule(this)
         // Rows drawn again (the film just opened moves to "Son baktıkların"): the remote stays on its film.
         // After the page's slide back (0,17 s), so coming home does not stutter (TV, 29 Kasım).

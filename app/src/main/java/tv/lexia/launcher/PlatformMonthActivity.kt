@@ -177,6 +177,7 @@ class PlatformMonthActivity : Activity() {
     /** The chosen film's picture behind the page, softly changing as the remote moves. */
     internal lateinit var backdrop: ImageView
         private set
+    private lateinit var shade: Shade
     private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
     /** The chosen film's colour (0 until its picture is here): its name, İzle, the label. */
     internal var tone = 0
@@ -196,7 +197,8 @@ class PlatformMonthActivity : Activity() {
         }
         frame.addView(backdrop, ui.fl(ui.match, ui.match))
         // As the home screen (HomeLook): dark from the right, where the words stand, and from below.
-        frame.addView(Shade(this, Shades.PLATFORMS), ui.fl(ui.match, ui.match))
+        shade = Shade(this, Shades.PLATFORMS)
+        frame.addView(shade, ui.fl(ui.match, ui.match))
         body = ui.vbox()
         body.setPadding(ui.u(110), ui.u(56), ui.u(110), ui.u(50))
         body.clipChildren = false
@@ -425,6 +427,7 @@ class PlatformMonthActivity : Activity() {
         tabScroll.isHorizontalScrollBarEnabled = false
         tabScroll.clipChildren = false
         tabScroll.clipToPadding = false
+        Fx.softEdges(tabScroll, ui)
         tabScroll.addView(tabs)
         body.addView(tabScroll, ui.ll(ui.match, ui.wrap, top = 8, left = -4))
     }
@@ -437,7 +440,9 @@ class PlatformMonthActivity : Activity() {
         chip.isClickable = true
         chip.setPadding(ui.u(28), 0, ui.u(28), 0)
         val brand = HomePeek.colors(name).second
-        val word = ui.text(name, 24, Fx.blend(brand, Color.WHITE, 0.25f), 800)
+        // In its own colour, light enough to be read on the dark glass (MUBI's is nearly black).
+        val named = generateSequence(0.25f) { it + 0.1f }.map { Fx.blend(brand, Color.WHITE, minOf(1f, it)) }.first { Color.luminance(it) > 0.3f }
+        val word = ui.text(name, 24, named, 800)
         word.maxLines = 1
         word.ellipsize = android.text.TextUtils.TruncateAt.END
         chip.addView(word)
@@ -459,20 +464,25 @@ class PlatformMonthActivity : Activity() {
         }
         val n = ui.text("$count", 18, C.TEXT2, 600)
         chip.addView(n, ui.ll(ui.wrap, ui.wrap, left = 14))
-        fun glass(on: Boolean) = ui.glass(if (on) Color.argb(60, 255, 255, 255) else Color.argb(26, 255, 255, 255), 20, 2, 0.9f)
+        // Dark glass, as the page's other buttons: on a bright picture the clear one left them hard to read (25 Aralık).
+        fun glass(on: Boolean): android.graphics.drawable.Drawable = android.graphics.drawable.LayerDrawable(arrayOf(
+            ui.round(Color.argb(150, 0, 0, 0), 20),
+            ui.glass(if (on) Color.argb(60, 255, 255, 255) else Color.argb(26, 255, 255, 255), 20, 2, 0.9f)
+        ))
+        var lit = on
         var idle = glass(on)
         fun style(f: Boolean) {
             chip.background = if (f) ui.round(Color.WHITE, 20) else idle
-            n.setTextColor(if (f) C.INK2 else C.TEXT2)
+            n.setTextColor(if (f) C.INK2 else if (lit) C.TEXT else C.TEXT2)
             if (!own || logo.visibility != View.VISIBLE) logo.setColorFilter(if (f) C.INK else Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
-            word.setTextColor(if (f) C.INK else Fx.blend(brand, Color.WHITE, 0.25f))
+            word.setTextColor(if (f) C.INK else if (lit) C.TEXT else named)
         }
         style(false)
         chip.setOnFocusChangeListener { _, f ->
             style(f)
             ui.lift(chip, f, 1.05f, 20)
         }
-        return chip to { lit -> idle = glass(lit); style(chip.isFocused) }
+        return chip to { now -> lit = now; idle = glass(now); style(chip.isFocused) }
     }
 
     /** Counts [showPicture]'s choices; only the latest one's picture may colour the page. */
@@ -506,6 +516,7 @@ class PlatformMonthActivity : Activity() {
                 val b = Img.bitmapOf(backdrop)
                 if (ok && backdrop.alpha < 1f) backdrop.animate().alpha(1f).setDuration(D.SLOW).start()
                 paintTone(if (ok && b != null) Fx.accent(b) else 0)
+                shade.suit(if (ok && b != null) shade.need(b) else null, D.SLOW)
             }
         }, 260)
     }
