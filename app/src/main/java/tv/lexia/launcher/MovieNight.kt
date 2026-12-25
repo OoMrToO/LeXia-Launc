@@ -58,7 +58,7 @@ object MovieNight {
     /** "2 sa 10 dk", "25 dk". */
     fun left(at: Long): String {
         val m = ((at - System.currentTimeMillis() + 59_999) / 60_000).coerceAtLeast(0)
-        return if (m >= 60) "${m / 60} sa" + (if (m % 60 > 0) " ${m % 60} dk" else "") else "$m dk"
+        return lengthText(m.toInt())
     }
 
     /** Asks the time; today's evening slots still ahead, otherwise tomorrow's. */

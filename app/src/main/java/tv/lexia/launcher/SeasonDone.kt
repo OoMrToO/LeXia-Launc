@@ -87,7 +87,7 @@ internal object SeasonDone {
         }
         stat(seasonEpisodes.size.toString(), "bölüm")
         val minutes = seasonEpisodes.sumOf { it.runtime }
-        if (minutes > 0) stat(if (minutes >= 60) "${minutes / 60} sa ${minutes % 60} dk" else "$minutes dk", "izledin")
+        if (minutes > 0) stat(lengthText(minutes), "izledin")
         // In how many days: from the first episode played to the last (each episode's last play).
         val store = MediaPlaybackStore(a)
         val times = seasonEpisodes.map { store.updatedAt(it.id) }.filter { it > 0L }

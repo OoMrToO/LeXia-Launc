@@ -359,7 +359,7 @@ class CinemaNightActivity : Activity() {
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))
         if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
         if (p.runtime > 0) {
-            bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
+            bits.add(lengthText(p.runtime))
             val end = Calendar.getInstance().apply { add(Calendar.MINUTE, p.runtime) }
             bits.add(String.format(tr, "şimdi başlarsan %02d:%02d gibi biter", end.get(Calendar.HOUR_OF_DAY), end.get(Calendar.MINUTE)))
         }

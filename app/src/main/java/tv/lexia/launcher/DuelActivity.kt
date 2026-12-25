@@ -213,7 +213,7 @@ class DuelActivity : Activity() {
         col.addView(name, ui.ll(ui.u(620), ui.u(LogoName.Place.SLIM.tall), top = 24))
         LogoName.of(this, ui, p, t, logo, LogoName.Place.SLIM)
         val bits = ArrayList<String>()
-        if (p.runtime > 0) bits.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
+        if (p.runtime > 0) bits.add(lengthText(p.runtime))
         if (p.genres.isNotEmpty()) bits.add(p.genres.first())
         val meta = ui.hbox()
         meta.gravity = Gravity.CENTER_VERTICAL

@@ -468,7 +468,7 @@ class WatchHistoryActivity : Activity() {
             val dur = store.durationMs(key)
             if (pos <= 0 || dur <= pos) return null
             val minutes = ((dur - pos) / 60_000L).coerceAtLeast(1)
-            return if (minutes >= 60) "${minutes / 60} sa ${minutes % 60} dk kaldı" else "$minutes dk kaldı"
+            return "${lengthText(minutes.toInt())} kaldı"
         }
         return when (tab) {
             "list", "recent" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
