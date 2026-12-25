@@ -144,6 +144,8 @@ ${key}_found long
 ${key}_ready long
 ${key}_nodub long
 ${key}_dub long
+logosSeen text
+ownLogos text
 ownLooks text
 ownRows text
 ${key}_credits long

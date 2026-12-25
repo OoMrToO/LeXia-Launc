@@ -16,7 +16,7 @@ class Pick(
     backdrop: String,
     val reason: String,
     val trailer: String,
-    val logo: String,
+    logo: String,
     val imdb: Double,
     val year: String,
     val genres: List<String>,
@@ -79,6 +79,10 @@ class Pick(
     val isSeries: Boolean get() = kind == "tv"
 
     private val givenBackdrop = backdrop
+    private val givenLogo = logo
+
+    /** The title's mark: the one it came with, or the right one when that was not its own here ([Logos]). */
+    val logo: String get() = Logos.of(kind, id) ?: givenLogo
 
     /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
     val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop

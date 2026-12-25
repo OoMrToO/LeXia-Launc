@@ -134,6 +134,25 @@ internal object Housekeeping {
         }.start()
     }
 
+    private val marking = AtomicBoolean(false)
+
+    /** The screensaver is on: the marks of the kept titles are looked over, a few at a time and each once ([Logos.putRight]). */
+    fun putLogosRight(ctx: Context) {
+        val app = ctx.applicationContext
+        if (LeXiaCinema.playing || !marking.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val prefs = Prefs(app)
+                val kept = prefs.watchlist + prefs.myLists.flatMap { it.second } + WatchHistory(app).entries().map { it.pick }
+                TmdbDiscover.putLogosRight(prefs, kept) { !stop && !LeXiaCinema.playing }
+            } catch (e: Throwable) {
+                Log.w("LeXiaHousekeeping", "Marks not looked over: ${e.message}")
+            } finally {
+                marking.set(false)
+            }
+        }.start()
+    }
+
     /** The screensaver came on: Listem's films get their sources looked up, one after another. */
     fun prefetch(ctx: Context) {
         val app = ctx.applicationContext

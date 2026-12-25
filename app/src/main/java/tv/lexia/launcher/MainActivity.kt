@@ -4993,6 +4993,7 @@ class MainActivity : Activity() {
         schedule()
         Housekeeping.prefetch(this)
         Housekeeping.warmPictures(this)
+        Housekeeping.putLogosRight(this)
         // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
         // "Dönüşümlü": a few trailers, a few pictures, in turn.
         val lasts = if (saverLite) 0L else SaverTurn.lasts(prefs.saverStyle, SAVER_TRAILERS_MS)
