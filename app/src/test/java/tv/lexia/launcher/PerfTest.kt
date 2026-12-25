@@ -43,10 +43,17 @@ class PerfTest {
 
     @Test
     fun pictureCacheStaysAsBeforeOnOrdinaryTvsAndSmallerOnTightOnes() {
-        assertEquals(48, Perf.pictureCacheMb(heap = 512, tight = false))
-        assertEquals(32, Perf.pictureCacheMb(heap = 256, tight = false))
-        assertEquals(24, Perf.pictureCacheMb(heap = 512, tight = true))
-        assertEquals(16, Perf.pictureCacheMb(heap = 128, tight = true))
+        assertEquals(48, Perf.pictureCacheMb(heap = 512, tight = false, room = false))
+        assertEquals(32, Perf.pictureCacheMb(heap = 256, tight = false, room = false))
+        assertEquals(24, Perf.pictureCacheMb(heap = 512, tight = true, room = false))
+        assertEquals(16, Perf.pictureCacheMb(heap = 128, tight = true, room = false))
+    }
+
+    @Test
+    fun aTvWithRoomKeepsHalfAsManyPostersMore() {
+        assertEquals(72, Perf.pictureCacheMb(heap = 512, tight = false, room = true))
+        assertEquals(47, Perf.pictureCacheMb(heap = 252, tight = false, room = true))
+        assertEquals(24, Perf.pictureCacheMb(heap = 512, tight = true, room = true))
     }
 
     @Suppress("DEPRECATION")

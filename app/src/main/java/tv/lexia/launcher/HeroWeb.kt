@@ -373,13 +373,19 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
          *   place it stuck at unseen and unheard, slowly until eight more seconds are in (after twelve
          *   seconds, two). Just there the page is told ("c"): nothing of the trailer is lost or seen
          *   twice, and YouTube's words have gone.
+         * - with its words hidden inside, a stop with three seconds or more already in is not the line's
+         *   (the TV was busy for a moment): the picture stands and it goes on by itself; only after
+         *   three seconds more is it taken as stuck;
+         * - each time one trailer sticks again, more of it is gathered (8, 14, then 20 seconds): one
+         *   longer wait, not one after another (kullanıcı, 24 Aralık). When YouTube keeps no more
+         *   ahead than it has, that is enough.
          * Slowly, not paused: paused, YouTube stops telling how much is loaded (measured: it waited
          * for nothing), and starting again brings its words back.
          * The picture's quality is not touched. The page around it gives `flSay` (tells the app) and
          * `flUp` (its sound up again). `flow`: 0 plays, 1 stuck, 2 looks whether it can start, 3
          * gathers before it starts. Tested in scripts/ with youtube_sim.js.
          */
-        const val FLOW_JS = """var flow=0,flOn=false,flMine=false,flSeq=0,flLast=-1,flCalm=null,flAt=0,flBase=0,flQuiet=false,flLoud=false,flGo=null,flRate=1,flWant=null,flLeft=0,flHeld=false;
+        const val FLOW_JS = """var flow=0,flOn=false,flMine=false,flSeq=0,flLast=-1,flCalm=null,flAt=0,flBase=0,flQuiet=false,flLoud=false,flGo=null,flRate=1,flWant=null,flLeft=0,flHeld=false,flCuts=0;
             function flNow(p){try{return p.getCurrentTime()||0;}catch(x){return 0;}}
             // Seconds loaded past t; 99: to its end, or YouTube does not say.
             function flAhead(p,t){try{var l=p.getDuration();if(!(l>0)||!p.getVideoLoadedFraction)return 99;var e=(p.getVideoLoadedFraction()||0)*l;return e>=l-1?99:e-t;}catch(x){return 99;}}
@@ -401,7 +407,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               var my=++flSeq;
               // The viewer's own skip or start may take a moment; the trailer's own stop may not. With
               // YouTube's words hidden inside ([TubeInside]) a short stop just stands on its picture.
-              if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},inside?(flMine?4000:1200):flMine?1000:300);
+              if(s===3&&flOn)setTimeout(function(){flBlink(p,my,0);},inside?(flMine?4000:1200):flMine?1000:300);
               if(s===1)flMine=false;
               return false;}
             function flStart(p){flow=0;flOn=true;flPace(p,1);flBase=flNow(p);var f=flGo;flGo=null;if(f)f();}
@@ -411,23 +417,28 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             function flHold(p){flow=3;var my=++flSeq,n=0;flSay('h');flPace(p,0.25);try{p.playVideo();}catch(x){}
               (function look(){if(my!==flSeq)return;var a=flAhead(p,flNow(p));
                 if(flState(p)===1&&(a>=5||(n>=16&&a>=2)||n>=40)){flStart(p);return;}n++;setTimeout(look,250);})();}
+            function flBlink(p,my,n){if(my!==flSeq)return;
+              if(inside&&n<12&&flAhead(p,lexiaAt(p)||0)>=3){setTimeout(function(){flBlink(p,my,n+1);},250);return;}
+              // Its place chosen by the viewer: that it loads there says nothing about the line.
+              if(!flMine)flCuts++;flStuck(p);}
             function flStuck(p){flAt=lexiaAt(p)||0;flWant=null;flSay('w');
               if(!flQuiet){flQuiet=true;flLoud=false;try{flLoud=!p.isMuted();p.mute();}catch(x){}}
               flGather(p);}
-            function flGather(p){flow=1;var my=++flSeq,n=0,run=false,back=false;
+            function flGather(p){flow=1;var my=++flSeq,n=0,run=false,back=false,f=Math.max(1,Math.min(flCuts,3)),top=0,rose=0,sure=0;
               function again(){var to=Math.max(flBase,flAt-(inside?0.3:4.7));back=flAt-to<1;try{p.seekTo(to,true);}catch(x){}}
               again();flPace(p,0.25);try{p.playVideo();}catch(x){}
               (function look(){if(my!==flSeq)return;var plays=flState(p)===1,t=flNow(p),a=flAhead(p,flAt);
                 // Its clock may still tell the old place just after the jump back.
                 if(t<flAt-0.5)back=true;
-                if(!run&&(a>=8||(n>=48&&a>=2)||(n>=120&&plays))){run=true;if(t>flAt+0.05)again();flPace(p,1);}
-                else if(run&&plays&&back&&t>=flAt-0.05){flow=0;flSay('c');flLoudAgain(p);return;}
+                if(a>top+0.2){top=a;rose=n;}
+                if(!run&&(a>=2+6*f||(a>=8&&n-rose>=12)||(n>=24+24*f&&a>=2*f)||(n>=120&&plays))){run=true;if(t>flAt+0.05){again();sure=n+4;}flPace(p,1);}
+                else if(run&&n>sure&&plays&&back&&t>=flAt-0.05){flow=0;flSay('c');flLoudAgain(p);return;}
                 n++;setTimeout(look,run?100:250);})();}
             function flLoudAgain(p){if(!flQuiet)return;flQuiet=false;if(flLoud){try{p.setVolume(0);p.unMute();}catch(x){}flUp();}}
             function flFree(p){flow=0;flSeq++;flPace(p,1);}
             // The viewer's own pause while it waits: it stands where it stuck.
             function lexiaPause(p){flFree(p);flHeld=true;try{p.pauseVideo();lexiaJump(p,flAt);}catch(x){}flLoudAgain(p);flSay('pause');}
-            function lexiaReset(p){flFree(p);flOn=false;flMine=false;flGo=null;flWant=null;flHeld=false;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
+            function lexiaReset(p){flFree(p);flCuts=0;flOn=false;flMine=false;flGo=null;flWant=null;flHeld=false;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
 
         /**
          * How much smaller than its place an embedded player is drawn, then enlarged (1 = full

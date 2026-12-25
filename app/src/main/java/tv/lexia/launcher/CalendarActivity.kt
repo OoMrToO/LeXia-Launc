@@ -34,6 +34,9 @@ class CalendarActivity : Activity() {
     )
 
     internal companion object {
+        /** Rows of days the first screen shows. */
+        private const val DAYS_FIRST = 3
+
         fun open(a: Activity) {
             a.startActivity(android.content.Intent(a, CalendarActivity::class.java))
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
@@ -128,6 +131,8 @@ class CalendarActivity : Activity() {
     private lateinit var chips: LinearLayout
     private lateinit var scroll: GlidePage
     private lateinit var col: LinearLayout
+    /** The days further down, still to come. */
+    private lateinit var later: LaterCards
     private lateinit var month: GlidePage
     private lateinit var monthGrid: LinearLayout
 
@@ -271,6 +276,7 @@ class CalendarActivity : Activity() {
         page.addView(below, ui.ll(m, 0, weight = 1f, left = -110, right = -110))
         Hall(page, col)
 
+        later = LaterCards(frame)
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -324,7 +330,9 @@ class CalendarActivity : Activity() {
         buildList()
         if (monthOn) buildMonth(focus = inMonth)
         if (monthOn || cards.isEmpty()) return
-        val same = cards.firstOrNull { it.first.pick.key == was?.pick?.key && it.first.kind == was.kind } ?: cards[at.coerceIn(0, cards.size - 1)]
+        fun stands() = cards.firstOrNull { it.first.pick.key == was?.pick?.key && it.first.kind == was.kind }
+        if (was != null) later.until { stands() != null }
+        val same = stands() ?: cards[at.coerceIn(0, cards.size - 1)]
         if (inList) same.second.requestFocus() else showHead(same.first)
     }
 
@@ -480,6 +488,7 @@ class CalendarActivity : Activity() {
     /** Kaçırdıkların first, then one row per day; returns the first card. */
     private fun buildList(): View? {
         firstItem = null
+        later.clear()
         cards.clear()
         col.removeAllViews()
         dayRows.clear()
@@ -495,12 +504,16 @@ class CalendarActivity : Activity() {
             missedFirst = addRow(missed)
         }
         val days = shown.filter { (Episodes.daysUntil(it.date) ?: 0) >= 0 }.groupBy { it.date }.toSortedMap()
-        for ((date, list) in days) {
+        fun day(date: String, list: List<Item>): View? {
             val title = ui.label(dayTitle(date))
             col.addView(title, ui.ll(w, w, left = 30, top = if (col.childCount == 0) 0 else 34))
             dayRows[date] = title
-            val card = addRow(list)
-            if (first == null) first = card
+            return addRow(list)
+        }
+        // The days the screen shows now, the others after them (60 days were built before the first was seen).
+        for ((i, d) in days.entries.withIndex()) {
+            if (i < DAYS_FIRST) day(d.key, d.value).let { if (first == null) first = it }
+            else later.rows(col, ahead = 4, resting = Int.MAX_VALUE) { day(d.key, d.value) }
         }
         if (first == null) first = missedFirst
         if (shown.isEmpty()) {
@@ -542,8 +555,10 @@ class CalendarActivity : Activity() {
 
     /** Scrolls the list to [date]'s row and puts the remote on its first card. */
     private fun jumpTo(date: String) {
+        later.until { date in dayRows }
         val title = dayRows[date] ?: return
-        scroll.glideTo(title.top - ui.u(20))
+        // Built just now: its place is known once it is laid out.
+        if (title.isLaidOut) scroll.glideTo(title.top - ui.u(20)) else title.post { scroll.glideTo(title.top - ui.u(20)) }
         val row = col.getChildAt(col.indexOfChild(title) + 1) as? GlideRow
         val firstCard = ((row?.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? ViewGroupLike)?.focusable
         firstCard?.post { firstCard.requestFocus() }

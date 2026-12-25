@@ -1647,9 +1647,22 @@ class MainActivity : Activity() {
         turkish = TrMarks.label(this, p)
     )
 
+    /** The rows' posters still to come. */
+    private val laterRows by lazy {
+        LaterRows(root).also { it.shelves = { prefs.rowOrder.map { id -> shelfOf(id).first } } }
+    }
+
+    /** The row with the remote and those just over and under it stand before the key moves it. */
+    private fun rowsNear() {
+        if (!::root.isInitialized || !laterRows.waiting) return
+        val shown = prefs.rowOrder.map { it to shelfOf(it).first }.filter { it.second.visibility == View.VISIBLE }
+        val at = shown.count { levelOf(it.first) <= level } - 1
+        laterRows.near(listOf(at, at + 1, at - 1).mapNotNull { shown.getOrNull(it) }.map { it.second })
+    }
+
     /** [row] with a poster for each of [films] ([badge], [line]); posters that are still right stay as they are. */
     private fun fillPosters(row: ViewGroup, films: List<Pick>, rowId: String, badge: (Pick) -> String = { "" }, line: (Pick) -> String) {
-        RowFill.fill(row, films.map { p ->
+        laterRows.fill(row, films.map { p ->
             val face = faceOf(p)
             val b = badge(p)
             val l = line(p)
@@ -1659,7 +1672,7 @@ class MainActivity : Activity() {
 
     /** The same for the rows with a big number beside each poster. */
     private fun fillTop(row: ViewGroup, films: List<Pick>, rowId: String, rank: (Int, Pick) -> Int) {
-        RowFill.fill(row, films.mapIndexed { i, p ->
+        laterRows.fill(row, films.mapIndexed { i, p ->
             val face = faceOf(p)
             val n = rank(i, p)
             RowFill.Card(p, "$n|${face.look}") { topCard(n, p, rowId, face) }
@@ -3770,10 +3783,14 @@ class MainActivity : Activity() {
         val sig = list.joinToString("|") { it.key } + "#" + Episodes.version + "#" + prefs.listNext
         if (sig == shelfSig) return
         shelfSig = sig
+        // Every card anew: what stands on them may have changed though the list has not.
+        val whole = shelfRow.hasFocus()
         shelfRow.removeAllViews()
-        list.forEachIndexed { i, p -> shelfRow.addView(shelfCard(p, next = i == 0 && p.key == prefs.listNext)) }
-        if (list.isEmpty()) shelfRow.addView(emptyListCard())
-        shelfRow.addView(libraryCard(beside = list.isNotEmpty()))
+        val cards = ArrayList<RowFill.Card>()
+        list.forEachIndexed { i, p -> cards.add(RowFill.Card(p, "") { shelfCard(p, next = i == 0 && p.key == prefs.listNext) }) }
+        if (list.isEmpty()) cards.add(RowFill.Card("empty", "") { emptyListCard() })
+        cards.add(RowFill.Card("library", "") { libraryCard(beside = list.isNotEmpty()) })
+        laterRows.fill(shelfRow, cards, whole)
         showTopRows()
     }
 
@@ -4336,6 +4353,7 @@ class MainActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastKeyAt = android.os.SystemClock.uptimeMillis()
+            if (!idle) rowsNear()
             Fx.lastDir = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> 1
@@ -6494,6 +6512,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         inFront = true
+        if (::root.isInitialized) laterRows.awake(true)
         heroRest()
         // The evenings LeXia was used: a small JSON read and written, not on the way back home.
         val app = applicationContext
@@ -6678,6 +6697,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         inFront = false
+        if (::root.isInitialized) laterRows.awake(false)
         heroRest()
         // Nothing moves while another app is on screen (it ran on at 60 fps behind Netflix).
         if (::updateCapsule.isInitialized) updateCapsule.rest()

@@ -3,6 +3,7 @@ package tv.lexia.launcher
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Build
 import android.os.Process
 import java.util.Collections
 import java.util.WeakHashMap
@@ -29,6 +30,9 @@ internal object Perf {
     @Volatile var tier: Int = 1
         private set
     @Volatile private var known = false
+    /** 2 GB or more, and pictures kept outside the app's own heap (Android 8+): more posters may stay ([pictureCacheMb]). */
+    @Volatile var roomForPictures = false
+        private set
 
     /** The heap this app may use, in megabytes (largeHeap counts). */
     @Volatile var heapMb: Int = (Runtime.getRuntime().maxMemory() / 1024 / 1024).toInt()
@@ -45,6 +49,7 @@ internal object Perf {
             val am = ctx.getSystemService(ActivityManager::class.java)
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
+            roomForPictures = Build.VERSION.SDK_INT >= 26 && !am.isLowRamDevice && mi.totalMem / 1024 / 1024 >= ROOM_MB
             classify(am.isLowRamDevice, mi.totalMem / 1024 / 1024, heapMb, Runtime.getRuntime().availableProcessors())
         } catch (e: Exception) {
             1
@@ -61,9 +66,19 @@ internal object Perf {
     /** Pictures decoded at once: three on a tight TV (each decode competes with the remote), six otherwise. */
     val imageThreads: Int get() = if (tight) 3 else 6
 
-    /** The shared poster cache (Img): an eighth of the heap, up to 48 MB; up to 24 MB on a tight TV. */
-    fun pictureCacheMb(heap: Int = heapMb, tight: Boolean = this.tight): Int =
-        minOf(if (tight) 24 else 48, heap / 8).coerceAtLeast(4)
+    /** What a 2 GB TV tells of its memory (the system keeps a part for itself). */
+    private const val ROOM_MB = 1_700
+
+    /**
+     * The shared poster cache (Img): an eighth of the heap, up to 48 MB; up to 24 MB on a tight TV. Half as
+     * much again on a TV with [room] (kullanıcı, 24 Aralık: posters that had been seen were read again).
+     * Given back when memory runs low ([trim]).
+     */
+    fun pictureCacheMb(heap: Int = heapMb, tight: Boolean = this.tight, room: Boolean = roomForPictures): Int = when {
+        tight -> minOf(24, heap / 8)
+        room -> minOf(72, heap * 3 / 16)
+        else -> minOf(48, heap / 8)
+    }.coerceAtLeast(4)
 
     /**
      * The home screen's full-screen pictures (about 8 MB each): four on a tight TV (the page cache

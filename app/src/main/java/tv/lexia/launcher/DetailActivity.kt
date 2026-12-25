@@ -53,6 +53,9 @@ class DetailActivity : Activity() {
         private const val OVER = "over"
         /** How much of the page under the first screen shows (its tabs), so the rows below are felt. */
         private const val PEEK = 150
+        /** Cards of a row the screen shows, and how many stand past the chosen one. */
+        private const val ROW_FIRST = 10
+        private const val ROW_AHEAD = 8
 
         /** Keys on pick.json's "Sinemada" and "Yakında" lists; call off the main thread (kept until the file changes). */
         fun cinemaLists(ctx: android.content.Context): Pair<Set<String>, Set<String>>? {
@@ -653,6 +656,10 @@ class DetailActivity : Activity() {
         }
         col.addView(top, ui.ll(m, w))
 
+        // Behind the opening card the rows' cards are not seen yet: they come once it stands, or with
+        // "Detaylar" (24 Aralık: a film opened slowly, most of what it built was out of sight).
+        later = LaterCards(frame)
+        val soon = if (intent.getBooleanExtra(FULL, false)) ROW_FIRST else 0
         // A series: its seasons and episodes on this page; an episode opens its sources.
         val hasEpisodes = film.isSeries && film.id > 0
         // Apple TV: the page's parts as tabs, peeking at the bottom of the first screen; each scrolls to its part.
@@ -686,20 +693,24 @@ class DetailActivity : Activity() {
             col.addView(castLabel, ui.ll(w, w, top = if (hasEpisodes) 40 else 10))
             val row = ui.posterRow()
             // The director first (each name of a few), then the cast.
+            val people = ArrayList<CastMember>()
             film.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(2).forEach { d ->
-                row.addView(castCard(CastMember(d, if (film.isSeries) "Yaratıcı" else "Yönetmen", "")))
+                people.add(CastMember(d, if (film.isSeries) "Yaratıcı" else "Yönetmen", ""))
             }
-            for (c in film.cast) row.addView(castCard(c))
+            people.addAll(film.cast)
             col.addView(rowOf(row), rowParams())
-            showFamiliar()
+            later.row(row, soon, ROW_AHEAD, people.map { c -> { row.addView(castCard(c)) } })
+            later.last(row) { showFamiliar() }
         }
         if (film.similar.isNotEmpty()) {
             val similarLabel = label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER")
             parts.add("Benzerleri" to similarLabel)
             col.addView(similarLabel, ui.ll(w, w, top = 40))
             val row = ui.posterRow()
-            for (s in film.similar) row.addView(similarCard(s))
             col.addView(rowOf(row), rowParams())
+            later.row(row, soon, ROW_AHEAD, film.similar.map { s -> { row.addView(similarCard(s)) } })
+            // Dressed with the rest when the page comes up (onResume); these came after it.
+            later.last(row) { markSimilar() }
         }
         // Film serisi ("Yüzüklerin Efendisi"): filled when TMDB answers (loadExtras).
         seriesBox = ui.vbox()
@@ -809,6 +820,8 @@ class DetailActivity : Activity() {
     private lateinit var introTitle: TextView
     private val introParts = ArrayList<View>()
     private var introOn = false
+    /** The cast and similar cards still to come. */
+    private lateinit var later: LaterCards
     /** Every shade of the page in one: its own, and the opening card's ([Shades.FILM]). */
     private lateinit var shade: Shade
 
@@ -949,6 +962,7 @@ class DetailActivity : Activity() {
     private fun showDetails() {
         if (!introOn) return
         introOn = false
+        if (::later.isInitialized) later.show(ROW_FIRST)
         leaveMood()
         endEntrance()
         intro.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS

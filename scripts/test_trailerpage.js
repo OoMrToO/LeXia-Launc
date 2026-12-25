@@ -701,6 +701,38 @@ test("with its words hidden inside, a blink just stands for a moment, and a long
   assert.strictEqual(whole(p.seen), "");
 });
 
+test("with its words hidden inside, a stop with the trailer already in goes on by itself, uncovered", () => {
+  const p = inside();
+  p.go(20);
+  const at = p.at();
+  p.yt.busy = 3000; // the TV was busy; forty seconds are loaded
+  p.go(8);
+  assert.deepStrictEqual(p.said().filter((m) => m === "w" || m === "c"), []);
+  assert.strictEqual(whole(p.seen), "");
+  assert.ok(p.at() > at + 3, "it went on");
+  p.yt.busy = 60000; // it does not come back by itself: as when it sticks
+  assert.ok(p.until(p.covered, 6));
+});
+
+test("sticking again and again, more is gathered each time; the next trailer begins afresh", () => {
+  const p = inside();
+  p.go(12);
+  const ahead = [];
+  const stick = () => {
+    p.yt.end = p.yt.pos + 0.2;
+    p.yt.rate = 0;
+    assert.ok(p.until(p.covered, 10));
+    p.yt.rate = 1.2;
+    assert.ok(p.until(() => !p.covered(), 40));
+    ahead.push(p.yt.end - p.yt.pos);
+  };
+  stick(); stick(); stick();
+  assert.ok(ahead[0] >= 7 && ahead[1] >= 13 && ahead[2] >= 19, ahead.map((a) => a.toFixed(1)).join(" "));
+  assert.strictEqual(whole(p.seen), "");
+  p.run("lexiaReset(player)");
+  assert.strictEqual(p.run("flCuts"), 0);
+});
+
 test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could not have them", () => {
   const p = inside();
   p.go(14);

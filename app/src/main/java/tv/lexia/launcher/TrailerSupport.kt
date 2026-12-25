@@ -115,17 +115,44 @@ internal class YouTubeChunkedDataSource(private val http: DefaultHttpDataSource)
  * in memory: a 2K trailer filled it, the TV ran out of memory and Android closed LeXia (TV photo,
  * 13 Aralık: "Bellek yetmedi, 252 MB"). Here at most [BYTES] (about 20 seconds of 2K), enough to
  * ride over a slow moment of the internet; after a stall it waits a little longer before going
- * on, so it does not stop again a second later.
+ * on, so it does not stop again a second later; stopped again and again, longer each time ([afterStall]).
  */
 @UnstableApi
 internal object TrailerBuffer {
     const val BYTES = 24 * 1024 * 1024
 
-    fun control(): androidx.media3.exoplayer.DefaultLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-        .setBufferDurationsMs(15_000, 30_000, 2_000, 4_000)
-        .setTargetBufferBytes(BYTES)
-        .setPrioritizeTimeOverSizeThresholds(false)
-        .build()
+    /** Seconds gathered after a trailer's [stall]th stop: 4, 8, then 12 (always under the 15 it keeps loading to). */
+    fun afterStall(stall: Int): Int = 4 * stall.coerceIn(1, 3)
+
+    fun control(): androidx.media3.exoplayer.DefaultLoadControl = Control()
+
+    private class Control : androidx.media3.exoplayer.DefaultLoadControl(
+        androidx.media3.exoplayer.upstream.DefaultAllocator(true, androidx.media3.common.C.DEFAULT_BUFFER_SEGMENT_SIZE),
+        15_000, 30_000, 2_000, 4_000, BYTES, false, 0, false
+    ) {
+        private var stalls = 0
+        private var stalled = false
+
+        /** Another trailer in the same player begins afresh. */
+        override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+            super.onPrepared(playerId)
+            stalls = 0
+            stalled = false
+        }
+
+        override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+            if (parameters.rebuffering && !stalled) {
+                stalled = true
+                stalls++
+            }
+            if (!super.shouldStartPlayback(parameters)) return false
+            // Its memory full: no more comes, so nothing more is waited for.
+            val full = allocator.totalBytesAllocated >= BYTES
+            if (stalled && !full && parameters.bufferedDurationUs < afterStall(stalls) * 1_000_000L) return false
+            stalled = false
+            return true
+        }
+    }
 }
 
 internal object TrailerDecoders {

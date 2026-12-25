@@ -36,6 +36,22 @@ internal object RowFill {
         return made
     }
 
+    /** How many of [cards] stand at [row]'s start as they are, and how many are in it nowhere. */
+    fun standing(row: ViewGroup, cards: List<Card>): Pair<Int, Int> {
+        val here = (0 until row.childCount).map { row.getChildAt(it) }
+        val stand = cards.map { c -> here.any { stands(it, c) } }
+        return stand.takeWhile { it }.size to stand.count { !it }
+    }
+
+    /** One more of [cards] at [row]'s end; false when all of them are there. */
+    fun next(row: ViewGroup, cards: List<Card>): Boolean {
+        val card = cards.getOrNull(row.childCount) ?: return false
+        val v = card.make()
+        v.setTag(R.id.lexia_card, Drawn(card.of, card.look))
+        row.addView(v)
+        return row.childCount < cards.size
+    }
+
     /** [card]'s picture did not come: made again at the next [fill], which asks for it again. */
     fun again(card: View) = card.setTag(R.id.lexia_card, null)
 

@@ -65,6 +65,13 @@ internal class LaterCards(private val page: View) {
         part.steps.addLast(build)
     }
 
+    /** At least [count] cards in every row begun without any (its page was hidden until now). */
+    fun show(count: Int) {
+        parts.filter { it.first == 0 && it.resting == Int.MAX_VALUE }.forEach { p ->
+            while (p.steps.isNotEmpty() && p.holder.childCount < count) step(p)
+        }
+    }
+
     /** Every card of [line] still waiting, now. */
     fun finish(line: ViewGroup) {
         parts.filter { it.holder === line }.forEach { p -> while (p.steps.isNotEmpty()) step(p) }
