@@ -230,7 +230,7 @@ class SettingsOrderTest {
             Sevdiğin türler|Komedi|Platformlar|Netflix|Bu ay platformlarda yeni|LeXia'nın öğrendikleri|Zevkimi sıfırla
             İzlediklerin|Son baktıkların|Hatırlatmalar|Listelerini yedekle|Yedekten geri yükle|Yedeği sil
             Ana Sayfa tuşu LeXia'yı açsın|Varsayılan ana ekran yap|Bilgisayardan kurulum|TV açılınca LeXia açılsın|TV açılınca bir uygulama başlasın|Kırmızı tuş|Yeşil tuş|Sarı tuş|Mavi tuş
-            Güncellemeleri denetle|Otomatik güncelleme|Bu TV|Yüklü sürüm|Film listesi|Ayar kilidi
+            Güncellemeleri denetle|Otomatik güncelleme|Neleri oynatabilir|Yüklü sürüm|Film listesi|Ayar kilidi
             Hafif mod|Gece önceden hazırlık|Açılış süreleri|Film sayfasının açılması|Ölçümleri sıfırla|Engelli adreslere eriş|Bağlantıyı dene|Yeni oynatıcı|Eski oynatıcıda gelişmiş ses|Geçici dosyaları temizle|Ayarları sıfırla|LeXia'yı kaldır|Son hata|Kurulum sihirbazı
         """.trim().split('|', '\n').map { it.trim() }.filter { it.isNotEmpty() }
     }

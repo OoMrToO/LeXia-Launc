@@ -78,13 +78,17 @@ class SceneActivity : Activity() {
         frame.setBackgroundColor(Color.BLACK)
         val sw = resources.displayMetrics.widthPixels
         val picH = Math.round(sw / 2.39f)
+        // The picture moves closer inside its own window: the bars over and under it stand still.
+        val screen = FrameLayout(this)
+        frame.addView(screen, FrameLayout.LayoutParams(-1, picH, Gravity.CENTER))
         for (i in 0..1) {
             val v = ImageView(this)
             v.scaleType = ImageView.ScaleType.CENTER_CROP
             v.alpha = 0f
-            frame.addView(v, FrameLayout.LayoutParams(-1, picH, Gravity.CENTER))
+            screen.addView(v, FrameLayout.LayoutParams(-1, -1))
             pics[i] = v
         }
+        frame.addView(Fx.vignette(this), FrameLayout.LayoutParams(-1, -1))
         // The words sit in the lower band, as a film's credits: the logo (or name), then its facts.
         val col = ui.vbox()
         logo = ImageView(this)
@@ -119,7 +123,6 @@ class SceneActivity : Activity() {
             rightMargin = ui.u(110)
             topMargin = maxOf(ui.u(18), (band - ui.u(24)) / 2)
         })
-        frame.addView(Fx.vignette(this), FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
         window.setBackgroundDrawable(null)
         Sound.attach(this)
@@ -208,8 +211,6 @@ class SceneActivity : Activity() {
                 v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(SCENE_MS + 1_500)
                     .setInterpolator(android.view.animation.LinearInterpolator()).start()
             }
-            words.bringToFront()
-            count.bringToFront()
             v.postDelayed(next, SCENE_MS)
         }
         if (f != shownFilm) credits(f)

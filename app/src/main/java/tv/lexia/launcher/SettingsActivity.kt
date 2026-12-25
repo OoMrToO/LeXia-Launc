@@ -2091,7 +2091,7 @@ class SettingsActivity : Activity() {
             Header("BU TV"),
             TvAbility.of(this).let { tv ->
                 Row(
-                    "Bu TV",
+                    "Neleri oynatabilir",
                     "Soluk olanları bu TV gösteremez ya da çalamaz; kaynak listesi onları sona alır.",
                     badges = tvBadges(tv)
                 )
