@@ -38,7 +38,17 @@ internal class LaterCards(private val page: View) {
             if (now != null) near(now)
             restAfter(REST_MS)
         }
+        // Behind another page (a film page, the player, a window over it) nothing is built: the page stays
+        // attached to its window while it is stopped, and every card made then took the main thread from the
+        // page in front (25 Aralık). Back in front it goes on.
+        page.viewTreeObserver.addOnWindowFocusChangeListener { has ->
+            if (has) restAfter(REST_MS) else page.removeCallbacks(tick)
+        }
     }
+
+    /** In front: the page's window has the remote (a stopped page keeps its window, but not its focus). */
+    private val inFront: Boolean
+        get() = page.isAttachedToWindow && page.hasWindowFocus()
 
     /** A row's [cards]: the [first] ones now, the rest later; [ahead] always stand past the chosen one. */
     fun row(line: ViewGroup, first: Int, ahead: Int, cards: List<() -> Unit>) {
@@ -103,7 +113,7 @@ internal class LaterCards(private val page: View) {
     }
 
     private fun rested() {
-        if (!page.isAttachedToWindow) return
+        if (!inFront) return
         val part = next(resting = true) ?: return
         part.resting--
         quiet = true

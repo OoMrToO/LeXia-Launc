@@ -24,10 +24,13 @@ import java.time.Duration
 class LaterCardsTest {
     private lateinit var page: LinearLayout
     private lateinit var later: LaterCards
+    private lateinit var screen: org.robolectric.android.controller.ActivityController<Activity>
 
     @Before fun open() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        screen = Robolectric.buildActivity(Activity::class.java).setup()
+        screen.windowFocusChanged(true)
+        val a = screen.get()
         page = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         a.setContentView(page)
         later = LaterCards(page)
@@ -45,6 +48,18 @@ class LaterCardsTest {
         assertEquals("what shows, at once", 4, l.childCount)
         idle(LaterCards.REST_MS - 60)
         assertEquals("not while the page is still coming up", 4, l.childCount)
+        idle(3_000)
+        assertEquals((0 until 20).toList(), tags(l))
+    }
+
+    @Test fun nothingIsBuiltBehindAnotherPage() {
+        val l = row(20)
+        screen.windowFocusChanged(false)
+        idle(3_000)
+        assertEquals("a film page is in front: the main thread is its", 4, l.childCount)
+        screen.windowFocusChanged(true)
+        idle(LaterCards.REST_MS - 60)
+        assertEquals("back in front, after the page has settled", 4, l.childCount)
         idle(3_000)
         assertEquals((0 until 20).toList(), tags(l))
     }
