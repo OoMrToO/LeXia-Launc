@@ -77,10 +77,22 @@ internal data class MediaStream(
     /** The video's size in bytes; 0 when unknown. */
     val sizeBytes: Long = 0L
 ) {
-    /** Resolution, HDR, sound and the rest, read from everything the source says about itself. */
-    val tags: StreamTags by lazy {
-        StreamTags.of(quality, name, description, fileName, language, size, sizeBytes = sizeBytes)
+    private val said: StreamTags by lazy {
+        StreamTags.of(quality, fileName, name, description, language, size, sizeBytes = sizeBytes)
     }
+    private var seen: StreamTags? = null
+
+    /**
+     * Resolution, HDR, sound and the rest, read from everything the source says about itself; its
+     * picture as this TV really saw it once that is known ([sawHeight]).
+     */
+    val tags: StreamTags get() = seen ?: said
+
+    /** What the source itself claims, whatever was seen. */
+    val claimed: StreamTags get() = said
+
+    /** Its picture really has [height] lines (0: its claim is not to be believed). */
+    fun sawHeight(height: Int) { seen = said.reallyAt(height) }
 }
 
 /**

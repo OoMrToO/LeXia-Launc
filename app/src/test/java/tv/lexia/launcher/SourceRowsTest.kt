@@ -105,6 +105,30 @@ class SourceRowsTest {
         }
     }
 
+    /** 25 Aralık, TV: the page crawled as the add-ons answered. Drawn again with more sources, the tiles already there are the same ones. */
+    @Test fun anAnswerMakesOnlyTheNewTiles() = page(20) { p, _ ->
+        fun tiles() = (0 until p.content.childCount).map { p.content.getChildAt(it) }.filterIsInstance<ViewGroup>()
+            .flatMap { r -> (0 until r.childCount).map { r.getChildAt(it) } }.filter { (it.tag as? String)?.startsWith("https://") == true }
+        val before = tiles()
+        assertTrue("${before.size} tiles", before.size > 10)
+        val draw = MediaSourcePickerActivity::class.java.getDeclaredMethod("renderStreams").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val now = field("streams").get(p.a) as List<MediaStream>
+        field("streams").set(p.a, now + MediaStream("Eklenti", "Yeni - 1080p", "Türkçe dublaj", "https://example.com/yeni.mp4", emptyMap(), emptyList()))
+        draw.invoke(p.a); settle(300)
+        val after = tiles()
+        assertEquals(before.size + 1, after.size)
+        assertEquals(before.size, after.count { t -> before.any { it === t } })
+        // Hundreds of sources from forty sites: put in order well within a moment.
+        val many = (1..400).map { MediaStream("Eklenti", "Site${it % 40} - 1080p", if (it % 3 == 0) "Türkçe dublaj" else "altyazılı", "https://example.com/c$it.mp4", emptyMap(), emptyList()).also { s -> s.tags } }
+        field("streams").set(p.a, many)
+        val rank = MediaSourcePickerActivity::class.java.getDeclaredMethod("ranked").apply { isAccessible = true }
+        repeat(5) { rank.invoke(p.a) }
+        val t = System.nanoTime(); repeat(20) { rank.invoke(p.a) }
+        val ms = (System.nanoTime() - t) / 20e6
+        println("ranked 400 sources in %.2f ms".format(ms))
+        assertTrue("$ms ms", ms < 60)
+    }
+
     /** The page opens on "Senin için en iyi kaynak": its white rim is seen on all four sides. */
     @Test fun theBestSourcesRimIsWhole() = page(5) { p, _ ->
         val card = p.chosen

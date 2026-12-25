@@ -176,6 +176,22 @@ internal class SourceMemory(context: Context) {
         preferences.edit().putString(KEY_HONESTY, all.toString()).apply()
     }
 
+    /** The picture [site]'s copy of [key] (claiming [claimed] lines) really had: [height] is one of 2160, 1080, 720… */
+    fun sawPicture(key: String, site: String, claimed: Int, height: Int) = synchronized(LOCK) {
+        if (key.isBlank() || site.isBlank() || claimed <= 0 || height <= 0) return
+        val all = fresh(KEY_PICTURE)
+        val k = "$key|${site.trim().lowercase()}|$claimed"
+        // Taken out first: the newest goes to the end, the oldest leave.
+        all.remove(k)
+        all.put(k, height)
+        while (all.length() > PICTURES_KEPT) all.remove(all.keys().next())
+        preferences.edit().putString(KEY_PICTURE, all.toString()).apply()
+    }
+
+    /** As kept by [sawPicture]; 0 when that copy never played here. */
+    fun pictureSeen(key: String, site: String, claimed: Int): Int =
+        obj(KEY_PICTURE).optInt("$key|${site.trim().lowercase()}|$claimed", 0)
+
     /** The site labels lower pictures as Full HD more often than not (twice at least). */
     fun overstates(site: String): Boolean {
         val row = obj(KEY_HONESTY).optJSONArray(site.trim().lowercase()) ?: return false
@@ -378,7 +394,7 @@ internal class SourceMemory(context: Context) {
         .put("subtitles", JSONArray().apply {
             s.subtitles.forEach { put(JSONObject().put("url", it.url).put("language", it.language).put("label", it.label)) }
         })
-        .put("fileName", s.fileName).put("sizeBytes", s.sizeBytes)
+        .put("fileName", s.fileName).put("sizeBytes", s.sizeBytes).put("quality", s.quality)
 
     private fun fromJson(s: JSONObject): MediaStream? {
         val headers = s.optJSONObject("headers")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty()
@@ -394,6 +410,7 @@ internal class SourceMemory(context: Context) {
             url = s.optString("url").takeIf { it.isNotBlank() } ?: return null,
             headers = headers,
             subtitles = subs,
+            quality = s.optString("quality"),
             fileName = s.optString("fileName"),
             sizeBytes = s.optLong("sizeBytes")
         )
@@ -647,7 +664,10 @@ internal class SourceMemory(context: Context) {
         private const val STALL_LOG = 30
         private const val KEY_STATS = "stats"
         private const val KEY_SPEED = "speed"
-        private const val KEY_HONESTY = "honesty"
+        /** (Not "honesty": until 25 Aralık a wide film's 800 lines were counted there as a false 1080p.) */
+        private const val KEY_HONESTY = "honesty2"
+        private const val KEY_PICTURE = "pictureSeen"
+        private const val PICTURES_KEPT = 300
         private const val KEY_SUBDELAY = "subdelay"
         private const val KEY_ANSWERED = "answered"
         private const val KEY_ADDONS = "addons"

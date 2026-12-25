@@ -338,8 +338,22 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
-    /** The picture's real height, read once it plays (0 until then); sent back with the result. */
+    /** The best picture the source this page opened with really has, as its class in lines (0 until it plays); sent back with the result. */
     private var realHeight = 0
+
+    private fun seePicture(viewModel: PlayerViewModel) {
+        // Another source taken in the player says nothing of the one LeXia opened.
+        if (viewModel.uiState.value.currentStreamUrl != intent.getStringExtra("streamUrl")) return
+        val info = viewModel.playerMediaInfo()
+        var lines = com.nuvio.tv.ui.screens.player.lexiaLines(info.videoWidth ?: 0, info.videoHeight ?: 0)
+        // A stream in several sizes starts on a small one: what it can give counts.
+        if (lines > 0) viewModel.exoPlayer?.currentTracks?.groups?.forEach { g ->
+            if (g.type == androidx.media3.common.C.TRACK_TYPE_VIDEO) for (i in 0 until g.length) g.getTrackFormat(i).let { f ->
+                lines = maxOf(lines, com.nuvio.tv.ui.screens.player.lexiaLines(f.width, f.height))
+            }
+        }
+        realHeight = maxOf(realHeight, lines)
+    }
     /** The subtitle timing at the end (null when no subtitle was on). */
     private var lastSubtitleDelay: Int? = null
 
@@ -369,7 +383,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             val expect = intent.getStringExtra(EXTRA_EXPECT_MIN)?.toIntOrNull() ?: 0
             repeat(10) {
                 kotlinx.coroutines.delay(1500)
-                if (realHeight <= 0) realHeight = viewModel.playerMediaInfo().videoHeight ?: 0
+                runCatching { seePicture(viewModel) }
                 val t = viewModel.playbackTimeline.value
                 if (expect >= 20 && t.duration > 0 && t.currentPosition < 3 * 60_000L) {
                     val minutes = t.duration / 60_000.0

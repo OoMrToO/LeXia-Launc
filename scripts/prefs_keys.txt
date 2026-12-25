@@ -186,7 +186,7 @@ tasteActive text
 tasteOpens text
 tastePlays text
 tasteSound text
-honesty text
+honesty2 text
 subdelay text
 pageCrashes text
 slowPages text

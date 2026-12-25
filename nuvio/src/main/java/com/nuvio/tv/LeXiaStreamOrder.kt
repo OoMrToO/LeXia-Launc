@@ -37,8 +37,9 @@ internal fun LeXiaSources.order(streams: List<Stream>): List<LeXiaSources.Row>? 
     val given = streams.map {
         LeXiaSources.Given(
             it.addonName, it.name.orEmpty(), it.getDisplayDescription().orEmpty(), it.getStreamUrl().orEmpty(),
-            it.behaviorHints?.filename.orEmpty(), it.behaviorHints?.videoSize ?: 0L
+            it.behaviorHints?.filename.orEmpty(), it.behaviorHints?.videoSize ?: 0L, it.quality.orEmpty()
         )
     }
     return runCatching { read?.invoke(given) }.getOrNull()?.takeIf { it.size == streams.size }
+        ?.onEach { know(given[it.at].url, it.badges) }
 }

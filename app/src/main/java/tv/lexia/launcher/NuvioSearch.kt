@@ -89,6 +89,11 @@ internal object NuvioSearch {
             )
         scope.launch {
             var latest: List<MediaStream> = emptyList()
+            // Each answer brings every source found so far again: a source is read once, not at every
+            // answer (some sixty patterns each; the page crawled as the add-ons answered, 25 Aralık).
+            val made = HashMap<Stream, MediaStream?>()
+            fun read(stream: Stream): MediaStream? =
+                if (made.containsKey(stream)) made[stream] else toMediaStream(stream)?.also { it.tags }.also { made[stream] = it }
             try {
                 var gave: Set<String> = emptySet()
                 flow.collect { result ->
@@ -102,7 +107,7 @@ internal object NuvioSearch {
                                 group.streams.mapNotNull { stream ->
                                     when {
                                         stream.isTorrent() -> { torrents++; null }
-                                        else -> toMediaStream(stream) ?: run { unplayable++; null }
+                                        else -> read(stream) ?: run { unplayable++; null }
                                     }
                                 }.also { if (it.isNotEmpty()) playable.add(group.addonName) }
                             }
@@ -111,7 +116,7 @@ internal object NuvioSearch {
                             result.data.forEach { group ->
                                 val name = group.addonName.trim().lowercase()
                                 if (name.isNotEmpty() && !answers.containsKey(name)) {
-                                    val ok = group.streams.filter { !it.isTorrent() }.mapNotNull { toMediaStream(it) }
+                                    val ok = group.streams.filter { !it.isTorrent() }.mapNotNull { read(it) }
                                     answers[name] = Triple(now, ok.size, ok.any { it.tags.turkish == "Dublaj" })
                                 }
                             }

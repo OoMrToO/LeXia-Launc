@@ -66,4 +66,39 @@ class StreamTagsTest {
             TvAbility.Sound(setOf("ac3", "eac3", "dts", "truehd"), setOf("eac3"), "HDMI ARC"))
         assertEquals(score("Film 1080p WEB-DL DTS", arc), score("Film 1080p WEB-DL DDP5.1", arc))
     }
+
+    /** 25 Aralık: a 720p source with "1080p" in its long description was shown as 1080p. */
+    @Test
+    fun theSurestTextNamesThePicture() {
+        fun s(name: String, description: String = "", quality: String = "", file: String = "") =
+            MediaStream("Eklenti", name, description, "https://example.com/a.mp4", emptyMap(), emptyList(), quality = quality, fileName = file).tags.resolution
+        assertEquals(720, s("Site - 720p", "1080p Full HD film izle"))
+        assertEquals(720, s("Site 1080p", quality = "720p"))
+        assertEquals(720, s("Site 4K", file = "Film.2024.720p.WEB-DL.mkv"))
+        assertEquals(1080, s("Site", "Türkçe dublaj 1080p"))
+    }
+
+    @Test
+    fun onlyTurkishDubsAndSubtitlesAreTurkish() {
+        fun t(vararg text: String) = StreamTags.of(*text).turkish
+        assertEquals("Dublaj", t("Site - 1080p", "Türkçe Dublaj"))
+        assertEquals("Dublaj", t("TR Dub"))
+        assertEquals("Dublaj", t("Türkçe Dublaj & Altyazılı"))
+        assertEquals("Altyazılı", t("Site Altyazılı", "Dublaj ve altyazı seçenekleri"))
+        assertEquals("", t("Film Hindi Dubbed 1080p"))
+        assertEquals("", t("Film 1080p Eng Sub"))
+        assertEquals("Dublaj", t("English & Türkçe Dublaj"))
+        assertEquals("Altyazılı", t("Eng audio TR sub"))
+    }
+
+    /** What this TV saw goes before what the site writes. */
+    @Test
+    fun theSeenPictureIsShown() {
+        val s = MediaStream("Eklenti", "Site - 1080p", "Türkçe dublaj", "https://example.com/a.mp4", emptyMap(), emptyList())
+        s.sawHeight(720)
+        assertEquals(listOf("720p", "TR DUBLAJ"), s.tags.words())
+        assertEquals(1080, s.claimed.resolution)
+        s.sawHeight(0)
+        assertEquals(listOf("TR DUBLAJ"), s.tags.words())
+    }
 }

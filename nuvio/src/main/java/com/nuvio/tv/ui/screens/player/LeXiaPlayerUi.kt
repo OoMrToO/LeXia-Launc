@@ -382,15 +382,39 @@ private fun lexiaAge(): String? {
     return remember { (context as? android.app.Activity)?.intent?.getStringExtra(com.nuvio.tv.LeXiaPlayerActivity.EXTRA_AGE)?.takeIf { it.isNotBlank() } }
 }
 
+/** The picture class of [w]×[h] in lines, by its width too (a wide film's 1080p is 1920×800); 0 when not known. */
+internal fun lexiaLines(w: Int, h: Int): Int = when {
+    w >= 3200 || h >= 2000 -> 2160
+    w >= 1800 || h >= 1000 -> 1080
+    w >= 1200 || h >= 700 -> 720
+    else -> h.coerceAtLeast(0)
+}
+
+/**
+ * What the sound and subtitles are, by what really plays: "TR DUBLAJ" when the sound playing is Turkish (among
+ * others, or on a source given as dubbed; a track that names no language is what its source says it is), and the
+ * subtitle's own word unless it only repeats a Turkish sound (TV, 25 Aralık: a dubbed film was marked "TR ALTYAZI").
+ */
+internal fun lexiaTalk(sounds: List<TrackInfo>, saidDubbed: Boolean, subtitle: String?): Pair<Boolean, String?> {
+    fun known(t: TrackInfo) = t.language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "und" }
+    fun turkish(t: TrackInfo): Boolean? = known(t)?.let { it == "tr" || it == "tur" || it.startsWith("tr-") }
+        ?: true.takeIf { Regex("(?i)türk|turkish|dublaj").containsMatchIn(t.name) }
+    val now = sounds.firstOrNull { it.isSelected }
+    val heard = now?.let { turkish(it) }
+    val dubbed = when (heard) {
+        true -> saidDubbed || sounds.any { turkish(it) == false }
+        false -> false
+        null -> saidDubbed
+    }
+    return dubbed to subtitle?.takeUnless { it == "TÜRKÇE" && (dubbed || heard == true) }
+}
+
 /** What really plays now, read from the decoder: "4K", "HDR10", "Dolby Atmos 5.1"… */
 internal fun lexiaQuality(info: PlayerMediaInfo): List<String> = buildList {
-    val w = info.videoWidth ?: 0
-    val h = info.videoHeight ?: 0
-    when {
-        w >= 3200 || h >= 2000 -> add("4K")
-        w >= 1800 || h >= 1000 -> add("1080p")
-        w >= 1200 || h >= 700 -> add("720p")
-        h > 0 -> add("${h}p")
+    when (val lines = lexiaLines(info.videoWidth ?: 0, info.videoHeight ?: 0)) {
+        0 -> Unit
+        2160 -> add("4K")
+        else -> add("${lines}p")
     }
     info.hdr.distinct().forEach { add(if (it.equals("DV", true)) "Dolby Vision" else it) }
     val codec = info.audioCodec.orEmpty()
@@ -1022,6 +1046,9 @@ internal fun LeXiaPlayerControls(
         lexiaLanguage(t.language)?.uppercase(TR) ?: t.name.takeIf { n -> n.isNotBlank() }?.uppercase(Locale.ROOT)
     } ?: uiState.selectedAddonSubtitle?.let { lexiaLanguage(it.lang)?.uppercase(TR) ?: it.lang.uppercase(Locale.ROOT) }
     val source = remember(uiState.currentStreamName) { lexiaSource(uiState.currentStreamName) }
+    val (dubbed, subtitleBadge) = remember(uiState.audioTracks, uiState.currentStreamUrl, subtitle) {
+        lexiaTalk(uiState.audioTracks, com.nuvio.tv.LeXiaSources.dubbed(uiState.currentStreamUrl), subtitle)
+    }
 
     val subs = rememberRawSvgPainter(R.raw.ic_player_subtitles)
     val sourceIcon = rememberRawSvgPainter(R.raw.ic_player_source)
@@ -1199,7 +1226,7 @@ internal fun LeXiaPlayerControls(
                             }
                         }
                         // LeXia's icon badges, as on the source page (17 Aralık).
-                        val hasBadges = quality.isNotEmpty() || subtitle != null
+                        val hasBadges = quality.isNotEmpty() || dubbed || subtitleBadge != null
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (meta.isNotBlank()) {
                                 Text(
@@ -1214,7 +1241,8 @@ internal fun LeXiaPlayerControls(
                                 // Only the badges that fit whole (TV, 10 Aralık: one was cut at the edge).
                                 WholeOnly(Modifier.padding(start = if (meta.isNotBlank()) 16.dp else 0.dp), gap = 14.dp) {
                                     quality.forEach { LeXiaQualityBadge(it) }
-                                    subtitle?.let { LeXiaQualityBadge(it, subtitle = true) }
+                                    if (dubbed) LeXiaQualityBadge("TR DUBLAJ")
+                                    subtitleBadge?.let { LeXiaQualityBadge(it, subtitle = true) }
                                 }
                             }
                         }
@@ -1786,9 +1814,10 @@ internal fun LeXiaAspectChip(text: String) {
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.padding(start = 12.dp)
         )
-        // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken").
+        // A 16:9 file already fills the screen: this fit looks the same, said so (not "broken"). Bars it
+        // still shows are in its own picture, and only a zoom takes them away.
         val note = when {
-            LeXiaPictureFit.sameAsBefore.value -> "·  Film zaten ekranı dolduruyor"
+            LeXiaPictureFit.sameAsBefore.value -> "·  Bant varsa filmin içinde: Sinema yakınlaştırma'yı seç"
             LeXiaPictureFit.unsupported.value -> "·  Bu TV'de yakınlaştırma için: Diğer › Diğer oynatıcıyla dene"
             else -> null
         }

@@ -56,6 +56,42 @@ class MediaSourcePickerActivity : Activity() {
             return Names.shown(if (isFilm || base.isBlank()) stream.addonName.trim().ifBlank { base } else base)
         }
 
+        /** The order LeXia starts sources in. */
+        private val RANKING: Comparator<Rank> =
+            // What this TV cannot show well (or a cinema copy) never comes first.
+            compareByDescending<Rank> { it.plays }
+                // Sessiz yedek: the same file (its size to the byte) from another add-on, after it
+                // failed from one; the address differs, the film, sound and picture do not.
+                .thenByDescending { it.twin }
+                // A site that just would not open here goes behind the others (another link of it
+                // usually fails the same way); it is still tried when nothing else is left.
+                .thenBy { it.site.failed }
+                // Türkçe dublaj first, before any site record or the last choice (TV, 10 Aralık: "TR dublaj öncelik ilk").
+                .thenByDescending { it.rightSound }
+                // So does one that keeps failing here (marked at the end of the list too): a
+                // "1080p" label must not spend a try on a site that has stopped opening.
+                .thenBy { it.site.unreliable }
+                // "Devam et": not the site it stalled on last time, when another has the same sound.
+                .thenBy { it.trouble }
+                // A site sitting out a time out (it failed twice in a row lately), then one that
+                // keeps stopping while the others play: after the rest, still tried when nothing else is left.
+                .thenBy { it.site.penalized }
+                .thenBy { it.site.shaky }
+                .thenByDescending { it.likeness }
+                // The picture class first: a site's record never lifts a poor picture over a good one.
+                .thenByDescending { it.honestTier }
+                // Within it, a site that does well (or badly) with this kind of title, films or series, on this TV,
+                // sites that played before come before ones that would not open,
+                .thenByDescending { it.site.kindFit }
+                .thenByDescending { it.site.trust }
+                // then the ones that play without stopping, the ones that played lately, then
+                // the ones that start within a few seconds.
+                .thenByDescending { it.site.steady }
+                .thenByDescending { it.site.lately }
+                .thenByDescending { it.site.fast }
+                .thenByDescending { it.score }
+                .thenBy { it.index }
+
         private const val EXTRA_FILM = "media.pick"
         private const val EXTRA_RESUME = "media.resume"
         private const val REQUEST_PLAY = 41
@@ -1399,6 +1435,7 @@ class MediaSourcePickerActivity : Activity() {
         val off = if (sitesOff.isEmpty()) emptyList() else (kept - wrong.toSet()).filter { siteKey(it) in sitesOff }
         val fresh = kept - wrong.toSet() - off.toSet()
         if (fresh.isEmpty()) return
+        fresh.forEach { honest(it) }
         val first = streams.isEmpty()
         if (first) firstAt = android.os.SystemClock.uptimeMillis()
         // The home screen marks this title as playable.
@@ -1538,58 +1575,52 @@ class MediaSourcePickerActivity : Activity() {
     /** [wanted]: the source to stay near ([signature]). */
     private fun ranked(pool: List<MediaStream>, wanted: String = remembered("choices")): List<MediaStream> {
         val favorite = pool.filter { isFavorite(it) }
+        // Each site's record is read once, not at every comparison (hundreds of sources, seventeen questions each:
+        // the page stood still at every answer on the TV, 25 Aralık).
+        val sites = HashMap<String, Site>()
         return (if (favoriteName.isNotBlank()) favorite else pool)
-            .withIndex()
-            .sortedWith(
-                // What this TV cannot show well (or a cinema copy) never comes first.
-                compareByDescending<IndexedValue<MediaStream>> { it.value.tags.tier(tv) > 0 }
-                    // Sessiz yedek: the same file (its size to the byte) from another add-on, after it
-                    // failed from one; the address differs, the film, sound and picture do not.
-                    .thenByDescending { twinOfFailed(it.value) }
-                    // A site that just would not open here goes behind the others (another link of it
-                    // usually fails the same way); it is still tried when nothing else is left.
-                    .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
-                    // Türkçe dublaj first, before any site record or the last choice (TV, 10 Aralık: "TR dublaj öncelik ilk").
-                    .thenByDescending { rightSound(it.value) }
-                    // So does one that keeps failing here (marked at the end of the list too): a
-                    // "1080p" label must not spend a try on a site that has stopped opening.
-                    .thenBy { memory.unreliable(sourceName(it.value)) }
-                    // "Devam et": not the site it stalled on last time, when another has the same sound.
-                    .thenBy { gaveTrouble(it.value) }
-                    // A site sitting out a time out (it failed twice in a row lately), then one that
-                    // keeps stopping while the others play: after the rest, still tried when nothing else is left.
-                    .thenBy { memory.penalized(sourceName(it.value)) }
-                    .thenBy { memory.shaky(sourceName(it.value)) }
-                    .thenByDescending { likeness(it.value, wanted) }
-                    // The picture class first: a site's record never lifts a poor picture over a good one.
-                    .thenByDescending { honestTier(it.value) }
-                    // Within it, sites that played before come before ones that would not open,
-                    // A site that does well (or badly) with this kind of title, films or series, on this TV.
-                    .thenByDescending { memory.kindFit(sourceName(it.value), kindName) }
-                    .thenByDescending { memory.trust(sourceName(it.value)) }
-                    // then the ones that play without stopping, the ones that played lately, then
-                    // the ones that start within a few seconds.
-                    .thenByDescending { memory.steady(sourceName(it.value)) }
-                    .thenByDescending { memory.playedLately(sourceName(it.value)) }
-                    .thenByDescending { memory.fast(sourceName(it.value)) }
-                    .thenByDescending { score(it.value) }
-                    .thenBy { it.index }
-            )
-            .map { it.value }
+            .mapIndexed { i, s -> Rank(s, i, sites.getOrPut(sourceName(s)) { Site(sourceName(s)) }, wanted) }
+            .sortedWith(RANKING)
+            .map { it.stream }
             .let { order ->
                 // A 4K copy too heavy for the line waits behind a light one that is as good a choice.
                 LineFit.lightFirst(
                     order,
                     heavy = { heavy(it) },
                     stands = { s ->
-                        val site = sourceName(s)
-                        honestTier(s) >= 3 && site.trim().lowercase() !in failedSites && !gaveTrouble(s) &&
-                            !memory.unreliable(site) && !memory.penalized(site) && !memory.shaky(site)
+                        val site = sites.getValue(sourceName(s))
+                        honestTier(s) >= 3 && !site.failed && !gaveTrouble(s) && !site.unreliable && !site.penalized && !site.shaky
                     },
                     dubbed = { rightSound(it) },
                     fourK = { it.tags.resolution >= 2160 }
                 )
             }
+    }
+
+    /** What this TV knows of a site, read once for a whole sort. */
+    private inner class Site(name: String) {
+        val failed = name.trim().lowercase() in failedSites
+        val unreliable = memory.unreliable(name)
+        val penalized = memory.penalized(name)
+        val shaky = memory.shaky(name)
+        val kindFit = memory.kindFit(name, kindName)
+        val trust = memory.trust(name)
+        val steady = memory.steady(name)
+        val lately = memory.playedLately(name)
+        val fast = memory.fast(name)
+        val overstates = memory.overstates(name)
+    }
+
+    /** What [RANKING] asks of a source, worked out once. */
+    private inner class Rank(val stream: MediaStream, val index: Int, val site: Site, wanted: String) {
+        private val tier = stream.tags.tier(tv)
+        val plays = tier > 0
+        val twin = twinOfFailed(stream)
+        val rightSound = rightSound(stream)
+        val trouble = gaveTrouble(stream)
+        val likeness = likeness(stream, wanted)
+        val honestTier = if (tier == 3 && site.overstates) 2 else tier
+        val score = score(stream)
     }
 
     /** The film's (or the chosen episode's) length in minutes; 0 when not known. */
@@ -1952,6 +1983,7 @@ class MediaSourcePickerActivity : Activity() {
             it.url.startsWith("http") && it.infoHash.isBlank() && it.url != current && it.url !in tried && it.url !in broken
         }
         rescueChoices(ranked(pool), now).take(6).map { s ->
+            com.nuvio.tv.LeXiaSources.know(s.url, s.tags.words())
             com.nuvio.tv.LeXiaRescue.Option(
                 url = s.url, headers = s.headers, name = s.name, addonName = s.addonName,
                 description = s.description, sizeBytes = s.sizeBytes, fileName = s.fileName
@@ -1963,7 +1995,7 @@ class MediaSourcePickerActivity : Activity() {
     private val playerSources: (List<com.nuvio.tv.LeXiaSources.Given>) -> List<com.nuvio.tv.LeXiaSources.Row> = { given ->
         val at = java.util.IdentityHashMap<MediaStream, Int>()
         val pool = given.mapIndexed { i, g ->
-            MediaStream(g.addonName, g.name, g.description, g.url, emptyMap(), emptyList(), fileName = g.fileName, sizeBytes = g.sizeBytes).also { at[it] = i }
+            MediaStream(g.addonName, g.name, g.description, g.url, emptyMap(), emptyList(), quality = g.quality, fileName = g.fileName, sizeBytes = g.sizeBytes).also { at[it] = i }
         }
         // (With a favourite site only its own are ranked: the rest come after them, none is left out.)
         // Near the source playing now: the next episode comes from the same site when it is as good.
@@ -2012,6 +2044,19 @@ class MediaSourcePickerActivity : Activity() {
         }
     }
 
+    /**
+     * What this TV saw of the source goes before what its site writes: the picture this very copy had when it
+     * played here; from a site that keeps labelling 720p as 1080p, no picture is named at all.
+     */
+    private fun honest(stream: MediaStream, key: String = mediaKey): MediaStream {
+        val said = stream.claimed.resolution
+        if (said <= 0) return stream
+        val site = sourceName(stream)
+        val seen = memory.pictureSeen(key, site, said)
+        if (seen > 0) stream.sawHeight(seen) else if (said >= 1000 && memory.overstates(site)) stream.sawHeight(0)
+        return stream
+    }
+
     /** The picture class, one lower for a Full HD label from a site that usually plays less. */
     private fun honestTier(stream: MediaStream): Int {
         val t = stream.tags.tier(tv)
@@ -2027,7 +2072,8 @@ class MediaSourcePickerActivity : Activity() {
         val age = film.cert.ifBlank { TmdbDiscover.knownCert(film.kind, film.id).orEmpty() }
         if (age.endsWith("+")) intent.putExtra(LeXiaPlayerActivity.EXTRA_AGE, age)
         // The opening shows what this source is as badges (17 Aralık).
-        val badges = stream.tags.words()
+        val badges = honest(stream).tags.words()
+        com.nuvio.tv.LeXiaSources.know(stream.url, badges)
         if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
         // The film's character for the player's sound: heard with "Filme göre ses" on, which can be turned on in the player too.
         SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
@@ -2122,7 +2168,11 @@ class MediaSourcePickerActivity : Activity() {
             if (startMs > 0 && !failedNow) Timings.add(this, Timings.PLAYER, startMs)
             // What really played: a site that labels 720p as 1080p goes back a class; its usual subtitle timing.
             val height = data?.getIntExtra(LeXiaPlayerActivity.RESULT_HEIGHT, 0) ?: 0
-            if (height > 0) memory.realHeight(site, stream.tags.resolution, height)
+            if (height > 0) {
+                memory.realHeight(site, stream.claimed.resolution, height)
+                memory.sawPicture(opened?.key ?: mediaKey, site, stream.claimed.resolution, height)
+                honest(stream, opened?.key ?: mediaKey)
+            }
             if (data?.hasExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY) == true && resultCode != PlayerActivity.RESULT_FAILED) {
                 memory.subtitleDelay(site, data.getIntExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY, 0))
             }
@@ -2619,6 +2669,8 @@ class MediaSourcePickerActivity : Activity() {
             }
             number += bundles.size
         }
+        tiles = tilesNow
+        tilesNow = HashMap()
         if (film.isSeries) addBackToEpisodes()
         // A list that is still filling keeps the remote where it was (on its source, or on a button
         // above the list); a new list starts on its first source.
@@ -2883,7 +2935,7 @@ class MediaSourcePickerActivity : Activity() {
                     row.addView(View(this), params)
                     continue
                 }
-                val card = sourceTile(stream, firstNumber + rowIndex * GRID_COLUMNS + i)
+                val card = keptTile(stream, firstNumber + rowIndex * GRID_COLUMNS + i)
                 row.addView(card, params)
                 onCard(stream, card)
             }
@@ -2942,6 +2994,21 @@ class MediaSourcePickerActivity : Activity() {
             byHand = true
             play(stream)
         }
+    }
+
+    /** The tiles of the last drawing, by what they show: only a tile that is new or changed is made again. */
+    private var tiles = HashMap<String, View>()
+    private var tilesNow = HashMap<String, View>()
+
+    private fun keptTile(bundle: List<MediaStream>, number: Int): View {
+        val s = bundle[0]
+        val site = sourceName(s)
+        val looks = bundle.joinToString("\n") { "${it.url}|${it.addonName}|${it.tags.resolution}|${it.tags.turkish}|${failed[it.url]}" } +
+            "\n${if (site.isBlank()) number else 0}|${s.url == bestUrl}|${memory.proven(site)}|${memory.fast(site)}|" +
+            "${memory.unreliable(site)}|${memory.penalized(site)}|${memory.shaky(site)}|${heavy(s)}"
+        val tile = tiles[looks]?.takeIf { it !in tilesNow.values }?.also { (it.parent as? ViewGroup)?.removeView(it) } ?: sourceTile(bundle, number)
+        tilesNow[looks] = tile
+        return tile
     }
 
     /**

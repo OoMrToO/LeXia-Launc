@@ -46,6 +46,23 @@ class SourceMemoryTest {
         assertNull(memory.lastPlayed("tt1234567"))
     }
 
+    /** 25 Aralık: a copy that said 1080p and played 720p is shown as 720p the next time; only for that film and site. */
+    @Test
+    fun theSeenPictureIsKept() {
+        val memory = SourceMemory(app)
+        assertEquals(0, memory.pictureSeen("tt1", "Site", 1080))
+        memory.sawPicture("tt1", "Site", 1080, 720)
+        assertEquals(720, memory.pictureSeen("tt1", "site ", 1080))
+        assertEquals(0, memory.pictureSeen("tt2", "Site", 1080))
+        assertEquals(0, memory.pictureSeen("tt1", "Site", 2160))
+        repeat(320) { memory.sawPicture("x$it", "Site", 1080, 1080) }
+        assertEquals("the oldest leave", 0, memory.pictureSeen("tt1", "Site", 1080))
+        assertEquals(1080, memory.pictureSeen("x319", "Site", 1080))
+        // The words the site gave in its own field are kept with the source.
+        memory.playedFrom("tt3", MediaStream("A", "Site", "", "https://example.com/f.mp4", emptyMap(), emptyList(), quality = "720p"))
+        assertEquals(720, memory.lastPlayed("tt3")!!.tags.resolution)
+    }
+
     /** It kept stopping, or its site has been failing: "Devam et" opens another. */
     @Test
     fun whatGaveTroubleIsNotGoneBackTo() {

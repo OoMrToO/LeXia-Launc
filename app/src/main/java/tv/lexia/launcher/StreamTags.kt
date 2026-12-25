@@ -30,6 +30,11 @@ internal class StreamTags(
     /** A 10-bit picture ("10bit", "Hi10P"). */
     val tenBit: Boolean = false
 ) {
+    /** The same source with the picture it really has ([height] lines; 0: not known), as this TV saw it play. */
+    fun reallyAt(height: Int): StreamTags =
+        if (height == resolution) this
+        else StreamTags(height, hdr, codec, audio, channels, source, turkish, threeD, sizeBytes, hdrFallback, tenBit)
+
     /** Filmed off a cinema screen. */
     val cinemaCopy: Boolean get() = source == "CAM"
 
@@ -198,19 +203,38 @@ internal class StreamTags(
         private val dvd = word("dvd-?rip|dvd")
         // "TS" and "TC" only inside a release name ("1080p.TS.x264"), not as the ".ts" of a file name.
         private val cam = Regex("""(?<![a-z0-9])(?:cam|hd-?cam|cam-?rip|hd-?ts|telesync|hd-?tc|telecine|screener|t[sc](?=[. _-][a-z0-9]))(?![a-z0-9])""")
-        private val dubbed = Regex("""dublaj|(?<![a-z])dub(?:bed)?(?![a-z])""")
+        /** "Dublaj", "TR Dub", "Dubbed"; not another language's ("Hindi Dubbed"), which was called Türkçe (25 Aralık). */
+        private val dubbed = Regex("""dublaj(?!s[ıi]z)|(?<![a-z])dub(?:bed)?(?![a-z])""")
         private val subtitled = Regex("""alt ?yaz[ıi]|(?<![a-z])sub(?:bed|s)?(?![a-z])""")
+        private val sayTurkish = Regex("""dublaj(?!s[ıi]z)|alt ?yaz[ıi]|t[üu]rk[çc]e|turkish|(?<![a-z0-9])(?:tr|tur)(?![a-z0-9])""")
+        private val sayOther = Regex("""(?<![a-z])(?:hindi|tamil|telugu|english|ingilizce|eng|en|ita|italian|french|fre|german|ger|spanish|spa|latino|russian|rus|arabic|korean|japanese|chinese|portuguese|polish|ukrainian|urdu|bengali|malayalam|kannada)(?![a-z])""")
+
+        private fun plain(text: String) = text.replace('İ', 'i').replace('I', 'i').lowercase(Locale.ROOT).replace("\u0307", "")
+
+        /** "Dublaj", "Altyazılı" or "": what one text of the source says of the Turkish in it. */
+        private fun turkishIn(text: String): String {
+            if (sayOther.containsMatchIn(text) && !sayTurkish.containsMatchIn(text)) return ""
+            return when {
+                dubbed.containsMatchIn(text) -> "Dublaj"
+                subtitled.containsMatchIn(text) -> "Altyazılı"
+                else -> ""
+            }
+        }
+
+        private fun heightIn(text: String): Int = resolutions.firstOrNull { it.second.containsMatchIn(text) }?.first ?: 0
         private val threeD = word("3d|hsbs|h-sbs|half-sbs")
         private val tenBit = Regex("""(?<![a-z0-9])(?:10[- ]?bit|hi10p?)(?![a-z0-9])""")
         private val size = Regex("""(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)(?![a-z])""")
 
-        /** Reads the tags out of everything a source says about itself. */
+        /**
+         * Reads the tags out of everything a source says about itself, the surest text first: the
+         * picture's height and the Turkish are what the first text that names them says (a "720p"
+         * source with "1080p" somewhere in its long description was shown as 1080p, 25 Aralık).
+         */
         fun of(vararg texts: String, sizeBytes: Long = 0L): StreamTags {
-            val text = texts.joinToString(" \n ")
-                .replace('İ', 'i').replace('I', 'i')
-                .lowercase(Locale.ROOT)
-                .replace("̇", "")
-            val resolution = resolutions.firstOrNull { it.second.containsMatchIn(text) }?.first ?: 0
+            val each = texts.map { plain(it) }
+            val text = each.joinToString(" \n ")
+            val resolution = each.firstNotNullOfOrNull { t -> heightIn(t).takeIf { it > 0 } } ?: 0
             val audioChannels = channels.findAll(text).map { it.value }
                 .maxByOrNull { it.substringBefore('.').toInt() }.orEmpty()
             val bytes = if (sizeBytes > 0L) sizeBytes else size.find(text)?.let { m ->
@@ -255,11 +279,7 @@ internal class StreamTags(
                     dvd.containsMatchIn(text) -> "DVD"
                     else -> ""
                 },
-                turkish = when {
-                    dubbed.containsMatchIn(text) -> "Dublaj"
-                    subtitled.containsMatchIn(text) -> "Altyazılı"
-                    else -> ""
-                },
+                turkish = each.firstNotNullOfOrNull { t -> turkishIn(t).takeIf { it.isNotEmpty() } }.orEmpty(),
                 threeD = threeD.containsMatchIn(text),
                 sizeBytes = bytes,
                 tenBit = tenBit.containsMatchIn(text)
