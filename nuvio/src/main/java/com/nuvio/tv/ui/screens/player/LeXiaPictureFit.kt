@@ -271,8 +271,6 @@ object LeXiaPictureFit {
         private val mpvExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "LeXia-picture-fit").apply { isDaemon = true }
         }
-        private var modeField: java.lang.reflect.Field? = null
-
         private fun mpvCheck(root: View) {
             val v = mpvView.get()?.takeIf { it.isAttachedToWindow } ?: run {
                 val now = SystemClock.uptimeMillis()
@@ -287,7 +285,7 @@ object LeXiaPictureFit {
             val now = SystemClock.uptimeMillis()
             if (now - mpvAskedAt < MPV_POLL_MS || !mpvBusy.compareAndSet(false, true)) return
             mpvAskedAt = now
-            val mode = mpvMode(v) ?: run { mpvBusy.set(false); return }
+            val mode = v.lexiaAspectMode
             val parent = (v.parent as? View)?.takeIf { it.width > 0 && it.height > 0 }
             val viewAspect = (parent ?: v).let { it.width.toFloat() / it.height }
             try {
@@ -336,14 +334,6 @@ object LeXiaPictureFit {
         }
 
         private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
-
-        private fun mpvMode(v: NuvioMpvSurfaceView): AspectMode? = try {
-            val f = modeField ?: NuvioMpvSurfaceView::class.java.getDeclaredField("currentAspectMode")
-                .apply { isAccessible = true }.also { modeField = it }
-            f.get(v) as? AspectMode
-        } catch (_: Exception) {
-            null
-        }
 
         private fun findMpv(view: View): NuvioMpvSurfaceView? {
             if (view is NuvioMpvSurfaceView) return view
