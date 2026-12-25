@@ -1825,7 +1825,7 @@ class MainActivity : Activity() {
             if (d !in -3..7) continue
             val t = if (d < 0) "Vizyonda: " else daysAhead(d, "vizyonda")
             out.add(Notice("rel:${p.key}:${p.release}" + (if (d >= 0) ":${stage(d)}" else ""), R.drawable.ic_film, t + p.title,
-                "Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
+                dayName(p.release), days = d.takeIf { it >= 0 }, pick = p, tag = "SİNEMADA", note = "Hatırlatma kurmuştun") { openDetail(p, null, null) })
         }
         // A Listem film not out yet: the week before, it comes to the top with its countdown.
         val remindedKeys = prefs.reminders.map { it.key }.toSet()
@@ -1835,7 +1835,7 @@ class MainActivity : Activity() {
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..7) continue
             out.add(Notice("rel:${p.key}:${p.release}:${stage(d)}", R.drawable.ic_film, daysAhead(d, "vizyonda") + p.title,
-                "Listende bekliyordu.", days = d, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
+                dayName(p.release), days = d, pick = p, tag = "SİNEMADA", note = "Listende bekliyor") { openDetail(p, null, null) })
         }
         // New in a platform's catalog (pick.py reads every catalog daily; JustWatch is usually a day late).
         // Each title once: one read yesterday does not come again with today's, nor one the bell names by itself below.
@@ -1862,8 +1862,8 @@ class MainActivity : Activity() {
             val where = TrailerActivity.locative(p.provider)
             val t = when (d) { 1 -> "Yarın $where: "; 0 -> "Bugün $where: "; else -> "Artık $where: " }
             out.add(Notice("platrem:${p.key}:${p.added}:${stage(maxOf(d, 0))}", R.drawable.ic_tv, t + p.title,
-                (if (p.newSeason) "Yeni sezon" else "Yeni") + "  ·  Hatırlatmıştın.", days = d.takeIf { it >= 0 }, pick = p,
-                tag = capitals(p.provider)) { openDetail(p, null, null) })
+                if (p.newSeason) "Yeni sezon" else "Yeni dizi", days = d.takeIf { it >= 0 }, pick = p,
+                tag = capitals(p.provider), note = "Hatırlatma kurmuştun") { openDetail(p, null, null) })
         }
         val remindedPlat = platRemind.map { it.key }.toSet()
         for (p in PlatformMonthActivity.soon(this).filter { it.key !in remindedPlat }.take(40)) {
@@ -1872,10 +1872,10 @@ class MainActivity : Activity() {
                 if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
-        for ((p, name, day) in streaming) {
+        for ((p, name) in streaming) {
             if (!p.isSeries && (p.key in seenFilms || playback.isBegun(p.key))) continue
             out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
-                "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
+                "Listendeki ${if (p.isSeries) "dizi" else "film"} artık ${TrailerActivity.locative(name)}", pick = p) { openNowStreaming(p, name) })
         }
         val followed = (prefs.watchlist.filter { it.isSeries } + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries })
             .distinctBy { it.key }
@@ -1908,7 +1908,7 @@ class MainActivity : Activity() {
             val at = playback.readyAt(p.key)
             if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isBegun(p.key)) continue
             out.add(Notice("ready:${p.key}", R.drawable.ic_film, "Artık izlenebilir: ${p.title}",
-                "Kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
+                "Listendeki filmin kaynağı bulundu", pick = p) { openDetail(p, null, null) })
         }
         // A Listem film whose sources had no Türkçe dublaj and now have one: three days.
         for (p in prefs.watchlist) {
@@ -1916,7 +1916,7 @@ class MainActivity : Activity() {
             val at = playback.dubAt(p.key)
             if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isDone(p.key)) continue
             out.add(Notice("dub:${p.key}", R.drawable.ic_film, "Türkçe dublajı çıktı: ${p.title}",
-                "Dublajlı kaynağı bulundu. Listende bekliyordu.", pick = p) { openDetail(p, null, null) })
+                "Listendeki film artık Türkçe izleniyor", pick = p) { openDetail(p, null, null) })
         }
         listNudge()?.let { out.add(it) }
         pausedSeries()?.takeIf { n -> out.none { it.series && it.pick?.key == n.pick?.key } }?.let { out.add(it) }
@@ -1968,7 +1968,8 @@ class MainActivity : Activity() {
             .map { n ->
                 Notice(n.id, R.drawable.ic_tv, n.title, n.sub, days = n.days, pick = n.pick, tag = n.tag, series = true,
                     badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1, waiting = n.waiting,
-                    quiet = n.quiet, toWatch = n.episode.isNotEmpty()) {
+                    quiet = n.quiet, toWatch = n.episode.isNotEmpty(), note = n.left,
+                    act = if (n.episode.isNotEmpty()) "İzle" else if (n.trailer != null || n.video.isNotEmpty()) "Fragman" else "") {
                     when {
                         n.episode.isNotEmpty() -> MediaSourcePickerActivity.open(this, n.pick, resumeEpisode = n.episode)
                         n.trailer != null -> TrailerActivity.openEpisode(this, n.pick, n.trailer)
@@ -2050,6 +2051,11 @@ class MainActivity : Activity() {
             .map { (name, films) -> name to films.distinctBy { it.key } }
     }
 
+    /** "28 Aralık Pazartesi" */
+    private fun dayName(date: String): String = try {
+        SimpleDateFormat("d MMMM EEEE", tr).format(dayFormat.get()!!.parse(date)!!)
+    } catch (_: Exception) { "" }
+
     private fun todayStr() = dayFormat.get()!!.format(java.util.Date())
 
     /** One date reader per thread, made once: it was made anew for every film in the date checks. */
@@ -2115,7 +2121,11 @@ class MainActivity : Activity() {
         c.firstDayOfWeek = Calendar.MONDAY
         val week = "${c.get(Calendar.YEAR)}-${c.get(Calendar.WEEK_OF_YEAR)}"
         return Notice("listold:$week", R.drawable.ic_list, "Listende $weeks haftadır bekliyor: ${p.title}",
-            "Hafta sonu için iyi bir seçim olabilir.", pick = p) { openDetail(p, null, null) }
+            // What it is, to choose by.
+            listOfNotNull(
+                p.genres.firstOrNull(), p.runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} sa ${it % 60} dk" else "$it dk" },
+                p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) }
+            ).joinToString("  ·  "), pick = p) { openDetail(p, null, null) }
     }
 
     /**
@@ -2138,7 +2148,7 @@ class MainActivity : Activity() {
         val month = "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH)}"
         val (s, b) = Regex("S(\\d+) · B(\\d+)").find(ep)?.destructured ?: return null
         return Notice("paused:${p.key}:$month", R.drawable.ic_tv, "$weeks haftadır ara verdin: ${p.title}",
-            "$s. sezon $b. bölümden devam edebilirsin.", pick = p) { openDetail(p, null, null) }
+            "$s. sezon $b. bölümde kaldın", pick = p) { openDetail(p, null, null) }
     }
 
     // ---------- Kararsız ----------
@@ -2371,6 +2381,9 @@ class MainActivity : Activity() {
     private val bellAgain = Runnable { if (!isFinishing) updateBell() }
 
     private fun showBell(list: List<Notice>) {
+        bellList = list
+        val open = bellPanel?.takeIf { it.layer === menu }
+        if (open == null) bellPanel = null else open.take(list)
         val seen = NoticeLog.read(prefs.noticeSeenAt)
         val unread = list.filter { it.isNew(seen) }
         val count = unread.size
@@ -2399,559 +2412,62 @@ class MainActivity : Activity() {
         if (more.isNotEmpty()) tell(R.drawable.ic_bell, "${more.size} yeni haber daha var" to "Hepsi zilin içinde", null, more)
     }
 
+    /** The list the bell counted last: it opens with this at once. */
+    private var bellList: List<Notice>? = null
+    private var bellPanel: BellPanel? = null
+
     private fun openNotices() {
         if (menu != null) return
         NoticeCapsule.off()
-        var list = notices()
-        val before = NoticeLog.read(prefs.noticeSeenAt)
-        val shortcutsOff = prefs.noticeShortcutsOff
-        val layer = FrameLayout(this)
-        layer.setBackgroundColor(Color.argb(ui.dimAlpha(), 0, 0, 0))
-        layer.isClickable = true
-        val panel = ui.vbox()
-        val base = Color.argb(ui.panelAlpha(), 0x1B, 0x1B, 0x20)
-        val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(base, base))
-        val r = ui.uf(36)
-        bg.cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        panel.background = bg
-        // Liquid Glass over it: the sheen and the rim of light, which glides as the remote moves.
-        val glass = LiquidGlass(0, 0f, maxOf(1f, ui.uf(2)), floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r))
-        panel.foreground = glass
-        panel.elevation = ui.uf(40)
-        panel.clipChildren = false
-        // The chosen row grows into the room at the sides.
-        panel.clipToPadding = false
-        panel.setPadding(ui.u(44), ui.u(70), ui.u(40), ui.u(40))
-        // The panel takes on the light of the film in focus: a soft wash from the top, back to
-        // plain on a shortcut.
-        var tintNow = base
-        var tintAnim: ValueAnimator? = null
-        fun tint(img: ImageView?) {
-            glass.sweep(Fx.lastDir)
-            if (Fx.lite) return
-            val bmp = (img?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            val a = bmp?.let { Fx.accent(it) } ?: 0
-            val target = if (a == 0) base else Fx.blend(base, Color.argb(Color.alpha(base), Color.red(a), Color.green(a), Color.blue(a)), 0.3f)
-            if (target == tintNow) return
-            tintAnim?.cancel()
-            tintAnim = ValueAnimator.ofObject(ArgbEvaluator(), tintNow, target).apply {
-                duration = 700
-                addUpdateListener { v ->
-                    tintNow = v.animatedValue as Int
-                    bg.colors = intArrayOf(tintNow, base)
-                }
-                start()
-            }
-        }
-        val head = ui.hbox()
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.clipChildren = false
-        head.clipToPadding = false
-        head.addView(ui.text("Bildirimler", 44, C.TEXT, 700), ui.ll(0, ui.wrap, weight = 1f))
-        val clear = ui.pill("Temizle", 56, 21)
-        clear.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
-        head.addView(clear, ui.ll(ui.wrap, ui.u(56), right = 12))
-        panel.addView(head, ui.ll(ui.match, ui.wrap, left = 26))
-        val tip = ui.text(if (list.any { it.waiting.isNotEmpty() }) "Gizlemek ya da izledim demek için OK'e basılı tut"
-            else "Gizlemek için OK'e basılı tut", 17, C.TEXT3, 500)
-        panel.addView(tip, ui.ll(ui.wrap, ui.wrap, left = 26, top = 6, bottom = 26))
-
-        var first: View? = null
-        var divider: View? = null
-        val shortcuts = ArrayList<View>()
-        // A shortcut put away from its menu: gone from the bell until Ayarlar › Bildirimler brings it back.
-        fun shortcutMenu(row: View, id: String, name: String) {
-            row.setOnLongClickListener {
-                Dialogs.list(this, name, listOf("Bunu gizle" to ""), subtitle = "Ayarlar › Bildirimler'den geri getirebilirsin.") {
-                    prefs.noticeShortcutsOff = prefs.noticeShortcutsOff + id
-                    val at = shortcuts.indexOf(row)
-                    shortcuts.remove(row)
-                    (row.parent as? ViewGroup)?.removeView(row)
-                    if (shortcuts.isEmpty()) divider?.let { d -> (d.parent as? ViewGroup)?.removeView(d) }
-                    (shortcuts.getOrNull(at) ?: shortcuts.lastOrNull())?.requestFocus()
-                }
-                true
-            }
-        }
-        val cal = noticeRow(R.drawable.ic_calendar, "Takvim", "Önümüzdeki 60 gün: vizyonlar ve yeni bölümler", false, focused = { tint(null) })
-        cal.setOnClickListener {
-            closeMenu(false)
-            idleOff()
-            startActivity(Intent(this, CalendarActivity::class.java))
-            overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
-        }
-        val weekend = noticeRow(R.drawable.ic_film, "Hafta sonu rehberi", "Bu hafta sinemada ve platformlarda ne var", false, focused = { tint(null) })
-        weekend.setOnClickListener {
-            closeMenu(false)
-            idleOff()
-            WeekendActivity.open(this)
-        }
-        shortcutMenu(cal, "calendar", "Takvim")
-        shortcutMenu(weekend, "weekend", "Hafta sonu rehberi")
-        if (!Remote.isOff("calendar") && "calendar" !in shortcutsOff) {
-            panel.addView(cal, ui.ll(ui.match, ui.wrap, bottom = 4))
-            first = cal
-            shortcuts.add(cal)
-        }
-        if (!Remote.isOff("weekend") && "weekend" !in shortcutsOff) {
-            // Right under the calendar (above its divider when there is one).
-            val at = if (first === cal) panel.indexOfChild(cal) + 1 else panel.childCount
-            panel.addView(weekend, at, ui.ll(ui.match, ui.wrap, bottom = 4))
-            if (first == null) first = weekend
-            shortcuts.add(weekend)
-        }
-        // What is new on the platforms this month (watched in LeXia; the platform is only information).
-        val fresh = PlatformMonthActivity.fresh(this)
-        if (fresh.isNotEmpty() && "month" !in shortcutsOff) {
-            val count = fresh.sumOf { it.second.size }
-            val where = when (fresh.size) {
-                1 -> TrailerActivity.locative(fresh[0].first)
-                2 -> "${fresh[0].first} ve ${TrailerActivity.locative(fresh[1].first)}"
-                else -> "${fresh[0].first}, ${fresh[1].first} ve diğerlerinde"
-            }
-            val month = noticeRow(R.drawable.ic_tv, "Bu ay platformlarda yeni", "$where $count yeni yapım", false, focused = { tint(null) })
-            month.setOnClickListener {
+        val panel = BellPanel(this, ui, prefs, bellList ?: notices(), object : BellPanel.Host {
+            override fun leave(then: () -> Unit) {
                 closeMenu(false)
                 idleOff()
-                PlatformMonthActivity.open(this)
+                then()
             }
-            panel.addView(month, ui.ll(ui.match, ui.wrap, bottom = 4))
-            if (first == null) first = month
-            shortcuts.add(month)
-            shortcutMenu(month, "month", "Bu ay platformlarda yeni")
-        }
-        // The line under the shortcuts, when there are any.
-        if (shortcuts.isNotEmpty()) {
-            val div = View(this)
-            div.setBackgroundColor(C.STROKE)
-            panel.addView(div, ui.ll(ui.match, maxOf(1, ui.u(1)), left = 26, right = 26, top = 12, bottom = 12))
-            divider = div
-        }
-
-        val scroll = GlidePage(this)
-        scroll.isVerticalScrollBarEnabled = false
-        scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        val box = ui.vbox()
-        box.clipChildren = false
-        box.clipToPadding = false
-        box.setPadding(ui.u(12), ui.u(8), ui.u(12), ui.u(8))
-        scroll.addView(box)
-        // Your series first, a card for each; then what is coming, nearest on top; then related
-        // notices together under TV-friendly headings.
-        fun groupOf(n: Notice): String = if (n.series) "DİZİLERİN" else if (n.days != null) "YAKLAŞANLAR" else when (n.id.substringBefore(':')) {
-            "rel", "soon", "night", "trailer" -> "FİLMLER"
-            "plat", "now" -> "PLATFORMLAR"
-            else -> "DİĞER"
-        }
-        val groupOrder = listOf("DİZİLERİN", "YAKLAŞANLAR", "FİLMLER", "PLATFORMLAR", "DİĞER")
-        lateinit var fill: (Boolean) -> Unit
-        // Put away, then the list is drawn again with the focus where it was.
-        fun after(index: Int) {
-            list = notices()
-            fill(false)
-            val rows = box.getFocusables(View.FOCUS_FORWARD)
-            (rows.getOrNull(index) ?: rows.lastOrNull() ?: shortcuts.firstOrNull())?.requestFocus()
-                ?: closeMenu()
-        }
-        fun noticeMenu(n: Notice, index: Int) {
-            val kind = n.id.substringBefore(':')
-            val acts = ArrayList<Triple<String, String, () -> Unit>>()
-            if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
-            acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n), whole = true) })
-            if (n.pick?.isSeries == true && playback.last(n.pick.key).isNotEmpty())
-                acts.add(Triple(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { letGo(n.pick) })
-            val again = "Ayarlar › Bildirimler'den geri açabilirsin."
-            if (kind == "plat") {
-                val name = n.id.removePrefix("plat:").substringBeforeLast(':')
-                acts.add(Triple("$name bildirimlerini kapat", again) { prefs.noticePlatOff = prefs.noticePlatOff + name })
-            }
-            noticeKinds[kind]?.let { k ->
-                acts.add(Triple("Tümünü kapat: $k", again) { prefs.noticeOff = prefs.noticeOff + kind })
-            }
-            Dialogs.list(this, n.title, acts.map { it.first to it.second }) { i ->
-                acts[i].third()
-                after(index)
-                updateBell()
+            override fun menu(n: Notice, done: () -> Unit) = noticeMenu(n, done)
+            override fun hide(which: List<Notice>) = hideNotices(which)
+            override fun changed() = updateBell()
+            override fun open(p: Pick) = openDetail(p, null, null)
+            override fun app(platform: String) = platformApps[platform]
+            override fun launch(app: AppEntry) = this@MainActivity.launch(app)
+        })
+        bellPanel = panel
+        showOverlay(panel.layer, panel.first, bell)
+        panel.came()
+        // Which of the platforms have their app here: known by the time one of them is opened.
+        Perf.later("bellapps") {
+            for (n in bellList.orEmpty()) if (n.id.startsWith("plat:")) n.id.removePrefix("plat:").substringBeforeLast(':').let { name ->
+                if (!platformApps.containsKey(name)) platformApps[name] = Apps.forPlatform(this, name)
             }
         }
-        /** A picture that can take the focus: white frame, lifted, the panel takes its light. */
-        fun focusFrame(v: FrameLayout, img: ImageView, radius: Int, lift: Float) {
-            v.isFocusable = true
-            v.isClickable = true
-            v.setOnFocusChangeListener { _, f ->
-                v.foreground = if (f) ui.round(Color.TRANSPARENT, radius, 3, Color.WHITE) else null
-                ui.lift(v, f, lift, 14)
-                if (f) tint(img)
-            }
-        }
-        // A platform's new titles open in place under its row: its app first when it is on the TV.
-        var expanded: Pair<View, View>? = null
-        fun expand(row: View, n: Notice) {
-            val was = expanded
-            was?.let { box.removeView(it.second) }
-            expanded = null
-            if (was?.first === row) {
-                row.requestFocus()
-                return
-            }
-            val name = n.id.removePrefix("plat:").substringBeforeLast(':')
-            val hs = GlideRow(this)
-            hs.isHorizontalScrollBarEnabled = false
-            hs.overScrollMode = View.OVER_SCROLL_NEVER
-            hs.clipChildren = false
-            hs.clipToPadding = false
-            val strip = ui.hbox()
-            strip.clipChildren = false
-            strip.clipToPadding = false
-            strip.setPadding(ui.u(14), ui.u(12), ui.u(14), ui.u(12))
-            hs.addView(strip)
-            Fx.softEdges(hs, ui)
-            val w = ui.u(118)
-            val h = ui.u(177)
-            platformApps[name]?.let { app ->
-                val col = ui.vbox()
-                val tile = FrameLayout(this)
-                tile.background = ui.round(Color.argb(40, 255, 255, 255), 14)
-                tile.clipToOutline = true
-                val ic = ImageView(this)
-                ic.scaleType = ImageView.ScaleType.FIT_CENTER
-                ic.setImageDrawable(try { app.info.loadIcon(packageManager) } catch (_: Exception) { null })
-                tile.addView(ic, ui.fl(ui.u(64), ui.u(64), Gravity.CENTER))
-                focusFrame(tile, ic, 14, 1.06f)
-                tile.setOnClickListener {
-                    closeMenu(false)
-                    launch(app)
-                }
-                col.addView(tile, ui.ll(w, h))
-                val t = ui.text(TrailerActivity.accusative(name) + " aç", 16, C.TEXT2, 600)
-                t.maxLines = 1
-                t.ellipsize = TextUtils.TruncateAt.END
-                col.addView(t, ui.ll(w, ui.wrap, top = 8))
-                strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
-            }
-            for (f in n.films) {
-                val col = ui.vbox()
-                val tile = FrameLayout(this)
-                tile.background = ui.round(C.CARD, D.CARD)
-                tile.clipToOutline = true
-                val img = ImageView(this)
-                img.scaleType = ImageView.ScaleType.CENTER_CROP
-                tile.addView(img, ui.fl(ui.match, ui.match))
-                Img.load(this, "w342", f.poster.ifEmpty { f.backdrop }, w, img)
-                focusFrame(tile, img, 14, 1.06f)
-                tile.setOnClickListener {
-                    closeMenu(false)
-                    openDetail(f, null, null)
-                }
-                col.addView(tile, ui.ll(w, h))
-                val t = ui.text(f.title, 16, C.TEXT2, 600)
-                Fx.fitName(t, w)
-                col.addView(t, ui.ll(w, ui.wrap, top = 8))
-                strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
-            }
-            box.addView(hs, box.indexOfChild(row) + 1, ui.ll(ui.match, ui.wrap, bottom = 8))
-            expanded = row to hs
-            if (!Fx.lite) {
-                hs.alpha = 0f
-                hs.translationY = -ui.uf(12)
-                hs.animate().alpha(1f).translationY(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2f)).start()
-            }
-            strip.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() }
-        }
-        /**
-         * What you follow: its picture, its name (logo when there is one) and a large countdown, pink on
-         * its last two days; a series' card says "YENİ", "2 BÖLÜM" or "FRAGMAN" there as it changes.
-         */
-        fun countdownCard(n: Notice, unread: Boolean, w: Int): FrameLayout {
-            val p = n.pick
-            val card = FrameLayout(this)
-            card.background = ui.round(C.CARD, D.CARD)
-            card.clipToOutline = true
-            val pic = ImageView(this)
-            pic.scaleType = ImageView.ScaleType.CENTER_CROP
-            card.addView(pic, ui.fl(ui.match, ui.match))
-            if (p != null) Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, w, pic)
-            val shade = View(this)
-            shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP,
-                Color.argb(235, 0, 0, 0), Color.argb(110, 0, 0, 0), Color.TRANSPARENT)
-            card.addView(shade, ui.fl(ui.match, ui.match))
-            val d = n.days ?: 0
-            val cd = ui.vbox()
-            cd.gravity = Gravity.CENTER_HORIZONTAL
-            cd.setPadding(ui.u(18), ui.u(10), ui.u(18), ui.u(12))
-            val badge = n.badge.ifEmpty { when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" } }
-            val unit = if (n.series) n.unit else if (d > 1) "GÜN" else ""
-            cd.background = ui.round(if (if (n.series) n.hot else d <= 1) Color.parseColor("#FF4D8D") else Color.argb(150, 0, 0, 0), 16)
-            cd.addView(ui.text(badge, if (unit.isNotEmpty()) 44 else 24, C.TEXT, 800))
-            if (unit.isNotEmpty()) {
-                val lab = ui.text(unit, 14, C.TEXT, 700)
-                lab.letterSpacing = 0.18f
-                cd.addView(lab, ui.ll(ui.wrap, ui.wrap, top = -4))
-            }
-            val cdl = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
-            cdl.setMargins(0, ui.u(16), ui.u(16), 0)
-            card.addView(cd, cdl)
-            val info = ui.vbox()
-            val kicker = ui.text(listOf(n.tag, n.sub).filter { it.isNotBlank() }.joinToString("  ·  "), 15,
-                if (unread) Color.parseColor("#FF7AA8") else C.TEXT2, 700)
-            kicker.letterSpacing = 0.05f
-            // Too long for the card: what the corner already says goes, nothing is cut.
-            if (n.sub.isNotBlank() && kicker.paint.measureText(kicker.text.toString()) > w - ui.u(46)) kicker.text = n.sub
-            kicker.maxLines = 1
-            kicker.ellipsize = TextUtils.TruncateAt.END
-            info.addView(kicker)
-            val logo = ImageView(this)
-            logo.adjustViewBounds = true
-            logo.maxHeight = ui.u(68)
-            logo.maxWidth = ui.u(300)
-            logo.scaleType = ImageView.ScaleType.FIT_START
-            logo.visibility = View.GONE
-            info.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 10))
-            val name = ui.text(p?.title ?: n.title, 28, C.TEXT, 800)
-            name.maxLines = 1
-            name.ellipsize = TextUtils.TruncateAt.END
-            name.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-            info.addView(name, ui.ll(ui.match, ui.wrap, top = 6))
-            if (p != null && p.logo.isNotEmpty()) Img.load(this, "w500", p.logo, ui.u(300), logo, opaque = false, logo = true) { ok ->
-                if (ok) {
-                    logo.visibility = View.VISIBLE
-                    name.visibility = View.GONE
-                }
-            }
-            val il = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
-            il.setMargins(ui.u(22), 0, ui.u(22), ui.u(20))
-            card.addView(info, il)
-            focusFrame(card, pic, 20, 1.03f)
-            return card
-        }
-        fill = { animate ->
-            box.removeAllViews()
-            expanded = null
-            if (list.isEmpty()) {
-                val e = ui.emptyState(R.drawable.ic_bell, "Her şey sakin",
-                    "Takip ettiğin dizilerin yeni bölümleri, hatırlattığın filmler ve platformlarına gelenler burada görünür.", size = 0)
-                box.addView(e, ui.ll(ui.match, ui.wrap, top = 40))
-            }
-            clear.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
-            var index = 0
-            for (group in groupOrder) {
-                val items = list.filter { groupOf(it) == group }.let { g -> if (group == "YAKLAŞANLAR") g.sortedBy { it.days } else g }
-                if (items.isEmpty()) continue
-                val heading = ui.text(group, 16, C.TEXT2, 700)
-                heading.letterSpacing = 0.12f
-                heading.setPadding(ui.u(18), ui.u(18), ui.u(18), ui.u(8))
-                box.addView(heading, ui.ll(ui.match, ui.wrap))
-                if (group == "YAKLAŞANLAR" || group == "DİZİLERİN") {
-                    // One card fills the width; more of them slide sideways.
-                    val one = items.size == 1
-                    val w = if (one) ui.u(530) else ui.u(440)
-                    val strip = ui.hbox()
-                    strip.clipChildren = false
-                    strip.clipToPadding = false
-                    strip.setPadding(ui.u(6), ui.u(8), ui.u(6), ui.u(12))
-                    for (n in items) {
-                        val card = countdownCard(n, n.isNew(before), w)
-                        card.setOnClickListener {
-                            closeMenu(false)
-                            n.open()
-                        }
-                        val at = index++
-                        card.setOnLongClickListener {
-                            noticeMenu(n, at)
-                            true
-                        }
-                        strip.addView(card, ui.ll(w, ui.u(250), right = if (one) 0 else 16))
-                        if (first == null) first = card
-                    }
-                    if (one) box.addView(strip, ui.ll(ui.match, ui.wrap))
-                    else {
-                        val hs = GlideRow(this)
-                        hs.isHorizontalScrollBarEnabled = false
-                        hs.overScrollMode = View.OVER_SCROLL_NEVER
-                        hs.clipChildren = false
-                        hs.clipToPadding = false
-                        Fx.softEdges(hs, ui)
-                        hs.addView(strip)
-                        box.addView(hs, ui.ll(ui.match, ui.wrap))
-                    }
-                    continue
-                }
-                for (n in items) {
-                    val badge = n.days?.let { d -> when (d) { 0 -> "Bugün"; 1 -> "Yarın"; else -> "$d gün" } }
-                    val plat = if (n.id.startsWith("plat:")) n.id.removePrefix("plat:").substringBeforeLast(':') else ""
-                    lateinit var row: View
-                    row = noticeRow(n.icon, n.title, n.sub, n.isNew(before), badge, n.pick, plat,
-                        n.films.firstOrNull()?.poster.orEmpty(), focused = { tint(it) })
-                    row.setOnClickListener {
-                        if (n.films.isNotEmpty()) expand(row, n)
-                        else {
-                            closeMenu(false)
-                            n.open()
-                        }
-                    }
-                    val at = index++
-                    row.setOnLongClickListener {
-                        noticeMenu(n, at)
-                        true
-                    }
-                    box.addView(row, ui.ll(ui.match, ui.wrap, bottom = 4))
-                    if (first == null) first = row
-                }
-            }
-            // The rows come in one after another, softly from below.
-            if (animate && !Fx.lite) {
-                for (k in 0 until box.childCount) {
-                    val v = box.getChildAt(k)
-                    v.alpha = 0f
-                    v.translationY = ui.uf(22)
-                    val delay = 140L + minOf(k, 12) * 45L
-                    ObjectAnimator.ofFloat(v, View.ALPHA, 0f, 1f).apply { startDelay = delay; duration = 420; start() }
-                    ObjectAnimator.ofFloat(v, View.TRANSLATION_Y, ui.uf(22), 0f).apply {
-                        startDelay = delay
-                        duration = 520
-                        interpolator = DecelerateInterpolator(2.2f)
-                        start()
-                    }
-                }
-            }
-        }
-        fill(true)
-        clear.setOnClickListener {
-            hideNotices(list)
-            list = notices()
-            fill(false)
-            updateBell()
-            (shortcuts.firstOrNull() ?: box.getFocusables(View.FOCUS_FORWARD).firstOrNull())
-                ?.requestFocus() ?: closeMenu()
-        }
-        // Rows that scroll up are cut at the list's top, so they never draw over the calendar rows
-        // and the title (TV photo, 24 Kasım): the panel lets its children draw outside, this box does
-        // not. The side room in the list keeps the focused row's lift whole.
-        val clip = FrameLayout(this)
-        clip.addView(scroll, ui.fl(ui.match, ui.match))
-        panel.addView(clip, ui.ll(ui.match, 0, weight = 1f))
-
-        layer.addView(panel, ui.fl(ui.u(640), ui.match, Gravity.END))
-        showOverlay(layer, first, bell)
-        panel.translationX = ui.uf(640)
-        panel.animate().translationX(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2.2f)).start()
-        // Seen now: the dot goes; old ids drop out so the list stays small. When each was first
-        // seen is kept, so it leaves the bell three days later.
-        val seenAt = NoticeLog.read(prefs.noticeSeenAt)
-        val now = System.currentTimeMillis()
-        for (what in list.flatMap { it.about }) if (what !in seenAt) seenAt[what] = now
-        prefs.noticeSeenAt = NoticeLog.write(seenAt)
         bellDot.visibility = View.GONE
         if (::newDot.isInitialized) newDot.visibility = View.GONE
     }
 
-    /** Platform apps on this TV, by platform name, found for the bell (null: not installed). */
-    private val platformApps = HashMap<String, AppEntry?>()
-
-    /**
-     * A notice: its film's poster (a platform's app icon; a plain icon for the rest), title and a
-     * small line under it; a countdown badge; a dot when it's new. [focused] gets the picture.
-     */
-    private fun noticeRow(
-        icon: Int, title: String, sub: String, unread: Boolean, badge: String? = null,
-        pick: Pick? = null, platform: String = "", fallbackPoster: String = "",
-        focused: (ImageView?) -> Unit = {}
-    ): View {
-        val row = ui.hbox()
-        row.isFocusable = true
-        row.isClickable = true
-        row.setPadding(ui.u(18), ui.u(12), ui.u(22), ui.u(12))
-        row.gravity = Gravity.CENTER_VERTICAL
-        var i: ImageView? = null
-        var thumb: ImageView? = null
-        if (pick != null && (pick.poster.isNotEmpty() || pick.backdrop.isNotEmpty())) {
-            val v = ImageView(this)
-            v.scaleType = ImageView.ScaleType.CENTER_CROP
-            v.background = ui.round(C.CARD, D.CARD)
-            v.clipToOutline = true
-            row.addView(v, ui.ll(ui.u(54), ui.u(80), right = 20))
-            Img.load(this, "w185", pick.poster.ifEmpty { pick.backdrop }, ui.u(54), v)
-            thumb = v
-        } else if (platform.isNotEmpty()) {
-            val v = ImageView(this)
-            v.background = ui.round(Color.argb(40, 255, 255, 255), 12)
-            v.clipToOutline = true
-            v.scaleType = ImageView.ScaleType.FIT_CENTER
-            v.setPadding(ui.u(8), ui.u(8), ui.u(8), ui.u(8))
-            row.addView(v, ui.ll(ui.u(54), ui.u(54), right = 20, top = 13, bottom = 13))
-            thumb = v
-            // The platform's own icon when its app is here; else its first new title's poster.
-            Thread {
-                val app = synchronized(platformApps) {
-                    if (platformApps.containsKey(platform)) platformApps[platform]
-                    else Apps.forPlatform(this, platform).also { platformApps[platform] = it }
-                }
-                val d = try { app?.info?.loadIcon(packageManager) } catch (_: Exception) { null }
-                runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
-                    if (d != null) v.setImageDrawable(d)
-                    else if (fallbackPoster.isNotEmpty()) {
-                        v.setPadding(0, 0, 0, 0)
-                        v.scaleType = ImageView.ScaleType.CENTER_CROP
-                        (v.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-                            lp.height = ui.u(80)
-                            lp.topMargin = 0
-                            lp.bottomMargin = 0
-                            v.layoutParams = lp
-                        }
-                        Img.load(this, "w185", fallbackPoster, ui.u(54), v)
-                    }
-                }
-            }.start()
-        } else {
-            val v = ImageView(this)
-            v.setImageResource(icon)
-            v.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
-            row.addView(v, ui.ll(ui.u(34), ui.u(34), left = 4, right = 24))
-            i = v
+    private fun noticeMenu(n: Notice, done: () -> Unit) {
+        val kind = n.id.substringBefore(':')
+        val acts = ArrayList<Triple<String, String, () -> Unit>>()
+        if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
+        acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n), whole = true) })
+        if (n.pick?.isSeries == true && playback.last(n.pick.key).isNotEmpty())
+            acts.add(Triple(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { letGo(n.pick) })
+        val again = "Ayarlar › Bildirimler'den geri açabilirsin."
+        if (kind == "plat") {
+            val name = n.id.removePrefix("plat:").substringBeforeLast(':')
+            acts.add(Triple("$name bildirimlerini kapat", again) { prefs.noticePlatOff = prefs.noticePlatOff + name })
         }
-        val col = ui.vbox()
-        val t = ui.text(title, 23, C.TEXT, 600)
-        t.maxLines = 2
-        t.ellipsize = TextUtils.TruncateAt.END
-        val s = ui.text(sub, 18, C.TEXT3, 500)
-        s.maxLines = 1
-        s.ellipsize = TextUtils.TruncateAt.END
-        col.addView(t)
-        if (sub.isNotEmpty()) col.addView(s, ui.ll(ui.wrap, ui.wrap, top = 4))
-        row.addView(col, ui.ll(0, ui.wrap, weight = 1f))
-        // A countdown for what is coming: pink on its last two days.
-        val soon = badge == "Bugün" || badge == "Yarın"
-        val pill = badge?.let { b ->
-            val v = ui.text(b, 17, C.TEXT, 700)
-            v.setPadding(ui.u(14), ui.u(5), ui.u(14), ui.u(5))
-            v.background = ui.round(if (soon) Color.parseColor("#FF4D8D") else Color.argb(46, 255, 255, 255), 14)
-            row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 14))
-            v
+        noticeKinds[kind]?.let { k ->
+            acts.add(Triple("Tümünü kapat: $k", again) { prefs.noticeOff = prefs.noticeOff + kind })
         }
-        val dot = View(this)
-        dot.background = ui.round(Color.parseColor("#FF4D8D"), 6)
-        dot.visibility = if (unread) View.VISIBLE else View.INVISIBLE
-        row.addView(dot, ui.ll(ui.u(12), ui.u(12), left = 14))
-        row.setOnFocusChangeListener { _, f ->
-            row.background = if (f) ui.round(Color.WHITE, D.PLATE) else null
-            t.setTextColor(if (f) C.INK else C.TEXT)
-            s.setTextColor(if (f) Color.argb(153, 11, 11, 13) else C.TEXT3)
-            i?.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
-            if (f) focused(thumb)
-            if (pill != null && !soon) {
-                pill.background = ui.round(if (f) Color.argb(26, 11, 11, 13) else Color.argb(46, 255, 255, 255), 14)
-                pill.setTextColor(if (f) C.INK else C.TEXT)
-            }
-            ui.lift(row, f, 1.03f, 10)
-            // Looked at: its new-dot goes out and stays out.
-            if (f && dot.visibility == View.VISIBLE) {
-                dot.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(D.MED)
-                    .withEndAction { dot.visibility = View.INVISIBLE }.start()
-            }
+        Dialogs.list(this, n.title, acts.map { it.first to it.second }) { i ->
+            acts[i].third()
+            done()
         }
-        return row
     }
+
+    /** Platform apps on this TV, by platform name, found for the bell (null: not installed). */
+    private val platformApps = java.util.Collections.synchronizedMap(HashMap<String, AppEntry?>())
 
     // ---------- "Sana göre" genre rows ----------
 
@@ -3629,8 +3145,7 @@ class MainActivity : Activity() {
             "apps" -> if (appsSide()) openSideApps(currentFocus) else openAllApps()
             "calendar" -> {
                 idleOff()
-                startActivity(Intent(this, CalendarActivity::class.java))
-                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+                CalendarActivity.open(this)
             }
         }
     }
@@ -4690,6 +4205,7 @@ class MainActivity : Activity() {
         val layer = menu ?: return
         menu = null
         sidePanel = null
+        bellPanel = null
         content.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         frame.removeView(layer)
         if (refocus) menuOwner?.requestFocus()

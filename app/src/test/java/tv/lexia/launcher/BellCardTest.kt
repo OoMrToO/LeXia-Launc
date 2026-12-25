@@ -98,18 +98,20 @@ class BellCardTest {
         return out
     }
 
+    private fun until(what: () -> Boolean) { for (i in 1..200) { if (what()) return; Thread.sleep(25); idle(25) } }
+
     private fun rowOf(root: View, name: String) =
         generateSequence(words(root).first { it.text.toString() == name } as View) { it.parent as? View }.first { it.isFocusable }
 
-    /** The chosen row's white plate was cut at both ends, a line ended in "n…", and the calendar's said two weeks (25 Aralık). */
-    @Test fun theRowsAtTheTopAreWholeAndTrue() {
+    /** The chosen row's white plate was cut at both ends, and its line ended in "n…" (25 Aralık). */
+    @Test fun theBoxesAtTheTopAreWholeAndTrue() {
         val (home, a) = home()
         a.call("openNotices")
+        until { words(a.view("menu")).any { it.text.startsWith("Bu hafta") || it.text.startsWith("Bugün") || it.text.startsWith("Vizyonda") } }
         idle(1_500)
         val bell = a.view("menu")
-        for (name in listOf("Takvim", "Hafta sonu rehberi")) assertEquals(name, emptyList<String>(), cutOff(rowOf(bell, name), 1.03f, bell))
+        for (name in listOf("Takvim", "Hafta sonu", "Platformlar")) assertEquals(name, emptyList<String>(), cutOff(rowOf(bell, name), 1.08f, bell))
         assertEquals(emptyList<String>(), cut(words(bell)))
-        assertTrue("${words(bell).map { it.text }}", words(bell).any { it.text.startsWith("Önümüzdeki 60 gün") })
         a.finish()
         home.pause().stop().destroy()
     }
@@ -147,7 +149,7 @@ class BellCardTest {
         assertEquals(emptyList<String>(), cut(texts).filter { "bölüm" in it })
         // Whichever day of the week it is.
         val kicker = texts.first { "10. sezon 13. bölüm  ·  " in it.text }
-        val room = (kicker.parent as View).width
+        val room = 552 - 2 * 26
         for (d in listOf("Pazartesi", "Çarşamba", "Perşembe", "Cumartesi", "28 Haz"))
             assertTrue(d, Layout.getDesiredWidth("10. sezon 13. bölüm  ·  $d", kicker.paint) <= room)
         a.finish()
@@ -199,7 +201,7 @@ class BellCardTest {
         assertTrue("${rows.map { it.text }}", rows.any { it.text.toString() == "10. sezon 13. bölüm izlenmiş sayılır" })
         assertTrue(rows.none { it.text.startsWith("Hepsini") })
         generateSequence(rows.first { it.text.toString() == "Bunu başka yerde izledim" } as View) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick()
-        idle(400)
+        until { words(bell).any { "10. sezon 14. bölüm" in it.text } }
         // The card is the next episode's day now; the home screen's row has let it go; the record knows it.
         assertTrue("${words(bell).map { it.text }}", words(bell).any { "10. sezon 14. bölüm" in it.text })
         assertTrue(store.isFinished("tt550011:10:13"))

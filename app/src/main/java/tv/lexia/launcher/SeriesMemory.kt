@@ -52,7 +52,10 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
         val trailer: EpisodeTrailers.Found? = null, val video: String = "", val waiting: List<Ep> = emptyList(),
         /** Only good to know (next week's episode): in the bell, without calling the owner to it. */
         val quiet: Boolean = false
-    )
+    ) {
+        /** Where the owner is in it ("2. bölümü bitirdin"). */
+        var left = ""
+    }
 
     /** New episodes of a series watched up to date: [next] to watch, [count] of them. */
     class Fresh(val next: Ep, val count: Int) {
@@ -267,6 +270,8 @@ internal class SeriesMemory(private val store: MediaPlaybackStore, private val n
                         "${coming.season}. sezon", number(left), unit(left), left))
             }
         }
+        val at = BellWords.left(place)
+        for (n in news) n.left = at
         return news
     }
 

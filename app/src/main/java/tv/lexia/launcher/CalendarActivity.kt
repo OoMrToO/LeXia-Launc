@@ -28,10 +28,81 @@ import java.util.Locale
 class CalendarActivity : Activity() {
 
     /** [kind]: "cinema", "digital" or "episode"; [where] the platforms it comes to. */
-    private class Item(
+    internal class Item(
         val pick: Pick, val date: String, val line: String, val mine: Boolean,
         val kind: String, val where: List<String>
     )
+
+    internal companion object {
+        fun open(a: Activity) {
+            a.startActivity(android.content.Intent(a, CalendarActivity::class.java))
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+        }
+
+        /**
+         * Films coming to Turkish cinemas, coming out digitally and new episodes, the last seven days
+         * and the next fourteen, from the saved film list.
+         */
+        fun gather(ctx: android.content.Context): List<Item> {
+            val prefs = Prefs(ctx)
+            val out = ArrayList<Item>()
+            val o = try {
+                PickFile.json(ctx) ?: return out
+            } catch (e: Exception) {
+                return out
+            }
+            Remote.loadSaved(ctx)
+            val reminded = prefs.allReminders.map { it.key }.toSet()
+            val listedFilms = prefs.watchlist.map { it.key }.toSet()
+            // A film watched (or begun) is neither coming nor missed.
+            val store = MediaPlaybackStore(ctx)
+            val watched = prefs.watched
+            fun seenFilm(p: Pick) = p.key in watched || store.isBegun(p.key)
+            val seen = HashSet<String>()
+            // In cinemas: coming soon, and out in the last week.
+            for (name in listOf("soon", "cinema")) {
+                val a = o.optJSONArray(name)
+                for (p in Pick.all(a)) {
+                    val d = Episodes.daysUntil(p.release) ?: continue
+                    if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p) || !seen.add("c:" + p.key)) continue
+                    val mine = p.key in reminded || p.key in listedFilms
+                    val what = if (d < 0) "Vizyona girdi" else "Vizyona giriyor"
+                    out.add(Item(p, p.release, if (p.key in reminded && d >= 0) "$what  ·  Hatırlatılacak" else what, mine, "cinema", emptyList()))
+                }
+            }
+            // Coming out digitally in Turkey (to rent, buy or stream); the platform when it is known.
+            val dig = o.optJSONArray("digital")
+            for (p in Pick.all(dig)) {
+                val d = Episodes.daysUntil(p.digital) ?: continue
+                if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p)) continue
+                val whereNames = PlatformCatalog.validNames(p.where)
+                val where = if (whereNames.isNotEmpty()) "Dijitalde  ·  " + whereNames.joinToString(", ") else "Dijital çıkış"
+                out.add(Item(p, p.digital, where, p.key in reminded || p.key in listedFilms, "digital", whereNames))
+            }
+            // Series: yours (watched in LeXia, or in Listem) wherever their days are known from, then the day's list.
+            Episodes.load(o)
+            SeasonWatch.load(ctx)
+            fun where(p: Pick) = PlatformCatalog.validNames(listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where)
+            val episodes = ComingEpisodes(o, prefs, WatchHistory(ctx).entries().map { it.pick }, store)
+            for (e in episodes.coming(14, 60)) {
+                val which = when {
+                    e.next.kind == "finale" -> "Sezon finali" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon" else ""
+                    e.next.kind == "premiere" -> "Yeni sezon" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon başlıyor" else ""
+                    e.next.season > 0 && e.next.episode > 0 -> "${e.next.season}. sezon ${e.next.episode}. bölüm"
+                    else -> "Yeni bölüm"
+                }
+                out.add(Item(e.pick, e.next.date, which + if (e.listed) "  ·  Listem'de" else if (e.mine) "  ·  İzliyorsun" else "", e.mine, "episode", where(e.pick)))
+            }
+            // Out and not watched: "Kaçırdıkların" (only films were there, 23 Aralık).
+            for (e in episodes.missed()) {
+                val which = if (e.waiting > 1) "${e.waiting} bölüm seni bekliyor" else Ep.of(e.next)?.label ?: "Yeni bölüm"
+                out.add(Item(e.pick, e.next.date, which, true, "episode", where(e.pick)))
+            }
+            out.removeAll { it.pick.backdrop.isEmpty() && it.pick.poster.isEmpty() }
+            // Your own (watched, Listem, reminders) first within a day.
+            return out.sortedWith(compareBy({ it.date }, { if (it.mine) 0 else 1 }))
+        }
+    }
 
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
@@ -275,68 +346,7 @@ class CalendarActivity : Activity() {
 
     // ---------- What is coming ----------
 
-    /**
-     * Films coming to Turkish cinemas, coming out digitally and new episodes, the last seven days
-     * and the next fourteen, from the saved film list.
-     */
-    private fun items(): List<Item> {
-        val out = ArrayList<Item>()
-        val o = try {
-            PickFile.json(this) ?: return out
-        } catch (e: Exception) {
-            return out
-        }
-        Remote.loadSaved(this)
-        val reminded = prefs.allReminders.map { it.key }.toSet()
-        val listedFilms = prefs.watchlist.map { it.key }.toSet()
-        // A film watched (or begun) is neither coming nor missed.
-        val store = MediaPlaybackStore(this)
-        val watched = prefs.watched
-        fun seenFilm(p: Pick) = p.key in watched || store.isBegun(p.key)
-        val seen = HashSet<String>()
-        // In cinemas: coming soon, and out in the last week.
-        for (name in listOf("soon", "cinema")) {
-            val a = o.optJSONArray(name)
-            for (p in Pick.all(a)) {
-                val d = Episodes.daysUntil(p.release) ?: continue
-                if (d !in -7..60 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p) || !seen.add("c:" + p.key)) continue
-                val mine = p.key in reminded || p.key in listedFilms
-                val what = if (d < 0) "Vizyona girdi" else "Vizyona giriyor"
-                out.add(Item(p, p.release, if (p.key in reminded && d >= 0) "$what  ·  Hatırlatılacak" else what, mine, "cinema", emptyList()))
-            }
-        }
-        // Coming out digitally in Turkey (to rent, buy or stream); the platform when it is known.
-        val dig = o.optJSONArray("digital")
-        for (p in Pick.all(dig)) {
-            val d = Episodes.daysUntil(p.digital) ?: continue
-            if (d !in -7..45 || p.backdrop.isEmpty() || Remote.isHidden(p) || seenFilm(p)) continue
-            val whereNames = PlatformCatalog.validNames(p.where)
-            val where = if (whereNames.isNotEmpty()) "Dijitalde  ·  " + whereNames.joinToString(", ") else "Dijital çıkış"
-            out.add(Item(p, p.digital, where, p.key in reminded || p.key in listedFilms, "digital", whereNames))
-        }
-        // Series: yours (watched in LeXia, or in Listem) wherever their days are known from, then the day's list.
-        Episodes.load(o)
-        SeasonWatch.load(this)
-        fun where(p: Pick) = PlatformCatalog.validNames(listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where)
-        val episodes = ComingEpisodes(o, prefs, WatchHistory(this).entries().map { it.pick }, store)
-        for (e in episodes.coming(14, 60)) {
-            val which = when {
-                e.next.kind == "finale" -> "Sezon finali" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon" else ""
-                e.next.kind == "premiere" -> "Yeni sezon" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon başlıyor" else ""
-                e.next.season > 0 && e.next.episode > 0 -> "${e.next.season}. sezon ${e.next.episode}. bölüm"
-                else -> "Yeni bölüm"
-            }
-            out.add(Item(e.pick, e.next.date, which + if (e.listed) "  ·  Listem'de" else if (e.mine) "  ·  İzliyorsun" else "", e.mine, "episode", where(e.pick)))
-        }
-        // Out and not watched: "Kaçırdıkların" (only films were there, 23 Aralık).
-        for (e in episodes.missed()) {
-            val which = if (e.waiting > 1) "${e.waiting} bölüm seni bekliyor" else Ep.of(e.next)?.label ?: "Yeni bölüm"
-            out.add(Item(e.pick, e.next.date, which, true, "episode", where(e.pick)))
-        }
-        out.removeAll { it.pick.backdrop.isEmpty() && it.pick.poster.isEmpty() }
-        // Your own (watched, Listem, reminders) first within a day.
-        return out.sortedWith(compareBy({ it.date }, { if (it.mine) 0 else 1 }))
-    }
+    private fun items(): List<Item> = gather(this)
 
     private fun passes(item: Item): Boolean = when (filter) {
         "" -> true

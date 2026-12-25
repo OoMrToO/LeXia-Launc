@@ -12,6 +12,10 @@ internal class Notice(
     val quiet: Boolean = false,
     /** An episode is out and waits to be watched. */
     val toWatch: Boolean = false,
+    /** Said on its card once it is chosen: where the series was left, the film's day. */
+    val note: String = "",
+    /** What OK does there ("İzle"); empty: it opens the page. */
+    val act: String = "",
     val open: () -> Unit
 ) {
     /** Not looked at yet: [seen] is what the bell has shown. */

@@ -28,6 +28,30 @@ import java.util.Locale
 class WeekendActivity : Activity() {
 
     companion object {
+        /** Not hidden, with a picture. */
+        private fun list(o: JSONObject, name: String): List<Pick> =
+            Pick.all(o.optJSONArray(name) ?: return emptyList()).filter { it.title.isNotEmpty() && it.backdrop.isNotEmpty() && !Remote.isHidden(it) }
+
+        /** Out in cinemas this week, or in the next three days. */
+        private fun cinema(o: JSONObject) = (list(o, "cinema") + list(o, "soon"))
+            .filter { p -> Episodes.daysUntil(p.release)?.let { it in -6..3 } == true }
+            .distinctBy { it.key }
+            .sortedByDescending { it.imdb }
+
+        /** New on the platforms; the ones chosen in Platformlarım, else all. */
+        private fun streaming(o: JSONObject, prefs: Prefs): List<Pick> {
+            val mine = prefs.platforms
+            val skip = prefs.watched + prefs.disliked.keys
+            return list(o, "platforms").filter { (mine.isEmpty() || it.provider in mine) && PlatformCatalog.valid(it.provider) && it.key !in skip }
+        }
+
+        /** This week's films in cinemas and what is new on the platforms, for the bell; not on the main thread. */
+        internal fun week(ctx: Context): Pair<List<Pick>, List<Pick>> {
+            val o = try { PickFile.json(ctx) } catch (_: Exception) { null } ?: return emptyList<Pick>() to emptyList()
+            Remote.loadSaved(ctx)
+            return cinema(o) to streaming(o, Prefs(ctx)).distinctBy { it.key }
+        }
+
         /** The week, Monday to Sunday, so Friday to Sunday share one key. */
         private fun weekKey(): String {
             val c = Calendar.getInstance()
@@ -370,19 +394,12 @@ class WeekendActivity : Activity() {
             return emptyList()
         }
         Remote.loadSaved(this)
-        fun list(name: String): List<Pick> {
-            val a = o.optJSONArray(name) ?: return emptyList()
-            return Pick.all(a)
-                .filter { it.title.isNotEmpty() && it.backdrop.isNotEmpty() && !Remote.isHidden(it) && suits(it) }
-        }
+        fun list(name: String): List<Pick> = list(o, name).filter(::suits)
         val skip = prefs.watched + prefs.disliked.keys
         val out = ArrayList<Section>()
 
         // In cinemas: out this week, or coming in the next three days.
-        val cinema = (list("cinema") + list("soon"))
-            .filter { p -> Episodes.daysUntil(p.release)?.let { it in -6..3 } == true }
-            .distinctBy { it.key }
-            .sortedByDescending { it.imdb }
+        val cinema = cinema(o).filter(::suits)
             .map { p ->
                 val d = Episodes.daysUntil(p.release) ?: 0
                 Item(p, if (d > 0) "${dayName(p.release)} vizyonda" else "Bu hafta vizyona girdi")
@@ -390,11 +407,7 @@ class WeekendActivity : Activity() {
         if (cinema.isNotEmpty()) out.add(Section("BU HAFTA VİZYONDA", "Sinemada", cinema.take(8)))
 
         // New on the platforms; the ones chosen in Platformlarım, else all.
-        val mine = prefs.platforms
-        val streaming = list("platforms")
-            .filter { mine.isEmpty() || it.provider in mine }
-            .filter { PlatformCatalog.valid(it.provider) }
-            .filter { it.key !in skip }
+        val streaming = streaming(o, prefs).filter(::suits)
             // (Its platform has a badge of its own.)
             .map { Item(it, if (it.provider.isEmpty() || Episodes.daysUntil(it.added) == null) "Platformlara yeni geldi" else PlatformMonthActivity.came(it).replaceFirstChar { c -> c.titlecase(tr) }) }
         if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))
