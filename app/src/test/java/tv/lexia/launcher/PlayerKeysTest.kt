@@ -403,6 +403,31 @@ class PlayerKeysTest {
         assertEquals("", over())
     }
 
+    /**
+     * TV, 25 Aralık: "hâlâ tam ekrana sığdıramıyorum, yarım ekranda izliyorum". The film is 1920×800: the picture's
+     * own window (its size, no scale, which that TV ignores) is the whole screen with Kırp and Genişlet, on the same surface.
+     */
+    @Test fun aWideFilmFillsTheScreen() {
+        fun views(v: android.view.View): List<android.view.View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
+        val page = st.page.window.decorView
+        val film = views(page).first { it is android.view.SurfaceView }
+        fun size(): String { page.viewTreeObserver.dispatchOnPreDraw(); st.step(200); page.viewTreeObserver.dispatchOnPreDraw(); return "${film.width}x${film.height} ${(film.parent as android.view.View).let { "${it.scaleX} ${it.scaleY}" }}" }
+        val seen = LinkedHashMap<String, String>()
+        repeat(com.nuvio.tv.ui.screens.player.AspectMode.entries.size + 1) {
+            repeat(3) { size() }
+            seen[st.now.aspectMode.name + if (st.now.aspectMode.name in seen) " again" else ""] = size() + " ${st.exo!!.videoScalingMode}"
+            st.event(PlayerEvent.OnToggleAspectRatio); st.step(300)
+        }
+        assertEquals("$seen", "1920x800 1.0 1.0 1", seen["ORIGINAL"])
+        assertEquals("$seen", "1920x1080 1.0 1.0 2", seen["FULL_SCREEN"])
+        assertEquals("$seen", "1920x1080 1.0 1.0 1", seen["STRETCH"])
+        assertEquals("$seen", "1920x1080 1.0 1.0 2", seen["VERTICAL_STRETCH"])
+        assertEquals("$seen", "1920x920 1.0 1.0 2", seen["SLIGHT_ZOOM"])
+        assertTrue("$seen", seen["CINEMA_ZOOM"]!!.startsWith("1920x106"))
+        assertEquals("back to the film's own shape: $seen", "1920x800 1.0 1.0 1", seen["ORIGINAL again"])
+        assertTrue("another picture was put over it", views(page).none { it is android.view.TextureView })
+    }
+
     /** Another speed is on at once, and the time left says so. */
     @Test fun theSpeedsWork() {
         other("Hız"); st.key(OK); st.step(400)

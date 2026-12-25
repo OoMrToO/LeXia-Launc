@@ -60,6 +60,28 @@ object LeXiaPictureFit {
         private set
     val unsupported = androidx.compose.runtime.mutableStateOf(false)
 
+    /** How a fit is shown by size alone: the picture's window is [aspect] wide for its height, its edges cut to fill it ([cut]) or not. */
+    internal class Window(val aspect: Float, val cut: Boolean)
+
+    /**
+     * TV, 25 Aralık (a 2.2:1 film with bars above and below, no fit changing it): this TV follows neither a scaled
+     * video window nor our own drawn picture, but every TV follows the window's plain size: that is how a 16:9 film
+     * fills it. So a film with bars gets a window as large as the fit leaves on the screen, never past its edges,
+     * and the TV is asked to cut the film to it. One that does not cut stretches it a little: no bars either way.
+     * Null when size cannot show the fit: the film already has the window's shape (a zoom into a 16:9 file).
+     */
+    internal fun window(mode: AspectMode, viewW: Int, viewH: Int, video: Float): Window? {
+        if (mode == AspectMode.ORIGINAL || viewW <= 0 || viewH <= 0 || video <= 0f) return null
+        val view = viewW.toFloat() / viewH
+        if (abs(video / view - 1f) < 0.02f) return null
+        val scale = resolveAspectScale(mode, view, video)
+        if (abs(scale.scaleX - 1f) < 0.01f && abs(scale.scaleY - 1f) < 0.01f) return null
+        val wide = video > view
+        val w = (if (wide) 1f else video / view) * scale.scaleX
+        val h = (if (wide) view / video else 1f) * scale.scaleY
+        return Window(view * w.coerceAtMost(1f) / h.coerceAtMost(1f), cut = mode != AspectMode.STRETCH)
+    }
+
     /** How long the new picture may stay without a frame, before the wake-up and after it. */
     const val FIRST_FRAME_MS = 1_500L
     const val AFTER_WAKE_MS = 2_500L
@@ -105,6 +127,7 @@ object LeXiaPictureFit {
                 usual = WeakReference(null)
             }
             val ours = texture?.takeIf { it.parent === frame && textureExo.get() === exo && exo != null }
+            if (sized(view, frame, exo, mode, video)) return
             val scale = resolveAspectScale(mode, view.width.toFloat() / view.height, video)
             val changes = abs(scale.scaleX - 1f) > 0.01f || abs(scale.scaleY - 1f) > 0.01f
             // Tunnelled play (the frame filled by the TV itself) has no picture of its own to move.
@@ -138,6 +161,55 @@ object LeXiaPictureFit {
             }
             applied = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
                 "${System.identityHashCode(texture?.takeIf { it.parent === frame })}|${frame.scaleX}|${frame.scaleY}"
+        }
+
+        /** The player whose window was given a fit's size ([window]). */
+        private var shaped = WeakReference<androidx.media3.exoplayer.ExoPlayer>(null)
+
+        /** The fit shown by the window's own size; false when it is not one of those (the window is then as the player made it). */
+        private fun sized(view: PlayerView, frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer?, mode: AspectMode, video: Float?): Boolean {
+            val fit = if (exo == null || video == null || view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT) null
+                else window(mode, view.width, view.height, video)
+            if (fit == null || exo == null) {
+                val was = shaped.get() ?: return false
+                shaped = WeakReference(null)
+                applied = ""
+                if (was === exo) {
+                    was.videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                    video?.let { frame.setAspectRatio(it) }
+                }
+                return false
+            }
+            giveBack(frame, exo)
+            shaped = WeakReference(exo)
+            // The player's own zoom of the window, set again at every layout: this TV ignores it, and it is in the size now.
+            if (frame.scaleX != 1f || frame.scaleY != 1f) {
+                frame.scaleX = 1f
+                frame.scaleY = 1f
+                placeSubtitles(view, frame, exo)
+            }
+            frame.translationX = 0f
+            frame.translationY = 0f
+            val how = if (fit.cut) androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                else androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+            if (exo.videoScalingMode != how) exo.videoScalingMode = how
+            // Nothing happens while it stays the same; the player puts the film's own shape back with a new picture size.
+            frame.setAspectRatio(fit.aspect)
+            sameAsBefore.value = false
+            unsupported.value = false
+            status = "${modeName(mode)} · ${frame.width}×${frame.height} / ekran ${view.width}×${view.height}" + if (fit.cut) " · kırpılıyor" else ""
+            applied = ""
+            return true
+        }
+
+        /** Styled (ASS) subtitles stand on the picture as it is now; the player placed them on its own zoomed one. */
+        private fun placeSubtitles(view: PlayerView, frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer) {
+            val over = view.findViewById<FrameLayout>(R.id.libass_overlay_container_gl) ?: return
+            val handler = exo.getAssHandlerCompat() ?: return
+            val at = transformedChildBoundsInParent(frame)?.let { libassOverlayMargins(over.width, over.height, it) } ?: return
+            handler.setMargins(at.top, at.bottom, at.left, at.right)
+            (0 until over.childCount).map { over.getChildAt(it) }
+                .filterIsInstance<com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView>().firstOrNull()?.invalidateSubtitles()
         }
 
         /** The film moves to our picture, laid where the usual one is; the usual one is hidden. */
