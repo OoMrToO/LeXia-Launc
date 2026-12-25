@@ -2089,6 +2089,26 @@ fun PlayerRuntimeController.onEvent(
             val editingHdr = _uiState.value.isEditingHdrSubtitleStyle
             scope.launch { playerSettingsDataStore.resetSubtitleAppearance(resetHdrText = editingHdr) }
         }
+        is PlayerEvent.OnSetAspectMode -> {
+            val state = _uiState.value
+            if (state.tunnelingEnabled || state.aspectMode == event.mode) return
+            val label = aspectModeLabel(event.mode, context::getString)
+            _uiState.update {
+                it.copy(
+                    aspectMode = event.mode,
+                    showAspectRatioIndicator = true,
+                    aspectRatioIndicatorText = label
+                )
+            }
+            scope.launch {
+                deviceLocalPlayerPreferences.setAspectMode(event.mode)
+            }
+            hideAspectRatioIndicatorJob?.cancel()
+            hideAspectRatioIndicatorJob = scope.launch {
+                delay(1500)
+                _uiState.update { it.copy(showAspectRatioIndicator = false) }
+            }
+        }
         PlayerEvent.OnToggleAspectRatio -> {
             val state = _uiState.value
             if (state.tunnelingEnabled) {

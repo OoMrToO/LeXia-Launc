@@ -40,6 +40,9 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     private var appliedHi10pGnextSoftwareFallback: Boolean? = null
     private var cachedTrackList: MpvTrackListCache? = null
     private var currentAspectMode: AspectMode = AspectMode.ORIGINAL
+    /** LeXia's compatibility layer reads the selected mode without relying on reflection/R8 names. */
+    internal val lexiaAspectMode: AspectMode
+        get() = currentAspectMode
     private var pendingAspectRetryCount = 0
     private var styledSubtitlesEnabled = false
     private val aspectReapplyRunnable = Runnable {
