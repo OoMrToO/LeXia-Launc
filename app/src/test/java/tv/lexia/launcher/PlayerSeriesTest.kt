@@ -14,6 +14,7 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.ui.screens.player.NextEpisodeInfo
 import com.nuvio.tv.ui.screens.player.PlayerEvent
+import com.nuvio.tv.ui.screens.player.PostPlayMode
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -99,5 +100,26 @@ class PlayerSeriesTest {
         assertTrue(st.until(2000) { !st.now.showEpisodesPanel }); assertFalse(st.page.isFinishing)
         list(); st.key(KeyEvent.KEYCODE_BACK)
         assertTrue(st.until(2000) { !st.now.showEpisodesPanel }); st.step(500); assertFalse(st.page.isFinishing)
+    }
+
+    /** ▶ on the card went ten seconds on in the film instead: "Jeneriği izle" stood there and the remote never came to it. */
+    @Test fun theCreditsAreAPressAway() {
+        val next = NextEpisodeInfo("tt0000001:2:6", 2, 6, "Dönüş", null, null, "2024-01-06", true, null, null)
+        st.next(episode(2, 6, "Dönüş"))
+        st.state { it.copy(nextEpisode = next, postPlayMode = PostPlayMode.AutoPlay(next, false, "Dizipal", 60), chapters = emptyList()) }
+        assertTrue(st.chosen(), st.until(3000) { st.chosen().startsWith("İzle") })
+        val at = st.exo!!.currentPosition
+        st.key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue(st.chosen(), st.until(1500) { st.chosen().startsWith("Jeneriği izle") })
+        st.key(KeyEvent.KEYCODE_DPAD_RIGHT); st.step(300)
+        assertTrue("the last button: ▶ stays on it", st.chosen().startsWith("Jeneriği izle"))
+        st.key(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue(st.chosen(), st.until(1500) { st.chosen().startsWith("İzle") })
+        assertTrue("the film was moved", st.exo!!.currentPosition - at in 0..6000)
+        st.key(KeyEvent.KEYCODE_DPAD_RIGHT); st.until(1500) { st.chosen().startsWith("Jeneriği izle") }
+        st.key(OK)
+        assertTrue(st.until(2000) { st.now.postPlayMode == null })
+        st.step(600)
+        assertFalse(st.page.isFinishing); assertTrue(st.now.isPlaying); assertEquals(5, st.now.currentEpisode)
     }
 }

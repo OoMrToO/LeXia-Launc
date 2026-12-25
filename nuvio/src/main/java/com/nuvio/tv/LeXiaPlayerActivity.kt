@@ -827,6 +827,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         return ownKey(event) || pausesSoftly(event) || give(event)
     }
 
+    /** ◀ or ▶ went to the next episode's card: its release goes there too. */
+    private var cardKey = false
+
     /**
      * The keys of a remote that mean something else, or nothing, to the player's own page. The subtitle key and the
      * sound key open LeXia's one panel and close it, Menü the options; ■ never starts a film that stands; ▶▶| goes to
@@ -843,6 +846,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
             return true
         }
         if (st.error != null || st.playbackEnded || st.showLoadingOverlay) return false
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+            // The release belongs to whoever had the press.
+            if (event.action == android.view.KeyEvent.ACTION_DOWN)
+                cardKey = !st.showControls && com.nuvio.tv.ui.screens.player.LeXiaRemote.card?.invoke(event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) == true
+            return cardKey.also { if (event.action == android.view.KeyEvent.ACTION_UP) cardKey = false }
+        }
         when (event.keyCode) {
             android.view.KeyEvent.KEYCODE_CAPTIONS, android.view.KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
                 if (st.showSubtitleDelayOverlay || st.showSubtitleTimingDialog) return false
@@ -1028,7 +1037,17 @@ class LeXiaPlayerActivity : ComponentActivity() {
             kotlinx.coroutines.delay(600)
             shown = true
         }
-        if (!shown || error == null) return
+        if (error == null) return
+        if (!shown) {
+            // Until then the dark, not the provider's own page of the fault; and no key goes to that page.
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                val held: (android.view.KeyEvent) -> Boolean = { it.keyCode != android.view.KeyEvent.KEYCODE_BACK }
+                panelKeys = held
+                onDispose { if (panelKeys === held) panelKeys = null }
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black))
+            return
+        }
         val mpv = state.showSwitchToMpvErrorAction &&
             state.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
         val labels = if (mpv) listOf("Başka kaynak", "Diğer oynatıcıyla dene", "Geri dön") else listOf("Başka kaynak", "Geri dön")

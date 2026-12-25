@@ -746,6 +746,10 @@ internal object LeXiaRemote {
 
     /** The options are open (Menü closes them). */
     var optionsOpen = false
+
+    /** The next episode's card has the remote: ◀ (false) and ▶ (true) go between its buttons; true when it was theirs. */
+    @Volatile
+    var card: ((right: Boolean) -> Boolean)? = null
 }
 
 internal val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
@@ -2129,6 +2133,24 @@ internal fun LeXiaPostPlayOverlay(
         val playable = auto?.nextEpisode?.hasAired == true
         val secondFocus = remember { FocusRequester() }
         var placed by remember(still, controlsVisible) { mutableStateOf(false) }
+        // The player keeps ◀ ▶ for going through the film: ▶ never came to "Jeneriği izle".
+        var onFirst by remember { mutableStateOf(false) }
+        var onSecond by remember { mutableStateOf(false) }
+        if (playable) androidx.compose.runtime.DisposableEffect(Unit) {
+            val mine: (Boolean) -> Boolean = { right ->
+                when {
+                    right && onFirst -> { runCatching { secondFocus.requestFocus() }; true }
+                    right -> onSecond
+                    onSecond -> { runCatching { nextEpisodeFocusRequester.requestFocus() }; true }
+                    // ◀ on the first one still goes back in the film.
+                    else -> false
+                }
+            }
+            LeXiaRemote.card = mine
+            onDispose { if (LeXiaRemote.card === mine) LeXiaRemote.card = null }
+        }
+        // An episode without a picture of its own has the series' picture, not an empty card.
+        val picture = next.thumbnail?.takeIf { it.isNotBlank() } ?: LeXiaPanels.player?.uiState?.value?.backdrop?.takeIf { it.isNotBlank() }
         // How far the countdown has gone: its first value is the whole ring.
         val count = auto?.countdownSec ?: (current as? PostPlayMode.StillWatching)?.countdownSec
         var total by remember(next.videoId) { mutableStateOf(0) }
@@ -2146,14 +2168,14 @@ internal fun LeXiaPostPlayOverlay(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .width(720.dp)
+                .width(if (picture != null) 720.dp else 480.dp)
                 .lexiaPanel(26)
                 .padding(16.dp)
         ) {
-            if (next.thumbnail != null) {
+            if (picture != null) {
                 Box(Modifier.size(width = 224.dp, height = 126.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C22))) {
-                    val request = remember(next.thumbnail, blurUnwatchedEpisodes) {
-                        coil3.request.ImageRequest.Builder(context).data(next.thumbnail).apply {
+                    val request = remember(picture, blurUnwatchedEpisodes) {
+                        coil3.request.ImageRequest.Builder(context).data(picture).apply {
                             if (blurUnwatchedEpisodes) transformations(com.nuvio.tv.ui.util.BlurTransformation())
                         }.build()
                     }
@@ -2233,6 +2255,7 @@ internal fun LeXiaPostPlayOverlay(
                         right = secondFocus,
                         down = progressBarFocusRequester,
                         left = leftFocusRequester,
+                        onFocus = { onFirst = it },
                         onClick = firstAction,
                         modifier = Modifier.onPlaced {
                             if (!placed && (still || !controlsVisible)) {
@@ -2249,6 +2272,7 @@ internal fun LeXiaPostPlayOverlay(
                         focusRequester = secondFocus,
                         left = nextEpisodeFocusRequester,
                         down = progressBarFocusRequester,
+                        onFocus = { onSecond = it },
                         onClick = if (still) onDismissStillWatching else onDismissAutoPlay
                     )
                 }
@@ -2288,6 +2312,7 @@ private fun PostPlayButton(
     right: FocusRequester? = null,
     left: FocusRequester? = null,
     down: FocusRequester? = null,
+    onFocus: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val fg = if (focused) Ink2 else Color.White
@@ -2312,7 +2337,7 @@ private fun PostPlayButton(
                 left?.let { this.left = it }
                 down?.let { this.down = it }
             }
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
             .onPreviewKeyEvent { e ->
                 val k = e.nativeKeyEvent
                 if (k.keyCode !in OK_KEYS) return@onPreviewKeyEvent false

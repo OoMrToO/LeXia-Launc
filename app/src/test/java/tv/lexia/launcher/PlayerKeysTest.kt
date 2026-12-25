@@ -453,4 +453,18 @@ class PlayerKeysTest {
         st.key(KeyEvent.KEYCODE_MEDIA_STOP); st.step(800)
         assertFalse(st.now.isPlaying)
     }
+
+    /** The provider's own "Oynatma Hatası" page stood on the screen until LeXia's card came over it. */
+    @Test fun aFaultIsSaidOnlyInLeXiasWords() {
+        st.state { it.copy(error = "Kaynak açılamadı") }
+        repeat(6) { st.frame() }
+        fun brightest() = st.shot().let { b -> (0 until 1080 step 6).maxOf { y -> (300 until 1620 step 6).maxOf { x -> b.getPixel(x, y).let { c -> maxOf(android.graphics.Color.red(c), android.graphics.Color.green(c)) } } } }
+        assertTrue("the provider's page is seen: ${brightest()}", brightest() < 40)
+        st.key(OK); st.step(100)
+        assertFalse("a key before anything is on the screen ended the film", st.page.isFinishing)
+        assertTrue(st.until(6000) { st.text("Bu kaynak açılmadı") != null })
+        st.state { it.copy(error = null) }
+        assertTrue(st.until(3000) { st.text("Bu kaynak açılmadı") == null })
+        assertTrue("the film is seen again", st.until(3000) { brightest() > 90 })
+    }
 }
