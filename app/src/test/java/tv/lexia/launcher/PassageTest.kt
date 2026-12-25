@@ -272,6 +272,43 @@ class PassageTest {
         p.pause().stop().destroy()
     }
 
+    /** ▶ on the film's page goes to the row's next film: back, it is that one's card, not the one pressed long ago (25 Aralık). */
+    @Test fun afterTheNextFilmItGoesIntoThatOnesCard() {
+        val next = Pick.from(film.toJson().put("id", 8).put("title", "Sıradaki Film").put("backdrop", "/b8.jpg"))!!
+        val green = picture(1920, 1080) { _, _ -> Color.rgb(30, 160, 60) }
+        Img.keep(address, scene, 1920)
+        Img.keep(address.replace("b7", "b8"), green, 1920)
+        val a = page()
+        val other = FrameLayout(a)
+        other.isFocusable = true
+        val img = ImageView(a)
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.setImageBitmap(picture(342, 513) { _, _ -> Color.rgb(200, 200, 60) })
+        other.addView(img, FrameLayout.LayoutParams(-1, -1))
+        (box.parent as FrameLayout).addView(other, FrameLayout.LayoutParams(card.width(), card.height()).apply { leftMargin = card.left + 260; topMargin = card.top })
+        for ((v, p) in listOf(box to film, other to next)) { v.setTag(R.id.lexia_pick, p); v.isFocusableInTouchMode = true }
+        box.requestFocus()
+        step(2)
+        DetailActivity.grow(a, film, box, DetailActivity.rowAround(box))
+        var out: Intent? = null
+        repeat(40) { if (out == null) { step(); out = opened(a) } }
+        val p = filmPage(out!!)
+        host.pause().stop()
+        p.get().dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_UP))
+        assertEquals("the next film's page", "Sıradaki Film", Pick.from(org.json.JSONObject(opened(p.get())!!.getStringExtra("film")!!))?.title)
+        host.start().resume()
+        assertTrue("the remote stands on it", other.isFocused)
+        val first = look(a)
+        val middle = first.getPixel(300, 300)
+        assertTrue("its own scene, not the first film's: ${Integer.toHexString(middle)}", Color.green(middle) > Color.blue(middle) + 40)
+        step(24)
+        val near = look(a)
+        assertTrue("on the way into its card", Color.green(near.getPixel(card.centerX() + 260, card.centerY())) > 120)
+        step(40)
+        assertEquals("nothing of it is left on the page", 1, a.findViewById<FrameLayout>(android.R.id.content).childCount)
+        p.pause().stop().destroy()
+    }
+
     @Test fun twoPressesOpenOnePage() {
         Img.keep(address, scene, 1920)
         val a = page()

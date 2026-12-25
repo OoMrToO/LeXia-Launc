@@ -74,17 +74,20 @@ class DetailActivity : Activity() {
         @Volatile private var siblings: List<Pick> = emptyList()
 
         /** The films in the row around [view] (posters carry their film under R.id.lexia_pick). */
-        fun rowAround(view: View?): List<Pick> {
+        fun rowAround(view: View?): List<Pick> = cardsAround(view).map { it.first }
+
+        /** The same films, each with its card. */
+        fun cardsAround(view: View?): List<Pair<Pick, View>> {
             var row: View? = view
             repeat(3) {
                 val parent = row?.parent as? android.view.ViewGroup ?: return emptyList()
-                val found = ArrayList<Pick>()
+                val found = ArrayList<Pair<Pick, View>>()
                 fun collect(v: View, depth: Int) {
-                    (v.getTag(R.id.lexia_pick) as? Pick)?.let { found.add(it); return }
+                    (v.getTag(R.id.lexia_pick) as? Pick)?.let { found.add(it to v); return }
                     if (depth > 0 && v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i), depth - 1)
                 }
                 for (i in 0 until parent.childCount) collect(parent.getChildAt(i), 2)
-                if (found.size > 1) return found.distinctBy { it.key }
+                if (found.size > 1) return found.distinctBy { it.first.key }
                 row = parent
             }
             return emptyList()
@@ -94,7 +97,7 @@ class DetailActivity : Activity() {
         fun grow(a: Activity, p: Pick, from: View, row: List<Pick>? = null) = Passage.open(a, p, from, firstPicture(from), row)
 
         /** The picture a poster shows (itself, or the first picture inside it). */
-        private fun firstPicture(v: View): android.graphics.drawable.Drawable? {
+        internal fun firstPicture(v: View): android.graphics.drawable.Drawable? {
             if (v is ImageView) return v.drawable
             if (v is ViewGroup) for (i in 0 until v.childCount) firstPicture(v.getChildAt(i))?.let { return it }
             return null
@@ -1889,6 +1892,7 @@ class DetailActivity : Activity() {
         stopPageTrailer()
         Sound.event(Sound.OPEN)
         open(this, next, row = list, over = intent.getBooleanExtra(OVER, false))
+        Passage.movedTo(next)
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         super.finish()
         return true
