@@ -712,3 +712,17 @@ test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could 
   p.go(6);
   assert.ok(!p.yt.track || !p.yt.track.languageCode, "the next one starts without");
 });
+
+// 25 Aralık (TV: "fragmanın donması altyazı sistemimizden kaynaklı"): YouTube's caption part was changed and taken
+// out of its player twice in every trailer's first seconds, though nothing of it is seen and LeXia writes the lines.
+test("YouTube's caption part is left alone while LeXia writes the subtitles", () => {
+  const p = inside();
+  p.go(14);
+  assert.strictEqual(p.yt.touched || 0, 0);
+  p.run("tubeSubs=true;subs(player)");
+  p.go(2);
+  assert.ok(p.yt.touched > 0 && p.yt.track.languageCode, "asked for: they come");
+  p.run("play('BBBBBBBBBBB')");
+  p.go(6);
+  assert.ok(!p.yt.track || !p.yt.track.languageCode, "and go with their trailer");
+});

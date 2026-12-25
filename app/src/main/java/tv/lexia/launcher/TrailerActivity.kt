@@ -994,7 +994,11 @@ class TrailerActivity : Activity() {
         fun has(lines: Boolean) {
             if (hasSubtitles == lines) return
             hasSubtitles = lines
-            if (buttons.findFocus() == null) bindFilm()
+            // Only when "Ses ve Altyazı" is not among the buttons yet: all of them made again as the lines came
+            // held the picture for a moment (25 Aralık).
+            val f = film()
+            val there = f != null && (f.trailers.isNotEmpty() || StreailerTrailers.cached(f) != null)
+            if (!there && buttons.findFocus() == null) bindFilm()
         }
         if (facts.spoken) {
             prompter.stop()

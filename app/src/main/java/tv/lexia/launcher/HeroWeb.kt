@@ -521,8 +521,9 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             function fitSet(on){if(inside)on=true;try{var l=lexiaBoxes();for(var i=0;i<l.length;i++){var e=l[i];if(!e)continue;e.style.top=on?'0':'-20vh';e.style.height=on?'100vh':'140vh';}}catch(x){}}
             function fit(on){var my=++fitSeq;if(!on){fitDue=false;fitSet(false);return;}
               setTimeout(function(){if(my!==fitSeq)return;fitDue=true;if(calm)fitSet(true);},3500);}
-            function subsOff(p){fit(false);try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
-            function lexiaSubs(p,on){try{if(!p||!p.getOption)return;if(!on){subsOff(p);return;}
+            // Its words hidden inside and none asked for: its player is left alone (25 Aralık), it only costs the first seconds.
+            function subsOff(p){fit(false);if(inside&&!p.lexiaCc)return;p.lexiaCc=false;try{p.setOption('captions','track',{});p.unloadModule('captions');p.unloadModule('cc');}catch(x){}}
+            function lexiaSubs(p,on){try{if(!p||!p.getOption)return;if(!on){subsOff(p);return;}p.lexiaCc=true;
               var l=p.getOption('captions','tracklist')||[];
               if(!l.length){if(subTries<8){subTries++;try{p.loadModule('captions');}catch(x){}setTimeout(function(){lexiaSubs(p,on);},1500);}return;}
               var title='';try{title=String((p.getVideoData()||{}).title||'').toLowerCase();}catch(x){}

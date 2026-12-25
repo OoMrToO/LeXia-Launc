@@ -57,7 +57,7 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
     getPlaybackQuality: () => "hd1080",
     setPlaybackRate(r) { yt.pace = r; },
     getOption: () => (captions ? [{ languageCode: "en", kind: "" }] : []),
-    setOption(_, key, v) { if (key === "track") yt.track = v; }, loadModule() {}, unloadModule() { yt.track = null; },
+    setOption(_, key, v) { yt.touched = (yt.touched || 0) + 1; if (key === "track") yt.track = v; }, loadModule() { yt.touched = (yt.touched || 0) + 1; }, unloadModule() { yt.touched = (yt.touched || 0) + 1; yt.track = null; },
   };
   const ears = [];
   const word = (data, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin }));
