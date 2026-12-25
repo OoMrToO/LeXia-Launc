@@ -317,7 +317,7 @@ class ExploreActivity : Activity() {
         clip.addView(scroll, ui.fl(m, m))
         page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
         frame.addView(page, ui.fl(m, m))
-        opener = OpenPoster(this, ui, frame, prefs) { stage.restTrailer() }
+        opener = OpenPoster(this, ui, frame, prefs, stage.web)
         setContentView(frame)
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)

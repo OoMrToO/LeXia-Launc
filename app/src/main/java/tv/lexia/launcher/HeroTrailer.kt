@@ -21,7 +21,11 @@ import java.util.concurrent.Executors
  * and any failure simply leaves the picture.
  */
 @UnstableApi
-internal class HeroTrailer(private val activity: Activity, private val stage: FrameLayout) {
+internal class HeroTrailer(
+    private val activity: Activity, private val stage: FrameLayout,
+    /** YouTube's embedded player, when YouTube will not give LeXia the streams ([YouTubeStreams.blocked]); shared by the places of one page. */
+    val web: HeroWeb = HeroWeb(activity, stage)
+) {
 
     private val finder = Workers.single()
     private var player: ExoPlayer? = null
@@ -132,8 +136,6 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     private var current = ""
 
-    /** YouTube's embedded player, when YouTube will not give LeXia the streams ([YouTubeStreams.blocked]). */
-    private val web = HeroWeb(activity, stage)
     private var onWeb = false
     private var webHeard = false
     private var webShown = false
@@ -212,6 +214,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
 
     /** The trailer in YouTube's embedded player: silent until shown, the same fade in and out. */
     private fun playWeb(id: String, mine: Int) {
+        web.sitIn(stage)
         onWeb = true
         webHeard = false
         webShown = false
@@ -468,9 +471,9 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         view = null
     }
 
-    /** Lets the waiting web player go at once (a TV short of memory keeps one, not two); the next trailer makes it again. */
-    fun rest() {
-        if (!active) web.release()
+    /** A trailer is about to be asked for: YouTube's page is made ready for it, when it is the one that will play. */
+    fun prepare() {
+        if (!active && !finder.isShutdown && YouTubeStreams.blocked()) web.prepare()
     }
 
     fun release() {
