@@ -1130,9 +1130,9 @@ internal fun LeXiaPlayerControls(
                 tunneling = uiState.tunnelingEnabled,
                 tunneledFill = uiState.tunneledSurfaceFill,
                 onAspectMode = { target ->
-                    // The player only steps to the next fit: it is stepped until the chosen one.
-                    val n = AspectMode.entries.size
-                    repeat((target.ordinal - uiState.aspectMode.ordinal + n) % n) { onToggleAspectRatio() }
+                    // Set the selected fit in one event; repeated toggle events can race with
+                    // Compose recomposition when the user moves several rows on the remote.
+                    viewModel.onEvent(PlayerEvent.OnSetAspectMode(target))
                 },
                 onLeave = { moreOpen = false },
                 speed = uiState.playbackSpeed,
