@@ -100,7 +100,11 @@ class ResumeSourceTest {
         }
     }
 
+    /** The next test in this JVM searches for itself. */
+    private val before = LeXiaNuvio.streams
+
     @After fun tearDown() {
+        LeXiaNuvio.streams = before
         LeXiaPlayerActivity.progress = null
         servers.forEach { runCatching { it.shutdown() } }
     }

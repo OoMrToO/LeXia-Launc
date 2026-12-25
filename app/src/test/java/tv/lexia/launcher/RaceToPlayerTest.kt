@@ -116,7 +116,12 @@ class RaceToPlayerTest {
     private val servers = mutableListOf<MockWebServer>()
     private val login = mapOf("Cookie" to "sid=abc", "X-Api-Key" to "key-2", "Referer" to "https://provider.example/")
 
-    @After fun stop() { servers.forEach { runCatching { it.shutdown() } } }
+    private val before = LeXiaNuvio.streams
+    @After fun stop() {
+        LeXiaNuvio.streams = before
+        PlayerStage.freshDecoders()
+        servers.forEach { runCatching { it.shutdown() } }
+    }
 
     /** Sound that reached the TV's speaker (not silence), in samples. */
     private val heard = AtomicInteger()
@@ -425,6 +430,7 @@ class RaceToPlayerTest {
                     .build()
             ).build()
         )
+        PlayerStage.freshDecoders()
     }
 
     private fun race(winner: Int) {

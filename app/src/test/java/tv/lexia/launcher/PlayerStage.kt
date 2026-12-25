@@ -65,6 +65,9 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         warm()
         if (film != null) chip()
+        // On the TV these come from the settings before the player opens; here a test before this one left them.
+        for (kept in listOf("dialogueDb", "centreDb")) com.nuvio.tv.LeXiaSoundPath::class.java.getDeclaredField(kept).apply { isAccessible = true }.setInt(null, 0)
+        com.nuvio.tv.LeXiaSoundCharacter.run { mode = ""; speaker = false; voiceDb = 0; stereoSource = false }
         // Another test of this run may have asked for a picture already: the app sets its loader before anything does.
         Class.forName("coil3.SingletonImageLoader").getMethod("reset").invoke(null)
         LeXiaImages.install(app)
@@ -93,6 +96,7 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
         runCatching { vm.exoPlayer?.release() }
         control.pause().stop().destroy()
         PlayerStores.forget()
+        freshDecoders()
         runCatching { server.close() }
         LeXiaCinema.accent = 0; LeXiaCinema.description = ""; LeXiaCinema.descriptionOf = ""
         ShadowChoreographer.setPaused(false)
@@ -237,6 +241,7 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
                 intArrayOf(android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible))
             add("c2.test.aac.decoder", android.media.MediaFormat.createAudioFormat("audio/mp4a-latm", 48_000, 6),
                 level(android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC, 0), null)
+            freshDecoders()
             org.robolectric.shadows.ShadowMediaCodec.addDecoder("c2.test.avc.decoder", org.robolectric.shadows.ShadowMediaCodec.CodecConfig(1 shl 20, 16) { i, o -> i.position(i.limit()); o.put(0) })
             org.robolectric.shadows.ShadowMediaCodec.addDecoder("c2.test.aac.decoder", org.robolectric.shadows.ShadowMediaCodec.CodecConfig(1 shl 14, 1 shl 14, object : org.robolectric.shadows.ShadowMediaCodec.CodecConfig.Codec {
                 private var channels = 2
@@ -244,6 +249,12 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
                 override fun process(i: java.nio.ByteBuffer, o: java.nio.ByteBuffer) { i.position(i.limit()); o.put(ByteArray(2048 * channels)) }
             }))
         }
+
+        /**
+         * What this TV can play is asked once and kept for the whole JVM: after a test without any decoder the film ran
+         * on without picture and sound (25 Aralık, the whole suite in one run). Asked again.
+         */
+        fun freshDecoders() = androidx.media3.exoplayer.mediacodec.MediaCodecUtil.clearDecoderInfoCache()
 
         /**
          * Compose's screen clock belongs to the first test's Choreographer in this JVM; a page of a
