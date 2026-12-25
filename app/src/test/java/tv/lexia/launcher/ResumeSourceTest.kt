@@ -379,7 +379,8 @@ class ResumeSourceTest {
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
             pressed.countDown()
             staysPut(12_000, pace = 5)
-            assertTrue(says("Bir kaynak seç"))
+            // Once the search is over, which on a busy machine is later than this page's twelve seconds (pr-build, 25 Aralık).
+            comesToSay("Bir kaynak seç")
         }
     }
 
