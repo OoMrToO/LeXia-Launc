@@ -47,6 +47,16 @@ class TypoAndWrongFileTest {
         assertFalse(WrongFile.isWrong("Show.1080p.WEB.mkv", "provider-video-123", "Show", "2020", 2, 5))
     }
 
+    /** What only looks like an episode: the film's coding, its sound, its size, or several episodes in one file. */
+    @Test
+    fun whatIsNotAnEpisodeSaysNothing() {
+        fun wrong(name: String) = WrongFile.isWrong(name, "tt1:2:5", "Show", "2020", 2, 5, true)
+        for (name in listOf("Show 1080p AAC 5.1 x264", "Show DDP5.1x265", "Show 2 x264", "Show 1920x1080", "Show 2x04-06 1080p", "Show Sezon 2", "Show 5. Bölüm", "Show Season 2 Episodes 1-10"))
+            assertFalse(name, wrong(name))
+        for (name in listOf("Show 2. SEZON 6. BÖLÜM", "Show Sezon 2 Bölüm 6", "Show 1. sezon 5. bölüm", "Show 2x06 x264")) assertTrue(name, wrong(name))
+        for (name in listOf("Show 2. SEZON 5. BÖLÜM", "Show Sezon 2 Bölüm 5", "Show 2x05 x264", "Show Season 02 Episode 05 5.1 x264")) assertFalse(name, wrong(name))
+    }
+
     @Test
     fun specialEpisodesUseSeasonZeroAndOpaqueIdsSafely() {
         assertFalse(WrongFile.isWrong("Show.S00E01.mkv", "opaque-id", "Show", "2020", 0, 1, true))
