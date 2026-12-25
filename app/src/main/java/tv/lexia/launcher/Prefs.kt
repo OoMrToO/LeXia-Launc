@@ -710,7 +710,6 @@ class Prefs(ctx: Context) {
     /** The owner's message already shown as a card (its id). */
     var remoteSeen: String get() = str("remoteSeen"); set(v) = putStr("remoteSeen", v)
 
-    /** Notices already seen in the bell panel. */
     /** Notice kinds turned off in Ayarlar › Bildirimler ("ep", "new", "rel", "soon", "plat", "now", "night", "listold"). */
     var noticeOff: Set<String>
         get() = HashSet(p.getStringSet("noticeOff", emptySet()) ?: emptySet())
@@ -720,14 +719,13 @@ class Prefs(ctx: Context) {
     var noticesTold: Set<String>
         get() = HashSet(p.getStringSet("noticesTold", emptySet()) ?: emptySet())
         set(v) = p.edit().putStringSet("noticesTold", HashSet(v)).apply()
-    var noticesRead: Set<String>
-        get() = HashSet(p.getStringSet("noticesRead", emptySet()) ?: emptySet())
-        set(v) = p.edit().putStringSet("noticesRead", HashSet(v)).apply()
+    /** The same since #294, as JSON {what it is about: when} ([NoticeLog]); kept a month. */
+    var noticeToldAt: String get() = str("noticeToldAt"); set(v) = putStr("noticeToldAt", v)
 
-    /** Notices put away in the bell ("Bunu gizle", "Temizle"), as JSON {id: when}; kept a month. */
+    /** Notices put away in the bell ("Bunu gizle", "Temizle"), as JSON {what it is about: when}; kept a month. */
     var noticeHidden: String get() = str("noticeHidden"); set(v) = putStr("noticeHidden", v)
 
-    /** When each notice was first seen in the bell, as JSON {id: when}: read ones go after three days. */
+    /** When each thing was first seen in the bell, as JSON {what it is about: when} ([NoticeLog]). */
     var noticeSeenAt: String get() = str("noticeSeenAt"); set(v) = putStr("noticeSeenAt", v)
 
     /** Platforms whose "yeni yapım" notices are turned off from the bell (e.g. "MUBI"). */

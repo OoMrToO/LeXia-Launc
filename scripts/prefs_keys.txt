@@ -225,6 +225,7 @@ ids text
 titleSeed int
 seedLists text
 noticesTold set
+noticeToldAt text
 listNext text
 contOff text
 shows text

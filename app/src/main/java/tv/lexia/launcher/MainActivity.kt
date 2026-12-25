@@ -1762,13 +1762,6 @@ class MainActivity : Activity() {
      * [series]: a series' own card ([SeriesMemory]), [badge] and [unit] in its corner, pink when [hot];
      * [waiting]: the episodes it is about, which may have been watched somewhere else.
      */
-    private class Notice(
-        val id: String, val icon: Int, val title: String, val sub: String, val days: Int? = null,
-        val pick: Pick? = null, val films: List<Pick> = emptyList(), val tag: String = "",
-        val series: Boolean = false, val badge: String = "", val unit: String = "", val hot: Boolean = false,
-        val waiting: List<Ep> = emptyList(), val open: () -> Unit
-    )
-
     /** Kinds the bell can turn off from a notice's menu, with the names Ayarlar › Bildirimler uses. */
     private val noticeKinds = mapOf(
         "new" to "Yeni bölüm çıktı", "ep" to "Yaklaşan bölümler", "rel" to "Hatırlattığın filmler",
@@ -1783,26 +1776,15 @@ class MainActivity : Activity() {
 
     private fun daysAhead(d: Int, what: String) = SeriesMemory.ahead(d, what)
 
-    /** {id: when} kept in settings; entries older than a month drop out. */
-    private fun noticeTimes(json: String): MutableMap<String, Long> {
-        val out = HashMap<String, Long>()
-        val from = System.currentTimeMillis() - 30 * 86400_000L
-        try {
-            val o = org.json.JSONObject(json.ifBlank { "{}" })
-            for (k in o.keys()) o.optLong(k).takeIf { it > from }?.let { out[k] = it }
-        } catch (_: Exception) {
-        }
-        return out
-    }
-
-    private fun timesJson(m: Map<String, Long>) =
-        org.json.JSONObject().apply { m.entries.sortedByDescending { it.value }.take(400).forEach { put(it.key, it.value) } }.toString()
-
-    private fun hideNotices(ids: Collection<String>) {
-        val m = noticeTimes(prefs.noticeHidden)
+    /** Put away; with [whole] ("Bunu gizle") a countdown is not told on its day either. */
+    private fun hideNotices(which: List<Notice>, whole: Boolean = false) {
+        val m = NoticeLog.read(prefs.noticeHidden)
         val now = System.currentTimeMillis()
-        for (id in ids) m[id] = now
-        prefs.noticeHidden = timesJson(m)
+        for (what in which.flatMap { it.about }) {
+            m[what] = now
+            if (whole) m["$what:0"] = now
+        }
+        prefs.noticeHidden = NoticeLog.write(m)
     }
 
     /**
@@ -1856,9 +1838,18 @@ class MainActivity : Activity() {
                 "Listende bekliyordu.", days = d, pick = p, tag = "SİNEMADA") { openDetail(p, null, null) })
         }
         // New in a platform's catalog (pick.py reads every catalog daily; JustWatch is usually a day late).
-        for ((name, films) in platformNews()) {
+        // Each title once: one read yesterday does not come again with today's, nor one the bell names by itself below.
+        val hidden = NoticeLog.read(prefs.noticeHidden)
+        val seen = NoticeLog.read(prefs.noticeSeenAt)
+        val streaming = nowStreaming()
+        val named = streaming.map { it.first.key }.toSet()
+        for ((name, all) in platformNews()) {
+            fun about(p: Pick) = "plat:$name:${p.key}"
+            val films = all.filter { it.key !in named && about(it) !in hidden && !NoticeLog.over(listOf(about(it)), seen) }
+            if (films.isEmpty()) continue
             out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
-                "${TrailerActivity.locative(name)} ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films) { showPlatformNews(name, films) })
+                "${TrailerActivity.locative(name)} ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films,
+                about = films.map(::about)) { showPlatformNews(name, films) })
         }
         // "Yakında" on a platform: what you asked to be reminded of, on its day (and two days after);
         // what comes tomorrow to your platforms, the day before.
@@ -1881,7 +1872,7 @@ class MainActivity : Activity() {
                 if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
-        for ((p, name, day) in nowStreaming()) {
+        for ((p, name, day) in streaming) {
             if (!p.isSeries && (p.key in seenFilms || playback.isBegun(p.key))) continue
             out.add(Notice("now:${p.key}:$name", R.drawable.ic_tv, "Platforma geldi: ${p.title}",
                 "${TrailerActivity.locative(name)} ${if (day == todayStr()) "bugün" else "bu hafta"} yayında. Listende bekliyordu.", pick = p) { openNowStreaming(p, name) })
@@ -1938,17 +1929,14 @@ class MainActivity : Activity() {
                 p.genres.take(2).joinToString(", "), pick = p) { openDetail(p, null, null) })
         }
         // Kinds turned off in Ayarlar › Bildirimler; films you did not ask about when only yours are
-        // wanted; what was put away in the bell; and what was read three days ago (a countdown, an
-        // update or a plan stays while it is true).
+        // wanted; what was put away in the bell; and what was read before today (a countdown, an
+        // update or a plan stays while it is true, an episode to watch three days).
         val off = prefs.noticeOff
         val onlyMine = prefs.noticeOnlyMine
-        val hidden = noticeTimes(prefs.noticeHidden)
-        val seen = noticeTimes(prefs.noticeSeenAt)
-        val stale = System.currentTimeMillis() - 3 * 86400_000L
         return out.filter {
             val kind = it.id.substringBefore(':')
-            kind !in off && !(onlyMine && kind == "soon") && it.id !in hidden &&
-                (it.days != null || kind in setOf("msg", "home", "upd", "night") || (seen[it.id] ?: Long.MAX_VALUE) > stale)
+            kind !in off && !(onlyMine && kind == "soon") && !it.about.all { what -> what in hidden } &&
+                (it.days != null || kind in setOf("msg", "home", "upd", "night") || !NoticeLog.over(it.about, seen, toWatch = it.toWatch))
         }
     }
 
@@ -1962,16 +1950,15 @@ class MainActivity : Activity() {
         val listem = prefs.watchlist.filter { it.isSeries }
         val listed = listem.map { it.key }.toSet()
         val off = prefs.noticeOff
-        val seen = noticeTimes(prefs.noticeSeenAt)
-        val stale = System.currentTimeMillis() - 3 * 86400_000L
+        val seen = NoticeLog.read(prefs.noticeSeenAt)
         val plays = Taste.plays(this)
         return (listem + WatchHistory(this).entries().map { it.pick }.filter { it.isSeries }).distinctBy { it.key }
             .filter { it.key !in batching }
             .mapNotNull { series ->
                 val p = today[series.key]?.takeIf { it.imdbId.isNotBlank() || series.imdbId.isBlank() } ?: series
-                // Turned off, or read three days ago: the next thing about it.
+                // Turned off, or read before: the next thing about it.
                 memory.news(p, series.key in listed, trailers[series.key]?.second)
-                    .firstOrNull { it.kind !in off && (it.days != null || (seen[it.id] ?: Long.MAX_VALUE) > stale) }
+                    .firstOrNull { it.kind !in off && (it.days != null || !NoticeLog.over(listOf(NoticeLog.about(it.id)), seen, toWatch = it.episode.isNotEmpty())) }
             }
             .sortedWith(compareBy(
                 { if (SeriesMemory.habit(plays, it.pick.key) >= 2) 0 else 1 },
@@ -1980,7 +1967,8 @@ class MainActivity : Activity() {
             ))
             .map { n ->
                 Notice(n.id, R.drawable.ic_tv, n.title, n.sub, days = n.days, pick = n.pick, tag = n.tag, series = true,
-                    badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1, waiting = n.waiting) {
+                    badge = n.badge, unit = n.unit, hot = n.episode.isNotEmpty() || (n.days ?: 9) <= 1, waiting = n.waiting,
+                    quiet = n.quiet, toWatch = n.episode.isNotEmpty()) {
                     when {
                         n.episode.isNotEmpty() -> MediaSourcePickerActivity.open(this, n.pick, resumeEpisode = n.episode)
                         n.trailer != null -> TrailerActivity.openEpisode(this, n.pick, n.trailer)
@@ -2383,30 +2371,39 @@ class MainActivity : Activity() {
     private val bellAgain = Runnable { if (!isFinishing) updateBell() }
 
     private fun showBell(list: List<Notice>) {
-        val read = prefs.noticesRead
-        val count = list.count { it.id !in read }
-        announce(list.filter { it.id !in read })
+        val seen = NoticeLog.read(prefs.noticeSeenAt)
+        val unread = list.filter { it.isNew(seen) }
+        val count = unread.size
+        announce(unread)
         bellDot.text = if (count > 9) "9+" else count.toString()
         bellDot.visibility = if (count > 0) View.VISIBLE else View.GONE
         if (::newDot.isInitialized) newDot.visibility = bellDot.visibility
     }
 
     /**
-     * Cam bildirim kapsülü: an unread notice not announced before slides down once at the top
-     * ("Türkçe dublajı çıktı: …"); one at a time, never again for the same notice.
+     * Cam bildirim kapsülü: an unread notice not announced before slides down once at the top ("Türkçe dublajı
+     * çıktı: …"), one after the other and never again for the same thing ([NoticeLog]). Of many the first two by
+     * name, then how many more there are.
      */
     private fun announce(unread: List<Notice>) {
-        if (unread.isEmpty() || menu != null || !hasWindowFocus()) return
-        val told = prefs.noticesTold
-        val fresh = unread.firstOrNull { it.id !in told && it.id.substringBefore(':') != "home" } ?: return
-        prefs.noticesTold = told.filterTo(HashSet()) { id -> unread.any { it.id == id } } + fresh.id
-        Glass.capsule(this, fresh.icon, fresh.title)
+        if (unread.isEmpty() || menu != null || !hasWindowFocus() || NoticeCapsule.telling) return
+        val told = NoticeLog.read(prefs.noticeToldAt).keys + prefs.noticesTold.map(NoticeLog::about)
+        val fresh = unread.filter { n -> n.about.any { it !in told } && n.id.substringBefore(':') != "home" }
+        fun tell(icon: Int, words: Pair<String, String>, pick: Pick?, of: List<Notice>) = NoticeCapsule.say(this, NoticeCapsule.Word(icon, words.first, words.second, pick) {
+            val now = System.currentTimeMillis()
+            prefs.noticeToldAt = NoticeLog.write(NoticeLog.read(prefs.noticeToldAt) + of.flatMap { it.about }.associateWith { now })
+        })
+        val named = if (fresh.size > 3) fresh.take(2) else fresh
+        for (n in named) tell(n.icon, n.said, n.pick ?: n.films.firstOrNull(), listOf(n))
+        val more = fresh.drop(named.size)
+        if (more.isNotEmpty()) tell(R.drawable.ic_bell, "${more.size} yeni haber daha var" to "Hepsi zilin içinde", null, more)
     }
 
     private fun openNotices() {
         if (menu != null) return
+        NoticeCapsule.off()
         var list = notices()
-        val read = prefs.noticesRead
+        val before = NoticeLog.read(prefs.noticeSeenAt)
         val shortcutsOff = prefs.noticeShortcutsOff
         val layer = FrameLayout(this)
         layer.setBackgroundColor(Color.argb(ui.dimAlpha(), 0, 0, 0))
@@ -2560,7 +2557,7 @@ class MainActivity : Activity() {
             val kind = n.id.substringBefore(':')
             val acts = ArrayList<Triple<String, String, () -> Unit>>()
             if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
-            acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n.id)) })
+            acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n), whole = true) })
             if (n.pick?.isSeries == true && playback.last(n.pick.key).isNotEmpty())
                 acts.add(Triple(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { letGo(n.pick) })
             val again = "Ayarlar › Bildirimler'den geri açabilirsin."
@@ -2753,7 +2750,7 @@ class MainActivity : Activity() {
                     strip.clipToPadding = false
                     strip.setPadding(ui.u(6), ui.u(8), ui.u(6), ui.u(12))
                     for (n in items) {
-                        val card = countdownCard(n, n.id !in read, w)
+                        val card = countdownCard(n, n.isNew(before), w)
                         card.setOnClickListener {
                             closeMenu(false)
                             n.open()
@@ -2783,7 +2780,7 @@ class MainActivity : Activity() {
                     val badge = n.days?.let { d -> when (d) { 0 -> "Bugün"; 1 -> "Yarın"; else -> "$d gün" } }
                     val plat = if (n.id.startsWith("plat:")) n.id.removePrefix("plat:").substringBeforeLast(':') else ""
                     lateinit var row: View
-                    row = noticeRow(n.icon, n.title, n.sub, n.id !in read, badge, n.pick, plat,
+                    row = noticeRow(n.icon, n.title, n.sub, n.isNew(before), badge, n.pick, plat,
                         n.films.firstOrNull()?.poster.orEmpty(), focused = { tint(it) })
                     row.setOnClickListener {
                         if (n.films.isNotEmpty()) expand(row, n)
@@ -2820,7 +2817,7 @@ class MainActivity : Activity() {
         }
         fill(true)
         clear.setOnClickListener {
-            hideNotices(list.map { it.id })
+            hideNotices(list)
             list = notices()
             fill(false)
             updateBell()
@@ -2840,11 +2837,10 @@ class MainActivity : Activity() {
         panel.animate().translationX(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2.2f)).start()
         // Seen now: the dot goes; old ids drop out so the list stays small. When each was first
         // seen is kept, so it leaves the bell three days later.
-        prefs.noticesRead = list.map { it.id }.toSet()
-        val seenAt = noticeTimes(prefs.noticeSeenAt)
+        val seenAt = NoticeLog.read(prefs.noticeSeenAt)
         val now = System.currentTimeMillis()
-        for (n in list) if (n.id !in seenAt) seenAt[n.id] = now
-        prefs.noticeSeenAt = timesJson(seenAt)
+        for (what in list.flatMap { it.about }) if (what !in seenAt) seenAt[what] = now
+        prefs.noticeSeenAt = NoticeLog.write(seenAt)
         bellDot.visibility = View.GONE
         if (::newDot.isInitialized) newDot.visibility = View.GONE
     }
