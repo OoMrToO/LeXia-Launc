@@ -547,3 +547,89 @@ test("OK, then OK again while nothing comes: the second one goes on, it does not
   // Paused by the viewer, leaving and coming back does not start it.
   assert.strictEqual(p.run("rest()"), false);
 });
+
+// Yumuşak duraklatma (24 Aralık): cut at once, the sound of a paused trailer ended with a hard edge.
+test("paused, the sound goes down first and then it stops; going on, it comes up again", () => {
+  const p = real();
+  p.go(12);
+  assert.strictEqual(p.yt.volume, 100);
+  p.run("toggle()");
+  assert.ok(p.yt.playing, "still plays while it goes quiet");
+  const levels = [];
+  while (p.yt.playing) { p.go(0.05); levels.push(p.yt.volume); assert.ok(levels.length < 6, "stops soon"); }
+  assert.deepStrictEqual([...levels].sort((a, b) => b - a), levels, "down, never up");
+  assert.ok(levels[0] > 30 && levels[0] < 100, `begins gently: ${levels}`);
+  assert.strictEqual(levels.at(-1), 0, "silent as it stops");
+  p.go(1);
+  assert.strictEqual(p.heard.at(-1)[1], "pause");
+  p.run("toggle()");
+  p.go(0.05);
+  assert.ok(p.yt.volume < 60, `up softly: ${p.yt.volume}`);
+  p.go(1);
+  assert.ok(p.yt.playing);
+  assert.strictEqual(p.yt.volume, 100);
+});
+
+test("the next trailer asked for while this one goes quiet is not the one that stops", () => {
+  const p = real();
+  p.go(12);
+  p.run("pauseNow();play('BBBBBBBBBBB')");
+  p.go(6);
+  assert.ok(p.yt.playing);
+  assert.strictEqual(p.yt.volume, 100);
+});
+
+test("paused and the page left in the same moment: it stays paused after", () => {
+  const p = real();
+  p.go(12);
+  p.run("pauseNow();lexiaAway=rest()");
+  p.go(1);
+  assert.strictEqual(p.yt.playing, false);
+  p.run("if(lexiaAway){lexiaAway=false;goOn();}");
+  p.go(1);
+  assert.strictEqual(p.yt.playing, false);
+  p.run("toggle()");
+  p.go(1);
+  assert.strictEqual(p.yt.volume, 100);
+});
+
+test("back from the film's page (its sound had gone down with the curtain): heard again, after a wait too", () => {
+  const back = cut(page, "if (curtainClosedForFilm) {", "openCurtain()").match(/web\?\.evaluateJavascript\("([^"]+)"/)[1];
+  const p = real();
+  p.go(12);
+  p.run("fadeTo(0,420)");
+  p.go(0.6);
+  p.run("lexiaAway=rest()");
+  p.go(5);
+  assert.strictEqual(p.yt.volume, 0);
+  p.run(back);
+  p.run("if(lexiaAway){lexiaAway=false;goOn();}");
+  p.go(3);
+  assert.ok(p.yt.playing);
+  assert.strictEqual(p.yt.volume, 100);
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.yt.rate = 40;
+  assert.ok(p.until(() => !p.covered(), 20));
+  p.go(2);
+  assert.strictEqual(p.yt.volume, 100, "heard after it stuck as well");
+});
+
+test("cut before the channel's own card, its last sound goes down with it; gone back, it is heard again", () => {
+  const p = real();
+  p.go(8);
+  p.run("seek(98)");
+  assert.ok(p.until(() => p.yt.pos > 107.6 - 1.2 && p.yt.state === 1, 5), `at ${p.yt.pos}`);
+  assert.strictEqual(p.yt.volume, 100);
+  assert.ok(p.until(() => p.yt.volume < 60, 2), "goes down before the cut");
+  p.run("seek(-10)");
+  p.go(2);
+  assert.strictEqual(p.yt.volume, 100, "gone back, heard again");
+  assert.ok(p.until(() => p.heard.at(-1)[1] === "end", 12), `at ${p.yt.pos}`);
+  assert.ok(p.yt.volume <= 15, `quiet at the cut: ${p.yt.volume}`);
+  assert.ok(Math.abs(p.yt.pos - 107.6) < 0.2, `cut at ${p.yt.pos}`);
+  p.run("play('BBBBBBBBBBB')");
+  p.go(6);
+  assert.strictEqual(p.yt.volume, 100, "the next one is heard");
+});

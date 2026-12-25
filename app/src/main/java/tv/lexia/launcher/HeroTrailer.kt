@@ -77,7 +77,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         if (!withSound) return
         stage.removeCallbacks(soundUp)
         volumeRise?.cancel()
-        volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, if (on) SOUND_LEVEL else 0f).apply {
+        volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, if (on) loud(shownSource) else 0f).apply {
             duration = if (on) 1_200 else 500
             addUpdateListener { player?.volume = it.animatedValue as Float }
             start()
@@ -99,7 +99,7 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         }
         val p = player ?: return@Runnable
         volumeRise?.cancel()
-        volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, SOUND_LEVEL).apply {
+        volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, loud(shownSource)).apply {
             duration = 2_500
             addUpdateListener { player?.volume = it.animatedValue as Float }
             start()
@@ -503,6 +503,10 @@ internal class HeroTrailer(private val activity: Activity, private val stage: Fr
         internal fun untilCut(position: Long, duration: Long, end: Long): Long? =
             if (duration <= 10_000L || end <= 0L || end >= duration) null else maxOf(0L, end - position)
         private const val SOUND_LEVEL = 0.7f
+
+        /** The sound behind a page: softer than on the trailer's own page, and as loud for every trailer. */
+        internal fun loud(source: TrailerSource?): Float = SOUND_LEVEL * (source?.level ?: 1f)
+
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
         private const val STUTTER_FRAMES = 40
     }

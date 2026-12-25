@@ -165,8 +165,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                         MenuRow(
                             label = soundName(t),
                             // The sound as an icon badge (17 Aralık); soft with "!" when this TV may not play it.
-                            value = if (com.nuvio.tv.LeXiaSound.codecName(t.codec) == null) soundDetail(t)
-                                else "Sesi çıkmayabilir".takeIf { soundBadge(t)?.second == true },
+                            value = soundNote(t),
                             badge = soundBadge(t)?.let { (word, dim) -> { f: Boolean -> LeXiaQualityBadge(word, chosen = f, dim = dim, sound = true) } },
                             selected = t.index == audioChosen,
                             accent = accent,
@@ -297,6 +296,11 @@ private fun soundBadge(t: TrackInfo): Pair<String, Boolean>? {
     val kind = com.nuvio.tv.LeXiaSound.kind(t.codec)
     return word to (kind.isNotEmpty() && com.nuvio.tv.LeXiaSound.plays(kind) == false)
 }
+
+/** Beside the name: "Sesli betimleme" or "Yorumlu" ([LeXiaMainSound]; two rows only said "Türkçe"), else what the badge leaves out. */
+internal fun soundNote(t: TrackInfo): String? = LeXiaMainSound.aside(t.name)
+    ?: if (com.nuvio.tv.LeXiaSound.codecName(t.codec) == null) soundDetail(t)
+    else "Sesi çıkmayabilir".takeIf { soundBadge(t)?.second == true }
 
 /** "Dolby Digital+ · 5.1", "AAC · Stereo"; marked when this TV may not play it ([com.nuvio.tv.LeXiaSound]). */
 private fun soundDetail(t: TrackInfo): String? = com.nuvio.tv.LeXiaSound.detail(t.codec, t.channelCount)
