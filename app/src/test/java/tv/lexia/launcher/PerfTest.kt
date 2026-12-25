@@ -96,6 +96,22 @@ class PerfTest {
         assertFalse(Perf.busy("test-same"))
     }
 
+    /** A slow internet holds only the jobs that ask it: the bell and a page's marks go on. */
+    @Test
+    fun whatWaitsForTheInternetHoldsNothingElse() {
+        val gate = CountDownLatch(1)
+        val held = CountDownLatch(3)
+        repeat(3) { i -> assertTrue(Perf.fetch("test-net-$i") { gate.await(20, TimeUnit.SECONDS); held.countDown() }) }
+        val own = CountDownLatch(1)
+        assertTrue(Perf.later("test-own") { own.countDown() })
+        assertTrue(own.await(10, TimeUnit.SECONDS))
+        assertTrue(Perf.busy("test-net-0"))
+        // The same name is one job, whichever way it was asked.
+        assertFalse(Perf.later("test-net-0") { })
+        gate.countDown()
+        assertTrue(held.await(10, TimeUnit.SECONDS))
+    }
+
     /**
      * The quiet lane's queue has no bound (21 Aralık review): it holds at most one job per name,
      * and every name, even one made unique (Timings), is let go when its job ends. A burst far

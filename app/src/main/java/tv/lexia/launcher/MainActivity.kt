@@ -94,6 +94,8 @@ class MainActivity : Activity() {
         private const val PLAT_H = 300
         /** After this long without a key, the quiet top bar is fully back. */
         private const val BAR_WAKE_MS = 8_000L
+        /** A new version is not looked for again sooner than this, however often the home screen is come back to. */
+        private const val UPDATE_LOOK_MS = 2 * 60_000L
         /** Tag of the "Tüm uygulamalar" card at the end of the app row. */
         private const val ALL_APPS = "__all_apps"
         private const val REQ_VOICE = 41
@@ -362,11 +364,13 @@ class MainActivity : Activity() {
     /** Looks for a new version every 30 minutes while the home screen is open. */
     private val updateCheck = object : Runnable {
         override fun run() {
+            lastUpdateLook = android.os.SystemClock.uptimeMillis()
             Housekeeping.refreshRepos(this@MainActivity)
             if (picksMissed && prefs.showPicks) startPicks()
             // Their "asked today?" checks read their stored lists: off the main thread (every return home).
             val self = this@MainActivity
             Thread {
+                Perf.belowScreen()
                 SeasonWatch.refresh(self) { runOnUiThread { if (!isFinishing) { updateBell(); drawRowsAgain() } } }
                 TrailerWatch.refresh(self) { runOnUiThread { if (!isFinishing) updateBell() } }
                 Follow.refresh(self) { runOnUiThread { if (!isFinishing && !isDestroyed) { refreshNewRows(); showTopRows() } } }
@@ -1440,7 +1444,10 @@ class MainActivity : Activity() {
         } else {
             Img.load(this, "w500", p.poster, ui.u(WIDE_W), img)
             Thread {
-                val full = try { TmdbDiscover.complete(p) } catch (_: Exception) { null }
+                Perf.belowScreen()
+                // Asked of TMDB once: the row is drawn again after every film watched.
+                val full = Preload.better(p).takeIf { it.backdrop.isNotEmpty() }
+                    ?: try { TmdbDiscover.complete(p)?.also(Preload::keep) } catch (_: Exception) { null }
                 val path = full?.backdrop.orEmpty()
                 if (path.isNotEmpty()) runOnUiThread { if (!isFinishing) Img.load(this, "w780", path, ui.u(WIDE_W), img) }
             }.start()
@@ -3984,6 +3991,7 @@ class MainActivity : Activity() {
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
         shade.hold(Shades.ROW, if (target > 0) 1f else 0f, 600)
         weather(true)
+        heroRest()
         Motion.to(root, Motion.AWAY_Y, -extraBelow(target).toFloat(), pull = Motion.PAGE)
         // Down in the rows the top half is the poster's (HomePeek); back up, the film of the day returns.
         hero.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
@@ -4336,7 +4344,7 @@ class MainActivity : Activity() {
                 else -> Fx.lastDir
             }
             // Depth: the picture behind slides a little against the move.
-            if (!idle && event.keyCode in DRIFT_KEYS) Fx.drift(Fx.lastDir, backA, backB)
+            if (!idle && level <= 0 && event.keyCode in DRIFT_KEYS) Fx.drift(Fx.lastDir, backA, backB)
         }
         if (event.action == KeyEvent.ACTION_DOWN) Sleep.onKey()
         // Kırmızı tuş on the screensaver: the film goes into Listem (or out), the screensaver goes on.
@@ -4498,13 +4506,13 @@ class MainActivity : Activity() {
         // Home pressed on the home screen itself (no onResume): look for a new version too, at
         // most every 2 minutes (TV, 29 Kasım: "Güncelleme geldi" did not show).
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastUpdateLook > 2 * 60_000L) {
-            lastUpdateLook = now
+        if (now - lastUpdateLook > UPDATE_LOOK_MS) {
             handler.removeCallbacks(updateCheck)
             handler.post(updateCheck)
         }
     }
 
+    /** When a new version was last looked for (uptime); 0: not yet. */
     private var lastUpdateLook = 0L
 
     // ---------- Screensaver ----------
@@ -4544,6 +4552,7 @@ class MainActivity : Activity() {
         stopHeroTrailer()
         if (::peek.isInitialized) peek.pause()
         idle = true
+        heroRest()
         weather(true)
         saverKeys.watch(this, { idle && prefs.saverSound == 1 }) { if (::heroTrailer.isInitialized) heroTrailer else null }
         styleAmbient()
@@ -4767,6 +4776,7 @@ class MainActivity : Activity() {
             savedPicks = null
             showPick()
         }
+        heroRest()
         weather(true)
         shade.to(Shades.EDGE..Shades.TOP, 1f, 500)
         suitShade(500)
@@ -5318,7 +5328,7 @@ class MainActivity : Activity() {
             if (asked?.first != row) block.second.removeAllViews()
             ownAsked[slot] = row to now
             (block.first.getChildAt(0) as? TextView)?.text = row.title
-            Perf.later("own-$slot") {
+            Perf.fetch("own-$slot") {
                 OwnRows.films(applicationContext, slot, row) { films ->
                     val watched = prefs.watched
                     val disliked = prefs.disliked.keys
@@ -5414,7 +5424,7 @@ class MainActivity : Activity() {
             return
         }
         val skip = skipNow
-        Perf.later("special-day") {
+        Perf.fetch("special-day") {
             fun show(films: List<Pick>) {
                 val taste = Taste.cached(this)
                 val list = SpecialDays.row(films, skip) { taste.fit(it) }
@@ -5714,8 +5724,35 @@ class MainActivity : Activity() {
     private fun schedule() {
         rotationHeld = false
         handler.removeCallbacks(rotate)
+        // Left (from the screensaver, or the film list came after): onResume begins the turn. It went on
+        // behind the other app, looking every second whether the screen was back.
+        if (!inFront) return
         handler.postDelayed(rotate, rotateMs)
+        turnAt = android.os.SystemClock.uptimeMillis() + rotateMs
         startProgress()
+    }
+
+    /** The home screen is the page in front (onResume to onPause). */
+    private var inFront = false
+    /** When the film of the day turns (uptime). */
+    private var turnAt = 0L
+
+    /**
+     * The film of the day's slow zoom and its bar stand still while nobody sees them: down in the rows the
+     * poster's picture lies over them, on another page nothing shows. Each of their frames drew the whole
+     * screen again, just while the cards need the TV.
+     */
+    private fun heroRest() {
+        if (inFront && (level <= 0 || idle)) {
+            kenBurns?.resume()
+            (progressAnim as? ObjectAnimator)?.takeIf { it.isPaused }?.let {
+                it.resume()
+                it.currentPlayTime = (rotateMs - (turnAt - android.os.SystemClock.uptimeMillis())).coerceIn(0L, rotateMs)
+            }
+        } else {
+            kenBurns?.pause()
+            progressAnim?.pause()
+        }
     }
 
     private fun next() {
@@ -5777,7 +5814,7 @@ class MainActivity : Activity() {
 
     private fun queueHeroTrailer() {
         handler.removeCallbacks(trailerDelay)
-        if (prefs.heroTrailer && !Fx.lite) handler.postDelayed(trailerDelay, HERO_TRAILER_DELAY_MS)
+        if (prefs.heroTrailer && !Fx.lite && inFront) handler.postDelayed(trailerDelay, HERO_TRAILER_DELAY_MS)
         // The film's Turkish trailer from the trailer add-on, asked quietly while the picture shows:
         // a dubbed one is ready for this trailer or the next, never waited for.
         picks.getOrNull(pickIndex)?.let { StreailerTrailers.prefetch(it) }
@@ -5924,6 +5961,7 @@ class MainActivity : Activity() {
         a.interpolator = LinearInterpolator()
         a.start()
         progressAnim = a
+        heroRest()
     }
 
     private fun loadBackdrop(index: Int) {
@@ -6097,6 +6135,7 @@ class MainActivity : Activity() {
         } else {
             a.start()
             kenBurns = a
+            heroRest()
         }
         front = target
         if (instant) {
@@ -6393,6 +6432,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
+        heroRest()
         // The evenings LeXia was used: a small JSON read and written, not on the way back home.
         val app = applicationContext
         Perf.later("taste-active") { Taste.active(app) }
@@ -6506,7 +6547,11 @@ class MainActivity : Activity() {
             handler.postDelayed(updateCheck, 30 * 60 * 1000L)
         } else {
             showUpdatePill()
-            handler.post(updateCheck)
+            // Not again at every short trip to a film page: the version, the owner's settings and the bell were
+            // all asked for anew while the home screen was still coming in. One that waits to be installed is.
+            val since = android.os.SystemClock.uptimeMillis() - lastUpdateLook
+            if (lastUpdateLook == 0L || since > UPDATE_LOOK_MS || Updater.available) handler.post(updateCheck)
+            else handler.postDelayed(updateCheck, 30 * 60 * 1000L - since)
         }
         handler.removeCallbacks(remoteTick)
         remoteState = Remote.sig()
@@ -6525,7 +6570,7 @@ class MainActivity : Activity() {
     private val exploreWarm = Runnable { ExploreActivity.warm(this) }
     private val yerliWarm = Runnable { YerliTv.warm(this) }
     private val sourcesWarm = Runnable { Housekeeping.warmSources(this) }
-    private val risingWarm = Runnable { Perf.later("rising") { TmdbDiscover.loadRising() } }
+    private val risingWarm = Runnable { Perf.fetch("rising") { TmdbDiscover.loadRising() } }
     private val weekendToday = Runnable {
         if (!isFinishing && hasWindowFocus()) WeekendActivity.todayOnce(this)?.let {
             Glass.toast(this, "Bugünkü programın: $it", long = true)
@@ -6571,6 +6616,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        inFront = false
+        heroRest()
         // Nothing moves while another app is on screen (it ran on at 60 fps behind Netflix).
         if (::updateCapsule.isInitialized) updateCapsule.rest()
         // Another LeXia page left alone shows these films too (PageSaver). Worked out on the quiet

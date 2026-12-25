@@ -151,9 +151,9 @@ object YerliTv {
      */
     fun warm(ctx: Context) {
         val app = ctx.applicationContext
-        Perf.later("yerli") {
+        Perf.fetch("yerli") {
             val kept = cached(app)
-            if (fresh() || BuildConfig.TMDB_API_KEY.isBlank()) return@later
+            if (fresh() || BuildConfig.TMDB_API_KEY.isBlank()) return@fetch
             val listed = Prefs(app).watchlist.filter { it.isSeries }.map { it.id }.toSet()
             if (kept.any { it.pick.id in listed }) refresh(app)
         }

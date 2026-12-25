@@ -94,6 +94,7 @@ internal object SeasonWatch {
         if (busy || System.currentTimeMillis() - read(app).optLong("at") < DAY_MS) return
         busy = true
         Thread {
+            Perf.belowScreen()
             try {
                 val series = WatchHistory(app).entries().map { it.pick }.filter { it.isSeries && it.id > 0 }.distinctBy { it.id }.take(MAX)
                 val before = read(app).optJSONObject("ids")

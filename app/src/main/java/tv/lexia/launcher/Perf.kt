@@ -100,6 +100,12 @@ internal object Perf {
         quietThreads("later", Process.THREAD_PRIORITY_BACKGROUND)
     ).also { it.allowCoreThreadTimeOut(true) }
 
+    /** Jobs that wait for the internet: on a slow one they held [lane] for many seconds, and the bell and a film page's marks stood behind them. */
+    private val slow = ThreadPoolExecutor(
+        2, 2, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+        quietThreads("fetch", Process.THREAD_PRIORITY_BACKGROUND)
+    ).also { it.allowCoreThreadTimeOut(true) }
+
     private val running: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
@@ -107,7 +113,12 @@ internal object Perf {
      * one is dropped (coming home three times quickly reads Keşfet's list once). Errors are swallowed:
      * this work is never worth a crash.
      */
-    fun later(name: String, job: () -> Unit): Boolean {
+    fun later(name: String, job: () -> Unit): Boolean = on(lane, name, job)
+
+    /** As [later], for a job that asks the internet: it never keeps the TV's own small jobs waiting. */
+    fun fetch(name: String, job: () -> Unit): Boolean = on(slow, name, job)
+
+    private fun on(lane: ThreadPoolExecutor, name: String, job: () -> Unit): Boolean {
         if (!running.add(name)) return false
         try {
             lane.execute {
@@ -120,7 +131,7 @@ internal object Perf {
         return true
     }
 
-    /** True while a [later] job of this name is waiting or running. */
+    /** True while a [later] or [fetch] job of this name is waiting or running. */
     fun busy(name: String) = name in running
 
     // ---------- Memory given back in steps ----------

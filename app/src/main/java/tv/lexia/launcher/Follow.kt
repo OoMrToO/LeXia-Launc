@@ -90,6 +90,7 @@ internal object Follow {
         if (busy || list.isEmpty() || System.currentTimeMillis() - store(app).getLong("at", 0L) < DAY_MS) return
         busy = true
         Thread {
+            Perf.belowScreen()
             try {
                 val out = JSONArray()
                 var asked = 0
