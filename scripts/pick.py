@@ -794,15 +794,19 @@ def makes(pname, networks, has):
 def apple_films():
     """({key: TMDB result}, whether all was read) of Apple's own films: JustWatch has no Apple TV+ in Turkey, and
     a film has no channel. Made by Apple and on Apple TV+ in America (not only in cinemas yet) is on it everywhere."""
+    made, sold, seen = [], [], []
     try:
-        made = [str(c["id"]) for name in ("Apple Original Films", "Apple Studios")
-                for c in tmdb_retry("search/company", query=name).get("results") or [] if (c.get("name") or "").casefold() == name.casefold()]
-        sold = [str(p["provider_id"]) for p in tmdb_retry("watch/providers/movie", watch_region="US").get("results") or []
-                if p.get("provider_id") == 350 and (p.get("provider_name") or "").startswith("Apple TV")]
-    except Exception:
-        made = sold = []
+        for name in ("Apple Original Films", "Apple Studios"):
+            answer = tmdb_retry("search/company", query=name).get("results") or []
+            seen += [c.get("name") for c in answer]
+            made += [str(c["id"]) for c in answer if (c.get("name") or "").casefold() == name.casefold()]
+        answer = tmdb_retry("watch/providers/movie", watch_region="US").get("results") or []
+        seen += [f'{p.get("provider_id")}={p.get("provider_name")}' for p in answer if "apple" in (p.get("provider_name") or "").casefold()]
+        sold = [str(p["provider_id"]) for p in answer if p.get("provider_id") == 350 and (p.get("provider_name") or "").startswith("Apple TV")]
+    except Exception as e:
+        seen.append(type(e).__name__)
     if not made or not sold:
-        print("Apple filmleri okunamadı")
+        print("Apple filmleri okunamadı:", made, sold, seen)
         return {}, False
     got, ok = crawl("movie", 20, with_companies="|".join(made), watch_region="US", with_watch_providers=sold[0], with_watch_monetization_types="flatrate")
     print(f"Apple filmleri: {len(got)}")
@@ -1443,6 +1447,8 @@ def mark_listed(rows, old, today):
     first = (datetime.date.fromisoformat(today) - datetime.timedelta(days=LISTED_DAYS)).isoformat()
     for e in rows:
         for o in e.get("on") or []:
+            if not o["d"]:
+                continue
             day = was.get((e["type"], e["id"], o["p"])) or (today if o["d"] >= first else "")
             if day > o["d"]:
                 o["l"] = day

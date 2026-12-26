@@ -340,6 +340,10 @@ class PickMetadataTest(unittest.TestCase):
         pick.mark_listed(rows, old, "2026-12-26")
         self.assertEqual(on(("TV+", "2026-12-18", "2026-12-22"), ("HBO Max", "2026-12-23", "2026-12-26"), ("Netflix", "", "")), rows[0]["on"])
         self.assertEqual(on(("Netflix", "2026-12-20", "")), rows[1]["on"])
+        # There since a day nobody knows: none is made up from the old list's.
+        known = [{"type": "movie", "id": 2, "on": on(("Netflix", "", ""))}]
+        pick.mark_listed(known, old, "2026-12-26")
+        self.assertEqual(on(("Netflix", "", "")), known[0]["on"])
         # Over a week ago is no news, however late it is listed.
         late = [{"type": "movie", "id": 9, "on": on(("HBO Max", "2026-12-17", ""))}]
         pick.mark_listed(late, {}, "2026-12-26")
