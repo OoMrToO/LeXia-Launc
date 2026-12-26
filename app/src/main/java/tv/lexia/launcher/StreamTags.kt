@@ -28,7 +28,9 @@ internal class StreamTags(
     /** Dolby Vision that also carries HDR10 ("DV HDR10"): a TV without Dolby Vision shows it as HDR10. */
     val hdrFallback: Boolean = false,
     /** A 10-bit picture ("10bit", "Hi10P"). */
-    val tenBit: Boolean = false
+    val tenBit: Boolean = false,
+    /** Dubbed into another language ("Hindi Dubbed"): neither Türkçe dublaj nor the original sound. */
+    val otherDub: Boolean = false
 ) {
     /** Filmed off a cinema screen. */
     val cinemaCopy: Boolean get() = source == "CAM"
@@ -58,12 +60,20 @@ internal class StreamTags(
             sizeName
         ).filter { it.isNotEmpty() }
 
+    /** What one hears, in a word; [subtitled]: it brings subtitles of its own; [turkishMade]: the film speaks Turkish itself. */
+    fun heard(subtitled: Boolean, turkishMade: Boolean = false): String = when {
+        turkish == "Dublaj" -> if (turkishMade) "Türkçe" else "Dublaj"
+        otherDub -> "Yabancı dublaj"
+        turkish == "Altyazılı" || subtitled -> "Altyazılı"
+        else -> "Orijinal"
+    }
+
     /** What the player shows of it as its icon badges ("4K", "Dolby Vision", "Atmos 5.1", "TR DUBLAJ"). */
-    fun words(): List<String> = listOf(
+    fun words(turkishMade: Boolean = false): List<String> = listOf(
         resolutionName.takeIf { resolution >= 720 }.orEmpty(),
         hdr,
         if (audio.isEmpty()) "" else listOf(audio, channels).filter { it.isNotEmpty() }.joinToString(" "),
-        when (turkish) { "Dublaj" -> "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
+        when (turkish) { "Dublaj" -> if (turkishMade) "" else "TR DUBLAJ"; "Altyazılı" -> "TR ALTYAZI"; else -> "" }
     ).filter { it.isNotEmpty() }
 
     /**
@@ -89,6 +99,8 @@ internal class StreamTags(
             "Dublaj" -> score += if (wantDubbed) 60 else -20
             "Altyazılı" -> score += if (wantDubbed) 0 else 60
         }
+        // Someone else's dub comes after the original sound.
+        if (otherDub) score -= 60
         score += when (source) {
             "REMUX" -> 12
             "BluRay" -> 10
@@ -161,48 +173,63 @@ internal class StreamTags(
 
         private fun word(pattern: String) = Regex("""(?<![a-z0-9])(?:$pattern)(?![a-z0-9])""")
 
-        private val resolutions = listOf(
-            4320 to word("4320p|8k"),
-            2160 to word("2160p|4k|uhd"),
-            1440 to word("1440p|2k"),
-            1080 to word("1080[pi]|fhd|full ?hd"),
-            720 to word("720p"),
+        /** The picture's own lines ("1080p", "1080p60", "1920x800"): they tell more than any name. */
+        private val pictures = listOf(
+            4320 to word("4320p(?:\\d{2})?|7680 ?[x×] ?\\d{4}"),
+            // Not the 4K a 1080p copy was made from ("4K Remastered 1080p").
+            2160 to word("2160p(?:\\d{2})?|3840 ?[x×] ?\\d{4}|4k(?![ ._-]?(?:remaster|restor|scan))"),
+            1440 to word("1440p(?:\\d{2})?|2560 ?[x×] ?\\d{4}"),
+            1080 to word("1080[pi](?:\\d{2})?|1920 ?[x×] ?\\d{3,4}"),
+            720 to word("720p(?:\\d{2})?|1280 ?[x×] ?\\d{3}"),
             576 to word("576p"),
-            480 to word("480p|sd"),
+            480 to word("480p"),
             360 to word("360p"),
             240 to word("240p"),
-            // On its own "HD" is the weakest hint, so it is asked last.
-            720 to Regex("""(?<![a-z0-9-])hd(?![a-z0-9-])""")
+            // Names, asked when no lines are told: "1080p UHD BluRay" is a 1080p copy of a UHD disc.
+            4320 to word("8k"),
+            2160 to word("4k|uhd|ultra[ ._-]?hd"),
+            1440 to word("2k"),
+            1080 to word("fhd|full[ ._-]?hd"),
+            480 to word("sd"),
+            // On its own "HD" is the weakest hint, so it is asked last; the "HD" of "DTS HD" and "True HD" is the sound's.
+            720 to Regex("""(?<![a-z0-9-])(?<!(?:dts|true)[ ._])hd(?![a-z0-9-])""")
         )
-        private val dolbyVision = word("dolby ?vision|dovi|dv")
-        private val hdr10Plus = Regex("""(?<![a-z0-9])hdr ?10 ?(?:\+|plus)""")
+        private val dolbyVision = word("dolby[ ._-]?vision|dovi|dv")
+        private val hdr10Plus = Regex("""(?<![a-z0-9])hdr ?10 ?(?:\+|plus|p(?![a-z0-9]))""")
         private val hdr = word("hdr(?:10)?")
         private val hlg = word("hlg")
         private val hevc = word("hevc|[hx] ?\\.?265")
         private val av1 = word("av1")
         private val avc = word("avc|[hx] ?\\.?264")
-        private val atmos = word("atmos")
-        private val trueHd = word("true ?hd")
-        private val dtsHd = Regex("""(?<![a-z0-9])dts[- ]?(?:hd|x|ma)(?![a-z0-9])""")
-        private val dts = word("dts")
-        private val ddPlus = Regex("""(?<![a-z0-9])(?:ddp|dd\+|e-?ac-?3|dolby digital ?(?:plus|\+))""")
-        private val dd = Regex("""(?<![a-z0-9])(?:ac-?3|dd|dolby digital)(?![a-z+])""")
-        private val aac = word("aac")
-        // "5.1", but not the "5.1" of "5.1 GB".
-        private val channels = Regex("""(?<![0-9])(?<![0-9]\.)([257])\.([01])(?![0-9])(?!\s*(?:gb|gib|mb|mib))""")
-        private val remux = word("remux")
-        private val bluRay = word("blu-?ray|bd-?rip|br-?rip|bdmv")
-        private val webRip = word("web-?rip")
+        private val atmos = Regex("""(?<![a-z0-9])(?:atmos(?![a-z0-9])|ddpa(?![a-z]))""")
+        private val trueHd = Regex("""(?<![a-z0-9])true[ ._-]?hd(?![a-z])""")
+        private val dtsHd = Regex("""(?<![a-z0-9])dts[ ._:-]?(?:hd|x|ma)(?![a-z0-9])""")
+        // The channels may run into the name ("AAC2.0", "DTS5.1").
+        private val dts = Regex("""(?<![a-z0-9])dts(?![a-z])""")
+        private val ddPlus = Regex("""(?<![a-z0-9])(?:ddp|dd\+|e-?ac-?3|dolby[ ._-]digital[ ._-]?(?:plus|\+))""")
+        private val dd = Regex("""(?<![a-z0-9])(?:ac-?3|dd|dolby[ ._-]digital)(?![a-z+])""")
+        private val aac = Regex("""(?<![a-z0-9])aac(?![a-z])""")
+        // "5.1", but not the "5.1" of "5.1 GB", "5.1 Mbps", "IMDb 5.1" or "5.1/10".
+        private val channels = Regex(
+            """(?<![0-9])(?:(?<![0-9]\.)|(?<=ac-?3\.))(?<!imdb[ :.]{0,2})([257])\.([01])(?![0-9])(?!\s*(?:[gmk]i?b|/ ?10))"""
+        )
+        private val remux = word("(?:bd|uhd)?[ ._-]?remux")
+        private val bluRay = word("blu[ ._-]?ray(?:[ ._-]?rip)?|bd-?rip|br-?rip|bdmv")
+        private val webRip = word("web[ ._-]?rip")
         private val webDl = word("web-?dl|web")
-        private val hdtv = word("hdtv|pdtv")
+        private val hdtv = word("hdtv(?:[ ._-]?rip)?|pdtv")
         private val dvd = word("dvd-?rip|dvd")
-        // "TS" and "TC" only inside a release name ("1080p.TS.x264"), not as the ".ts" of a file name.
-        private val cam = Regex("""(?<![a-z0-9])(?:cam|hd-?cam|cam-?rip|hd-?ts|telesync|hd-?tc|telecine|screener|t[sc](?=[. _-][a-z0-9]))(?![a-z0-9])""")
-        private val dubbed = Regex("""dublaj|(?<![a-z])dub(?:bed)?(?![a-z])""")
-        private val subtitled = Regex("""alt ?yaz[ıi]|(?<![a-z])sub(?:bed|s)?(?![a-z])""")
-        private val threeD = word("3d|hsbs|h-sbs|half-sbs")
+        // "TS" and "TC" only inside a release name ("1080p.TS.x264"), not as the ".ts" of a file name. "Cam" is also
+        // Turkish for glass ("Cam Perde"): on its own it counts alone, after a year or a picture, or before one.
+        private val cam = Regex(
+            """(?<![a-z0-9])(?:(?:hd|hq)[ ._-]?cam(?:-?rip)?|cam-?rip|hd-?t[sc](?:-?rip)?|t[sc]-?rip|telesync|telecine|(?:dvd|bd|web)?-?scr(?:eener)?|""" +
+                """(?<!mpeg[ -])t[sc](?=[. _-][a-z0-9])|(?<=(?:(?:19|20)\d\d|\d{3,4}p)[)\]]?[ ._-]{1,3})cam|""" +
+                """cam(?=[ ._-]{1,3}(?:\d{3,4}p|[xh]\.?26|rip|dublaj|t[uü]rk[cç]e|alt ?yaz))|(?<=^|\n)cam(?=\s*(?:\n|$)))(?![a-z0-9])"""
+        )
+        // Not the "3D" of a film's name, which its year follows ("Saw 3D 2010").
+        private val threeD = word("3d(?![ ._-]{1,2}\\(?(?:19|20)\\d\\d(?![0-9p]))|hsbs|h-sbs|half-sbs")
         private val tenBit = Regex("""(?<![a-z0-9])(?:10[- ]?bit|hi10p?)(?![a-z0-9])""")
-        private val size = Regex("""(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)(?![a-z])""")
+        private val size = Regex("""(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)(?![a-z])(?!\s*/\s*s)""")
 
         /** Reads the tags out of everything a source says about itself. */
         fun of(vararg texts: String, sizeBytes: Long = 0L): StreamTags {
@@ -210,13 +237,14 @@ internal class StreamTags(
                 .replace('İ', 'i').replace('I', 'i')
                 .lowercase(Locale.ROOT)
                 .replace("̇", "")
-            val resolution = resolutions.firstOrNull { it.second.containsMatchIn(text) }?.first ?: 0
+            val resolution = pictures.firstOrNull { it.second.containsMatchIn(text) }?.first ?: 0
             val audioChannels = channels.findAll(text).map { it.value }
                 .maxByOrNull { it.substringBefore('.').toInt() }.orEmpty()
             val bytes = if (sizeBytes > 0L) sizeBytes else size.find(text)?.let { m ->
                 val amount = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return@let 0L
                 (amount * if (m.groupValues[2].startsWith("g")) GB else MB).toLong()
             } ?: 0L
+            val voice = SourceVoice.of(text)
             return StreamTags(
                 resolution = resolution,
                 hdr = when {
@@ -256,13 +284,14 @@ internal class StreamTags(
                     else -> ""
                 },
                 turkish = when {
-                    dubbed.containsMatchIn(text) -> "Dublaj"
-                    subtitled.containsMatchIn(text) -> "Altyazılı"
+                    voice.dub -> "Dublaj"
+                    voice.sub -> "Altyazılı"
                     else -> ""
                 },
                 threeD = threeD.containsMatchIn(text),
                 sizeBytes = bytes,
-                tenBit = tenBit.containsMatchIn(text)
+                tenBit = tenBit.containsMatchIn(text),
+                otherDub = voice.otherDub && !voice.dub
             )
         }
     }

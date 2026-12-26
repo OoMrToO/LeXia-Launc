@@ -716,7 +716,7 @@ class WatchHistoryActivity : Activity() {
         val last = store.last(p.key)
         if (last.isNotBlank()) looks.execute {
             val s = try { sourceMemory.lastPlayed(last, Long.MAX_VALUE) } catch (_: Exception) { null } ?: return@execute
-            val marks = listOfNotNull(QualityBadges.picture(s.tags), QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
+            val marks = listOfNotNull(QualityBadges.picture(s.tags), QualityBadges.turkish(s.tags.turkish == "Dublaj" && !p.turkishMade, s.tags.turkish == "Altyazılı"))
             if (marks.isEmpty()) return@execute
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
