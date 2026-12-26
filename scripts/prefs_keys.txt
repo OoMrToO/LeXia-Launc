@@ -160,6 +160,7 @@ playMinRes int
 favSource text
 favSourceName text
 heroTrailer bool
+cardTrailer bool
 heroTrailerSound bool
 nuvioEngine bool
 nuvioPlayer bool

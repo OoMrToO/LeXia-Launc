@@ -857,7 +857,14 @@ class SettingsActivity : Activity() {
             sub("Ses ve altyazı", "Film hangi dilde başlasın; sinema sesi, gece sesi ve altyazının görünümü.", { soundPage() },
                 value = { "Ses: " + LANGUAGES.getValue(prefs.playAudioLang.takeIf { it in LANGUAGES } ?: "") }),
             sub("Fragmanlar", "Kendiliğinden oynasınlar mı, sesli mi olsunlar, hangi kalitede açılsınlar.", { trailersPage() },
-                value = { if (prefs.heroTrailer && !prefs.lite) "Kendiliğinden oynar" else "Sen açınca oynar" }),
+                value = {
+                    when {
+                        prefs.lite || !prefs.heroTrailer && !prefs.cardTrailer -> "Sen açınca oynar"
+                        !prefs.heroTrailer -> "Yalnızca Keşfet kartlarında"
+                        !prefs.cardTrailer -> "Keşfet kartları dışında"
+                        else -> "Kendiliğinden oynar"
+                    }
+                }),
             Row(
                 "Medya kaynakları",
                 "Filmleri bulan eklentiler ve depolar: ekle, aç ya da kapat, dene, kaldır.",
@@ -1402,21 +1409,28 @@ class SettingsActivity : Activity() {
     /** Every trailer choice in one place (they were on four pages). */
     private fun trailersPage() = Page(
         "Fragmanlar", R.drawable.ic_film, ORANGE,
-        keys = listOf("trailerInApp", "trailerRes", "heroTrailer", "heroTrailerSound", "saverSound")
+        keys = listOf("trailerInApp", "trailerRes", "heroTrailer", "heroTrailerSound", "cardTrailer", "saverSound")
     ) {
         listOf(
             Header("KENDİLİĞİNDEN OYNAYANLAR"),
             toggle(
-                "Fragmanlar kendiliğinden oynasın",
-                "Ana ekranda, Keşfet'te ya da film sayfasında bir filmin üstünde birkaç saniye durunca resminin yerine fragmanı oynar.",
-                { prefs.heroTrailer }, { prefs.heroTrailer = it },
+                "Ana ekranda fragman",
+                "Bir filmde birkaç saniye durunca resminin yerine fragmanı oynar. Film sayfası ve Keşfet'in üstündeki büyük resim de buna uyar.",
+                // The cards' own choice is written down first: unset, it would go wherever this one goes.
+                { prefs.heroTrailer }, { prefs.cardTrailer = prefs.cardTrailer; prefs.heroTrailer = it },
                 off = { if (prefs.lite) "Hafif modda oynamaz" else "" }
             ),
             toggle(
                 "Bu fragmanlarda ses",
-                "Filmin üstünde kalınca fragmanın sesi yavaşça açılır, ayrılınca kısılır. Afiş kutularının içinde açılan küçük fragmanlar hep sessizdir.",
+                "Filmin üstünde kalınca fragmanın sesi yavaşça açılır, ayrılınca kısılır.",
                 { prefs.heroTrailerSound }, { prefs.heroTrailerSound = it },
                 off = { if (prefs.lite || !prefs.heroTrailer) "Fragman oynamıyor" else "" }
+            ),
+            toggle(
+                "Keşfet kartlarında fragman",
+                "Bir afişin üstünde durunca kart yana açılır, içinde fragmanı sessiz oynar. Kapalıyken kart yine açılır, yalnızca resmi görünür.",
+                { prefs.cardTrailer }, { prefs.cardTrailer = it },
+                off = { if (prefs.lite) "Hafif modda oynamaz" else "" }
             ),
             saverSoundRow("Ekran koruyucudaki fragmanlarda ses"),
             Header("TAM EKRAN FRAGMAN"),

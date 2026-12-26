@@ -265,6 +265,36 @@ class SettingsOrderTest {
         assertTrue(prefs.hiddenRows.none { it == "cinema" || it == "soon" })
     }
 
+    /** kullanıcı, 26 Aralık: "Keşfette kartlarda oynayan fragman ayarıyla ana ekranda oynayan fragman ayarını ayır". */
+    @Test fun trailersOfTheHomeScreenAndOfTheCardsAreTwoSettings() {
+        Fx.lite = false
+        goTo("Fragmanlar")
+        assertEquals("Açık", value(row("Keşfet kartlarında fragman").tag))
+        // The home screen's off: the cards stay as they were, though nothing was ever chosen for them.
+        press(row("Ana ekranda fragman").also { it.requestFocus() }, KeyEvent.KEYCODE_DPAD_LEFT); idle()
+        assertFalse(prefs.heroTrailer)
+        assertTrue("the cards went with it", prefs.cardTrailer)
+        leave()
+        assertEquals("Yalnızca Keşfet kartlarında", value(row("Fragmanlar").tag))
+        goTo("Fragmanlar")
+        press(row("Ana ekranda fragman").also { it.requestFocus() }, KeyEvent.KEYCODE_DPAD_RIGHT); idle()
+        press(row("Keşfet kartlarında fragman").also { it.requestFocus() }, KeyEvent.KEYCODE_DPAD_LEFT); idle()
+        assertTrue(prefs.heroTrailer)
+        assertFalse(prefs.cardTrailer)
+        leave()
+        assertEquals("Keşfet kartları dışında", value(row("Fragmanlar").tag))
+    }
+
+    /** Off before the two were parted: the cards stay off until their own is chosen. */
+    @Test fun whoHadThemAllOffKeepsThemOff() {
+        prefs.heroTrailer = false
+        assertFalse(prefs.cardTrailer)
+        goTo("Fragmanlar")
+        press(row("Ana ekranda fragman").also { it.requestFocus() }, KeyEvent.KEYCODE_DPAD_RIGHT); idle()
+        assertTrue(prefs.heroTrailer)
+        assertFalse(prefs.cardTrailer)
+    }
+
     private companion object {
         /** Lists of genres, platforms, apps and rows: as long as what they list. */
         val LISTS = setOf("Satırlar", "Sevdiğin türler", "LeXia'nın öğrendikleri", "Platformlar", "Uygulamalar", "Bildirimler")
@@ -277,7 +307,7 @@ class SettingsOrderTest {
             Medya kaynakları|En iyi kaynağı kendiliğinden aç|Favori kaynak|En düşük kalite|Önerilmeyen siteler|Sinema modu|Sinema akıcılığı|Sonraki bölüme geçiş|Kart ne zaman çıksın
             Ses dili|Altyazı dili|Ses aynı dildeyse altyazı açılmasın|Altyazı görünümü|Stil|Boyut|Konum|Kutu koyuluğu|Yazı kenarı|HDR filmlerde altyazı
             Diyalog netleştirme|TV hoparlörü modu|Filme göre ses|Gece sesi|Ses çıkışı
-            Fragmanlar kendiliğinden oynasın|Bu fragmanlarda ses|Ekran koruyucudaki fragmanlarda ses|Fragman sesi|Fragman kalitesi|Fragmanlar LeXia'da oynasın|YouTube yazıları olmadan fragman
+            Ana ekranda fragman|Keşfet kartlarında fragman|Bu fragmanlarda ses|Ekran koruyucudaki fragmanlarda ses|Fragman sesi|Fragman kalitesi|Fragmanlar LeXia'da oynasın|YouTube yazıları olmadan fragman
             Film önerileri|Büyük resimdeki filmler|Günün filmleri|Sinemada şimdi|Platformlarda yeni|Büyük resim ne sıklıkta değişsin|Satırlar|Sinema köşesi|Listem
             Uygulamaların yeri|Sıralama|Kart boyutu|Kart şekli|Alfabetik sıraya döndür
             Yazı boyutu|Arka plan|Cam|Karşılama|Adın|Günaydın kartı|Saat biçimi|Hava durumu|Şehir|Ekranda yağmur ve kar|Sesler
