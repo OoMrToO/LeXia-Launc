@@ -36,9 +36,10 @@ class StoryComesTest {
     private val tale = "Uzak bir gezegende iki aile yıllar sonra yeniden karşı karşıya gelir."
     private val none = "Bu yapımın Türkçe özeti yok."
 
+    /** Numbers no film has: the build machine can ask the real TMDB. */
     private fun title(n: Int, overview: String = "") = Pick(
         title = "Benzer $n", meta = "", overview = overview, backdrop = "/benzer$n.jpg", reason = "", trailer = "", logo = "", imdb = 0.0,
-        year = "2020", genres = listOf("Dram"), runtime = 0, id = 955_000 + n, poster = "/benzerafis$n.jpg"
+        year = "2020", genres = listOf("Dram"), runtime = 0, id = 1_999_955_000 + n, poster = "/benzerafis$n.jpg"
     )
 
     @Before fun setUp() {
@@ -88,8 +89,9 @@ class StoryComesTest {
     }
 
     @Test fun withoutAnAnswerThePageSaysThereIsNone() = page(title(2)) { a ->
-        // No TMDB here: the question comes back empty by itself.
-        settle(60)
+        // The question comes back empty by itself.
+        val end = System.currentTimeMillis() + 15_000
+        while ((a.get("storyView") as TextView).visibility == View.INVISIBLE && System.currentTimeMillis() < end) settle(5)
         assertEquals(View.GONE, (a.get("storyView") as TextView).visibility)
         assertEquals(none, (a.get("aboutStory") as TextView).text.toString())
     }
