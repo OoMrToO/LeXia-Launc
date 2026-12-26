@@ -11,7 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,15 +27,19 @@ class MuteSubtitleTest {
     private val turkish = Subtitle("1", "http://127.0.0.1:9/tr.srt", "tr", "Ek", null)
     private val english = Subtitle("2", "http://127.0.0.1:9/en.srt", "en", "Ek", null)
 
-    @Before fun open() {
-        st = PlayerStage(Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888), film = File(javaClass.getResource("/oynatma/uzun.mkv")!!.toURI()))
+    private fun play(film: String) {
+        st = PlayerStage(Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888), film = File(javaClass.getResource("/oynatma/$film")!!.toURI()))
         assertTrue("the film never played", st.plays())
+    }
+
+    private fun long() {
+        play("uzun.mkv")
         // This TV says 0 from the first, as those whose volume is the sound system's: nothing is made of it.
         assertTrue("${on()}", st.until(15_000) { on() == "Türkçe Zorunlu" })
         volume(7)
     }
 
-    @After fun close() { volume(7); st.close() }
+    @After fun close() { if (::st.isInitialized) { volume(7); st.close() } }
 
     private fun volume(to: Int) {
         st.page.applicationContext.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, to, 0)
@@ -49,6 +52,7 @@ class MuteSubtitleTest {
 
     /** The film has "Türkçe", "Türkçe Zorunlu" (its few foreign scenes) and "English" in it. */
     @Test fun itComesAndGoesWithTheSound() {
+        long()
         assertEquals(listOf("Türkçe", "Türkçe Zorunlu", "English"), st.now.subtitleTracks.map { it.name })
         for (before in listOf(-1, 1)) {
             st.state { it.copy(selectedSubtitleTrackIndex = before) }; st.step(300)
@@ -68,17 +72,21 @@ class MuteSubtitleTest {
 
     /** None in the film itself: an add-on's, found only after the sound was turned off. */
     @Test fun aSubtitleThatComesLaterIsPutOn() {
-        st.state { it.copy(subtitleTracks = emptyList(), selectedSubtitleTrackIndex = -1) }
+        play("betimleme.mkv")
+        assertTrue("still looking for subtitles", st.until(15_000) { !st.now.isLoadingAddonSubtitles })
+        assertEquals(emptyList<Any>(), st.now.subtitleTracks)
+        volume(7)
         volume(0)
         assertNull(on())
         st.state { it.copy(addonSubtitles = listOf(english, turkish)) }
-        assertTrue("${on()}", st.until(3000) { on() == "tr" })
+        assertTrue(st.until(3000) { on() == "tr" })
         volume(7)
         assertTrue("${on()}", st.until(3000) { on() == null })
     }
 
     /** What the viewer has on, or chooses meanwhile, is theirs. */
     @Test fun theViewersOwnChoiceStays() {
+        long()
         st.state { it.copy(addonSubtitles = listOf(english, turkish)) }
         st.event(PlayerEvent.OnSelectAddonSubtitle(english)); st.step(300)
         volume(0)
@@ -89,6 +97,7 @@ class MuteSubtitleTest {
 
     /** "Kapalı" chosen in the panel holds while there is sound, and again after. */
     @Test fun offInThePanelIsOffAgainAfter() {
+        long()
         val panels = Class.forName("com.nuvio.tv.ui.screens.player.LeXiaPanels")
         val pin = Class.forName("com.nuvio.tv.ui.screens.player.SubtitlePin")
         panels.getDeclaredField("subtitlePin").apply { isAccessible = true }.set(
