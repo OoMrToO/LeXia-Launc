@@ -277,7 +277,7 @@ object Apps {
     fun sorted(list: List<AppEntry>, order: List<String>): List<AppEntry> {
         val idx = HashMap<String, Int>()
         order.forEachIndexed { i, k -> idx[k] = i }
-        return list.sortedWith(compareBy<AppEntry>({ idx[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
+        return list.sortedWith(compareBy<AppEntry> { idx[it.key] ?: Int.MAX_VALUE }.then(Abc.by { it.label }))
     }
 
     /** The platform's app is not on this TV: the TV's app store, searching for it. */

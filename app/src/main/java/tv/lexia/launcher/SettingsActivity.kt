@@ -1617,7 +1617,7 @@ class SettingsActivity : Activity() {
             )
         )
         items.add(Header("ANA EKRANDA DURANLAR"))
-        val all = Apps.all(this).sortedBy { it.label.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+        val all = Apps.all(this).sortedWith(Abc.by { it.label })
         Apps.favorites(prefs, all)
         for (a in all) {
             items.add(
@@ -2355,7 +2355,7 @@ class SettingsActivity : Activity() {
                 val count = MediaAddonRepository(app).installedAddons().size + repos.size
                 enabledScrapers = repos.flatMap { repo -> repo.scrapers.filter { it.enabled } }
                     .distinctBy { it.id }
-                    .sortedBy { it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+                    .sortedWith(Abc.by { it.name })
                 sourcesCount = if (count == 0) "Henüz yok" else "$count kurulu"
             } catch (_: Exception) {
             }

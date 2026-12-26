@@ -59,6 +59,8 @@ class TabSwitchTest {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         val c = Robolectric.buildActivity(cls)
         c.setup()
+        // On the TV a page in front has its window's focus; the cards still to come wait for it (LaterCards).
+        c.windowFocusChanged(true)
         settle(60)
         return c to c.get()
     }
