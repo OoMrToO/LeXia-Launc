@@ -1,84 +1,82 @@
-// LeXia: not Nuvio code. Makes the player's "Görüntü" fits show on TVs that ignore a scaled video surface.
+// LeXia: not Nuvio code. The player's "Görüntü" fits: chosen in one step, and what they did, for the player's words.
 package com.nuvio.tv.ui.screens.player
 
 import android.app.Activity
+import android.os.Build
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.widget.FrameLayout
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nuvio.tv.R
 import java.lang.ref.WeakReference
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
- * Nuvio shows a fit (crop, stretch, zoom…) by scaling the video's frame (View.scaleX/scaleY).
- * Many TVs put the film on their own video layer, which follows the frame's size but not its
- * scale: the fit is ticked and the picture stays as it was. Here the same fit is given to the
- * picture (the video surface inside the frame) as its real size instead, and the scale goes back
- * to 1: every TV follows a size. The frame and Nuvio's resize mode are left as Nuvio set them.
- *
- * Nuvio's code is unchanged: the fit it applied is read from the player view's tag
- * ([R.id.player_view_aspect_mode_tag]) and its own [resolveAspectScale] gives the size.
+ * In the film player the fits are the player's own ([applyExoAspectMode]: the video's frame is scaled) and
+ * nothing here touches the picture. Four tries of LeXia's to do it another way (a real size, a crop in the
+ * decoder, a picture drawn with the page) stood in its way: on the owner's TV the original app's fits work,
+ * and ours turned the screen black and gave up (26 Aralık). What was left between the two is put right in
+ * [choose] and [LeXiaFitScreen]. In the other player (mpv) the fit is mpv's own, set here ([Watch.mpvCheck]).
  */
 object LeXiaPictureFit {
+    @Volatile private var said = ""
+    private var page = WeakReference<View>(null)
 
-    /** What the last fit did, for "Teknik bilgi": the fit, the picture's size, cut or not. */
-    @Volatile
-    var status: String = ""
-        private set
+    /** What the last fit did, for "Bilgi": the fit, how large the picture is now, the screen's refresh rate. */
+    val status: String
+        get() {
+            val hz = if (Build.VERSION.SDK_INT < 23) null else runCatching { page.get()?.display?.mode?.refreshRate }.getOrNull()
+            return said + if (said.isEmpty() || hz == null) "" else " · ${String.format(Locale.US, "%.0f", hz)} Hz"
+        }
+
+    /** The fit chosen changes nothing for this film (a 16:9 film already fills the screen). The Görüntü note says so. */
+    val sameAsBefore = androidx.compose.runtime.mutableStateOf(false)
+
+    /** The film player's picture is zoomed or stretched now; null while the film's own shape is not known. */
+    val zoomed = MutableStateFlow<Boolean?>(null)
 
     fun attach(activity: Activity) {
         val root = activity.window.decorView
-        val fixer = Fixer()
-        val listener = ViewTreeObserver.OnPreDrawListener {
-            runCatching { fixer.check(root) }
+        page = WeakReference(root)
+        said = ""
+        sameAsBefore.value = false
+        zoomed.value = null
+        val watch = Watch()
+        root.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
+            runCatching { watch.check(root) }
             true
-        }
-        root.viewTreeObserver.addOnPreDrawListener(listener)
+        })
     }
 
     /**
-     * The fit chosen changes nothing for this film (a 16:9 film already fills the screen: Sığdır,
-     * Kırp, Genişlet and the two "sığdır" are the same picture). The Görüntü note says so.
+     * The fit chosen from the list, at once. The player only knows "the next one": stepped to the chosen one, the
+     * picture went through every fit between, each was kept, and the kept ones came back one after another.
      */
-    val sameAsBefore = androidx.compose.runtime.mutableStateOf(false)
+    internal fun choose(c: PlayerRuntimeController, mode: AspectMode) {
+        val label = aspectModeLabel(mode, c.context::getString)
+        c._uiState.update { it.copy(aspectMode = mode, showAspectRatioIndicator = true, aspectRatioIndicatorText = label) }
+        c.scope.launch { c.deviceLocalPlayerPreferences.setAspectMode(mode) }
+        c.hideAspectRatioIndicatorJob?.cancel()
+        c.hideAspectRatioIndicatorJob = c.scope.launch {
+            delay(1_500)
+            // With a note beside it there is more to read.
+            if (sameAsBefore.value) delay(3_000)
+            c._uiState.update { it.copy(showAspectRatioIndicator = false) }
+        }
+    }
 
-    /**
-     * TV, 16 Aralık: on the Grundig the film went black on a zoom ("çizimle"): the film moved to our
-     * picture and no frame came. When that happens the film is woken once on the new picture (its
-     * video is let go and taken back, so the decoder starts fresh on it); if still no frame comes,
-     * the usual picture comes back at once and, for this run of the app, zooms are not drawn this
-     * way again: the Görüntü note says the other player (it zooms by itself) can show them.
-     */
-    @Volatile
-    var textureFails = false
-        private set
-    val unsupported = androidx.compose.runtime.mutableStateOf(false)
-
-    /** How long the new picture may stay without a frame, before the wake-up and after it. */
-    const val FIRST_FRAME_MS = 1_500L
-    const val AFTER_WAKE_MS = 2_500L
-
-    private class Fixer {
+    private class Watch {
         private var player = WeakReference<PlayerView>(null)
         private var lastSearch = 0L
-        /** What was last done: mode, sizes. Nothing changes while it stays the same. */
-        private var applied = ""
-        /**
-         * Our own picture for a fit that changes the film (TV, 14 Aralık: "hiçbir ayar çalışmıyor").
-         * The player's usual picture (a SurfaceView) goes to the TV's own video layer, which follows
-         * neither a scale nor a size past the screen. A TextureView is drawn with the page, so the
-         * frame's zoom and crop show on every TV. Used only while such a fit is chosen; Sığdır gives
-         * the usual picture back (it is lighter, and keeps HDR).
-         */
-        private var texture: android.view.TextureView? = null
-        private var textureExo = WeakReference<androidx.media3.exoplayer.ExoPlayer>(null)
-        private var usual = WeakReference<View>(null)
+        private var seen = ""
 
         fun check(root: View) {
             mpvCheck(root)
@@ -86,139 +84,27 @@ object LeXiaPictureFit {
                 val now = SystemClock.uptimeMillis()
                 if (now - lastSearch < 500) return
                 lastSearch = now
-                (find(root) ?: return).also { player = WeakReference(it); applied = ""; texture = null; textureExo = WeakReference(null) }
+                (find(root) ?: return).also { player = WeakReference(it); seen = "" }
             }
             val frame = view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
             val mode = view.getTag(R.id.player_view_aspect_mode_tag) as? AspectMode ?: return
-            val w = frame.width
-            val h = frame.height
-            if (w <= 0 || h <= 0 || view.width <= 0 || view.height <= 0) return
-            val video = readExoVideoAspectRatio(view)
-            val exo = view.player as? androidx.media3.exoplayer.ExoPlayer
-            // A new player (another source) or a new frame: our old picture is let go; the new player
-            // is already on the usual picture.
-            texture?.takeIf { it.parent !== frame || textureExo.get() !== exo }?.let { stale ->
-                (stale.parent as? ViewGroup)?.removeView(stale)
-                usual.get()?.visibility = View.VISIBLE
-                texture = null
-                textureExo = WeakReference(null)
-                usual = WeakReference(null)
+            if (frame.width <= 0 || frame.height <= 0 || view.width <= 0 || view.height <= 0) return
+            val video = readExoVideoAspectRatio(view)?.takeIf { it > 0f }
+            val key = "$mode|${frame.width}x${frame.height}|${frame.scaleX}|${frame.scaleY}|${view.width}x${view.height}|$video"
+            if (key == seen) return
+            seen = key
+            if (video == null) {
+                // A new film: what it needs is not known yet, the screen stays as it is.
+                sameAsBefore.value = false
+                said = "${modeName(mode)} · film ölçüsü bekleniyor"
+                return
             }
-            val ours = texture?.takeIf { it.parent === frame && textureExo.get() === exo && exo != null }
             val scale = resolveAspectScale(mode, view.width.toFloat() / view.height, video)
             val changes = abs(scale.scaleX - 1f) > 0.01f || abs(scale.scaleY - 1f) > 0.01f
-            // Tunnelled play (the frame filled by the TV itself) has no picture of its own to move.
-            val need = mode != AspectMode.ORIGINAL && video != null && video > 0f && changes && exo != null &&
-                view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT && !textureFails
-            val key = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
-                "${System.identityHashCode(ours)}|${frame.scaleX}|${frame.scaleY}"
-            if (key == applied) return
-            sameAsBefore.value = mode != AspectMode.ORIGINAL && video != null && video > 0f && !changes
-            unsupported.value = textureFails && mode != AspectMode.ORIGINAL && changes
-
-            if (need) {
-                val tv = ours ?: useTexture(frame, exo!!) ?: return
-                // Nuvio's own zoom of the frame, now seen: the picture moves with the page.
-                frame.scaleX = scale.scaleX
-                frame.scaleY = scale.scaleY
-                view.clipChildren = true
-                status = "${modeName(mode)} · ${(w * scale.scaleX).roundToInt()}×${(h * scale.scaleY).roundToInt()} / " +
-                    "ekran ${view.width}×${view.height} · çizimle"
-                if (tv.parent !== frame) return
-            } else {
-                giveBack(frame, exo)
-                if (unsupported.value) {
-                    // Nuvio's own zoom of the frame stays as it set it (some TVs show it); nothing more.
-                    status = "${modeName(mode)} · bu TV çizimle göstermedi, olağan görüntü · ${w}×$h"
-                    applied = key
-                    return
-                }
-                status = "${modeName(mode)}${if (video == null) " · film ölçüsü bekleniyor" else ""}" +
-                    (if (sameAsBefore.value) " · film zaten ekranı dolduruyor" else "") + " · ${w}×$h"
-            }
-            applied = "$mode|$w|$h|${view.width}x${view.height}|$video|${System.identityHashCode(exo)}|$need|" +
-                "${System.identityHashCode(texture?.takeIf { it.parent === frame })}|${frame.scaleX}|${frame.scaleY}"
-        }
-
-        /** The film moves to our picture, laid where the usual one is; the usual one is hidden. */
-        private fun useTexture(frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer): android.view.TextureView? {
-            val old = findSurface(frame)
-            val tv = android.view.TextureView(frame.context)
-            val at = old?.let { frame.indexOfChild(it) }?.takeIf { it >= 0 }?.plus(1) ?: 0
-            frame.addView(tv, at, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-            return runCatching {
-                firstFrame = false
-                exo.addListener(frameListener)
-                exo.setVideoTextureView(tv)
-                old?.visibility = View.INVISIBLE
-                texture = tv
-                textureExo = WeakReference(exo)
-                usual = WeakReference(old)
-                watch(frame, tv, exo, woken = false, FIRST_FRAME_MS)
-                tv
-            }.getOrElse {
-                runCatching { exo.removeListener(frameListener) }
-                frame.removeView(tv)
-                null
-            }
-        }
-
-        /** A frame reached our picture since the switch (the player says so). */
-        @Volatile private var firstFrame = false
-        private val frameListener = object : androidx.media3.common.Player.Listener {
-            override fun onRenderedFirstFrame() { firstFrame = true }
-        }
-
-        /**
-         * After [ms], has a frame come? Only judged while the film plays (a paused film sends none).
-         * No frame: first the wake-up (video let go and taken back), then the usual picture.
-         */
-        private fun watch(frame: AspectRatioFrameLayout, tv: android.view.TextureView, exo: androidx.media3.exoplayer.ExoPlayer, woken: Boolean, ms: Long) {
-            frame.postDelayed({
-                if (texture !== tv || textureExo.get() !== exo || firstFrame) return@postDelayed
-                if (!exo.isPlaying) { watch(frame, tv, exo, woken, ms); return@postDelayed }
-                if (!woken) {
-                    status = "$status · görüntü uyandırılıyor"
-                    val before = exo.trackSelectionParameters
-                    runCatching {
-                        exo.trackSelectionParameters = before.buildUpon()
-                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true).build()
-                    }
-                    frame.postDelayed({
-                        runCatching {
-                            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false).build()
-                        }
-                    }, 250L)
-                    watch(frame, tv, exo, woken = true, AFTER_WAKE_MS)
-                } else {
-                    // Still black: the usual picture back now, and not tried again in this run.
-                    textureFails = true
-                    applied = ""
-                    giveBack(frame, exo)
-                    frame.invalidate()
-                }
-            }, ms)
-        }
-
-        /** Back to the usual picture (Sığdır, or a fit that changes nothing). */
-        private fun giveBack(frame: AspectRatioFrameLayout, exo: androidx.media3.exoplayer.ExoPlayer?) {
-            val tv = texture ?: return
-            texture = null
-            val old = usual.get()
-            usual = WeakReference(null)
-            old?.visibility = View.VISIBLE
-            val owner = textureExo.get()
-            textureExo = WeakReference(null)
-            runCatching { owner?.removeListener(frameListener) }
-            if (owner != null && owner === exo) runCatching {
-                when (old) {
-                    is android.view.SurfaceView -> exo.setVideoSurfaceView(old)
-                    is android.view.TextureView -> exo.setVideoTextureView(old)
-                    else -> exo.clearVideoTextureView(tv)
-                }
-            }
-            (tv.parent as? ViewGroup)?.removeView(tv)
+            sameAsBefore.value = mode != AspectMode.ORIGINAL && !changes
+            zoomed.value = changes
+            said = "${modeName(mode)} · ${(frame.width * frame.scaleX).roundToInt()}×${(frame.height * frame.scaleY).roundToInt()}" +
+                " / ekran ${view.width}×${view.height}"
         }
 
         private fun modeName(mode: AspectMode) = when (mode) {
@@ -249,6 +135,8 @@ object LeXiaPictureFit {
                 (findMpv(root) ?: return).also { mpvView = WeakReference(it); mpvApplied = "" }
             }
             if (v.width <= 0 || v.height <= 0) return
+            // It draws the fit itself, whatever the screen's refresh rate.
+            zoomed.value = false
             if (v.scaleX != 1f || v.scaleY != 1f) { v.scaleX = 1f; v.scaleY = 1f }
             // Not on every frame: asking the other player for the film's shape waits on its own
             // lock, and the page draws up to 60 times a second while the bar moves.
@@ -282,7 +170,7 @@ object LeXiaPictureFit {
             // Needing the film's shape and not knowing it yet: asked again on a later frame.
             val needsVideo = mode == AspectMode.VERTICAL_STRETCH || mode == AspectMode.HORIZONTAL_STRETCH
             if (ok && (!needsVideo || video != null)) mpvApplied = key
-            status = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
+            said = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}"
         }
 
         private fun ln2(x: Double) = kotlin.math.ln(x) / kotlin.math.ln(2.0)
@@ -307,15 +195,6 @@ object LeXiaPictureFit {
             if (view is PlayerView) return view
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
-
-        private fun findSurface(view: View): View? {
-            if ((view is android.view.SurfaceView || view is android.view.TextureView) && view !== texture &&
-                view !is com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView) return view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) findSurface(view.getChildAt(i))?.let { return it }
             }
             return null
         }
