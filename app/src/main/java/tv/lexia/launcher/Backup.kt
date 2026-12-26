@@ -267,11 +267,10 @@ object Backup {
                 p.favSourceName = f.optString("name")
             }
         }
-        val addons = o.optString("addons")
         val store = ctx.getSharedPreferences(MediaAddonRepository.PREFS_NAME, Context.MODE_PRIVATE)
-        if (addons.isNotBlank() && store.getString(MediaAddonRepository.KEY_INSTALLED, null).isNullOrBlank()) {
-            store.edit().putString(MediaAddonRepository.KEY_INSTALLED, addons).apply()
-        }
+        val here = store.getString(MediaAddonRepository.KEY_INSTALLED, null)
+        val both = unionAddons(here, o.optString("addons"))
+        if (both != null) store.edit().putString(MediaAddonRepository.KEY_INSTALLED, both).apply()
         val urls = o.optJSONArray("repos") ?: return
         val have = repos(ctx).toSet()
         val nuvio = NuvioJsRepository(ctx)
@@ -283,6 +282,32 @@ object Backup {
             } catch (e: Exception) {
             }
         }
+    }
+
+    /**
+     * The add-ons kept here, then the backup's that are not (one is the same at the same address, or by its name with
+     * other settings: [MediaAddonRepository.addAddon]). Null when the backup brings none. With a single add-on here,
+     * or an emptied list, none of them came.
+     */
+    internal fun unionAddons(here: String?, backup: String): String? {
+        fun list(text: String?) = try { JSONArray(text.orEmpty().ifBlank { "[]" }) } catch (e: Exception) { JSONArray() }
+        fun names(a: JSONObject): List<String> {
+            val url = a.optString("url").trim().lowercase()
+            return if (url.isEmpty()) emptyList() else listOf(url.trimEnd('/'), a.optString("id") + " " + url.substringBefore('?').trimEnd('/'))
+        }
+        val out = list(here)
+        val have = (0 until out.length()).flatMapTo(HashSet()) { out.optJSONObject(it)?.let(::names).orEmpty() }
+        val theirs = list(backup)
+        var came = false
+        for (i in 0 until theirs.length()) {
+            val a = theirs.optJSONObject(i) ?: continue
+            val names = names(a)
+            if (names.isEmpty() || names.any { it in have }) continue
+            have.addAll(names)
+            out.put(a)
+            came = true
+        }
+        return if (came) out.toString() else null
     }
 
     private fun sig(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray())).take(16)
@@ -314,22 +339,35 @@ object Backup {
     fun sync(ctx: Context, restored: () -> Unit = {}) {
         val code = code(ctx) ?: return
         val prefs = Prefs(ctx)
-        Thread {
+        // The whole copy was made again at every return home, only to learn that nothing is to be sent yet.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (prefs.backupChecked && rests(System.currentTimeMillis() - lastAt(ctx), if (lookedAt < 0) Long.MAX_VALUE else now - lookedAt)) return
+        Perf.fetch("backup") {
+            lookedAt = now
             if (!prefs.backupChecked) {
                 prefs.backupChecked = true
                 val empty = prefs.watchlist.isEmpty() && prefs.watched.isEmpty() && prefs.liked.isEmpty()
                 if (empty && restoreNow(ctx, code)) {
                     restored()
-                    return@Thread
+                    return@fetch
                 }
             }
             val text = payload(ctx, prefs)
             val st = store(ctx)
             val age = System.currentTimeMillis() - st.getLong("at", 0L)
             val changed = st.getString("sig", "") != sig(text)
-            if ((changed && age > 3600_000L) || age > 7 * 86400_000L) upload(ctx)
-        }.start()
+            if ((changed && age !in 0..SENT_MS) || age > 7 * 86400_000L) upload(ctx)
+        }
     }
+
+    /** When [sync] last made the copy to compare it, on the TV's own clock; -1 not in this run. */
+    @Volatile private var lookedAt = -1L
+
+    /** Sent within the hour ([sentAgo]), or looked at a little while ago ([lookedAgo]): not looked at now. */
+    internal fun rests(sentAgo: Long, lookedAgo: Long): Boolean = sentAgo in 0..SENT_MS || lookedAgo < LOOK_MS
+
+    private const val SENT_MS = 3600_000L
+    private const val LOOK_MS = 10 * 60_000L
 
     /** Brings the lists of [code] to this TV, added to what is here record by record. Off the main thread. */
     fun restoreNow(ctx: Context, code: String): Boolean {

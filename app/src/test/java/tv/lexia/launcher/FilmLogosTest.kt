@@ -316,7 +316,7 @@ class FilmLogosTest {
         MovieNight.card(a, Ui(a), MovieNight.Plan(p, System.currentTimeMillis())) {}
         val words = views(dialog()).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }
         assertEquals("$words", 1, words.count { "7,8" in it })
-        assertTrue("$words", words.any { "2 sa 0 dk" in it && "Dram" in it })
+        assertTrue("$words", words.any { "2 sa " in it && "0 dk" !in it && "Dram" in it })
     }
 
     /** The film page's logo may be in the film's own language: its Turkish name is written under it. */
