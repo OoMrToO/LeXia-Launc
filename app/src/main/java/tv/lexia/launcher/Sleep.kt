@@ -1,5 +1,6 @@
 package tv.lexia.launcher
 
+import android.accessibilityservice.AccessibilityService
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -16,12 +18,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Sleep timer: when it ends, starts the system screensaver so the TV can go to sleep.
+ * Sleep timer: when it ends, the TV goes to sleep; where it cannot be told to, the system
+ * screensaver starts so that it can.
  * A minute before, a notice says so; any key on the remote then adds 30 minutes.
  */
 object Sleep {
     private const val WARN_MS = 60_000L
     private const val EXTEND_MIN = 30
+    /** The TV's screen is off within this long of being told to, or it does not listen. */
+    private const val OFF_WAIT_MS = 5_000L
 
     private val handler = Handler(Looper.getMainLooper())
     private var endsAt = 0L
@@ -107,7 +112,36 @@ object Sleep {
         }
     }
 
+    /**
+     * The screen goes off straight away through the Home button service (Android 9+): Google's screensaver
+     * was opened for it before (kullanıcı, 26 Aralık). A TV that says yes and stays on gets that one still.
+     */
     private fun fire(app: Context) {
+        val service = HomeButtonService.instance
+        val off = service != null && Build.VERSION.SDK_INT >= 28 && try {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        } catch (e: Exception) {
+            false
+        }
+        if (!off) return dream(app)
+        val power = app.getSystemService(PowerManager::class.java)
+        // By the clock that runs on while the TV sleeps: a look held back by the sleep must not come as the
+        // TV is switched on again, and put it to sleep.
+        val asked = SystemClock.elapsedRealtime()
+        lateinit var look: Runnable
+        look = Runnable {
+            val since = SystemClock.elapsedRealtime() - asked
+            when {
+                power?.isInteractive != true || since > 2 * OFF_WAIT_MS -> Unit
+                since >= OFF_WAIT_MS -> dream(app)
+                else -> handler.postDelayed(look, 500)
+            }
+        }
+        handler.postDelayed(look, 500)
+    }
+
+    /** The TV's own screensaver, from which it goes to sleep by its own setting. */
+    private fun dream(app: Context) {
         // The Home button service may start activities from the background; fall back to the app.
         val ctx: Context = HomeButtonService.instance ?: app
         val dream = Intent(Intent.ACTION_MAIN)

@@ -452,6 +452,20 @@ class SaverLooksTest {
         }
     }
 
+    /** A menu left open on the home screen: LeXia's screensaver comes over it, the screen does not go to Google's (26 Aralık). */
+    @Test fun aMenuLeftOpenGetsTheScreensaverToo() = home(films()) { a, _ ->
+        a.call("exitIdle")
+        a.put("menu", FrameLayout(a))
+        PageSaver.films = emptyList()
+        while (shadowOf(a).nextStartedActivity != null) Unit
+        a.call("enterIdle", false)
+        val release = MainActivity::class.java.getDeclaredField("holdRelease").apply { isAccessible = true }.get(a) as Runnable
+        release.run()
+        assertEquals(SaverActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
+        assertTrue(a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+        a.put("menu", null)
+    }
+
     private fun MainActivity.saver() = MainActivity::class.java.getDeclaredField("ambient").apply { isAccessible = true }.get(this) as View
     private fun MainActivity.picture(): Int = MainActivity::class.java.getDeclaredField("front").apply { isAccessible = true }.get(this)
         .let { Color.red(Img.bitmapOf(it as ImageView)!!.getPixel(100, 100)) }

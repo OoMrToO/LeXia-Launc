@@ -822,13 +822,21 @@ class TrailerActivity : Activity() {
 
     /**
      * The screen stays on while a trailer plays or is on its way. Paused, or over with nothing to follow by
-     * itself, the TV's own sleep setting has its say: the page held one still picture on the screen all night.
+     * itself, LeXia's screensaver comes after its time ([PageSaver]); with that off the TV's own sleep setting
+     * has its say: the page held one still picture on the screen all night.
      */
     private fun keepAwake(on: Boolean) {
+        moves = on
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if ((window.attributes.flags and flag != 0) == on) return
-        if (on) window.addFlags(flag) else window.clearFlags(flag)
+        if ((window.attributes.flags and flag != 0) != on) {
+            if (on) window.addFlags(flag) else window.clearFlags(flag)
+        }
+        PageSaver.changed(this)
     }
+
+    /** A trailer plays or is on its way: no screensaver. */
+    internal var moves = false
+        private set
 
     // ---------- Which player ----------
 

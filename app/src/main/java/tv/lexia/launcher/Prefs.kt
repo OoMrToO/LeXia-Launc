@@ -150,9 +150,9 @@ class Prefs(ctx: Context) {
     var saverContent: String get() = p.getString("saverContent", "mix") ?: "mix"; set(v) = putStr("saverContent", v)
     /**
      * Minutes the film screensaver keeps the screen on before the TV's own saver and sleep take over;
-     * 0 = leave it to the TV, -1 = until a remote key is pressed.
+     * 0 = leave it to the TV, -1 = until a remote key is pressed (kullanıcı, 26 Aralık: Google's came after an hour).
      */
-    var saverHoldMin: Int get() = int("saverHold", 60); set(v) = putInt("saverHold", v)
+    var saverHoldMin: Int get() = int("saverHold", -1); set(v) = putInt("saverHold", v)
     /** Screensaver clock: 0 hidden, 1 normal, 2 large. */
     var saverClock: Int get() = int("saverClock", 1); set(v) = putInt("saverClock", v)
     /** Weather next to the screensaver clock. */

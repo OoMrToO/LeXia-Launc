@@ -800,6 +800,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     private var playerViewModel: PlayerViewModel? = null
 
+    /** The film moves or is on its way: LeXia's screensaver stays away (asked by the launcher). */
+    val pictureMoves: Boolean get() {
+        val vm = playerViewModel ?: return true
+        return LeXiaRest.moves(vm.uiState.value, runCatching { vm.controller.userPausedManually }.getOrDefault(false))
+    }
+
+    /** How long LeXia's own pause screen keeps the screen before the screensaver; 0 when it is not up. */
+    val pauseScreenMs: Long get() =
+        if (playerViewModel?.uiState?.value?.showPauseOverlay == true) com.nuvio.tv.ui.screens.player.PAUSE_SCREEN_MS else 0L
+
     private val quickFailMs: Long get() = intent.getStringExtra(EXTRA_QUICK_FAIL)?.toLongOrNull() ?: 0L
 
     /** While "Bunu sevdiysen" is up: its hold on the remote ([SuggestionPanel]). */

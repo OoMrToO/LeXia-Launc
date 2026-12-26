@@ -135,6 +135,10 @@ internal class PlayerStage(
         }
     }
 
+    /** Another page comes over the player, and goes again. */
+    fun away() { control.pause().stop() }
+    fun back() { control.restart().start().resume() }
+
     fun close() {
         page.finish()
         runCatching { vm.exoPlayer?.release() }

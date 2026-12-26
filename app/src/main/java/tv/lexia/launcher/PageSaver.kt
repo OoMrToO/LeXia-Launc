@@ -4,17 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
+import com.nuvio.tv.LeXiaPlayerActivity
 
 /**
  * LeXia's own screensaver on every page, not only the home screen. A page left alone (the add-ons
  * page while it tries providers, Ayarlar, Canlı TV…) used to get the TV's own screensaver, as only
  * the home screen kept it away. Now a page keeps the screen on as the home screen does, and once
  * no key has come for the screensaver's time LeXia's screensaver opens over it ([SaverActivity]);
- * a key closes it and the page is there as it was. Pages that play a picture of their own are left alone.
+ * a key closes it and the page is there as it was. A film or a trailer is left alone while it moves; paused
+ * or over, LeXia's screensaver comes there too, not Google's (kullanıcı, 26 Aralık).
  */
 internal object PageSaver {
 
@@ -38,11 +41,31 @@ internal object PageSaver {
     private val letSleep = Runnable { letting = false; page?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     /** [letSleep] is on its way: once per quiet spell. */
     private var letting = false
+    /** Since when nobody pressed a key and nothing moved on the page (uptime). */
+    private var quietSince = 0L
+
+    /** How often a film or a trailer that moves is looked at again. */
+    private const val LOOK_MS = 60_000L
+    /** A window or a menu left open over a page: LeXia's screensaver comes over it after this long. */
+    const val LEFT_OPEN_MS = 30 * 60_000L
+
+    /**
+     * Minutes the screen is held on when there is no screensaver to show (no films): "until a remote key is
+     * pressed" is the moving screensaver's, one still page is not held on for ever.
+     */
+    fun emptyHoldMin(prefs: Prefs): Int = prefs.saverHoldMin.let { if (it < 0) 60 else it }
 
     /** Pages with their own picture, or that are the home screen itself. */
     private fun skipped(a: Activity): Boolean =
-        a is MainActivity || a is SaverActivity || a is PlayerActivity || a is TrailerActivity || a is SetupActivity ||
-            a.javaClass.name.startsWith("tv.lexia.launcher").not()
+        a is MainActivity || a is SaverActivity || a is PlayerActivity || a is SetupActivity ||
+            (a !is LeXiaPlayerActivity && !a.javaClass.name.startsWith("tv.lexia.launcher"))
+
+    /** A film or a trailer on [a] that moves (or is on its way): no screensaver. */
+    private fun moves(a: Activity): Boolean = when (a) {
+        is TrailerActivity -> a.moves
+        is LeXiaPlayerActivity -> a.pictureMoves
+        else -> false
+    }
 
     fun resumed(a: Activity) {
         if (skipped(a)) return
@@ -59,11 +82,17 @@ internal object PageSaver {
         page = null
     }
 
+    /** [a]'s trailer began, paused or ended: the time starts again. */
+    fun changed(a: Activity) {
+        if (page === a) again()
+    }
+
     /** The page came, or a key on it: the time starts again, and the page holds the screen on (it may have let go meanwhile). */
     private fun again() {
         main.removeCallbacks(fire)
         main.removeCallbacks(letSleep)
         letting = false
+        quietSince = SystemClock.uptimeMillis()
         val a = page ?: return
         val prefs = Prefs(a)
         val min = prefs.saverMin
@@ -76,20 +105,44 @@ internal object PageSaver {
     private fun start() {
         val a = page ?: return
         if (a.isFinishing) return
-        val open = !a.hasWindowFocus()
-        if (open || showable().isEmpty()) {
-            // No screensaver to show, or a window left open over the page: it does not hold the screen on for
-            // ever; after the screensaver's own while the TV's sleep setting has its say again.
-            val prefs = Prefs(a)
-            if (prefs.saverHoldMin > 0 && !letting) {
-                letting = true
-                main.postDelayed(letSleep, prefs.saverHoldMin * 60_000L)
-            }
-            // The window may close by itself: looked at again.
-            if (open && prefs.saverMin > 0) main.postDelayed(fire, prefs.saverMin * 60_000L)
+        val prefs = Prefs(a)
+        if (prefs.saverMin <= 0) return
+        val now = SystemClock.uptimeMillis()
+        if (moves(a)) {
+            quietSince = now
+            main.postDelayed(fire, LOOK_MS)
             return
         }
-        a.startActivity(Intent(a, SaverActivity::class.java))
+        val quiet = now - quietSince
+        // The film stopped by itself a moment ago, or its own pause screen is up: that one has its time first.
+        val own = (a as? LeXiaPlayerActivity)?.pauseScreenMs ?: 0L
+        val left = maxOf(prefs.saverMin * 60_000L, own) - quiet
+        if (left > 0) {
+            main.postDelayed(fire, left)
+            return
+        }
+        if (showable().isEmpty()) {
+            // No screensaver to show: the page does not hold the screen on for ever; after a while the TV's
+            // sleep setting has its say again.
+            val min = emptyHoldMin(prefs)
+            if (min > 0 && !letting) {
+                letting = true
+                main.postDelayed(letSleep, min * 60_000L)
+            }
+            return
+        }
+        // A window open over the page may still be in use, its keys are not heard here; it may close by itself too.
+        if (!a.hasWindowFocus() && quiet < LEFT_OPEN_MS) {
+            main.postDelayed(fire, minOf(prefs.saverMin * 60_000L, LEFT_OPEN_MS - quiet))
+            return
+        }
+        // Over a film or a trailer only pictures: the one underneath still has the TV's video decoder.
+        open(a, still = a is LeXiaPlayerActivity || a is TrailerActivity)
+    }
+
+    /** LeXia's screensaver over [a]; [still]: pictures only, no trailers. */
+    fun open(a: Activity, still: Boolean = false) {
+        a.startActivity(Intent(a, SaverActivity::class.java).putExtra(SaverActivity.STILL, still))
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 

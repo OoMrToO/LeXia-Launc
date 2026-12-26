@@ -1878,7 +1878,7 @@ internal fun LeXiaPauseOverlay(
 ) {
     // Paused a while: LeXia's own still screen (the film's picture, name, story and where it was
     // left) instead of the TV's screen saver (TV, 25 Kasım). The screen stays on for it, at most
-    // AMBIENT_FOR_MS, after which the TV may sleep as usual.
+    // AMBIENT_FOR_MS, after which LeXia's screensaver comes (the launcher's PageSaver), or the TV may sleep as usual.
     var ambient by remember { mutableStateOf(false) }
     val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(visible) {
@@ -1982,6 +1982,9 @@ private val LONG_LOGO_TALL = 84.dp
 
 private const val AMBIENT_AFTER_MS = 90_000L
 private const val AMBIENT_FOR_MS = 45 * 60_000L
+
+/** The pause screen's whole time; after it LeXia's screensaver comes, or the TV's own with that off. */
+internal const val PAUSE_SCREEN_MS = AMBIENT_AFTER_MS + AMBIENT_FOR_MS
 
 /** A soft shade behind words that stand on the film itself: a bright scene (snow, sky) does not swallow them. */
 internal val OnPicture = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 2f), 14f)
