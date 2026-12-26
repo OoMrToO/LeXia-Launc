@@ -155,6 +155,7 @@ playAudioLang text
 playSubLang text
 playSubSmart bool
 playSoundCharacter bool
+playHall bool
 playSoundOut text
 playSpeakerMode bool
 playSubSize int

@@ -56,7 +56,7 @@ object LeXiaSoundPath {
 
     /**
      * Fits the player's sound path to the settings and to what the TV plays through now. Reads and
-     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses";
+     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses" or "Salon hissi";
      * [speakerMode]: "TV hoparlörü modu"; [loud]: "Sesi yükselt" is on in the film playing (kept for the next
      * films, it is read here: Dolby went to the TV untouched and was no louder, 25 Aralık).
      */

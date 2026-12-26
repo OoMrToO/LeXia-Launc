@@ -366,7 +366,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.SoundSettings(uiState
             now.delay((delay + it * AUDIO_DELAY_STEP_MS).coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS), onEvent)
         }
         if (worked) MenuRow(label = "İnce ayar", accent = accent, compact = true, last = true, focusRequester = details, onClick = onDetails,
-            onFocused = { say("Hoparlör modu, filme göre ses, diyalog ve gece sesi tek tek.") })
+            onFocused = { say("Hoparlör modu, filme göre ses, salon hissi, diyalog ve gece sesi tek tek.") })
     }
 }
 
@@ -388,6 +388,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.SoundDetails(uiState:
                 else -> "ses olduğu gibi kalır."
             })
         }) { now.character(context, it > 0) }
+        StepRow("Salon hissi", word(now.hall), accent, onOk = { now.hall(context, !now.hall) }, onHint = {
+            say(when (now.film) {
+                "wide" -> "Müzik ve efektler büyük bir sinema salonundaymış gibi yankılanır; konuşma yankılanmaz."
+                "dialogue" -> "Müzik ve efektler küçük bir sinema salonundaymış gibi yankılanır; konuşma yankılanmaz."
+                else -> "Müzik ve efektler sinema salonundaymış gibi yankılanır. Bu filmde ses olduğu gibi kalır."
+            })
+        }) { now.hall(context, it > 0) }
         val talk = DIALOGUE_STEPS.indexOfLast { now.dialogue >= it.first }.coerceAtLeast(0)
         StepRow("Diyalog netleştirme", DIALOGUE_STEPS[talk].second, accent, onOk = { now.dialogue(context, DIALOGUE_STEPS[(talk + 1) % DIALOGUE_STEPS.size].first) },
             onHint = { say("Biri konuşurken sesi öne gelir, müzik ve efektler geri çekilir; susunca geri gelirler.") }) {

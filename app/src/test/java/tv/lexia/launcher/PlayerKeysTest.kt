@@ -314,7 +314,7 @@ class PlayerKeysTest {
         settings()
         val stops = stops()
         val kept = Prefs(ApplicationProvider.getApplicationContext())
-        val rows = listOf("TV hoparlörü modu", "Filme göre ses", "Diyalog netleştirme", "Gece sesi")
+        val rows = listOf("TV hoparlörü modu", "Filme göre ses", "Salon hissi", "Diyalog netleştirme", "Gece sesi")
         fun says(w: String) = st.texts().any { w in it.first }
         assertEquals("Filmdeki gibi", on("Ses tarzı"))
         assertTrue(says("Sese hiç dokunulmaz"))
@@ -326,13 +326,14 @@ class PlayerKeysTest {
         assertTrue(st.until(3000) { kept.playSpeakerMode && kept.playSoundCharacter })
         // The film's own character (an action film's): not only the next one's.
         assertEquals("wide", com.nuvio.tv.LeXiaSoundCharacter.mode)
+        assertEquals("wide", com.nuvio.tv.LeXiaSoundCharacter.hall)
         st.key(RIGHT); st.step(200)
         assertEquals("Net konuşma", on("Ses tarzı"))
         st.key(RIGHT); st.step(200)
         assertEquals("Gece", on("Ses tarzı"))
         assertTrue(st.until(3000) { com.nuvio.tv.LeXiaSoundCharacter.mode == "" && st.soundWork().any { "Loudness" in it } })
         details()
-        assertEquals(listOf("Açık", "Kapalı", "Hafif", "Orta"), rows.map(::on))
+        assertEquals(listOf("Açık", "Kapalı", "Kapalı", "Hafif", "Orta"), rows.map(::on))
         // None of the four now: the viewer's own, which stays among them.
         go("Filme göre ses"); st.key(OK); st.step(200)
         st.key(BACK); st.step(500)

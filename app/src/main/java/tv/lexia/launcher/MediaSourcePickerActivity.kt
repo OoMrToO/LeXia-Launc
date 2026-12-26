@@ -345,10 +345,10 @@ class MediaSourcePickerActivity : Activity() {
         fitSound()
     }
 
-    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
+    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "Salon hissi", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
     private fun fitSound() {
         val app = applicationContext
-        val character = prefs.playSoundCharacter
+        val character = prefs.playSoundCharacter || prefs.playHall
         val speaker = prefs.playSpeakerMode
         val watchKey = film.key
         // "Sesi yükselt" kept for this one needs the sound worked on from its beginning.

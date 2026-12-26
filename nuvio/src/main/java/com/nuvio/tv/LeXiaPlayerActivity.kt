@@ -4,6 +4,7 @@ package com.nuvio.tv
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -154,6 +155,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 FourK(viewModel)
                 FitScreen(viewModel)
                 SubtitleKeeper(viewModel)
+                MuteSubtitle(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
                 KeepPlace(viewModel)
@@ -539,6 +541,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
                 of = what
                 if (file.isNotEmpty()) url = file
+                // The TV is silent and its subtitle is on: what was chosen comes back with the sound.
+                if (LeXiaMuteSubtitle.on) return@collect
                 val now = com.nuvio.tv.ui.screens.player.lexiaSubtitleNow(st)
                 val pin = com.nuvio.tv.ui.screens.player.LeXiaPanels.subtitlePin
                 val clock = android.os.SystemClock.elapsedRealtime()
@@ -564,6 +568,28 @@ class LeXiaPlayerActivity : ComponentActivity() {
             }
         }
     }
+
+    /** The TV's sound off: Türkçe subtitle; on again: as it was ([LeXiaMuteSubtitle]). */
+    @androidx.compose.runtime.Composable
+    private fun MuteSubtitle(viewModel: PlayerViewModel) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        androidx.compose.runtime.DisposableEffect(viewModel) {
+            val silence = LeXiaSilence(this@LeXiaPlayerActivity, scope)
+            val subtitle = LeXiaMuteSubtitle(viewModel.controller, FORCED_NAME)
+            this@LeXiaPlayerActivity.silence = silence
+            silence.watch()
+            val job = scope.launch {
+                kotlinx.coroutines.flow.combine(silence.now, viewModel.uiState) { off, st -> off to st }.collect { (off, st) -> subtitle.follow(off, st) }
+            }
+            onDispose {
+                job.cancel()
+                silence.unwatch()
+                subtitle.forget()
+                if (this@LeXiaPlayerActivity.silence === silence) this@LeXiaPlayerActivity.silence = null
+            }
+        }
+    }
+    private var silence: LeXiaSilence? = null
 
     /** A choice made again by LeXia itself: the player opens its subtitle window and its controls with every choice, here the screen stays as it was. */
     private fun unseen(viewModel: PlayerViewModel, pick: () -> Unit) {
@@ -850,6 +876,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         lastKeyAt = android.os.SystemClock.uptimeMillis()
+        // (Some TVs tell nobody that their volume changed.)
+        if (event.action == android.view.KeyEvent.ACTION_UP && event.keyCode in VOLUME_KEYS) silence?.look()
         if (panelKeys?.invoke(event) == true) return true
         // Geri on the "Jenerik" card closes the card, not the film.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack &&
@@ -1771,6 +1799,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         /** A position moving this much further than the clock (or back) is a jump, not playing. */
         private const val SEEK_JUMP_MS = 5_000L
         /** A subtitle meant only for the scenes in another language, by its name. */
+        private val VOLUME_KEYS = setOf(android.view.KeyEvent.KEYCODE_VOLUME_MUTE, android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
         private val FORCED_NAME = Regex("forced|zorunlu|yabanc|foreign|signs|sadece", RegexOption.IGNORE_CASE)
         /** The subtitle timing (ms) when the player closed, if a subtitle was on. */
         const val RESULT_SUB_DELAY = "lexia.player.subDelay"

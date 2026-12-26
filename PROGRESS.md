@@ -64,4 +64,4 @@ Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); he
 ## Oynatıcının sesi (26 Aralık, kullanıcı kabul etti; bu sırayla)
 
 1. OK tuşu, hatırlanan gecikme ve yükseltme, "Ses tarzı", LeXia Sinema Sesi: bitti. **TV'de henüz denenmedi.**
-2. Salon hissi (filmin türüne göre; konuşma kuru kalır) ve TV'nin sesi kapanınca Türkçe altyazı, açılınca gitmesi: yapılacak.
+2. Salon hissi (filmin türüne göre; konuşma kuru kalır) ve TV'nin sesi kapanınca Türkçe altyazı, açılınca gitmesi: bitti. **TV'de henüz denenmedi.**

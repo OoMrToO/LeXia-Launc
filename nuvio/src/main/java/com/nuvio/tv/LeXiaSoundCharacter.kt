@@ -33,6 +33,8 @@ import kotlin.math.min
  * "LeXia Sinema Sesi" (26 Aralık): a film with more channels (5.1, 7.1) is mixed for the two speakers here
  * ([LeXiaSurround]), its voices from their own channel, and goes on as the stereo sound the rest works on.
  *
+ * "Salon hissi" (26 Aralık): what is not a voice sounds on as in a cinema of the film's kind ([LeXiaHall]).
+ *
  * A few multiplications a sample on the final PCM, no delay (Media3 would not account for one), so
  * nothing the TV feels. Sound sent on untouched to a sound system (passthrough) is not processed,
  * nor is any with every setting off ([ownMix]). Levels are kept: what is raised is balanced, and a loud
@@ -41,6 +43,9 @@ import kotlin.math.min
  */
 object LeXiaSoundCharacter {
     @Volatile var mode: String = ""
+
+    /** "Salon hissi" ([LeXiaHall]) for the film playing: "wide" a large hall, "dialogue" a small one, "" none. */
+    @Volatile var hall: String = ""
 
     /** "TV hoparlörü modu" is on and films are heard from the TV's own speakers ([LeXiaSoundPath]). */
     @Volatile var speaker: Boolean = false
@@ -136,6 +141,7 @@ object LeXiaSoundCharacter {
         private var m = FloatArray(0)
         private var s = FloatArray(0)
         private val surround = LeXiaSurround()
+        private val room = LeXiaHall()
         /** The sound that begins is mixed to two channels. Told once: the TV's way out is opened for so many. */
         private var folds = false
 
@@ -151,7 +157,7 @@ object LeXiaSoundCharacter {
             }
         }
 
-        override fun isActive(): Boolean = super.isActive() && (folds || characterFor(mode) !== AS_MIXED || speaker || voiceDb > 0)
+        override fun isActive(): Boolean = super.isActive() && (folds || characterFor(mode) !== AS_MIXED || speaker || voiceDb > 0 || hall.isNotEmpty())
 
         /** Each step goes over the whole piece at once: several times lighter than sample by sample (24 Aralık). */
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -159,6 +165,7 @@ object LeXiaSoundCharacter {
             worked()
             val plain = asMixed
             val mode = if (plain) "" else mode
+            val hall = if (plain) "" else hall
             val speaker = speaker && !plain
             val voiceDb = if (plain) 0 else voiceDb
             val channels = inputAudioFormat.channelCount
@@ -193,11 +200,12 @@ object LeXiaSoundCharacter {
             val tones = if (many) !ownVoice else stereoSource
             tone.set(r, speaker, if (tones) lift else 0, mode == "wide", talk)
             if (many) {
-                mix(n, mode, speaker, if (ownVoice) lift else 0, if (ownVoice) 1f else stepBack(voiceDb))
+                mix(n, mode, speaker, if (ownVoice) lift else 0, if (ownVoice) 1f else stepBack(voiceDb), hall, r)
                 tone.run(m, s, n)
             } else {
                 tone.run(m, s, n)
                 character(n, characterFor(mode), stepBack(voiceDb), 1f)
+                if (room.front(hall, m, s, n, r, MIDDLE * (1f - talk))) room.answer(m, s, n, heard(hall) * STEREO)
             }
             hold(n)
             if (float) writeFloat(output, n) else write16(output, n)
@@ -210,9 +218,12 @@ object LeXiaSoundCharacter {
          * around them steps back while they speak and is as mixed when they are done; [back]: what the sides give
          * way when the voices are among them.
          */
-        private fun mix(n: Int, mode: String, speaker: Boolean, lift: Int, back: Float) {
+        private fun mix(n: Int, mode: String, speaker: Boolean, lift: Int, back: Float, hall: String, rate: Int) {
             val around = 1f + (LeXiaSurround.back(lift) - 1f) * talk
             character(n, if (lift > 0 && mode == "dialogue") AS_MIXED else characterFor(mode), back, around)
+            // The voice channel stays out of the hall; so do voices that are among the rest, as in stereo.
+            val sounds = room.front(hall, m, s, n, rate, if (surround.ownVoice) 1f else MIDDLE * (1f - talk))
+            if (sounds) surround.into(room, n, around)
             surround.join(
                 m, s, n,
                 voiceTo = 1f + (LeXiaSurround.up(lift) - 1f) * (LeXiaSpeakerTone.ALWAYS + (1f - LeXiaSpeakerTone.ALWAYS) * talk),
@@ -220,7 +231,11 @@ object LeXiaSoundCharacter {
                 lowTo = if (speaker) LeXiaSurround.LOW else 0f,
                 wideTo = if (mode == "wide" || speaker) 1f else 0f
             )
+            if (sounds) room.answer(m, s, n, heard(hall))
         }
+
+        /** How much of the hall is heard: less while someone speaks. */
+        private fun heard(hall: String) = if (hall.isEmpty()) 0f else 1f - 0.5f * talk
 
         private fun readAll(from: ByteBuffer, n: Int, channels: Int, float: Boolean, rate: Int) {
             val all = n * channels
@@ -354,6 +369,7 @@ object LeXiaSoundCharacter {
             talk = 0f
             tone.reset()
             surround.reset()
+            room.reset()
             limiter.reset()
             sides.reset()
             atRest = true
@@ -366,6 +382,11 @@ object LeXiaSoundCharacter {
             folds = false
         }
     }
+
+    /** So much of a stereo film's middle goes into the hall while nobody speaks: voices missed there must not. */
+    private const val MIDDLE = 0.5f
+    /** Its sides alone are little to fill a hall with: as much of it is heard as in a 5.1 film. */
+    private const val STEREO = 1.5f
 
     private const val PCM16 = 32768f
     private const val HALF16 = 0.5f / PCM16

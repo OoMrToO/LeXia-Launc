@@ -993,7 +993,7 @@ class SettingsActivity : Activity() {
     }
 
     /** The player's sound path follows the sound settings (on the writing thread, after the setting itself). */
-    private fun fitSound() = com.nuvio.tv.LeXiaSoundPath.fit(applicationContext, prefs.playSoundCharacter, prefs.playSpeakerMode)
+    private fun fitSound() = com.nuvio.tv.LeXiaSoundPath.fit(applicationContext, prefs.playSoundCharacter || prefs.playHall, prefs.playSpeakerMode)
 
     private var subBox: Int? = null
     private var subEdge: Int? = null
@@ -1128,17 +1128,20 @@ class SettingsActivity : Activity() {
     private fun night(): String = shown("night") { LeXiaNuvio.nightMode(this) }
     private fun night(mode: String) = saveLater("night", mode) { LeXiaNuvio.setNightMode(applicationContext, mode); fitSound() }
     private fun optical(on: Boolean) = saveLater("optical", on) { LeXiaNuvio.setOpticalPassthrough(applicationContext, on); fitSound() }
-    private fun speaker(on: Boolean) { prefs.playSpeakerMode = on; saveLater("speaker", on) { fitSound() } }
-    private fun character(on: Boolean) { prefs.playSoundCharacter = on; saveLater("character", on) { fitSound() } }
+    // (Written with the two it follows while it was never chosen: one of them changed takes nothing else along.)
+    private fun speaker(on: Boolean) { prefs.playHall = prefs.playHall; prefs.playSpeakerMode = on; saveLater("speaker", on) { fitSound() } }
+    private fun character(on: Boolean) { prefs.playHall = prefs.playHall; prefs.playSoundCharacter = on; saveLater("character", on) { fitSound() } }
+    private fun hall(on: Boolean) { prefs.playHall = on; saveLater("hall", on) { fitSound() } }
 
     private fun soundPage() = Page(
         "Ses ve altyazı", R.drawable.ic_cc, AMBER,
-        keys = listOf("playAudioLang", "playSubLang", "playSubSmart", "playSubSize", "playSpeakerMode", "playSoundCharacter", "playSoundOut"),
+        keys = listOf("playAudioLang", "playSubLang", "playSubSmart", "playSubSize", "playSpeakerMode", "playSoundCharacter", "playHall", "playSoundOut"),
         reset = {
             subtitlesAsNew()
             prefs.playSoundOut = ""
             speaker(false)
             character(false)
+            hall(false)
             night("off")
             dialogue(0)
             optical(false)
@@ -1169,7 +1172,7 @@ class SettingsActivity : Activity() {
             Header("SES"),
             Row(
                 "Ses tarzı",
-                "Aşağıdaki dört ayarı tek seçimle kurar. Sinema: salon gibi, konuşma önde. Net konuşma: tek kelime kaçmaz. Gece: patlamalar kısılır. Filmi izlerken de değiştirebilirsin.",
+                "Aşağıdaki beş ayarı tek seçimle kurar. Sinema: salon gibi, konuşma önde. Net konuşma: tek kelime kaçmaz. Gece: patlamalar kısılır. Filmi izlerken de değiştirebilirsin.",
                 value = { soundStyles.getOrNull(soundStyle())?.name ?: LeXiaSoundStyle.OWN },
                 choices = soundStyles.map { it.name },
                 selected = { soundStyle() },
@@ -1177,6 +1180,7 @@ class SettingsActivity : Activity() {
                     val to = soundStyles[at].mix
                     speaker(to.speaker)
                     character(to.character)
+                    hall(to.hall)
                     dialogue(to.dialogue)
                     night(to.night)
                 }
@@ -1197,6 +1201,11 @@ class SettingsActivity : Activity() {
                 "Aksiyon ve bilim kurguda geniş, saran bir ses; dram ve dizide konuşması önde bir ses. Belgesel olduğu gibi kalır.",
                 { prefs.playSoundCharacter }, { character(it) }
             ),
+            toggle(
+                "Salon hissi",
+                "Müzik ve efektler sinema salonundaymış gibi yankılanır: aksiyonda büyük, dramda küçük bir salon. Konuşma yankılanmaz. Belgesel olduğu gibi kalır.",
+                { prefs.playHall }, { hall(it) }
+            ),
             choice(
                 "Gece sesi",
                 "Patlamalar ve müzik kısılır, fısıltılar yükselir; gece sesi açıp kısmadan izlersin.",
@@ -1215,7 +1224,7 @@ class SettingsActivity : Activity() {
 
     private val soundStyles = LeXiaSoundStyle.ALL
     /** "Ses tarzı" now, as in the player; -1 for the viewer's own settings. */
-    private fun soundStyle(): Int = LeXiaSoundStyle.of(LeXiaSoundStyle.Mix(prefs.playSpeakerMode, prefs.playSoundCharacter, dialogue(), night()))
+    private fun soundStyle(): Int = LeXiaSoundStyle.of(LeXiaSoundStyle.Mix(prefs.playSpeakerMode, prefs.playSoundCharacter, prefs.playHall, dialogue(), night()))
 
     private fun lookPage() = Page(
         "Görünüm", R.drawable.ic_brush, VIOLET,

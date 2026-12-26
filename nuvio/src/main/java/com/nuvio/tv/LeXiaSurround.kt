@@ -156,6 +156,9 @@ internal class LeXiaSurround {
         wide = wideTo
     }
 
+    /** What is behind the viewer, for the hall ([by] so loud); before [join], which takes its bass apart. */
+    fun into(hall: LeXiaHall, n: Int, by: Float) { if (behind && still < n) hall.behind(left, right, n, by * HALF) }
+
     private fun around(m: FloatArray, s: FloatArray, n: Int, backTo: Float, wideTo: Float) {
         // A half, for the middle and the side are half of what the two speakers play together.
         var g = backGain * HALF * 0.5f

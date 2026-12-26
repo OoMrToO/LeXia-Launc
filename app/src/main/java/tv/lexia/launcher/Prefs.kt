@@ -365,6 +365,8 @@ class Prefs(ctx: Context) {
     var playSoundCharacter: Boolean get() = bool("playSoundCharacter", false); set(v) = putBool("playSoundCharacter", v)
     /** "TV hoparlörü modu" (22 Aralık): the film's sound fitted to the TV's own small speakers; off by default. */
     var playSpeakerMode: Boolean get() = bool("playSpeakerMode", false); set(v) = putBool("playSpeakerMode", v)
+    /** "Salon hissi" (26 Aralık): a hall of the film's kind around its music and effects; never chosen, as "Sinema" has it. */
+    var playHall: Boolean get() = bool("playHall", playSpeakerMode && playSoundCharacter); set(v) = putBool("playHall", v)
     /** "Ses çıkışı" (26 Aralık): "" as the TV tells, "speaker" the TV's own speakers whatever it tells (read by `LeXiaSoundPath`). */
     var playSoundOut: String get() = str("playSoundOut"); set(v) = putStr("playSoundOut", v)
     /** "Oynat" starts the most fitting source by itself; the source list is one Back away. */

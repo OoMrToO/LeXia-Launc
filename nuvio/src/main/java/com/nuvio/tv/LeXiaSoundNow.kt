@@ -37,14 +37,18 @@ import java.util.concurrent.Executors
  */
 @OptIn(UnstableApi::class)
 object LeXiaSoundNow {
-    /** The app's own settings file and its two switches in it (`Prefs`). */
+    /** The app's own settings file and its three switches in it (`Prefs`). */
     private const val FILE = "launcher"
     private const val SPEAKER = "playSpeakerMode"
     private const val CHARACTER = "playSoundCharacter"
+    private const val HALL = "playHall"
 
     var speaker by mutableStateOf(false)
         private set
     var character by mutableStateOf(false)
+        private set
+    /** "Salon hissi" ([LeXiaHall]). */
+    var hall by mutableStateOf(false)
         private set
     /** "Diyalog netleştirme": 0, 3 or 6 dB. */
     var dialogue by mutableIntStateOf(0)
@@ -89,8 +93,10 @@ object LeXiaSoundNow {
         val s = switches(context)
         speaker = s.getBoolean(SPEAKER, false)
         character = s.getBoolean(CHARACTER, false)
+        hall = s.getBoolean(HALL, speaker && character)
         dialogue = step(LeXiaSoundPath.dialogueDb)
         LeXiaSoundCharacter.mode = if (character) film else ""
+        LeXiaSoundCharacter.hall = if (hall) film else ""
         LeXiaSoundCharacter.louderDb = 0
         LeXiaSoundCharacter.asMixed = false
         plain = false
@@ -111,7 +117,7 @@ object LeXiaSoundNow {
         screen.post { if (changes == before) { dialogue = db; saysSpeaker = says; place = LeXiaSoundPath.place } }
     }
 
-    private fun mix(night: NightMode) = LeXiaSoundStyle.Mix(speaker, character, dialogue, night.settingValue)
+    private fun mix(night: NightMode) = LeXiaSoundStyle.Mix(speaker, character, hall, dialogue, night.settingValue)
 
     /** "Ses tarzı" now: one of [LeXiaSoundStyle.ALL], -1 for the viewer's own settings. */
     fun style(night: NightMode): Int = LeXiaSoundStyle.of(mix(night))
@@ -123,14 +129,15 @@ object LeXiaSoundNow {
         if (now !in all) mine = now
         val choices = all + listOfNotNull(mine)
         val to = choices[Math.floorMod(choices.indexOf(now) + by, choices.size)]
-        change(context, to.speaker, to.character, to.dialogue)
+        change(context, to.speaker, to.character, to.hall, to.dialogue)
         val mode = NightMode.fromSettingValue(to.night)
         if (mode != night) night(context, mode)
     }
 
-    fun speaker(context: Context, on: Boolean) = change(context, on, character, dialogue)
-    fun character(context: Context, on: Boolean) = change(context, speaker, on, dialogue)
-    fun dialogue(context: Context, db: Int) = change(context, speaker, character, db)
+    fun speaker(context: Context, on: Boolean) = change(context, on, character, hall, dialogue)
+    fun character(context: Context, on: Boolean) = change(context, speaker, on, hall, dialogue)
+    fun hall(context: Context, on: Boolean) = change(context, speaker, character, on, dialogue)
+    fun dialogue(context: Context, db: Int) = change(context, speaker, character, hall, db)
 
     /** "Ses çıkışı": the TV's own speakers whatever the TV tells ([on]), or as it tells. */
     fun speakerOut(context: Context, on: Boolean) {
@@ -149,15 +156,15 @@ object LeXiaSoundNow {
 
     /** Something here is on for the film playing. */
     fun any(night: NightMode, louder: Int): Boolean =
-        speaker || (character && film.isNotEmpty()) || dialogue > 0 || night != NightMode.OFF || louder > 0
+        speaker || ((character || hall) && film.isNotEmpty()) || dialogue > 0 || night != NightMode.OFF || louder > 0
 
-    private fun change(context: Context, toSpeaker: Boolean, toCharacter: Boolean, toDialogue: Int) {
-        if (toSpeaker == speaker && toCharacter == character && toDialogue == dialogue) return
+    private fun change(context: Context, toSpeaker: Boolean, toCharacter: Boolean, toHall: Boolean, toDialogue: Int) {
+        if (toSpeaker == speaker && toCharacter == character && toHall == hall && toDialogue == dialogue) return
         val db = toDialogue.takeIf { it != dialogue }
-        speaker = toSpeaker; character = toCharacter; dialogue = toDialogue
+        speaker = toSpeaker; character = toCharacter; hall = toHall; dialogue = toDialogue
         changes++
         plain(false)
-        switches(context).edit().putBoolean(SPEAKER, toSpeaker).putBoolean(CHARACTER, toCharacter).apply()
+        switches(context).edit().putBoolean(SPEAKER, toSpeaker).putBoolean(CHARACTER, toCharacter).putBoolean(HALL, toHall).apply()
         save(context) { app -> if (db != null) LeXiaNuvio.setDialogueBoost(app, db) }
     }
 
@@ -234,13 +241,14 @@ object LeXiaSoundNow {
         val app = context.applicationContext
         val loud = (player?._uiState?.value?.audioAmplificationDb ?: 0) > 0
         files.execute {
-            val own = runCatching { write(app); LeXiaSoundPath.fit(app, character, speaker, loud) }.getOrDefault(LeXiaSoundPath.Fitted.AS_IT_WAS)
+            val own = runCatching { write(app); LeXiaSoundPath.fit(app, character || hall, speaker, loud) }.getOrDefault(LeXiaSoundPath.Fitted.AS_IT_WAS)
             screen.post { hear(own) }
         }
     }
 
     private fun hear(own: LeXiaSoundPath.Fitted) {
         LeXiaSoundCharacter.mode = if (character) film else ""
+        LeXiaSoundCharacter.hall = if (hall) film else ""
         place = LeXiaSoundPath.place
         val c = player ?: return
         c.applyCenterMixLevel(LeXiaSoundPath.centreDb)
