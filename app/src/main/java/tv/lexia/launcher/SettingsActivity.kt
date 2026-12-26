@@ -385,7 +385,7 @@ class SettingsActivity : Activity() {
 
     /** Settings that take effect outside this screen right away. */
     private fun afterChange() {
-        Fx.lite = prefs.lite || Guard.fragile(this, Guard.page) || Smooth.slow(this, Guard.page)
+        Smooth.dress(this, Guard.page)
         NightSleep.schedule(this)
     }
 
@@ -857,7 +857,7 @@ class SettingsActivity : Activity() {
             sub("Ses ve altyazı", "Film hangi dilde başlasın; sinema sesi, gece sesi ve altyazının görünümü.", { soundPage() },
                 value = { "Ses: " + LANGUAGES.getValue(prefs.playAudioLang.takeIf { it in LANGUAGES } ?: "") }),
             sub("Fragmanlar", "Kendiliğinden oynasınlar mı, sesli mi olsunlar, hangi kalitede açılsınlar.", { trailersPage() },
-                value = { if (prefs.heroTrailer && !Fx.lite) "Kendiliğinden oynar" else "Sen açınca oynar" }),
+                value = { if (prefs.heroTrailer && !prefs.lite) "Kendiliğinden oynar" else "Sen açınca oynar" }),
             Row(
                 "Medya kaynakları",
                 "Filmleri bulan eklentiler ve depolar: ekle, aç ya da kapat, dene, kaldır.",
@@ -904,7 +904,7 @@ class SettingsActivity : Activity() {
                 value = { updateValue() }),
             pinRow(),
             sub("Sorun giderme", "TV yavaşladıysa, bir film açılmıyorsa ya da LeXia'yı sıfırlamak istersen.", { fixPage() },
-                value = { if (Fx.lite) "Hafif mod açık" else "" })
+                value = { if (prefs.lite) "Hafif mod açık" else lightPages().let { if (it.isEmpty()) "" else "Hafif mod: $it" } })
         )
     }
 
@@ -1267,7 +1267,7 @@ class SettingsActivity : Activity() {
             toggle(
                 "Ekranda yağmur ve kar", "Dışarıda yağıyorsa ana ekranda çok hafif damlalar ya da kar taneleri.",
                 { prefs.ambience }, { prefs.ambience = it },
-                off = { if (!prefs.weather) "Hava durumu kapalı" else if (Fx.lite) "Hafif modda yok" else "" }
+                off = { if (!prefs.weather) "Hava durumu kapalı" else if (prefs.lite) "Hafif modda yok" else "" }
             ),
             Header("GEZİNME SESİ"),
             choice(
@@ -1410,13 +1410,13 @@ class SettingsActivity : Activity() {
                 "Fragmanlar kendiliğinden oynasın",
                 "Ana ekranda, Keşfet'te ya da film sayfasında bir filmin üstünde birkaç saniye durunca resminin yerine fragmanı oynar.",
                 { prefs.heroTrailer }, { prefs.heroTrailer = it },
-                off = { if (Fx.lite) "Hafif modda oynamaz" else "" }
+                off = { if (prefs.lite) "Hafif modda oynamaz" else "" }
             ),
             toggle(
                 "Bu fragmanlarda ses",
                 "Filmin üstünde kalınca fragmanın sesi yavaşça açılır, ayrılınca kısılır. Afiş kutularının içinde açılan küçük fragmanlar hep sessizdir.",
                 { prefs.heroTrailerSound }, { prefs.heroTrailerSound = it },
-                off = { if (Fx.lite || !prefs.heroTrailer) "Fragman oynamıyor" else "" }
+                off = { if (prefs.lite || !prefs.heroTrailer) "Fragman oynamıyor" else "" }
             ),
             saverSoundRow("Ekran koruyucudaki fragmanlarda ses"),
             Header("TAM EKRAN FRAGMAN"),
@@ -1440,7 +1440,7 @@ class SettingsActivity : Activity() {
         "Ses tuşuyla: sessiz başlar; Ses+ fragmanın sesini açar, Ses− kapatır, TV'nin sesi değişmez. Açık: hep sesli.",
         listOf(1, 0, 2), listOf("Ses tuşuyla", "Kapalı", "Açık"),
         { prefs.saverSound }, { prefs.saverSound = it },
-        off = { if (prefs.saverMin == 0) "Ekran koruyucu kapalı" else if (Fx.lite || prefs.saverStyle == "stills") "Fragman oynamıyor" else "" }
+        off = { if (prefs.saverMin == 0) "Ekran koruyucu kapalı" else if (prefs.lite || prefs.saverStyle == "stills") "Fragman oynamıyor" else "" }
     )
 
     /** Platforms in today's film list: which ones the home screen, the screensaver and the bell follow. */
@@ -1730,7 +1730,7 @@ class SettingsActivity : Activity() {
                 "Fragman maratonu yarım saat fragman, sonra film resimleri gösterir; Dönüşümlü ikisini sırayla.",
                 listOf("trailers", "mix", "stills"), listOf("Fragman maratonu", "Dönüşümlü", "Resimler"),
                 { prefs.saverStyle }, { prefs.saverStyle = it },
-                off = { off().ifEmpty { if (Fx.lite) "Hafif modda hep resimler" else "" } }
+                off = { off().ifEmpty { if (prefs.lite) "Hafif modda hep resimler" else "" } }
             ),
             choice(
                 "Hangi filmler",
@@ -1825,8 +1825,14 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
-    /** Light because the owner said so, or because LeXia was heavy or closed twice on this TV. */
-    private fun lightByItself() = Guard.fragile(this, "MainActivity") || Smooth.slow(this, "MainActivity")
+    /**
+     * The pages that LeXia opens light by itself, by name: it said "Kapalı" here while Keşfet's posters no longer
+     * opened (26 Aralık). Empty: none.
+     */
+    private fun lightPages(): String {
+        val names = Smooth.lightPages(this).map { if ("Player" in it) "Oynatıcı" else PAGE_NAMES[it] ?: "Başka bir sayfa" }.distinct()
+        return if (names.size > 2) "${names.size} sayfa" else names.joinToString(", ")
+    }
 
     /** "Ayarları sıfırla": what is on disk, and what stands beside it. */
     private fun resetAll() {
@@ -1850,9 +1856,9 @@ class SettingsActivity : Activity() {
             Row(
                 "Hafif mod",
                 "Işık, bulanıklık, yağmur ve kendiliğinden oynayan fragmanlar kapanır; gezinmek akıcı olur. LeXia ağırlaşınca kendisi de açabilir.",
-                value = { if (prefs.lite) "Açık" else if (lightByItself()) "Kendiliğinden açıldı" else "Kapalı" },
+                value = { if (prefs.lite) "Açık" else lightPages().let { if (it.isEmpty()) "Kapalı" else "Kendiliğinden: $it" } },
                 choices = listOf("Kapalı", "Açık"),
-                selected = { if (prefs.lite || lightByItself()) 1 else 0 },
+                selected = { if (prefs.lite || lightPages().isNotEmpty()) 1 else 0 },
                 pick = {
                     prefs.lite = it == 1
                     if (it == 0) {
@@ -2431,6 +2437,15 @@ class SettingsActivity : Activity() {
         private const val HELP = "Bilgisayardan kurulum"
         private val LANGUAGES = linkedMapOf("" to "TV'nin dili", "tr" to "Türkçe", "en" to "İngilizce", "orig" to "Orijinal")
         private val TEXT_SIZES = listOf("Küçük", "Normal", "Büyük", "Çok büyük")
+        /** The pages as the owner knows them, for "Kendiliğinden: Keşfet". */
+        private val PAGE_NAMES = mapOf(
+            "MainActivity" to "Ana ekran", "ExploreActivity" to "Keşfet", "DetailActivity" to "Film sayfası",
+            "WatchHistoryActivity" to "Kütüphanem", "PlatformMonthActivity" to "Platformlarda yeni", "SearchActivity" to "Arama",
+            "CalendarActivity" to "Takvim", "WeekendActivity" to "Hafta sonu", "CinemaNightActivity" to "Sinema Gecesi",
+            "PosterWallActivity" to "Afiş duvarı", "SceneActivity" to "Sahneler", "PersonActivity" to "Kişi sayfası",
+            "MediaSourcePickerActivity" to "Kaynaklar", "TrailerActivity" to "Fragman", "SaverActivity" to "Ekran koruyucu",
+            "AppsActivity" to "Uygulamalar", "SettingsActivity" to "Ayarlar"
+        )
         private val DNS_NAMES = listOf("Kapalı", "Cloudflare", "Google")
         private val NIGHTS = listOf(-1, 22 * 60 + 30, 23 * 60, 23 * 60 + 30, 0, 30, 60, 90, 120)
         private val CINEMA_ROWS = setOf("cinema", "soon")

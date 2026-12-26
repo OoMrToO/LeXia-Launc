@@ -112,6 +112,35 @@ class SettingsOrderTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** kullanıcı, 26 Aralık: Keşfet's posters no longer opened, and "Hafif mod" said "Kapalı": which page went light by itself stands here. */
+    @Test fun aPageThatWentLightByItselfIsNamed() {
+        val guard = a.getSharedPreferences("lexia_guard", android.content.Context.MODE_PRIVATE)
+        fun slow(vararg pages: String) = guard.edit().putString("slowPages", org.json.JSONObject().apply {
+            for (p in pages) put(p, org.json.JSONObject().put("n", 2).put("at", System.currentTimeMillis()))
+        }.toString()).commit()
+        slow("ExploreActivity")
+        ok("Sorun giderme"); leave()
+        assertEquals("Hafif mod: Keşfet", value(row("Sorun giderme").tag))
+        ok("Sorun giderme")
+        assertEquals("Kendiliğinden: Keşfet", value(row("Hafif mod").tag))
+        // The two longest names fit beside the row's own.
+        slow("PlatformMonthActivity", "CinemaNightActivity"); leave(); ok("Sorun giderme")
+        val r = row("Hafif mod")
+        r.requestFocus(); idle()
+        val words = texts(r).filter { it.visibility == View.VISIBLE }
+        assertTrue(words.map { it.text.toString() }.toString(), words.any { it.text.contains("Kendiliğinden: Platformlarda yeni, Sinema Gecesi") })
+        for (t in words) assertTrue("${t.text}", t.paint.measureText(t.text.toString()) <= t.width + 1 || t.lineCount > 1)
+        slow("PlatformMonthActivity", "CinemaNightActivity", "ExploreActivity")
+        assertEquals("Kendiliğinden: 3 sayfa", value(r.tag))
+        // One OK puts them all right.
+        ok("Hafif mod")
+        assertEquals("Kapalı", value(row("Hafif mod").tag))
+        assertFalse(prefs.lite)
+        assertEquals(emptyList<String>(), Smooth.lightPages(a))
+        leave()
+        assertEquals("", value(row("Sorun giderme").tag))
+    }
+
     /** What has no effect now says why, and does not pretend to change. */
     @Test fun whatDoesNothingNowSaysWhy() {
         goTo("Görünüm")

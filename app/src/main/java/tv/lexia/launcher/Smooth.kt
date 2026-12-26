@@ -94,6 +94,17 @@ internal object Smooth {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 
+    /** The looks of the page coming up: light by the owner's choice, by its crashes, or where this TV draws it slowly. */
+    fun dress(ctx: Context, name: String) {
+        val told = Prefs(ctx).lite || Guard.fragile(ctx, name)
+        Fx.slowOnly = !told && slow(ctx, name)
+        Fx.lite = told || Fx.slowOnly
+    }
+
+    /** The pages that open light by themselves now, measured slow or closed twice (Ayarlar › Sorun giderme says which). */
+    fun lightPages(ctx: Context): List<String> =
+        (read(ctx).keys().asSequence().filter { slow(ctx, it) } + Guard.fragilePages(ctx)).distinct().toList()
+
     /** [name] was heavy on two visits, the last of them within three days (after that it is tried again). */
     fun slow(ctx: Context, name: String): Boolean {
         val row = read(ctx).optJSONObject(name) ?: return false

@@ -31,6 +31,7 @@ import android.widget.LinearLayout
  * The row itself is never laid out again: one card, made once, lies over the poster and only its
  * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. The
  * trailer plays in the page's one web player, small; a TV it is heavy on keeps the opening and loses it.
+ * So a page only measured slow keeps both: it went away for days without a word (kullanıcı, 26 Aralık: "şu an olmuyor").
  */
 internal class OpenPoster(
     private val activity: Activity, private val ui: Ui,
@@ -117,10 +118,12 @@ internal class OpenPoster(
 
     // ---------- The remote ----------
 
+    private val off get() = Fx.lite && !Fx.slowOnly
+
     /** The remote is on [on], the poster of [p]. */
     fun rest(on: View, p: Pick) {
         drop()
-        if (Fx.lite || p.backdrop.isBlank()) return
+        if (off || p.backdrop.isBlank()) return
         poster = on
         film = p
         clip = null
@@ -168,7 +171,7 @@ internal class OpenPoster(
     // ---------- Opening ----------
 
     private fun may(mine: Int) = mine == asked && !activity.isFinishing && !activity.isDestroyed &&
-        !Fx.lite && activity.hasWindowFocus() && poster?.isFocused == true
+        !off && activity.hasWindowFocus() && poster?.isFocused == true
 
     private fun load(p: Pick, mine: Int) {
         if (!may(mine) || scenes.isShutdown) return
