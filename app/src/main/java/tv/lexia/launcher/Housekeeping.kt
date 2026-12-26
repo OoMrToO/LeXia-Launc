@@ -176,7 +176,7 @@ internal object Housekeeping {
                     val first = !store.everFound(film.key)
                     val found = findSources(app, film)
                     if (found.isNotEmpty() && first) store.markReady(film.key)
-                    if (found.isNotEmpty()) store.noteDub(film.key, found.any { it.tags.turkish == "Dublaj" })
+                    if (found.isNotEmpty() && !film.turkishMade) store.noteDub(film.key, found.any { it.tags.turkish == "Dublaj" })
                 }
                 // Followed series: a new episode is on the air before it is on the sources (often
                 // hours later); the first time it is found, the bell says "artık izlenebilir".

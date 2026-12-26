@@ -1551,6 +1551,8 @@ class MediaSourcePickerActivity : Activity() {
                     .thenBy { sourceName(it.value).trim().lowercase() in failedSites }
                     // Türkçe dublaj first, before any site record or the last choice (TV, 10 Aralık: "TR dublaj öncelik ilk").
                     .thenByDescending { rightSound(it.value) }
+                    // Another language's dub after the original (and what does not tell).
+                    .thenBy { it.value.tags.otherDub }
                     // So does one that keeps failing here (marked at the end of the list too): a
                     // "1080p" label must not spend a try on a site that has stopped opening.
                     .thenBy { memory.unreliable(sourceName(it.value)) }
@@ -1669,7 +1671,7 @@ class MediaSourcePickerActivity : Activity() {
     /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
     private fun raceable(a: MediaStream, b: MediaStream): Boolean =
         a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
-            a.tags.turkish == b.tags.turkish && honestTier(a) == honestTier(b) && heavy(a) == heavy(b) &&
+            a.tags.turkish == b.tags.turkish && a.tags.otherDub == b.tags.otherDub && honestTier(a) == honestTier(b) && heavy(a) == heavy(b) &&
             // Answering first says nothing of stalling later.
             gaveTrouble(a) == gaveTrouble(b)
 
@@ -1969,7 +1971,7 @@ class MediaSourcePickerActivity : Activity() {
         // Near the source playing now: the next episode comes from the same site when it is as good.
         val order = playing?.let { ranked(pool, signature(it)) } ?: ranked(pool)
         val there = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaStream, Boolean>()).apply { addAll(order) }
-        (order + pool.filter { it !in there }).map { s -> com.nuvio.tv.LeXiaSources.Row(at.getValue(s), sourceName(s), s.tags.words(), s.tags.sizeName) }
+        (order + pool.filter { it !in there }).map { s -> com.nuvio.tv.LeXiaSources.Row(at.getValue(s), sourceName(s), s.tags.words(film.turkishMade), s.tags.sizeName) }
     }
 
     /** Of the ranked [order]: keeps a Türkçe dublaj dubbed and the picture class, when such sources are there. */
@@ -2027,7 +2029,7 @@ class MediaSourcePickerActivity : Activity() {
         val age = film.cert.ifBlank { TmdbDiscover.knownCert(film.kind, film.id).orEmpty() }
         if (age.endsWith("+")) intent.putExtra(LeXiaPlayerActivity.EXTRA_AGE, age)
         // The opening shows what this source is as badges (17 Aralık).
-        val badges = stream.tags.words()
+        val badges = stream.tags.words(film.turkishMade)
         if (badges.isNotEmpty()) intent.putExtra(LeXiaPlayerActivity.EXTRA_BADGES, badges.joinToString("|"))
         // The film's character for the player's sound: heard with "Filme göre ses" on, which can be turned on in the player too.
         SoundCharacter.of(film.genres, film.isSeries).takeIf { it.isNotEmpty() }
@@ -2434,7 +2436,7 @@ class MediaSourcePickerActivity : Activity() {
             tags.count { it.resolution >= 2160 } to "4K",
             tags.count { it.resolution in 1080..2159 } to "Full HD",
             tags.count { it.hdr.isNotBlank() } to "HDR",
-            tags.count { it.turkish == "Dublaj" } to "Türkçe dublaj",
+            (if (film.turkishMade) 0 else tags.count { it.turkish == "Dublaj" }) to "Türkçe dublaj",
             tags.count { it.audio == "Atmos" } to "Atmos"
         ).filter { it.first > 0 }.joinToString("  ·  ") { "${it.first} ${it.second}" }
         if (parts.isEmpty()) return
@@ -2464,7 +2466,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun addSourceFilter(usable: List<MediaStream>): Boolean {
         val kinds = listOf("" to "Hepsi", "dub" to "Dublaj", "sub" to "Altyazılı", "4k" to "4K", "hdr" to "HDR")
             .map { (k, name) -> Triple(k, name, usable.count { passesFilter(it, k) }) }
-            .filter { it.first == "" || it.third > 0 }
+            .filter { it.first == "" || it.third > 0 && (it.first != "dub" || !film.turkishMade) }
         if (kinds.size < 2 || kinds.drop(1).all { it.third == usable.size }) {
             sourceFilter = ""
             return false
@@ -2817,7 +2819,7 @@ class MediaSourcePickerActivity : Activity() {
     private fun siteOf(stream: MediaStream): String = sourceName(stream).trim().lowercase()
 
     /** It has the sound LeXia starts with ([dubFirst]). */
-    private fun rightSound(stream: MediaStream): Boolean = (stream.tags.turkish == "Dublaj") == dubFirst
+    private fun rightSound(stream: MediaStream): Boolean = (stream.tags.turkish == "Dublaj") == dubFirst && !stream.tags.otherDub
 
     /** "Devam et" stalled there last time, or it has been failing lately ([troubledSite]). */
     private fun gaveTrouble(stream: MediaStream): Boolean = troubledSite.isNotEmpty() && siteOf(stream) == troubledSite
@@ -2852,11 +2854,14 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     /** "Türkçe Dublaj", "Orijinal + Altyazı", "Orijinal": what one hears. */
-    private fun soundOf(stream: MediaStream): String = when {
-        stream.tags.turkish == "Dublaj" -> "Türkçe Dublaj"
-        stream.tags.turkish == "Altyazılı" || stream.subtitles.isNotEmpty() -> "Orijinal + Altyazı"
-        else -> "Orijinal"
+    private fun soundOf(stream: MediaStream): String = when (val heard = heardOf(stream)) {
+        "Dublaj" -> "Türkçe Dublaj"
+        "Altyazılı" -> "Orijinal + Altyazı"
+        else -> heard
     }
+
+    /** "Dublaj", "Altyazılı", "Orijinal", "Yabancı dublaj"; "Türkçe" for a film made in Turkey. */
+    private fun heardOf(stream: MediaStream): String = stream.tags.heard(stream.subtitles.isNotEmpty(), film.turkishMade)
 
     /** "Türkçe Dublaj · 1080p", "Orijinal + Altyazı · 4K HDR": what one hears and sees. */
     private fun sourceLine(stream: MediaStream): String {
@@ -2917,7 +2922,7 @@ class MediaSourcePickerActivity : Activity() {
             "Takılmadan oynuyor".takeIf { memory.steady(name) },
             "Hızlı açılıyor".takeIf { memory.fast(name) },
             // Shown as badges beside it already ("TR DUBLAJ", "4K UHD"): not written again.
-            "Türkçe dublaj".takeIf { !badges && stream.tags.turkish == "Dublaj" },
+            "Türkçe dublaj".takeIf { !badges && !film.turkishMade && stream.tags.turkish == "Dublaj" },
             "Türkçe altyazı".takeIf { !badges && stream.tags.turkish != "Dublaj" && turkishSub },
             "Yüksek kalite".takeIf { !badges && honestTier(stream) >= 3 }
         ).take(2).joinToString("  ·  ")
@@ -2928,12 +2933,7 @@ class MediaSourcePickerActivity : Activity() {
         // Each copy: what one hears, then its icon badges; no size (TV, 17 Aralık: "GB görünmesine
         // gerek yok"). On the right only a warning, when there is one.
         val rows = bundle.map { s ->
-            val sound = when {
-                s.tags.turkish == "Dublaj" -> "Dublaj"
-                s.tags.turkish == "Altyazılı" || s.subtitles.isNotEmpty() -> "Altyazılı"
-                else -> "Orijinal"
-            }
-            sound to listOf(s.tags.troubleOn(tv), failed[s.url].orEmpty(), if (heavy(s)) LineFit.HEAVY else "").filter { it.isNotBlank() }.joinToString("  ·  ")
+            heardOf(s) to listOf(s.tags.troubleOn(tv), failed[s.url].orEmpty(), if (heavy(s)) LineFit.HEAVY else "").filter { it.isNotBlank() }.joinToString("  ·  ")
         }
         val marks = bundle.map { s -> listOfNotNull(QualityBadges.picture(s.tags)) + QualityBadges.rest(s.tags, tv) }
         Dialogs.list(this, sourceName(bundle[0]), rows, "${bundle.size} seçenek", R.drawable.ic_play, badges = { marks[it] }) { i ->
@@ -3000,11 +3000,7 @@ class MediaSourcePickerActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(4), 0, 0)
         }
-        val sound = when {
-            stream.tags.turkish == "Dublaj" -> "Dublaj"
-            stream.tags.turkish == "Altyazılı" || stream.subtitles.isNotEmpty() -> "Altyazılı"
-            else -> "Orijinal"
-        }
+        val sound = heardOf(stream)
         val more = if (bundle.size > 1) "${bundle.size} seçenek" else ""
         val warn = when {
             broken -> failed[stream.url] ?: "Oynatılamadı"
@@ -3165,7 +3161,7 @@ class MediaSourcePickerActivity : Activity() {
             this, ui,
             listOfNotNull(
                 QualityBadges.picture(t), QualityBadges.disc(t), QualityBadges.hdr(t, tv), QualityBadges.sound(t, tv),
-                QualityBadges.codec(t, tv), QualityBadges.bits(t), QualityBadges.turkish(t.turkish == "Dublaj", turkishSub)
+                QualityBadges.codec(t, tv), QualityBadges.bits(t), QualityBadges.turkish(t.turkish == "Dublaj" && !film.turkishMade, turkishSub)
             ),
             resources.displayMetrics.density, 14f, gap = 14f
         )

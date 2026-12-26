@@ -74,7 +74,7 @@ internal object TrMarks {
         if (id.isEmpty()) return ""
         load(context)
         return when (known[id]) {
-            DUB -> "TR Dublaj"
+            DUB -> if (p.turkishMade) "" else "TR Dublaj"
             SUB -> "TR Altyazı"
             else -> ""
         }

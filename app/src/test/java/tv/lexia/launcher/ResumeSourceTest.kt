@@ -348,6 +348,23 @@ class ResumeSourceTest {
         resume { assertEquals(c, started()) }
     }
 
+    /** A Hindi dub is neither Türkçe dublaj nor the original: the original goes first (26 Aralık). */
+    @Test fun anotherLanguagesDubComesAfterTheOriginal() {
+        val c = opens(afterMs = 400)
+        left("SiteA", gone(), daysAgo = 1)
+        search(source("SiteB", opens(), sound = "Hindi Dubbed"), source("SiteC", c, sound = ""), over = true)
+        resume { assertEquals(c, started()) }
+    }
+
+    /** The same for one who watches it in the original. */
+    @Test fun anotherLanguagesDubIsNoOriginal() {
+        val c = opens(afterMs = 400)
+        choseByHand("sitea|1080|Altyazılı")
+        left("SiteA", gone(), daysAgo = 1, sound = "altyazılı")
+        search(source("SiteB", opens(), sound = "Hindi Dubbed"), source("SiteC", c, sound = "altyazılı"), over = true)
+        resume { assertEquals(c, started()) }
+    }
+
     /** LeXia had found no dubbed copy then; now there is one. */
     @Test fun theOriginalPlayedForWantOfADubbedOneGivesWay() {
         val b = opens()
