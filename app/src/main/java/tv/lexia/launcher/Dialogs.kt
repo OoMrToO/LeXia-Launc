@@ -110,7 +110,7 @@ object Dialogs {
             img.background = ui.round(Color.argb(40, 255, 255, 255), 18)
             img.clipToOutline = true
             card.addView(img, ui.ll(ui.match, ui.u(300), left = 24, right = 24, top = 22))
-            Img.load(a, "w780", picture, ui.u(900), img)
+            Img.load(a, "w1280", picture, ui.u(900), img)
         }
         if (text.isNotBlank()) {
             val t = ui.text(text, 21, C.TEXT2, 400)

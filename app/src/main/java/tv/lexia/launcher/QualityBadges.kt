@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -53,16 +54,17 @@ internal class QualityBadges(
                 setImageResource(b.icon)
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            val iconSize = px(textSize * 1.08f)
-            box.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize).apply { rightMargin = px(textSize * 0.22f) })
+            val iconSize = px(textSize * 1.2f)
+            box.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize).apply { rightMargin = px(textSize * 0.26f) })
             val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val texts = ArrayList<TextView>()
             // Its own width, not the column's (TV photo, 21 Aralık: "1080p" stood as "108" and "4K" as
             // "4": a vertical column's default makes a child as wide as the column, here "FULL HD"'s).
             words.addView(word(b.word, textSize, 800, 0.01f).also { texts.add(it) }, LinearLayout.LayoutParams(-2, -2))
             if (b.small.isNotEmpty()) words.addView(
-                word(b.small, (textSize * 0.42f).coerceAtLeast(5.5f), 800, 0.12f).also { texts.add(it) },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(textSize * 0.1f) }
+                // Read from the sofa (26 Aralık; it was less than half the word). The room between the two is in the letters' own.
+                word(b.small, (textSize * 0.58f).coerceAtLeast(6.5f), 800, 0.08f).also { texts.add(it) },
+                LinearLayout.LayoutParams(-2, -2)
             )
             box.addView(words)
             if (b.dim) {
@@ -122,6 +124,7 @@ internal class QualityBadges(
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         var x = 0
         var tall = 0
+        val before = fits
         fits = 0
         for (i in 0 until childCount) {
             val c = getChildAt(i)
@@ -133,9 +136,17 @@ internal class QualityBadges(
                 fits++
             }
         }
+        if (fits != before) invalidate()
         val w = if (mode == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else x + padX
         setMeasuredDimension(w, resolveSize(tall + paddingTop + paddingBottom, heightMeasureSpec))
     }
+
+    /**
+     * Those left out are not drawn either: empty as they are laid out, nothing cuts them off here ([clipChildren]) and
+     * they all stood in the corner, over one another and the first badge (26 Aralık, the source page's tiles).
+     */
+    override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean =
+        indexOfChild(child) < fits && super.drawChild(canvas, child, drawingTime)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         var x = paddingLeft
@@ -195,7 +206,7 @@ internal class QualityBadges(
                 t.audio == "Atmos" || t.audio == "TrueHD" -> "DOLBY"
                 else -> ""
             }
-            return Badge(R.drawable.ic_q_wave, word, small, Tint.ORANGE)
+            return Badge(if (word == "ATMOS" || word == "TRUEHD") R.drawable.ic_q_dv else R.drawable.ic_q_wave, word, small, Tint.ORANGE)
         }
 
         fun codec(t: StreamTags): Badge? = when (t.codec) {

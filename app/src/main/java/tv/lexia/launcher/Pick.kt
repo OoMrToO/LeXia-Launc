@@ -164,7 +164,7 @@ class Pick(
     fun toJson(): JSONObject = JSONObject()
         .put("title", title).put("meta", meta).put("overview", overview)
         .put("backdrop", identityBackdrop).put("reason", reason).put("trailer", trailer)
-        .put("logo", logo).put("imdb", imdb).put("year", year)
+        .put("logo", logo).also { o -> Logos.ownWidth(logo).let { if (it > 0) o.put("lw", it) } }.put("imdb", imdb).put("year", year)
         .put("genres", JSONArray(genres)).put("runtime", runtime)
         .put("poster", poster).put("tagline", tagline).put("director", director)
         .put("cast", JSONArray(cast.map { JSONObject().put("name", it.name).put("role", it.role).put("photo", it.photo) }))
@@ -232,6 +232,7 @@ class Pick(
             val own = safe(x.optString("backdrop"), imagePath)
             val looks = Looks.read(x.optJSONArray("looks"), kind, imagePath)
             val shown = Looks.choose(own, looks, Taste.known())
+            Logos.tell(safe(x.optString("logo"), imagePath), x.optInt("lw"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),

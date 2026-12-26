@@ -95,7 +95,7 @@ internal object LogoName {
             name(title, logo)
             return done()
         }
-        val size = Img.logoSize(ui.u(place.asked))
+        val size = Img.logoSize(p.logo, ui.u(place.asked))
         wait(title, logo)
         val ask = Runnable {
             if (on()) Img.load(a, size, p.logo, ui.u(place.asked), logo, opaque = false, logo = true, urgent = true) { ok ->

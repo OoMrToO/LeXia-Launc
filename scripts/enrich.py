@@ -159,6 +159,7 @@ def free_fixes(d):
             path = pick.choose_logo(logos, turkish, dd.get("original_language") or "", pick.in_english(x, dd))
             if path:
                 x["logo"] = path
+                pick.tell_width(x)
                 fixed += 1
         if not readable(title):
             en = (dd.get("name") if kind == "tv" else dd.get("title")) or ""

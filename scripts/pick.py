@@ -130,14 +130,50 @@ def trailer_of(c):
     return t[0]["k"] if t else ""
 
 
+# A mark narrower than this is small for the places it stands in on the TV: TMDB's larger copies of it are only
+# stretched (26 Aralık: 29 of the day's 307 came out soft). The TV is told, and draws it no larger than it can bear.
+SMALL_LOGO = 640
+# Of two marks as good, one at least this wide.
+ENOUGH_LOGO = 500
+logo_widths = {}
+
+
+def tell_width(x):
+    """Writes how wide the mark of [x] is by itself ("lw") when that is small."""
+    w = logo_widths.get(x.get("logo") or "", 0)
+    if 0 < w < SMALL_LOGO:
+        x["lw"] = w
+    else:
+        x.pop("lw", None)
+
+
+# The screen's own width: a picture narrower than that is stretched over it.
+WIDE = 1920
+
+
+def wide_backdrop(own, shots):
+    """The title's picture [own], or TMDB's best rated textless one as wide as the screen when its own is narrower."""
+    mine = next((b for b in shots if b.get("file_path") == own), None)
+    if not mine or not 0 < (mine.get("width") or 0) < WIDE:
+        return own
+    good = [b for b in shots if b.get("file_path") and not b.get("iso_639_1") and (b.get("width") or 0) >= WIDE
+            and 1.7 <= (b.get("aspect_ratio") or 0) <= 1.85 and (b.get("vote_count") or 0) > 0]
+    # One that viewers liked less than half as much is no better for being larger.
+    good = [b for b in good if (b.get("vote_average") or 0) * 2 >= (mine.get("vote_average") or 0)]
+    good.sort(key=lambda b: (-(b.get("vote_average") or 0), -(b.get("vote_count") or 0)))
+    return good[0]["file_path"] if good else own
+
+
 def logo_of(c):
-    """Title artwork (PNG), Turkish first, like the Apple TV app."""
+    """Title artwork (PNG), Turkish first, like the Apple TV app; and in c["wide"] a larger picture, when its own is small."""
     try:
         orig = (c.get("lang") or "").lower()
         langs = ",".join(dict.fromkeys(x for x in ("tr", orig, "en", "null") if x))
-        logos = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language=langs).get("logos", [])
+        images = tmdb(f'{c["type"]}/{c["id"]}/images', include_image_language=langs)
+        logos = images.get("logos", [])
     except Exception:
         return ""
+    c["wide"] = wide_backdrop(c.get("backdrop") or "", images.get("backdrops") or [])
     english = False
     if orig not in ("", "en", "tr") and any((x.get("iso_639_1") or "").lower() == "en" for x in logos):
         try:
@@ -188,11 +224,13 @@ def choose_logo(logos, turkish=False, original="", english=False):
         if 0 < aspect < 1.2:
             continue
         score = float(x.get("vote_average") or 0)
+        logo_widths[path] = int(x.get("width") or 0)
+        small = 0 < logo_widths[path] < ENOUGH_LOGO
         rank = 0 if lang == "tr" else 1 if lang == "en" else 2 if original and lang == original else 3
-        usable.append((rank, -score, aspect, path))
+        usable.append((rank, small, -score, aspect, path))
     if not usable:
         return ""
-    usable.sort(key=lambda x: (x[0], x[1], -x[2]))
+    usable.sort(key=lambda x: (x[0], x[1], x[2], -x[3]))
     return usable[0][-1]
 
 
@@ -1592,6 +1630,8 @@ def entry(c, names, full):
     if vids:
         e["trailers"] = vids
     e["logo"] = logo_of(c)
+    tell_width(e)
+    e["backdrop"] = c.get("wide") or e["backdrop"]
     return e
 
 

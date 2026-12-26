@@ -26,7 +26,26 @@ internal object Logos {
         return if (id <= 0 || m.isEmpty()) null else m["$kind:$id"]
     }
 
-    private class Mark(val path: String, val lang: String, val votes: Double, val aspect: Double) {
+    // ---------- How large a mark's own file is ----------
+
+    /** A file narrower than this is small for the places a logo stands in (up to 960 wide). */
+    private const val SMALL = 640
+    /** Of two as good, one at least this wide. */
+    private const val ENOUGH = 500
+    private val narrow = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * The file at [path] is [width] wide by itself. TMDB gives any size asked for, a small one stretched: 29 of the day's
+     * 307 logos came out soft (26 Aralık). Known to be small, it is asked as it is and drawn no larger than it can bear.
+     */
+    fun tell(path: String, width: Int) { if (path.isNotEmpty() && width in 1 until SMALL) narrow[path] = width }
+
+    /** How wide the file at [path] is by itself when that is small; else, or not known, 0. */
+    fun ownWidth(path: String): Int = narrow[path] ?: 0
+
+    private class Mark(val path: String, val lang: String, val votes: Double, val aspect: Double, val width: Int) {
+        /** Too few points for its place; 0: TMDB does not say. */
+        val small get() = width in 1 until ENOUGH
         /** A picture a title can stand in: with a clear ground, and not taller than wide. */
         val usable get() = path.startsWith("/") && path.endsWith(".png", ignoreCase = true) && !(aspect > 0 && aspect < 1.2)
     }
@@ -35,7 +54,7 @@ internal object Logos {
         val a = images?.optJSONArray("logos") ?: return emptyList()
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
             val lang = if (it.isNull("iso_639_1")) "" else it.optString("iso_639_1").lowercase(Locale.ROOT)
-            Mark(it.optString("file_path"), lang, it.optDouble("vote_average", 0.0), it.optDouble("aspect_ratio", 0.0))
+            Mark(it.optString("file_path"), lang, it.optDouble("vote_average", 0.0), it.optDouble("aspect_ratio", 0.0), it.optInt("width"))
         }
     }
 
@@ -46,7 +65,7 @@ internal object Logos {
     fun find(kind: String, id: Int, title: String, page: JSONObject, ask: (String, Map<String, String>, String) -> JSONObject?): String {
         val original = page.optString("original_language").lowercase(Locale.ROOT)
         val usable = marks(page.optJSONObject("images")).filter { it.usable }
-        fun best(of: List<Mark>) = of.sortedWith(compareBy({ -it.votes }, { -it.aspect })).firstOrNull()?.path
+        fun best(of: List<Mark>) = of.sortedWith(compareBy({ it.small }, { -it.votes }, { -it.aspect })).firstOrNull()?.also { tell(it.path, it.width) }?.path
         best(usable.filter { it.lang == "tr" })?.let { return it }
         if (original != "tr") {
             val english = usable.filter { it.lang == "en" }

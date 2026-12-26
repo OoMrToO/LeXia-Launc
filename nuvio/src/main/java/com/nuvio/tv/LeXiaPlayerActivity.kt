@@ -78,6 +78,7 @@ import com.nuvio.tv.ui.screens.player.LeXiaSourceChip
 import com.nuvio.tv.ui.screens.player.selectAudioTrack
 import com.nuvio.tv.ui.screens.player.selectSubtitleTrack
 import com.nuvio.tv.ui.screens.player.cinemaTitle
+import com.nuvio.tv.ui.screens.player.LogoFit
 import com.nuvio.tv.ui.screens.player.lexiaLogo
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.json.JSONObject
@@ -1131,7 +1132,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 val context = LocalContext.current
                 AsyncImage(
                     model = remember(logo) { lexiaLogo(context, logo, soft = false) },
-                    contentDescription = title, contentScale = ContentScale.Fit,
+                    contentDescription = title, contentScale = LogoFit,
                     modifier = Modifier.height(90.dp).widthIn(max = 420.dp), alpha = 0.85f
                 )
             } else if (title.isNotBlank()) {
@@ -1248,15 +1249,15 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (!logoFailed) {
                     val context = LocalContext.current
                     val request = remember(logo) { lexiaLogo(context, logo, soft = false) }
-                    val size = Modifier.height(110.dp).widthIn(max = 480.dp)
+                    val size = Modifier.height(LeXiaLogo.OPENING_TALL.dp).widthIn(max = LeXiaLogo.OPENING_WIDE.dp)
                     // Dim: the empty glass.
                     AsyncImage(
-                        model = request, contentDescription = title, contentScale = ContentScale.Fit,
+                        model = request, contentDescription = title, contentScale = LogoFit,
                         modifier = size, alpha = 0.22f, onError = { logoFailed = true }
                     )
                     // Bright: the sand, rising from the bottom.
                     AsyncImage(
-                        model = request, contentDescription = null, contentScale = ContentScale.Fit,
+                        model = request, contentDescription = null, contentScale = LogoFit,
                         modifier = size.risingFill(fill)
                     )
                 } else {
@@ -1359,7 +1360,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     val context = LocalContext.current
                     AsyncImage(
                         model = remember(logo) { lexiaLogo(context, logo, soft = false) },
-                        contentDescription = title, contentScale = ContentScale.Fit,
+                        contentDescription = title, contentScale = LogoFit,
                         modifier = Modifier.height(90.dp).widthIn(max = 400.dp), onError = { logoFailed = true }
                     )
                 } else if (title.isNotBlank()) {
