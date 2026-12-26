@@ -99,7 +99,7 @@ internal class PlayerStage(
         if (film != null) chip()
         // On the TV these come from the settings before the player opens; here a test before this one left them.
         for (kept in listOf("dialogueDb", "centreDb")) com.nuvio.tv.LeXiaSoundPath::class.java.getDeclaredField(kept).apply { isAccessible = true }.setInt(null, 0)
-        com.nuvio.tv.LeXiaSoundCharacter.run { mode = ""; speaker = false; voiceDb = 0; stereoSource = false }
+        com.nuvio.tv.LeXiaSoundCharacter.run { mode = ""; speaker = false; voiceDb = 0; stereoSource = false; ownMix = false }
         // Another test of this run may have asked for a picture already: the app sets its loader before anything does.
         Class.forName("coil3.SingletonImageLoader").getMethod("reset").invoke(null)
         LeXiaImages.install(app)

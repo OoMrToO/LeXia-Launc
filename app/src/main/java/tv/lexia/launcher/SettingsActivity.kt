@@ -1,6 +1,7 @@
 package tv.lexia.launcher
 
 import com.nuvio.tv.LeXiaNuvio
+import com.nuvio.tv.LeXiaSoundStyle
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Intent
@@ -854,7 +855,7 @@ class SettingsActivity : Activity() {
             Header("İZLERKEN"),
             sub("Oynatma", "Kaynağı kim seçsin, en düşük kalite ne olsun, sonraki bölüm nasıl başlasın.", { playPage() },
                 value = { if (prefs.playAutoSource) "En iyi kaynak açılır" else "Kaynağı sen seçersin" }),
-            sub("Ses ve altyazı", "Film hangi dilde başlasın; sinema sesi, gece sesi ve altyazının görünümü.", { soundPage() },
+            sub("Ses ve altyazı", "Film hangi dilde başlasın; sesin tarzı ve altyazının görünümü.", { soundPage() },
                 value = { "Ses: " + LANGUAGES.getValue(prefs.playAudioLang.takeIf { it in LANGUAGES } ?: "") }),
             sub("Fragmanlar", "Kendiliğinden oynasınlar mı, sesli mi olsunlar, hangi kalitede açılsınlar.", { trailersPage() },
                 value = {
@@ -1124,6 +1125,7 @@ class SettingsActivity : Activity() {
     // The sound settings, as the player's own "Ses ayarları" has them.
     private fun dialogue(): Int = shown("dialogue") { LeXiaNuvio.dialogueBoost(this).let { if (it >= 6) 6 else if (it >= 3) 3 else 0 } }
     private fun dialogue(db: Int) = saveLater("dialogue", db) { LeXiaNuvio.setDialogueBoost(applicationContext, db); fitSound() }
+    private fun night(): String = shown("night") { LeXiaNuvio.nightMode(this) }
     private fun night(mode: String) = saveLater("night", mode) { LeXiaNuvio.setNightMode(applicationContext, mode); fitSound() }
     private fun optical(on: Boolean) = saveLater("optical", on) { LeXiaNuvio.setOpticalPassthrough(applicationContext, on); fitSound() }
     private fun speaker(on: Boolean) { prefs.playSpeakerMode = on; saveLater("speaker", on) { fitSound() } }
@@ -1166,21 +1168,22 @@ class SettingsActivity : Activity() {
                 value = { SUB_LOOKS[subLook().first.coerceIn(0, SUB_LOOKS.size - 1)] }),
             Header("SES"),
             Row(
-                "Sinema sesi",
-                "Tek tuşla hepsi: konuşmalar netleşir, ses TV'nin hoparlörüne ve filmin havasına göre ayarlanır. Aşağıdan tek tek de seçebilirsin.",
-                value = { cinemaSound().let { if (it == null) "Bir kısmı açık" else onOff(it) } },
-                choices = listOf("Kapalı", "Açık"),
-                selected = { if (cinemaSound() == true) 1 else 0 },
-                pick = {
-                    val on = it == 1
-                    speaker(on)
-                    character(on)
-                    dialogue(if (on) dialogue().coerceAtLeast(3) else 0)
+                "Ses tarzı",
+                "Aşağıdaki dört ayarı tek seçimle kurar. Sinema: salon gibi, konuşma önde. Net konuşma: tek kelime kaçmaz. Gece: patlamalar kısılır. Filmi izlerken de değiştirebilirsin.",
+                value = { soundStyles.getOrNull(soundStyle())?.name ?: LeXiaSoundStyle.OWN },
+                choices = soundStyles.map { it.name },
+                selected = { soundStyle() },
+                pick = { at ->
+                    val to = soundStyles[at].mix
+                    speaker(to.speaker)
+                    character(to.character)
+                    dialogue(to.dialogue)
+                    night(to.night)
                 }
             ),
             choice(
                 "Diyalog netleştirme",
-                "Biri konuşunca sesi öne çıkar, müzik ve efektler hafifçe geri çekilir; konuşma bitince geri gelirler.",
+                "Biri konuşunca sesi öne çıkar, müzik ve efektler geri çekilir; konuşma bitince geri gelirler.",
                 listOf(0, 3, 6), listOf("Kapalı", "Hafif", "Güçlü"),
                 { dialogue() }, { dialogue(it) }
             ),
@@ -1198,7 +1201,7 @@ class SettingsActivity : Activity() {
                 "Gece sesi",
                 "Patlamalar ve müzik kısılır, fısıltılar yükselir; gece sesi açıp kısmadan izlersin.",
                 listOf("off", "light", "medium", "strong"), listOf("Kapalı", "Hafif", "Orta", "Güçlü"),
-                { shown("night") { LeXiaNuvio.nightMode(this) } }, { night(it) }
+                { night() }, { night(it) }
             ),
             choice(
                 "Ses çıkışı",
@@ -1210,10 +1213,9 @@ class SettingsActivity : Activity() {
         )
     }
 
-    /** "Sinema sesi": the three below it together; true all on, false none, null some of them (as in the player). */
-    private fun cinemaSound(): Boolean? = listOf(prefs.playSpeakerMode, prefs.playSoundCharacter, dialogue() > 0).let { l ->
-        if (l.all { it }) true else if (l.none { it }) false else null
-    }
+    private val soundStyles = LeXiaSoundStyle.ALL
+    /** "Ses tarzı" now, as in the player; -1 for the viewer's own settings. */
+    private fun soundStyle(): Int = LeXiaSoundStyle.of(LeXiaSoundStyle.Mix(prefs.playSpeakerMode, prefs.playSoundCharacter, dialogue(), night()))
 
     private fun lookPage() = Page(
         "Görünüm", R.drawable.ic_brush, VIOLET,

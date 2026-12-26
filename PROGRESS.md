@@ -60,3 +60,8 @@ Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); he
 8. (Yapıldı) **Öğrenen "Girişi atla":** giriş zamanı bilinmeyen dizide elle atlanan yer öğrenilir, sonraki bölümde düğme çıkar; emin değilse çıkmaz.
 9. (Yapıldı) **Bir bölüm daha?:** sonraki bölüm kartında bitiş saati ("00.50'de biter").
 10. (Yapıldı) **Geri al:** "Bana önerme", "Listeden kaldır", "İzlendi say" sonrası cam kapsülde birkaç saniye "Geri al".
+
+## Oynatıcının sesi (26 Aralık, kullanıcı kabul etti; bu sırayla)
+
+1. OK tuşu, hatırlanan gecikme ve yükseltme, "Ses tarzı", LeXia Sinema Sesi: bitti. **TV'de henüz denenmedi.**
+2. Salon hissi (filmin türüne göre; konuşma kuru kalır) ve TV'nin sesi kapanınca Türkçe altyazı, açılınca gitmesi: yapılacak.

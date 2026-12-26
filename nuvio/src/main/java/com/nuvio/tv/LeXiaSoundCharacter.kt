@@ -30,9 +30,12 @@ import kotlin.math.min
  * the sound by 1 dB or so, which nobody hears. Someone speaking now stands 4 to 8 dB further before what is
  * around them, and "wide" opens the sides by 6. How loud all of it is, comes after ([LeXiaLoudness]).
  *
- * A few multiplications a sample on the final stereo PCM, no delay (Media3 would not account for
- * one), so nothing the TV feels. Sound sent on untouched to a sound system (passthrough) and more
- * than two channels are not processed. Levels are kept: what is raised is balanced, and a loud
+ * "LeXia Sinema Sesi" (26 Aralık): a film with more channels (5.1, 7.1) is mixed for the two speakers here
+ * ([LeXiaSurround]), its voices from their own channel, and goes on as the stereo sound the rest works on.
+ *
+ * A few multiplications a sample on the final PCM, no delay (Media3 would not account for one), so
+ * nothing the TV feels. Sound sent on untouched to a sound system (passthrough) is not processed,
+ * nor is any with every setting off ([ownMix]). Levels are kept: what is raised is balanced, and a loud
  * scene is held under full scale by turning it down for that moment, never cut or bent (24 Aralık:
  * the opened sides came after the limiter and were bent, up to 12 % of a loud scene was dirt).
  */
@@ -42,11 +45,18 @@ object LeXiaSoundCharacter {
     /** "TV hoparlörü modu" is on and films are heard from the TV's own speakers ([LeXiaSoundPath]). */
     @Volatile var speaker: Boolean = false
 
-    /** How much voices come up in a stereo film (dB, 0 as mixed); a 5.1 film has its own voice channel for it. */
+    /** How much voices come up (dB, 0 as mixed): their tones in a stereo film, their own channel in a 5.1 one. */
     @Volatile var voiceDb: Int = 0
 
-    /** The sound playing now is stereo in the file itself; not known: false, and voices stay as mixed. */
+    /** The sound playing now is stereo (or one channel) in the file itself; not known: false, and voices stay as mixed. */
     @Volatile var stereoSource: Boolean = false
+
+    /** The sound is worked on here ([LeXiaSoundPath]): what has more or fewer than two channels is mixed to two from its next beginning on. */
+    @Volatile var ownMix: Boolean = false
+
+    /** The sound playing is mixed here ([ownMix] when it began): so many channels of it; 0: it is not. */
+    @Volatile var mixes: Int = 0
+        private set
 
     /** "Sesi yükselt" now (dB), as the player has it; [LeXiaLoudness] makes it. */
     @Volatile var louderDb: Int = 0
@@ -86,6 +96,8 @@ object LeXiaSoundCharacter {
     /** What "Diyalog netleştirme" leaves of what is around someone who speaks: -3.5 dB, and "Güçlü" -7. */
     private const val STEP_BACK = 0.67f
     private const val STEP_FAR_BACK = 0.45f
+    /** "dialogue" helps the voices as "Diyalog netleştirme › Hafif" does, at least. */
+    private const val LEAST_DB = 3
 
     private fun stepBack(voiceDb: Int) = if (voiceDb >= 6) STEP_FAR_BACK else if (voiceDb > 0) STEP_BACK else 1f
 
@@ -123,16 +135,23 @@ object LeXiaSoundCharacter {
         private var shorts = ShortArray(0)
         private var m = FloatArray(0)
         private var s = FloatArray(0)
+        private val surround = LeXiaSurround()
+        /** The sound that begins is mixed to two channels. Told once: the TV's way out is opened for so many. */
+        private var folds = false
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-            if (inputAudioFormat.channelCount != 2) return AudioProcessor.AudioFormat.NOT_SET
-            return when (inputAudioFormat.encoding) {
-                C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> inputAudioFormat
+            val pcm = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+            val channels = inputAudioFormat.channelCount
+            folds = pcm && channels != 2 && channels in 1..8 && ownMix
+            mixes = if (folds) channels else 0
+            return when {
+                folds -> AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, inputAudioFormat.encoding)
+                pcm && channels == 2 -> inputAudioFormat
                 else -> AudioProcessor.AudioFormat.NOT_SET
             }
         }
 
-        override fun isActive(): Boolean = super.isActive() && (characterFor(mode) !== AS_MIXED || speaker || voiceDb > 0)
+        override fun isActive(): Boolean = super.isActive() && (folds || characterFor(mode) !== AS_MIXED || speaker || voiceDb > 0)
 
         /** Each step goes over the whole piece at once: several times lighter than sample by sample (24 Aralık). */
         override fun queueInput(inputBuffer: ByteBuffer) {
@@ -142,7 +161,7 @@ object LeXiaSoundCharacter {
             val mode = if (plain) "" else mode
             val speaker = speaker && !plain
             val voiceDb = if (plain) 0 else voiceDb
-            val output = replaceOutputBuffer(inputBuffer.remaining())
+            val channels = inputAudioFormat.channelCount
             val r = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 48000
             if (r != rate) {
                 rate = r
@@ -151,26 +170,74 @@ object LeXiaSoundCharacter {
                 lowCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / r).toFloat()
             }
             inputBuffer.order(ByteOrder.nativeOrder())
-            output.order(ByteOrder.nativeOrder())
             val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
-            val frameBytes = if (float) 8 else 4
-            val n = inputBuffer.remaining() / frameBytes
+            val sampleBytes = if (float) 4 else 2
+            val n = inputBuffer.remaining() / (sampleBytes * channels)
+            val output = replaceOutputBuffer(n * 2 * sampleBytes)
+            output.order(ByteOrder.nativeOrder())
+            if (n == 0) { inputBuffer.position(inputBuffer.limit()); output.flip(); return }
             if (m.size < n) { m = FloatArray(n); s = FloatArray(n) }
-            if (float) readFloat(inputBuffer, n) else read16(inputBuffer, n)
-            inputBuffer.position(inputBuffer.position() + n * frameBytes)
-            sense.hear(m, s, n, r)
+            if (channels != 2) readAll(inputBuffer, n, channels, float, r)
+            else if (float) readFloat(inputBuffer, n) else read16(inputBuffer, n)
+            // (Decoders give whole frames; a broken end is left out.)
+            inputBuffer.position(inputBuffer.limit())
+            val many = channels > 2
+            // Voices with a channel of their own are listened to there, before anything is over them.
+            val ownVoice = many && surround.ownVoice
+            sense.hear(if (ownVoice) surround.centre else m, s, n, r)
             val most = n / (LeXiaSpeakerTone.RAMP_S * r)
             // Forward at once, back slowly: what is around does not breathe between two sentences.
             talk += (sense.talk - talk).coerceIn(-most / 3, most)
+            val lift = if (mode == "dialogue") max(voiceDb, LEAST_DB) else voiceDb
             // A 5.1 film's voices are raised in its own voice channel; in stereo it is their tones that come up.
-            tone.set(r, speaker, if (!stereoSource) 0 else if (mode == "dialogue") max(voiceDb, 3) else voiceDb, mode == "wide", talk)
-            tone.run(m, s, n)
-            character(n, characterFor(mode), stepBack(voiceDb))
+            val tones = if (many) !ownVoice else stereoSource
+            tone.set(r, speaker, if (tones) lift else 0, mode == "wide", talk)
+            if (many) {
+                mix(n, mode, speaker, if (ownVoice) lift else 0, if (ownVoice) 1f else stepBack(voiceDb))
+                tone.run(m, s, n)
+            } else {
+                tone.run(m, s, n)
+                character(n, characterFor(mode), stepBack(voiceDb), 1f)
+            }
             hold(n)
             if (float) writeFloat(output, n) else write16(output, n)
-            output.position(n * frameBytes)
-            if (inputBuffer.hasRemaining()) output.put(inputBuffer)
+            output.position(n * 2 * sampleBytes)
             output.flip()
+        }
+
+        /**
+         * The film's channels to two. [lift]: "Diyalog netleştirme" for voices in a channel of their own, all
+         * around them steps back while they speak and is as mixed when they are done; [back]: what the sides give
+         * way when the voices are among them.
+         */
+        private fun mix(n: Int, mode: String, speaker: Boolean, lift: Int, back: Float) {
+            val around = 1f + (LeXiaSurround.back(lift) - 1f) * talk
+            character(n, if (lift > 0 && mode == "dialogue") AS_MIXED else characterFor(mode), back, around)
+            surround.join(
+                m, s, n,
+                voiceTo = 1f + (LeXiaSurround.up(lift) - 1f) * (LeXiaSpeakerTone.ALWAYS + (1f - LeXiaSpeakerTone.ALWAYS) * talk),
+                backTo = around * (1f + (back - 1f) * talk),
+                lowTo = if (speaker) LeXiaSurround.LOW else 0f,
+                wideTo = if (mode == "wide" || speaker) 1f else 0f
+            )
+        }
+
+        private fun readAll(from: ByteBuffer, n: Int, channels: Int, float: Boolean, rate: Int) {
+            val all = n * channels
+            // (Written back from as two channels, which are more than one.)
+            val room = max(all, 2 * n)
+            if (floats.size < room) floats = FloatArray(room)
+            if (shorts.size < room && !float) shorts = ShortArray(room)
+            val x = floats
+            if (float) {
+                from.asFloatBuffer().get(x, 0, all)
+                for (i in 0 until all) if (!x[i].isFinite()) x[i] = 0f
+            } else {
+                val y = shorts
+                from.asShortBuffer().get(y, 0, all)
+                for (i in 0 until all) x[i] = y[i] * (1f / PCM16)
+            }
+            surround.split(x, n, channels, rate, m, s)
         }
 
         private fun read16(from: ByteBuffer, n: Int) {
@@ -199,14 +266,14 @@ object LeXiaSoundCharacter {
             }
         }
 
-        /** The film's character: the middle, the side above the bass, and the level of both. */
-        private fun character(n: Int, to: Character, back: Float) {
-            val midTo = to.quiet.mid + (to.talk.mid - to.quiet.mid) * talk
+        /** The film's character: the middle, the side above the bass, and the level of both; [around]: of all of it. */
+        private fun character(n: Int, to: Character, back: Float, around: Float) {
+            val midTo = (to.quiet.mid + (to.talk.mid - to.quiet.mid) * talk) * around
             // Both ask what is around the voices to step back: the one that asks for more is followed, not both.
             val sideTalk = if (to === DIALOGUE) min(to.talk.side, back) else to.talk.side * back
             val sideQuiet = to.quiet.side * (1f - (1f - back) * LeXiaSpeakerTone.ALWAYS)
-            val sideTo = sideQuiet + (sideTalk - sideQuiet) * talk
-            val bassTo = to.quiet.bass + (to.talk.bass - to.quiet.bass) * talk
+            val sideTo = (sideQuiet + (sideTalk - sideQuiet) * talk) * around
+            val bassTo = (to.quiet.bass + (to.talk.bass - to.quiet.bass) * talk) * around
             if (mid == 1f && side == 1f && bass == 1f && midTo == 1f && sideTo == 1f && bassTo == 1f) return
             var a = mid
             var high = side
@@ -286,6 +353,7 @@ object LeXiaSoundCharacter {
             sense.reset()
             talk = 0f
             tone.reset()
+            surround.reset()
             limiter.reset()
             sides.reset()
             atRest = true
@@ -294,6 +362,8 @@ object LeXiaSoundCharacter {
         override fun onReset() {
             onFlush()
             mid = 1f; side = 1f; bass = 1f
+            if (folds) mixes = 0
+            folds = false
         }
     }
 

@@ -405,6 +405,34 @@ internal class MediaPlaybackStore(context: Context) {
         else preferences.edit().putLong("${key}_subdelay", delayMs).apply()
     }
 
+    /** "Ses gecikmesi" the viewer set for this film or series ([watchKey]) with a copy from [site] (ms); another site's copy has its own. */
+    fun soundDelayMs(watchKey: String, site: String): Int {
+        if (watchKey.isBlank()) return 0
+        val key = prefix(watchKey)
+        return if (preferences.getString("${key}_soundsite", "") == site) preferences.getInt("${key}_sounddelay", 0) else 0
+    }
+
+    fun saveSoundDelay(watchKey: String, site: String, delayMs: Int) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        if (delayMs == 0) preferences.edit().remove("${key}_sounddelay").remove("${key}_soundsite").apply()
+        else preferences.edit().putInt("${key}_sounddelay", delayMs).putString("${key}_soundsite", site).apply()
+    }
+
+    /** "Sesi yükselt" the viewer set for this film or series ([watchKey]), dB; 0: none. */
+    fun louderDb(watchKey: String): Int {
+        if (watchKey.isBlank()) return 0
+        val key = prefix(watchKey)
+        return preferences.getInt("${key}_louder", 0)
+    }
+
+    fun saveLouder(watchKey: String, db: Int) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        if (db == 0) preferences.edit().remove("${key}_louder").apply()
+        else preferences.edit().putInt("${key}_louder", db).apply()
+    }
+
     fun clear(mediaKey: String) {
         if (mediaKey.isBlank()) return
         val key = prefix(mediaKey)

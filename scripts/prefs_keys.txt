@@ -129,6 +129,9 @@ ${key}_duration long
 ${key}_position long
 ${key}_updated long
 ${key}_subdelay long
+${key}_sounddelay int
+${key}_soundsite text
+${key}_louder int
 ${key}_done bool
 ${key}_asidepos long
 ${key}_asidelen long

@@ -156,14 +156,18 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     val soundMore = remember { FocusRequester() }
     val subsMore = remember { FocusRequester() }
     var from by remember { mutableStateOf<FocusRequester?>(null) }
+    var fromDetails by remember { mutableStateOf(false) }
     LaunchedEffect(page) { if (page == PanelPage.LISTS) from?.take() }
     if (page != PanelPage.LISTS) androidx.compose.runtime.DisposableEffect(page) {
-        val back = { from = if (page == PanelPage.SOUND) soundMore else subsMore; page = PanelPage.LISTS }
+        val back = {
+            if (page == PanelPage.DETAILS) { fromDetails = true; page = PanelPage.SOUND }
+            else { from = if (page == PanelPage.SOUND) soundMore else subsMore; page = PanelPage.LISTS }
+        }
         LeXiaRemote.back = back
         onDispose { if (LeXiaRemote.back === back) LeXiaRemote.back = null }
     }
     // Its settings stay while the film's sound is taken up again ([com.nuvio.tv.LeXiaSoundNow]) and has no tracks for a moment.
-    val sounds = audio.isNotEmpty() || page == PanelPage.SOUND
+    val sounds = audio.isNotEmpty() || page == PanelPage.SOUND || page == PanelPage.DETAILS
     val toSubs = { runCatching { subsFirst.requestFocus() }; Unit }
     val toAudio = { if (audio.isNotEmpty()) runCatching { audioFirst.requestFocus() }; Unit }
 
@@ -178,7 +182,8 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     ) {
         if (sounds) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (page == PanelPage.SOUND) SoundSettings(uiState, onEvent, accent) else {
+                if (page == PanelPage.SOUND) SoundSettings(uiState, onEvent, accent, fromDetails) { page = PanelPage.DETAILS }
+                else if (page == PanelPage.DETAILS) SoundDetails(uiState, onEvent, accent) else {
                 Heading("SES")
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val chosenRow = audio.indexOfFirst { it.index == audioChosen }.coerceAtLeast(0)
@@ -209,7 +214,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
                     last = true,
                     focusRequester = soundMore,
                     onRight = toSubs,
-                    onClick = { page = PanelPage.SOUND },
+                    onClick = { fromDetails = false; page = PanelPage.SOUND },
                     onFocused = {}
                 )
                 }
@@ -281,7 +286,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     }
 }
 
-private enum class PanelPage { LISTS, SOUND, SUBTITLES }
+private enum class PanelPage { LISTS, SOUND, DETAILS, SUBTITLES }
 
 /** A setting on its line: ◀ ▶ change it at once, faster while held; OK puts it back as it was at first. */
 @Composable
@@ -312,86 +317,121 @@ private fun Hint(text: String) {
 private val NIGHT_NAMES = mapOf("off" to "Kapalı", "light" to "Hafif", "medium" to "Orta", "strong" to "Güçlü")
 private val DIALOGUE_STEPS = listOf(0 to "Kapalı", 3 to "Hafif", 6 to "Güçlü")
 
-private const val CINEMA_HINT = "TV hoparlörü, filme göre ses ve diyalog: üçünü birden açar. En iyi başlangıç."
 /** "Sesi yükselt" goes up by so much: one dB at a time nobody hears. */
 private const val LOUDER_STEP_DB = 2
 
 /**
- * The sound's settings in plain words, those this film and player have, all of Ayarlar › SİNEMA SESİ
- * among them (25 Aralık, the owner's wish): under the list, what the chosen line does.
+ * The sound's settings in plain words, those this film and player have (25 Aralık, the owner's wish): one line
+ * for all of it ("Ses tarzı"), what belongs to this film under it, and each setting alone in [SoundDetails].
  */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SoundSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color) {
+private fun androidx.compose.foundation.layout.ColumnScope.SoundSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color, fromDetails: Boolean, onDetails: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val now = com.nuvio.tv.LeXiaSoundNow
+    // The other player has no such work on its sound. (Not asked of the player playing: there is none
+    // for a moment while the film's sound is taken up again, and the lines went from under the remote.)
+    val worked = uiState.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
+    val first = remember { FocusRequester() }
+    val details = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { now.read(context) } } }
+    val night = now.night ?: uiState.nightMode
+    Heading("SES AYARLARI")
+    SoundHeard(uiState, worked, accent)
+    val style = com.nuvio.tv.LeXiaSoundStyle.ALL.getOrNull(now.style(night))
+    SoundLines(uiState, if (fromDetails && worked) details else first, style?.hint ?: com.nuvio.tv.LeXiaSoundStyle.OWN_HINT) { say ->
+        if (worked) {
+            StepRow("Ses tarzı", style?.name ?: com.nuvio.tv.LeXiaSoundStyle.OWN, accent, focus = first, first = true,
+                onOk = { now.style(context, night, 1) }, onHint = { say(null) }) {
+                now.style(context, night, it.coerceIn(-1, 1))
+            }
+            val any = now.any(now.night ?: uiState.nightMode, uiState.audioAmplificationDb)
+            StepRow("Farkı dinle", if (!any) "Ayar yok" else if (now.plain) "Ayarsız" else "Ayarlı", accent, onOk = { if (any) now.plain(!now.plain) },
+                onHint = { say("OK'ye her basışta filmi bir ayarsız, bir ayarlı duyarsın. Ayarların değişmez.") }) { if (any) now.plain(!now.plain) }
+        }
+        val gain = uiState.audioAmplificationDb
+        StepRow("Sesi yükselt", if (gain == 0) "Kapalı" else "+$gain", accent, focus = first.takeIf { !worked }, first = !worked,
+            onOk = { now.louder(context, (gain + LOUDER_STEP_DB).let { if (it > AUDIO_AMPLIFICATION_MAX_DB) 0 else it }, onEvent) },
+            onHint = { say("TV'nin sesi sonuna kadar açıkken bile kısık kalan filmler için. Bu film ya da dizi için hatırlanır.") }) {
+            now.louder(context, (gain + it.coerceIn(-1, 1) * LOUDER_STEP_DB).coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB), onEvent)
+        }
+        if (!worked) LouderAlways(uiState, onEvent, accent, say = say)
+        // Only where it is needed: the TV tells of another output, or the viewer has said otherwise.
+        if (worked && (now.place == com.nuvio.tv.LeXiaSoundPath.Place.OUTSIDE || now.saysSpeaker)) {
+            StepRow("Ses çıkışı", if (now.saysSpeaker) "TV hoparlörü" else "Kendiliğinden", accent, onOk = { now.speakerOut(context, !now.saysSpeaker) },
+                onHint = { say("TV, sesin bir ses sistemine gittiğini söylüyor. TV'nin kendi hoparlöründen dinliyorsan \"TV hoparlörü\" yap.") }) { now.speakerOut(context, it > 0) }
+        }
+        val delay = uiState.audioDelayMs
+        StepRow("Ses gecikmesi", signed(delay, "ms"), accent, last = !worked, onOk = { now.delay(0, onEvent) },
+            onHint = { say("Ses dudaklardan önce geliyorsa artır, sonra geliyorsa azalt. OK sıfırlar. Bu film ya da dizi için hatırlanır.") }) {
+            now.delay((delay + it * AUDIO_DELAY_STEP_MS).coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS), onEvent)
+        }
+        if (worked) MenuRow(label = "İnce ayar", accent = accent, compact = true, last = true, focusRequester = details, onClick = onDetails,
+            onFocused = { say("Hoparlör modu, filme göre ses, diyalog ve gece sesi tek tek.") })
+    }
+}
+
+/** "İnce ayar": what "Ses tarzı" sets as one, each on its own line. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SoundDetails(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val now = com.nuvio.tv.LeXiaSoundNow
     val first = remember { FocusRequester() }
-    var hint by remember { mutableStateOf(CINEMA_HINT) }
-    LaunchedEffect(Unit) { first.take() }
+    Heading("İNCE AYAR")
+    SoundHeard(uiState, true, accent)
+    SoundLines(uiState, first) { say ->
+        StepRow("TV hoparlörü modu", word(now.speaker), accent, focus = first, first = true, onOk = { now.speaker(context, !now.speaker) },
+            onHint = { say("Ses dolgunlaşır, konuşma netleşir; cızırdatan derin basın yerine duyulan bas gelir. Yalnızca TV hoparlöründe.") }) { now.speaker(context, it > 0) }
+        StepRow("Filme göre ses", word(now.character), accent, onOk = { now.character(context, !now.character) }, onHint = {
+            say("Ses filmin türüne uyar. Bu filmde " + when (now.film) {
+                "wide" -> "geniş, saran bir ses."
+                "dialogue" -> "konuşma öne çıkar."
+                else -> "ses olduğu gibi kalır."
+            })
+        }) { now.character(context, it > 0) }
+        val talk = DIALOGUE_STEPS.indexOfLast { now.dialogue >= it.first }.coerceAtLeast(0)
+        StepRow("Diyalog netleştirme", DIALOGUE_STEPS[talk].second, accent, onOk = { now.dialogue(context, DIALOGUE_STEPS[(talk + 1) % DIALOGUE_STEPS.size].first) },
+            onHint = { say("Biri konuşurken sesi öne gelir, müzik ve efektler geri çekilir; susunca geri gelirler.") }) {
+            now.dialogue(context, DIALOGUE_STEPS[(talk + it.coerceIn(-1, 1)).coerceIn(0, DIALOGUE_STEPS.lastIndex)].first)
+        }
+        val modes = com.nuvio.tv.data.local.NightMode.entries
+        val night = now.night ?: uiState.nightMode
+        val at = night.ordinal
+        StepRow("Gece sesi", NIGHT_NAMES[night.settingValue].orEmpty(), accent, onOk = { now.night(context, modes[(at + 1) % modes.size]) },
+            onHint = { say("Patlamalar kısılır, fısıltılar yükselir, konuşma yerinde kalır; duvardan geçen bas azalır.") }) {
+            val to = (at + it.coerceIn(-1, 1)).coerceIn(0, modes.lastIndex)
+            if (to != at) now.night(context, modes[to])
+        }
+        LouderAlways(uiState, onEvent, accent, last = true, say = say)
+    }
+}
+
+private fun word(on: Boolean) = if (on) "Açık" else "Kapalı"
+
+@Composable
+private fun LouderAlways(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color, last: Boolean = false, say: (String?) -> Unit) {
+    val kept = uiState.persistAudioAmplification
+    val turn = { onEvent(PlayerEvent.OnSetPersistAudioAmplification(!kept)) }
+    StepRow("Sonraki filmlerde de yükselt", word(kept), accent, last = last, onOk = turn,
+        onHint = { say("\"Sesi yükselt\" bütün filmlerde aynı olur. Kapalıyken her film ve dizi kendininkini hatırlar.") }) { if (kept != it > 0) turn() }
+}
+
+/** The lines of a page of sound settings, opened on [start], and under them what the chosen one does ([own]: what the one that says null does, as it changes). */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SoundLines(uiState: PlayerUiState, start: FocusRequester, own: String = "", content: @Composable (say: (String?) -> Unit) -> Unit) {
+    var hint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { start.take() }
     // The player takes the remote to the film as its controls go, and they go while the film's sound is
     // taken up again: it comes back to the line it was on.
     val lines = remember { FocusRequester() }
     var here by remember { mutableStateOf(true) }
     LaunchedEffect(here, uiState.showAudioOverlay) { if (!here && uiState.showAudioOverlay) lines.take() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { now.read(context) } } }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { now.plain(false) } }
-    // The other player has no such work on its sound. (Not asked of the player playing: there is none
-    // for a moment while the film's sound is taken up again, and the lines went from under the remote.)
-    val worked = uiState.internalPlayerEngine != com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER
-    Heading("SES AYARLARI")
-    SoundHeard(uiState, worked, accent)
-    Column(Modifier.weight(1f).focusRequester(lines).onFocusChanged { here = it.hasFocus }.focusRestorer(first).focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        fun word(on: Boolean) = if (on) "Açık" else "Kapalı"
-        if (worked) {
-            val all = now.cinema
-            StepRow("Sinema sesi", if (all == null) "Kısmen" else word(all), accent, focus = first, first = true, onOk = { now.cinema(context, all != true) }, onHint = { hint = CINEMA_HINT }) {
-                now.cinema(context, it > 0)
-            }
-            val any = now.any(uiState.nightMode, uiState.audioAmplificationDb)
-            StepRow("Farkı dinle", if (!any) "Ayar yok" else if (now.plain) "Ayarsız" else "Ayarlı", accent, onOk = { if (any) now.plain(!now.plain) },
-                onHint = { hint = "OK'ye her basışta filmi bir ayarsız, bir ayarlı duyarsın. Ayarların değişmez." }) { if (any) now.plain(!now.plain) }
-            StepRow("TV hoparlörü modu", word(now.speaker), accent, onOk = { now.speaker(context, !now.speaker) },
-                onHint = { hint = "Ses dolgunlaşır, konuşma netleşir; cızırdatan derin basın yerine duyulan bas gelir. Yalnızca TV hoparlöründe." }) { now.speaker(context, it > 0) }
-            StepRow("Filme göre ses", word(now.character), accent, onOk = { now.character(context, !now.character) }, onHint = {
-                hint = "Ses filmin türüne uyar. Bu filmde " + when (now.film) {
-                    "wide" -> "geniş, saran bir ses."
-                    "dialogue" -> "konuşma öne çıkar."
-                    else -> "ses olduğu gibi kalır."
-                }
-            }) { now.character(context, it > 0) }
-            val talk = DIALOGUE_STEPS.indexOfLast { now.dialogue >= it.first }.coerceAtLeast(0)
-            StepRow("Diyalog netleştirme", DIALOGUE_STEPS[talk].second, accent, onOk = { now.dialogue(context, 0) },
-                onHint = { hint = "Biri konuşurken sesi öne gelir, müzik ve efektler geri çekilir; susunca geri gelirler." }) {
-                now.dialogue(context, DIALOGUE_STEPS[(talk + it.coerceIn(-1, 1)).coerceIn(0, DIALOGUE_STEPS.lastIndex)].first)
-            }
-            val modes = com.nuvio.tv.data.local.NightMode.entries
-            StepRow("Gece sesi", NIGHT_NAMES[uiState.nightMode.settingValue].orEmpty(), accent, onOk = { now.night(context, modes[0], onEvent) },
-                onHint = { hint = "Patlamalar kısılır, fısıltılar yükselir, konuşma yerinde kalır; duvardan geçen bas azalır." }) {
-                val to = (uiState.nightMode.ordinal + it.coerceIn(-1, 1)).coerceIn(0, modes.lastIndex)
-                if (to != uiState.nightMode.ordinal) now.night(context, modes[to], onEvent)
-            }
-        }
-        val gain = uiState.audioAmplificationDb
-        StepRow("Sesi yükselt", if (gain == 0) "Kapalı" else "+$gain", accent, focus = first.takeIf { !worked }, first = !worked, onOk = { now.louder(context, 0, onEvent) },
-            onHint = { hint = "TV'nin sesi sonuna kadar açıkken bile kısık kalan filmler için. Gürültülü sahnede bozulmaz." }) {
-            now.louder(context, (gain + it.coerceIn(-1, 1) * LOUDER_STEP_DB).coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB), onEvent)
-        }
-        val kept = uiState.persistAudioAmplification
-        val turn = { onEvent(PlayerEvent.OnSetPersistAudioAmplification(!kept)) }
-        StepRow("Sonraki filmlerde de yükselt", word(kept), accent, onOk = turn, onHint = { hint = "Kapalıyken yükseltme yalnızca bu filmde kalır." }) { if (kept != it > 0) turn() }
-        // Only where it is needed: the TV tells of another output, or the viewer has said otherwise.
-        if (worked && (now.place == com.nuvio.tv.LeXiaSoundPath.Place.OUTSIDE || now.saysSpeaker)) {
-            StepRow("Ses çıkışı", if (now.saysSpeaker) "TV hoparlörü" else "Kendiliğinden", accent, onOk = { now.speakerOut(context, !now.saysSpeaker) },
-                onHint = { hint = "TV, sesin bir ses sistemine gittiğini söylüyor. TV'nin kendi hoparlöründen dinliyorsan \"TV hoparlörü\" yap." }) { now.speakerOut(context, it > 0) }
-        }
-        val delay = uiState.audioDelayMs
-        StepRow("Ses gecikmesi", signed(delay, "ms"), accent, last = true, onOk = { onEvent(PlayerEvent.OnSetAudioDelayMs(0)) },
-            onHint = { hint = "Ses dudaklardan önce geliyorsa artır, sonra geliyorsa azalt. OK sıfırlar." }) {
-            onEvent(PlayerEvent.OnSetAudioDelayMs((delay + it * AUDIO_DELAY_STEP_MS).coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)))
-        }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.nuvio.tv.LeXiaSoundNow.plain(false) } }
+    Column(Modifier.weight(1f).focusRequester(lines).onFocusChanged { here = it.hasFocus }.focusRestorer(start).focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        content { hint = it }
     }
     Line()
     // Two lines high whatever it says: the list above it does not move.
-    Box(Modifier.height(38.dp)) { Hint(hint) }
+    Box(Modifier.height(38.dp)) { Hint(hint ?: own) }
 }
 
 /**
@@ -415,7 +455,7 @@ private fun SoundHeard(uiState: PlayerUiState, worked: Boolean, accent: Color) {
             seen = pieces
         }
     }
-    val any = now.any(uiState.nightMode, uiState.audioAmplificationDb)
+    val any = now.any(now.night ?: uiState.nightMode, uiState.audioAmplificationDb)
     val toned = now.speaker || now.dialogue > 0
     val (good, text) = when {
         !worked -> null to "Öteki oynatıcı: yalnızca yükseltme ve gecikme var."

@@ -59,6 +59,7 @@ class LeXiaSoundCharacterTest {
         assertFalse(p.isActive)
     }
 
+    /** More channels only when the sound is worked on here ([LeXiaSurroundTest]). */
     @Test fun onlyStereoPcmIsTouched() {
         LeXiaSoundCharacter.mode = "wide"
         val six = LeXiaSoundCharacter.newProcessor()

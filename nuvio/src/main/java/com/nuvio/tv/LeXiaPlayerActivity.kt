@@ -150,6 +150,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 StartClock(viewModel)
                 StallWatch(viewModel)
                 SoundSource(viewModel)
+                KeptSound(viewModel)
                 FourK(viewModel)
                 FitScreen(viewModel)
                 SubtitleKeeper(viewModel)
@@ -619,7 +620,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             var looked = ""
             viewModel.uiState.collect { st ->
-                LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount == 2
+                LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount in 1..2
                 LeXiaSoundCharacter.louderDb = st.audioAmplificationDb
                 val file = st.currentStreamUrl.orEmpty()
                 if (file == looked || st.selectedAudioTrackIndex !in st.audioTracks.indices || st.serverAudioTracks.isNotEmpty()) return@collect
@@ -632,14 +633,43 @@ class LeXiaPlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(Unit) {
-            // The player starts every film with its voice channel as mixed and forgets the setting:
-            // it is given once, as soon as the player has set its own, so the sound begins at that
-            // level (given while it played, the voices jumped). What the viewer then picks stays.
+            // The player starts every film with its voice channel as mixed and forgets the setting: it is given
+            // once, as soon as the player has set its own ([LeXiaSoundPath.centreDb] says why).
             while (!viewModel.controller.hasInitializedCenterMixForSession) kotlinx.coroutines.delay(20)
             val db = LeXiaSoundPath.centreDb
             if (db > 0 && viewModel.uiState.value.centerMixLevelDb == 0) {
                 viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSetCenterMixLevelDb(db))
             }
+        }
+    }
+
+    /**
+     * "Ses gecikmesi" and "Sesi yükselt" as the viewer left them in this film or series (26 Aralık: both were
+     * forgotten with the film). The delay belongs to the site too: another one's copy has its lips elsewhere, so
+     * it is asked for again with every source chosen in here.
+     */
+    @androidx.compose.runtime.Composable
+    private fun KeptSound(viewModel: PlayerViewModel) {
+        LaunchedEffect(Unit) {
+            val c = viewModel.controller
+            while (!c.hasInitializedAudioAmplificationForSession) kotlinx.coroutines.delay(20)
+            // Kept for every film ("Sonraki filmlerde de yükselt"), that one is it.
+            val db = if (viewModel.uiState.value.persistAudioAmplification) 0 else record?.louderDb() ?: 0
+            if (db > 0) LeXiaSoundNow.startLouder(c, db)
+        }
+        LaunchedEffect(Unit) {
+            var of = ""
+            viewModel.uiState.collect { st ->
+                val url = st.currentStreamUrl.orEmpty()
+                if (url.isEmpty() || url == of) return@collect
+                of = url
+                record?.soundDelayMs(url)?.let { LeXiaSoundNow.startDelay(viewModel.controller, it) }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val keep = { url: String, delayMs: Int?, louderDb: Int? -> record?.keepSound(url, delayMs, louderDb); Unit }
+            LeXiaSoundNow.keep = keep
+            onDispose { if (LeXiaSoundNow.keep === keep) LeXiaSoundNow.keep = null }
         }
     }
 
@@ -1149,6 +1179,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        LeXiaSoundNow.keepNow()
         tellLeft()
         LeXiaCinema.playing = false
         if (fourK) wifi.hold(false)

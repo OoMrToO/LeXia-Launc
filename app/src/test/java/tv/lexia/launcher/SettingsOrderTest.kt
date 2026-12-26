@@ -192,18 +192,26 @@ class SettingsOrderTest {
         assertFalse(order[3] in prefs.hiddenRows)
     }
 
-    /** One button for the sound, the same three things as the player's own. */
-    @Test fun cinemaSoundTurnsAllOfItOn() {
+    /** One line for the sound, the same four styles as in the player. */
+    @Test fun theStyleOfTheSoundSetsAllOfIt() {
         goTo("Ses ve altyazı")
-        ok("Filme göre ses")
-        assertEquals("Bir kısmı açık", value(row("Sinema sesi").tag))
-        ok("Sinema sesi")
+        assertEquals("Filmdeki gibi", value(row("Ses tarzı").tag))
+        fun all() = listOf("Diyalog netleştirme", "TV hoparlörü modu", "Filme göre ses", "Gece sesi").map { value(row(it).tag) }
+        fun next(key: Int = KeyEvent.KEYCODE_DPAD_RIGHT) { press(row("Ses tarzı").also { it.requestFocus() }, key); idle() }
+        next()
+        assertEquals("Sinema", value(row("Ses tarzı").tag))
         assertTrue(prefs.playSpeakerMode && prefs.playSoundCharacter)
-        assertEquals("Hafif", value(row("Diyalog netleştirme").tag))
-        assertEquals("Açık", value(row("Sinema sesi").tag))
-        ok("Sinema sesi")
-        assertFalse(prefs.playSpeakerMode || prefs.playSoundCharacter)
-        assertEquals("Kapalı", value(row("Diyalog netleştirme").tag))
+        assertEquals(listOf("Hafif", "Açık", "Açık", "Kapalı"), all())
+        next()
+        assertEquals(listOf("Güçlü", "Açık", "Kapalı", "Kapalı"), all())
+        next()
+        assertEquals("Gece", value(row("Ses tarzı").tag))
+        assertEquals(listOf("Hafif", "Açık", "Kapalı", "Orta"), all())
+        ok("Filme göre ses")
+        assertEquals("Kendi ayarın", value(row("Ses tarzı").tag))
+        next()
+        assertEquals("Filmdeki gibi", value(row("Ses tarzı").tag))
+        assertEquals(listOf("Kapalı", "Kapalı", "Kapalı", "Kapalı"), all())
     }
 
     /** "Varsayılana döndür" means the whole page: the player keeps some of these in a store of its own. */
