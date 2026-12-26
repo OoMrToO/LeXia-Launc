@@ -355,6 +355,14 @@ def based_on(d):
     return [kind for kind, words in BASED.items() if names & words]
 
 
+def back_again(world, turkey):
+    """Turkey's day ([turkey]) is an old film's return to cinemas: it was out in the world over two years before."""
+    try:
+        return (datetime.date.fromisoformat(turkey) - datetime.date.fromisoformat(world)).days > 730
+    except ValueError:
+        return False
+
+
 def details_of(c):
     """Runtime, tagline, director, cast and similar films for the detail page."""
     try:
@@ -383,7 +391,7 @@ def details_of(c):
     for r in (d.get("release_dates") or {}).get("results") or []:
         if r.get("iso_3166_1") == "TR":
             dates = sorted(x.get("release_date", "")[:10] for x in r.get("release_dates") or [] if x.get("type") in (2, 3))
-            if dates:
+            if dates and not back_again(d.get("release_date") or "", dates[0]):
                 release = dates[0]
     # Where it streams in Turkey with a subscription ("Nerede izlenir"); names as people know them.
     tr_watch = ((d.get("watch/providers") or {}).get("results") or {}).get("TR") or {}
@@ -960,12 +968,19 @@ def platforms(today):
             remember(seen, found, complete, now, learning, old=lambda k: released(k) < year_ago)
             if nets:
                 seen["_net"] = "1"
-        got = []
+        got, announced = [], []
         for k, (kind, m) in found.items():
             if not usable(m):
                 continue
             added = seen.get(k, "")
             c = info(m, kind)
+            if c["release_date"] > now:
+                # In the catalog before its day (26 Aralık: a series of 6 Ocak "came yesterday").
+                if kind == "tv" and c["release_date"] <= ahead:
+                    announced.append(dict(c, added=c["release_date"]))
+                continue
+            if added and added[0] not in "~?":
+                added = max(added, c["release_date"])
             if added and added[0] not in "~?" and window <= added <= now:
                 c["added"] = added
                 got.append(c)
@@ -1001,7 +1016,7 @@ def platforms(today):
         out.extend(dict(c, provider=pname) for c in films + shows)
 
         # Announced: new seasons of its series, and new series of the platform's own channel.
-        soon = []
+        soon = list(announced)
         res = []
         for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
             try:
@@ -1031,7 +1046,7 @@ def platforms(today):
             except Exception:
                 res = []
             for m in res[:10]:
-                if usable(m) and m.get("first_air_date"):
+                if usable(m) and m.get("first_air_date") and all(c["id"] != m["id"] for c in announced):
                     c = info(m, "tv")
                     c["added"] = m["first_air_date"]
                     soon.append(c)
@@ -1353,6 +1368,8 @@ def entry(c, names, full):
         "logo": "",
     }
     if not full:
+        # A similar title: the film page asks for its story when it opens. (They were 1,6 of the list's 4 MB.)
+        del e["overview"]
         return e
     d = details_of(c)
     e["original_title"] = d.get("original_title", "")
@@ -1471,7 +1488,8 @@ def main():
         "top10tv": top_shows[:10],
         "top10_more": top_films[10:10 + RESERVE],
         "top10tv_more": top_shows[10:10 + RESERVE],
-        "cinema": [full(c) for c in playing],
+        # (An old film back in cinemas: the day of its return here, its first day in the other lists.)
+        "cinema": [dict(full(c), release=c["release_date"]) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
         # Each kind cut on its own: films first had all the places, series none (20 Aralık).

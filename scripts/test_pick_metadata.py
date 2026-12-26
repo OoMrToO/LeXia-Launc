@@ -1,6 +1,9 @@
+import datetime
+import json
 import unittest
 import os
 import sys
+import tempfile
 from datetime import date
 from unittest.mock import patch
 
@@ -214,6 +217,73 @@ class PickMetadataTest(unittest.TestCase):
         with patch.object(pick, "tmdb", return_value=detail):
             got = pick.details_of({"id": 9, "type": "movie"})
         self.assertEqual(["HBO Max", "Tabii"], got["where"])
+
+    def platforms_on(self, day, show, seen):
+        """One platform with [show] in its catalog, read on [day]; (arrived, coming)."""
+        providers = {"results": [{"provider_id": 119, "provider_name": "Amazon Prime Video", "display_priorities": {"TR": 1}}]}
+        def tmdb(path, **asked):
+            if path.startswith("watch/providers"):
+                return providers
+            # The platform's own channel announces it as well.
+            return {"results": [show] if "first_air_date.gte" in asked and show["first_air_date"] >= asked["first_air_date.gte"] else [],
+                    "networks": [{"id": 1024, "name": "Prime Video"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            memory = os.path.join(folder, "seen.json")
+            with open(memory, "w", encoding="utf-8") as f:
+                json.dump({"_v": pick.SEEN_VERSION, "Prime Video": dict({"_since": "2026-11-01", "_net": "1"}, **seen)}, f)
+            with patch.object(pick, "SEEN_FILE", memory), patch.object(pick, "tmdb_retry", side_effect=tmdb), \
+                    patch.object(pick, "NETWORKS", {"Prime Video": (("1024",), "prime")}), patch.object(pick, "networks_of", return_value="1024"), \
+                    patch.object(pick, "crawl", side_effect=lambda kind, *a, **k: ({f"tv-{show['id']}": ("tv", show)} if kind == "tv" else {}, True)):
+                return pick.platforms(datetime.datetime.combine(date.fromisoformat(day), datetime.time(9)))
+
+    def test_a_series_not_out_yet_is_coming_not_arrived(self):
+        # 26 Aralık: Sahil Güvenlik (6 Ocak) was in Prime Video's catalog and "came yesterday".
+        show = {"id": 248172, "name": "Sahil Güvenlik", "first_air_date": "2027-01-06", "poster_path": "/p.jpg",
+                "backdrop_path": "/b.jpg", "overview": "Var."}
+        seen = {"tv-248172": "2026-12-25"}
+        told = lambda titles: [(c["title"], c["provider"], c["added"]) for c in titles]
+        arrived, coming = self.platforms_on("2026-12-26", show, seen)
+        self.assertEqual([], told(arrived))
+        self.assertEqual([("Sahil Güvenlik", "Prime Video", "2027-01-06")], told(coming))
+        # On its day it has come, that day.
+        arrived, coming = self.platforms_on("2027-01-07", show, seen)
+        self.assertEqual([("Sahil Güvenlik", "Prime Video", "2027-01-06")], told(arrived))
+        self.assertEqual([], told(coming))
+
+    def test_a_title_already_out_comes_on_the_day_it_was_added(self):
+        show = {"id": 7, "name": "Dizi", "first_air_date": "2025-03-01", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "overview": "Var."}
+        arrived, coming = self.platforms_on("2026-12-26", show, {"tv-7": "2026-12-25"})
+        self.assertEqual((["2026-12-25"], []), ([c["added"] for c in arrived], coming))
+
+    def release_of(self, world, turkey, c=None):
+        """What the list says of a film out in the world on [world] and in Turkey's cinemas on [turkey]."""
+        c = c or pick.info({"id": 744, "title": "Film", "release_date": world}, "movie")
+        rows = [{"iso_3166_1": "TR", "release_dates": [{"type": 3, "release_date": f"{turkey}T00:00:00.000Z"}]}]
+        with patch.object(pick, "tmdb", return_value={"release_date": world, "release_dates": {"results": rows}}), \
+                patch.object(pick, "trailers_of", return_value=[]), patch.object(pick, "logo_of", return_value=""):
+            return pick.entry(c, {}, True)["release"]
+
+    def test_an_old_film_back_in_cinemas_is_not_new(self):
+        # 26 Aralık (TV): Top Gun (1986) stood first in "Yeni çıkanlar"; TMDB's only Turkish day is its return, 15 Mayıs 2026.
+        self.assertEqual("1986-05-16", self.release_of("1986-05-16", "2026-05-15"))
+        self.assertEqual("2022-08-11", self.release_of("2022-08-11", "2026-10-09"))
+        # One that came to Turkey later than elsewhere keeps its Turkish day.
+        self.assertEqual("2026-05-22", self.release_of("2025-09-04", "2026-05-22"))
+        self.assertEqual("2003-02-28", self.release_of("2002-05-24", "2003-02-28"))
+        # In cinemas now, or on its way there, the day is that of the return.
+        back = dict(pick.info({"id": 744, "title": "Film", "release_date": "1986-05-16"}, "movie"), release_date="2027-01-15")
+        self.assertEqual("2027-01-15", self.release_of("1986-05-16", "2027-01-15", back))
+
+    def test_similar_titles_come_without_their_story(self):
+        # They were 1,6 of the list's 4 MB; the film page asks for the story when it opens.
+        near = {"id": 9, "title": "Benzer", "overview": "Uzun bir özet.", "backdrop_path": "/b.jpg", "poster_path": "/p.jpg", "release_date": "2020-01-01"}
+        c = pick.info({"id": 5, "title": "Film", "overview": "Filmin özeti.", "release_date": "2024-01-01"}, "movie")
+        with patch.object(pick, "tmdb", return_value={"recommendations": {"results": [near]}}), \
+                patch.object(pick, "trailers_of", return_value=[]), patch.object(pick, "logo_of", return_value=""):
+            e = pick.entry(c, {}, True)
+        self.assertEqual("Filmin özeti.", e["overview"])
+        self.assertEqual(["Benzer"], [s["title"] for s in e["similar"]])
+        self.assertNotIn("overview", e["similar"][0])
 
     def test_digital_releases_use_exact_future_turkish_type_four_date(self):
         calls = []

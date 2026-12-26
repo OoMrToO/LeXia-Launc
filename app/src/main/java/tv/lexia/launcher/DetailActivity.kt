@@ -28,6 +28,8 @@ class DetailActivity : Activity() {
         @androidx.annotation.VisibleForTesting
         internal var episodeSource: ((Pick) -> List<MediaEpisode>)? = null
 
+        private const val NO_STORY = "Bu yapımın Türkçe özeti yok."
+
         /** The page is drawn first; then its sources are looked for. */
         private const val READY_SOURCES_MS = 1_200L
         /** A scene stays this long; the next one comes in over [SCENE_FADE]. */
@@ -412,7 +414,8 @@ class DetailActivity : Activity() {
             if (filmAccent != 0) ep.setTextColor(barColor())
             top.addView(ep, ui.ll(w, w, top = 14))
         }
-        if (film.overview.isNotBlank()) {
+        storyWaits = film.overview.isBlank() && incomplete()
+        if (film.overview.isNotBlank() || storyWaits) {
             // The story at a comfortable reading width (about 70 letters a line), three lines; OK opens it.
             // Resting, it is plain text over the shade; chosen, the white plate with dark text, as everywhere.
             val story = ui.text(film.overview, 22, C.TEXT, 400)
@@ -448,6 +451,11 @@ class DetailActivity : Activity() {
             }
             // The plate's padding sits outside the words: they line up with the name above.
             top.addView(story, ui.ll(w, w, left = -20, top = 22 - 12))
+            // On its way: its lines are kept free, so the buttons below do not jump when it comes.
+            if (storyWaits) {
+                story.minLines = 3
+                story.visibility = View.INVISIBLE
+            }
         }
         val buttons = ui.hbox()
         heroButtons = buttons
@@ -524,8 +532,7 @@ class DetailActivity : Activity() {
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
         // Or one Gemini was not asked about yet (Smart): its Turkish summary and family note, once.
-        if ((film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) ||
-                (Smart.enabled && Smart.get(film) == null)) && film.id > 0) completeFromTmdb()
+        if (storyWaits || incomplete()) completeFromTmdb()
         // Everything but where the story comes from (Listem, older records): that alone.
         else if (film.based == null && film.id > 0 && !Fx.lite) completeFromTmdb(originsOnly = true)
         dozeBtn = act("Uyuduğun yer", R.drawable.ic_history) { wakeUp() }
@@ -1248,7 +1255,7 @@ class DetailActivity : Activity() {
         body.gravity = Gravity.TOP
         // The two begin on one line: each word's own space above it is another size.
         body.isBaselineAligned = false
-        val story = ui.text(film.overview.ifBlank { "Bu yapımın Türkçe özeti yok." }, 22, Color.argb(225, 255, 255, 255), 400)
+        val story = ui.text(film.overview.ifBlank { if (storyWaits) "" else NO_STORY }, 22, Color.argb(225, 255, 255, 255), 400)
         aboutStory = story
         story.setLineSpacing(0f, 1.3f)
         body.addView(story, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
@@ -1616,6 +1623,31 @@ class DetailActivity : Activity() {
         if (shownSeason != number) return
         renderEpisodes()
         if (seasonChosen) showSeason(number)
+    }
+
+    /** The film came without what TMDB (or Gemini) can add to it: asked for as the page opens. */
+    private fun incomplete() = film.id > 0 &&
+        (film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) || (Smart.enabled && Smart.get(film) == null))
+
+    /** The film came without its story (a similar one of the day's list), and the answer is not here yet. */
+    private var storyWaits = false
+
+    /** The answer is here: the story fades into its place, or the page says there is none. */
+    private fun storyAnswered() {
+        if (!storyWaits) return
+        storyWaits = false
+        aboutStory?.text = film.overview.ifBlank { NO_STORY }
+        val v = storyView ?: return
+        v.minLines = 0
+        if ((storyText ?: film.overview).isBlank()) {
+            v.visibility = View.GONE
+            return
+        }
+        tellStory()
+        v.visibility = View.VISIBLE
+        if (Fx.lite) return
+        v.alpha = 0f
+        v.animate().alpha(1f).setDuration(220).start()
     }
 
     private var storyView: TextView? = null
@@ -2460,24 +2492,29 @@ class DetailActivity : Activity() {
             val full = if (originsOnly) (try { TmdbDiscover.origins(before) } catch (e: Exception) { null } ?: before)
             else (try { TmdbDiscover.complete(before) } catch (e: Exception) { null } ?: before)
                 .let { try { TmdbDiscover.learn(it) } catch (e: Exception) { it } }
-            if (full === before) return@Thread
             runOnUiThread {
-                if (isFinishing || isDestroyed || film !== before) return@runOnUiThread
-                film = full
-                for ((line, genres) in factLines) full.details(genres).let { if (line.text.toString() != it) line.text = it }
-                showOriginalName()
-                showStoryNotes()
-                // What Gemini added: the summary under "Hakkında" and the family note beside it.
-                if (before.overview.isBlank() && full.overview.isNotBlank()) aboutStory?.text = full.overview
-                if (::aboutFacts.isInitialized) addFamilyNote()
-                if (full.trailer.isNotEmpty()) {
-                    trailerBtn.visibility = View.VISIBLE
-                    syncIntro()
-                    queuePageTrailer()
-                }
-                updateTonight()
+                if (full !== before) completed(before, full)
+                else if (!isFinishing && !isDestroyed && film === before) storyAnswered()
             }
         }.start()
+    }
+
+    /** [completeFromTmdb]'s answer: [full], for the page of [before]. */
+    private fun completed(before: Pick, full: Pick) {
+        if (isFinishing || isDestroyed || film !== before) return
+        film = full
+        for ((line, genres) in factLines) full.details(genres).let { if (line.text.toString() != it) line.text = it }
+        showOriginalName()
+        showStoryNotes()
+        // What Gemini added: the summary under "Hakkında" and the family note beside it.
+        storyAnswered()
+        if (::aboutFacts.isInitialized) addFamilyNote()
+        if (full.trailer.isNotEmpty()) {
+            trailerBtn.visibility = View.VISIBLE
+            syncIntro()
+            queuePageTrailer()
+        }
+        updateTonight()
     }
 
     private lateinit var trailerStage: FrameLayout

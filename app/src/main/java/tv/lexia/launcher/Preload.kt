@@ -43,6 +43,9 @@ object Preload {
         return (try { TmdbDiscover.complete(p) } catch (_: Exception) { null })?.also { full.put(p.key, it) } ?: p
     }
 
+    /** The story of [p], asked of TMDB when it came without one: a similar film of the day's list (network: not on the main thread). */
+    internal fun story(p: Pick): String = p.overview.ifBlank { whole(p).overview }
+
     private fun go(app: android.content.Context, p: Pick, width: Int) {
         if (!busy.compareAndSet(false, true)) return
         Thread {

@@ -237,3 +237,4 @@ rowsByHand bool
 seriesHabit bool
 kindRecord text
 blocked_until long
+whole bool

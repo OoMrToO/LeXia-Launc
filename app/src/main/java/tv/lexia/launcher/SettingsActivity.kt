@@ -895,7 +895,7 @@ class SettingsActivity : Activity() {
                         .joinToString("  ·  ").ifEmpty { "Hepsi" }
                 }),
             sub("Listelerin ve yedeği", "Listem, izlediklerin ve hatırlatmaların; hepsini bir kodla yedekle.", { listsPage() },
-                value = { if (Backup.code(this) == null) "Yedek yok" else "Yedekleniyor" }),
+                value = { Backup.state(this) }),
 
             Header("TV VE LEXIA"),
             sub("Açılış ve kumanda", "TV açılınca ne gelsin; Ana Sayfa tuşu ve renkli tuşlar ne açsın.", { startPage() },
@@ -2033,7 +2033,8 @@ class SettingsActivity : Activity() {
     private fun showBackupCode() {
         val code = Backup.code(this) ?: return
         val at = Backup.lastAt(this)
-        val last = if (at == 0L) "Henüz gönderilmedi" else "Son yedek: " + java.text.SimpleDateFormat("d MMMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(at))
+        val last = if (at == 0L) "Henüz gönderilmedi" else "Son yedek: " + java.text.SimpleDateFormat("d MMMM HH:mm", java.util.Locale("tr", "TR")).format(java.util.Date(at)) +
+            if (Backup.whole(this)) "" else " (izlediklerin hariç)"
         Dialogs.list(
             this, code, listOf("Tamam" to "", "Şimdi yedekle" to last),
             subtitle = "Bu kodu bir yere yaz; başka bir TV'de “Yedekten geri yükle”ye girince listelerin, takip ettiklerin, kaldığın yerler, izlediklerin ve kaynak depoların geri gelir. LeXia 3 ay hiç açılmazsa yedek silinir.",
@@ -2041,7 +2042,7 @@ class SettingsActivity : Activity() {
         ) { i ->
             if (i == 1) Thread {
                 val ok = Backup.upload(this)
-                runOnUiThread { Glass.toast(this, if (ok) "Yedeklendi" else "Yedeklenemedi; internet bağlantısını kontrol et") }
+                runOnUiThread { Glass.toast(this, if (!ok) "Yedeklenemedi; internet bağlantısını kontrol et" else if (Backup.whole(this)) "Yedeklendi" else "Yedeklendi, ama izlediklerin sığmadı") }
             }.start()
         }
     }

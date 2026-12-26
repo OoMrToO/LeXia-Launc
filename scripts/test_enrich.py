@@ -1,3 +1,4 @@
+import datetime
 import io
 import json
 import os
@@ -251,6 +252,69 @@ class TopTenTest(unittest.TestCase):
         d = {"top10": self.row("movie", 8)}
         self.run_day(d, {})
         self.assertEqual(8, len(d["top10"]))
+
+
+class WrongVerdictTest(unittest.TestCase):
+    """What the check takes off by mistake (26 Aralık: Harry Potter dizisi "film" diye her gün Top 10'dan düştü)."""
+    def tearDown(self):
+        enrich.gemini = GEMINI
+
+    def row(self, kind, n, **more):
+        return [dict({"type": kind, "id": i, "title": f"{kind} {i}"}, **more) for i in range(1, n + 1)]
+
+    def test_a_series_is_not_taken_off_for_being_a_film(self):
+        cache = {"chk:top10tv:tv:1": {"ok": False, "why": "Dizi satırında film yer alamaz"},
+                 "chk:top10tv:tv:2": {"ok": False, "why": "Çocuk programı"}}
+        d = {"top10tv": self.row("tv", 10)}
+        self.assertEqual(1, enrich.apply_check(d, cache, "2026-12-26")[0])
+        self.assertEqual([1] + list(range(3, 11)), [x["id"] for x in d["top10tv"]])
+
+    def test_a_film_is_not_taken_off_for_being_a_series(self):
+        cache = {"chk:top10:movie:1": {"ok": False, "why": "Film satırında dizi olmaz"}}
+        d = {"top10": self.row("movie", 10)}
+        self.assertEqual(0, enrich.apply_check(d, cache, "2026-12-26")[0])
+
+    def test_an_old_series_with_a_new_season_ahead_stays_in_coming(self):
+        cache = {f"chk:platform_soon:tv:{i}": {"ok": False, "why": "Yıllar önce yayınlanmış dizi"} for i in (1, 2)}
+        d = {"platform_soon": self.row("tv", 10, release="2018-10-16", added="2027-01-06", season=9)}
+        # Its day has come: what was said of it counts again.
+        d["platform_soon"][1]["added"] = "2026-12-26"
+        self.assertEqual(1, enrich.apply_check(d, cache, "2026-12-26")[0])
+        self.assertEqual([1] + list(range(3, 11)), [x["id"] for x in d["platform_soon"]])
+
+    def test_gemini_is_told_of_the_season_that_is_coming(self):
+        sent = []
+        enrich.gemini = lambda rows, prompt=None, schema=None: sent.extend(rows) or []
+        enrich.check({"platform_soon": self.row("tv", 1, added="2027-01-06", season=9), "top10": self.row("movie", 1)}, {}, "2026-12-26")
+        self.assertEqual("9. sezon, 2027-01-06", next(r for r in sent if "platform_soon" in r["id"])["coming"])
+        self.assertNotIn("coming", next(r for r in sent if "top10" in r["id"]))
+
+    def test_a_title_taken_off_is_asked_about_again_after_a_week(self):
+        d = {"top10tv": self.row("tv", 1)}
+        say = lambda fits: lambda rows, prompt=None, schema=None: [
+            {"id": r["id"], "fits": fits, "sure": True, "reason": "" if fits else "Çocuk programı", "cert": ""} for r in rows]
+        cache = {}
+        enrich.gemini = say(False)
+        self.assertEqual(1, enrich.check(d, cache, "2026-12-26"))
+        enrich.gemini = lambda rows, prompt=None, schema=None: self.fail("sordu")
+        self.assertEqual(0, enrich.check(d, cache, "2027-01-01"))
+        enrich.gemini = say(True)
+        self.assertEqual(1, enrich.check(d, cache, "2027-01-02"))
+        self.assertTrue(cache["chk:top10tv:tv:1"]["ok"])
+
+    def test_a_verdict_from_before_is_asked_about_at_once_and_stands_until_answered(self):
+        d = {"top10tv": self.row("tv", 1)}
+        cache = {"chk:top10tv:tv:1": {"ok": False, "why": "x", "c": "", "seen": "2026-12-25"}}
+        self.assertEqual(0, enrich.check(d, cache, "2026-12-26", ask=False))
+        self.assertEqual((False, "2026-12-26"), (cache["chk:top10tv:tv:1"]["ok"], cache["chk:top10tv:tv:1"]["seen"]))
+        enrich.gemini = lambda rows, prompt=None, schema=None: [{"id": r["id"], "fits": True, "sure": False, "reason": "", "cert": ""} for r in rows]
+        self.assertEqual(1, enrich.check(d, cache, "2026-12-26"))
+        self.assertTrue(cache["chk:top10tv:tv:1"]["ok"])
+
+    def test_the_day_is_turkeys(self):
+        # The night run (00:07 in Turkey) is still yesterday in UTC: what came out that day was "çıkmamış".
+        at = datetime.datetime(2026, 12, 25, 21, 7, tzinfo=datetime.timezone.utc)
+        self.assertEqual(datetime.date(2026, 12, 26), enrich.turkish_day(at))
 
 
 class LooksWaitTest(unittest.TestCase):
