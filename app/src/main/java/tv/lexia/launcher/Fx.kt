@@ -310,6 +310,12 @@ object Fx {
     /** Light mode: skip the heavier touches (tilt, light sweep, blur) on slower TVs. */
     @Volatile var lite = false
 
+    /**
+     * [lite] only because the page on screen was measured slow ([Smooth]), not the owner's choice nor a page that
+     * closed LeXia: what stops by itself when it runs badly ([OpenPoster]) stays on (26 Aralık).
+     */
+    @Volatile var slowOnly = false
+
     /** Last weather shown on the home screen, for previews elsewhere. */
     @Volatile var weatherTemp = ""
     @Volatile var weatherIcon = 0

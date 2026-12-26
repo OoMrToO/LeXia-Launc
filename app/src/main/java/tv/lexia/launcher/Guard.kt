@@ -84,12 +84,16 @@ object Guard {
     }
 
     /** [name] crashed twice in two weeks: it opens light. */
-    fun fragile(ctx: Context, name: String): Boolean = try {
-        val a = org.json.JSONObject(store(ctx).getString("pageCrashes", "{}") ?: "{}").optJSONArray(name)
+    fun fragile(ctx: Context, name: String): Boolean = name in fragilePages(ctx)
+
+    fun fragilePages(ctx: Context): List<String> = try {
+        val o = org.json.JSONObject(store(ctx).getString("pageCrashes", "{}") ?: "{}")
         val now = System.currentTimeMillis()
-        a != null && (0 until a.length()).count { now - a.optLong(it) < PAGE_MS } >= 2
+        o.keys().asSequence().filter { name ->
+            o.optJSONArray(name)?.let { a -> (0 until a.length()).count { now - a.optLong(it) < PAGE_MS } >= 2 } == true
+        }.toList()
     } catch (e: Exception) {
-        false
+        emptyList()
     }
 
     /** From the crash handler: written at once (commit), the process is about to end. */
