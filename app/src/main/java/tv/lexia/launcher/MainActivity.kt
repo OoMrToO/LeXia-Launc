@@ -451,6 +451,11 @@ class MainActivity : Activity() {
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable {
         holdReleaseQueued = false
+        // A menu or a window left open: LeXia's screensaver over it, not the TV's (kullanıcı, 26 Aralık).
+        if (!idle && saverHasFilms()) {
+            if (PageSaver.showable().isEmpty()) PageSaver.films = picks
+            if (PageSaver.showable().isNotEmpty()) return@Runnable PageSaver.open(this)
+        }
         holdLet = true
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -4545,19 +4550,24 @@ class MainActivity : Activity() {
 
     private fun idleOff() = handler.removeCallbacks(idleTimer)
 
+    private fun saverHasFilms() = prefs.saverMin > 0 && prefs.showPicks && picks.isNotEmpty()
+
     private fun enterIdle(force: Boolean = false) {
         if (idle || updateWall != null) return
         if (menu != null || moving != null || (!force && !hasWindowFocus()) || picks.isEmpty() || !prefs.showPicks) {
             resetIdle()
-            // No screensaver to show (no films yet, "Günün filmleri" off, a menu left open): the
-            // screen is not held on for ever either. After the screensaver's own while, the TV's
-            // sleep setting has its say again, once per quiet spell.
-            if (prefs.saverHoldMin > 0 && !holdReleaseQueued) {
+            // No screensaver to show (no films yet, "Günün filmleri" off): the screen is not held on
+            // for ever either. After a while the TV's sleep setting has its say again, once per quiet
+            // spell. A menu left open gets LeXia's screensaver over it.
+            if (prefs.saverHoldMin != 0 && !holdReleaseQueued) {
                 holdReleaseQueued = true
-                handler.postDelayed(holdRelease, prefs.saverHoldMin * 60000L)
+                handler.postDelayed(holdRelease, if (saverHasFilms()) PageSaver.LEFT_OPEN_MS else PageSaver.emptyHoldMin(prefs) * 60000L)
             }
             return
         }
+        // The menu closed by itself meanwhile: its own release does not come in the screensaver's middle.
+        handler.removeCallbacks(holdRelease)
+        holdReleaseQueued = false
         stopHeroTrailer()
         if (::peek.isInitialized) peek.pause()
         idle = true

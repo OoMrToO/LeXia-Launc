@@ -90,7 +90,7 @@ class SaverActivity : Activity() {
         shade.set(0 until shade.size, 0f)
         stage.addView(shade, FrameLayout.LayoutParams(-1, -1))
         // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
-        val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity")
+        val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity") || intent.getBooleanExtra(STILL, false)
         val lasts = if (noTrailers) 0L else SaverTurn.lasts(prefs.saverStyle, 30 * 60_000L)
         turn = if (prefs.saverStyle == "mix") SaverTurn() else null
         trailer = if (lasts > 0) HeroTrailer(this, film).also { t ->
@@ -467,5 +467,10 @@ class SaverActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         trailer?.release()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Pictures only: a film or a trailer is paused under it ([PageSaver]). */
+        const val STILL = "still"
     }
 }

@@ -1758,9 +1758,9 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Açık kalma süresi",
-                "Bu süre dolunca ekranı TV'ye bırakır: TV kendi ekran koruyucusunu açar ya da uykuya geçer.",
-                listOf(15, 30, 60, 120, -1, 0),
-                listOf("15 dk", "30 dk", "1 saat", "2 saat", "Kumandaya basılana kadar", "TV ayarına bırak"),
+                "Kumandaya basılana kadar: hep LeXia'nınki kalır. Süre seçersen, dolunca ekran TV'ye kalır: TV kendi ekran koruyucusunu açar ya da uykuya geçer.",
+                listOf(-1, 15, 30, 60, 120, 0),
+                listOf("Kumandaya basılana kadar", "15 dk", "30 dk", "1 saat", "2 saat", "TV ayarına bırak"),
                 { prefs.saverHoldMin }, { prefs.saverHoldMin = it }, off = { off() }
             ),
             Row(

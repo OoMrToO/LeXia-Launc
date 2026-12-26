@@ -520,4 +520,40 @@ class PlayerKeysTest {
         assertTrue(st.until(3000) { st.text("Bu kaynak açılmadı") == null })
         assertTrue("the film is seen again", st.until(3000) { brightest() > 90 })
     }
+
+    /**
+     * A film left paused got Google's screensaver (kullanıcı, 26 Aralık). LeXia's pause screen has its time, then
+     * LeXia's screensaver comes, pictures only; the film stands where it was after it, still paused.
+     */
+    @Test fun leXiasScreensaverComesOverAPausedFilm() {
+        val saver = PageSaver::class.java
+        fun look(quietMin: Int): android.content.Intent? {
+            saver.getDeclaredField("quietSince").apply { isAccessible = true }.setLong(PageSaver, android.os.SystemClock.uptimeMillis() - quietMin * 60_000L)
+            saver.getDeclaredMethod("start").apply { isAccessible = true }.invoke(PageSaver)
+            return org.robolectric.Shadows.shadowOf(st.page).nextStartedActivity
+        }
+        PageSaver.films = listOf(Pick("Dune", "", "", "/b.jpg", "", "", "", 8.0, "2021", listOf("Bilim Kurgu"), 155))
+        try {
+            PageSaver.resumed(st.page)
+            assertEquals("over a film that plays", null, look(90))
+            st.key(OK)
+            assertTrue("never paused", st.until(20_000) { !st.now.isPlaying && st.now.showPauseOverlay })
+            assertFalse(st.page.pictureMoves)
+            val held = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            assertTrue("the TV's own may come", st.page.window.attributes.flags and held != 0)
+            assertEquals("the pause screen's time is not over", null, look(40))
+            val open = look(47)
+            assertEquals(SaverActivity::class.java.name, open?.component?.className)
+            assertTrue(open!!.getBooleanExtra(SaverActivity.STILL, false))
+            val from = at()
+            PageSaver.paused(st.page); st.away(); st.step(300); st.back(); PageSaver.resumed(st.page); st.step(600)
+            assertFalse("the film went on by itself", st.now.isPlaying)
+            assertEquals("the place was lost", from.toDouble(), at().toDouble(), 1_000.0)
+            st.key(OK)
+            assertTrue("it does not go on", st.until(10_000) { st.now.isPlaying })
+        } finally {
+            PageSaver.paused(st.page)
+            PageSaver.films = emptyList()
+        }
+    }
 }
