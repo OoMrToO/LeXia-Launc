@@ -27,7 +27,11 @@ class MuteSubtitleTest {
     private val turkish = Subtitle("1", "http://127.0.0.1:9/tr.srt", "tr", "Ek", null)
     private val english = Subtitle("2", "http://127.0.0.1:9/en.srt", "en", "Ek", null)
 
+    /** The add-ons' own subtitles stay out: the build machine reaches the real ones when another test left them on. */
+    private val source = com.nuvio.tv.LeXiaNuvio.subtitleSource
+
     private fun play(film: String) {
+        com.nuvio.tv.LeXiaNuvio.subtitleSource = null
         st = PlayerStage(Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888), film = File(javaClass.getResource("/oynatma/$film")!!.toURI()))
         assertTrue("the film never played", st.plays())
     }
@@ -39,11 +43,18 @@ class MuteSubtitleTest {
         volume(7)
     }
 
-    @After fun close() { if (::st.isInitialized) { volume(7); st.close() } }
+    @After fun close() {
+        if (::st.isInitialized) { volume(7); st.close() }
+        com.nuvio.tv.LeXiaNuvio.subtitleSource = source
+    }
 
     private fun volume(to: Int) {
-        st.page.applicationContext.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, to, 0)
-        st.page.sendBroadcast(Intent("android.media.VOLUME_CHANGED_ACTION").putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC))
+        val am = st.page.applicationContext.getSystemService(AudioManager::class.java)
+        val was = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, to, 0)
+        // As Android tells it.
+        st.page.sendBroadcast(Intent("android.media.VOLUME_CHANGED_ACTION").putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC)
+            .putExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", was).putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", to))
         st.step(900)
     }
 

@@ -121,7 +121,10 @@ internal class LeXiaSilence(context: Context, private val scope: CoroutineScope)
     private val told = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val of = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC)
-            if (of == AudioManager.STREAM_MUSIC) look()
+            if (of != AudioManager.STREAM_MUSIC) return
+            // Turned off before it was ever asked, as the film began: the TV itself says there was more.
+            if (LEVELS.any { i.getIntExtra(it, 0) > 0 }) moves = true
+            look()
         }
     }
 
@@ -152,5 +155,9 @@ internal class LeXiaSilence(context: Context, private val scope: CoroutineScope)
         am.isStreamMute(AudioManager.STREAM_MUSIC) || none && moves
     }.getOrDefault(false)
 
-    private companion object { const val REST_MS = 300L }
+    private companion object {
+        const val REST_MS = 300L
+        /** The volume before and now, as the TV tells them with a change. */
+        val LEVELS = listOf("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", "android.media.EXTRA_VOLUME_STREAM_VALUE")
+    }
 }
