@@ -412,28 +412,21 @@ class PickMetadataTest(unittest.TestCase):
         got, _ = told({"_films": "1", "movie-1": ""}, [self.FILM, new])
         self.assertEqual({"Apple TV+": "2026-12-26"}, got["Yeni Apple Filmi"])
 
-    def test_apples_films_are_found_by_the_companys_name(self):
-        asked = {}
-        def tmdb(path, **p):
-            if path == "search/company":
-                return {"results": [{"id": 5, "name": "Apple Studios"}, {"id": 6, "name": "Apple Studios Records"}]} if "Studios" in p["query"] else {"results": []}
-            return {"results": [{"provider_id": 2, "provider_name": "Apple TV Store"}, {"provider_id": 350, "provider_name": "Apple TV"}]}
-        def crawl(kind, limit=0, **p):
-            asked.update(p, kind=kind)
-            return {"movie-1": ("movie", self.FILM)}, True
-        with patch.object(pick, "tmdb_retry", side_effect=tmdb), patch.object(pick, "crawl", side_effect=crawl):
-            self.assertEqual(({"movie-1": ("movie", self.FILM)}, True), pick.apple_films())
-        self.assertEqual(("movie", "5", "US", "350"), tuple(asked[k] for k in ("kind", "with_companies", "watch_region", "with_watch_providers")))
-        # A space in the address and TMDB is not asked at all ("InvalidURL", 26 Aralık).
-        with patch.object(pick, "get", return_value={"results": []}) as get:
-            pick.apple_films()
-        self.assertTrue(all(" " not in c.args[0] for c in get.call_args_list))
-        self.assertIn("Apple%20Studios", " ".join(c.args[0] for c in get.call_args_list))
-        # Not found, or no answer: half read, so nothing counts as gone.
-        with patch.object(pick, "tmdb_retry", return_value={"results": []}):
-            self.assertEqual(({}, False), pick.apple_films())
-        with patch.object(pick, "tmdb_retry", side_effect=OSError):
-            self.assertEqual(({}, False), pick.apple_films())
+    def test_apples_films_are_those_it_has_in_every_country(self):
+        # Its own are everywhere; what it only rents for America is not (by the company's name Sharper was missed, 26 Aralık).
+        own, rented = ("movie", self.FILM), ("movie", dict(self.FILM, id=2))
+        lands = {"US": ({"movie-1": own, "movie-2": rented}, True), "GB": ({"movie-1": own}, True), "DE": ({"movie-1": own}, True)}
+        def read(**changed):
+            answers, asked = dict(lands, **changed), []
+            def crawl(kind, limit=0, **p):
+                asked.append((kind, p["with_watch_providers"]))
+                return answers[p["watch_region"]]
+            with patch.object(pick, "crawl", side_effect=crawl):
+                return pick.apple_films(), set(asked)
+        self.assertEqual((({"movie-1": own}, True), {("movie", "350")}), read())
+        # One country half read, or without an answer: nothing counts as gone, nor as learnt.
+        self.assertEqual(({}, False), read(GB=({"movie-1": own}, False))[0])
+        self.assertEqual(({}, False), read(DE=({}, True))[0])
 
     def test_a_hulu_series_disney_plus_has_is_its_own(self):
         # Only Murders in the Building: Hulu's at home, Disney+'s everywhere else; JustWatch had not listed the season yet.

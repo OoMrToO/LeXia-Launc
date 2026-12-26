@@ -792,25 +792,17 @@ def makes(pname, networks, has):
 
 
 def apple_films():
-    """({key: TMDB result}, whether all was read) of Apple's own films: JustWatch has no Apple TV+ in Turkey, and
-    a film has no channel. Made by Apple and on Apple TV+ in America (not only in cinemas yet) is on it everywhere."""
-    made, sold, seen = [], [], []
-    try:
-        for name in ("Apple Original Films", "Apple Studios"):
-            answer = tmdb_retry("search/company", query=urllib.parse.quote(name)).get("results") or []
-            seen += [c.get("name") for c in answer]
-            made += [str(c["id"]) for c in answer if (c.get("name") or "").casefold() == name.casefold()]
-        answer = tmdb_retry("watch/providers/movie", watch_region="US").get("results") or []
-        seen += [f'{p.get("provider_id")}={p.get("provider_name")}' for p in answer if "apple" in (p.get("provider_name") or "").casefold()]
-        sold = [str(p["provider_id"]) for p in answer if p.get("provider_id") == 350 and (p.get("provider_name") or "").startswith("Apple TV")]
-    except Exception as e:
-        seen.append(type(e).__name__)
-    if not made or not sold:
-        print("Apple filmleri okunamadı:", made, sold, seen)
-        return {}, False
-    got, ok = crawl("movie", 20, with_companies="|".join(made), watch_region="US", with_watch_providers=sold[0], with_watch_monetization_types="flatrate")
-    print(f"Apple filmleri: {len(got)}")
-    return got, ok
+    """({key: TMDB result}, whether all was read) of Apple's own films: JustWatch has no Apple TV+ in Turkey, and a
+    film has no channel. Apple TV+ has its own ones in every country; what it rents is in America alone."""
+    everywhere = None
+    for land in ("US", "GB", "DE"):
+        got, ok = crawl("movie", 20, watch_region=land, with_watch_providers="350", with_watch_monetization_types="flatrate")
+        if not ok or not got:
+            print(f"Apple filmleri okunamadı ({land}: {len(got)})")
+            return {}, False
+        everywhere = got if everywhere is None else {k: v for k, v in everywhere.items() if k in got}
+        print(f"Apple filmleri, {land}: {len(got)}, hepsinde olan: {len(everywhere)}")
+    return everywhere, True
 
 
 # {title key: the platforms whose catalogs have it now}, filled by platforms().
