@@ -33,6 +33,24 @@ object PlatformCatalog {
         return aliases[key]
     }
 
+    /** The channels whose series are a platform's own, by TMDB's name for them; pick.py's CHANNELS has the same ones. */
+    private val channels = mapOf("hbo" to "HBO Max", "apple tv" to "Apple TV+", "amazon" to "Prime Video")
+
+    /**
+     * The platform that makes a series, from its channels on TMDB ("networks"): its episodes are there the day they
+     * air. Empty for a channel that is no platform in Turkey (ABC, BBC).
+     */
+    fun home(networks: org.json.JSONArray?): String {
+        for (i in 0 until (networks?.length() ?: 0)) {
+            val n = networks!!.optJSONObject(i) ?: continue
+            val name = n.optString("name").trim()
+            // "Max" is also a Norwegian and an Australian channel.
+            if (name.equals("max", true) && n.optString("origin_country") !in setOf("", "null", "US")) continue
+            (channels[name.lowercase(java.util.Locale.ROOT)] ?: canonical(name))?.let { return it }
+        }
+        return ""
+    }
+
     fun valid(name: String): Boolean = canonical(name) != null
 
     fun validNames(names: Iterable<String>): List<String> =

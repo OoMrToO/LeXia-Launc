@@ -387,7 +387,7 @@ internal class OpenPoster(
 
     // ---------- The silent trailer ----------
 
-    private fun mayPlay() = prefs.heroTrailer && weight.may(SystemClock.elapsedRealtime()) && !clips.isShutdown
+    private fun mayPlay() = prefs.cardTrailer && weight.may(SystemClock.elapsedRealtime()) && !clips.isShutdown
 
     /**
      * The film's trailer, looked for now: a title of Keşfet's lists mostly comes without one (TV,

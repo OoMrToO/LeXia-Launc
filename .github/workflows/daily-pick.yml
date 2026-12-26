@@ -35,6 +35,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           CRON: ${{ github.event.schedule }}
         run: python3 scripts/day_needed.py >> "$GITHUB_OUTPUT"
+      # Yesterday's list and catalog memory, to go back to when the day's list comes out broken (facts.py).
+      - if: steps.day.outputs.needed == 'true'
+        run: mkdir -p "$RUNNER_TEMP/before" && cp pick.json platform_seen.json "$RUNNER_TEMP/before/"
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/pick.py
         env:
@@ -56,6 +59,9 @@ jobs:
         run: python3 scripts/names.py || echo "::warning::Ad listesi alınamadı; eskisi kalır."
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      # The last look: what cannot be so leaves the list; a list too short or too wrong does not go out.
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/facts.py "$RUNNER_TEMP/before"
       - if: steps.day.outputs.needed == 'true'
         run: |
           git config user.name "github-actions"

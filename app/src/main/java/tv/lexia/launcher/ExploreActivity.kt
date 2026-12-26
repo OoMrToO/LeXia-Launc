@@ -1314,7 +1314,7 @@ class ExploreActivity : Activity() {
             addRow("Yakında", soon, style = Style.WIDE, more = { pg: Int -> TmdbDiscover.upcoming(kind, pg) })
         } else {
             addRow("Bu hafta platformlarda yeni bölüm", emptyList(),
-                style = Style.WIDE, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
+                style = Style.DIGITAL, more = { pg: Int -> TmdbDiscover.digitalWeek(kind, pg) })
             addRow("Yeni başlayan diziler", recentlyReleased,
                 more = { pg: Int -> TmdbDiscover.page(kind, pg, newest = true) })
             addSceneRow(today)
@@ -1376,10 +1376,11 @@ class ExploreActivity : Activity() {
     private fun drawPlatforms(byPlatform: List<Pair<String, List<Pick>>>, coming: List<Pick>, offline: Boolean = false) {
         val mine = prefs.platforms
         // Chosen in Ayarlar › Platformlar: only those (all of them when none is chosen or none has news).
-        val chosen = byPlatform.filter { mine.isEmpty() || it.first in mine }.ifEmpty { byPlatform }
+        val news = byPlatform.filter { it.first in mine }
+        val chosen = news.ifEmpty { byPlatform }
         val soon = coming.filter { mine.isEmpty() || it.provider in mine }.ifEmpty { coming }
         val hidden = { p: Pick -> Remote.isHidden(p) || p.key in prefs.disliked.keys }
-        val all = PlatformMonthActivity.newestFirst(chosen.flatMap { it.second }.distinctBy { it.key }).filterNot(hidden)
+        val all = PlatformMonthActivity.together(chosen, if (news.isEmpty()) emptySet() else mine).filterNot(hidden)
         if (all.isEmpty() && soon.isEmpty()) {
             countText.text = ""
             if (offline) {
@@ -2094,6 +2095,8 @@ class ExploreActivity : Activity() {
             java.text.SimpleDateFormat("d MMMM", tr).format(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(on)!!)
         } catch (_: Exception) { return p.provider.ifEmpty { "Dijitalde" } }
         if (p.digital.isEmpty() && p.provider.isNotEmpty() && days <= 0) return "$date · ${p.provider}"
+        // A series' day is its latest episode's ([TmdbDiscover.digitalWeek]).
+        if (p.isSeries) return if (days == 0) "Bugün yeni bölüm" else "$date · yeni bölüm"
         return when (days) {
             0 -> "Bugün dijitalde"
             1 -> "Yarın dijitalde"

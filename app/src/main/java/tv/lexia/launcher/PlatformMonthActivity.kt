@@ -64,7 +64,8 @@ class PlatformMonthActivity : Activity() {
             val from = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul")).apply {
                 add(java.util.Calendar.DAY_OF_YEAR, -29)
             }.let { format.format(it.time) }
-            for (p in Pick.all(a)) {
+            // Each platform's own: a title new on two of them stands under both.
+            for (p in Pick.all(a).flatMap(Arrivals::each)) {
                 // No day: already on the platform when LeXia began reading it, and out in the last 30 days.
                 if (validPlatform(p.provider) && p.poster.isNotBlank() && (p.added.isBlank() || p.added in from..through)) {
                     by.getOrPut(p.provider) { ArrayList() }.add(p)
@@ -76,6 +77,10 @@ class PlatformMonthActivity : Activity() {
             emptyList()
         }
 
+        /** Those lists in one, latest first: what is new to an owner of [mine], once each, under his platform. */
+        internal fun together(lists: List<Pair<String, List<Pick>>>, mine: Set<String>): List<Pick> =
+            newestFirst(lists.flatMap { it.second }.distinctBy { it.key }.mapNotNull { Arrivals.forOwner(it, mine) })
+
         const val ALL = "Tümü"
         const val SOON = "Yakında"
 
@@ -85,7 +90,7 @@ class PlatformMonthActivity : Activity() {
         /** Announced on the platforms in the next 60 days (new series, new seasons), soonest first. */
         fun soon(ctx: Context): List<Pick> = try {
             val a = platformLists(ctx).optJSONArray("platform_soon")
-            Pick.all(a)
+            Pick.all(a).flatMap(Arrivals::each)
                 .filter { validPlatform(it.provider) && it.poster.isNotBlank() && (Episodes.daysUntil(it.added) ?: -1) >= 0 }
                 .distinctBy { it.key + it.provider }
                 .sortedBy { it.added }
@@ -218,7 +223,7 @@ class PlatformMonthActivity : Activity() {
             val byPlatform = fresh(this)
             val coming = soon(this)
             val f = buildList {
-                if (byPlatform.size > 1) add(ALL to newestFirst(byPlatform.flatMap { it.second }.distinctBy { it.key }))
+                if (byPlatform.size > 1) together(byPlatform, emptySet()).takeIf { it.isNotEmpty() }?.let { add(ALL to it) }
                 addAll(byPlatform)
                 if (coming.isNotEmpty()) add(SOON to coming)
             }

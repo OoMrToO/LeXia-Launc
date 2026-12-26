@@ -81,7 +81,9 @@ class Pick(
     /** A series that was stopped, not finished (cancelled on TMDB); [ended] is set as well. */
     val canceled: Boolean = false,
     /** Where the story comes from: "true" (real events), "book"; empty when neither, null when not known yet. */
-    val based: List<String>? = null
+    val based: List<String>? = null,
+    /** Every platform that has it and since when (pick.json "on"), [provider] and [added] among them; empty outside "Platformlarda yeni". */
+    val on: List<Arrivals.Place> = emptyList()
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
@@ -99,6 +101,13 @@ class Pick(
 
     /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
     val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
+
+    /** The same title as it stands on [platform] since [day] ([Arrivals]). */
+    fun under(platform: String, day: String) = Pick(
+        title, meta, overview, givenBackdrop, reason, trailer, givenLogo, imdb, year, genres, runtime, poster, tagline, director,
+        cast, similar, kind, seasons, release, id, cert, years, place, placeWeeks, platform, where, digital, trailers, free, imdbId,
+        originalTitle, countries, ended, day, newSeason, tmdb, ownBackdrop, looks, canceled, based, on
+    )
 
     /** A series told to its end: finished and not cancelled. */
     val whole: Boolean get() = ended && !canceled
@@ -170,6 +179,11 @@ class Pick(
         .put("tmdb", tmdb)
         .also { o -> if (canceled) o.put("canceled", true) }
         .also { o -> based?.let { o.put("based", JSONArray(it)) } }
+        .also { o ->
+            if (on.isNotEmpty()) o.put("on", JSONArray(on.map { a ->
+                JSONObject().put("p", a.platform).put("d", a.day).also { if (a.listed.isNotEmpty()) it.put("l", a.listed) }
+            }))
+        }
         .also { o -> if (looks.isNotEmpty()) o.put("looks", JSONArray(looks.map { JSONObject().put("b", it.path).put("g", it.raw) })) }
 
     /**
@@ -261,7 +275,14 @@ class Pick(
                 if (shown != own) own else "",
                 looks,
                 x.optBoolean("canceled", false),
-                x.optJSONArray("based")?.let { a -> strings(a).filter { it == "true" || it == "book" }.distinct() }
+                x.optJSONArray("based")?.let { a -> strings(a).filter { it == "true" || it == "book" }.distinct() },
+                x.optJSONArray("on").let { a ->
+                    (0 until (a?.length() ?: 0)).mapNotNull { i ->
+                        val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+                        Arrivals.Place(PlatformCatalog.canonical(o.optString("p").take(40)) ?: return@mapNotNull null,
+                            safe(o.optString("d"), dayPattern), safe(o.optString("l"), dayPattern))
+                    }.distinctBy { it.platform }
+                }
             )
         }
     }

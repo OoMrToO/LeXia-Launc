@@ -250,6 +250,236 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual([("Sahil Güvenlik", "Prime Video", "2027-01-06")], told(arrived))
         self.assertEqual([], told(coming))
 
+    def catalogs(self, day, catalogs, seen=None, details=None, seasons=None, air=(), nets=None, fresh=None, films=None, apple=()):
+        """platforms() over whole made-up catalogs: {platform: [TMDB results]}; (arrived, coming, the memory after).
+        [details] are series by id, [seasons] the platforms TMDB gives for (series, season), [air] the series with an
+        episode in the asked days, [nets] a platform's own channel (series), [fresh] its new series there, [apple] Apple's own films."""
+        ids = {n: i for i, n in enumerate(catalogs, 100)}
+        raw = {"Disney+": "Disney Plus", "Prime Video": "Amazon Prime Video", "TOD": "TOD TV"}
+        kinds = lambda rows, kind: {f"{kind}-{m['id']}": (kind, m) for m in rows if ("name" in m) == (kind == "tv")}
+        def crawl(kind, limit=0, **asked):
+            if "with_networks" in asked:
+                name = asked["with_networks"].split("|")[0]
+                rows = ((fresh or {}) if "first_air_date.gte" in asked else (nets or {})).get(name, [])
+                return kinds([m for m in rows if m.get("first_air_date", "") >= asked.get("first_air_date.gte", "")], kind), True
+            name = next(n for n, i in ids.items() if str(i) == asked["with_watch_providers"])
+            return kinds(catalogs[name], kind), True
+        def tmdb(path, **asked):
+            if path.startswith("watch/providers"):
+                return {"results": [{"provider_id": i, "provider_name": raw.get(n, n), "display_priorities": {"TR": i}} for n, i in ids.items()]}
+            if path.startswith("discover/tv"):
+                rows = {m["id"]: m for m in air}
+                if "with_watch_providers" in asked:
+                    name = next(n for n, i in ids.items() if str(i) == asked["with_watch_providers"])
+                    rows = {m["id"]: m for m in air if m in catalogs[name]}
+                elif "with_networks" in asked:
+                    rows = {m["id"]: m for m in air if m in (nets or {}).get(asked["with_networks"].split("|")[0], [])}
+                return {"results": [m for m in rows.values() if "air_date.gte" in asked]}
+            parts = path.split("/")
+            if parts[0] == "tv" and len(parts) == 2:
+                return (details or {}).get(int(parts[1]), {})
+            if parts[0] == "movie":
+                return films[int(parts[1])]
+            if parts[2:3] == ["season"]:
+                names = (seasons or {}).get((int(parts[1]), int(parts[3])), [])
+                return {"results": {"TR": {"flatrate": [{"provider_name": raw.get(n, n)} for n in names]}}}
+            raise AssertionError(path)
+        with tempfile.TemporaryDirectory() as folder:
+            memory = os.path.join(folder, "seen.json")
+            start = {"_v": pick.SEEN_VERSION}
+            for n in catalogs:
+                start[n] = dict({"_since": "2026-11-01", "_net": "1"}, **(seen or {}).get(n, {}))
+            start.update({k: v for k, v in (seen or {}).items() if k.startswith("_")})
+            with open(memory, "w", encoding="utf-8") as f:
+                json.dump(start, f)
+            with patch.object(pick, "SEEN_FILE", memory), patch.object(pick, "tmdb_retry", side_effect=tmdb), patch.object(pick, "tmdb", side_effect=tmdb), \
+                    patch.object(pick, "NETWORKS", {n: ((n,), n) for n in nets or {}}), patch.object(pick, "FRESH_NETWORKS", {n: ((n,), n) for n in fresh or {}}), \
+                    patch.object(pick, "networks_of", side_effect=lambda name, *a: name), patch.object(pick, "crawl", side_effect=crawl), \
+                    patch.object(pick, "apple_films", return_value=(kinds(apple, "movie"), True)):
+                arrived, coming = pick.platforms(datetime.datetime.combine(date.fromisoformat(day), datetime.time(9)))
+            with open(memory, encoding="utf-8") as f:
+                return arrived, coming, json.load(f)
+
+    FILM = {"id": 1, "title": "Kung Fu Panda", "release_date": "2008-06-04", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "overview": "Var."}
+    SERIES = {"id": 7, "name": "Dizi", "first_air_date": "2024-02-01", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "overview": "Var."}
+
+    def row(self, items):
+        """What the app reads of [items]."""
+        return pick.best_streaming(items, lambda c: {"id": c["id"], "type": c["type"], "title": c["title"], "year": c["year"], "release": c["release_date"]})
+
+    def test_a_title_says_every_platform_it_is_on_and_since_when(self):
+        # 26 Aralık (kullanıcı): "bazı filmler yeni platforma girmiş gibi". New on TV+, on Prime Video for years: the app can tell only when it is told of both.
+        arrived, _, _ = self.catalogs("2026-12-26", {"Prime Video": [self.FILM], "TV+": [self.FILM]},
+                                      {"Prime Video": {"movie-1": ""}, "TV+": {"movie-1": "2026-12-25"}})
+        got = self.row(arrived)
+        self.assertEqual(1, len(got))
+        self.assertEqual(("TV+", "2026-12-25"), (got[0]["provider"], got[0]["added"]))
+        self.assertEqual({"Prime Video": "", "TV+": "2026-12-25"}, {o["p"]: o["d"] for o in got[0]["on"]})
+
+    def test_a_title_new_on_two_platforms_is_new_on_both(self):
+        arrived, _, _ = self.catalogs("2026-12-26", {"TV+": [self.FILM], "HBO Max": [self.FILM]},
+                                      {"TV+": {"movie-1": "2026-12-25"}, "HBO Max": {"movie-1": "2026-12-22"}})
+        got = self.row(arrived)
+        self.assertEqual([("HBO Max", "2026-12-22")], [(x["provider"], x["added"]) for x in got])
+        self.assertEqual({"HBO Max": "2026-12-22", "TV+": "2026-12-25"}, {o["p"]: o["d"] for o in got[0]["on"]})
+
+    def test_one_shaky_read_does_not_take_a_title_off_its_platform(self):
+        # Netflix's catalog read 157 titles fewer within one day (26 Aralık); gone since yesterday is still there, gone for a week is not.
+        for gone, there in (("2026-12-25", True), ("2026-12-18", False)):
+            arrived, _, _ = self.catalogs("2026-12-26", {"Netflix": [], "TV+": [self.FILM], "MUBI": [self.SERIES]},
+                                          {"Netflix": {"movie-1": f"~{gone}|"}, "TV+": {"movie-1": "2026-12-25"}, "MUBI": {"tv-7": ""}})
+            self.assertEqual(there, "Netflix" in {o["p"] for o in self.row(arrived)[0]["on"]}, gone)
+
+    def test_a_title_listed_late_says_so(self):
+        # 15 of the 182 arrivals of December came onto the list days after they came to the platform: the bell looked only at the day.
+        on = lambda *days: [{"p": p, "d": d, **({"l": l} if l else {})} for p, d, l in days]
+        old = {"platforms": [{"type": "movie", "id": 1, "on": on(("TV+", "2026-12-18", "2026-12-22"))}, {"type": "movie", "id": 2, "provider": "Netflix", "added": "2026-12-20"}]}
+        rows = [{"type": "movie", "id": 1, "on": on(("TV+", "2026-12-18", ""), ("HBO Max", "2026-12-23", ""), ("Netflix", "", ""))},
+                {"type": "movie", "id": 2, "on": on(("Netflix", "2026-12-20", ""))},
+                {"type": "movie", "id": 3, "on": on(("Netflix", "2026-12-26", ""), ("TOD", "2026-12-01", ""))}]
+        pick.mark_listed(rows, old, "2026-12-26")
+        self.assertEqual(on(("TV+", "2026-12-18", "2026-12-22"), ("HBO Max", "2026-12-23", "2026-12-26"), ("Netflix", "", "")), rows[0]["on"])
+        self.assertEqual(on(("Netflix", "2026-12-20", "")), rows[1]["on"])
+        # There since a day nobody knows: none is made up from the old list's.
+        known = [{"type": "movie", "id": 2, "on": on(("Netflix", "", ""))}]
+        pick.mark_listed(known, old, "2026-12-26")
+        self.assertEqual(on(("Netflix", "", "")), known[0]["on"])
+        # Over a week ago is no news, however late it is listed.
+        late = [{"type": "movie", "id": 9, "on": on(("HBO Max", "2026-12-17", ""))}]
+        pick.mark_listed(late, {}, "2026-12-26")
+        self.assertEqual(on(("HBO Max", "2026-12-17", "")), late[0]["on"])
+        # On its day there is nothing to add; one from weeks ago is no news.
+        self.assertEqual(on(("Netflix", "2026-12-26", ""), ("TOD", "2026-12-01", "")), rows[2]["on"])
+
+    def test_a_title_that_slipped_out_of_todays_read_keeps_its_place(self):
+        told = lambda gone: [(x["title"], x["provider"], x["added"]) for x in self.row(self.catalogs(
+            "2026-12-26", {"Netflix": [self.SERIES]}, {"Netflix": {"tv-7": "", "movie-1": f"~{gone}|2026-12-20"}}, films={1: self.FILM})[0])]
+        self.assertEqual([("Kung Fu Panda", "Netflix", "2026-12-20")], told("2026-12-25"))
+        self.assertEqual([], told("2026-12-21"))
+
+    def test_a_new_season_is_told_only_where_it_really_is(self):
+        # The Rookie's ninth season airs on ABC; Netflix has its old ones, and "Yarın Netflix'te" was said of it.
+        details = {7: {"last_episode_to_air": {"season_number": 3, "episode_number": 2, "air_date": "2026-12-20"},
+                       "seasons": [{"season_number": 3, "air_date": "2026-12-13"}], "networks": [{"id": 2, "name": "ABC"}]}}
+        got = lambda seasons, seen: self.row(self.catalogs("2026-12-26", {"Netflix": [self.SERIES], "Disney+": [self.SERIES]},
+            dict({"Netflix": {"tv-7": ""}, "Disney+": {"tv-7": ""}}, **seen), details, seasons, air=[self.SERIES])[0])
+        self.assertEqual([], got({}, {"_seasons": {}}))
+        here = got({(7, 3): ["Disney+"]}, {"_seasons": {}})
+        self.assertEqual([("Disney+", "2026-12-26", True)], [(x["provider"], x["added"], x.get("season_new")) for x in here])
+        self.assertEqual([{"p": "Disney+", "d": "2026-12-26"}], here[0]["on"])
+        # The day it was first seen there stays; the first time LeXia looks, no day is made up.
+        self.assertEqual("2026-12-22", got({(7, 3): ["Disney+"]}, {"_seasons": {"Disney+|7|3": "2026-12-22"}})[0]["added"])
+        self.assertEqual("", got({(7, 3): ["Disney+"]}, {})[0]["added"])
+
+    def test_a_platforms_own_season_comes_the_day_it_airs(self):
+        details = {7: {"last_episode_to_air": {"season_number": 3, "episode_number": 2, "air_date": "2026-12-20"},
+                       "seasons": [{"season_number": 3, "air_date": "2026-12-13"}], "networks": [{"id": 2, "name": "Netflix"}]}}
+        arrived, _, _ = self.catalogs("2026-12-26", {"Netflix": [self.SERIES]}, {"Netflix": {"tv-7": ""}}, details, air=[self.SERIES])
+        self.assertEqual([("Netflix", "2026-12-13")], [(x["provider"], x["added"]) for x in self.row(arrived)])
+
+    def test_a_season_to_come_is_told_for_its_own_platform_only(self):
+        # The Pitt (HBO Max) stood in "Yakında" as TV+'s; The Rookie (ABC) as Netflix's.
+        soon = {"next_episode_to_air": {"season_number": 3, "episode_number": 1, "air_date": "2027-01-07"}}
+        on = {"TV+": [self.SERIES], "HBO Max": [self.SERIES]}
+        def coming(network):
+            return self.row(self.catalogs("2026-12-26", on, {"TV+": {"tv-7": ""}, "HBO Max": {"tv-7": ""}},
+                                          {7: dict(soon, networks=[{"id": 3, "name": network, "origin_country": "US"}])}, air=[self.SERIES])[1])
+        self.assertEqual([("HBO Max", "2027-01-07", 3)], [(x["provider"], x["added"], x["season"]) for x in coming("HBO Max")])
+        self.assertEqual(["HBO Max"], [x["provider"] for x in coming("HBO")])
+        self.assertEqual([], coming("ABC"))
+
+    def test_hbos_new_series_is_on_hbo_max_the_day_it_airs(self):
+        # Harry Potter (HBO, 25 Aralık) was on no platform's list: JustWatch did not have it yet and only BluTV's channel was read.
+        new = {"id": 224377, "name": "Harry Potter", "first_air_date": "2026-12-25", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "overview": "Var."}
+        old = dict(new, id=9, name="Eski", first_air_date="2026-06-01")
+        arrived, _, seen = self.catalogs("2026-12-26", {"HBO Max": [self.FILM]}, {"HBO Max": {"movie-1": ""}}, fresh={"HBO Max": [new, old]})
+        self.assertEqual([("Harry Potter", "HBO Max", "2026-12-25")], [(x["title"], x["provider"], x["added"]) for x in self.row(arrived)])
+        # An older one is JustWatch's to say: not everything HBO ever made is in Turkey.
+        self.assertNotIn("tv-9", seen["HBO Max"])
+
+    def test_apples_own_film_on_tv_plus_was_on_apple_tv_plus(self):
+        # Sharper, Spirited (26 Aralık): JustWatch has no Apple TV+ in Turkey, so they were TV+'s alone.
+        new = dict(self.FILM, id=2, title="Yeni Apple Filmi", release_date="2026-10-01")
+        def told(before, films):
+            arrived, _, seen = self.catalogs("2026-12-26", {"TV+": [self.FILM], "Apple TV+": [self.SERIES]},
+                                             {"TV+": {"movie-1": "2026-12-20"}, "Apple TV+": dict({"tv-7": ""}, **before)}, nets={"Apple TV+": [self.SERIES]}, apple=films)
+            return {x["title"]: {o["p"]: o["d"] for o in x["on"]} for x in self.row(arrived)}, seen["Apple TV+"]
+        # The first time they are read nothing of it is "new" there.
+        got, seen = told({}, [self.FILM, new])
+        self.assertEqual({"Kung Fu Panda": {"TV+": "2026-12-20", "Apple TV+": ""}}, got)
+        self.assertEqual("", seen["movie-2"])
+        # From then on one more is.
+        got, _ = told({"_films": "1", "movie-1": ""}, [self.FILM, new])
+        self.assertEqual({"Apple TV+": "2026-12-26"}, got["Yeni Apple Filmi"])
+
+    def test_apples_films_are_those_it_has_in_every_country(self):
+        # Its own are everywhere; what it only rents for America is not (by the company's name Sharper was missed, 26 Aralık).
+        own, rented = ("movie", self.FILM), ("movie", dict(self.FILM, id=2))
+        lands = {"US": ({"movie-1": own, "movie-2": rented}, True), "GB": ({"movie-1": own}, True), "DE": ({"movie-1": own}, True)}
+        def read(**changed):
+            answers, asked = dict(lands, **changed), []
+            def crawl(kind, limit=0, **p):
+                asked.append((kind, p["with_watch_providers"]))
+                return answers[p["watch_region"]]
+            with patch.object(pick, "crawl", side_effect=crawl):
+                return pick.apple_films(), set(asked)
+        self.assertEqual((({"movie-1": own}, True), {("movie", "350")}), read())
+        # One country half read, or without an answer: nothing counts as gone, nor as learnt.
+        self.assertEqual(({}, False), read(GB=({"movie-1": own}, False))[0])
+        self.assertEqual(({}, False), read(DE=({}, True))[0])
+
+    def test_a_hulu_series_disney_plus_has_is_its_own(self):
+        # Only Murders in the Building: Hulu's at home, Disney+'s everywhere else; JustWatch had not listed the season yet.
+        details = {7: {"last_episode_to_air": {"season_number": 3, "episode_number": 2, "air_date": "2026-12-20"},
+                       "seasons": [{"season_number": 3, "air_date": "2026-12-13"}], "networks": [{"id": 453, "name": "Hulu"}]}}
+        got = lambda *has: [(x["provider"], x["added"]) for x in self.row(self.catalogs("2026-12-26", {n: [self.SERIES] for n in has}, {n: {"tv-7": ""} for n in has}, details, air=[self.SERIES])[0])]
+        self.assertEqual([("Disney+", "2026-12-13")], got("Disney+", "Netflix"))
+        self.assertEqual([], got("Netflix"))
+
+    def test_a_name_has_no_double_spaces(self):
+        self.assertEqual("Florida işte bu, Adamım", pick.info({"id": 1, "name": "Florida işte bu,  Adamım "}, "tv")["title"])
+
+    def test_the_maker_of_a_series_is_known_by_its_channel(self):
+        home = lambda *names, land="US": pick.home_of([{"name": n, "origin_country": land} for n in names])
+        self.assertEqual("HBO Max", home("HBO"))
+        self.assertEqual("HBO Max", home("Max"))
+        self.assertEqual("", home("Max", land="NO"))
+        self.assertEqual("Apple TV+", home("Apple TV"))
+        self.assertEqual("Netflix", home("Netflix"))
+        self.assertEqual("Tabii", home("tabii", land="TR"))
+        self.assertEqual("", home("ABC"))
+        self.assertEqual("", home())
+
+    def test_where_it_streams_knows_what_the_catalogs_know(self):
+        # JustWatch has no Apple TV+ for Turkey: "Nocturne" was nowhere, "Star City" only on TV+.
+        detail = {"networks": [{"name": "Apple TV"}], "watch/providers": {"results": {"TR": {"flatrate": [{"provider_name": "TV+"}]}}}}
+        with patch.object(pick, "tmdb", return_value=detail), patch.dict(pick.ON, {"tv-9": ["TV+", "Apple TV+"]}, clear=True):
+            self.assertEqual(["Apple TV+", "TV+"], pick.details_of({"id": 9, "type": "tv"})["where"])
+
+    def test_the_line_under_a_title_is_true(self):
+        # Every title was "Bu hafta en çok izlenen…" or "IMDb'de haftanın en yüksek puanlı…", Şeytan (1973) and films not out yet as well.
+        film = dict(pick.info({"id": 5, "title": "Film", "release_date": "1973-12-26"}, "movie"), genres=["Korku"], votes=5000)
+        said = lambda c, release="1973-12-26": pick.reason_of(c, release, "2026-12-26")
+        with patch.object(pick, "WEEKLY", {"movie-6", "tv-6"}):
+            self.assertEqual("", said(film))
+            self.assertEqual("IMDb'de 8 ve üstü puan alan filmlerden.", said(dict(film, imdb=8.1)))
+            self.assertEqual("İzleyicilerden yüksek puan alıyor.", said(dict(film, imdb=7.4)))
+            self.assertEqual("", said(dict(film, imdb=9.1, votes=40)))
+            self.assertEqual("Bu hafta en çok izlenen korku filmlerinden.", said(dict(film, id=6)))
+            self.assertEqual("Bu hafta en çok izlenen dizilerden.", said({"type": "tv", "id": 6}))
+            self.assertEqual("IMDb'de 8 ve üstü puan alan dizilerden.", said({"type": "tv", "id": 5, "imdb": 8.4, "votes": 5000}))
+            # Not out yet: nobody has watched it.
+            self.assertEqual("", said(dict(film, id=6, imdb=8.9), "2027-01-08"))
+
+    def test_the_year_is_the_films_not_the_day_it_came_here(self):
+        # Asked for Turkey's digital or cinema releases, TMDB may give the Turkish day as the film's.
+        c = pick.info({"id": 744, "title": "Top Gun", "release_date": "2026-05-15"}, "movie")
+        with patch.object(pick, "tmdb", return_value={"release_date": "1986-05-16"}), \
+                patch.object(pick, "trailers_of", return_value=[]), patch.object(pick, "logo_of", return_value=""):
+            e = pick.entry(c, {}, True)
+        self.assertEqual("1986", e["year"])
+        self.assertIn("1986", e["meta"])
+
     def test_a_title_already_out_comes_on_the_day_it_was_added(self):
         show = {"id": 7, "name": "Dizi", "first_air_date": "2025-03-01", "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "overview": "Var."}
         arrived, coming = self.platforms_on("2026-12-26", show, {"tv-7": "2026-12-25"})

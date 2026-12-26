@@ -99,6 +99,42 @@ class BellSaysOnceTest {
         assertTrue(isNew(again))
     }
 
+    private fun arrival(n: Int, title: String, vararg on: Pair<String, String>) = Pick.from(film(n, title).toJson().put("poster", "/afis.jpg")
+        .put("provider", on.last().first).put("added", on.last().second)
+        .put("on", org.json.JSONArray().apply { on.forEach { (p, d) -> put(JSONObject().put("p", p).put("d", d)) } }))
+    private fun platforms() = bell().filter { it.id.startsWith("plat:") }.associate { it.title to it.films.map { f -> f.title }.toSet() }
+
+    /** kullanıcı, 26 Aralık: "bazı filmler yeni platforma girmiş gibi falan eksik yanlış bildirmeler var". */
+    @Test fun onlyWhatIsNewToTheOwnersPlatforms() {
+        onPlatforms = listOf(
+            arrival(20, "Eskiden Bende", "Prime Video" to "", "TV+" to date(0)),
+            arrival(21, "Gerçekten Yeni", "TV+" to date(0)),
+            arrival(22, "İkisinde Yeni", "TV+" to date(0), "HBO Max" to date(-1)))
+        prefs.platforms = setOf("Prime Video", "TV+")
+        assertEquals(mapOf("TV+'ta 2 yeni yapım" to setOf("Gerçekten Yeni", "İkisinde Yeni")), platforms())
+        prefs.platforms = setOf("HBO Max")
+        assertEquals(mapOf("HBO Max'ta 1 yeni yapım" to setOf("İkisinde Yeni")), platforms())
+        prefs.platforms = setOf("TV+")
+        assertEquals(setOf("Eskiden Bende", "Gerçekten Yeni", "İkisinde Yeni"), platforms().values.single())
+    }
+
+    /** 90 of 123 arrivals could be told on one day only: with the TV off that day they were never told. */
+    @Test fun aDayWithTheTvOffLosesNothing() {
+        prefs.platforms = setOf("Netflix")
+        onPlatforms = listOf(arrival(23, "Üç Gün Önce", "Netflix" to date(-3)), arrival(24, "Geçen Hafta", "Netflix" to date(-7)))
+        assertEquals(setOf("Üç Gün Önce"), platforms().values.single())
+        // Seen, it is over the next day.
+        seen(*bell().single { it.id.startsWith("plat:") }.about.map { it to now - day - 60_000 }.toTypedArray())
+        assertEquals(emptyMap<String, Set<String>>(), platforms())
+    }
+
+    /** An app's badge said "bugün yeni" of the whole month. */
+    @Test fun anAppsNewsIsWhatCameNow() {
+        val said = MainActivity::class.java.getDeclaredMethod("justCame", List::class.java).apply { isAccessible = true }
+            .invoke(home(), listOf(arrival(25, "Dün", "Netflix" to "", "TV+" to date(-1)), arrival(26, "Geçen Hafta", "TV+" to date(-7)), arrival(27, "Günü Yok", "TV+" to "")))
+        assertEquals(mapOf("TV+" to listOf("Dün")), (said as Map<*, *>).mapValues { (_, films) -> (films as List<*>).map { (it as Pick).title } })
+    }
+
     @Test fun whatTheStripAtTheTopSays() {
         val p = film(9, "Dune")
         assertEquals("Dune" to "Türkçe dublajı çıktı", Notice("dub:x", 0, "Türkçe dublajı çıktı: Dune", "Dublajlı kaynağı bulundu.", pick = p) {}.said)

@@ -137,6 +137,22 @@ class OpenPosterRestTest {
         assertTrue("its trailer was not asked for", comesFor(film))
     }
 
+    /** kullanıcı, 26 Aralık: the cards' trailers and the home screen's are two settings. */
+    @Test fun theHomeScreensTrailersOffLeaveTheCards() {
+        Prefs(app).run { cardTrailer = true; heroTrailer = false }
+        val (opener, film) = rest(2_000)
+        assertNotNull("the poster did not open", opener.open)
+        assertTrue("its trailer was not asked for", comesFor(film))
+    }
+
+    @Test fun theCardsTrailersOffLeaveThePicture() {
+        Prefs(app).cardTrailer = false
+        val (opener, film) = rest(2_000)
+        assertNotNull("the poster did not open", opener.open)
+        pass(3_000)
+        assertFalse("a trailer all the same", asked(film))
+    }
+
     @Test fun theOwnersLightModeClosesIt() {
         slow(2)
         Prefs(app).lite = true

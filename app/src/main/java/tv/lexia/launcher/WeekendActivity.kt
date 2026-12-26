@@ -42,7 +42,7 @@ class WeekendActivity : Activity() {
         private fun streaming(o: JSONObject, prefs: Prefs): List<Pick> {
             val mine = prefs.platforms
             val skip = prefs.watched + prefs.disliked.keys
-            return list(o, "platforms").filter { (mine.isEmpty() || it.provider in mine) && PlatformCatalog.valid(it.provider) && it.key !in skip }
+            return list(o, "platforms").filter { it.key !in skip }.mapNotNull { Arrivals.forOwner(it, mine) }
         }
 
         /** This week's films in cinemas and what is new on the platforms, for the bell; not on the main thread. */
