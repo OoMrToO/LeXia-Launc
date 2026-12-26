@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -313,6 +314,69 @@ class SaverLooksTest {
         }
         assertEquals(listOf("c", "a", "b"), listOf("a", "b", "c").map { n -> film("", n, id = 2_000_000_200 + n[0].code) }
             .also { l -> SaverScenes.seen(l[0]); SaverScenes.seen(l[1]) }.let { SaverScenes.order(it) }.map { it.title })
+    }
+
+    // ---------- ▶: past this film (kullanıcı, 26 Aralık: "beğenmedim, uyandırmadan atlayayım") ----------
+
+    private fun press(code: Int) = listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { page!!.dispatchKeyEvent(KeyEvent(it, code)) }
+
+    @Test fun theRightKeyGoesPastAFilmAndTheScreensaverStays() = over(films(3), { scene(40 + 40 * it) }) { root ->
+        assertTrue(until(4_000) { names[0] in said(root) })
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue("${said(root)}", until(3_000) { names[1] in said(root) })
+        assertFalse("still on", page!!.isFinishing)
+        // It does not come round again; the others do.
+        val seen = HashSet<String>()
+        var t = 0L
+        while (t < SEC * 4_000L) { pass(200); Thread.sleep(2); t += 200; seen += said(root) }
+        assertFalse("$seen", names[0] in seen)
+        assertTrue("$seen", names[1] in seen && names[2] in seen)
+        // It rests, as one cut short; the ones seen do not for this.
+        assertEquals(listOf(names[1], names[2], names[0]), SaverMemory.order(Prefs(app), films(3)).map { it.title })
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue("any other key wakes it", page!!.isFinishing)
+        Prefs(app).saverSeen = ""
+    }
+
+    @Test fun pressedAgainAndAgainNoFilmIsPassedUnseen() {
+        val late = CountDownLatch(1)
+        over(films(3), { i -> if (i == 1) late.await(20, TimeUnit.SECONDS); scene(40 + 40 * i) }) { root ->
+            assertTrue(until(4_000) { names[0] in said(root) })
+            // The next one's picture is still on its way.
+            repeat(4) { press(KeyEvent.KEYCODE_DPAD_RIGHT); pass(50) }
+            late.countDown()
+            assertTrue("${said(root)}", until(6_000) { names[1] in said(root) })
+            assertFalse(page!!.isFinishing)
+        }
+        Prefs(app).saverSeen = ""
+    }
+
+    @Test fun goneOnFromWithNoPictureComingNoOtherNameStandsOverIt() = over(films(4), { if (it == 0) scene(40) else null }) { root ->
+        assertTrue(until(4_000) { names[0] in said(root) })
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        var t = 0L
+        while (t < 12_000L) {
+            pass(100); Thread.sleep(2); t += 100
+            assertFalse("at $t ms ${said(root)} over ${shown(root)}", shown(root).any { it.first > 0.98f } && names.drop(1).any { it in said(root) })
+        }
+        assertTrue("another film's name over the dark: ${said(root)}", names.drop(1).any { it in said(root) } && shown(root).isEmpty())
+        Prefs(app).saverSeen = ""
+    }
+
+    @Test fun theKeyIsWrittenWhereTheFilmIsNamed() {
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val ui = Ui(a)
+        for (v in listOf(SaverNextCard(a, ui), SaverNowTag(a, ui))) {
+            a.setContentView(v)
+            pass(100)
+            if (v is SaverNextCard) v.show(film(""), null, false)
+            else (v as SaverNowTag).apply { prepare(film(""), "PLATFORMA GELİYOR · 20 ARALIK"); up(0) }
+            repeat(40) { pass(50) }
+            val hint = words(v).firstOrNull { it.text.toString() == SaverMemory.SKIP_HINT } ?: throw AssertionError("${v.javaClass.simpleName}: ${said(v)}")
+            val at = Rect().also { hint.getGlobalVisibleRect(it) }
+            assertEquals("whole on the screen", hint.width to hint.height, at.width() to at.height())
+            assertTrue("$at", at.right < v.width)
+        }
     }
 
     /** While trailers play, a film whose trailer will not come is passed over (TV, 17 Aralık), on both screensavers. */

@@ -76,6 +76,31 @@ internal class HeroTrailer(
     /** Called with true when the trailer's first frame shows, false when the picture comes back. */
     var onShowing: ((Boolean) -> Unit)? = null
 
+    /**
+     * True once the trailer stands whole over what is under it, false just before that is seen again. The still
+     * picture went on moving closer behind the trailer, unseen: the TV drew the whole screen for each of its
+     * frames, 60 a second, under a film of 24 (26 Aralık).
+     */
+    var onCovering: ((Boolean) -> Unit)? = null
+    private var covering = false
+
+    private fun cover(on: Boolean) {
+        if (covering == on) return
+        covering = on
+        onCovering?.invoke(on)
+    }
+
+    /** [onShowing] was told true last. */
+    private var showing = false
+
+    /** The trailer is seen, or the picture under it again: said once each time, however the trailer went. */
+    private fun show(on: Boolean) {
+        if (!on) cover(false)
+        if (showing == on) return
+        showing = on
+        onShowing?.invoke(on)
+    }
+
     /** The sound comes up softly a few seconds after the picture (and goes softly when it stops). */
     var sound = false
 
@@ -245,8 +270,8 @@ internal class HeroTrailer(
             val v = web.view ?: return@playing
             if (!webShown) {
                 webShown = true
-                v.animate().alpha(1f).setDuration(1400).start()
-                onShowing?.invoke(true)
+                v.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
+                show(true)
                 web.watchFrames()
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
             }
@@ -283,8 +308,10 @@ internal class HeroTrailer(
         stage.removeCallbacks(waitedOut)
         if (on) stage.postDelayed(waitedOut, WAIT_MS)
         v.animate().cancel()
-        v.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 250L else 700L).start()
-        onShowing?.invoke(!on)
+        val mine = token
+        v.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 250L else 700L)
+            .withEndAction { if (!on && mine == token) cover(true) }.start()
+        show(!on)
     }
 
     private fun play(source: TrailerSource, mine: Int) {
@@ -316,8 +343,8 @@ internal class HeroTrailer(
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
-                    texture.animate().alpha(1f).setDuration(1400).start()
-                    onShowing?.invoke(true)
+                    texture.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
+                    show(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
                     watchEnd(mine)
                 }
@@ -400,7 +427,7 @@ internal class HeroTrailer(
     private fun endSoftly(mine: Int) {
         if (onWeb) {
             val w = web.view ?: return finish(mine)
-            onShowing?.invoke(false)
+            show(false)
             if (webHeard) web.volume(0f, 500)
             w.animate().cancel()
             val base = maxOf(1f, web.shrink)
@@ -409,7 +436,7 @@ internal class HeroTrailer(
             return
         }
         val v = view ?: return finish(mine)
-        onShowing?.invoke(false)
+        show(false)
         volumeRise?.cancel()
         player?.let { p ->
             if (p.volume > 0.02f) volumeRise = android.animation.ValueAnimator.ofFloat(p.volume, 0f).apply {
@@ -435,6 +462,9 @@ internal class HeroTrailer(
     fun stop() {
         token++
         active = false
+        // However it went: with its web engine lost nothing told the page, and the screensaver's words
+        // and clock stayed away until another trailer came.
+        show(false)
         stage.removeCallbacks(soundUp)
         volumeRise?.cancel()
         volumeRise = null
@@ -455,7 +485,6 @@ internal class HeroTrailer(
         }
         prompter.stop()
         if (onWeb) {
-            if (!waiting && web.view?.alpha?.let { it > 0f } == true) onShowing?.invoke(false)
             waiting = false
             stage.removeCallbacks(waitedOut)
             if (webHeard) web.volume(0f, 400)
@@ -463,7 +492,6 @@ internal class HeroTrailer(
             onWeb = false
             webHeard = false
         }
-        if (view != null) onShowing?.invoke(false)
         view?.let { v ->
             v.animate().cancel()
             v.animate().alpha(0f).setDuration(600).withEndAction { stage.removeView(v) }.start()

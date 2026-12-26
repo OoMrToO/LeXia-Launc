@@ -99,6 +99,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             handler.removeCallbacks(quiet)
             if (on) handler.postDelayed(quiet, QUIET_MS) else showAbout()
         }
+        // Nobody sees the picture come closer behind it.
+        trailer.onCovering = { on -> if (on) zoom?.pause() else zoom?.resume() }
         trailer.onFinished = {
             if (big) {
                 handler.postDelayed(turn, 1_500)
@@ -459,11 +461,12 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     /** The page is left (another page on top): no trailer, no turning. */
     fun pause() {
-        zoom?.pause()
         handler.removeCallbacks(fillTick)
         handler.removeCallbacks(turn)
         handler.removeCallbacks(trailerSoon)
         trailer.stop()
+        // After the trailer: its going lets the picture move again.
+        zoom?.pause()
     }
 
     fun resume() {
