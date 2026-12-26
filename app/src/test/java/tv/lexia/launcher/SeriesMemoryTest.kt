@@ -81,6 +81,7 @@ class SeriesMemoryTest {
 
     @Before fun setUp() {
         EpisodeTrailers.load(JSONObject())
+        Episodes.load(JSONObject().put("episodes", JSONArray()))
         SeasonWatch.remember(JSONObject())
         prefs.watchlist = emptyList()
         prefs.reminders = emptyList()
@@ -545,16 +546,22 @@ class SeriesMemoryTest {
         Episodes.own(p.id, next(-1, 3, 16), next(6, 3, 17))
         prefs.watchlist = listOf(p)
         store.saveSeasons(p.key, mapOf(3 to 16))
-        val list = { ComingEpisodes(JSONObject(), prefs, listOf(p), store) }
+        // The day's other series are in the calendar too: only this one's are counted. The whole calendar was, and
+        // the test failed whenever another had the real list of the day come from the internet (25 and 26 Aralık).
+        Episodes.load(JSONObject().put("episodes", JSONArray().put(JSONObject().put("id", 1_999_966_001).put("title", "Başka Dizi")
+            .put("backdrop", "/baska.jpg").put("next", JSONObject().put("date", date(2)).put("season", 1).put("episode", 4)))))
+        fun list() = ComingEpisodes(JSONObject(), prefs, listOf(p), store)
+        fun coming() = list().coming(10).count { it.pick.key == p.key }
+        fun missed() = list().missed().count { it.pick.key == p.key }
         assertTrue(told(p).isNotEmpty() && memory.fresh(p) != null)
-        assertEquals(1, list().coming(10).size + list().missed().size - 1)
+        assertEquals(listOf(1, 1), listOf(coming(), missed()))
         assertEquals(1, WatchHistory(app).going(store, emptyMap()).count { it.first.key == p.key })
 
         store.letGo(p.key)
         assertEquals(emptyList<String>(), told(p))
         assertNull(memory.fresh(p))
         assertEquals("Bıraktın", memory.status(p))
-        assertEquals(0, list().coming(10).size + list().missed().size)
+        assertEquals(listOf(0, 0), listOf(coming(), missed()))
         assertEquals(0, WatchHistory(app).going(store, emptyMap()).count { it.first.key == p.key })
         assertTrue(store.isFinished("${p.imdbId}:3:15") && store.last(p.key) == "${p.imdbId}:3:15")
         // Not only opened for a moment: watched.
