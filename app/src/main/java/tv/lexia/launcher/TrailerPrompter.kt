@@ -53,19 +53,30 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
 
     /**
      * Trailer [id] is on: its lines are fetched while it plays. [clock]: where LeXia's own player is, in
-     * ms; null for the embedded one, which tells ([due]). [came]: they are here, or could not be had (null).
+     * ms; null for the embedded one, which tells ([due]). [came]: they are here, or could not be had (null); then they
+     * are asked for again while it plays ([AGAIN_MS]), and [came] is told once more when they do come.
      */
     fun ask(id: String, facts: TrailerFacts, agent: String, clock: (() -> Long)?, came: (TrailerLines?) -> Unit = {}) {
         stop()
         this.id = id
         this.facts = facts
         this.clock = clock
-        val mine = token
+        ask(facts, agent, token, 0, came)
+    }
+
+    private fun ask(facts: TrailerFacts, agent: String, mine: Int, tried: Int, came: (TrailerLines?) -> Unit) {
         TrailerWords.get(id, facts, agent) { l ->
             if (mine != token) return@get
             lines = l
-            came(l)
-            if (clock != null && l != null && l.lines.isNotEmpty()) look.run()
+            if (l != null || tried == 0) came(l)
+            // (What was told may have begun another trailer.)
+            if (mine != token) return@get
+            when {
+                l == null -> AGAIN_MS.getOrNull(tried)?.let { wait ->
+                    handler.postDelayed({ if (mine == token) ask(facts, agent, mine, tried + 1, came) }, wait)
+                }
+                clock != null && l.lines.isNotEmpty() -> look.run()
+            }
         }
     }
 
@@ -116,5 +127,7 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
     companion object {
         /** English subtitles in a picture stand up to a quarter over its foot (measured on 13 trailers, 24 Aralık). */
         private const val OVER_THEIRS = 0.27f
+        /** Lines that did not come (the Wi-Fi or a door shut for a moment) are asked for again after this long, each time. */
+        private val AGAIN_MS = longArrayOf(4_000L, 12_000L, 30_000L)
     }
 }

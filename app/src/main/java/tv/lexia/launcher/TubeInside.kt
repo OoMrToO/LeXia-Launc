@@ -59,7 +59,7 @@ internal class TubeInside private constructor() {
         tell(id, JSONObject().put("v", id).put("l", times))
     }
 
-    /** LeXia could not have them: YouTube's own captions may be seen on this one. */
+    /** LeXia could not have them: YouTube's own captions may be seen on this one, until [lines] come after all. */
     fun youTubesOwn(id: String) = tell(id, JSONObject().put("v", id).put("y", 1))
 
     private fun tell(id: String, what: JSONObject) {
@@ -136,7 +136,7 @@ internal class TubeInside private constructor() {
             function due(){var a=track.activeCues,n=a&&a.length?a[a.length-1].text:-1;
               if(/ad-showing/.test((player()||{}).className||''))n=-1;app('c|'+id+'|'+n);}
             try{lexia.onmessage=function(e){var m=JSON.parse(e.data);if(m.v!==id)return;
-              if(m.y)document.documentElement.classList.add(CC);else put(m.l);};}catch(x){}
+              var h=document.documentElement.classList;if(m.y)h.add(CC);else{h.remove(CC);put(m.l);}};}catch(x){}
             })();"""
 
         /**

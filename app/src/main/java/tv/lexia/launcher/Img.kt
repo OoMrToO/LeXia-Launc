@@ -313,7 +313,8 @@ object Img {
         // A full address (an add-on's picture) is loaded as it is; anything else is a TMDB path. A
         // small card (a row poster, 180 px) asks TMDB's 342 picture, not the 500 one: half the
         // download, the same sharpness (still wider than the card grown on focus).
-        val sized = if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
+        val usual = if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
+        val sized = if (logo) logoSize(path, width, usual) else usual
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$sized$path"
         cached(url, width)?.let {
             if (over && bitmapOf(into) !== it) Fx.fadeIn(into, it) else into.setImageBitmap(it)
@@ -340,7 +341,7 @@ object Img {
                 ?: fetch(url, width, opaque) { !a.isFinishing && into.tag === ask && wanted() }
             // The full-size picture (several MB) did not come: the 1280 one, so nothing stays blurred.
             // A logo's larger copy did not: the usual one.
-            val less = if (size == FULL || size == SCREEN) "w1280" else if (logo && size != "w500") "w500" else ""
+            val less = if (size == FULL || size == SCREEN) "w1280" else if (logo && sized != "w500") "w500" else ""
             if (bmp == null && less.isNotEmpty() && !path.startsWith("http") && into.tag === ask && !a.isFinishing)
                 bmp = fetch("https://image.tmdb.org/t/p/$less$path", width, opaque) { !a.isFinishing && into.tag === ask && wanted() }
             if (bmp != null && logo) bmp = LeXiaLogo.lit(bmp)
@@ -453,12 +454,16 @@ object Img {
         else -> "w1280"
     }
 
+    /** The same for the logo at [path]: one whose own file is smaller than that as it is, not stretched by TMDB ([Logos.tell]). */
+    fun logoSize(path: String, widthPx: Int, usual: String = logoSize(widthPx)): String =
+        if (Logos.ownWidth(path) in 1 until widthPx) FULL else usual
+
     /**
      * The title logo [path], sharp when drawn [width] wide and light enough to see; null when it does
      * not come. Call it off the main thread.
      */
     fun logo(path: String, width: Int, wanted: () -> Boolean = { true }): Bitmap? {
-        val size = logoSize(width)
+        val size = logoSize(path, width)
         val b = Net.bitmap("https://image.tmdb.org/t/p/$size$path", width, false, wanted = wanted)
             ?: if (size != "w500" && wanted()) Net.bitmap("https://image.tmdb.org/t/p/w500$path", width, false, wanted = wanted) else null
         return b?.let(LeXiaLogo::lit)

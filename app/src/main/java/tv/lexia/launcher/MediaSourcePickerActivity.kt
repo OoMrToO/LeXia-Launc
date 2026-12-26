@@ -1909,7 +1909,7 @@ class MediaSourcePickerActivity : Activity() {
             poster = image(film.poster, "w500"),
             backdrop = image(film.backdrop, "w1280"),
             // Sharp on the pause screen, where it is largest (560 dp wide).
-            logo = image(film.logo, Img.logoSize(dp(560))),
+            logo = image(film.logo, Img.logoSize(film.logo, dp(560))),
             headers = stream.headers,
             streamName = stream.name,
             addonName = stream.addonName,
@@ -2263,10 +2263,21 @@ class MediaSourcePickerActivity : Activity() {
         box.isFocusable = false
         val picture = ImageView(this)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
-        picture.alpha = 0.55f
         box.addView(picture, android.widget.FrameLayout.LayoutParams(-1, -1))
-        // Asked small and stretched: soft, and no work for a weak TV between two tries.
-        if (film.backdrop.isNotBlank()) Img.load(this, "w300", film.backdrop, dp(240), picture)
+        // Asked small and melted, as there: a few milliseconds, off the main thread (26 Aralık: only stretched, it was a
+        // bad picture six times its size, not a soft one).
+        if (film.backdrop.isNotBlank()) {
+            val url = if (film.backdrop.startsWith("http")) film.backdrop else "https://image.tmdb.org/t/p/w300${film.backdrop}"
+            picture.alpha = 0f
+            Thread {
+                val soft = (try { Net.bitmap(url, 300, true) } catch (_: Exception) { null })?.let { Fx.soften(it) } ?: return@Thread
+                runOnUiThread {
+                    if (curtain !== box) return@runOnUiThread
+                    picture.setImageBitmap(soft)
+                    picture.animate().alpha(0.55f).setDuration(if (Fx.lite) 0L else 250L).start()
+                }
+            }.start()
+        }
         val w = resources.displayMetrics.widthPixels
         box.addView(View(this).apply {
             background = GradientDrawable().apply {
@@ -2291,20 +2302,28 @@ class MediaSourcePickerActivity : Activity() {
         }
         col.addView(name, LinearLayout.LayoutParams(-2, -2))
         if (film.logo.isNotBlank()) {
+            // As large as there and in the same place: it does not jump from one to the other.
+            val wide = dp(com.nuvio.tv.LeXiaLogo.OPENING_WIDE)
+            val tall = dp(com.nuvio.tv.LeXiaLogo.OPENING_TALL)
             val logo = ImageView(this).apply {
-                adjustViewBounds = true
-                maxHeight = dp(74)
-                maxWidth = dp(320)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 alpha = 0.22f
                 visibility = View.GONE
             }
-            col.addView(logo, 0, LinearLayout.LayoutParams(-2, -2))
-            Img.load(this, "w500", film.logo, dp(420), logo, opaque = false, logo = true) { ok ->
-                if (ok) {
+            val place = android.widget.FrameLayout(this)
+            place.addView(logo, android.widget.FrameLayout.LayoutParams(wide, tall, Gravity.CENTER))
+            col.addView(place, 0, LinearLayout.LayoutParams(wide, tall))
+            col.removeView(name)
+            place.addView(name, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            // Its name only when the logo does not come: not one after the other.
+            name.visibility = View.INVISIBLE
+            Img.load(this, Img.logoSize(wide), film.logo, wide, logo, opaque = false, logo = true) { ok ->
+                val b = if (ok) Img.bitmapOf(logo) else null
+                if (b != null) {
+                    val (w1, h1) = HomeLook.logoSize(b.width, b.height, wide.toFloat(), tall.toFloat(), Float.MAX_VALUE)
+                    logo.layoutParams = logo.layoutParams.apply { width = w1; height = h1 }
                     logo.visibility = View.VISIBLE
-                    name.visibility = View.GONE
-                }
+                } else name.visibility = View.VISIBLE
             }
         }
         col.addView(TextView(this).apply {
@@ -2313,7 +2332,9 @@ class MediaSourcePickerActivity : Activity() {
             letterSpacing = 0.04f
             setTextColor(Color.argb(150, 255, 255, 255))
             typeface = ui.font(600)
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
+            gravity = Gravity.CENTER
+            // The room of the badges that stand here in the opening.
+        }, LinearLayout.LayoutParams(-2, dp(30)).apply { topMargin = dp(26) })
         box.addView(col, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         (window.decorView.findViewById<ViewGroup>(android.R.id.content)).addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
         curtain = box
@@ -2734,7 +2755,7 @@ class MediaSourcePickerActivity : Activity() {
             cardWaiting?.let { (path, thumb) ->
                 cardWaiting = null
                 if (path != film.backdrop) return@let
-                if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w300", path, dp(176), thumb, opaque = false)
+                if (bmp != null) thumb.setImageBitmap(bmp) else Img.load(this, "w500", path, dp(176), thumb, opaque = false)
             }
             // Melted on a thread: on the main thread it held up the page's first moves.
             if (bmp != null) Thread {
@@ -2994,7 +3015,6 @@ class MediaSourcePickerActivity : Activity() {
             setPadding(0, dp(4), 0, 0)
         }
         val sound = heardOf(stream)
-        val more = if (bundle.size > 1) "${bundle.size} seçenek" else ""
         val warn = when {
             broken -> failed[stream.url] ?: "Oynatılamadı"
             trouble.isNotEmpty() -> trouble
@@ -3006,7 +3026,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         val line = TextView(this).apply {
             // No size here (TV, 17 Aralık: "GB yazmaya gerek yok"); a site's copies list it.
-            text = warn.ifEmpty { listOf(sound, more).filter { it.isNotBlank() }.joinToString("  ·  ") }
+            text = if (warn.isEmpty()) TileWords.heard(sound, bundle.size) else TileWords.warning(warn)
             textSize = 12f
             setTextColor(if (warn.isNotEmpty()) Color.parseColor("#FFB4A0") else Color.argb(160, 255, 255, 255))
             typeface = ui.font(500)
@@ -3116,16 +3136,16 @@ class MediaSourcePickerActivity : Activity() {
         }
         card.addView(thumb, LinearLayout.LayoutParams(dp(128), dp(72)))
         // The page's own picture behind it, the very one already decoded (nothing downloaded again);
-        // a film without one shows its poster, small (w300: a big poster for a small card is waste).
+        // a film without one shows its poster, small (w500: a big poster for a small card is waste; w300 was stretched).
         val back = film.backdrop
         if (back.isNotBlank()) {
             val have = Img.cached(Img.backdrop(back, resources.displayMetrics.widthPixels), dp(176))
             when {
                 have != null -> thumb.setImageBitmap(have)
                 backdropLoading == back -> cardWaiting = back to thumb
-                else -> Img.load(this, "w300", back, dp(176), thumb, opaque = false)
+                else -> Img.load(this, "w500", back, dp(176), thumb, opaque = false)
             }
-        } else if (film.poster.isNotBlank()) Img.load(this, "w300", film.poster, dp(176), thumb, opaque = false)
+        } else if (film.poster.isNotBlank()) Img.load(this, "w500", film.poster, dp(176), thumb, opaque = false)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // "LeXia Referans" (21 Aralık): nothing left to wish for on this TV; gold, as the 4K badge.
         val site = sourceName(stream)

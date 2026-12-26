@@ -459,6 +459,18 @@ internal fun lexiaTime(context: android.content.Context, at: Long): String {
 internal fun lexiaLogo(context: android.content.Context, logo: String?, soft: Boolean = true): ImageRequest =
     ImageRequest.Builder(context).data(logo).memoryCacheKey("$logo#lit").allowHardware(false).transformations(LitLogo).crossfade(soft).build()
 
+/** A logo whole in its place, but drawn at most half as large again as its file is (26 Aralık: a small one was blown up 2,5 times). */
+object LogoFit : ContentScale {
+    override fun computeScaleFactor(srcSize: androidx.compose.ui.geometry.Size, dstSize: androidx.compose.ui.geometry.Size): androidx.compose.ui.layout.ScaleFactor {
+        val k = minOf(ContentScale.Fit.computeScaleFactor(srcSize, dstSize).scaleX, com.nuvio.tv.LeXiaLogo.STRETCH)
+        return androidx.compose.ui.layout.ScaleFactor(k, k)
+    }
+}
+
+/** A TMDB picture of LeXia's ([url], 1280 wide) at the size of a full screen; any other address, and on a weak or small TV, as it is. */
+fun lexiaFullScreen(url: String, screenWide: Int): String =
+    if (screenWide <= 1280 || com.nuvio.tv.LeXiaCinema.light) url else url.replace("image.tmdb.org/t/p/w1280/", "image.tmdb.org/t/p/w1920_and_h1080_bestv2/")
+
 private object LitLogo : coil3.transform.Transformation() {
     override val cacheKey = "lit"
     override suspend fun transform(input: android.graphics.Bitmap, size: coil3.size.Size): android.graphics.Bitmap = com.nuvio.tv.LeXiaLogo.lit(input)
@@ -472,7 +484,7 @@ private fun LogoOrTitle(logo: String?, title: String, height: Int, alignment: Al
         AsyncImage(
             model = remember(logo) { lexiaLogo(context, logo) },
             contentDescription = title,
-            contentScale = ContentScale.Fit,
+            contentScale = LogoFit,
             alignment = alignment,
             modifier = Modifier.height(height.dp).widthIn(max = 420.dp),
             onError = { failed = true },
@@ -2028,9 +2040,13 @@ private fun LeXiaPauseAmbient(
     Box(modifier.fillMaxSize().background(Color.Black)) {
         val backdrop = uiState.backdrop
         if (!backdrop.isNullOrBlank()) {
+            // The whole screen for minutes on end: as sharp as the film page's (it was the opening's 1280 one, stretched).
+            val wide = androidx.compose.ui.platform.LocalResources.current.displayMetrics.widthPixels
+            var picture by remember(backdrop) { mutableStateOf(lexiaFullScreen(backdrop, wide)) }
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(backdrop).crossfade(true).build(),
+                model = ImageRequest.Builder(LocalContext.current).data(picture).crossfade(true).build(),
                 contentDescription = null,
+                onError = { picture = backdrop },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.CenterEnd,
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zooming.value; scaleY = zooming.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f) }
@@ -2123,7 +2139,7 @@ private fun PauseLogo(logo: String?, title: String, textAlign: TextAlign) {
         AsyncImage(
             model = remember(logo) { lexiaLogo(context, logo) },
             contentDescription = title,
-            contentScale = ContentScale.Fit,
+            contentScale = LogoFit,
             modifier = Modifier.height(150.dp).widthIn(max = 560.dp),
             onError = { failed = true }
         )

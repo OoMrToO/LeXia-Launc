@@ -2160,7 +2160,7 @@ class SettingsActivity : Activity() {
         val sound = if (tv.sound === TvAbility.Sound.UNKNOWN) emptyList() else listOf(
             "ac3" to ("DD" to ""), "eac3" to ("DD+" to ""), "dts" to ("DTS" to ""),
             "truehd" to ("TRUEHD" to "DOLBY"), "atmos" to ("ATMOS" to "DOLBY")
-        ).map { (kind, name) -> b(R.drawable.ic_q_wave, name.first, name.second, QualityBadges.Tint.ORANGE, tv.sound.plays(kind)) }
+        ).map { (kind, name) -> b(if (name.second == "DOLBY") R.drawable.ic_q_dv else R.drawable.ic_q_wave, name.first, name.second, QualityBadges.Tint.ORANGE, tv.sound.plays(kind)) }
         return listOf(picture, sound)
     }
 

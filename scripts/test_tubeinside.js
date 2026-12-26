@@ -152,4 +152,9 @@ test("LeXia could not have the lines: YouTube's own may show, for that trailer o
   assert.match(f.document.adoptedStyleSheets[0].text, new RegExp(`html\\.${[...f.classes][0]} \\.ytp-caption-window-container \\*`));
   f.plays("BBBBBBBBBBB");
   assert.strictEqual(f.classes.size, 0);
+  // LeXia's came after all (26 Aralık): not both at once.
+  f.say({ v: "BBBBBBBBBBB", y: 1 });
+  f.say({ v: "BBBBBBBBBBB", l: [[0, 2500]] });
+  assert.strictEqual(f.classes.size, 0);
+  assert.strictEqual(f.lines().length, 1);
 });

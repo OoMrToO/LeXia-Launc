@@ -180,7 +180,7 @@ internal object HomeLook {
      */
     fun logoSize(w: Int, h: Int, wide: Float, tall: Float, weight: Float): Pair<Int, Int> {
         val ratio = w.toFloat() / maxOf(1, h)
-        val x = minOf(kotlin.math.sqrt(weight * ratio), wide, minOf(tall * ratio, w * 1.5f))
+        val x = minOf(kotlin.math.sqrt(weight * ratio), wide, minOf(tall * ratio, w * com.nuvio.tv.LeXiaLogo.STRETCH))
         return maxOf(1, Math.round(x)) to maxOf(1, Math.round(x / ratio))
     }
 
