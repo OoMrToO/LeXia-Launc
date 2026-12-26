@@ -584,6 +584,48 @@ test("its sound asked for while it waits is heard only when it is back", () => {
   assert.strictEqual(p.yt.volume, 70);
 });
 
+// kullanıcı, 26 Aralık: the screensaver's trailers "ağır çekimdeymiş gibi". A trailer melts away at a quarter of its
+// speed; the next one in the same player went on so (24 pictures a second became 6).
+test("after a trailer that ended, the next one plays at its own speed", () => {
+  for (const o of [{}, { inside: true }]) for (const keepsPace of [false, true]) for (const stopped of [true, false]) {
+    const p = real({ length: 30, keepsPace, ...o });
+    assert.ok(p.until(() => p.said().includes("end"), 40));
+    assert.strictEqual(p.yt.pace, 0.25, "its last frames go slowly");
+    p.go(1.6);
+    if (stopped) { p.run("halt()"); p.go(4); }
+    p.run("go('BBBBBBBBBBB',0)");
+    assert.ok(p.until(() => p.said().filter((m) => m === "p").length === 2, 10));
+    const from = p.yt.pos;
+    p.go(10);
+    assert.ok(Math.abs(p.yt.pos - from - 10) < 0.5, `${(p.yt.pos - from).toFixed(1)} s of it in 10 s (keepsPace ${keepsPace}, stopped ${stopped})`);
+  }
+});
+
+test("the last trailer's sound on its way up does not come up in the next one", () => {
+  const p = real();
+  p.go(10);
+  p.run("vol(70,2500)");
+  p.go(0.5);
+  p.run("go('BBBBBBBBBBB',0)");
+  p.go(8);
+  assert.strictEqual(p.yt.muted, true);
+  assert.strictEqual(p.yt.volume, 0);
+});
+
+test("slowed by YouTube itself, it is back at its own speed in two seconds", () => {
+  const p = real();
+  p.go(10);
+  p.yt.pace = 0.25;
+  p.go(2.1);
+  assert.strictEqual(p.yt.pace, 1);
+  // While it gathers more of itself it goes slowly on purpose.
+  p.yt.rate = 0;
+  p.yt.end = p.yt.pos + 0.2;
+  assert.ok(p.until(p.covered, 5));
+  p.go(6);
+  assert.strictEqual(p.yt.pace, 0.25);
+});
+
 test("waiting on its very last frames, while it melts away, is no wait any more", () => {
   const p = real({ length: 30 });
   assert.ok(p.until(() => p.said().includes("end"), 40));

@@ -263,6 +263,11 @@ class DetailActivity : Activity() {
             shade.to(Shades.EDGE, if (on) 0f else 1f, if (on) 1400 else 600)
             shade.suit(if (on) null else need, if (on) 1400 else 600)
         }
+        // Nobody sees the scene come closer behind it.
+        pageTrailer?.onCovering = { on ->
+            sceneCovered = on
+            if (on) sceneMove?.pause() else if (front) sceneMove?.resume()
+        }
         // The shades that keep the words readable on any picture, with the cinema screen's edge: on the
         // page deep on the left where they stand and gone by two thirds of the width, a light veil at the
         // top, a long, soft fall to black under the first screen, where the rows begin; on the opening
@@ -2457,8 +2462,8 @@ class DetailActivity : Activity() {
                 duration = SCENE_MS + SCENE_FADE
                 interpolator = android.view.animation.LinearInterpolator()
                 start()
-                // It came in after the page was left.
-                if (!front) pause()
+                // It came in after the page was left, or behind the trailer.
+                if (!front || sceneCovered) pause()
             }
             // The one before fades out only once the new one has come in.
             other?.let { o -> o.postDelayed({ if (sceneFront == i) o.alpha = 0f }, SCENE_FADE) }
@@ -2496,6 +2501,8 @@ class DetailActivity : Activity() {
 
     private lateinit var trailerStage: FrameLayout
     private var pageTrailer: HeroTrailer? = null
+    /** The trailer stands whole over the scenes. */
+    private var sceneCovered = false
     private val trailerSoon = Runnable {
         if (!isFinishing && hasWindowFocus() && (!::scroll.isInitialized || scroll.scrollY == 0)) pageTrailer?.start(film.homeTrailer, film)
     }

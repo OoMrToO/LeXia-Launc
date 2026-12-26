@@ -1763,7 +1763,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Şimdi önizle",
-                "Ekran koruyucuyu beklemeden gör; bir tuşa basınca kapanır.",
+                "Ekran koruyucuyu beklemeden gör. Sağ tuş filmi geçer, başka bir tuş kapatır.",
                 chevron = true,
                 action = { previewSaver() }
             )
