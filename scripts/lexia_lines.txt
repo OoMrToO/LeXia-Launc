@@ -48,7 +48,7 @@ addonMetaCache[cacheKey] = if (allMissing) cached else
 cached.copy(expiresAtMs = minOf(cached.expiresAtMs, System.currentTimeMillis() + MIN_META_TTL_MS))
 
 [ui/screens/player/PlayerRuntimeControllerInitialization.kt]
-com.nuvio.tv.LeXiaSoundCharacter.newProcessor()
+com.nuvio.tv.LeXiaSoundCharacter.chain(gainAudioProcessor, nightModeAudioProcessor)
 com.nuvio.tv.LeXiaPlaybackSecurity.walk(url, headers)
 com.nuvio.tv.LeXiaResume.startAt(resolvePendingInitialResumePosition(), _uiState.value.pendingSeekPosition)
 

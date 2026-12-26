@@ -47,6 +47,14 @@ object LeXiaSoundNow {
     /** "Diyalog netleştirme": 0, 3 or 6 dB. */
     var dialogue by mutableIntStateOf(0)
         private set
+    /** Where films are heard, and whether the viewer said so ([LeXiaSoundPath.saysSpeaker]). */
+    var place by mutableStateOf(LeXiaSoundPath.Place.SPEAKERS)
+        private set
+    var saysSpeaker by mutableStateOf(false)
+        private set
+    /** "Farkı dinle": the film is heard as it was mixed, the settings stay as they are. */
+    var plain by mutableStateOf(false)
+        private set
     /** The character of the film playing ("wide", "dialogue" or "": as mixed), whether the setting is on or not. */
     var film = ""
         private set
@@ -71,6 +79,10 @@ object LeXiaSoundNow {
         character = s.getBoolean(CHARACTER, false)
         dialogue = step(LeXiaSoundPath.dialogueDb)
         LeXiaSoundCharacter.mode = if (character) film else ""
+        LeXiaSoundCharacter.louderDb = 0
+        LeXiaSoundCharacter.asMixed = false
+        plain = false
+        place = LeXiaSoundPath.place
         again = null
     }
 
@@ -81,7 +93,8 @@ object LeXiaSoundNow {
     fun read(context: Context) {
         val before = changes
         val db = step(LeXiaNuvio.dialogueBoost(context.applicationContext))
-        screen.post { if (changes == before) dialogue = db }
+        val says = LeXiaSoundPath.saysSpeaker(context)
+        screen.post { if (changes == before) { dialogue = db; saysSpeaker = says; place = LeXiaSoundPath.place } }
     }
 
     /** "Sinema sesi": the three below it together; true all on, false none, null some of them. */
@@ -96,17 +109,40 @@ object LeXiaSoundNow {
     fun character(context: Context, on: Boolean) = change(context, speaker, on, dialogue)
     fun dialogue(context: Context, db: Int) = change(context, speaker, character, db)
 
+    /** "Ses çıkışı": the TV's own speakers whatever the TV tells ([on]), or as it tells. */
+    fun speakerOut(context: Context, on: Boolean) {
+        if (on == saysSpeaker) return
+        saysSpeaker = on
+        changes++
+        plain(false)
+        save(context) { app -> LeXiaSoundPath.saySpeaker(app, on) }
+    }
+
+    /** "Farkı dinle", for a moment: at once, both ways, and never kept. */
+    fun plain(on: Boolean) {
+        if (on == plain) return
+        plain = on
+        LeXiaSoundCharacter.asMixed = on
+        player?.applyCenterMixLevel(if (on) 0 else LeXiaSoundPath.centreDb)
+    }
+
+    /** Something here is on for the film playing. */
+    fun any(night: NightMode, louder: Int): Boolean =
+        speaker || (character && film.isNotEmpty()) || dialogue > 0 || night != NightMode.OFF || louder > 0
+
     private fun change(context: Context, toSpeaker: Boolean, toCharacter: Boolean, toDialogue: Int) {
         if (toSpeaker == speaker && toCharacter == character && toDialogue == dialogue) return
         val db = toDialogue.takeIf { it != dialogue }
         speaker = toSpeaker; character = toCharacter; dialogue = toDialogue
         changes++
+        plain(false)
         switches(context).edit().putBoolean(SPEAKER, toSpeaker).putBoolean(CHARACTER, toCharacter).apply()
         save(context) { app -> if (db != null) LeXiaNuvio.setDialogueBoost(app, db) }
     }
 
     fun night(context: Context, mode: NightMode, onEvent: (PlayerEvent) -> Unit) {
         val c = player
+        plain(false)
         val turns = c != null && c.nightModeAudioProcessor.isNightModeEnabled() != (mode != NightMode.OFF)
         c?.nightModeAudioProcessor?.setMode(mode)
         // The player finds it done already and does not choose its tracks anew.
@@ -116,7 +152,9 @@ object LeXiaSoundNow {
 
     fun louder(context: Context, db: Int, onEvent: (PlayerEvent) -> Unit) {
         val c = player
+        plain(false)
         val was = c?.gainAudioProcessor?.isGainEnabled()
+        LeXiaSoundCharacter.louderDb = db
         c?.gainAudioProcessor?.setGainDb(db)
         onEvent(PlayerEvent.OnSetAudioAmplificationDb(db))
         if (c != null && was != c.gainAudioProcessor.isGainEnabled()) save(context) { }
@@ -134,8 +172,9 @@ object LeXiaSoundNow {
 
     private fun hear(own: LeXiaSoundPath.Fitted) {
         LeXiaSoundCharacter.mode = if (character) film else ""
+        place = LeXiaSoundPath.place
         val c = player ?: return
-        c.applyCenterMixLevel(LeXiaSoundPath.centreDb)
+        c.applyCenterMixLevel(if (plain) 0 else LeXiaSoundPath.centreDb)
         refresh(c)
         if (untouched(c, own)) takeUpAgain(c)
     }

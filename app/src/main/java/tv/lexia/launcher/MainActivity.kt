@@ -1507,7 +1507,7 @@ class MainActivity : Activity() {
         val known = resumeBadges[seen]
         if (known != null) showBadges(known)
         else if (last.isNotBlank()) resumeReader.execute {
-            val badges = resumeWith(last)
+            val badges = resumeWith(last, p.turkishMade)
             resumeBadges[seen] = badges
             if (badges.isNotEmpty()) runOnUiThread { if (!isFinishing && !isDestroyed) showBadges(badges) }
         }
@@ -1543,10 +1543,10 @@ class MainActivity : Activity() {
     private val resumeBadges = java.util.concurrent.ConcurrentHashMap<String, List<QualityBadges.Badge>>()
 
     /** "TR DUBLAJ" / "TR ALTYAZI": how the source [last] was played from sounds; empty when none is known. */
-    private fun resumeWith(last: String): List<QualityBadges.Badge> {
+    private fun resumeWith(last: String, turkishMade: Boolean): List<QualityBadges.Badge> {
         val s = try { sourceMemory.lastPlayed(last) } catch (e: Exception) { null } ?: return emptyList()
         // No picture quality on the home screen (TV, 17 Aralık): only the Turkish sound or subtitles.
-        return listOfNotNull(QualityBadges.turkish(s.tags.turkish == "Dublaj", s.tags.turkish == "Altyazılı"))
+        return listOfNotNull(QualityBadges.turkish(s.tags.turkish == "Dublaj" && !turkishMade, s.tags.turkish == "Altyazılı"))
     }
 
     /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */

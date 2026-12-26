@@ -3,24 +3,32 @@ package com.nuvio.tv
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import com.nuvio.tv.ui.screens.player.GainAudioProcessor
+import com.nuvio.tv.ui.screens.player.NightModeAudioProcessor
 import com.nuvio.tv.ui.screens.player.PeakLimiter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * "Filme göre ses" (21 Aralık): the film's character in its stereo sound, set by LeXia when a film
  * starts ([LeXiaPlayerActivity.EXTRA_SOUND]; empty: as mixed).
  *
  * - "wide": the space between the speakers opens (mid/side: the side, above the bass, raised), so
- *   a stereo or downmixed film fills the room; the bass stays in the middle, as mixers keep it.
+ *   a stereo or downmixed film fills the room; the bass stays in the middle, as mixers keep it, and
+ *   gets some weight. A film with next to nothing at its sides (many dubs) is given a little room of its own.
  * - "dialogue": the middle, where voices sit, comes forward and the sides step back a little.
  *
  * "Akıllı diyalog" (25 Aralık): all that brings voices forward follows the film ([LeXiaVoiceSense]):
  * the whole of it while someone speaks, and what is around them steps back a little; once they are
  * done the music and the effects have their room again.
+ *
+ * Made to be heard (26 Aralık, the owner: "fark edilmiyor"): measured on a real film, each of these moved
+ * the sound by 1 dB or so, which nobody hears. Someone speaking now stands 4 to 8 dB further before what is
+ * around them, and "wide" opens the sides by 6. How loud all of it is, comes after ([LeXiaLoudness]).
  *
  * A few multiplications a sample on the final stereo PCM, no delay (Media3 would not account for
  * one), so nothing the TV feels. Sound sent on untouched to a sound system (passthrough) and more
@@ -40,6 +48,23 @@ object LeXiaSoundCharacter {
     /** The sound playing now is stereo in the file itself; not known: false, and voices stay as mixed. */
     @Volatile var stereoSource: Boolean = false
 
+    /** "Sesi yükselt" now (dB), as the player has it; [LeXiaLoudness] makes it. */
+    @Volatile var louderDb: Int = 0
+
+    /** "Farkı dinle": the film as it was mixed for a moment, with every setting as it is. */
+    @Volatile var asMixed: Boolean = false
+
+    /** Goes up with each piece of sound worked on: whether the settings are really heard is asked of this. */
+    @Volatile var pieces: Int = 0
+        private set
+
+    /** Only the sound's own thread calls it. */
+    internal fun worked() { pieces++ }
+
+    /** What works on the sound of one audio sink, in this order; [louder] and [night] are the player's own, asked only whether they are on. */
+    internal fun chain(louder: GainAudioProcessor, night: NightModeAudioProcessor): Array<AudioProcessor> =
+        arrayOf(newProcessor(), LeXiaLoudness(louder, night))
+
     /** A processor for one audio sink (each player its own; they all follow [mode]). */
     fun newProcessor(): AudioProcessor = Processor()
 
@@ -55,11 +80,14 @@ object LeXiaSoundCharacter {
 
     private val PLAIN = Gains(1f, 1f, 1f)
     private val AS_MIXED = Character(PLAIN, PLAIN)
-    /** The sides 3.8 dB over the middle; as voices come, most of that goes and they are as loud as mixed. */
-    private val WIDE = Character(Gains(mid = 0.92f, side = 1.426f, bass = 0.92f), Gains(mid = 1f, side = 1.15f, bass = 1f))
-    private val DIALOGUE = Gains(mid = 1.109f, side = 0.686f, bass = 0.88f).let { Character(PLAIN.towards(it, LeXiaSpeakerTone.ALWAYS), it) }
-    /** What "Diyalog netleştirme" and the speaker mode leave of the sides while someone speaks (-1.5 dB). */
-    private const val STEP_BACK = 0.84f
+    /** The sides 6 dB over the middle; as voices come most of that goes. */
+    private val WIDE = Character(Gains(mid = 0.95f, side = 1.9f, bass = 0.95f), Gains(mid = 1f, side = 1.25f, bass = 1f))
+    private val DIALOGUE = Gains(mid = 1.06f, side = 0.6f, bass = 0.85f).let { Character(PLAIN.towards(it, LeXiaSpeakerTone.ALWAYS), it) }
+    /** What "Diyalog netleştirme" leaves of what is around someone who speaks: -3.5 dB, and "Güçlü" -7. */
+    private const val STEP_BACK = 0.67f
+    private const val STEP_FAR_BACK = 0.45f
+
+    private fun stepBack(voiceDb: Int) = if (voiceDb >= 6) STEP_FAR_BACK else if (voiceDb > 0) STEP_BACK else 1f
 
     private fun characterFor(mode: String): Character = when (mode) {
         "wide" -> WIDE
@@ -109,6 +137,11 @@ object LeXiaSoundCharacter {
         /** Each step goes over the whole piece at once: several times lighter than sample by sample (24 Aralık). */
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
+            worked()
+            val plain = asMixed
+            val mode = if (plain) "" else mode
+            val speaker = speaker && !plain
+            val voiceDb = if (plain) 0 else voiceDb
             val output = replaceOutputBuffer(inputBuffer.remaining())
             val r = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 48000
             if (r != rate) {
@@ -127,11 +160,12 @@ object LeXiaSoundCharacter {
             inputBuffer.position(inputBuffer.position() + n * frameBytes)
             sense.hear(m, s, n, r)
             val most = n / (LeXiaSpeakerTone.RAMP_S * r)
-            talk += (sense.talk - talk).coerceIn(-most, most)
-            // "dialogue" already brings the voices of the middle forward: not twice.
-            tone.set(r, speaker, if (stereoSource && mode != "dialogue") voiceDb else 0, talk)
+            // Forward at once, back slowly: what is around does not breathe between two sentences.
+            talk += (sense.talk - talk).coerceIn(-most / 3, most)
+            // A 5.1 film's voices are raised in its own voice channel; in stereo it is their tones that come up.
+            tone.set(r, speaker, if (!stereoSource) 0 else if (mode == "dialogue") max(voiceDb, 3) else voiceDb, mode == "wide", talk)
             tone.run(m, s, n)
-            character(n)
+            character(n, characterFor(mode), stepBack(voiceDb))
             hold(n)
             if (float) writeFloat(output, n) else write16(output, n)
             output.position(n * frameBytes)
@@ -166,11 +200,12 @@ object LeXiaSoundCharacter {
         }
 
         /** The film's character: the middle, the side above the bass, and the level of both. */
-        private fun character(n: Int) {
-            val to = characterFor(mode)
-            val back = if (voiceDb > 0 && to !== DIALOGUE) STEP_BACK else 1f
+        private fun character(n: Int, to: Character, back: Float) {
             val midTo = to.quiet.mid + (to.talk.mid - to.quiet.mid) * talk
-            val sideTo = to.quiet.side + (to.talk.side * back - to.quiet.side) * talk
+            // Both ask what is around the voices to step back: the one that asks for more is followed, not both.
+            val sideTalk = if (to === DIALOGUE) min(to.talk.side, back) else to.talk.side * back
+            val sideQuiet = to.quiet.side * (1f - (1f - back) * LeXiaSpeakerTone.ALWAYS)
+            val sideTo = sideQuiet + (sideTalk - sideQuiet) * talk
             val bassTo = to.quiet.bass + (to.talk.bass - to.quiet.bass) * talk
             if (mid == 1f && side == 1f && bass == 1f && midTo == 1f && sideTo == 1f && bassTo == 1f) return
             var a = mid

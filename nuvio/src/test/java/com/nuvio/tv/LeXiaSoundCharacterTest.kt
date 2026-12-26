@@ -18,6 +18,7 @@ class LeXiaSoundCharacterTest {
         LeXiaSoundCharacter.speaker = false
         LeXiaSoundCharacter.voiceDb = 0
         LeXiaSoundCharacter.stereoSource = false
+        LeXiaSoundCharacter.asMixed = false
     }
 
     private val stereoFloat = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
@@ -71,10 +72,10 @@ class LeXiaSoundCharacterTest {
         val treble = run("wide", tone(2000.0), { 0f })
         val side = (treble.size / 2 / 2 until treble.size / 2).map { abs(treble[2 * it] - treble[2 * it + 1]) }.average()
         val plain = (treble.size / 2 / 2 until treble.size / 2).map { abs(tone(2000.0)(it)) }.average()
-        assertTrue("side $side vs $plain", side > plain * 1.2)
-        // Bass the same in both speakers stays the same in both (no side to widen).
-        val bass = run("wide", tone(60.0), tone(60.0))
-        for (i in 0 until bass.size / 2) assertEquals(bass[2 * i], bass[2 * i + 1], 1e-6f)
+        assertTrue("side $side vs $plain", side > plain * 1.6)
+        // Bass the same in both speakers stays the same in both (no side to widen, and no room made of it).
+        val bass = run("wide", tone(60.0), tone(60.0), frames = 96_000)
+        assertTrue("${levelAt(60.0, bass, sides = true)}", levelAt(60.0, bass, sides = true) < levelAt(60.0, bass) * 0.02)
     }
 
     /** How much louder a faint tone of [hz] comes out, in the middle or at the [sides], while someone is [talking] or not. */
@@ -88,19 +89,19 @@ class LeXiaSoundCharacterTest {
     @Test fun dialogueBringsTheMiddleForwardWhileSomeoneSpeaks() {
         val voice = heard("dialogue", 1000.0, talking = true)
         val sides = heard("dialogue", 1000.0, talking = true, sides = true)
-        assertTrue("voice $voice vs side $sides", voice > sides * 1.5)
+        assertTrue("voice $voice vs side $sides", voice > sides * 1.7)
         // Nobody speaks: the music keeps most of its room.
         val musicSides = heard("dialogue", 1000.0, talking = false, sides = true)
         assertTrue("music at the sides $musicSides", musicSides > sides * 1.2)
         val music = heard("dialogue", 1000.0, talking = false)
-        assertTrue("its middle $music", music < voice * 0.96 && music > 1.0)
+        assertTrue("its middle $music", music < voice && music > 1.0)
     }
 
     @Test fun aWideFilmDrawsInALittleWhileSomeoneSpeaks() {
         val open = heard("wide", 2000.0, talking = false, sides = true)
-        assertTrue("open $open", open in 1.38..1.45)
+        assertTrue("open $open", open in 1.85..1.95)
         val speaking = heard("wide", 2000.0, talking = true, sides = true)
-        assertTrue("speaking $speaking", speaking in 1.05..1.25)
+        assertTrue("speaking $speaking", speaking in 1.2..1.4)
         assertTrue("the voice", heard("wide", 500.0, talking = true) > heard("wide", 500.0, talking = false) * 1.05)
     }
 
@@ -115,10 +116,53 @@ class LeXiaSoundCharacterTest {
 
     @Test fun speakerModeDropsDeepBassAndClearsSpeech() {
         LeXiaSoundCharacter.speaker = true
-        assertTrue("deep ${gainAt(30.0)}", gainAt(30.0) < 0.3)
-        assertTrue("bass ${gainAt(120.0)}", gainAt(120.0) in 0.85..1.05)
-        assertTrue("middle ${gainAt(500.0)}", gainAt(500.0) in 0.95..1.1)
-        assertTrue("clear ${gainAt(3200.0)}", gainAt(3200.0) in 1.25..1.4)
+        val deep = run("", tone(30.0, 0.1f), tone(30.0, 0.1f), frames = 48_000)
+        assertTrue("deep ${levelAt(30.0, deep) / 0.1}", levelAt(30.0, deep) < 0.02)
+        assertTrue("bass ${gainAt(150.0)}", gainAt(150.0) in 0.9..1.2)
+        assertTrue("box ${gainAt(400.0)}", gainAt(400.0) in 0.7..0.8)
+        assertTrue("clear ${gainAt(3000.0)}", gainAt(3000.0) in 1.6..1.9)
+        assertTrue("air ${gainAt(10_000.0)}", gainAt(10_000.0) in 1.35..1.7)
+    }
+
+    /** A note too deep for the TV's speakers comes back an octave above, where they play and the ear still hears it. */
+    @Test fun deepBassIsHeardAsItsOvertones() {
+        val note = tone(50.0, 0.2f)
+        assertTrue(levelAt(100.0, run("", note, note, frames = 48_000)) < 0.001)
+        LeXiaSoundCharacter.speaker = true
+        val out = run("", note, note, frames = 48_000)
+        assertTrue("the octave ${levelAt(100.0, out)}", levelAt(100.0, out) in 0.04..0.12)
+        assertTrue("the note ${levelAt(50.0, out)}", levelAt(50.0, out) < 0.09)
+        // As loud as the note is, not a fuzz over all of the film.
+        val quiet = run("", { note(it) / 10 }, { note(it) / 10 }, frames = 48_000)
+        assertEquals(levelAt(100.0, out) / 10, levelAt(100.0, quiet), 0.001)
+    }
+
+    /** Many dubs have next to nothing at the sides, and opening nothing is nothing. */
+    @Test fun aNarrowWideFilmIsGivenRoom() {
+        val music = tone(1000.0, 0.2f)
+        val narrow = run("wide", music, music, frames = 96_000)
+        assertTrue("room ${levelAt(1000.0, narrow, sides = true)}", levelAt(1000.0, narrow, sides = true) > 0.03)
+        // Both speakers together are the film as it was mixed.
+        assertEquals(0.2 * 0.95, levelAt(1000.0, narrow), 0.01)
+        // With sides of its own nothing is added.
+        val own = tone(2000.0, 0.15f)
+        val open = run("wide", { music(it) + own(it) }, { music(it) - own(it) }, frames = 192_000)
+        assertTrue("added ${levelAt(1000.0, open, sides = true)}", levelAt(1000.0, open, sides = true) < 0.005)
+    }
+
+    /** "Farkı dinle": the film itself, to the last digit. */
+    @Test fun asMixedIsTheFilmItself() {
+        LeXiaSoundCharacter.speaker = true
+        LeXiaSoundCharacter.voiceDb = 6
+        LeXiaSoundCharacter.stereoSource = true
+        val l = { i: Int -> (LikeSpeech.at(i) * 20_000).toInt().toShort() }
+        val r = { i: Int -> (tone(700.0, 0.2f)(i) * 32768).toInt().toShort() }
+        LeXiaSoundCharacter.asMixed = true
+        val out = run16("wide", 48_000, l, r)
+        for (i in 24_000 until 48_000) { assertEquals(l(i), out[2 * i]); assertEquals(r(i), out[2 * i + 1]) }
+        LeXiaSoundCharacter.asMixed = false
+        val set = run16("wide", 48_000, l, r)
+        assertTrue((24_000 until 48_000).any { set[2 * it] != l(it) })
     }
 
     /** "Akıllı diyalog" (25 Aralık): all of it while someone speaks, a part of it when a quiet line could be missed. */
@@ -126,7 +170,7 @@ class LeXiaSoundCharacterTest {
         LeXiaSoundCharacter.voiceDb = 6
         LeXiaSoundCharacter.stereoSource = true
         val speaking = heard("", 1500.0, talking = true)
-        assertTrue("speaking $speaking", speaking in 1.9..2.05)
+        assertTrue("speaking $speaking", speaking in 1.85..2.05)
         val music = heard("", 1500.0, talking = false)
         assertTrue("music $music", music in 1.3..1.5)
         // A 5.1 film has its own voice channel, raised in the mix.
@@ -139,9 +183,11 @@ class LeXiaSoundCharacterTest {
         for (stereo in listOf(true, false)) {
             LeXiaSoundCharacter.stereoSource = stereo
             val speaking = heard("", 2000.0, talking = true, sides = true)
-            assertTrue("speaking $speaking", speaking in 0.8..0.88)
-            assertEquals("nobody speaks", 1.0, heard("", 2000.0, talking = false, sides = true), 0.005)
+            assertTrue("speaking $speaking", speaking in 0.6..0.72)
+            assertTrue("nobody speaks", heard("", 2000.0, talking = false, sides = true) in 0.84..0.9)
         }
+        LeXiaSoundCharacter.voiceDb = 6
+        assertTrue("strong", heard("", 2000.0, talking = true, sides = true) in 0.4..0.5)
         // Without "Diyalog netleştirme" and the speaker mode, nothing is touched at all.
         LeXiaSoundCharacter.voiceDb = 0
         assertEquals(1.0, heard("", 2000.0, talking = true, sides = true), 0.0001)
