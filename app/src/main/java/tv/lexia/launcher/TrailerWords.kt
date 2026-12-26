@@ -105,6 +105,8 @@ internal object TrailerWords {
     private const val PAGE_KEY = "AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520"
     private const val KEEP = 200
     private const val ROW = 42
+    /** How many letters are translated as one talk: a whole trailer's, most of the time. */
+    private const val TALK = 2_400
 
     private val TR = Locale("tr", "TR")
     private val http get() = YouTubeStreams.http
@@ -200,7 +202,8 @@ internal object TrailerWords {
     /** The translator shouts short words ("No!" → "HAYIR!"); what is shouted in the trailer stays so. */
     private fun calm(said: String, turkish: String): String {
         val t = if (turkish == turkish.uppercase(TR) && said != said.uppercase(Locale.ROOT)) turkish.lowercase(TR) else turkish
-        return t.replaceFirstChar { it.titlecase(TR) }
+        // "Bu Aralık ayında," before the next line's "yalnızca sinemalarda."
+        return (if (said.endsWith(',')) t else t.trimEnd(',')).replaceFirstChar { it.titlecase(TR) }
     }
 
     // ---------- What is said ----------
@@ -337,15 +340,25 @@ internal object TrailerWords {
 
     // ---------- Into Turkish ----------
 
-    /** [lines] in Turkish, one for one; null when neither door answers as it should. */
+    /**
+     * [lines] in Turkish, one for one; null when neither door answers as it should. They are asked as the one talk they
+     * are, each marked with its number, so that every line is understood by those around it (26 Aralık: "Run!" was
+     * "Koşmak!", "I've got you" "Seni anladım", and one person was "sen" in a line and "siz" in the next). Each stands
+     * by itself in the same question too: where the talk came back with a line's end in the next one, that is used.
+     */
     private fun translate(lines: List<String>, language: String): List<String>? {
         val from = if (language.startsWith("zh")) "zh-CN" else language.substringBefore('-').ifBlank { "auto" }
         try {
-            val body = JSONArray().put(JSONArray().put(JSONArray(lines.map { TextUtils.htmlEncode(it) })).put(from).put("tr")).put("wt_lib")
+            val talks = talks(lines)
+            val body = JSONArray().put(JSONArray().put(JSONArray(talks + lines.map { TextUtils.htmlEncode(it) })).put(from).put("tr")).put("wt_lib")
             send(Request.Builder().url(first).header("X-Goog-Api-Key", PAGE_KEY)
                 .post(body.toString().toByteArray().toRequestBody("application/json+protobuf".toMediaType())).build())?.let { answer ->
                 val out = JSONArray(answer).getJSONArray(0)
-                if (out.length() == lines.size) return lines.indices.map { unmarked(out.getString(it)) }
+                if (out.length() == talks.size + lines.size) {
+                    val told = HashMap<Int, String>()
+                    for (i in talks.indices) told.putAll(untangled(out.getString(i), lines))
+                    return lines.indices.map { told[it] ?: unmarked(out.getString(talks.size + it)) }
+                }
             }
         } catch (_: Exception) {
         }
@@ -359,6 +372,41 @@ internal object TrailerWords {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** [lines] as talks of about [TALK] letters at most: `<a i=0>Did you hear that?</a> <a i=1>Hear what?</a>`. */
+    private fun talks(lines: List<String>): List<String> {
+        val out = ArrayList<StringBuilder>()
+        lines.forEachIndexed { i, l ->
+            if (out.isEmpty() || out.last().length + l.length > TALK) out += StringBuilder()
+            out.last().append("<a i=").append(i).append('>').append(TextUtils.htmlEncode(l)).append("</a> ")
+        }
+        return out.map { it.toString().trim() }
+    }
+
+    private val MARKED = Regex("""<a i=['"]?(\d+)['"]?>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+
+    /** The lines of a translated [talk] by their number; only those that came back whole, in one piece, with nothing left outside. */
+    internal fun untangled(talk: String, lines: List<String>): Map<Int, String> {
+        val marks = MARKED.findAll(talk).toList()
+        val out = HashMap<Int, String>()
+        val bad = HashSet<Int>()
+        var end = 0
+        var last = -1
+        fun lost(from: Int, to: Int) = unmarked(talk.substring(from, to)).any { it.isLetterOrDigit() }
+        for (m in marks) {
+            val i = m.groupValues[1].toIntOrNull() ?: continue
+            if (lost(end, m.range.first)) { bad += i; bad += last }
+            val inside = m.groupValues[2]
+            val t = unmarked(inside).replace(Regex("\\s+"), " ").trim()
+            // "Söz vermiştim" and "seni koruyacağıma.": two lines grown into one sentence.
+            val cut = i in lines.indices && END.containsMatchIn(lines[i]) && !END.containsMatchIn(t)
+            if (cut || i !in lines.indices || "<a " in inside || t.none { it.isLetterOrDigit() } || out.put(i, t) != null) bad += i
+            end = m.range.last + 1
+            last = i
+        }
+        if (lost(end, talk.length)) bad += last
+        return out - bad
     }
 
     private fun unmarked(html: String): String =
@@ -452,10 +500,17 @@ internal object TrailerWords {
         return clean + (if ('?' in clean) "&" else "?") + "fmt=json3"
     }
 
-    private fun fetch(address: String, agent: String): String? = try {
-        send(Request.Builder().url(address).header("User-Agent", agent).build())?.ifBlank { "{}" }
-    } catch (_: Exception) {
-        null
+    /** The text at [address]; asked once more when the line broke off. */
+    private fun fetch(address: String, agent: String): String? {
+        val ask = Request.Builder().url(address).header("User-Agent", agent).build()
+        repeat(2) { k ->
+            try {
+                return send(ask)?.ifBlank { "{}" }
+            } catch (_: Exception) {
+                if (k == 0) try { Thread.sleep(300) } catch (_: InterruptedException) { return null }
+            }
+        }
+        return null
     }
 
     private fun send(request: Request): String? = http.newCall(request).execute().use { r ->
@@ -465,7 +520,9 @@ internal object TrailerWords {
     private fun dir(): File? {
         if (!foldered) {
             foldered = true
-            folder = Net.diskCache?.resolveSibling("yazi")
+            folder = Net.diskCache?.resolveSibling("yazi2")
+            // The lines translated one by one, until 26 Aralık.
+            Net.diskCache?.resolveSibling("yazi")?.deleteRecursively()
         }
         return folder
     }

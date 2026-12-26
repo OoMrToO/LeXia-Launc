@@ -14,6 +14,13 @@ import kotlin.math.pow
  * Not for the main thread: only a dark one is worked on, once, a few milliseconds.
  */
 object LeXiaLogo {
+    /** The film's logo as it opens, in dp: the same on LeXia's curtain between two sources. */
+    const val OPENING_WIDE = 480
+    const val OPENING_TALL = 110
+
+    /** The most a logo is drawn larger than its own file is: past half as much again it goes soft (as HomeLook's). */
+    const val STRETCH = 1.5f
+
     /** The page a logo stands on, about. */
     private val GROUND = light(22)
     /** How much its lighter third has to stand out from it to be seen, and how much a raised one does. */

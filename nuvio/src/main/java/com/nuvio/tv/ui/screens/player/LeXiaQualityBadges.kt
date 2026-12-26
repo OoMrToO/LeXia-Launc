@@ -40,16 +40,13 @@ private val OnWhite = mapOf(
     Orange to Color(0xFFB2500C), Plain to Color(0xFF2A2E38)
 )
 
-/** The icons, drawn on a 24 grid: "s:" stroked, "f:" filled (the same drawings as LeXia's ic_q_*). */
+/** The icons, drawn on a 24 grid: "s:" stroked, "f:" filled (the same drawings as LeXia's ic_q_*; "dv" is Dolby's double D). */
 private val Icons = mapOf(
-    "screen" to listOf("s:M4.5,4H19.5A2,2 0,0 1,21.5 6V15A2,2 0,0 1,19.5 17H4.5A2,2 0,0 1,2.5 15V6A2,2 0,0 1,4.5 4ZM8,21H16M12,17V21"),
-    "sun" to listOf(
-        "f:M12,7a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z",
-        "s:M12,1.5V4.5M12,19.5V22.5M1.5,12H4.5M19.5,12H22.5M4.6,4.6L6.7,6.7M17.3,17.3L19.4,19.4M4.6,19.4L6.7,17.3M17.3,6.7L19.4,4.6"
-    ),
-    "dv" to listOf("f:M2,5H7A7,7 0,0 1,7 19H2ZM22,5H17A7,7 0,0 0,17 19H22Z"),
-    "wave" to listOf("s:M3,10V14M7,7V17M11,4V20M15,8V16M19,10V14"),
-    "talk" to listOf("s:M4,5H20V16H10L5,20V16H4Z")
+    "screen" to listOf("s:M5,4H19A2.5,2.5 0,0 1,21.5 6.5V14A2.5,2.5 0,0 1,19 16.5H5A2.5,2.5 0,0 1,2.5 14V6.5A2.5,2.5 0,0 1,5 4ZM8.5,20.5H15.5"),
+    "sun" to listOf("f:M12,7.6a4.4,4.4 0,1 1,0 8.8a4.4,4.4 0,1 1,0 -8.8z", "s:M12,2.5V4.1M12,19.9V21.5M2.5,12H4.1M19.9,12H21.5M5.28,5.28L6.41,6.41M17.59,17.59L18.72,18.72M5.28,18.72L6.41,17.59M17.59,6.41L18.72,5.28"),
+    "dv" to listOf("f:M2.4,4.6H4.1A7.4,7.4 0,0 1,4.1 19.4H2.4ZM21.6,4.6H19.9A7.4,7.4 0,0 0,19.9 19.4H21.6Z"),
+    "wave" to listOf("s:M3.6,10.4V13.6M7.8,6.9V17.1M12,3.6V20.4M16.2,7.9V16.1M20.4,10.4V13.6"),
+    "talk" to listOf("s:M5,4H19A2.5,2.5 0,0 1,21.5 6.5V13.5A2.5,2.5 0,0 1,19 16H11.5L7,20.4V16H5A2.5,2.5 0,0 1,2.5 13.5V6.5A2.5,2.5 0,0 1,5 4Z")
 )
 
 // Made once: the badges are drawn again with the player's controls, often.
@@ -90,7 +87,7 @@ private fun soundLook(label: String): LeXiaBadgeLook {
     }
     // Only "Stereo": the channels are the word.
     return if (codec.isEmpty()) LeXiaBadgeLook("wave", channels, "", Orange)
-    else LeXiaBadgeLook("wave", codec, channels, Orange)
+    else LeXiaBadgeLook(if (codec == "ATMOS" || codec == "TRUEHD") "dv" else "wave", codec, channels, Orange)
 }
 
 @Composable
@@ -98,12 +95,12 @@ private fun LeXiaBadgeIcon(name: String, color: Color, large: Boolean) {
     val paths = remember(name) {
         Icons[name].orEmpty().map { it.startsWith("s:") to PathParser().parsePathString(it.substring(2)).toPath() }
     }
-    Canvas(Modifier.size(if (large) 22.dp else 17.dp)) {
+    Canvas(Modifier.size(if (large) 22.dp else 18.dp)) {
         scale(size.width / 24f, size.height / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
             // On the film itself: a dark edge around it, as the words have their shade.
-            if (large) for ((_, path) in paths) drawPath(path, Color.Black.copy(alpha = 0.35f), style = Stroke(width = 4.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (large) for ((_, path) in paths) drawPath(path, Color.Black.copy(alpha = 0.35f), style = Stroke(width = 4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             for ((stroked, path) in paths) {
-                if (stroked) drawPath(path, color, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (stroked) drawPath(path, color, style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 else drawPath(path, color)
             }
         }
@@ -120,7 +117,7 @@ internal fun LeXiaQualityBadge(
     /** What this TV may not play: soft, with a small orange "!" (as LeXia's source page). */
     dim: Boolean = false,
     sound: Boolean = false,
-    /** On the pause screen, read from the sofa: the small word is no longer half the big one, and a shade under both (26 Aralık). */
+    /** On the film itself (pause screen): larger, and a shade under both. The small word is nowhere half the big one any more: it is read from the sofa (26 Aralık). */
     large: Boolean = false
 ) {
     val base = remember(label, subtitle, sound) { if (sound) soundLook(label) else lookOf(label, subtitle) }
@@ -128,7 +125,7 @@ internal fun LeXiaQualityBadge(
     if (base.word.isBlank()) return
     val tone = if (chosen) OnWhite[base.color] ?: base.color else base.color
     val look = LeXiaBadgeLook(base.icon, base.word, base.small, tone.copy(alpha = if (dim) 0.4f else 1f))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         LeXiaBadgeIcon(look.icon, look.color, large)
         // Room for "p" and "İ" (TV: the big word and the small one under it ran into each other).
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -140,7 +137,7 @@ internal fun LeXiaQualityBadge(
             if (look.small.isNotEmpty()) androidx.tv.material3.Text(
                 look.small,
                 maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = if (large) 12.sp else 7.sp, lineHeight = if (large) 15.sp else 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color, shadow = if (large) OnPicture else null)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = if (large) 12.sp else 9.sp, lineHeight = if (large) 15.sp else 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (large) 1.sp else 0.7.sp, color = look.color, shadow = if (large) OnPicture else null)
             )
         }
         if (dim) androidx.compose.foundation.layout.Box(

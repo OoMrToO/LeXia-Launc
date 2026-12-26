@@ -125,6 +125,44 @@ class TrailerPrompterTest {
         assertEquals("", now)
     }
 
+    /** 26 Aralık: a door shut for a moment cost the whole trailer its lines; they are asked for again while it plays. */
+    @Test fun linesThatDidNotComeAreAskedForAgain() {
+        val whole = file
+        file = ""
+        val told = ArrayList<TrailerLines?>()
+        prompter.ask("AAAAAAAAAAA", facts("F1 - Official Trailer"), "TV", { 1_500 }) { told += it }
+        fun until(ms: Long, done: () -> Boolean) {
+            val end = System.currentTimeMillis() + ms
+            while (!done() && System.currentTimeMillis() < end) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
+        }
+        until(5_000) { told.isNotEmpty() }
+        assertEquals(listOf<TrailerLines?>(null), told)
+        val asked = server.requestCount
+        pass(3_000)
+        Thread.sleep(100)
+        assertEquals("not at once", asked, server.requestCount)
+        pass(1_500)
+        until(5_000) { server.requestCount > asked }
+        Thread.sleep(200)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("told once that there are none", 1, told.size)
+        file = whole
+        pass(12_500)
+        until(5_000) { told.size > 1 }
+        assertEquals(3, told.last()!!.lines.size)
+        pass(300)
+        assertEquals("Kim o?", now)
+        // The trailer went before the next time: nobody asks for it any more.
+        file = ""
+        prompter.ask("BBBBBBBBBBB", facts("F2 - Official Trailer"), "TV", { 1_500 }) { told += it }
+        until(5_000) { told.size > 2 }
+        prompter.stop()
+        val then = server.requestCount
+        pass(60_000)
+        Thread.sleep(100)
+        assertEquals(then, server.requestCount)
+    }
+
     /** The trailer changed while the lines of the last one were on their way: they are not its. */
     @Test fun linesOfTheLastTrailerAreNotTheNextOnes() {
         var late: TrailerLines? = null

@@ -31,14 +31,18 @@ class TrailerWordsTest {
     private var first: (JSONArray) -> MockResponse = { lines -> answer(lines) }
     private var second = MockResponse().setResponseCode(500)
     private var texts = HashMap<String, String>()
+    /** So many questions for a text end with the line cut. */
+    private var broken = 0
 
     private fun answer(lines: JSONArray) = MockResponse().setBody(JSONArray().put(JSONArray().also { out ->
-        for (i in 0 until lines.length()) out.put("TR " + lines.getString(i))
+        // Of the talk each line, inside its own mark; then those asked by themselves.
+        for (i in 0 until lines.length()) out.put(lines.getString(i).let { if (it.startsWith("<a ")) it.replace(Regex("(<a i=\\d+>)"), "$1TR ") else "TR $it" })
     }).toString())
 
     @Before fun open() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(r: RecordedRequest): MockResponse {
+                if (r.requestUrl!!.encodedPath == "/text" && broken-- > 0) return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 asked += r.path!!.substringBefore('?') + (if ("tlang" in r.path!!) " tlang" else "")
                 return when (r.requestUrl!!.encodedPath) {
                     "/first" -> first(JSONArray(r.body.readUtf8()).getJSONArray(0).getJSONArray(0))
@@ -236,9 +240,11 @@ class TrailerWordsTest {
 
     @Test fun theWholeTrailerIsAskedAtOnce_andComesBackInTurkish() {
         first = { lines ->
-            assertEquals(2, lines.length())
-            assertEquals("Tom &amp; I can&#39;t &lt;wait&gt;.", lines.getString(1))
-            MockResponse().setBody("""[["it's over.","Tom &amp; ben <b>bekleyemeyiz</b>&#39;."]]""")
+            // As one talk, and each by itself too, in the one question.
+            assertEquals(3, lines.length())
+            assertEquals("<a i=0>It is over.</a> <a i=1>Tom &amp; I can&#39;t &lt;wait&gt;.</a>", lines.getString(0))
+            assertEquals("Tom &amp; I can&#39;t &lt;wait&gt;.", lines.getString(2))
+            MockResponse().setBody("""[["<a i=0>it's over.</a> <a i=1>Tom &amp; ben <b>bekleyemeyiz</b>&#39;.</a>","Yanlış.","Yanlış."]]""")
         }
         texts["enfalse"] = lines(Triple(1000, 2500, "It is over."), Triple(4000, 6000, "Tom & I can't <wait>."))
         val out = load("AAAAAAAAAAA", text("en"))!!.lines
@@ -246,10 +252,55 @@ class TrailerWordsTest {
         assertEquals(listOf("/text", "/first"), asked)
     }
 
+    /** 26 Aralık: a line is understood by those around it ("Run!" was "Koşmak!"); where the talk came back tangled, by itself. */
+    @Test fun aLineThatCameBackTangledIsTheOneAskedByItself() {
+        val said = listOf("Run!", "I promised.", "I will protect you.", "This December,")
+        fun back(talk: String) = TrailerWords.untangled(talk, said)
+        assertEquals(mapOf(0 to "Kaç!", 1 to "Söz verdim.", 2 to "Seni koruyacağım.", 3 to "Bu Aralık"),
+            back("<a i=0>Kaç!</a> <a i=\"1\">Söz verdim.</a> <a i='2'>Seni  koruyacağım.</a> <a i=3>Bu Aralık</a>"))
+        // Two grown into one sentence: the first has no end.
+        assertEquals(setOf(0, 2), back("<a i=0>Kaç!</a> <a i=1>Söz verdim</a> <a i=2>seni koruyacağıma.</a>").keys)
+        // Words left outside belong to one of the two beside them; a stray full stop to nobody.
+        assertEquals(setOf(0, 3), back("<a i=0>Kaç!</a> <a i=1>Söz verdim.</a> seni <a i=2>koruyacağım.</a> . <a i=3>Bu Aralık</a>").keys)
+        // Twice, one in the other, empty, or not one of ours.
+        assertEquals(setOf(3), back("<a i=0>Kaç!</a> <a i=0>Koş!</a> <a i=1>Söz <a i=2>verdim.</a></a> <a i=3>Bu Aralık</a> <a i=9>Ne?</a>").keys)
+        assertEquals(emptySet<Int>(), back("Kaç! Söz verdim.").keys)
+
+        texts["enfalse"] = lines(Triple(1000, 2500, "Run!"), Triple(4000, 6000, "I promised."), Triple(8000, 9500, "Hold on."))
+        first = { MockResponse().setBody("""[["<a i=0>Kaç!</a> <a i=1>Söz verdim</a> <a i=2>dayan.</a>","Koşmak!","Söz verdim.","Bekle."]]""") }
+        assertEquals(listOf("Kaç!", "Söz verdim.", "Dayan."), load("AAAAAAAAAAA", text("en"))!!.lines.map { it.text })
+    }
+
+    /** A long trailer is asked as several talks; none of its lines is lost between them. */
+    @Test fun aLongTalkIsAskedInParts() {
+        val all = (0 until 60).map { "Line number $it is about this many letters long, more or less so." }
+        texts["enfalse"] = lines(*all.mapIndexed { i, t -> Triple(i * 5000, i * 5000 + 4000, t) }.toTypedArray())
+        var talks = 0
+        first = { lines ->
+            talks = lines.length() - all.size
+            MockResponse().setBody(JSONArray().put(JSONArray((0 until lines.length()).map { i -> lines.getString(i).replace("Line number", if (i < talks) "Satır" else "Tek") })).toString())
+        }
+        val out = load("AAAAAAAAAAA", text("en"))!!.lines
+        assertTrue("$talks", talks in 2..3)
+        assertEquals(60, out.size)
+        assertTrue(out.all { it.text.startsWith("Satır") })
+        assertEquals(listOf("/text", "/first"), asked)
+    }
+
+    /** The line to YouTube broke off for a moment: asked once more. */
+    @Test fun aBrokenLineIsAskedAgain() {
+        texts["enfalse"] = lines(Triple(1000, 2500, "Run."))
+        broken = 1
+        assertEquals(listOf("TR Run."), load("AAAAAAAAAAA", text("en"))!!.lines.map { it.text })
+        broken = 99
+        assertNull(load("BBBBBBBBBBB", text("en")))
+        broken = 0
+    }
+
     /** The translator shouts short words ("No!" → "HAYIR!"); what was shouted stays so. */
     @Test fun aShortWordIsNotShouted() {
         texts["enfalse"] = lines(Triple(1000, 2500, "No!"), Triple(4000, 6000, "FBI!"), Triple(8000, 9000, "Is it him?"))
-        first = { MockResponse().setBody("""[["HAYIR!","FBI!","O mu?"]]""") }
+        first = { MockResponse().setBody("""[["<a i=0>HAYIR!</a> <a i=1>FBI!</a> <a i=2>O mu?</a>","-","-","-"]]""") }
         assertEquals(listOf("Hayır!", "FBI!", "O mu?"), load("AAAAAAAAAAA", text("en"))!!.lines.map { it.text })
     }
 
@@ -272,7 +323,7 @@ class TrailerWordsTest {
         second = MockResponse().setBody("""{"sentences":[{"trans":"Bitti.\nKaç."}]}""")
         assertEquals(listOf("Bitti.", "Kaç."), load("AAAAAAAAAAA", text("en"))!!.lines.map { it.text })
         // One too many: which belongs to which is not known.
-        first = { MockResponse().setBody("""[["Bu","bitti.","Kaç."]]""") }
+        first = { MockResponse().setBody("""[["-","Bu","bitti.","Kaç."]]""") }
         assertEquals(listOf("Bitti.", "Kaç."), load("BBBBBBBBBBB", text("en"))!!.lines.map { it.text })
     }
 

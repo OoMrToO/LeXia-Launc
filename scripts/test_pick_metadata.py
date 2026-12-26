@@ -191,6 +191,33 @@ class PickMetadataTest(unittest.TestCase):
         # Never on a Turkish film.
         self.assertEqual("", pick.choose_logo(marks, turkish=True, original="tr", english=True))
 
+    def test_of_two_marks_the_one_with_enough_points(self):
+        # 26 Aralık: TMDB gives any size asked for, a small mark stretched.
+        def mark(path, width, votes, lang="en"):
+            return {"file_path": path, "iso_639_1": lang, "aspect_ratio": 3, "vote_average": votes, "width": width}
+        self.assertEqual("/big.png", pick.choose_logo([mark("/small.png", 300, 9), mark("/big.png", 1200, 1)]))
+        self.assertEqual("/good.png", pick.choose_logo([mark("/good.png", 700, 9), mark("/big.png", 3000, 1)]))
+        # The language comes first all the same, and a small one is better than none.
+        self.assertEqual("/tr.png", pick.choose_logo([mark("/tr.png", 300, 1, "tr"), mark("/big.png", 1200, 9)]))
+        # The TV is told how wide a small one is; nothing is said of the others, or of one no longer small.
+        for logo, told in (("/tr.png", 300), ("/big.png", None), ("/unknown.png", None), ("", None)):
+            x = {"logo": logo, "lw": 5}
+            pick.tell_width(x)
+            self.assertEqual(told, x.get("lw"), logo)
+
+    def test_a_picture_narrower_than_the_screen_gives_way_to_a_wide_one(self):
+        def shot(path, width, votes=5, lang=None, aspect=1.778, count=3):
+            return {"file_path": path, "width": width, "vote_average": votes, "iso_639_1": lang, "aspect_ratio": aspect, "vote_count": count}
+        own = shot("/own.jpg", 1280, 5)
+        better = [shot("/en.jpg", 3840, 9, "en"), shot("/thin.jpg", 3840, 9, aspect=2.4), shot("/none.jpg", 3840, 0, count=0),
+                  shot("/poor.jpg", 3840, 2), shot("/fine.jpg", 1920, 4), shot("/also.jpg", 1920, 3)]
+        self.assertEqual("/fine.jpg", pick.wide_backdrop("/own.jpg", [own] + better))
+        self.assertEqual("/own.jpg", pick.wide_backdrop("/own.jpg", [own] + better[:4]))
+        # Wide enough itself, or not known: it stays.
+        self.assertEqual("/own.jpg", pick.wide_backdrop("/own.jpg", [shot("/own.jpg", 1920, 1)] + better))
+        self.assertEqual("/own.jpg", pick.wide_backdrop("/own.jpg", better))
+        self.assertEqual("", pick.wide_backdrop("", better))
+
     def test_a_foreign_film_under_its_english_name_is_asked_for_its_english_mark(self):
         def answer(path, **params):
             if path.endswith("/images"):

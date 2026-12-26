@@ -185,7 +185,7 @@ private fun SourceRow(line: SourceLine, accent: Color, focus: FocusRequester?, f
                 style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (focused) Ink2.copy(alpha = 0.7f) else accent)
             )
         }
-        Row(Modifier.padding(top = 3.dp).height(29.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(top = 2.dp).height(31.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.badges.forEach { LeXiaQualityBadge(it, chosen = focused) }
             val rest = line.size.ifEmpty { line.note }
             if (rest.isNotEmpty()) Text(
