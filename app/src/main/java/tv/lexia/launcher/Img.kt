@@ -313,7 +313,8 @@ object Img {
         // A full address (an add-on's picture) is loaded as it is; anything else is a TMDB path. A
         // small card (a row poster, 180 px) asks TMDB's 342 picture, not the 500 one: half the
         // download, the same sharpness (still wider than the card grown on focus).
-        val sized = if (logo) logoSize(path, width, size) else if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
+        val usual = if (size == "w500" && width in 1..SMALL_MAX) "w342" else size
+        val sized = if (logo) logoSize(path, width, usual) else usual
         val url = if (path.startsWith("http")) path else "https://image.tmdb.org/t/p/$sized$path"
         cached(url, width)?.let {
             if (over && bitmapOf(into) !== it) Fx.fadeIn(into, it) else into.setImageBitmap(it)
