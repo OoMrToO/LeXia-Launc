@@ -151,6 +151,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 StallWatch(viewModel)
                 SoundSource(viewModel)
                 FourK(viewModel)
+                FitScreen(viewModel)
                 SubtitleKeeper(viewModel)
                 if (quickFailMs > 0) QuickFail(viewModel, quickFailMs)
                 Watchdog(viewModel)
@@ -167,7 +168,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        // "Görüntü" fits (crop, stretch, zoom) as a real size: this TV ignores a scaled video picture.
+        // Nothing of the window's own behind the film, as in the original app.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        // What the "Görüntü" fits do, for the player's words and [FitScreen].
         com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
     }
 
@@ -670,6 +673,17 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
                 kotlinx.coroutines.delay(50)
             }
+        }
+    }
+
+    /** The screen's refresh rate while a fit zooms the film ([com.nuvio.tv.ui.screens.player.LeXiaFitScreen]). */
+    @androidx.compose.runtime.Composable
+    private fun FitScreen(viewModel: PlayerViewModel) {
+        val screen = remember { com.nuvio.tv.ui.screens.player.LeXiaFitScreen(this) }
+        LaunchedEffect(Unit) {
+            // The film waits while the screen changes, as in [FourK].
+            val hold = LeXiaHold { LeXiaCinema.playing && !viewModel.controller.userPausedManually }
+            screen.follow(com.nuvio.tv.ui.screens.player.LeXiaPictureFit.zoomed, { hold.follow(viewModel.exoPlayer) }, { hold.letGo() })
         }
     }
 
