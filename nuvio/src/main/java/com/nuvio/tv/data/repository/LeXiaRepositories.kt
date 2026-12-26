@@ -26,6 +26,12 @@ interface LeXiaProgress {
     /** [creditsMs]: where its closing credits start, 0 when not known. Answers true when this is its end. */
     fun save(key: String, positionMs: Long, durationMs: Long, creditsMs: Long = 0L): Boolean
     fun finished(key: String)
+    /** "Ses gecikmesi" the viewer set for this film or series on the site [url] is from (ms); null: the site is not known. */
+    fun soundDelayMs(url: String): Int? = null
+    /** "Sesi yükselt" the viewer set for this film or series (dB). */
+    fun louderDb(): Int = 0
+    /** The viewer changed one of the two while [url] played; null: that one stayed. */
+    fun keepSound(url: String, delayMs: Int?, louderDb: Int?) {}
     /** The player was left, by any way out. */
     fun left(now: LeXiaLeft) {}
 }

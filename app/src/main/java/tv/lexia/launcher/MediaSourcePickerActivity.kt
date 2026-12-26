@@ -345,12 +345,14 @@ class MediaSourcePickerActivity : Activity() {
         fitSound()
     }
 
-    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
+    /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "Salon hissi", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
     private fun fitSound() {
         val app = applicationContext
-        val character = prefs.playSoundCharacter
+        val character = prefs.playSoundCharacter || prefs.playHall
         val speaker = prefs.playSpeakerMode
-        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character, speaker) }
+        val watchKey = film.key
+        // "Sesi yükselt" kept for this one needs the sound worked on from its beginning.
+        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character, speaker, MediaPlaybackStore(app).louderDb(watchKey) > 0) }
     }
 
     /**
@@ -1860,6 +1862,13 @@ class MediaSourcePickerActivity : Activity() {
                 return over
             }
             override fun finished(key: String) = finished(local(key))
+            private fun site(url: String): String? = ((streams + heldPart.orEmpty()).firstOrNull { it.url == url } ?: playing?.takeIf { it.url == url })?.let { siteOf(it) }
+            override fun soundDelayMs(url: String): Int? = site(url)?.let { store.soundDelayMs(watchKey, it) }
+            override fun louderDb(): Int = store.louderDb(watchKey)
+            override fun keepSound(url: String, delayMs: Int?, louderDb: Int?) {
+                if (delayMs != null) site(url)?.let { store.saveSoundDelay(watchKey, it, delayMs) }
+                if (louderDb != null) store.saveLouder(watchKey, louderDb)
+            }
             override fun left(now: LeXiaLeft) {
                 if (opened != null) left(opened, now.elsewhere?.let { local(it) } ?: opened.key, now)
             }

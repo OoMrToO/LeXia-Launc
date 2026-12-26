@@ -8,8 +8,8 @@ import android.os.Build
 
 /**
  * Makes "Gece sesi", "Diyalog netleştirme", "Filme göre ses" and "TV hoparlörü modu" heard on the TV's own speakers
- * (22 Aralık). They need the film's sound decoded in the player and mixed to two channels: the
- * dialogue level is part of that mix, and Dolby handed to the TV as it is passes the others by.
+ * (22 Aralık). They need the film's sound decoded in the player, with its channels as they are, up to 5.1,
+ * for LeXia's own mix ([LeXiaSurround], 26 Aralık): Dolby handed to the TV as it is passes them all by.
  * Only on the TV's own speakers, and only while one of them is chosen; a sound system keeps its
  * untouched Dolby, and with all of them off the sound is played as before.
  */
@@ -20,7 +20,10 @@ object LeXiaSoundPath {
     private const val FILE = "launcher"
     private const val OUT = "playSoundOut"
 
-    /** "Diyalog netleştirme" for the voice channel of a 5.1 film (dB), as [fit] found it; the player applies it. */
+    /**
+     * "Diyalog netleştirme" as the player holds it (dB): it writes this back into its settings with "Sonraki filmlerde
+     * de yükselt", so it is told. Nothing is heard of it there: the voice channel is raised in [LeXiaSurround].
+     */
     @Volatile var centreDb: Int = 0
         private set
 
@@ -48,12 +51,12 @@ object LeXiaSoundPath {
     fun wanted(speakers: Boolean, optical: Boolean, night: Boolean, dialogueDb: Int, character: Boolean, speakerMode: Boolean, loud: Boolean = false): Boolean =
         speakers && !optical && (night || dialogueDb > 0 || character || speakerMode || loud)
 
-    /** How much voices come up in a stereo film: as "Diyalog netleştirme" says, and a little with the speaker mode alone. */
+    /** How much voices come up: as "Diyalog netleştirme" says, and a little with the speaker mode alone. */
     fun voiceDb(dialogueDb: Int, speakerMode: Boolean): Int = maxOf(dialogueDb.coerceIn(0, 6), if (speakerMode) 3 else 0)
 
     /**
      * Fits the player's sound path to the settings and to what the TV plays through now. Reads and
-     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses";
+     * writes files: never on the main thread. The next film that opens uses it. [character]: "Filme göre ses" or "Salon hissi";
      * [speakerMode]: "TV hoparlörü modu"; [loud]: "Sesi yükselt" is on in the film playing (kept for the next
      * films, it is read here: Dolby went to the TV untouched and was no louder, 25 Aralık).
      */
@@ -72,21 +75,18 @@ object LeXiaSoundPath {
             LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode, loud || LeXiaNuvio.keptLouder(app) > 0
         )
         centreDb = if (want) dialogue else 0
+        LeXiaSoundCharacter.ownMix = want
         LeXiaSoundCharacter.speaker = want && speakerMode
         LeXiaSoundCharacter.voiceDb = if (want) voiceDb(dialogue, speakerMode) else 0
-        // The bass channel of a 5.1 film is dropped in a mix for two speakers: half of it is kept.
-        val bassWas = marks.getString(BASS_WAS, null)
-        if (want && speakerMode && bassWas == null) {
-            marks.edit().putString(BASS_WAS, LeXiaNuvio.bassInMix(app)).commit()
-            LeXiaNuvio.setBassInMix(app, "50")
-        } else if (!(want && speakerMode) && bassWas != null) {
-            LeXiaNuvio.setBassInMix(app, bassWas)
+        // Up to 26 Aralık the decoder mixed the bass channel in: what it was told then is taken back.
+        marks.getString(BASS_WAS, null)?.let {
+            LeXiaNuvio.setBassInMix(app, it)
             marks.edit().remove(BASS_WAS).commit()
         }
-        if (want && !LeXiaNuvio.plainStereo(app)) {
+        if (want && !LeXiaNuvio.ownMix(app)) {
             // Kept before the change, so what was there always comes back.
             if (was == null) marks.edit().putString(WAS, LeXiaNuvio.soundPath(app)).commit()
-            LeXiaNuvio.setPlainStereo(app)
+            LeXiaNuvio.setOwnMix(app)
             return Fitted.TAKEN_NOW
         } else if (!want && was != null) {
             LeXiaNuvio.setSoundPath(app, was)

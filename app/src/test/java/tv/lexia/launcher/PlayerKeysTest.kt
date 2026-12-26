@@ -247,7 +247,7 @@ class PlayerKeysTest {
         alone(); st.key(KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)
         assertTrue(st.until(2000) { st.chosen().startsWith("Türkçe") })
         go("Ses ayarları"); st.key(OK)
-        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("Sinema sesi") })
+        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("Ses tarzı") })
         go("Ses gecikmesi")
         val seen = st.texts().map { it.first }
         assertTrue("$seen", seen.none { w -> listOf("PCM", "FFmpeg", "Downmix", "kHz", " ch").any { it in w } })
@@ -256,12 +256,19 @@ class PlayerKeysTest {
         assertTrue(st.chosen(), "75 ms" in st.chosen())
         repeat(4) { st.key(LEFT); st.step(100) }
         assertEquals(-25, st.now.audioDelayMs)
+        st.key(OK); st.step(100)
+        assertEquals(0, st.now.audioDelayMs)
+        go("İnce ayar"); st.key(OK)
+        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("TV hoparlörü modu") })
         go("Gece sesi")
         val was = st.now.nightMode
         st.key(RIGHT); st.step(300)
-        assertTrue("$was", st.now.nightMode != was)
+        assertTrue("$was", st.until(3000) { st.now.nightMode != was })
         st.key(LEFT); st.step(300)
-        assertEquals(was, st.now.nightMode)
+        assertTrue(st.until(3000) { st.now.nightMode == was })
+        // Geri: a page at a time, each on the line it was left on.
+        st.key(BACK); st.step(500)
+        assertTrue(st.chosen(), st.chosen().startsWith("İnce ayar"))
         st.key(BACK); st.step(500)
         assertTrue(st.chosen(), st.chosen().startsWith("Ses ayarları"))
         assertTrue("ses paneli" in over())
@@ -273,51 +280,82 @@ class PlayerKeysTest {
     @Test fun aSoundSettingIsHeardWhileTheFilmGoesOn() {
         settings()
         val stops = stops()
-        for ((row, worker) in listOf("Gece sesi" to "Loudness", "Sesi yükselt" to "Loudness")) {
-            go(row)
-            assertTrue("$row already: ${st.soundWork()}", st.soundWork().none { worker in it })
-            st.key(RIGHT)
-            assertTrue("$row is not heard: ${st.soundWork()}", st.until(4000) { st.soundWork().any { worker in it } })
-            st.key(OK)
-            assertTrue("$row stayed: ${st.soundWork()}", st.until(4000) { st.soundWork().none { worker in it } })
-        }
+        fun quiet() = st.soundWork().none { "Loudness" in it }
+        go("Sesi yükselt")
+        assertTrue("already: ${st.soundWork()}", quiet())
+        st.key(RIGHT)
+        assertTrue("not heard: ${st.soundWork()}", st.until(4000) { !quiet() })
+        st.key(LEFT)
+        assertTrue("stayed: ${st.soundWork()}", st.until(4000) { quiet() })
+        details(); go("Gece sesi")
+        st.key(RIGHT)
+        assertTrue("not heard: ${st.soundWork()}", st.until(4000) { !quiet() })
+        st.key(LEFT)
+        assertTrue("stayed: ${st.soundWork()}", st.until(4000) { quiet() })
         st.step(1000)
         assertEquals("the film stopped", 0, stops.get())
         assertTrue(st.now.isPlaying)
     }
 
-    /** "Sinema sesi" and what is under it, without going to Ayarlar: heard at once, and kept for the next film. */
-    @Test fun theCinemaSoundIsInThePanel() {
+    /** OK did nothing on three lines that were off (26 Aralık): it goes on to the next step, and round to "Kapalı". */
+    @Test fun okTakesTheNextStep() {
+        settings()
+        fun steps(row: String, n: Int) = List(n) { st.key(OK); st.step(200); on(row) }
+        go("Sesi yükselt")
+        assertEquals(listOf("+2", "+4", "+6", "+8", "+10", "Kapalı"), steps("Sesi yükselt", 6))
+        details(); go("Diyalog netleştirme")
+        assertEquals(listOf("Hafif", "Güçlü", "Kapalı"), steps("Diyalog netleştirme", 3))
+        go("Gece sesi")
+        assertEquals(listOf("Hafif", "Orta", "Güçlü", "Kapalı"), steps("Gece sesi", 4))
+    }
+
+    /** "Ses tarzı" and what is under it, without going to Ayarlar: heard at once, and kept for the next film. */
+    @Test fun theStyleOfTheSoundIsInThePanel() {
         settings()
         val stops = stops()
         val kept = Prefs(ApplicationProvider.getApplicationContext())
-        fun on(row: String) = st.texts().map { it.first }.let { t -> t[t.indexOf(row) + 1].trim('◂', '▸', ' ') }
-        val rows = listOf("Sinema sesi", "TV hoparlörü modu", "Filme göre ses", "Diyalog netleştirme")
-        assertEquals(listOf("Kapalı", "Kapalı", "Kapalı", "Kapalı"), rows.map(::on))
+        val rows = listOf("TV hoparlörü modu", "Filme göre ses", "Salon hissi", "Diyalog netleştirme", "Gece sesi")
+        fun says(w: String) = st.texts().any { w in it.first }
+        assertEquals("Filmdeki gibi", on("Ses tarzı"))
+        assertTrue(says("Sese hiç dokunulmaz"))
         st.key(OK)
         assertTrue("not heard: ${st.soundWork()}", st.until(4000) { st.soundWork().any { "SoundCharacter" in it } })
-        assertEquals(listOf("Açık", "Açık", "Açık", "Hafif"), rows.map(::on))
+        assertEquals("Sinema", on("Ses tarzı"))
+        // Its words change with it, the remote still on the line.
+        assertTrue("${st.texts().map { it.first }}", says("Salon gibi"))
         assertTrue(st.until(3000) { kept.playSpeakerMode && kept.playSoundCharacter })
         // The film's own character (an action film's): not only the next one's.
         assertEquals("wide", com.nuvio.tv.LeXiaSoundCharacter.mode)
-        go("Filme göre ses"); st.key(OK)
-        assertTrue(st.until(3000) { com.nuvio.tv.LeXiaSoundCharacter.mode == "" && !kept.playSoundCharacter })
-        assertEquals(listOf("Kısmen", "Açık", "Kapalı", "Hafif"), rows.map(::on))
+        assertEquals("wide", com.nuvio.tv.LeXiaSoundCharacter.hall)
+        st.key(RIGHT); st.step(200)
+        assertEquals("Net konuşma", on("Ses tarzı"))
+        st.key(RIGHT); st.step(200)
+        assertEquals("Gece", on("Ses tarzı"))
+        assertTrue(st.until(3000) { com.nuvio.tv.LeXiaSoundCharacter.mode == "" && st.soundWork().any { "Loudness" in it } })
+        details()
+        assertEquals(listOf("Açık", "Kapalı", "Kapalı", "Hafif", "Orta"), rows.map(::on))
+        // None of the four now: the viewer's own, which stays among them.
+        go("Filme göre ses"); st.key(OK); st.step(200)
+        st.key(BACK); st.step(500)
+        assertEquals("Kendi ayarın", on("Ses tarzı"))
+        repeat(2) { st.key(UP); st.step(100) }
+        go("Ses tarzı")
+        st.key(OK); st.step(200)
+        assertEquals("Filmdeki gibi", on("Ses tarzı"))
+        st.key(LEFT); st.step(200)
+        assertEquals("Kendi ayarın", on("Ses tarzı"))
         // Heard: said by the sound itself, under the heading. "Farkı dinle" takes all of it away and back.
-        fun says(w: String) = st.texts().any { w in it.first }
         assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Ayarlar bu filmde çalışıyor") })
         assertFalse(says("Ses çıkışı"))
-        st.key(UP); st.step(150); st.key(UP); st.step(150)
-        assertTrue(st.chosen(), st.chosen().startsWith("Farkı dinle"))
+        go("Farkı dinle")
         st.key(OK); st.step(300)
         assertTrue(com.nuvio.tv.LeXiaSoundCharacter.asMixed && on("Farkı dinle") == "Ayarsız" && says("ayarsız hâlini"))
-        assertEquals("a setting changed", listOf("Kısmen", "Açık", "Kapalı", "Hafif"), rows.map(::on))
-        st.key(UP); st.step(150)
-        assertTrue(st.chosen(), st.chosen().startsWith("Sinema sesi"))
-        st.key(LEFT); st.step(100)
+        assertEquals("a setting changed", "Kendi ayarın", on("Ses tarzı"))
+        go("Ses tarzı")
+        st.key(RIGHT); st.step(100)
         assertFalse("still as mixed", com.nuvio.tv.LeXiaSoundCharacter.asMixed)
-        assertTrue("stayed: ${st.soundWork()}", st.until(4000) { st.soundWork().none { "SoundCharacter" in it } && !kept.playSpeakerMode })
-        assertEquals(listOf("Kapalı", "Kapalı", "Kapalı", "Kapalı"), rows.map(::on))
+        assertEquals("Filmdeki gibi", on("Ses tarzı"))
+        assertTrue("stayed: ${st.soundWork()}", st.until(4000) { st.soundWork().isEmpty() && !kept.playSpeakerMode })
         st.step(1000)
         assertEquals("the film stopped", 0, stops.get())
         assertTrue(st.now.isPlaying)
@@ -334,9 +372,11 @@ class PlayerKeysTest {
         assertTrue("does not play", st.until(12_000) { st.now.isPlaying && !st.now.isBuffering })
         assertTrue("at ${at()}", at() in 595_000L..612_000L)
         // Still on the page, on the same line; and nothing begins again at the next change.
-        assertTrue(st.chosen(), st.chosen().startsWith("Sinema sesi"))
+        assertTrue(st.chosen(), st.chosen().startsWith("Ses tarzı"))
+        // All its channels are mixed here now ("LeXia Sinema Sesi").
+        assertTrue("${com.nuvio.tv.LeXiaSoundCharacter.mixes}: ${st.soundWork()}", st.until(4000) { com.nuvio.tv.LeXiaSoundCharacter.mixes == 6 && st.soundWork().any { "SoundCharacter" in it } })
         val now = st.exo
-        go("Diyalog netleştirme"); st.key(RIGHT); st.step(1500)
+        st.key(RIGHT); st.step(1500)
         assertTrue("again", st.exo === now)
         assertEquals(0, st.now.selectedAudioTrackIndex)
     }
@@ -345,7 +385,7 @@ class PlayerKeysTest {
     @Test fun aTvThatNamesAnotherOutputIsPutRight() {
         settings(outs = listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, android.media.AudioDeviceInfo.TYPE_HDMI_ARC))
         fun says(w: String) = st.texts().any { w in it.first }
-        go("Diyalog netleştirme"); st.key(RIGHT)
+        st.key(RIGHT)
         assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Çalışmıyor") && says("Ses çıkışı") })
         assertTrue("${st.soundWork()}", st.soundWork().none { "SoundCharacter" in it })
         go("Ses çıkışı"); st.key(RIGHT)
@@ -373,8 +413,17 @@ class PlayerKeysTest {
         alone(); st.key(KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)
         assertTrue(st.until(2000) { st.chosen().startsWith(if (track == 0) "Türkçe" else "İngilizce") })
         go("Ses ayarları"); st.key(OK)
-        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("Sinema sesi") })
+        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("Ses tarzı") })
     }
+
+    /** From "Ses ayarları" to the settings one by one. */
+    private fun details() {
+        go("İnce ayar"); st.key(OK)
+        assertTrue(st.chosen(), st.until(2000) { st.chosen().startsWith("TV hoparlörü modu") })
+    }
+
+    /** What the line [row] of the panel says. */
+    private fun on(row: String) = st.texts().map { it.first }.let { t -> t[t.indexOf(row) + 1].trim('◂', '▸', ' ') }
 
     /** The sources were the provider's page: the chosen one only rimmed, each name twice, a grey "Kapat" on grey. */
     @Test fun theSourcesAreOnALeXiaList() {

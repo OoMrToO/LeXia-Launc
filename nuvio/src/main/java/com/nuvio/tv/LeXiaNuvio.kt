@@ -705,21 +705,19 @@ object LeXiaNuvio {
         store.setDownmixEnabled(p[1].toBoolean())
     }
 
-    /** True when the sound is already decoded here as plain stereo (nothing goes to the TV as Dolby). */
-    fun plainStereo(context: Context): Boolean = playerSettings(context).let {
-        it.decoderPriority == 2 && it.downmixEnabled && it.audioOutputChannels.channelCount == 2
+    /** True when the sound is already decoded here with its channels for LeXia's own mix (nothing goes to the TV as Dolby). */
+    fun ownMix(context: Context): Boolean = playerSettings(context).let {
+        it.decoderPriority == 2 && it.downmixEnabled && it.audioOutputChannels == com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_5_1
     }
 
-    /** The sound decoded here (the app's decoder first) and mixed down to plain stereo. */
-    fun setPlainStereo(context: Context) = kotlinx.coroutines.runBlocking {
+    /** The sound decoded here (the app's decoder first), 5.1 at most: [LeXiaSurround] mixes it to two. */
+    fun setOwnMix(context: Context) = kotlinx.coroutines.runBlocking {
         val store = playerSettingsStore(context)
         store.setDecoderPriority(2)
-        store.setAudioOutputChannels(com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_2_0)
+        store.setAudioOutputChannels(com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_5_1)
     }
 
-    /** The bass channel's share in the mix for two speakers: "off", "50" or "100". */
-    fun bassInMix(context: Context): String = playerSettings(context).downmixLfeLevel.settingValue
-
+    /** The bass channel's share in the decoder's mix for two speakers: "off", "50" or "100". */
     fun setBassInMix(context: Context, value: String) = kotlinx.coroutines.runBlocking {
         playerSettingsStore(context).setDownmixLfeLevel(com.nuvio.tv.data.local.DownmixLfeLevel.fromSettingValue(value))
     }

@@ -13,7 +13,9 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.ui.screens.player.LeXiaPanels
 import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
+import com.nuvio.tv.ui.screens.player.applyAudioAmplification
 import com.nuvio.tv.ui.screens.player.applyCenterMixLevel
+import com.nuvio.tv.ui.screens.player.applyEffectiveAudioDelay
 import com.nuvio.tv.ui.screens.player.reinitializeCurrentStream
 import com.nuvio.tv.ui.screens.player.releasePlayer
 import kotlinx.coroutines.delay
@@ -24,7 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 
 /**
- * The settings of Ayarlar › SİNEMA SESİ while a film plays (25 Aralık, the owner: "ayarlara gitmek
+ * The settings of Ayarlar › Ses ve altyazı › SES while a film plays (25 Aralık, the owner: "ayarlara gitmek
  * zorunda kalmasak"): the player's "Ses ayarları" changes them here. Each is heard at once with the
  * film going on, and is the same setting Ayarlar shows, so the next films have it too.
  *
@@ -35,17 +37,24 @@ import java.util.concurrent.Executors
  */
 @OptIn(UnstableApi::class)
 object LeXiaSoundNow {
-    /** The app's own settings file and its two switches in it (`Prefs`). */
+    /** The app's own settings file and its three switches in it (`Prefs`). */
     private const val FILE = "launcher"
     private const val SPEAKER = "playSpeakerMode"
     private const val CHARACTER = "playSoundCharacter"
+    private const val HALL = "playHall"
 
     var speaker by mutableStateOf(false)
         private set
     var character by mutableStateOf(false)
         private set
+    /** "Salon hissi" ([LeXiaHall]). */
+    var hall by mutableStateOf(false)
+        private set
     /** "Diyalog netleştirme": 0, 3 or 6 dB. */
     var dialogue by mutableIntStateOf(0)
+        private set
+    /** "Gece sesi" as it was chosen here; null: as the player has it. */
+    var night by mutableStateOf<NightMode?>(null)
         private set
     /** Where films are heard, and whether the viewer said so ([LeXiaSoundPath.saysSpeaker]). */
     var place by mutableStateOf(LeXiaSoundPath.Place.SPEAKERS)
@@ -62,6 +71,13 @@ object LeXiaSoundNow {
     private val player get() = LeXiaPanels.player
     /** How often a setting was changed here: what was read before a change does not undo it. */
     private var changes = 0
+    /** The viewer's own settings, when they are none of [LeXiaSoundStyle.ALL]: trying a style does not lose them. */
+    private var mine: LeXiaSoundStyle.Mix? = null
+    /** Keeps "Ses gecikmesi" and "Sesi yükselt" with the film or series (address, ms, dB; null: unchanged); set by the page. */
+    @Volatile var keep: ((String, Int?, Int?) -> Unit)? = null
+    private var lateToKeep: Int? = null
+    private var louderToKeep: Int? = null
+    private val keeping = Runnable { keepNow() }
     /** The film's address its sound was taken up again for: never twice for one. */
     private var again: String? = null
 
@@ -77,13 +93,17 @@ object LeXiaSoundNow {
         val s = switches(context)
         speaker = s.getBoolean(SPEAKER, false)
         character = s.getBoolean(CHARACTER, false)
+        hall = s.getBoolean(HALL, speaker && character)
         dialogue = step(LeXiaSoundPath.dialogueDb)
         LeXiaSoundCharacter.mode = if (character) film else ""
+        LeXiaSoundCharacter.hall = if (hall) film else ""
         LeXiaSoundCharacter.louderDb = 0
         LeXiaSoundCharacter.asMixed = false
         plain = false
         place = LeXiaSoundPath.place
         again = null
+        mine = null
+        night = null
     }
 
     /** As Ayarlar has them: 0, 3 or 6. */
@@ -97,17 +117,27 @@ object LeXiaSoundNow {
         screen.post { if (changes == before) { dialogue = db; saysSpeaker = says; place = LeXiaSoundPath.place } }
     }
 
-    /** "Sinema sesi": the three below it together; true all on, false none, null some of them. */
-    val cinema: Boolean? get() = when {
-        speaker && character && dialogue > 0 -> true
-        !speaker && !character && dialogue == 0 -> false
-        else -> null
+    private fun mix(night: NightMode) = LeXiaSoundStyle.Mix(speaker, character, hall, dialogue, night.settingValue)
+
+    /** "Ses tarzı" now: one of [LeXiaSoundStyle.ALL], -1 for the viewer's own settings. */
+    fun style(night: NightMode): Int = LeXiaSoundStyle.of(mix(night))
+
+    /** The next style ([by] 1) or the one before (-1), round and round; the viewer's own settings are among them. */
+    fun style(context: Context, night: NightMode, by: Int) {
+        val all = LeXiaSoundStyle.ALL.map { it.mix }
+        val now = mix(night)
+        if (now !in all) mine = now
+        val choices = all + listOfNotNull(mine)
+        val to = choices[Math.floorMod(choices.indexOf(now) + by, choices.size)]
+        change(context, to.speaker, to.character, to.hall, to.dialogue)
+        val mode = NightMode.fromSettingValue(to.night)
+        if (mode != night) night(context, mode)
     }
 
-    fun cinema(context: Context, on: Boolean) = change(context, on, on, if (on) dialogue.coerceAtLeast(3) else 0)
-    fun speaker(context: Context, on: Boolean) = change(context, on, character, dialogue)
-    fun character(context: Context, on: Boolean) = change(context, speaker, on, dialogue)
-    fun dialogue(context: Context, db: Int) = change(context, speaker, character, db)
+    fun speaker(context: Context, on: Boolean) = change(context, on, character, hall, dialogue)
+    fun character(context: Context, on: Boolean) = change(context, speaker, on, hall, dialogue)
+    fun hall(context: Context, on: Boolean) = change(context, speaker, character, on, dialogue)
+    fun dialogue(context: Context, db: Int) = change(context, speaker, character, hall, db)
 
     /** "Ses çıkışı": the TV's own speakers whatever the TV tells ([on]), or as it tells. */
     fun speakerOut(context: Context, on: Boolean) {
@@ -120,34 +150,37 @@ object LeXiaSoundNow {
 
     /** "Farkı dinle", for a moment: at once, both ways, and never kept. */
     fun plain(on: Boolean) {
-        if (on == plain) return
         plain = on
         LeXiaSoundCharacter.asMixed = on
-        player?.applyCenterMixLevel(if (on) 0 else LeXiaSoundPath.centreDb)
     }
 
     /** Something here is on for the film playing. */
     fun any(night: NightMode, louder: Int): Boolean =
-        speaker || (character && film.isNotEmpty()) || dialogue > 0 || night != NightMode.OFF || louder > 0
+        speaker || ((character || hall) && film.isNotEmpty()) || dialogue > 0 || night != NightMode.OFF || louder > 0
 
-    private fun change(context: Context, toSpeaker: Boolean, toCharacter: Boolean, toDialogue: Int) {
-        if (toSpeaker == speaker && toCharacter == character && toDialogue == dialogue) return
+    private fun change(context: Context, toSpeaker: Boolean, toCharacter: Boolean, toHall: Boolean, toDialogue: Int) {
+        if (toSpeaker == speaker && toCharacter == character && toHall == hall && toDialogue == dialogue) return
         val db = toDialogue.takeIf { it != dialogue }
-        speaker = toSpeaker; character = toCharacter; dialogue = toDialogue
+        speaker = toSpeaker; character = toCharacter; hall = toHall; dialogue = toDialogue
         changes++
         plain(false)
-        switches(context).edit().putBoolean(SPEAKER, toSpeaker).putBoolean(CHARACTER, toCharacter).apply()
+        switches(context).edit().putBoolean(SPEAKER, toSpeaker).putBoolean(CHARACTER, toCharacter).putBoolean(HALL, toHall).apply()
         save(context) { app -> if (db != null) LeXiaNuvio.setDialogueBoost(app, db) }
     }
 
-    fun night(context: Context, mode: NightMode, onEvent: (PlayerEvent) -> Unit) {
-        val c = player
+    /**
+     * The player is not told: it hears of it from its settings, once they are written. Told at once, it took the
+     * night it still read there, with another setting on its way to the file, for a change back, and chose its
+     * tracks anew: the film stopped three times as "Ses tarzı" went by.
+     */
+    fun night(context: Context, mode: NightMode) {
+        night = mode
         plain(false)
-        val turns = c != null && c.nightModeAudioProcessor.isNightModeEnabled() != (mode != NightMode.OFF)
-        c?.nightModeAudioProcessor?.setMode(mode)
-        // The player finds it done already and does not choose its tracks anew.
-        onEvent(PlayerEvent.OnSetNightMode(mode))
-        if (turns) save(context) { app -> LeXiaNuvio.setNightMode(app, mode.settingValue) }
+        val c = player
+        save(context) { app ->
+            c?.nightModeAudioProcessor?.setMode(mode)
+            LeXiaNuvio.setNightMode(app, mode.settingValue)
+        }
     }
 
     fun louder(context: Context, db: Int, onEvent: (PlayerEvent) -> Unit) {
@@ -157,7 +190,50 @@ object LeXiaSoundNow {
         LeXiaSoundCharacter.louderDb = db
         c?.gainAudioProcessor?.setGainDb(db)
         onEvent(PlayerEvent.OnSetAudioAmplificationDb(db))
+        louderToKeep = db
+        keepSoon()
         if (c != null && was != c.gainAudioProcessor.isGainEnabled()) save(context) { }
+    }
+
+    /** "Sesi yükselt" as it was left in this film or series: from its first sound on. */
+    internal fun startLouder(c: PlayerRuntimeController, db: Int) {
+        LeXiaSoundCharacter.louderDb = db
+        c.applyAudioAmplification(db)
+        c.scope.launch {
+            // The way of the sound may have been laid before it was told.
+            withTimeoutOrNull(60_000) { c._uiState.first { it.isPlaying && !it.isBuffering } } ?: return@launch
+            if (c.gainAudioProcessor.isGainEnabled()) refresh(c)
+        }
+    }
+
+    /** "Ses gecikmesi" as it was left for the source that begins; what the source itself asks for is on top of it. */
+    internal fun startDelay(c: PlayerRuntimeController, ms: Int) {
+        if (c.audioDelayParts.deviceMs == ms) return
+        c.audioDelayParts = c.audioDelayParts.withDevice(ms)
+        c.applyEffectiveAudioDelay()
+    }
+
+    /** "Ses gecikmesi" (ms), all of it. */
+    fun delay(ms: Int, onEvent: (PlayerEvent) -> Unit) {
+        onEvent(PlayerEvent.OnSetAudioDelayMs(ms))
+        lateToKeep = player?.audioDelayParts?.let { it.persistableDeviceMs ?: (ms - it.streamMs) } ?: ms
+        keepSoon()
+    }
+
+    /** A held key changes it many times a second: it is written once it rests, or when the page goes. */
+    private fun keepSoon() {
+        screen.removeCallbacks(keeping)
+        screen.postDelayed(keeping, 600)
+    }
+
+    fun keepNow() {
+        screen.removeCallbacks(keeping)
+        val late = lateToKeep
+        val louder = louderToKeep
+        lateToKeep = null
+        louderToKeep = null
+        val url = player?.currentStreamUrl
+        if ((late != null || louder != null) && url != null) keep?.invoke(url, late, louder)
     }
 
     /** [write] and the sound's way fitted to it, then heard. */
@@ -165,16 +241,17 @@ object LeXiaSoundNow {
         val app = context.applicationContext
         val loud = (player?._uiState?.value?.audioAmplificationDb ?: 0) > 0
         files.execute {
-            val own = runCatching { write(app); LeXiaSoundPath.fit(app, character, speaker, loud) }.getOrDefault(LeXiaSoundPath.Fitted.AS_IT_WAS)
+            val own = runCatching { write(app); LeXiaSoundPath.fit(app, character || hall, speaker, loud) }.getOrDefault(LeXiaSoundPath.Fitted.AS_IT_WAS)
             screen.post { hear(own) }
         }
     }
 
     private fun hear(own: LeXiaSoundPath.Fitted) {
         LeXiaSoundCharacter.mode = if (character) film else ""
+        LeXiaSoundCharacter.hall = if (hall) film else ""
         place = LeXiaSoundPath.place
         val c = player ?: return
-        c.applyCenterMixLevel(if (plain) 0 else LeXiaSoundPath.centreDb)
+        c.applyCenterMixLevel(LeXiaSoundPath.centreDb)
         refresh(c)
         if (untouched(c, own)) takeUpAgain(c)
     }
@@ -192,7 +269,8 @@ object LeXiaSoundNow {
         if (own == LeXiaSoundPath.Fitted.AS_IT_WAS || c._exoPlayer == null || again == c.currentStreamUrl) return false
         val st = c._uiState.value
         val sound = st.audioTracks.getOrNull(st.selectedAudioTrackIndex) ?: return false
-        if ((sound.channelCount ?: 2) > 2) return c.ffmpegAudioRenderer?.isCenterMixActive() != true
+        // More than two channels (or one) are mixed here from their beginning on, or not at all.
+        if ((sound.channelCount ?: 2) != 2) return LeXiaSoundCharacter.mixes == 0
         return own == LeXiaSoundPath.Fitted.TAKEN_NOW && DOLBY.any { sound.codec.orEmpty().contains(it, ignoreCase = true) }
     }
 

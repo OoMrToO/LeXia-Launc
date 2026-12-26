@@ -284,6 +284,37 @@ class ResumeSourceTest {
         resume { assertEquals(a, started()) }
     }
 
+    /** "Ses gecikmesi" goes with the film and the site, "Sesi yükselt" with the film (26 Aralık: both were forgotten). */
+    @Test fun theSoundSetInAFilmIsThereTheNextTime() {
+        val a = opens()
+        val b = opens()
+        left("SiteA", a)
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            assertEquals(a, started())
+            has(2)
+            val record = LeXiaPlayerActivity.progress!!
+            assertEquals(0, record.soundDelayMs(a))
+            assertEquals(0, record.louderDb())
+            record.keepSound(a, 75, null)
+            record.keepSound(a, null, 4)
+            watched(10)
+        }
+        newSearch()
+        search(source("SiteA", a), source("SiteB", b))
+        resume {
+            started(); has(2)
+            val record = LeXiaPlayerActivity.progress!!
+            assertEquals(75, record.soundDelayMs(a))
+            assertEquals("another copy", 0, record.soundDelayMs(b))
+            assertNull("not one of this film's", record.soundDelayMs("http://127.0.0.1:9/baska.mp4"))
+            assertEquals(4, record.louderDb())
+            record.keepSound(a, 0, 0)
+            assertEquals(0, record.soundDelayMs(a))
+            assertEquals(0, record.louderDb())
+        }
+    }
+
     // ---------- It no longer opens ----------
 
     /** Its site has not answered, and some add-on is still looking: neither is waited for. */
