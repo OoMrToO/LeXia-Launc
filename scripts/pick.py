@@ -797,7 +797,7 @@ def apple_films():
     made, sold, seen = [], [], []
     try:
         for name in ("Apple Original Films", "Apple Studios"):
-            answer = tmdb_retry("search/company", query=name).get("results") or []
+            answer = tmdb_retry("search/company", query=urllib.parse.quote(name)).get("results") or []
             seen += [c.get("name") for c in answer]
             made += [str(c["id"]) for c in answer if (c.get("name") or "").casefold() == name.casefold()]
         answer = tmdb_retry("watch/providers/movie", watch_region="US").get("results") or []

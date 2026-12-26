@@ -416,7 +416,7 @@ class PickMetadataTest(unittest.TestCase):
         asked = {}
         def tmdb(path, **p):
             if path == "search/company":
-                return {"results": [{"id": 5, "name": p["query"]}, {"id": 6, "name": p["query"] + " Records"}]} if "Studios" in p["query"] else {"results": []}
+                return {"results": [{"id": 5, "name": "Apple Studios"}, {"id": 6, "name": "Apple Studios Records"}]} if "Studios" in p["query"] else {"results": []}
             return {"results": [{"provider_id": 2, "provider_name": "Apple TV Store"}, {"provider_id": 350, "provider_name": "Apple TV"}]}
         def crawl(kind, limit=0, **p):
             asked.update(p, kind=kind)
@@ -424,6 +424,11 @@ class PickMetadataTest(unittest.TestCase):
         with patch.object(pick, "tmdb_retry", side_effect=tmdb), patch.object(pick, "crawl", side_effect=crawl):
             self.assertEqual(({"movie-1": ("movie", self.FILM)}, True), pick.apple_films())
         self.assertEqual(("movie", "5", "US", "350"), tuple(asked[k] for k in ("kind", "with_companies", "watch_region", "with_watch_providers")))
+        # A space in the address and TMDB is not asked at all ("InvalidURL", 26 Aralık).
+        with patch.object(pick, "get", return_value={"results": []}) as get:
+            pick.apple_films()
+        self.assertTrue(all(" " not in c.args[0] for c in get.call_args_list))
+        self.assertIn("Apple%20Studios", " ".join(c.args[0] for c in get.call_args_list))
         # Not found, or no answer: half read, so nothing counts as gone.
         with patch.object(pick, "tmdb_retry", return_value={"results": []}):
             self.assertEqual(({}, False), pick.apple_films())
