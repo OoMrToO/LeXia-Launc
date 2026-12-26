@@ -150,6 +150,33 @@ class PlayerKeysTest {
         assertTrue("${st.texts().map { it.first }}", st.texts().any { it.first == "Dönüş" })
     }
 
+    /** The one reading at the film's start had failed: the line was not there at all. The list asks the file again. */
+    @Test fun scenesNotReadAtFirstComeWithTheList() {
+        assertTrue("never read", st.until(15_000) { st.now.chapters.size == 6 })
+        st.state { it.copy(chapters = emptyList()) }
+        other("Sahneler")
+        assertTrue("not asked again: ${st.chosen()}", st.until(15_000) { st.chosen() == "Sahneler | 6" })
+        st.key(OK); st.step(500)
+        assertTrue(st.chosen(), st.chosen().startsWith("Açılış"))
+    }
+
+    /** A file without scenes says so, and shows the way to another source. */
+    @Test fun aFileWithoutScenesSaysSo() {
+        assertTrue("never read", st.until(15_000) { st.now.chapters.size == 6 })
+        other("Sahneler")
+        val none = { st.state { it.copy(chapters = emptyList()) } }
+        st.step(400, none)
+        assertEquals("Sahneler | Bu dosyada yok", st.chosen())
+        st.key(OK); st.step(500, none)
+        assertTrue("${st.texts().map { it.first }}", st.texts().any { it.first.contains("bu dosyada yok") })
+        assertEquals("Başka kaynak seç", st.chosen())
+        st.key(LEFT); st.step(500, none)
+        assertTrue(st.chosen(), st.chosen().startsWith("Hız"))
+        go("Sahneler"); st.key(OK); st.step(500, none)
+        st.key(OK)
+        assertTrue("the sources never came", st.until(5000) { st.now.showSourcesPanel })
+    }
+
     /** Nameless scenes are called so by the file's maker, in English: "Chapter 05". */
     @Test fun aNamelessSceneHasItsNumber() {
         assertTrue("never read", st.until(15_000) { st.now.chapters.size == 6 })

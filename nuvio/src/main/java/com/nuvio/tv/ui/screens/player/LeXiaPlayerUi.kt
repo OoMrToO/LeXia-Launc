@@ -996,6 +996,7 @@ internal fun LeXiaPlayerControls(
     // The options stay while the remote is on them. The player hides its controls three seconds
     // after the last move; resting on the top buttons or in the "Diğer" list lost them (TV, 1 Aralık:
     // the top row closed before "Kaynak" was pressed, the bar took the remote and the list stayed open).
+    LaunchedEffect(moreOpen, live) { if (moreOpen && !live) LeXiaScenes.again(viewModel.controller) }
     LaunchedEffect(topHasFocus, moreOpen, showEngineConfirm) {
         // The "Diğer oynatıcıyla" question too: it went with the controls before it could be read.
         while (topHasFocus || moreOpen || showEngineConfirm) {
@@ -1129,14 +1130,10 @@ internal fun LeXiaPlayerControls(
                 aspectMode = uiState.aspectMode,
                 tunneling = uiState.tunnelingEnabled,
                 tunneledFill = uiState.tunneledSurfaceFill,
-                onAspectMode = { target ->
-                    // The player only steps to the next fit: it is stepped until the chosen one.
-                    val n = AspectMode.entries.size
-                    repeat((target.ordinal - uiState.aspectMode.ordinal + n) % n) { onToggleAspectRatio() }
-                },
+                onAspectMode = { LeXiaPictureFit.choose(viewModel.controller, it) },
                 onLeave = { moreOpen = false },
                 speed = uiState.playbackSpeed,
-                scenes = if (live) emptyList() else uiState.chapters,
+                scenes = if (live) null else uiState.chapters,
                 time = time,
                 accent = accent,
                 aspect = aspect,
@@ -1145,6 +1142,10 @@ internal fun LeXiaPlayerControls(
                     closeMore()
                 },
                 onAspect = onToggleAspectRatio,
+                onSources = {
+                    closeMore()
+                    onShowSourcesPanel()
+                },
                 onScene = {
                     closeMore()
                     viewModel.onEvent(PlayerEvent.OnSelectChapter(it))
@@ -1497,13 +1498,15 @@ private fun LeXiaMoreMenu(
     onAspectMode: (AspectMode) -> Unit,
     onLeave: () -> Unit,
     speed: Float,
-    scenes: List<PlayerChapter>,
+    /** The film's own scenes; empty: its file has none (or they are still asked for), null: live, no such line. */
+    scenes: List<PlayerChapter>?,
     time: State<PlaybackTimelineState>,
     accent: Color,
     aspect: Painter,
     onSpeed: (Float) -> Unit,
     onAspect: () -> Unit,
     onScene: (Int) -> Unit,
+    onSources: () -> Unit,
     onInfo: () -> Unit,
     onEngine: () -> Unit,
     onClose: () -> Unit,
@@ -1512,8 +1515,9 @@ private fun LeXiaMoreMenu(
     // 0: the list, 1: speeds, 2: picture fits, 3: the film's scenes.
     var page by remember { mutableIntStateOf(0) }
     // One requester per row of the page shown; the chosen row's is [first] (it takes the remote).
-    val pool = remember(scenes.size) { List(maxOf(12, scenes.size)) { FocusRequester() } }
-    LaunchedEffect(page) {
+    val pool = remember(scenes?.size) { List(maxOf(12, scenes?.size ?: 0)) { FocusRequester() } }
+    // The scenes came while their page said there were none: the remote goes to the one playing now.
+    LaunchedEffect(page, page == 3 && !scenes.isNullOrEmpty()) {
         first.take()
     }
     // Geri goes back one step: from the speeds (fits, scenes) to the list, from the list to "Diğer". It closed the
@@ -1548,7 +1552,7 @@ private fun LeXiaMoreMenu(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (page == 0) {
-            val n = if (scenes.isNotEmpty()) 5 else 4
+            val n = if (scenes != null) 5 else 4
             val rq = List(n) { if (it == 0) first else pool[it] }
             fun up(i: Int) = rq.getOrNull(i - 1)
             fun down(i: Int) = rq.getOrNull(i + 1)
@@ -1556,16 +1560,31 @@ private fun LeXiaMoreMenu(
                 onUp = onClose, down = down(0), onClick = { page = 1 }, onFocused = onFocused)
             MenuRow(painter = aspect, label = "Görüntü", value = fitName, accent = accent, focusRequester = rq[1], up = up(1), down = down(1), onClick = { page = 2 }, onFocused = onFocused)
             var at = 2
-            if (scenes.isNotEmpty()) {
+            if (scenes != null) {
                 val i = at++
-                MenuRow(icon = LeXiaIcons.scenes, label = "Sahneler", value = "${scenes.size}", accent = accent, focusRequester = rq[i], up = up(i), down = down(i), onClick = { page = 3 }, onFocused = onFocused)
+                val have = when {
+                    scenes.isNotEmpty() -> "${scenes.size}"
+                    LeXiaScenes.looking.value -> "Aranıyor…"
+                    else -> "Bu dosyada yok"
+                }
+                MenuRow(icon = LeXiaIcons.scenes, label = "Sahneler", value = have, accent = accent, focusRequester = rq[i], up = up(i), down = down(i), onClick = { page = 3 }, onFocused = onFocused)
             }
             // What plays (source, file, picture, sound) and how it goes (what is loaded, dropped frames): one card.
             val info = at++
             MenuRow(icon = LeXiaIcons.info, label = "Bilgi", value = if (LeXiaTech.shown) "Açık" else null, accent = accent, focusRequester = rq[info], up = up(info), down = down(info), onClick = onInfo, onFocused = onFocused)
             val eng = at
             MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, focusRequester = rq[eng], up = up(eng), onClick = onEngine, onFocused = onFocused)
-        } else if (page == 3) {
+        } else if (page == 3 && scenes.isNullOrEmpty()) {
+            PageHeading("SAHNELER")
+            Text(
+                if (LeXiaScenes.looking.value) "Filmin sahneleri aranıyor…"
+                else "Sahne listesi filmin dosyasından gelir, bu dosyada yok. Başka bir kaynakta olabilir.",
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, lineHeight = 21.sp, color = Color.White.copy(alpha = 0.78f)),
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            )
+            MenuRow(painter = rememberRawSvgPainter(R.raw.ic_player_source), label = "Başka kaynak seç", accent = accent, focusRequester = first, compact = true, first = true, last = true,
+                onLeft = { page = 0 }, onClick = onSources, onFocused = onFocused)
+        } else if (page == 3 && scenes != null) {
             // The film's own scenes with their times, where it is now ticked; long lists run under the glass's edge.
             PageHeading("SAHNELER")
             val chosen = remember(scenes) { PlayerChapters.indexAt(scenes, time.value.currentPosition).coerceAtLeast(0) }
@@ -1786,14 +1805,10 @@ internal fun LeXiaAspectChip(text: String) {
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.padding(start = 12.dp)
         )
-        // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken").
-        val note = when {
-            LeXiaPictureFit.sameAsBefore.value -> "·  Film zaten ekranı dolduruyor"
-            LeXiaPictureFit.unsupported.value -> "·  Bu TV'de yakınlaştırma için: Diğer › Diğer oynatıcıyla dene"
-            else -> null
-        }
-        if (note != null) Text(
-            note,
+        // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken"). Black bars it may
+        // still have are drawn in the film itself: only the zooms push those out.
+        if (LeXiaPictureFit.sameAsBefore.value) Text(
+            "·  Bu film ekranı zaten dolduruyor; siyah bant varsa Sinema Yakınlaştırma",
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
             modifier = Modifier.padding(start = 10.dp)
         )
