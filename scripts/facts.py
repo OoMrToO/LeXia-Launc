@@ -70,6 +70,8 @@ def compare(rows, known):
         same = {plain(x.get("title")), plain(x.get("original_title"))} & {plain(n) for n in names} - {""}
         far = bool(year and (x.get("year") or "").isdigit() and abs(int(year) - int(x["year"])) >= 2)
         who = f'{x.get("title")} ({x.get("type")} {x.get("year")}, {x.get("imdb_id")})'
+        if kind == "tvEpisode" and x.get("type") != "tv" and any(len(plain(n)) >= 6 and plain(n) in plain(x.get("title")) for n in names):
+            continue  # A film told in parts is a series' episode for IMDb (Recep İvedik 8, 26 Aralık).
         if kind not in (SERIES if x.get("type") == "tv" else FILMS) or (far and not same):
             told[(x.get("type"), x.get("id"))] = f"{who}: IMDb'de başka yapım: {names[0]} ({kind} {year}); puanı yazılmadı"
             x["imdb"], x["imdb_id"] = 0, ""

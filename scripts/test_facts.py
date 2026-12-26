@@ -71,6 +71,15 @@ class ImdbTest(unittest.TestCase):
         facts.compare([y], {"tt0000002": ("movie", "2020", ("Film 2", "Film 2"))})
         self.assertEqual((0, ""), (y["imdb"], y["imdb_id"]))
 
+    def test_a_film_imdb_calls_an_episode_keeps_its_page(self):
+        # Recep İvedik 8 - Bölüm 1: Veresiye (26 Aralık): an episode for IMDb, the same work.
+        x = film(1, title="Recep İvedik 8 - Bölüm 1: Veresiye", original_title="Recep İvedik 8 - Bölüm 1: Veresiye", year="2026", imdb=6.1)
+        self.assertEqual([], facts.compare([x], {"tt0000001": ("tvEpisode", "2026", ("Bölüm 1: Veresiye", "Bölüm 1: Veresiye"))}))
+        self.assertEqual((6.1, "tt0000001"), (x["imdb"], x["imdb_id"]))
+        y = film(2, imdb=9.6)
+        facts.compare([y], {"tt0000002": ("tvEpisode", "2020", ("Ozymandias", "Ozymandias"))})
+        self.assertEqual(0, y["imdb"])
+
     def test_a_film_known_by_another_name_keeps_its_score(self):
         x = film(1, title="Yıldızlararası", original_title="Interstellar", year="2014", imdb=8.7)
         self.assertEqual([], facts.compare([x], {"tt0000001": ("movie", "2014", ("Interstellar", "Interstellar"))}))

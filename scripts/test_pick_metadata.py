@@ -250,10 +250,10 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual([("Sahil Güvenlik", "Prime Video", "2027-01-06")], told(arrived))
         self.assertEqual([], told(coming))
 
-    def catalogs(self, day, catalogs, seen=None, details=None, seasons=None, air=(), nets=None, fresh=None, films=None):
+    def catalogs(self, day, catalogs, seen=None, details=None, seasons=None, air=(), nets=None, fresh=None, films=None, apple=()):
         """platforms() over whole made-up catalogs: {platform: [TMDB results]}; (arrived, coming, the memory after).
         [details] are series by id, [seasons] the platforms TMDB gives for (series, season), [air] the series with an
-        episode in the asked days, [nets] a platform's own channel (series), [fresh] its new series there."""
+        episode in the asked days, [nets] a platform's own channel (series), [fresh] its new series there, [apple] Apple's own films."""
         ids = {n: i for i, n in enumerate(catalogs, 100)}
         raw = {"Disney+": "Disney Plus", "Prime Video": "Amazon Prime Video", "TOD": "TOD TV"}
         kinds = lambda rows, kind: {f"{kind}-{m['id']}": (kind, m) for m in rows if ("name" in m) == (kind == "tv")}
@@ -294,7 +294,8 @@ class PickMetadataTest(unittest.TestCase):
                 json.dump(start, f)
             with patch.object(pick, "SEEN_FILE", memory), patch.object(pick, "tmdb_retry", side_effect=tmdb), patch.object(pick, "tmdb", side_effect=tmdb), \
                     patch.object(pick, "NETWORKS", {n: ((n,), n) for n in nets or {}}), patch.object(pick, "FRESH_NETWORKS", {n: ((n,), n) for n in fresh or {}}), \
-                    patch.object(pick, "networks_of", side_effect=lambda name, *a: name), patch.object(pick, "crawl", side_effect=crawl):
+                    patch.object(pick, "networks_of", side_effect=lambda name, *a: name), patch.object(pick, "crawl", side_effect=crawl), \
+                    patch.object(pick, "apple_films", return_value=(kinds(apple, "movie"), True)):
                 arrived, coming = pick.platforms(datetime.datetime.combine(date.fromisoformat(day), datetime.time(9)))
             with open(memory, encoding="utf-8") as f:
                 return arrived, coming, json.load(f)
@@ -339,6 +340,10 @@ class PickMetadataTest(unittest.TestCase):
         pick.mark_listed(rows, old, "2026-12-26")
         self.assertEqual(on(("TV+", "2026-12-18", "2026-12-22"), ("HBO Max", "2026-12-23", "2026-12-26"), ("Netflix", "", "")), rows[0]["on"])
         self.assertEqual(on(("Netflix", "2026-12-20", "")), rows[1]["on"])
+        # Over a week ago is no news, however late it is listed.
+        late = [{"type": "movie", "id": 9, "on": on(("HBO Max", "2026-12-17", ""))}]
+        pick.mark_listed(late, {}, "2026-12-26")
+        self.assertEqual(on(("HBO Max", "2026-12-17", "")), late[0]["on"])
         # On its day there is nothing to add; one from weeks ago is no news.
         self.assertEqual(on(("Netflix", "2026-12-26", ""), ("TOD", "2026-12-01", "")), rows[2]["on"])
 
@@ -387,6 +392,50 @@ class PickMetadataTest(unittest.TestCase):
         self.assertEqual([("Harry Potter", "HBO Max", "2026-12-25")], [(x["title"], x["provider"], x["added"]) for x in self.row(arrived)])
         # An older one is JustWatch's to say: not everything HBO ever made is in Turkey.
         self.assertNotIn("tv-9", seen["HBO Max"])
+
+    def test_apples_own_film_on_tv_plus_was_on_apple_tv_plus(self):
+        # Sharper, Spirited (26 Aralık): JustWatch has no Apple TV+ in Turkey, so they were TV+'s alone.
+        new = dict(self.FILM, id=2, title="Yeni Apple Filmi", release_date="2026-10-01")
+        def told(before, films):
+            arrived, _, seen = self.catalogs("2026-12-26", {"TV+": [self.FILM], "Apple TV+": [self.SERIES]},
+                                             {"TV+": {"movie-1": "2026-12-20"}, "Apple TV+": dict({"tv-7": ""}, **before)}, nets={"Apple TV+": [self.SERIES]}, apple=films)
+            return {x["title"]: {o["p"]: o["d"] for o in x["on"]} for x in self.row(arrived)}, seen["Apple TV+"]
+        # The first time they are read nothing of it is "new" there.
+        got, seen = told({}, [self.FILM, new])
+        self.assertEqual({"Kung Fu Panda": {"TV+": "2026-12-20", "Apple TV+": ""}}, got)
+        self.assertEqual("", seen["movie-2"])
+        # From then on one more is.
+        got, _ = told({"_films": "1", "movie-1": ""}, [self.FILM, new])
+        self.assertEqual({"Apple TV+": "2026-12-26"}, got["Yeni Apple Filmi"])
+
+    def test_apples_films_are_found_by_the_companys_name(self):
+        asked = {}
+        def tmdb(path, **p):
+            if path == "search/company":
+                return {"results": [{"id": 5, "name": p["query"]}, {"id": 6, "name": p["query"] + " Records"}]} if "Studios" in p["query"] else {"results": []}
+            return {"results": [{"provider_id": 2, "provider_name": "Apple TV Store"}, {"provider_id": 350, "provider_name": "Apple TV"}]}
+        def crawl(kind, limit=0, **p):
+            asked.update(p, kind=kind)
+            return {"movie-1": ("movie", self.FILM)}, True
+        with patch.object(pick, "tmdb_retry", side_effect=tmdb), patch.object(pick, "crawl", side_effect=crawl):
+            self.assertEqual(({"movie-1": ("movie", self.FILM)}, True), pick.apple_films())
+        self.assertEqual(("movie", "5", "US", "350"), tuple(asked[k] for k in ("kind", "with_companies", "watch_region", "with_watch_providers")))
+        # Not found, or no answer: half read, so nothing counts as gone.
+        with patch.object(pick, "tmdb_retry", return_value={"results": []}):
+            self.assertEqual(({}, False), pick.apple_films())
+        with patch.object(pick, "tmdb_retry", side_effect=OSError):
+            self.assertEqual(({}, False), pick.apple_films())
+
+    def test_a_hulu_series_disney_plus_has_is_its_own(self):
+        # Only Murders in the Building: Hulu's at home, Disney+'s everywhere else; JustWatch had not listed the season yet.
+        details = {7: {"last_episode_to_air": {"season_number": 3, "episode_number": 2, "air_date": "2026-12-20"},
+                       "seasons": [{"season_number": 3, "air_date": "2026-12-13"}], "networks": [{"id": 453, "name": "Hulu"}]}}
+        got = lambda *has: [(x["provider"], x["added"]) for x in self.row(self.catalogs("2026-12-26", {n: [self.SERIES] for n in has}, {n: {"tv-7": ""} for n in has}, details, air=[self.SERIES])[0])]
+        self.assertEqual([("Disney+", "2026-12-13")], got("Disney+", "Netflix"))
+        self.assertEqual([], got("Netflix"))
+
+    def test_a_name_has_no_double_spaces(self):
+        self.assertEqual("Florida işte bu, Adamım", pick.info({"id": 1, "name": "Florida işte bu,  Adamım "}, "tv")["title"])
 
     def test_the_maker_of_a_series_is_known_by_its_channel(self):
         home = lambda *names, land="US": pick.home_of([{"name": n, "origin_country": land} for n in names])

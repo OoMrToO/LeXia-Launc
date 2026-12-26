@@ -41,6 +41,11 @@ jobs:
                   print(f"{x['added'] or 'günü yok':10} {x['provider']:11} {x['title']} ({x['type']} {x['year']}){' yeni sezon' if x.get('season_new') else ''} | {on(x)}")
               left = {(x["type"], x["id"]) for x in new[row]}
               print("listeden çıkan:", "; ".join(f"{x['title']} ({x['provider']} {x['added']})" for x in old[row] if (x["type"], x["id"]) not in left))
+          # What a title says of where it is, beside the new ones.
+          print("== platformu yazan:", sum(1 for x in new["top10"] + new["top10tv"] + new["picks"] if x.get("where")), "/", len(new["top10"] + new["top10tv"] + new["picks"]))
+          for x in new["top10"] + new["top10tv"]:
+              print(f"{x['title']} ({x['type']} {x['year']}, {x.get('release')}): {', '.join(x.get('where') or []) or '-'} | {x.get('reason') or '-'}")
+          print("== tarihte bugün:", "; ".join(f"{x['title']} {x['release']} ({x['years']})" for x in new["history"]))
           print("== cümleler")
           said = {}
           for v in new.values():

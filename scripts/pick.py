@@ -43,7 +43,7 @@ def info(m, kind):
     return {
         "id": m["id"],
         "type": kind,
-        "title": (m.get("name") if is_tv else m.get("title")) or "",
+        "title": " ".join(((m.get("name") if is_tv else m.get("title")) or "").split()),
         "year": date[:4],
         "kind": "Dizi" if is_tv else "Film",
         "rating": round(m.get("vote_average") or 0, 1),
@@ -737,15 +737,15 @@ def load_seen():
 
 
 def season_now(tv_id, cache):
-    """(day, number, home) of the season now on air: the day of its first episode and the platform
-    that makes the series ([home_of]); ("", 0, "") when TMDB does not say."""
+    """(day, number, networks) of the season now on air: the day of its first episode and the series'
+    channels; ("", 0, []) when TMDB does not say."""
     if tv_id not in cache:
-        cache[tv_id] = ("", 0, "")
+        cache[tv_id] = ("", 0, [])
         try:
             d = tmdb_retry(f"tv/{tv_id}", language="tr-TR")
             sn = (d.get("last_episode_to_air") or {}).get("season_number") or 0
             day = next((s.get("air_date") or "" for s in d.get("seasons") or [] if sn and s.get("season_number") == sn), "")
-            cache[tv_id] = (day, sn, home_of(d.get("networks")))
+            cache[tv_id] = (day, sn, d.get("networks") or [])
         except Exception:
             pass
     return cache[tv_id]
@@ -783,6 +783,30 @@ def home_of(networks):
         if found:
             return found
     return ""
+
+
+def makes(pname, networks, has):
+    """Whether [pname] makes the series, so that a new season is there the day it airs. Hulu's are Disney+'s
+    outside America: those Disney+ [has] in Turkey (Only Murders in the Building, 8 Aralık)."""
+    return home_of(networks) == pname or (pname == "Disney+" and has and any((n.get("name") or "").casefold() == "hulu" for n in networks or []))
+
+
+def apple_films():
+    """({key: TMDB result}, whether all was read) of Apple's own films: JustWatch has no Apple TV+ in Turkey, and
+    a film has no channel. Made by Apple and on Apple TV+ in America (not only in cinemas yet) is on it everywhere."""
+    try:
+        made = [str(c["id"]) for name in ("Apple Original Films", "Apple Studios")
+                for c in tmdb_retry("search/company", query=name).get("results") or [] if (c.get("name") or "").casefold() == name.casefold()]
+        sold = [str(p["provider_id"]) for p in tmdb_retry("watch/providers/movie", watch_region="US").get("results") or []
+                if p.get("provider_id") == 350 and (p.get("provider_name") or "").startswith("Apple TV")]
+    except Exception:
+        made = sold = []
+    if not made or not sold:
+        print("Apple filmleri okunamadı")
+        return {}, False
+    got, ok = crawl("movie", 20, with_companies="|".join(made), watch_region="US", with_watch_providers=sold[0], with_watch_monetization_types="flatrate")
+    print(f"Apple filmleri: {len(got)}")
+    return got, ok
 
 
 # {title key: the platforms whose catalogs have it now}, filled by platforms().
@@ -1041,6 +1065,12 @@ def platforms(today):
                 found.setdefault(k, v)
                 own.add(k)
             complete = complete and ok
+        films_own = {}
+        if pname == "Apple TV+":
+            films_own, ok = apple_films()
+            for k, v in films_own.items():
+                found.setdefault(k, v)
+            complete = complete and ok
         channel = "|".join(x for x in (nets, mine) if x)
         print(f"{pname}: {len(found)} yapım{'' if complete else ' (eksik okundu)'}")
         if not found:
@@ -1058,6 +1088,11 @@ def platforms(today):
             year_ago = day(today - datetime.timedelta(days=365))
             released = lambda k: (found[k][1].get("release_date") or found[k][1].get("first_air_date") or "")
             fresh = {k for k in own if k not in seen}
+            if films_own and "_films" not in seen:
+                # Read for the first time: there already.
+                for k in films_own:
+                    seen.setdefault(k, "")
+                seen["_films"] = "1"
             remember(seen, found, complete, now, learning, old=lambda k: released(k) < year_ago)
             for k in fresh:
                 # Its own series: there since the day it began, whenever it is first read.
@@ -1112,10 +1147,10 @@ def platforms(today):
                 continue
             have.add(("tv", m["id"]))
             c = dict(info(m, "tv"), season_new=True)
-            start, number, home = season_now(c["id"], seasons)
+            start, number, nets_of = season_now(c["id"], seasons)
             if not (start and window <= start <= now and c["release_date"] < start):
                 continue
-            if home == pname:
+            if makes(pname, nets_of, key_of(c) in found):
                 c["added"], c["own"] = start, True
             elif pname in season_platforms(c["id"], number, season_on):
                 c["added"] = season_days.setdefault(f"{pname}|{c['id']}|{number}", now if seasons_known else "")
@@ -1154,7 +1189,7 @@ def platforms(today):
                 if home_of([n]) == pname:
                     networks.add(str(n.get("id")))
             # Only its maker's: another channel's season comes to a platform on a day nobody has told yet.
-            if start and tomorrow <= start <= ahead and usable(m) and number > 1 and home_of((d or {}).get("networks")) == pname:
+            if start and tomorrow <= start <= ahead and usable(m) and number > 1 and makes(pname, (d or {}).get("networks"), f"tv-{m['id']}" in found):
                 c = dict(info(m, "tv"), own=True)
                 c["added"], c["season_new"], c["season"] = start, True, number
                 soon.append(c)
@@ -1394,7 +1429,7 @@ def digital_arrivals(dig, streaming, today, window):
     return out
 
 
-LISTED_DAYS = 10  # a title that came longer ago than this is no news, whenever it is listed
+LISTED_DAYS = 7  # a title that came longer ago than this is no news, whenever it is listed
 
 
 def mark_listed(rows, old, today):
@@ -1408,7 +1443,7 @@ def mark_listed(rows, old, today):
     first = (datetime.date.fromisoformat(today) - datetime.timedelta(days=LISTED_DAYS)).isoformat()
     for e in rows:
         for o in e.get("on") or []:
-            day = was.get((e["type"], e["id"], o["p"]), today) if o["d"] >= first else ""
+            day = was.get((e["type"], e["id"], o["p"])) or (today if o["d"] >= first else "")
             if day > o["d"]:
                 o["l"] = day
 
