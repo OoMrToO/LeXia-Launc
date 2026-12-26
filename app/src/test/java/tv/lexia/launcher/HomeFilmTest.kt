@@ -33,6 +33,10 @@ class HomeFilmTest {
 
     @Before fun setUp() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
+        // The trailer add-on knows real films by these numbers, and the screensaver goes on to one with a trailer: on the
+        // build machine that was the film already on the screen (26 Aralık).
+        StreailerTrailers.clearForTests()
+        StreailerTrailers.fetch = { null }
         Fx.lite = false
         Prefs(app).run { setupDone = true; heroTrailer = false; weather = false }
         val films = JSONArray((1..6).map { film(it).toJson() })
