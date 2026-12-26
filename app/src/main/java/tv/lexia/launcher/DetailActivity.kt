@@ -1264,7 +1264,7 @@ class DetailActivity : Activity() {
         fact("Tür", film.genres.joinToString(", "))
         fact(if (film.isSeries) "Yaratıcı" else "Yönetmen", film.director)
         fact("Yıl", film.year)
-        if (film.runtime > 0) fact("Süre", if (film.runtime >= 60) "${film.runtime / 60} sa ${film.runtime % 60} dk" else "${film.runtime} dk")
+        if (film.runtime > 0) fact("Süre", lengthText(film.runtime))
         if (film.imdb > 0) fact("IMDb", String.format(Locale("tr", "TR"), "%.1f", film.imdb))
         fact("Yaş sınırı", film.cert)
         fact("Başroller", film.cast.take(4).joinToString(", ") { it.name })

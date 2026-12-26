@@ -4,6 +4,8 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.time.Duration
 
 /**
@@ -32,12 +35,41 @@ import java.time.Duration
  * lies over it: [state] and [time] put it in any moment of a film, [text] tells where a word is,
  * [shot] draws it. With one the film plays for real ([plays]; its sound on the clock [step] moves).
  */
-internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean = false, backdrop: String? = null, film: java.io.File? = null) {
+internal class PlayerStage(
+    still: Bitmap, logo: String? = null, series: Boolean = false, backdrop: String? = null, film: java.io.File? = null,
+    private val line: Line = Line(), extra: android.content.Intent.() -> Unit = {}
+) {
+    /** The way between the film and its server, for a test that cuts it: everything goes, but for the bytes in [kept] while they are. */
+    class Line {
+        @Volatile private var whole = true
+        /** Bytes of the film the server has not sent yet: who asks for them waits. */
+        @Volatile var kept: IntRange = IntRange.EMPTY
+        private val open = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+        /** How many times it was asked for the film since it was mended. */
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+
+        /** What is open closes and whoever comes is turned away. */
+        fun cut() { whole = false; open.forEach { runCatching { it.close() } }; open.clear() }
+        fun mend() { whole = true; asked.set(0) }
+        internal fun takes(c: java.net.Socket): Boolean { if (!whole) return false; open += c; asked.incrementAndGet(); return true }
+        internal fun left(c: java.net.Socket) { open -= c }
+        internal fun send(o: java.io.OutputStream, bytes: ByteArray, from: Int, to: Int) {
+            var at = from
+            while (at <= to) {
+                while (at in kept) Thread.sleep(20)
+                val next = minOf(to, at + 4095, if (kept.isEmpty() || at > kept.first) Int.MAX_VALUE else kept.first - 1)
+                o.write(bytes, at, next - at + 1); o.flush()
+                at = next + 1
+            }
+        }
+    }
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     /** The film's bytes as a video server gives them; without one a film that never starts and never ends (a dead address would bring the player's rescue in). */
     private val server = java.net.ServerSocket(0).also { s ->
         val bytes = film?.readBytes()
         Thread { while (true) { val c = runCatching { s.accept() }.getOrNull() ?: break; Thread { runCatching { c.use {
+            if (!line.takes(c)) return@use
             val i = c.getInputStream().bufferedReader()
             val asked = generateSequence { i.readLine()?.takeIf { it.isNotEmpty() } }.toList()
             val o = c.getOutputStream()
@@ -50,10 +82,10 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
             if (a > to) o.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */${bytes.size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             else {
                 o.write("HTTP/1.1 206 Partial Content\r\nContent-Type: video/x-matroska\r\nAccept-Ranges: bytes\r\nContent-Range: bytes $a-$to/${bytes.size}\r\nContent-Length: ${to - a + 1}\r\nConnection: close\r\n\r\n".toByteArray())
-                if (asked.first().startsWith("GET")) o.write(bytes, a, to - a + 1)
+                if (asked.first().startsWith("GET")) line.send(o, bytes, a, to)
             }
             o.flush()
-        } } }.apply { isDaemon = true }.start() } }.apply { isDaemon = true }.start()
+        } }; line.left(c) }.apply { isDaemon = true }.start() } }.apply { isDaemon = true }.start()
     }
     private val control: org.robolectric.android.controller.ActivityController<LeXiaPlayerActivity>
     val page: LeXiaPlayerActivity
@@ -78,9 +110,11 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
             app, "http://127.0.0.1:${server.localPort}/film.mkv", "Deneme Filmi", "tt0000001", if (series) "series" else "movie",
             "tt0000001" + if (series) ":2:5" else "", if (series) 2 else null, if (series) 5 else null, if (series) "Kayıp Mektup" else null,
             "2026", null, backdrop, logo, streamName = "Vidmody - 1080p", addonName = "Imu"
-        ).putExtra(LeXiaPlayerActivity.EXTRA_AGE, "16+").putExtra(LeXiaPlayerActivity.EXTRA_SOUND, "wide")
+        ).putExtra(LeXiaPlayerActivity.EXTRA_AGE, "16+").putExtra(LeXiaPlayerActivity.EXTRA_SOUND, "wide").apply(extra)
+        internet(on = true, app)
         control = Robolectric.buildActivity(LeXiaPlayerActivity::class.java, intent)
         page = control.setup().get()
+        internet(on = true)
         // The picture is there once the page has made its video surface; the film's still goes over it.
         val end = System.currentTimeMillis() + 20_000
         while (surface() == null) { check(System.currentTimeMillis() < end) { "the player never showed its picture" }; if (film == null) playing(); step(60) }
@@ -89,6 +123,16 @@ internal class PlayerStage(still: Bitmap, logo: String? = null, series: Boolean 
         for (i in 0 until frame.childCount) frame.getChildAt(i).let { if (it.javaClass == View::class.java) it.alpha = 0f }
         frame.addView(android.widget.ImageView(page).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; setImageBitmap(still) },
             frame.indexOfChild(s) + 1, android.view.ViewGroup.LayoutParams(-1, -1))
+    }
+
+    /** What Android says of the line; without a word of it a test's TV has none. Each page has its own copy of the one who says it here. */
+    fun internet(on: Boolean, vararg to: android.content.Context = arrayOf<android.content.Context>(app, page)) {
+        for (who in to) {
+            val cm = who.getSystemService(ConnectivityManager::class.java)
+            val caps = ShadowNetworkCapabilities.newInstance()
+            if (on) for (c in listOf(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED)) shadowOf(caps).addCapability(c)
+            shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, caps)
+        }
     }
 
     fun close() {

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,5 +141,41 @@ class BackupListsTest {
         assertTrue(Backup.apply(app, p, text))
         assertTrue(!store.isLeft("dizi"))
         wipe(MediaPlaybackStore.FILE_NAME)
+    }
+
+    private fun addons() = MediaAddonRepository(app).installedAddons().map { it.name }
+    private fun addon(name: String, url: String) = """{"url":"$url","id":"$name","name":"$name"}"""
+
+    /** One add-on already on the TV (or a list that was emptied) kept all of the backup's out, and "Kaynaklar geldi" was said. */
+    @Test
+    fun addonsComeBackBesideTheOnesHere() {
+        val store = app.getSharedPreferences(MediaAddonRepository.PREFS_NAME, 0)
+        fun here(vararg a: String) = store.edit().putString(MediaAddonRepository.KEY_INSTALLED, a.joinToString(",", "[", "]")).commit()
+        here(addon("Bir", "https://bir.example/x"), addon("İki", "https://iki.example?ayar=1"))
+        val text = Backup.payload(app, Prefs(app))
+
+        here(addon("Üç", "https://uc.example"), addon("İki", "https://IKI.example/?ayar=2"))
+        assertTrue(Backup.apply(app, Prefs(app), text))
+        assertEquals(listOf("Üç", "İki", "Bir"), addons())
+
+        here()
+        assertTrue(Backup.apply(app, Prefs(app), text))
+        assertEquals(listOf("Bir", "İki"), addons())
+
+        store.edit().clear().commit()
+        assertTrue(Backup.apply(app, Prefs(app), text))
+        assertEquals(listOf("Bir", "İki"), addons())
+    }
+
+    /** The copy is not made again at every return home when it could not be sent anyway. */
+    @Test
+    fun theCopyIsNotMadeAtEveryReturnHome() {
+        val min = 60_000L
+        assertTrue("sent half an hour ago", Backup.rests(30 * min, Long.MAX_VALUE))
+        assertTrue("looked at five minutes ago", Backup.rests(3 * 60 * min, 5 * min))
+        assertFalse("sent two hours ago, not looked at in this run", Backup.rests(120 * min, Long.MAX_VALUE))
+        assertFalse(Backup.rests(120 * min, 11 * min))
+        // The TV's clock was ahead when it was sent: not "within the hour" for ever.
+        assertFalse(Backup.rests(-24 * 60 * min, Long.MAX_VALUE))
     }
 }

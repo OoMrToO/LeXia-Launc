@@ -1555,8 +1555,7 @@ class MainActivity : Activity() {
         val m = Regex(":(\\d+):(\\d+)$").find(last)
         val left = (playback.durationMs(last) - playback.resumePositionMs(last)).takeIf { state?.fraction != null && it > 0 }
         val leftText = left?.let {
-            val min = ((it + 59_999) / 60_000).toInt()
-            if (min >= 60) "${min / 60} sa ${min % 60} dk kaldı" else "$min dk kaldı"
+            "${lengthText(((it + 59_999) / 60_000).toInt())} kaldı"
         }
         if (p.isSeries && m != null) {
             val again = SeriesMemory(playback).again(p)
@@ -2197,7 +2196,7 @@ class MainActivity : Activity() {
         return Notice("listold:$week", R.drawable.ic_list, "Listende $weeks haftadır bekliyor: ${p.title}",
             // What it is, to choose by.
             listOfNotNull(
-                p.genres.firstOrNull(), p.runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} sa ${it % 60} dk" else "$it dk" },
+                p.genres.firstOrNull(), p.runtime.takeIf { it > 0 }?.let { lengthText(it) },
                 p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) }
             ).joinToString("  ·  "), pick = p) { openDetail(p, null, null) }
     }
@@ -5206,8 +5205,7 @@ class MainActivity : Activity() {
         val dur = playback.durationMs(last)
         val left = if (pos > 0 && dur > pos) ((dur - pos) / 60_000L).coerceAtLeast(1) else 0L
         val time = when {
-            left >= 60 -> "${left / 60} sa ${left % 60} dk kaldı"
-            left > 0 -> "$left dk kaldı"
+            left > 0 -> "${lengthText(left.toInt())} kaldı"
             else -> ""
         }
         return when {
@@ -5926,7 +5924,7 @@ class MainActivity : Activity() {
         })
         val parts = ArrayList<String>()
         if (p.year.isNotEmpty()) parts.add(p.year)
-        if (p.runtime > 0) parts.add(if (p.runtime >= 60) "${p.runtime / 60} sa ${p.runtime % 60} dk" else "${p.runtime} dk")
+        if (p.runtime > 0) parts.add(lengthText(p.runtime))
         if (p.genres.isNotEmpty()) parts.add(p.genres.joinToString(", "))
         metaView.text = if (parts.isNotEmpty() && p.imdb > 0) parts.joinToString("   ·   ")
         else p.meta.replace("  ·  ", "   ·   ")

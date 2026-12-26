@@ -40,7 +40,19 @@ jobs:
           cp pick.json out/
           if [ -f ai.json ]; then cp ai.json out/; fi
           if [ -f names.json ]; then cp names.json out/; fi
-          if gh release download latest -p app.apk -p kur.apk -p version.txt -D rel 2>/dev/null; then
+          # Asked again when GitHub stumbles. Published without them, the update (and a new TV's setup file) would be
+          # gone from the site and the copy until the next day; the job stops instead and the old files stay.
+          got=""
+          for i in 1 2 3; do
+            rm -rf rel
+            if gh release download latest -p app.apk -p kur.apk -p version.txt -D rel; then got=1; break; fi
+            sleep $((i * 5))
+          done
+          if [ -z "$got" ] && ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest" 2>&1 | grep -q "HTTP 404"; then
+            echo "::error::Son sürümün dosyaları alınamadı; eski yayın olduğu gibi kaldı."
+            exit 1
+          fi
+          if [ -n "$got" ]; then
             cp rel/app.apk out/apk/app.apk
             cp rel/app.apk out/apk/test.apk
             cp rel/kur.apk out/kur.apk
