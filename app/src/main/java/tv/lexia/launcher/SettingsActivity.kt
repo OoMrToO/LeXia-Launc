@@ -1124,9 +1124,10 @@ class SettingsActivity : Activity() {
 
     private fun soundPage() = Page(
         "Ses ve altyazı", R.drawable.ic_cc, AMBER,
-        keys = listOf("playAudioLang", "playSubLang", "playSubSmart", "playSubSize", "playSpeakerMode", "playSoundCharacter"),
+        keys = listOf("playAudioLang", "playSubLang", "playSubSmart", "playSubSize", "playSpeakerMode", "playSoundCharacter", "playSoundOut"),
         reset = {
             subtitlesAsNew()
+            prefs.playSoundOut = ""
             speaker(false)
             character(false)
             night("off")
@@ -1178,7 +1179,7 @@ class SettingsActivity : Activity() {
             ),
             toggle(
                 "TV hoparlörü modu",
-                "Konuşmalar netleşir, küçük hoparlörü cızırdatan derin baslar azalır. Ses sistemi ya da kulaklık bağlıyken çalışmaz.",
+                "Ses dolgunlaşır, konuşmalar netleşir; küçük hoparlörü cızırdatan derin basın yerine duyulan bas gelir. Ses sistemi ya da kulaklık bağlıyken çalışmaz.",
                 { prefs.playSpeakerMode }, { speaker(it) }
             ),
             toggle(
@@ -1193,10 +1194,11 @@ class SettingsActivity : Activity() {
                 { shown("night") { LeXiaNuvio.nightMode(this) } }, { night(it) }
             ),
             choice(
-                "Ses sistemi",
-                "Yalnızca soundbar ya da ev sineman optik kabloyla bağlıysa değiştir. TV hoparlöründe ve HDMI'da bir şey yapman gerekmez.",
-                listOf(false, true), listOf("TV ya da HDMI", "Optik kablo"),
-                { shown("optical") { LeXiaNuvio.opticalPassthrough(this) } }, { optical(it) }
+                "Ses çıkışı",
+                "Kendiliğinden çoğu TV'de doğrudur. Oynatıcıdaki ses ayarları TV hoparlöründe çalışmıyorsa \"TV hoparlörü\", ses sistemin optik kabloyla bağlıysa \"Optik kablo\" seç.",
+                listOf("", "speaker", "optical"), listOf("Kendiliğinden", "TV hoparlörü", "Optik kablo"),
+                { if (shown("optical") { LeXiaNuvio.opticalPassthrough(this) }) "optical" else prefs.playSoundOut },
+                { prefs.playSoundOut = if (it == "speaker") it else ""; optical(it == "optical") }
             )
         )
     }

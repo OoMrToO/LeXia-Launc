@@ -16,6 +16,9 @@ import android.os.Build
 object LeXiaSoundPath {
     private const val WAS = "sound_path_was"
     private const val BASS_WAS = "sound_bass_was"
+    /** The app's own settings file, and in it where the viewer says films are heard ("": as the TV tells, "speaker"). */
+    private const val FILE = "launcher"
+    private const val OUT = "playSoundOut"
 
     /** "Diyalog netleştirme" for the voice channel of a 5.1 film (dB), as [fit] found it; the player applies it. */
     @Volatile var centreDb: Int = 0
@@ -24,6 +27,19 @@ object LeXiaSoundPath {
     /** "Diyalog netleştirme" as it was last read (dB), whatever the TV plays through. */
     @Volatile var dialogueDb: Int = 0
         private set
+
+    /** Where films are heard, as [fit] last found it: the TV's own speakers, a sound system or headphones, the optical cable. */
+    enum class Place { SPEAKERS, OUTSIDE, OPTICAL }
+    @Volatile var place: Place = Place.SPEAKERS
+        private set
+
+    /**
+     * "Ses çıkışı › TV hoparlörü" (26 Aralık): some TVs name an HDMI output that nothing is on, and two of
+     * the settings then did nothing without a word. The viewer knows better than the TV.
+     */
+    fun saysSpeaker(context: Context): Boolean = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(OUT, "") == "speaker"
+    fun saySpeaker(context: Context, on: Boolean) =
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(OUT, if (on) "speaker" else "").apply()
 
     /** What [fit] found: the sound is the TV's own business, is worked on here already, or is taken from now on. */
     enum class Fitted { AS_IT_WAS, TAKEN, TAKEN_NOW }
@@ -48,8 +64,11 @@ object LeXiaSoundPath {
         val was = marks.getString(WAS, null)
         val dialogue = LeXiaNuvio.dialogueBoost(app)
         dialogueDb = dialogue
+        val optical = LeXiaNuvio.opticalPassthrough(app)
+        val here = saysSpeaker(app) || speakers(app)
+        place = if (optical) Place.OPTICAL else if (here) Place.SPEAKERS else Place.OUTSIDE
         val want = wanted(
-            speakers(app), LeXiaNuvio.opticalPassthrough(app),
+            here, optical,
             LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode, loud || LeXiaNuvio.keptLouder(app) > 0
         )
         centreDb = if (want) dialogue else 0
