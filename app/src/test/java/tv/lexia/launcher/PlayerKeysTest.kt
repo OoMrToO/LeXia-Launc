@@ -273,7 +273,7 @@ class PlayerKeysTest {
     @Test fun aSoundSettingIsHeardWhileTheFilmGoesOn() {
         settings()
         val stops = stops()
-        for ((row, worker) in listOf("Gece sesi" to "NightMode", "Sesi yükselt" to "Gain")) {
+        for ((row, worker) in listOf("Gece sesi" to "Loudness", "Sesi yükselt" to "Loudness")) {
             go(row)
             assertTrue("$row already: ${st.soundWork()}", st.soundWork().none { worker in it })
             st.key(RIGHT)
@@ -303,9 +303,19 @@ class PlayerKeysTest {
         go("Filme göre ses"); st.key(OK)
         assertTrue(st.until(3000) { com.nuvio.tv.LeXiaSoundCharacter.mode == "" && !kept.playSoundCharacter })
         assertEquals(listOf("Kısmen", "Açık", "Kapalı", "Hafif"), rows.map(::on))
+        // Heard: said by the sound itself, under the heading. "Farkı dinle" takes all of it away and back.
+        fun says(w: String) = st.texts().any { w in it.first }
+        assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Ayarlar bu filmde çalışıyor") })
+        assertFalse(says("Ses çıkışı"))
         st.key(UP); st.step(150); st.key(UP); st.step(150)
+        assertTrue(st.chosen(), st.chosen().startsWith("Farkı dinle"))
+        st.key(OK); st.step(300)
+        assertTrue(com.nuvio.tv.LeXiaSoundCharacter.asMixed && on("Farkı dinle") == "Ayarsız" && says("ayarsız hâlini"))
+        assertEquals("a setting changed", listOf("Kısmen", "Açık", "Kapalı", "Hafif"), rows.map(::on))
+        st.key(UP); st.step(150)
         assertTrue(st.chosen(), st.chosen().startsWith("Sinema sesi"))
-        st.key(LEFT)
+        st.key(LEFT); st.step(100)
+        assertFalse("still as mixed", com.nuvio.tv.LeXiaSoundCharacter.asMixed)
         assertTrue("stayed: ${st.soundWork()}", st.until(4000) { st.soundWork().none { "SoundCharacter" in it } && !kept.playSpeakerMode })
         assertEquals(listOf("Kapalı", "Kapalı", "Kapalı", "Kapalı"), rows.map(::on))
         st.step(1000)
@@ -331,6 +341,21 @@ class PlayerKeysTest {
         assertEquals(0, st.now.selectedAudioTrackIndex)
     }
 
+    /** A TV that names an HDMI sound output nothing is on: two settings did nothing without a word. Now it is said, and put right there. */
+    @Test fun aTvThatNamesAnotherOutputIsPutRight() {
+        settings(outs = listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, android.media.AudioDeviceInfo.TYPE_HDMI_ARC))
+        fun says(w: String) = st.texts().any { w in it.first }
+        go("Diyalog netleştirme"); st.key(RIGHT)
+        assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Çalışmıyor") && says("Ses çıkışı") })
+        assertTrue("${st.soundWork()}", st.soundWork().none { "SoundCharacter" in it })
+        go("Ses çıkışı"); st.key(RIGHT)
+        assertTrue("not heard: ${st.soundWork()}", st.until(4000) { st.soundWork().any { "SoundCharacter" in it } })
+        assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Ayarlar bu filmde çalışıyor") })
+        // Said by the viewer, so its line stays, to be taken back.
+        assertTrue(st.chosen(), st.chosen().startsWith("Ses çıkışı") && "TV hoparlörü" in st.chosen())
+        assertEquals("speaker", Prefs(ApplicationProvider.getApplicationContext()).playSoundOut)
+    }
+
     /** How often the film stopped to load from now on. */
     private fun stops() = java.util.concurrent.atomic.AtomicInteger().also { n ->
         st.exo!!.addListener(object : androidx.media3.common.Player.Listener {
@@ -339,10 +364,10 @@ class PlayerKeysTest {
     }
 
     /** The film (its stereo sound, or the 5.1 one: [track] 0) from the TV's own speakers, with "Ses ayarları" open. */
-    private fun settings(track: Int = 1) {
+    private fun settings(track: Int = 1, outs: List<Int> = listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         org.robolectric.Shadows.shadowOf(app.getSystemService(android.media.AudioManager::class.java))
-            .setOutputDevices(listOf(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()))
+            .setOutputDevices(outs.map { org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(it).build() })
         st.event(PlayerEvent.OnSelectAudioTrack(track))
         assertTrue(st.until(8000) { st.now.selectedAudioTrackIndex == track && st.now.isPlaying && !st.now.isBuffering })
         alone(); st.key(KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK)

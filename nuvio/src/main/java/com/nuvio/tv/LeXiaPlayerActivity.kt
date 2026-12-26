@@ -620,6 +620,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             var looked = ""
             viewModel.uiState.collect { st ->
                 LeXiaSoundCharacter.stereoSource = st.audioTracks.getOrNull(st.selectedAudioTrackIndex)?.channelCount == 2
+                LeXiaSoundCharacter.louderDb = st.audioAmplificationDb
                 val file = st.currentStreamUrl.orEmpty()
                 if (file == looked || st.selectedAudioTrackIndex !in st.audioTracks.indices || st.serverAudioTracks.isNotEmpty()) return@collect
                 looked = file
