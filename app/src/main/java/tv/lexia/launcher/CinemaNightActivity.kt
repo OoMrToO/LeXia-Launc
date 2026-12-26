@@ -333,7 +333,7 @@ class CinemaNightActivity : Activity() {
         val parts = ArrayList<String>()
         mood?.let { (name, _) -> parts.add(moodSaid(name)) }
         if (p.key in outsideNow) {
-            val g = p.genres.firstOrNull()?.lowercase(tr).orEmpty()
+            val g = p.genreWords(1).lowercase(tr)
             return if (g.isEmpty()) "Alıştığından farklı, çok beğenilmiş bir film." else "Alıştığından farklı, çok beğenilmiş bir $g filmi."
         }
         if (p.key in listem) parts.add("Listende bekliyordu")
@@ -357,7 +357,7 @@ class CinemaNightActivity : Activity() {
     private fun facts(p: Pick): String {
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))
-        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.runtime > 0) {
             bits.add(lengthText(p.runtime))
             val end = Calendar.getInstance().apply { add(Calendar.MINUTE, p.runtime) }

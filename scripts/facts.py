@@ -84,6 +84,59 @@ def compare(rows, known):
     return list(told.values())
 
 
+# ---------- How it is written ----------
+
+SMALL = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
+
+
+def own_letters(title, original="", countries=()):
+    """A name TMDB has all in capitals ("MAJESTELERİ", "BLUE EYE SAMURAI") as names are written. Short ones are left:
+    they may be so ("FROM", "DOC", "U-571")."""
+    if sum(ch.isalpha() for ch in title or "") <= 5 or not title.isupper():
+        return title
+    if all(len(w) <= 3 for w in re.findall(r"[^\W\d_]+", title)):
+        return title  # letters, not words ("WWE ECW")
+    turkish = "TR" in (countries or []) or bool(re.search("[İĞŞ]", title)) or bool(original) and original.casefold() != title.casefold()
+    words = title.replace("I", "ı").replace("İ", "i").lower() if turkish else title.lower()
+    words = re.sub(r"(^|[^\w'’])(\w)", lambda m: m[1] + {"i": "İ"}.get(m[2], m[2].upper()) if turkish else m[0].upper(), words)
+    if not turkish:
+        first, *rest = words.split(" ")
+        words = " ".join([first] + [w.lower() if w.lower() in SMALL else w for w in rest])
+    return words
+
+
+def tidy(text, story=False):
+    """[text] with one space between its words; a [story] ends with its full stop."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    return text + "." if story and text and text[-1].isalnum() else text
+
+
+def polish(d, today):
+    """How the day's list is written: names, stories, one name for a series everywhere, and the platform it came to
+    among the places to watch it. None of it is a fault ([broken] does not count it)."""
+    titles = [x for _, films, _ in rows_of(d) for x in films if isinstance(x, dict)]
+    titles += [e["info"] for e in d.get("episodes") or [] if isinstance(e.get("info"), dict)]
+    titles += [s["pick"] for s in (d.get("yerli_tv") or {}).get("shows") or [] if isinstance(s.get("pick"), dict)]
+    for x in titles:
+        x["title"] = own_letters(tidy(x.get("title")), x.get("original_title") or "", x.get("countries"))
+        if x.get("original_title"):
+            # In the same letters as the name: the TV writes it beside the name only when it is another one.
+            x["original_title"] = own_letters(x["original_title"], "", x.get("countries"))
+        for key, story in (("overview", True), ("tagline", False)):
+            if x.get(key):
+                x[key] = tidy(x[key], story)
+        for s in x.get("similar") or []:
+            s["title"] = own_letters(tidy(s.get("title")))
+        here = [o["p"] for o in x.get("on") or [] if (o.get("d") or "") <= today and not x.get("season_new")]
+        more = [p for p in here if p not in (x.get("where") or [])]
+        if more:
+            x["where"] = ((x.get("where") or []) + more)[:4]
+    names = {x["id"]: x["title"] for x in titles if x.get("type") == "tv" and x.get("id")}
+    for e in (d.get("episodes") or []) + (d.get("episode_trailers") or []):
+        if e.get("id") in names:
+            e["title"] = names[e["id"]]
+
+
 # ---------- The look before it goes out ----------
 
 def days_from(day, today):
@@ -178,7 +231,10 @@ def load(path):
 def main(before):
     new = load("pick.json")
     old = load(os.path.join(before, "pick.json"))
-    told = mend(new, new["date"]) if new else []
+    told = []
+    if new:
+        polish(new, new["date"])
+        told = mend(new, new["date"])
     for line in told:
         print("Düzeltildi:", line)
     why = broken(new, old, told) if new else "liste okunamadı"
@@ -189,10 +245,11 @@ def main(before):
             if os.path.exists(os.path.join(before, name)):
                 shutil.copyfile(os.path.join(before, name), name)
         return
-    if told:
-        with open("pick.json.tmp", "w", encoding="utf-8") as f:
-            json.dump(new, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace("pick.json.tmp", "pick.json")
+    if not new:
+        return
+    with open("pick.json.tmp", "w", encoding="utf-8") as f:
+        json.dump(new, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace("pick.json.tmp", "pick.json")
     print(f"Son denetim: {len(told)} yanlış düzeltildi.")
 
 

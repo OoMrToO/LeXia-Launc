@@ -543,7 +543,7 @@ class SearchActivity : Activity() {
         tile.isClickable = true
         tile.background = ui.gradient(GradientDrawable.Orientation.BL_TR, dark, bright, radius = D.CARD)
         tile.clipToOutline = true
-        val t = ui.text(name, 24, C.TEXT, 800)
+        val t = ui.text(genreWord(name), 24, C.TEXT, 800)
         t.maxLines = 1
         t.ellipsize = android.text.TextUtils.TruncateAt.END
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
@@ -765,7 +765,7 @@ class SearchActivity : Activity() {
         val facts = listOfNotNull(
             p.year.takeIf { it.isNotBlank() },
             if (p.isSeries) "Dizi" else "Film",
-            p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() },
+            p.genreWords(2).takeIf { it.isNotBlank() },
             score?.takeIf { it > 0 && p.imdb <= 0 }?.let { String.format(tr, "TMDB %.1f", it) }
         ).joinToString("  ·  ")
         peekMeta.addView(ui.text(facts, 22, C.TEXT2, 500))

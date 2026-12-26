@@ -393,7 +393,7 @@ class PosterWallActivity : Activity() {
     private fun meta(p: Pick): String {
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))
-        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.seasons > 0) bits.add("${p.seasons} sezon")
         val tmdb = TmdbDiscover.score["${p.kind}:${p.id}"]
         // IMDb has its own yellow box before the facts.

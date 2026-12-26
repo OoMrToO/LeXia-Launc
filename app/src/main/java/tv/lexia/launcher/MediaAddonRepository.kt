@@ -326,9 +326,12 @@ internal class MediaAddonRepository(context: Context) {
         root.optString("overview").takeIf { it.isNotBlank() }?.let { seasonStories["$tmdbId:$season"] = it }
         val list = root.optJSONArray("episodes") ?: return emptyMap()
         val result = HashMap<Int, MediaEpisode>()
+        root.optJSONArray("networks")?.let { seasonNetworks["$tmdbId:$season"] = it }
+        seasonFinales.remove("$tmdbId:$season")
         for (i in 0 until list.length()) {
             val e = list.optJSONObject(i) ?: continue
             val number = e.optInt("episode_number", 0).takeIf { it > 0 } ?: continue
+            if (e.optString("episode_type") == "finale") seasonFinales["$tmdbId:$season"] = number
             result[number] = MediaEpisode(
                 id = "",
                 title = e.optString("name"),
@@ -356,12 +359,18 @@ internal class MediaAddonRepository(context: Context) {
             for (i in 0 until a.length()) a.optJSONObject(i)?.let { sizes[it.optInt("season_number")] = it.optInt("episode_count") }
         }
         val next = show.optJSONObject("next_episode_to_air")
+        // Coming out now: its season says which episode is the final, and the channel it is on.
+        val now = next?.optInt("season_number") ?: 0
+        if (now > 0) try { tmdbSeason(tmdbId, now) } catch (_: Exception) { }
         return SeriesRhythm.Facts(
             status = show.optString("status"),
-            network = show.optJSONArray("networks")?.optJSONObject(0)?.optString("name").orEmpty(),
+            network = YerliTv.channelOf(show.optJSONArray("networks")) { seasonNetworks["$tmdbId:$now"] }
+                ?: show.optJSONArray("networks")?.optJSONObject(0)?.optString("name").orEmpty(),
             seasonSizes = sizes,
             nextDate = next?.optString("air_date").orEmpty(),
-            nextSeason = next?.optInt("season_number") ?: 0
+            nextSeason = now,
+            finales = seasonFinales["$tmdbId:$now"]?.let { mapOf(now to it) }.orEmpty(),
+            episodeMinutes = TmdbDiscover.episodeMinutes(show)
         )
     }
 
@@ -643,6 +652,9 @@ internal class MediaAddonRepository(context: Context) {
         }
 
         private val seasonStories = java.util.concurrent.ConcurrentHashMap<String, String>()
+        /** The number of a season's last episode where TMDB marks it as the final, and the season's own channels; by the same key. */
+        private val seasonFinales = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        private val seasonNetworks = java.util.concurrent.ConcurrentHashMap<String, org.json.JSONArray>()
         const val CINEMETA = "https://v3-cinemeta.strem.io"
         const val TMDB = "https://api.themoviedb.org/3"
         /** OpenSubtitles' free Stremio add-on, asked when no installed add-on gave a Turkish subtitle. */

@@ -45,9 +45,10 @@ class EpisodeWordsTest {
         }
     }
 
+    /** Numbers no series has: the build machine can ask the real TMDB (its actor "Valerie Boyle" came onto the page of number 6). */
     private fun series(id: Int, vararg from: String) = Pick(
         title = "Harry Potter", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
-        imdb = 0.0, year = "2026", genres = emptyList(), runtime = 0, id = id, kind = "tv", imdbId = "tt1", countries = from.toList()
+        imdb = 0.0, year = "2026", genres = emptyList(), runtime = 0, id = 1_999_964_000 + id, kind = "tv", imdbId = "tt1", countries = from.toList()
     )
 
     private fun ep(n: Int, title: String, story: String = "") = MediaEpisode("tt1:1:$n", title, 1, n, "2026-12-25", overview = story)

@@ -12,6 +12,32 @@ internal fun lengthText(minutes: Int): String = when {
 
 class CastMember(val name: String, val role: String, val photo: String)
 
+/** A genre as it is written: "Bilim Kurgu" (its key, in lists and records, has always been "Bilim-Kurgu"). */
+internal fun genreWord(genre: String): String = if (genre == "Bilim-Kurgu") "Bilim Kurgu" else genre
+
+private val UNCREDITED = Regex("\\s*\\((?:uncredited|credit only)\\)", RegexOption.IGNORE_CASE)
+private val VOICE = Regex("\\(voice[^)]*\\)", RegexOption.IGNORE_CASE)
+private val ARCHIVE = Regex("\\(archive[^)]*\\)", RegexOption.IGNORE_CASE)
+private val ASIDE = Regex("^(.*?)(\\s*\\([^)]*\\))?$")
+
+/** Whom an actor plays, TMDB's English words for it in Turkish: "Rocky (voice)" is "Rocky (seslendirme)", "Self" "Kendisi". */
+internal fun roleWords(role: String): String {
+    val said = role.replace(UNCREDITED, "").replace(VOICE, "(seslendirme)").replace(ARCHIVE, "(arşiv görüntüsü)").trim()
+    if (said == "(seslendirme)") return "Seslendirme"
+    return said.split(" / ").joinToString(" / ") { part ->
+        val (who, aside) = ASIDE.find(part)!!.destructured
+        val word = when (val w = who.trim().lowercase(java.util.Locale.ROOT)) {
+            "self", "himself", "herself", "themself" -> "Kendisi"
+            "themselves" -> "Kendileri"
+            "host", "presenter", "self - host", "self - presenter" -> "Sunucu"
+            "self - judge" -> "Jüri"
+            "narrator", "self - narrator" -> "Anlatıcı"
+            else -> if (w.startsWith("self - ")) "Kendisi" else who
+        }
+        word + aside
+    }
+}
+
 /** One of a film's trailers: the YouTube key and what it is ("Türkçe dublaj fragman", "Orijinal fragman"). */
 class Video(val key: String, val label: String)
 
@@ -157,9 +183,12 @@ class Pick(
         if (year.isNotEmpty()) parts.add(year)
         if (runtime > 0) parts.add(lengthText(runtime))
         if (seasons > 0) parts.add("$seasons sezon")
-        if (genres.isNotEmpty()) parts.add(genres.take(maxGenres).joinToString(", "))
+        if (genres.isNotEmpty()) parts.add(genreWords(maxGenres))
         return if (parts.isNotEmpty()) parts.joinToString("   ·   ") else meta.replace("  ·  ", "   ·   ")
     }
+
+    /** Its first [max] genres as they are written: "Bilim Kurgu, Macera". */
+    fun genreWords(max: Int = Int.MAX_VALUE): String = genres.take(max).joinToString(", ") { genreWord(it) }
 
     fun toJson(): JSONObject = JSONObject()
         .put("title", title).put("meta", meta).put("overview", overview)
@@ -242,7 +271,7 @@ class Pick(
                 safe(x.optString("poster"), imagePath), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
                 (0 until (c?.length() ?: 0)).mapNotNull {
                     val o = c!!.optJSONObject(it) ?: return@mapNotNull null
-                    CastMember(o.optString("name"), o.optString("role"), safe(o.optString("photo"), imagePath))
+                    CastMember(o.optString("name"), roleWords(o.optString("role")), safe(o.optString("photo"), imagePath))
                 }.filter { it.name.isNotEmpty() },
                 // Similar films go one level deep only.
                 if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.let { o -> from(o, depth + 1) } },

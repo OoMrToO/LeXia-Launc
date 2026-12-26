@@ -17,6 +17,9 @@ internal object ForYou {
     /** A title offered, with its reason: [short] under the poster, [long] on the screen above. */
     class Offer(val pick: Pick, val short: String, val long: String)
 
+    /** "Anthony Russo, Joe Russo" are two people. */
+    private fun directors(p: Pick) = p.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
     /**
      * People behind two or more titles in [enjoyed] (finished or liked); a title in [disliked]
      * counts against them. A director weighs twice an actor; only the first four actors count.
@@ -26,7 +29,7 @@ internal object ForYou {
         val count = HashMap<Pair<String, Boolean>, Int>()
         fun add(p: Pick, sign: Double) {
             val names = LinkedHashMap<Pair<String, Boolean>, Double>()
-            p.director.trim().takeIf { it.isNotEmpty() }?.let { names[it to true] = 2.0 }
+            directors(p).forEach { names[it to true] = 2.0 }
             p.cast.take(4).forEach { c -> c.name.trim().takeIf { it.isNotEmpty() }?.let { names.putIfAbsent(it to false, 1.0) } }
             for ((k, w) in names) {
                 score[k] = (score[k] ?: 0.0) + sign * w
@@ -73,7 +76,7 @@ internal object ForYou {
             .distinctBy { it.key }
         val scored = all.mapNotNull { p ->
             val person = byPerson[p.key] ?: favorites.firstOrNull { f ->
-                if (f.directing) p.director.equals(f.name, true) else p.cast.take(6).any { it.name.equals(f.name, true) }
+                if (f.directing) directors(p).any { it.equals(f.name, true) } else p.cast.take(6).any { it.name.equals(f.name, true) }
             }
             val like = likeOf[p.key]
             val genre = p.genres.firstOrNull { profile.level(it) == Taste.Level.STRONG || profile.level(it) == Taste.Level.WEAK }

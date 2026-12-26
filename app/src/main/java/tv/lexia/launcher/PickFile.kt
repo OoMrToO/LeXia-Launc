@@ -38,6 +38,7 @@ internal object PickFile {
             val o = try { JSONObject(f.readText()) } catch (_: Throwable) { return null }
             held = o
             heldAt = stamp
+            Cinemas.learn(o)
             touch()
             return o
         }
@@ -72,6 +73,7 @@ internal object PickFile {
         synchronized(lock) {
             held = o
             heldAt = file(ctx).lastModified()
+            Cinemas.learn(o)
             touch()
         }
     }

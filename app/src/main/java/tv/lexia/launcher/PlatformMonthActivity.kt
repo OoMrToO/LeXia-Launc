@@ -306,7 +306,7 @@ class PlatformMonthActivity : Activity() {
         buttons.clipToPadding = false
         var shown: Pick = films.first()
         val play = HomeLook.play(ui, this, "İzle") { tone }
-        play.setOnClickListener { MediaSourcePickerActivity.open(this, shown) }
+        play.setOnClickListener { Cinemas.play(this, shown) }
         buttons.addView(play, ui.ll(ui.wrap, ui.u(76), right = 14))
         fun round(label: String, icon: Int, go: () -> Unit): LinearLayout {
             val b = HomeLook.round(ui, this, label, icon) { tone }
@@ -376,7 +376,7 @@ class PlatformMonthActivity : Activity() {
                 meta.removeAllViews()
                 if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
                 where.text = capitals(line(p))
-                meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
+                meta.addView(ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genreWords(2).takeIf { it.isNotBlank() }).joinToString("  ·  "), 22, C.TEXT2, 500))
                 // The new film never wears the last one's colour, not even until its picture comes.
                 paintTone(0)
             }
@@ -395,6 +395,7 @@ class PlatformMonthActivity : Activity() {
                     linkButtons()
                 }
             }.apply { isDaemon = true }.start()
+            HomeLook.forFilm(ui, play, p, tone)
             play.visibility = if (p.id > 0) View.VISIBLE else View.GONE
             remind.visibility = if ((Episodes.daysUntil(p.added) ?: -1) > 0) View.VISIBLE else View.GONE
             if (remind.visibility == View.VISIBLE) remindLook()

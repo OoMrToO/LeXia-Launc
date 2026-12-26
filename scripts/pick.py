@@ -423,7 +423,9 @@ def details_of(c):
     if c["type"] == "tv":
         director = ", ".join(p.get("name", "") for p in (d.get("created_by") or [])[:2] if p.get("name"))
     else:
-        director = next((p.get("name", "") for p in credits.get("crew") or [] if p.get("job") == "Director"), "")
+        # Two at most: many films have two (26 Aralık: Avengers: Doomsday said Anthony Russo alone).
+        directors = [p.get("name", "") for p in credits.get("crew") or [] if p.get("job") == "Director" and p.get("name")]
+        director = ", ".join(list(dict.fromkeys(directors))[:2])
     similar = []
     for m in (d.get("recommendations") or {}).get("results") or []:
         if m.get("media_type", c["type"]) != c["type"] or not m.get("backdrop_path") or not m.get("overview"):
@@ -469,7 +471,7 @@ def details_of(c):
         "release": release,
         "year": ((d.get("first_air_date") if c["type"] == "tv" else d.get("release_date")) or "")[:4],
         "runtime": (d.get("runtime") or 0) if c["type"] == "movie" else 0,
-        "seasons": d.get("number_of_seasons") or 0,
+        "seasons": seasons_out(d, turkish_today()) if c["type"] == "tv" else 0,
         # A series that has finished (ended or cancelled): all of it can be watched now.
         "ended": c["type"] == "tv" and d.get("status") in ("Ended", "Canceled"),
         # Stopped, not finished: LeXia says so before it is started, and it is not among the finished ones.
@@ -496,7 +498,9 @@ def age_band(v):
         return "Genel"
     digits = "".join(ch for ch in v if ch.isdigit())
     if digits and 0 < int(digits) <= 21:
-        return digits + "+"
+        # Turkey's own bands: there is no 12+, 14+ or 15+ here (26 Aralık), another country's is the nearest one.
+        n = int(digits)
+        return next(f"{band}+" for band, top in ((6, 6), (7, 7), (10, 10), (13, 14), (16, 16), (18, 21)) if n <= top)
     return ""
 
 
@@ -513,6 +517,16 @@ def cert_of(d, kind):
             if r.get("rating"):
                 found.setdefault(r.get("iso_3166_1"), r["rating"])
     return age_band(found.get("TR")) or US_AGE.get((found.get("US") or "").upper(), "")
+
+
+def seasons_out(d, today):
+    """How many seasons there are to watch: TMDB counts an announced one too (26 Aralık: "5 sezon" stood under FROM
+    with the fifth not begun)."""
+    n = d.get("number_of_seasons") or 0
+    last = (d.get("last_episode_to_air") or {}).get("season_number") or 0
+    if last:
+        return min(n, last) or n
+    return n if (d.get("first_air_date") or "9999") <= today else 0
 
 
 def next_episode(d):
@@ -566,6 +580,9 @@ def episodes(shows_now, today, names):
             continue
         if d.get("status") in ("Ended", "Canceled"):
             continue
+        # Under the name it has now ("Rauls" is "Dolandırıcılar" since its Turkish name came), if it can be read here.
+        if re.search(r"[A-Za-zÀ-ɏ]", d.get("name") or ""):
+            e["title"] = d["name"].strip()
         e["next"] = next_episode(d)
         e["last"] = last_episode(d)
         out[e["id"]] = e
@@ -1304,6 +1321,35 @@ def yerli_episode(e):
             "episode": e.get("episode_number") or 0, "kind": kind}
 
 
+def channels_in(networks):
+    """The Turkish channels among a TMDB record's networks, each once."""
+    out = []
+    for n in networks or []:
+        if n.get("origin_country") and n.get("origin_country") != "TR":
+            continue
+        name = YERLI_CHANNELS.get((n.get("name") or "").lower().replace(" ", ""))
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def channel_of(d):
+    """The channel a Turkish series is on, or None. TMDB keeps every one it has been on: its season now says which
+    (26 Aralık: Güldür Güldür Show began on FOX and is on Show TV; LeXia wrote NOW), else the last one added."""
+    all_of = channels_in(d.get("networks"))
+    if len(all_of) < 2:
+        return all_of[0] if all_of else None
+    season = (d.get("last_episode_to_air") or d.get("next_episode_to_air") or {}).get("season_number")
+    now = []
+    if season:
+        try:
+            now = [c for c in channels_in(tmdb_retry(f'tv/{d["id"]}/season/{season}').get("networks")) if c in all_of]
+        except Exception:
+            pass
+    print("Kanal:", d.get("name"), all_of, "bu sezon", now or "yazmıyor")
+    return now[0] if len(now) == 1 else all_of[-1]
+
+
 def yerli_tv(today, full):
     """Keşfet › Yerli TV, as the TV asks it (YerliTv.refresh): Turkish series with an episode in the
     last or next eight days, each with its channel, last and next episode. The TV uses it when its own
@@ -1331,17 +1377,11 @@ def yerli_tv(today, full):
             d = tmdb_retry(f'tv/{m["id"]}', language="tr-TR")
         except Exception:
             continue
-        channel = None
-        for n in d.get("networks") or []:
-            if n.get("origin_country") and n.get("origin_country") != "TR":
-                continue
-            channel = YERLI_CHANNELS.get((n.get("name") or "").lower().replace(" ", ""))
-            if channel:
-                break
+        channel = channel_of(d)
         if not channel:
             continue
         pick = dict(full(info(m, "tv")))
-        pick["seasons"] = d.get("number_of_seasons") or 0
+        pick["seasons"] = seasons_out(d, today.strftime("%Y-%m-%d"))
         pick["ended"] = not d.get("in_production", True)
         if d.get("status") == "Canceled":
             pick["canceled"] = True

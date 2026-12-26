@@ -184,7 +184,7 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
             if (ahead.isNotEmpty()) bits.add(ahead)
             if (p.imdb > 0) bits.add(String.format(TR, "IMDb %.1f", p.imdb))
             if (p.year.isNotEmpty()) bits.add(p.year.take(4))
-            if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+            if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
             return bits.joinToString("   ·   ")
         }
 
