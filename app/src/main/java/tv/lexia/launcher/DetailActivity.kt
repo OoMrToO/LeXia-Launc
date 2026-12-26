@@ -28,8 +28,6 @@ class DetailActivity : Activity() {
         @androidx.annotation.VisibleForTesting
         internal var episodeSource: ((Pick) -> List<MediaEpisode>)? = null
 
-        /** "Bölüm 3", "Episode 3", "3. Bölüm": no name of its own. */
-        private val GENERIC_EPISODE = Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
         /** The page is drawn first; then its sources are looked for. */
         private const val READY_SOURCES_MS = 1_200L
         /** A scene stays this long; the next one comes in over [SCENE_FADE]. */
@@ -1590,45 +1588,29 @@ class DetailActivity : Activity() {
     /** What the episode cards were drawn from. */
     private var episodesLook: List<Any?>? = null
 
-    /** The shown season's names, summaries and stills in Turkish from TMDB, once. */
+    /** The shown season's names, summaries and stills in Turkish, once ([EpisodeWords]). */
     private fun enrichSeason(number: Int) {
         if (!turkishSeasons.add(number)) return
         Thread {
             Perf.belowScreen()
-            val turkish = try { MediaAddonRepository(this).tmdbSeason(film.id, number) } catch (_: Exception) { emptyMap() }
-            // Episodes TMDB has no Turkish name or summary for: the add-on's English ones, put into
-            // Turkish by Gemini once a season (Smart; kept on the TV).
-            val english = episodeList.filter { it.season == number }.mapNotNull { e ->
-                val tr = turkish[e.episode]
-                val name = e.title.takeIf { tr?.title.let { t -> t.isNullOrBlank() || GENERIC_EPISODE.matches(t.trim()) } &&
-                    it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) }.orEmpty()
-                val story = e.overview.takeIf { tr?.overview.isNullOrBlank() }.orEmpty()
-                if (name.isBlank() && story.isBlank()) null else Triple(e.episode, name, story)
-            }
-            val translated = if (english.isEmpty()) emptyMap() else try { Smart.episodes(film.id, number, english) } catch (_: Exception) { emptyMap() }
-            if (turkish.isEmpty() && translated.isEmpty()) {
-                // The network may only have been away: asked again when the season is next shown.
-                runOnUiThread { turkishSeasons.remove(number) }
-                return@Thread
-            }
+            val asked = episodeList
+            val from = asked.firstOrNull { it.season == number }?.episode ?: 1
+            val known = EpisodeWords.season(film, number, asked, from, MediaAddonRepository(this)::tmdbSeason) { soon -> runOnUiThread { turkishCame(number, soon) } }
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                episodeList = episodeList.map { e ->
-                    val tr = turkish[e.episode]
-                    val ai = translated[e.episode]
-                    if (e.season != number || (tr == null && ai == null)) e else e.copy(
-                        title = tr?.title?.takeIf { it.isNotBlank() && !GENERIC_EPISODE.matches(it.trim()) }
-                            ?: ai?.first?.takeIf { it.isNotBlank() } ?: e.title,
-                        overview = tr?.overview?.takeIf { it.isNotBlank() } ?: ai?.second?.takeIf { it.isNotBlank() } ?: e.overview,
-                        thumbnail = e.thumbnail.ifBlank { tr?.thumbnail.orEmpty() },
-                        released = e.released.ifBlank { tr?.released.orEmpty() },
-                        runtime = if (e.runtime > 0) e.runtime else tr?.runtime ?: 0
-                    )
-                }
-                if (shownSeason == number) renderEpisodes()
-                if (shownSeason == number && seasonChosen) showSeason(number)
+                // The network may only have been away: asked again when the season is next shown.
+                if (known == null) turkishSeasons.remove(number) else turkishCame(number, known)
             }
         }.start()
+    }
+
+    private fun turkishCame(number: Int, known: List<MediaEpisode>) {
+        if (isFinishing || isDestroyed) return
+        // Another season may have come meanwhile: only this one's cards change.
+        val by = known.filter { it.season == number }.associateBy { it.id }
+        episodeList = episodeList.map { by[it.id] ?: it }
+        if (shownSeason != number) return
+        renderEpisodes()
+        if (seasonChosen) showSeason(number)
     }
 
     private var storyView: TextView? = null
@@ -1720,10 +1702,9 @@ class DetailActivity : Activity() {
             card.addView(mark, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END).apply { setMargins(0, ui.u(10), ui.u(10), 0) })
         }
         val fx = Fx.decorate(ui, card, D.CARD)
-        // "TBA" (a name not given yet): just its number.
-        val noName = e.title.isBlank() || e.title.trim().equals("TBA", true) || e.title.trim().equals("TBD", true) ||
-            GENERIC_EPISODE.matches(e.title.trim())
-        val title = ui.text(if (noName) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + e.title, 18, C.TEXT, 600)
+        // No name yet ("TBA"), or none in Turkish: just its number.
+        val name = EpisodeWords.name(e, EpisodeWords.isLocal(film))
+        val title = ui.text(if (name.isEmpty()) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + name, 18, C.TEXT, 600)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         title.alpha = 0.75f
@@ -1780,7 +1761,7 @@ class DetailActivity : Activity() {
             for (x in before + e) playback.finish(x.id)
             watchedByHand(e)
         })
-        Dialogs.list(this, if (e.episode > 0) "${e.season}. sezon ${e.episode}. bölüm" else e.title, rows.map { it.first to "" }) { i ->
+        Dialogs.list(this, if (e.episode > 0) "${e.season}. sezon ${e.episode}. bölüm" else EpisodeWords.name(e, EpisodeWords.isLocal(film)).ifEmpty { "Özel bölüm" }, rows.map { it.first to "" }) { i ->
             fun redraw() {
                 renderEpisodes()
                 if (episodeList.isNotEmpty()) showEpisodeSummary()

@@ -94,12 +94,14 @@ private fun soundLook(label: String): LeXiaBadgeLook {
 }
 
 @Composable
-private fun LeXiaBadgeIcon(name: String, color: Color) {
+private fun LeXiaBadgeIcon(name: String, color: Color, large: Boolean) {
     val paths = remember(name) {
         Icons[name].orEmpty().map { it.startsWith("s:") to PathParser().parsePathString(it.substring(2)).toPath() }
     }
-    Canvas(Modifier.size(17.dp)) {
+    Canvas(Modifier.size(if (large) 22.dp else 17.dp)) {
         scale(size.width / 24f, size.height / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            // On the film itself: a dark edge around it, as the words have their shade.
+            if (large) for ((_, path) in paths) drawPath(path, Color.Black.copy(alpha = 0.35f), style = Stroke(width = 4.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             for ((stroked, path) in paths) {
                 if (stroked) drawPath(path, color, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 else drawPath(path, color)
@@ -117,7 +119,9 @@ internal fun LeXiaQualityBadge(
     chosen: Boolean = false,
     /** What this TV may not play: soft, with a small orange "!" (as LeXia's source page). */
     dim: Boolean = false,
-    sound: Boolean = false
+    sound: Boolean = false,
+    /** On the pause screen, read from the sofa: the small word is no longer half the big one, and a shade under both (26 Aralık). */
+    large: Boolean = false
 ) {
     val base = remember(label, subtitle, sound) { if (sound) soundLook(label) else lookOf(label, subtitle) }
     // Nothing to say (an unknown, empty word): no empty badge.
@@ -125,18 +129,18 @@ internal fun LeXiaQualityBadge(
     val tone = if (chosen) OnWhite[base.color] ?: base.color else base.color
     val look = LeXiaBadgeLook(base.icon, base.word, base.small, tone.copy(alpha = if (dim) 0.4f else 1f))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        LeXiaBadgeIcon(look.icon, look.color)
+        LeXiaBadgeIcon(look.icon, look.color, large)
         // Room for "p" and "İ" (TV: the big word and the small one under it ran into each other).
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             androidx.tv.material3.Text(
                 look.word,
                 maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = if (large) 18.sp else 15.sp, lineHeight = if (large) 21.sp else 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, color = look.color, shadow = if (large) OnPicture else null)
             )
             if (look.small.isNotEmpty()) androidx.tv.material3.Text(
                 look.small,
                 maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 7.sp, lineHeight = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color)
+                style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = if (large) 12.sp else 7.sp, lineHeight = if (large) 15.sp else 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = look.color, shadow = if (large) OnPicture else null)
             )
         }
         if (dim) androidx.compose.foundation.layout.Box(

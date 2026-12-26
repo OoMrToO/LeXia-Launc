@@ -109,6 +109,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.allowHardware
 import com.nuvio.tv.LeXiaCinema
+import com.nuvio.tv.LeXiaEpisodeWords
 import com.nuvio.tv.R
 import com.nuvio.tv.LeXiaFonts
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
@@ -1193,7 +1194,7 @@ internal fun LeXiaPlayerControls(
                         val meta = buildString {
                             if (series) {
                                 append("${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm")
-                                realEpisodeTitle(uiState.currentEpisodeTitle)?.let { append(" · $it") }
+                                LeXiaEpisodeWords.name(uiState.currentSeason, uiState.currentEpisode, uiState.currentEpisodeTitle)?.let { append(" · $it") }
                             } else {
                                 uiState.releaseYear?.takeIf { it.isNotBlank() }?.let { append(it) }
                                 source?.let { if (isNotBlank()) append(" · "); append(it) }
@@ -1924,8 +1925,8 @@ internal fun LeXiaPauseOverlay(
                     if (series) {
                         Text(
                             "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
-                                (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
-                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f)),
+                                (LeXiaEpisodeWords.name(uiState.currentSeason, uiState.currentEpisode, uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
+                            style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.9f), shadow = OnPicture),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
@@ -1935,10 +1936,9 @@ internal fun LeXiaPauseOverlay(
                     val quality = remember { lexiaQuality(viewModel.playerMediaInfo()) }
                     if (quality.isNotEmpty()) {
                         Row(
-                            Modifier.alpha(0.9f),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp),
                             verticalAlignment = Alignment.CenterVertically
-                        ) { quality.forEach { LeXiaQualityBadge(it) } }
+                        ) { quality.forEach { LeXiaQualityBadge(it, large = true) } }
                     }
                     Text(
                         "OK: devam et",
@@ -1983,8 +1983,11 @@ private val LONG_LOGO_TALL = 84.dp
 private const val AMBIENT_AFTER_MS = 90_000L
 private const val AMBIENT_FOR_MS = 45 * 60_000L
 
+/** A soft shade behind words that stand on the film itself: a bright scene (snow, sky) does not swallow them. */
+internal val OnPicture = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 2f), 14f)
+
 /** "OK: devam et" on both pause screens: small, but readable from the sofa. */
-private val PauseHint = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f), letterSpacing = 0.6.sp)
+private val PauseHint = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.75f), letterSpacing = 0.6.sp, shadow = OnPicture)
 
 /**
  * The long pause: the film's picture drifting slowly, story, and where it was left. The logo is
@@ -2065,7 +2068,7 @@ private fun LeXiaPauseAmbient(
             if (series) {
                 Text(
                     "${uiState.currentSeason}. Sezon ${uiState.currentEpisode}. Bölüm" +
-                        (realEpisodeTitle(uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
+                        (LeXiaEpisodeWords.name(uiState.currentSeason, uiState.currentEpisode, uiState.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
                     style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2074,7 +2077,10 @@ private fun LeXiaPauseAmbient(
             // LeXia's own Turkish story of this film or episode; the player's own may be English
             // (TV, 30 Kasım). With no Turkish story, none rather than an English one.
             val ownFor = if (series) "${uiState.currentSeason}:${uiState.currentEpisode}" else ""
-            LeXiaCinema.description.takeIf { it.isNotBlank() && LeXiaCinema.descriptionOf == ownFor }?.let {
+            // The player may have gone on to the next episode by itself: that one's own, when the list knew it.
+            val story = LeXiaCinema.description.takeIf { it.isNotBlank() && LeXiaCinema.descriptionOf == ownFor }
+                ?: if (series) LeXiaEpisodeWords.story(uiState.currentSeason, uiState.currentEpisode, null) else null
+            story?.let {
                 Text(
                     it,
                     style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, color = Color.White.copy(alpha = 0.82f), lineHeight = 25.sp),
@@ -2192,7 +2198,7 @@ internal fun LeXiaPostPlayOverlay(
         if (count != null && count > total) total = count
         val context = androidx.compose.ui.platform.LocalContext.current
         val name = if (next.isOtherType) next.title
-            else "${next.season}. Sezon ${next.episode}. Bölüm" + realEpisodeTitle(next.title)?.let { " · $it" }.orEmpty()
+            else "${next.season}. Sezon ${next.episode}. Bölüm" + LeXiaEpisodeWords.name(next.season, next.episode, next.title)?.let { " · $it" }.orEmpty()
         val status = when {
             still -> count?.let { "$it sn içinde duracak" }
             !next.hasAired -> lexiaAirDay(next.released)?.let { "Yeni bölüm $it" } ?: next.unairedMessage
@@ -2477,7 +2483,7 @@ internal fun LeXiaEndPrompt(
                     style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
                 )
             }
-            val name = realEpisodeTitle(nextEpisode.title) ?: nextEpisode.title.takeIf { nextEpisode.isOtherType }
+            val name = if (nextEpisode.isOtherType) nextEpisode.title else LeXiaEpisodeWords.name(nextEpisode.season, nextEpisode.episode, nextEpisode.title)
             if (!name.isNullOrBlank()) {
                 Text(
                     name,
@@ -2485,7 +2491,7 @@ internal fun LeXiaEndPrompt(
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
-            nextEpisode.overview?.takeIf { it.isNotBlank() }?.let {
+            (if (nextEpisode.isOtherType) nextEpisode.overview?.takeIf { it.isNotBlank() } else LeXiaEpisodeWords.story(nextEpisode.season, nextEpisode.episode, nextEpisode.overview))?.let {
                 Text(
                     it,
                     style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.66f), lineHeight = 23.sp),

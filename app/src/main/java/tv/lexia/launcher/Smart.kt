@@ -306,6 +306,9 @@ Bilmediğin yapımda uydurma."""
         return ownInfo[key]
     }
 
+    /** What was put into Turkish before for a season; asks nothing. */
+    fun known(showId: Int, season: Int): Map<Int, Pair<String, String>> = keptEpisodes("$showId:$season")
+
     private fun keptEpisodes(base: String): Map<Int, Pair<String, String>> = synchronized(lock) {
         val e = own.optJSONObject("ep")?.optJSONObject(base) ?: return emptyMap()
         e.keys().asSequence().mapNotNull { k ->
@@ -323,35 +326,54 @@ Bilmediğin yapımda uydurma."""
 
     /**
      * Turkish names and summaries for one season's episodes that TMDB has only in English:
-     * [episodes] is (number, English name, English summary). Kept per episode; asked once a season.
+     * [episodes] is (number, English name, English summary). Kept per episode; each word is asked once, and
+     * an episode a weekly series got since is asked too (26 Aralık: the whole season counted as asked, so a
+     * new one stayed English). Summaries are long: [STORIES] a question, from episode [from] on.
      * Blocking, off the main thread. Returns number → (name, summary), either may be empty.
      */
-    fun episodes(showId: Int, season: Int, episodes: List<Triple<Int, String, String>>): Map<Int, Pair<String, String>> {
+    fun episodes(showId: Int, season: Int, episodes: List<Triple<Int, String, String>>, from: Int = 1): Map<Int, Pair<String, String>> {
         if (showId <= 0 || episodes.isEmpty()) return emptyMap()
         val base = "$showId:$season"
-        fun kept() = keptEpisodes(base)
-        val have = kept()
-        val missing = episodes.filter { it.first !in have }
-        if (missing.isEmpty() || !enabled) return have
-        // Asked once a season: a second question would only cost the allowance again.
-        if (synchronized(lock) { own.optJSONObject("asked")?.has(base) == true }) return have
-        return once("ep:$base", { episodesNow(base, missing, have) }, { kept() })
+        if (!enabled || unasked(base, episodes, from).isEmpty()) return keptEpisodes(base)
+        return once("ep:$base", { episodesNow(base, episodes, from) }, { keptEpisodes(base) })
+    }
+
+    private const val STORIES = 10
+
+    /** The words still to be asked, nearest to [from] first; a word asked before is empty in them. */
+    private fun unasked(base: String, episodes: List<Triple<Int, String, String>>, from: Int): List<Triple<Int, String, String>> {
+        val have = keptEpisodes(base)
+        // 1 = its name was asked, 2 = its summary (before 26 Aralık: one mark for the whole season).
+        val asked = synchronized(lock) {
+            val a = own.optJSONObject("asked")?.optJSONObject(base)
+            episodes.associate { it.first to (a?.optInt(it.first.toString()) ?: 0) }
+        }
+        var stories = 0
+        return episodes.sortedBy { if (it.first >= from) it.first - from else 1000 + from - it.first }.mapNotNull { (n, name, story) ->
+            val bits = asked[n] ?: 0
+            val askName = name.takeIf { it.isNotBlank() && bits and 1 == 0 && have[n]?.first.isNullOrBlank() }.orEmpty()
+            val askStory = story.takeIf { it.isNotBlank() && bits and 2 == 0 && have[n]?.second.isNullOrBlank() && stories < STORIES }.orEmpty()
+            if (askStory.isNotEmpty()) stories++
+            if (askName.isEmpty() && askStory.isEmpty()) null else Triple(n, askName, askStory)
+        }.take(40)
     }
 
     private fun episodesNow(
         base: String,
-        missing: List<Triple<Int, String, String>>,
-        have: Map<Int, Pair<String, String>>
+        episodes: List<Triple<Int, String, String>>,
+        from: Int
     ): Map<Int, Pair<String, String>> {
-        fun kept(): Map<Int, Pair<String, String>> = keptEpisodes(base)
-        if (synchronized(lock) { own.optJSONObject("asked")?.has(base) == true }) return kept()
+        val have = keptEpisodes(base)
+        // Another screen may have asked them while this one waited for its turn.
+        val missing = unasked(base, episodes, from)
+        if (missing.isEmpty()) return have
         val now = System.currentTimeMillis()
         if (failedLately("ep:$base", now)) return have
-        val input = JSONArray(missing.take(40).map {
+        val input = JSONArray(missing.map {
             JSONObject().put("episode", it.first).put("title_en", it.second.take(120)).put("overview_en", it.third.take(500))
         })
         val prompt = "Bir dizinin bölümleri veriliyor. Her bölüm için \"title_en\" adının doğal Türkçe karşılığını " +
-            "(özel adlar olduğu gibi kalır) ve \"overview_en\" özetinin akıcı Türkçe çevirisini döndür; boş olanı boş bırak. " +
+            "(özel adlar olduğu gibi kalır, zaten Türkçeyse değiştirme) ve \"overview_en\" özetinin akıcı Türkçe çevirisini döndür; boş olanı boş bırak. " +
             "Aynı \"episode\" numarasıyla."
         val answer = ask(prompt, input.toString(), EPISODE_SCHEMA)
         val a = answer as? JSONArray ?: run {
@@ -364,16 +386,22 @@ Bilmediğin yapımda uydurma."""
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
                 val n = o.optInt("episode")
-                if (missing.none { it.first == n }) continue
-                e.put(n.toString(), JSONArray().put(o.optString("title").trim().take(120)).put(o.optString("overview").trim().take(900)))
+                val q = missing.firstOrNull { it.first == n } ?: continue
+                // Only what was asked: a name kept before stays when its summary comes.
+                val before = have[n]
+                e.put(n.toString(), JSONArray()
+                    .put(if (q.second.isEmpty()) before?.first.orEmpty() else o.optString("title").trim().take(120))
+                    .put(if (q.third.isEmpty()) before?.second.orEmpty() else o.optString("overview").trim().take(900)))
             }
             val asked = own.optJSONObject("asked") ?: JSONObject().also { own.put("asked", it) }
-            asked.put(base, 1)
-            // Kept small: the oldest seasons go first past 60.
-            while (all.length() > 60) all.remove(all.keys().next())
+            val marks = asked.optJSONObject(base) ?: JSONObject().also { asked.put(base, it) }
+            for ((n, name, story) in missing) marks.put(n.toString(),
+                marks.optInt(n.toString()) or (if (name.isEmpty()) 0 else 1) or (if (story.isEmpty()) 0 else 2))
+            // Kept small: the oldest seasons go first past 60, and may be asked again.
+            while (all.length() > 60) all.keys().next().let { all.remove(it); asked.remove(it) }
             while (asked.length() > 200) asked.remove(asked.keys().next())
         }
         save()
-        return kept()
+        return keptEpisodes(base)
     }
 }
