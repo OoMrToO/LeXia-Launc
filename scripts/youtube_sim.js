@@ -28,8 +28,9 @@ const STEP = 50;
 /**
  * Runs a page's [script] with a player whose video comes at [rate] seconds a second. [inside]: LeXia's own
  * script runs in YouTube's frame (TubeInside), hides its words and tells where the end screen starts ([end], ms).
+ * [keepsPace]: a new video goes on at the last one's speed. YouTube says it does not, the TV showed it does (26 Aralık).
  */
-function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", title = "Ray Gunn | Official Trailer | Netflix", captions = true, tells = true, inside = false, end = 0 }) {
+function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", title = "Ray Gunn | Official Trailer | Netflix", captions = true, tells = true, inside = false, end = 0, keepsPace = true }) {
   let now = 0;
   let jobs = [];
   let ids = 0;
@@ -45,7 +46,7 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
     // Paused while it waits for the line, it goes on telling "waiting" until something comes (measured).
     pauseVideo() { yt.playing = false; if (yt.state === 3 && yt.end - yt.pos <= 0.5 && yt.end < length) yt.dry = true; else tell(2); },
     stopVideo() { yt.playing = false; yt.state = -1; },
-    loadVideoById() { yt.pos = 0; yt.end = 0; yt.playing = true; yt.state = -1; yt.pace = 1; yt.toldEnd = 0; yt.old = null; },
+    loadVideoById() { yt.pos = 0; yt.end = 0; yt.playing = true; yt.state = -1; if (!keepsPace) yt.pace = 1; yt.toldEnd = 0; yt.old = null; },
     seekTo(t) { if (t > yt.end || t < yt.pos - 60) yt.end = t; if (yt.old === null) yt.old = yt.pos; yt.pos = t; yt.busy = yt.seekMs; yt.late = 150; },
     setVolume(v) { yt.volume = v; }, getVolume: () => yt.volume,
     mute() { yt.muted = true; }, unMute() { yt.muted = false; }, isMuted: () => yt.muted,
@@ -55,7 +56,7 @@ function simulate(script, { boxes, length = 120, rate = 40, author = "Netflix", 
     getVideoLoadedFraction: () => (tells ? yt.toldEnd / length : 0),
     getVideoData: () => ({ author, title, video_id: "oAmCTknTA6I" }),
     getPlaybackQuality: () => "hd1080",
-    setPlaybackRate(r) { yt.pace = r; },
+    setPlaybackRate(r) { yt.pace = r; }, getPlaybackRate: () => yt.pace,
     getOption: () => (captions ? [{ languageCode: "en", kind: "" }] : []),
     setOption(_, key, v) { if (key === "track") yt.track = v; }, loadModule() {}, unloadModule() { yt.track = null; },
   };

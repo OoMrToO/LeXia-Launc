@@ -25,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /**
@@ -38,7 +39,13 @@ class TrailerWaitTest {
     private val blocked = YouTubeStreams::class.java.getDeclaredField("blockedUntil").apply { isAccessible = true }
 
     @Before fun embedded() = blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
-    @After fun tearDown() = blocked.setLong(YouTubeStreams, 0L)
+    @After fun tearDown() {
+        blocked.setLong(YouTubeStreams, 0L)
+        // A web engine lost here is not the next test's.
+        for (n in listOf("lastGone", "restUntil")) HeroWeb::class.java.getDeclaredField(n).apply { isAccessible = true }.setLong(null, 0L)
+        ShadowChoreographer.setPaused(false)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
+    }
 
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
     private fun settle() = repeat(20) { Thread.sleep(10); pass(20) }
@@ -69,6 +76,45 @@ class TrailerWaitTest {
         t.start(p.trailer, film = p)
         settle()
         return t
+    }
+
+    // kullanıcı, 26 Aralık (koruyucu): "ekran kasıyor". The still picture went on moving and was drawn 60 times a second behind the trailer.
+    @Test fun whatIsUnderTheTrailerRestsOnlyWhileItIsCovered() {
+        // A frame every 16 ms, as on a TV.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        fun frames(ms: Int) = repeat(ms / 50) { pass(50) }
+        val t = hero()
+        val covers = ArrayList<Boolean>()
+        t.onCovering = { covers.add(it) }
+        t.says("p|Netflix")
+        frames(500)
+        assertEquals("still seen through it", emptyList<Boolean>(), covers)
+        frames(2_000)
+        assertEquals(listOf(true), covers)
+        t.says("w")
+        assertEquals("the picture is there at once", listOf(true, false), covers)
+        frames(3_000)
+        t.says("c")
+        frames(2_000)
+        assertEquals(listOf(true, false, true), covers)
+        t.says("end")
+        assertEquals("and while the trailer melts away", listOf(true, false, true, false), covers)
+        frames(3_000)
+        assertEquals(4, covers.size)
+    }
+
+    @Test fun thePictureIsBackWhenTheWebEngineIsLost() {
+        val t = hero()
+        val covers = ArrayList<Boolean>()
+        t.onCovering = { covers.add(it) }
+        t.says("p|Netflix")
+        pass(2_000)
+        val v = t.web().view!!
+        v.webViewClient.onRenderProcessGone(v, null)
+        settle()
+        assertEquals(listOf(true, false), covers)
+        assertEquals("the screensaver's words and clock are back", listOf(true, false), shows)
     }
 
     @Test fun thePictureCoversTheTrailerWhileItWaits() {

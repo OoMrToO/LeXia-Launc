@@ -116,6 +116,11 @@ class SaverActivity : Activity() {
                 // It goes with the words: a trailer plays clean.
                 for (i in 0 until shade.size) shade.hold(i, if (on) 0f else 1f, 500)
             }
+            // Nobody sees the picture behind it: it stands still and is not drawn.
+            t.onCovering = { on ->
+                scenes.visibility = if (on) View.INVISIBLE else View.VISIBLE
+                if (on) drift?.pause() else drift?.resume()
+            }
             // No Turkish subtitles at all on the original: the film's Turkish trailer instead, once a film
             // (as the trailer page does; TV, 17 Aralık).
             val switched = HashSet<String>()
@@ -300,6 +305,21 @@ class SaverActivity : Activity() {
         }
     }
 
+    /** The film on the screen is not wanted: the next one, and it does not come again here ([SaverMemory.skip]). */
+    private fun skip() {
+        val p = films.getOrNull(index) ?: return
+        // The next one's picture is on its way: that one was not seen yet.
+        if (words.film !== p) return
+        marked = true
+        films = SaverMemory.skip(prefs, films, p)
+        all = all.filter { it !== p }.ifEmpty { all }
+        card.hide()
+        nowTag.hide()
+        layer.animate().alpha(1f).setDuration(500).start()
+        missed = 0
+        show(index)
+    }
+
     private fun present(p: Pick, s: Scene) {
         missed = 0
         SaverScenes.seen(p)
@@ -343,6 +363,12 @@ class SaverActivity : Activity() {
         films = films.filter { it !== p }.takeIf { it.size > 1 } ?: all
         if (++missed < 3 && films.any { it !== p && it.key != shownKey }) return show(index)
         val stays = last ?: p
+        // The one on the screen was gone past (▶): no other film's name over its picture, the dark instead.
+        if (last == null) front?.let { f ->
+            front = null
+            f.animate().cancel()
+            f.animate().alpha(0f).setDuration(700).start()
+        }
         index = films.indexOfFirst { it.key == stays.key }.coerceAtLeast(0)
         if (words.film?.key != stays.key) say(stays, 0)
         stay(stays, front?.let(Img::bitmapOf), SaverWords.NO_LINE_MS)
@@ -413,6 +439,11 @@ class SaverActivity : Activity() {
                 if (card.film === p) card.listed(added)
                 Glass.toast(this, SaverMemory.said(p, added))
             }
+            return true
+        }
+        // ▶: past this film, the screensaver goes on.
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && films.size > 1) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skip()
             return true
         }
         // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.

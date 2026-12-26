@@ -144,6 +144,65 @@ class SmartTest {
         assertEquals(1, calls.get())
     }
 
+    /** The words one question asked for: episode → (name, summary). */
+    private fun questions(answer: (JSONArray) -> JSONArray): List<Map<Int, Pair<String, String>>> {
+        val asked = ArrayList<Map<Int, Pair<String, String>>>()
+        Smart.transport = Smart.Transport { _, body ->
+            val q = JSONArray(JSONObject(String(body)).getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
+            asked += (0 until q.length()).associate { i -> q.getJSONObject(i).let { it.getInt("episode") to (it.getString("title_en") to it.getString("overview_en")) } }
+            reply(answer(q))
+        }
+        return asked
+    }
+
+    private fun turkish(q: JSONArray) = JSONArray((0 until q.length()).map { i ->
+        val o = q.getJSONObject(i)
+        fun tr(k: String) = o.getString(k).let { if (it.isEmpty()) "" else "ş $it" }
+        JSONObject().put("episode", o.getInt("episode")).put("title", tr("title_en")).put("overview", tr("overview_en"))
+    })
+
+    // 26 Aralık: a weekly series' season was asked when its page was first opened; the episodes that came after stayed English.
+    @Test
+    fun anEpisodeThatCameSinceIsAskedToo() {
+        val asked = questions(::turkish)
+        val first = Triple(1, "The Boy Who Lived", "")
+        Smart.episodes(20, 1, listOf(first))
+        val got = Smart.episodes(20, 1, listOf(first.copy(third = "Harry gets a letter."), Triple(2, "Diagon Alley", "")))
+        assertEquals("ş The Boy Who Lived" to "ş Harry gets a letter.", got[1])
+        assertEquals("ş Diagon Alley" to "", got[2])
+        // The name it knew was not asked again.
+        assertEquals(mapOf(1 to ("" to "Harry gets a letter."), 2 to ("Diagon Alley" to "")), asked[1])
+        Smart.useDir(dir)
+        Smart.episodes(20, 1, listOf(first, Triple(2, "Diagon Alley", "")))
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun aSeasonAskedByAnOlderLeXiaIsAskedOnceMore() {
+        File(dir, "ai_local.json").writeText("""{"asked":{"21:1":1},"ep":{"21:1":{"1":["Mektup",""]}}}""")
+        Smart.useDir(dir)
+        val asked = questions(::turkish)
+        val eps = listOf(Triple(1, "Letter", ""), Triple(2, "Diagon Alley", ""))
+        assertEquals("Mektup" to "", Smart.episodes(21, 1, eps)[1])
+        assertEquals(listOf(mapOf(2 to ("Diagon Alley" to ""))), asked)
+    }
+
+    // The door takes 24 KB and gives back 4096 tokens at most: a whole season's summaries do not fit.
+    @Test
+    fun aLongSeasonFitsThroughTheDoor() {
+        var size = 0
+        val asked = questions(::turkish)
+        val door = Smart.transport!!
+        Smart.transport = Smart.Transport { m, b -> size = maxOf(size, String(b).length); door.post(m, b) }
+        val eps = (1..60).map { Triple(it, "N$it ".repeat(40), "S$it ".repeat(200)) }
+        val got = Smart.episodes(22, 1, eps, from = 31)
+        assertEquals((31..40).toList(), got.filter { it.value.second.isNotEmpty() }.keys.sorted())
+        assertEquals(40, asked[0].size)
+        assertTrue("$size", size < 24 * 1024)
+        Smart.episodes(22, 1, eps, from = 41)
+        assertEquals((41..50).toList(), asked[1].filter { it.value.second.isNotEmpty() }.keys.sorted())
+    }
+
     @Test
     fun twoScreensAskingTheSameTitleMakeOneQuestion() {
         val gate = CountDownLatch(1)

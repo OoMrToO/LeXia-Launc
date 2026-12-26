@@ -7,7 +7,10 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,8 +37,8 @@ class HomeRestTest {
     private fun waits(name: String) = (field("handler").get(a) as Handler).hasCallbacks(field(name).get(a) as Runnable)
     private fun zoom() = field("kenBurns").get(a) as Animator
 
-    private fun film(i: Int) = Pick(
-        title = "Film $i", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
+    private fun film(i: Int, backdrop: String = "") = Pick(
+        title = "Film $i", meta = "", overview = "", backdrop = backdrop, reason = "", trailer = "", logo = "",
         imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 100, poster = ""
     )
 
@@ -91,6 +94,41 @@ class HomeRestTest {
         assertTrue(zoom().isPaused)
         c.resume()
         assertFalse(zoom().isPaused)
+    }
+
+    @Test fun theSlowZoomRestsBehindATrailer() {
+        home()
+        call("reveal", Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888), true, false)
+        val trailer = field("heroTrailer").get(a) as HeroTrailer
+        val picture = field("front").get(a) as View
+        trailer.onCovering!!(true)
+        assertTrue(zoom().isPaused)
+        assertEquals(View.INVISIBLE, picture.visibility)
+        c.pause(); c.resume()
+        assertTrue("still behind it after a trip away", zoom().isPaused)
+        trailer.onCovering!!(false)
+        assertFalse(zoom().isPaused)
+        assertEquals(View.VISIBLE, picture.visibility)
+    }
+
+    @Test fun theRightKeyOnTheScreensaverGoesPastTheFilmWithoutWakingIt() {
+        home()
+        val list = (1..3).map { film(it, "/b$it.jpg") }
+        val pictures = field("backdrops").get(a) as BitmapCache
+        for (p in list) pictures[p.backdrop] = Bitmap.createBitmap(192, 108, Bitmap.Config.ARGB_8888)
+        field("idle").setBoolean(a, true)
+        field("savedPicks").set(a, listOf(film(9)))
+        field("picks").set(a, list)
+        field("pickIndex").set(a, 1)
+        SaverWords::class.java.getDeclaredField("film").apply { isAccessible = true }.set(field("saverWords").get(a), list[1])
+        for (act in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue(a.dispatchKeyEvent(KeyEvent(act, KeyEvent.KEYCODE_DPAD_RIGHT)))
+        assertTrue("still on", field("idle").getBoolean(a))
+        assertEquals(listOf("Film 1", "Film 3"), (field("picks").get(a) as List<*>).map { (it as Pick).title })
+        assertEquals("the one after it", 1, field("pickIndex").getInt(a))
+        a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+        assertFalse("another key wakes it", field("idle").getBoolean(a))
+        assertEquals("the home screen's own films are untouched", listOf("Film 9"), (field("picks").get(a) as List<*>).map { (it as Pick).title })
+        Prefs(a).saverSeen = ""
     }
 
     @Test fun aShortTripAwayDoesNotAskForTheVersionAgain() {

@@ -283,6 +283,9 @@ object LeXiaNuvio {
             .also { meta = it }
     }
 
+    /** The same, with the episodes' names as the add-ons wrote them (LeXia's own episode list). */
+    fun rawMeta(context: Context): MetaRepository = metaRepository(context).let { (it as? LeXiaMetaDates.Repository)?.raw ?: it }
+
     private const val CINEMETA = "https://v3-cinemeta.strem.io"
 
     private fun addonApi(context: Context): AddonApi = api ?: synchronized(this) {

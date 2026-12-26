@@ -815,55 +815,58 @@ class MediaSourcePickerActivity : Activity() {
             if (!focusSeason && (episode.id == last || focus == null)) focus = card
         }
         focusLater(focus)
-        enrichSeason(season)
+        enrichSeason(season, shown.firstOrNull { it.value.id == last }?.value?.episode ?: 1)
     }
 
     /** Seasons whose Turkish names, summaries and stills were already asked of TMDB. */
     private val enrichedSeasons = HashSet<Int>()
 
-    /** TMDB's Turkish episode summaries ("season:episode"); the add-ons' own are mostly English. */
-    private val turkishStories = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val localSeries by lazy { EpisodeWords.isLocal(film) }
+
+    /** The episode's name on this page; its number when it has none in Turkish. */
+    private fun nameOf(e: MediaEpisode) = EpisodeWords.name(e, localSeries).ifEmpty { if (e.episode > 0) "${e.episode}. Bölüm" else "Bölüm" }
 
     /**
-     * Fills the shown season with TMDB's Turkish episode names, summaries and stills (the add-ons'
-     * details are mostly English), then draws the list again where the remote was.
+     * Fills the season with its Turkish episode names, summaries and stills ([EpisodeWords]; the add-ons' details are
+     * mostly English): the shown list is drawn again where the remote was, a player already open writes them too.
+     * [from]: the episode the viewer is at.
      */
-    private fun enrichSeason(number: Int) {
-        if (!enrichedSeasons.add(number) || film.id <= 0) return
-        val mine = generation
+    private fun enrichSeason(number: Int, from: Int) {
+        if (film.id <= 0 || !enrichedSeasons.add(number)) return
+        val asked = episodes
         worker.execute {
-            val turkish = try {
-                repository.tmdbSeason(film.id, number)
-            } catch (_: Exception) {
-                emptyMap()
-            }
-            if (turkish.isEmpty()) return@execute
-            turkish.forEach { (n, tr) -> if (tr.overview.isNotBlank()) turkishStories["$number:$n"] = tr.overview }
+            val known = EpisodeWords.season(film, number, asked, from, repository::tmdbSeason) { soon -> runOnUiThread { turkishCame(number, soon) } }
             runOnUiThread {
-                if (mine != generation || isFinishing || episodeIndex >= 0) return@runOnUiThread
-                episodes = episodes.map { e ->
-                    val tr = turkish[e.episode]
-                    if (e.season != number || tr == null) e else e.copy(
-                        title = tr.title.takeIf { it.isNotBlank() && !isGenericTitle(it) } ?: e.title,
-                        overview = tr.overview.ifBlank { e.overview },
-                        thumbnail = e.thumbnail.ifBlank { tr.thumbnail },
-                        released = e.released.ifBlank { tr.released },
-                        runtime = if (e.runtime > 0) e.runtime else tr.runtime
-                    )
-                }
-                if (season == number) {
-                    // Drawn again with the Turkish details; the remote stays where it was.
-                    val focusTag = currentFocus?.tag as? String
-                    showEpisodes(focusSeason = currentFocus != null && focusTag == null)
-                    if (focusTag != null) content.findViewWithTag<View>(focusTag)?.let { focusLater(it) }
-                }
+                // The network may only have been away: asked again next time.
+                if (known == null) enrichedSeasons.remove(number) else turkishCame(number, known)
             }
         }
     }
 
-    /** "Bölüm 3", "Episode 3", "3. Bölüm": no name of its own. */
-    private fun isGenericTitle(title: String) = genericTitle.matches(title.trim())
-    private val genericTitle = Regex("^(\\d+\\.\\s*)?(bölüm|episode)(\\s*\\d+)?$", RegexOption.IGNORE_CASE)
+    private fun turkishCame(number: Int, known: List<MediaEpisode>) {
+        if (isFinishing || isDestroyed) return
+        val by = known.filter { it.season == number }.associateBy { it.id }
+        val new = episodes.map { by[it.id] ?: it }
+        if (new == episodes) return
+        episodes = new
+        tellPlayer()
+        // The list is on the screen: drawn again with them, the remote stays where it was.
+        if (season != number || by.keys.none { content.findViewWithTag<View>("episode:$it") != null }) return
+        val focusTag = currentFocus?.tag as? String
+        showEpisodes(focusSeason = currentFocus != null && focusTag == null)
+        if (focusTag != null) content.findViewWithTag<View>(focusTag)?.let { focusLater(it) }
+    }
+
+    /** The series on the player: its Turkish words, and the pause screen's story (Turkish only, TV 30 Kasım). */
+    private fun tellPlayer() {
+        val at = com.nuvio.tv.LeXiaCinema.descriptionOf
+        if (playingSeries.isEmpty()) return
+        EpisodeWords.toPlayer(film, imdb, playingSeries, episodes)
+        episodes.firstOrNull { "${it.season}:${it.episode}" == at }?.let { com.nuvio.tv.LeXiaCinema.description = EpisodeWords.story(it, localSeries) }
+    }
+
+    /** The episode handed to the player ("tt…:1:2"); empty while none was. */
+    private var playingSeries = ""
 
     private fun releaseDay(e: MediaEpisode): String {
         val day = e.released.take(10)
@@ -911,7 +914,6 @@ class MediaSourcePickerActivity : Activity() {
         card.addView(frame, LinearLayout.LayoutParams(dp(256), dp(144)).apply { rightMargin = dp(22) })
         // No still yet (a series just out): the series' own picture dimmed, or a title card ([EpisodeStill]).
         EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat())
-        val named = !placeholderName(episode.title)
         val progress = playback.progress(episode.id)
         val finished = progress == null && playback.isFinished(episode.id)
         // A soft shade at the bottom of the still, for the bar on it.
@@ -968,7 +970,7 @@ class MediaSourcePickerActivity : Activity() {
             setPadding(0, 0, 0, dp(4))
         })
         texts.addView(TextView(this).apply {
-            text = if (named) episode.title else if (episode.episode > 0) "${episode.episode}. Bölüm" else "Bölüm"
+            text = nameOf(episode)
             textSize = 21f
             setTextColor(Color.WHITE)
             typeface = ui.font(700)
@@ -989,8 +991,9 @@ class MediaSourcePickerActivity : Activity() {
             typeface = ui.font(600)
             setPadding(0, dp(5), 0, 0)
         })
-        if (episode.overview.isNotBlank()) texts.addView(TextView(this).apply {
-            text = episode.overview
+        val story = EpisodeWords.story(episode, localSeries)
+        if (story.isNotEmpty()) texts.addView(TextView(this).apply {
+            text = story
             textSize = 14f
             setTextColor(Color.argb(150, 255, 255, 255))
             maxLines = 2
@@ -1011,8 +1014,6 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     /** "TBA", "TBD", "Episode 3": a name not given yet. */
-    private fun placeholderName(title: String): Boolean = WatchMarks.placeholderName(title)
-
     private fun isUnreleased(e: MediaEpisode): Boolean = !WatchMarks.aired(e)
 
     private fun showManualEpisodeSearch() {
@@ -1064,7 +1065,9 @@ class MediaSourcePickerActivity : Activity() {
         episodeIndex = index
         season = episode.season
         remember("episodes", episode.id)
-        searchEpisode(episode.id, episode.title, episode.season, episode.episode, auto)
+        searchEpisode(episode.id, nameOf(episode), episode.season, episode.episode, auto)
+        // Its Turkish name and story are ready by the time the film starts.
+        enrichSeason(episode.season, episode.episode)
     }
 
     private fun loadTypedEpisode(s: Int, e: Int, auto: Auto) {
@@ -1149,7 +1152,7 @@ class MediaSourcePickerActivity : Activity() {
             val next = episodes.getOrNull(episodeIndex + 1) ?: return null
             if (next.season <= 0 || isUnreleased(next)) return null
             val index = episodeIndex + 1
-            val name = episodeLine(next) + if (next.title.isNotBlank() && !next.title.contains("Bölüm")) "  ·  ${next.title}" else ""
+            val name = episodeLine(next) + EpisodeWords.name(next, localSeries).let { if (it.isEmpty()) "" else "  ·  $it" }
             return name to { auto: Auto -> loadEpisodeStreams(index, auto) }
         }
         if (typedSeason > 0 && typedEpisode > 0) {
@@ -1757,21 +1760,11 @@ class MediaSourcePickerActivity : Activity() {
         com.nuvio.tv.LeXiaCinema.light = Fx.lite
         val ep = if (film.isSeries) episodes.getOrNull(episodeIndex) else null
         // The pause screen's story: Turkish only (an add-on's English one is not shown, TV 30 Kasım).
-        val storyOf = ep?.let { "${it.season}:${it.episode}" }.orEmpty()
-        com.nuvio.tv.LeXiaCinema.description = if (film.isSeries) turkishStories[storyOf].orEmpty() else film.overview
-        com.nuvio.tv.LeXiaCinema.descriptionOf = storyOf
-        if (ep != null && turkishStories[storyOf] == null && film.id > 0) {
-            // Its season was not asked of TMDB yet (an episode started straight away): asked now.
-            val id = film.id
-            val s = ep.season
-            worker.submit {
-                val tr = try { repository.tmdbSeason(id, s)[ep.episode]?.overview.orEmpty() } catch (_: Exception) { "" }
-                if (tr.isNotBlank()) {
-                    turkishStories[storyOf] = tr
-                    if (com.nuvio.tv.LeXiaCinema.descriptionOf == storyOf) com.nuvio.tv.LeXiaCinema.description = tr
-                }
-            }
-        }
+        com.nuvio.tv.LeXiaCinema.description = if (film.isSeries) "" else film.overview
+        com.nuvio.tv.LeXiaCinema.descriptionOf = ep?.let { "${it.season}:${it.episode}" }.orEmpty()
+        playingSeries = if (film.isSeries) mediaKey else ""
+        com.nuvio.tv.LeXiaEpisodeWords.show = null
+        tellPlayer()
         if (prefs.nuvioPlayer) {
             playInNuvio(stream)
             return
@@ -1911,7 +1904,7 @@ class MediaSourcePickerActivity : Activity() {
             videoId = mediaKey,
             season = season,
             episode = number,
-            episodeTitle = episode?.title?.takeIf { it.isNotBlank() },
+            episodeTitle = episode?.let { EpisodeWords.name(it, localSeries) }?.takeIf { it.isNotEmpty() },
             year = film.year.takeIf { it.isNotBlank() },
             poster = image(film.poster, "w500"),
             backdrop = image(film.backdrop, "w1280"),

@@ -256,6 +256,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         onWait = null
         onTrailer = null
         onLine = null
+        unwatch()
         w.evaluateJavascript("halt()", null)
         w.animate().cancel()
         if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { w.visibility = View.INVISIBLE }.start()
@@ -343,6 +344,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               tick=setInterval(function(){if(!pl||!pl.getCurrentTime||!said)return;var t=0;try{t=lexiaAt(pl);}catch(x){return;}
                 var q='';try{q=pl.getPlaybackQuality()||'';}catch(x){}
                 say('t:'+Math.floor(t)+':'+q);
+                if(!flow)flTrue(pl);
                 if(left()<2.2)last();},2000);}
             // To its last moment ("şu tarihte sinemalarda" stands there; 23 Aralık: it went 3.5 seconds early):
             // up to the channel's own card, else to the end but for the blink the picture melts away in.
@@ -351,12 +353,13 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               var to=lexiaTrim(who,what,len,want?ends[want.v]:0).to;return (to>0?to:len-0.4)-t;}
             function last(){clearTimeout(soon);if(!said)return;var l=left();if(l>0.05){soon=setTimeout(last,Math.max(150,l*1000));return;}
               // Its last frames go on slowly while it melts away; paused or over, YouTube would draw on it.
-              try{pl.setPlaybackRate(0.25);}catch(x){}ended();}
+              // Through flPace: the next trailer is put back to its own speed ([FLOW_JS]).
+              flPace(pl,0.25);ended();}
             function ended(){said=false;over=true;flOn=false;clearInterval(tick);clearTimeout(soon);say('end');}
             function veil(on){try{document.getElementById('w').style.opacity=on?0:1;}catch(x){}}
             function subs(p){lexiaSubs(p,subsOn&&(!inside||tubeSubs));}
             function start(w){run();try{pl.mute();pl.setVolume(0);}catch(x){}pl.loadVideoById({videoId:w.v,startSeconds:w.s});}
-            function go(v,s){lexiaReset(pl);tubeSubs=false;said=false;begun=false;over=false;clearTimeout(soon);veil(false);subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
+            function go(v,s){lexiaReset(pl);tubeSubs=false;said=false;begun=false;over=false;clearTimeout(soon);clearInterval(fading);aim=0;veil(false);subTries=0;fit(false);document.title='';want={v:v,s:s};if(!pl||!ready||!pl.loadVideoById)return;start(want);}
             function vol(t,ms){clearInterval(fading);aim=t;if(!pl||!pl.setVolume)return;if(flQuiet)flLoud=t>0;else if(t>0)pl.unMute();var v=0;try{v=pl.isMuted()?0:pl.getVolume();}catch(x){}
               var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
               fading=setInterval(function(){k++;v+=d;try{pl.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n){clearInterval(fading);if(t<=0)try{pl.mute();}catch(x){}}},50);}
@@ -388,6 +391,8 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             function lexiaAt(p){if(flow===1)return flAt;var t=p.getCurrentTime();return flWant!==null&&(flState(p)!==1||Math.abs(t-flLeft)<1)?flWant:t;}
             function lexiaJump(p,t){if(flWant===null)flLeft=flNow(p);flWant=t;p.seekTo(t,true);}
             function flPace(p,r){if(flRate===r)return;flRate=r;try{p.setPlaybackRate(r);}catch(x){}}
+            // At its own speed, whatever the player kept from the last trailer (kullanıcı, 26 Aralık: "resmen 0,25'te").
+            function flTrue(p){try{if(p.getPlaybackRate()!==1)p.setPlaybackRate(1);}catch(x){}}
             function flWords(){calm=false;clearTimeout(flCalm);fitSet(false);}
             // Every state YouTube tells comes here first; true: it is this wait's own, not the page's.
             function lexiaFlow(p,s){
@@ -404,7 +409,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},inside?(flMine?4000:1200):flMine?1000:300);
               if(s===1)flMine=false;
               return false;}
-            function flStart(p){flow=0;flOn=true;flPace(p,1);flBase=flNow(p);var f=flGo;flGo=null;if(f)f();}
+            function flStart(p){flow=0;flOn=true;flPace(p,1);flTrue(p);flBase=flNow(p);var f=flGo;flGo=null;if(f)f();}
             function lexiaReady(p,f){flGo=f;if(flAhead(p,flNow(p))>=5){flStart(p);return;}
               // YouTube tells what is loaded a little late: looked at once more before it is slowed.
               flow=2;var my=++flSeq;setTimeout(function(){if(my!==flSeq)return;var a=flAhead(p,flNow(p));if(a>=5||(a<=0&&flState(p)===1))flStart(p);else flHold(p);},250);}
@@ -479,6 +484,12 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             watching = true
             android.view.Choreographer.getInstance().postFrameCallback(frames)
             any.postDelayed({ watching = false }, 20_000)
+        }
+
+        /** The trailer is over: what stutters from now on is a page, and no reason for a smaller picture. */
+        private fun unwatch() {
+            watching = false
+            android.view.Choreographer.getInstance().removeFrameCallback(frames)
         }
 
         @Volatile private var warmed = false

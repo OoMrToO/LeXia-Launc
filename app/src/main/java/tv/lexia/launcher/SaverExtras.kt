@@ -20,6 +20,12 @@ import java.util.Locale
 object SaverMemory {
     private const val DAY = 86_400_000L
 
+    /**
+     * The key for [skip], on the "Sıradaki" card and beside the film's name while its trailer begins. In words:
+     * "▶" was taken for the remote's play key (kullanıcı, 26 Aralık).
+     */
+    const val SKIP_HINT = "Sağ tuş: bu filmi geç"
+
     private fun read(prefs: Prefs): MutableMap<String, Long> = try {
         val o = JSONObject(prefs.saverSeen.ifEmpty { "{}" })
         val now = System.currentTimeMillis()
@@ -36,6 +42,15 @@ object SaverMemory {
         val m = read(prefs)
         m[key] = System.currentTimeMillis() + (if (cut) 14 else 7) * DAY
         prefs.saverSeen = JSONObject(m as Map<*, *>).toString()
+    }
+
+    /**
+     * ▶ on the screensaver (kullanıcı, 26 Aralık: "beğenmedim, uyandırmadan atlayayım"): [p] rests as one cut short
+     * and does not come again in this screensaver. What is left of [films], the next one in [p]'s place.
+     */
+    fun skip(prefs: Prefs, films: List<Pick>, p: Pick): List<Pick> {
+        mark(prefs, p.key, cut = true)
+        return films.filter { it.key != p.key }.ifEmpty { films }
     }
 
     /** Films whose trailer is not resting first, as they were; then the rest, the soonest back first. */
@@ -154,7 +169,7 @@ internal class SaverTurn {
 
 /**
  * "Sıradaki": between two trailers of the screensaver, a short card in the film's own colour with
- * its logo (or name), year, genres and IMDb, and the hint for Listem on the red key. It stays
+ * its logo (or name), year, genres and IMDb, and the hints: Listem on the red key, past it on ▶. It stays
  * while the trailer gets ready, at least two seconds, then the trailer comes up behind it.
  */
 class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a) {
@@ -168,6 +183,7 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
     private val hint = ui.hbox()
     private val dot = View(a)
     private val hintText = ui.text("", 18, C.TEXT2, 600)
+    private val skipText = ui.text(SaverMemory.SKIP_HINT, 18, C.TEXT2, 600)
     private val tr = Locale("tr", "TR")
     private var shownAt = 0L
     private var up = false
@@ -203,11 +219,12 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         hintText.maxWidth = ui.u(1400)
         hintText.maxLines = 1
         hintText.ellipsize = android.text.TextUtils.TruncateAt.END
-        for (t in listOf(title, meta, hintText)) t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
+        for (t in listOf(title, meta, hintText, skipText)) t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         dot.background = ui.round(Color.parseColor("#E53935"), 7)
         hint.gravity = Gravity.CENTER_VERTICAL
         hint.addView(dot, ui.ll(ui.u(14), ui.u(14), right = 10))
         hint.addView(hintText)
+        hint.addView(skipText, ui.ll(ui.wrap, ui.wrap, left = 44))
         col.addView(label)
         col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 22))
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 18))
@@ -301,7 +318,7 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
  * While a screensaver trailer plays, which film it is (TV, 16 Aralık: "hangi filmin oynadığını
  * göremiyoruz"). As a film's opening credit (TV photo, 21 Aralık: the big logo with its lines stood
  * half over the picture, "oraya yabancı"): one quiet line high on the left, the film's logo small,
- * a thin rule, then what it is to us and its year and IMDb, over a soft shade from the screen's top
+ * a thin rule, then what it is to us and its year and IMDb, and the key that goes past it, over a soft shade from the screen's top
  * edge. It comes once the "Sıradaki" card has gone, stays [STAY_MS] and leaves the picture alone.
  */
 class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) {
@@ -315,6 +332,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
     private val title = ui.text("", 24, C.TEXT, 700)
     private val rule = View(a)
     private val meta = ui.text("", 16, C.TEXT2, 600)
+    private val skip = ui.text(SaverMemory.SKIP_HINT, 16, C.TEXT2, 600)
     private val tr = Locale("tr", "TR")
     private var film: Pick? = null
     private val leave = Runnable { hide() }
@@ -335,7 +353,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         meta.maxWidth = ui.u(620)
         meta.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.letterSpacing = 0.04f
-        for (t in listOf(title, meta)) t.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
+        for (t in listOf(title, meta, skip)) t.setShadowLayer(ui.uf(12), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         rule.setBackgroundColor(Color.argb(90, 255, 255, 255))
         // What the film is to us now ("YAKINDA · 20 ARALIK", the platform's logo and "YENİ"), over its facts.
         status.gravity = Gravity.CENTER_VERTICAL
@@ -352,6 +370,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         row.addView(title, ui.ll(ui.wrap, ui.wrap))
         row.addView(rule, ui.ll(ui.u(2), ui.u(36), left = 24, right = 24))
         row.addView(words, ui.ll(ui.wrap, ui.wrap))
+        row.addView(skip, ui.ll(ui.wrap, ui.wrap, left = 48))
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
         lp.setMargins(ui.u(110), ui.u(48), 0, 0)
         addView(row, lp)

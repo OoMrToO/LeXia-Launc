@@ -516,6 +516,11 @@ class MainActivity : Activity() {
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
                 if (idle) saverTrailerShowing(on) else trailerLight(on)
             }
+            t.onCovering = { on ->
+                heroCovered = on
+                for (b in listOf(backA, backB)) b.visibility = if (on) View.INVISIBLE else View.VISIBLE
+                heroRest()
+            }
             t.onCues = { if (::heroStage.isInitialized) heroStage.cues(it) }
         }
 
@@ -4351,6 +4356,11 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverToggleList()
             return true
         }
+        // ▶ on the screensaver: past this film, the screensaver goes on.
+        if (idle && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && savedPicks != null && picks.size > 1) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverSkip()
+            return true
+        }
         // A number key: the search page, writing with the digits ("3863" = Dune).
         SearchActivity.digitOf(event.keyCode)?.let { d ->
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && updateWall == null && menu == null) {
@@ -4750,6 +4760,24 @@ class MainActivity : Activity() {
         val added = inList(p)
         saverCard?.takeIf { it.film === p }?.listed(added)
         Glass.toast(this, SaverMemory.said(p, added))
+    }
+
+    /** ▶ on the screensaver: the next film, and this one does not come again here ([SaverMemory.skip]). */
+    private fun saverSkip() {
+        val p = picks.getOrNull(pickIndex) ?: return
+        // The next one's picture is on its way: that one was not seen yet.
+        if (saverWords.film?.key != p.key) return
+        saverMarked = true
+        saverMissed = 0
+        saverAt = -1
+        picks = SaverMemory.skip(prefs, picks, p)
+        // The one after it stands in its place now.
+        pickIndex -= 1
+        saverCard?.hide()
+        saverTag?.hide()
+        ambient.animate().cancel()
+        ambient.animate().alpha(1f).setStartDelay(0).setDuration(600).start()
+        next()
     }
 
     private fun exitIdle() {
@@ -5758,17 +5786,19 @@ class MainActivity : Activity() {
 
     /** The home screen is the page in front (onResume to onPause). */
     private var inFront = false
+    /** The trailer stands whole over the film's picture ([HeroTrailer.onCovering]). */
+    private var heroCovered = false
     /** When the film of the day turns (uptime). */
     private var turnAt = 0L
 
     /**
      * The film of the day's slow zoom and its bar stand still while nobody sees them: down in the rows the
-     * poster's picture lies over them, on another page nothing shows. Each of their frames drew the whole
-     * screen again, just while the cards need the TV.
+     * poster's picture lies over them, on another page nothing shows, and a trailer covers the zoom. Each of
+     * their frames drew the whole screen again, just while the cards (or the trailer) need the TV.
      */
     private fun heroRest() {
         if (inFront && (level <= 0 || idle)) {
-            kenBurns?.resume()
+            if (heroCovered) kenBurns?.pause() else kenBurns?.resume()
             (progressAnim as? ObjectAnimator)?.takeIf { it.isPaused }?.let {
                 it.resume()
                 it.currentPlayTime = (rotateMs - (turnAt - android.os.SystemClock.uptimeMillis())).coerceIn(0L, rotateMs)

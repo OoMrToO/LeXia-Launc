@@ -37,6 +37,7 @@ internal data class InstalledMediaAddon(
 
 internal data class MediaEpisode(
     val id: String,
+    /** As the add-on wrote it, mostly English: what stands on the screen is [EpisodeWords.name]. */
     val title: String,
     val season: Int,
     val episode: Int,
@@ -46,7 +47,10 @@ internal data class MediaEpisode(
     val overview: String = "",
     /** Length in minutes; 0 when unknown. */
     val runtime: Int = 0,
-    val rating: Double = 0.0
+    val rating: Double = 0.0,
+    /** Its Turkish name and story ([EpisodeWords.season]); empty until they are known. */
+    val name: String = "",
+    val story: String = ""
 )
 
 internal data class MediaSubtitle(
