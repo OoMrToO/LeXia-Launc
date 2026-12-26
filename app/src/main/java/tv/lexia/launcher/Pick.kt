@@ -3,6 +3,13 @@ package tv.lexia.launcher
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** "2 sa 25 dk", "2 sa", "40 dk": a length everywhere the same (cards said "2 sa 0 dk", the player "2 sa"). */
+internal fun lengthText(minutes: Int): String = when {
+    minutes < 60 -> "$minutes dk"
+    minutes % 60 == 0 -> "${minutes / 60} sa"
+    else -> "${minutes / 60} sa ${minutes % 60} dk"
+}
+
 class CastMember(val name: String, val role: String, val photo: String)
 
 /** One of a film's trailers: the YouTube key and what it is ("Türkçe dublaj fragman", "Orijinal fragman"). */
@@ -133,7 +140,7 @@ class Pick(
     fun details(maxGenres: Int = 3): String {
         val parts = ArrayList<String>()
         if (year.isNotEmpty()) parts.add(year)
-        if (runtime > 0) parts.add(if (runtime >= 60) "${runtime / 60} sa ${runtime % 60} dk" else "$runtime dk")
+        if (runtime > 0) parts.add(lengthText(runtime))
         if (seasons > 0) parts.add("$seasons sezon")
         if (genres.isNotEmpty()) parts.add(genres.take(maxGenres).joinToString(", "))
         return if (parts.isNotEmpty()) parts.joinToString("   ·   ") else meta.replace("  ·  ", "   ·   ")

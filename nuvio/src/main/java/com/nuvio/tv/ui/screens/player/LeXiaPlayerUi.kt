@@ -2507,7 +2507,11 @@ internal fun LeXiaEndPrompt(
  * is lit); "Başka kaynak" goes back to the source page with the failure, as the player's own did.
  */
 @Composable
-internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, labels: List<String>) {
+internal fun LeXiaErrorCard(
+    message: String, backdrop: String?, chosen: Int, labels: List<String>,
+    title: String = "Bu kaynak açılmadı",
+    says: String = "Bağlantı ya da kaynağın kendisi yanıt vermedi. Başka bir kaynak genellikle sorunsuz açılır."
+) {
     val accent = lexiaAccent()
     Box(Modifier.fillMaxSize().background(Color.Black).zIndex(4f)) {
         if (!backdrop.isNullOrBlank()) {
@@ -2527,11 +2531,11 @@ internal fun LeXiaErrorCard(message: String, backdrop: String?, chosen: Int, lab
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Bu kaynak açılmadı",
+                title,
                 style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
             )
             Text(
-                "Bağlantı ya da kaynağın kendisi yanıt vermedi. Başka bir kaynak genellikle sorunsuz açılır.",
+                says,
                 style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 16.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center, lineHeight = 23.sp)
             )
             Spacer(Modifier.height(10.dp))

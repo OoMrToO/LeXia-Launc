@@ -1089,7 +1089,19 @@ class LeXiaPlayerActivity : ComponentActivity() {
             onDispose { panelKeys = null }
         }
         val backdrop = intent.getStringExtra("backdrop")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-        com.nuvio.tv.ui.screens.player.LeXiaErrorCard(LeXiaWithheld.explains(state.currentStreamUrl, error)?.text ?: error, backdrop, chosen, labels)
+        // The line went, not the source: said so, and it waits ([LeXiaLineBack]). What LeXia does about it stood under this card.
+        val waiting = LeXiaLineBack.waiting.value
+        val doing = LeXiaRescueNote.said.value.takeIf { LeXiaRescue.switching }
+        when {
+            waiting != LeXiaLineBack.Wait.NO -> com.nuvio.tv.ui.screens.player.LeXiaErrorCard(
+                "", backdrop, chosen, labels,
+                if (waiting == LeXiaLineBack.Wait.LINE) "İnternet bağlantısı yok" else "Bağlantı bekleniyor",
+                if (waiting == LeXiaLineBack.Wait.LINE) "Bağlantı gelince film kaldığı yerden kendiliğinden sürecek."
+                else "Kaynak şu an yanıt vermiyor. Yanıt verince film kaldığı yerden kendiliğinden sürecek."
+            )
+            doing != null -> com.nuvio.tv.ui.screens.player.LeXiaErrorCard("", backdrop, chosen, labels, "Yayın kesildi", doing)
+            else -> com.nuvio.tv.ui.screens.player.LeXiaErrorCard(LeXiaWithheld.explains(state.currentStreamUrl, error)?.text ?: error, backdrop, chosen, labels)
+        }
     }
 
     /** The dark the film leaves into, its logo (or name) in the middle for a moment. */
