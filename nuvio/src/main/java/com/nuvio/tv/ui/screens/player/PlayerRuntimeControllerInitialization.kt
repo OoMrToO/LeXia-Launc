@@ -2301,7 +2301,7 @@ private class SubtitleOffsetRenderersFactory(
         }
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor, com.nuvio.tv.LeXiaSoundCharacter.newProcessor())) // LeXia: "Filme göre ses" (LeXiaSoundCharacter, 21 Aralık)
+            .setAudioProcessors(com.nuvio.tv.LeXiaSoundCharacter.chain(gainAudioProcessor, nightModeAudioProcessor)) // LeXia: ses ayarlarının işi (LeXiaSoundCharacter, LeXiaLoudness; 21 ve 26 Aralık)
         val baseAudioSink = builder.build()
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
             sink = baseAudioSink,

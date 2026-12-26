@@ -247,7 +247,7 @@ class SettingsOrderTest {
         val ALL = """
             Medya kaynakları|En iyi kaynağı kendiliğinden aç|Favori kaynak|En düşük kalite|Önerilmeyen siteler|Sinema modu|Sinema akıcılığı|Sonraki bölüme geçiş|Kart ne zaman çıksın
             Ses dili|Altyazı dili|Ses aynı dildeyse altyazı açılmasın|Altyazı görünümü|Stil|Boyut|Konum|Kutu koyuluğu|Yazı kenarı|HDR filmlerde altyazı
-            Diyalog netleştirme|TV hoparlörü modu|Filme göre ses|Gece sesi|Ses sistemi
+            Diyalog netleştirme|TV hoparlörü modu|Filme göre ses|Gece sesi|Ses çıkışı
             Fragmanlar kendiliğinden oynasın|Bu fragmanlarda ses|Ekran koruyucudaki fragmanlarda ses|Fragman sesi|Fragman kalitesi|Fragmanlar LeXia'da oynasın|YouTube yazıları olmadan fragman
             Film önerileri|Büyük resimdeki filmler|Günün filmleri|Sinemada şimdi|Platformlarda yeni|Büyük resim ne sıklıkta değişsin|Satırlar|Sinema köşesi|Listem
             Uygulamaların yeri|Sıralama|Kart boyutu|Kart şekli|Alfabetik sıraya döndür
