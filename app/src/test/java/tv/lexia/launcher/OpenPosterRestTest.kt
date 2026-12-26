@@ -9,6 +9,9 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.HorizontalScrollView
 import androidx.test.core.app.ApplicationProvider
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -43,11 +46,17 @@ class OpenPosterRestTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private val blocked = YouTubeStreams::class.java.getDeclaredField("blockedUntil").apply { isAccessible = true }
     private var before: File? = null
+    private val fetch = StreailerTrailers.fetch
     private lateinit var page: ActivityController<ExploreActivity>
 
     @Before fun setUp() {
         Net.onlyHosts = listOf("http://127.0.0.1:9")
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
+        // Nothing is asked of the net: what comes back is kept for the whole run, and is another test's surprise.
+        StreailerTrailers.fetch = { null }
+        Net.together = Net.Together { addInterceptor { c ->
+            Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(404).message("").body("".toResponseBody()).build()
+        } }
         Prefs(app).heroTrailer = true
         before = Net.diskCache
         val dir = File(app.cacheDir, "img").apply { mkdirs() }
@@ -71,6 +80,7 @@ class OpenPosterRestTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
         Fx.lite = false; Fx.slowOnly = false
         Net.onlyHosts = null; Net.diskCache = before
+        Net.together = Net.Together(); StreailerTrailers.fetch = fetch
         blocked.setLong(YouTubeStreams, 0L)
     }
 
@@ -148,10 +158,9 @@ class OpenPosterRestTest {
 
     companion object {
         /**
-         * Films TMDB does not have, and pictures no other test's films have: a title is known by its picture, and
-         * [Preload] keeps what it read of one for the whole run. Another film with "/s0.jpg", read over the net
-         * where there is one, gave its trailer to this one, and this one to the next test's (the check of #330).
+         * Numbers and pictures no other test's films have: a title is known by them, and what was read of one
+         * ([Preload], [StreailerTrailers]) stays for the whole run (the checks of #330: 900 and 2_000_000_100 were taken).
          */
-        private const val NOBODY = 2_000_000_100
+        private const val NOBODY = 1_900_000_000
     }
 }
