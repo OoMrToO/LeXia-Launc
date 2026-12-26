@@ -60,6 +60,11 @@ class SearchRankTest {
         assertEquals(listOf("Çocuk"), TmdbDiscover.canonicalGenreNames("tv", "Kids"))
         assertEquals(listOf("Aile"), TmdbDiscover.canonicalGenreNames("tv", "Aile"))
         assertEquals(listOf("Savaş"), TmdbDiscover.canonicalGenreNames("tv", "Savaş & Politika"))
+        // TMDB's Turkish names as they are since December 2026: Mehmed and Lioness were not under "Savaş".
+        assertEquals(listOf("Savaş"), TmdbDiscover.canonicalGenreNames("tv", "Savaş & Politik"))
+        assertEquals(listOf("Çocuk"), TmdbDiscover.canonicalGenreNames("tv", "Çocuklar"))
+        assertEquals(listOf("Reality"), TmdbDiscover.canonicalGenreNames("tv", "Gerçeklik"))
+        assertEquals(listOf("TV Filmi"), TmdbDiscover.canonicalGenreNames("movie", "TV film"))
         assertEquals(listOf("Vahşi Batı"), TmdbDiscover.canonicalGenreNames("tv", "VAHŞİ BATI"))
     }
 

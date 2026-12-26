@@ -40,6 +40,15 @@ class EnrichTest(unittest.TestCase):
         enrich.gemini = lambda rows, prompt=None, schema=None: self.fail("sordu")
         self.assertEqual(0, enrich.check(d, cache, "2026-12-16"))
 
+    def test_a_family_series_is_not_for_adults_only(self):
+        # Elif, Kanal 7's daily family drama, said 18+ (26 Aralık). Lowered only when both say so.
+        row = lambda **more: {"local": [dict({"type": "tv", "id": 1, "title": "Elif", "cert": "18+", "genres": ["Dram", "Aile"]}, **more)]}
+        said = lambda c: {"chk:local:tv:1": {"ok": True, "why": "", "c": c}}
+        for d, cache, want in ((row(), said("7+"), "7+"), (row(), said(""), "18+"), (row(genres=["Dram"]), said("7+"), "18+"),
+                               (row(cert="13+"), said("7+"), "13+")):
+            enrich.apply_check(d, cache, "2026-12-26")
+            self.assertEqual(want, d["local"][0]["cert"])
+
     def test_morning_check_never_thins_a_short_row(self):
         d = {"cinema": [{"type": "movie", "id": i, "title": f"F{i}"} for i in range(1, 7)]}
         cache = {f"chk:cinema:movie:{i}": {"ok": False, "why": "x", "c": "", "seen": "2026-12-15"} for i in range(1, 7)}
@@ -53,7 +62,10 @@ class EnrichTest(unittest.TestCase):
 
     def test_other_country_rating(self):
         gb = {"release_dates": {"results": [{"iso_3166_1": "GB", "release_dates": [{"certification": "12A"}]}]}}
-        self.assertEqual("12+", enrich.other_cert(gb, "movie"))
+        # Turkey has no 12+, 14+ or 15+: the nearest band it has (26 Aralık).
+        self.assertEqual("13+", enrich.other_cert(gb, "movie"))
+        kr = {"content_ratings": {"results": [{"iso_3166_1": "KR", "rating": "15"}]}}
+        self.assertEqual("16+", enrich.other_cert(kr, "tv"))
         de = {"content_ratings": {"results": [{"iso_3166_1": "DE", "rating": "16"}]}}
         self.assertEqual("16+", enrich.other_cert(de, "tv"))
         self.assertEqual("", enrich.other_cert({}, "tv"))

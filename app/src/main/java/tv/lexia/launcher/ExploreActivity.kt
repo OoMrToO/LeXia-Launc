@@ -257,7 +257,7 @@ class ExploreActivity : Activity() {
         frame.clipChildren = false
         // Behind everything, the film's own picture; on top of the page, the showcase.
         stage = ExploreStage(this, ui, frame)
-        stage.onPlay = { p -> MediaSourcePickerActivity.open(this, p) }
+        stage.onPlay = { p -> Cinemas.play(this, p) }
         stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
         stage.onDetails = { p -> Passage.open(this, p, full = true) }
 
@@ -701,9 +701,9 @@ class ExploreActivity : Activity() {
             }
             bar.addView(b, ui.ll(ui.wrap, ui.u(54), right = 14))
         }
-        chip(genre.takeIf { it.isNotEmpty() }?.replace(",", " + "), 0)
+        chip(genre.takeIf { it.isNotEmpty() }?.split(",")?.joinToString(" + ", transform = ::genreWord), 0)
         chip(yearsName().takeIf { years.isNotEmpty() }, 3)
-        chip("IMDb ${minScore.toInt()}+".takeIf { minScore > 0 }, 4)
+        chip("${minScore.toInt()}+ puan".takeIf { minScore > 0 }, 4)
         chip(sortName().takeIf { sort.isNotEmpty() }, 6)
         if (genrePage.isEmpty()) chip(where.takeIf { it.isNotEmpty() }, 1)
         chip(lengthName().takeIf { length.isNotEmpty() }, 2)
@@ -798,11 +798,11 @@ class ExploreActivity : Activity() {
         val platforms = all.filter { ofKind(it) }.flatMap { platformsOf(it) }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }
         val rows = listOf<Pair<String, String>>(
-            "Tür" to genre.ifEmpty { "Tüm türler" }.replace(",", " + "),
+            "Tür" to genre.ifEmpty { "Tüm türler" }.split(",").joinToString(" + ", transform = ::genreWord),
             "Nerede" to where.ifEmpty { "Her yerde" },
             "Süre" to lengthName(),
             "Yıl" to yearsName(),
-            "Puan" to if (minScore > 0) "IMDb ${minScore.toInt()} ve üstü" else "Tüm puanlar",
+            "Puan" to if (minScore > 0) "${minScore.toInt()} ve üstü" else "Tüm puanlar",
             "Durum" to stateName(),
             "Sırala" to sortName(),
             "Yerli / yabancı" to when (origin) { "local" -> "Yalnızca yerli"; "foreign" -> "Yalnızca yabancı"; else -> "Tümü" },
@@ -840,7 +840,7 @@ class ExploreActivity : Activity() {
                 0 -> {
                     // Several genres: each pick adds or removes one; "Tüm türler" clears.
                     val chosen = genre.split(',').filter { it.isNotEmpty() }
-                    val labels = listOf("Tüm türler") + genres.map { if (it in chosen) "✓  $it" else it }
+                    val labels = listOf("Tüm türler") + genres.map { (if (it in chosen) "✓  " else "") + genreWord(it) }
                     Dialogs.chooseOne(this, "Tür (birden çok seçilebilir)", labels, 0) {
                         genre = if (it == 0) "" else {
                             val g = genres[it - 1]
@@ -867,7 +867,7 @@ class ExploreActivity : Activity() {
                 }
                 4 -> {
                     val v = listOf(0.0, 6.0, 7.0, 8.0)
-                    Dialogs.chooseOne(this, "Puan", listOf("Tüm puanlar", "IMDb 6 ve üstü", "IMDb 7 ve üstü", "IMDb 8 ve üstü"), v.indexOf(minScore).coerceAtLeast(0)) {
+                    Dialogs.chooseOne(this, "Puan", listOf("Tüm puanlar", "6 ve üstü", "7 ve üstü", "8 ve üstü"), v.indexOf(minScore).coerceAtLeast(0)) {
                         minScore = v[it]; apply()
                     }
                 }
@@ -959,7 +959,7 @@ class ExploreActivity : Activity() {
         val last = WatchHistory(this).entries().firstOrNull { it.pick.isSeries == tv && it.pick.id > 0 }?.pick
         val good = mapOf("vote_average.gte" to "7", "vote_count.gte" to "300", "sort_by" to "vote_average.desc")
         val options = ArrayList<Triple<String, String, (Int) -> List<Pick>>>()
-        if (!tv) options.add(Triple("Bu akşam: 2 saatten kısa", "IMDb 7 ve üstü, en çok sevilenler", { pg ->
+        if (!tv) options.add(Triple("Bu akşam: 2 saatten kısa", "Puanı 7 ve üstü, en çok sevilenler", { pg ->
             TmdbDiscover.discover("movie", pg, mapOf("with_runtime.lte" to "120", "with_runtime.gte" to "75", "vote_average.gte" to "7", "vote_count.gte" to "1000", "sort_by" to "popularity.desc"))
         }))
         if (last != null) options.add(Triple("${last.title} gibi", "Son izlediğine benzeyenler", { pg -> TmdbDiscover.similar(last, pg) }))
@@ -1111,7 +1111,7 @@ class ExploreActivity : Activity() {
         tmdbDone = smart != null || !askTmdb()
         if (!tmdbDone) fetchTmdb(gen)
         stage.feature(found.filter { it.imdb >= 6.5 }.take(6).ifEmpty { found.take(6) },
-            if (where.isNotEmpty() && genre.isEmpty() && years.isEmpty() && minScore <= 0) "${TrailerActivity.locative(where)} yeni".uppercase(tr) else "SEÇİMİNE GÖRE")
+            if (where.isNotEmpty() && genre.isEmpty() && years.isEmpty() && minScore <= 0) capitals("${TrailerActivity.locative(where)} yeni") else "SEÇİMİNE GÖRE")
         if (found.isEmpty()) {
             if (!tmdbDone) {
                 countText.text = "Aranıyor…"
@@ -1142,7 +1142,7 @@ class ExploreActivity : Activity() {
     private fun pageName(): String = when {
         genrePage.startsWith(MOOD) -> moods.firstOrNull { it.id == genrePage.removePrefix(MOOD) }?.title.orEmpty()
         genrePage.startsWith(PLAT) -> genrePage.removePrefix(PLAT)
-        else -> genrePage
+        else -> genreWord(genrePage)
     }
 
     /** A mood: what fits it, by genre (and length or age band), and its two colours. */
@@ -1252,7 +1252,7 @@ class ExploreActivity : Activity() {
         addRow(
             when {
                 !sub -> "Bu haftanın en çok izlenenleri"
-                g.isNotEmpty() -> "En sevilen ${g.lowercase(tr)} ${noun}leri"
+                g.isNotEmpty() -> "En sevilen ${genreWord(g).lowercase(tr)} ${noun}leri"
                 else -> "En sevilenler"
             },
             top.take(10), style = Style.RANK
@@ -1268,12 +1268,12 @@ class ExploreActivity : Activity() {
             addRow(if (kind == "tv") "Yeni başlayan diziler" else "Yeni çıkan filmler", recentlyReleased,
                 more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, newest = true) } else null)
             addRow(if (kind == "tv") "Yakında başlayacak diziler" else "Gelecek vizyon", upcoming, style = Style.WIDE)
-            addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+            addRow("Puanı 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
                 more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
             val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
                 .filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
             addRow("Benzer yapımlar", newestFirst(related))
-            if (g.isNotEmpty()) addRow("Daha fazla ${g.lowercase(tr)}", emptyList()) { TmdbDiscover.page(kind, it, genre = g, newest = true) }
+            if (g.isNotEmpty()) addRow("Daha fazla ${genreWord(g).lowercase(tr)}", emptyList()) { TmdbDiscover.page(kind, it, genre = g, newest = true) }
             return
         }
         // Keşfet's own page, seven rows in three card shapes (21 Aralık, owner: "düzen"): Top 10,
@@ -1328,7 +1328,7 @@ class ExploreActivity : Activity() {
             addTrueStories(today)
             return
         }
-        addRow("IMDb 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+        addRow("Puanı 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
             more = { pg: Int -> TmdbDiscover.page(kind, pg, minScore = 8.0) })
         addTrueStories(today)
         // One genre row, the owner's own (13 Aralık: the genres liked most; the list's most common
@@ -1340,7 +1340,7 @@ class ExploreActivity : Activity() {
             counts.entries.sortedByDescending { it.value }.map { it.key }.filter { it !in disliked })
             .distinct().take(1)
         for (name in genres) {
-            addRow(name, newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
+            addRow(genreWord(name), newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
     }
 
@@ -2113,7 +2113,7 @@ class ExploreActivity : Activity() {
         val tmdb = TmdbDiscover.score["${p.kind}:${p.id}"]
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         else if (tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
-        if (p.genres.isNotEmpty()) bits.add(p.genres.first())
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(1))
         when {
             from(p, "cinema") -> bits.add("Sinemada")
             d != null && d >= -30 -> bits.add(dateText(p))
@@ -2233,7 +2233,7 @@ class ExploreActivity : Activity() {
 
     /** A genre's tile: its best film's picture under the genre's colour, the name large. */
     private fun genreTile(name: String, count: Int, best: Pick?): View =
-        tile(name, count, best, genreColors(name)) { openGenre(name) }
+        tile(genreWord(name), count, best, genreColors(name)) { openGenre(name) }
 
     /**
      * "Sahnelerden seç" (Kareler, 21 Aralık): films as cinema frames, wide with thin black bands
@@ -2304,7 +2304,7 @@ class ExploreActivity : Activity() {
             loadLogo(logo, lp, 200) { hasLogo = true }
         }
         val fx = Fx.decorate(ui, box, D.CARD)
-        val sub = ui.text(listOf(p.year.take(4), p.genres.firstOrNull().orEmpty()).filter { it.isNotEmpty() }.joinToString("  ·  "), 17, C.TEXT3, 500)
+        val sub = ui.text(listOf(p.year.take(4), p.genreWords(1)).filter { it.isNotEmpty() }.joinToString("  ·  "), 17, C.TEXT3, 500)
         sub.maxLines = 1
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.06f, 30)

@@ -372,9 +372,9 @@ class WatchHistoryActivity : Activity() {
                 set("kind", sift.copy(kind = ListSift.KINDS[i].first))
             }
         }
-        chip("genre", sift.genre.ifEmpty { "Tür  ▾" }, sift.genre.isNotEmpty()) {
+        chip("genre", genreWord(sift.genre).ifEmpty { "Tür  ▾" }, sift.genre.isNotEmpty()) {
             val genres = sift.genres(all)
-            Dialogs.list(this, "Tür", listOf("Hepsi" to "") + genres.map { (g, n) -> g to "$n" },
+            Dialogs.list(this, "Tür", listOf("Hepsi" to "") + genres.map { (g, n) -> genreWord(g) to "$n" },
                 current = genres.indexOfFirst { it.first == sift.genre } + 1) { i ->
                 set("genre", sift.copy(genre = if (i == 0) "" else genres[i - 1].first))
             }
@@ -451,7 +451,7 @@ class WatchHistoryActivity : Activity() {
     }
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
-    private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()).joinToString("  ·  ")
+    private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()?.let(::genreWord)).joinToString("  ·  ")
 
     /** "12 Kasım'da izledin"; with its year once that is over: "12 Kasım 2025'te izledin". */
     private fun finishedLine(at: Long): String {
@@ -770,14 +770,16 @@ class WatchHistoryActivity : Activity() {
         heroTitle.text = p.title
         heroMeta.removeAllViews()
         if (p.imdb > 0) heroMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-        val facts = listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  ")
+        val facts = listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genreWords(2).takeIf { it.isNotBlank() }).joinToString("  ·  ")
         heroMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
         val played = store.last(p.key).isNotBlank()
-        heroPlay.text = when {
+        val watch = when {
             tab == "done" -> "Tekrar izle"
             tab == "left" || tab == "series" || played -> "Devam et"
             else -> "İzle"
         }
+        // On the list, but only in cinemas or not out yet: that is said (Cinemas).
+        HomeLook.forFilm(ui, heroPlay, p, tint, watch)
         // A new title never wears the last one's colour, not even until its picture's comes; the name is fitted with it.
         if (fresh) applyTint(0) else fitHero()
         LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
@@ -797,7 +799,7 @@ class WatchHistoryActivity : Activity() {
     /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
     private fun heroWatch(e: WatchHistory.Entry) {
         val p = e.pick
-        if (tab == "done" || (tab == "list" || tab == "recent") && store.last(p.key).isBlank()) MediaSourcePickerActivity.open(this, p)
+        if (tab == "done" || (tab == "list" || tab == "recent") && store.last(p.key).isBlank()) Cinemas.play(this, p)
         else if (tab == "recent") resume(p) else play(e)
     }
 

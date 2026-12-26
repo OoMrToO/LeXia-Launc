@@ -1255,7 +1255,7 @@ class MainActivity : Activity() {
         fillTop(topRow, of("top", top10), "top") { i, _ -> i + 1 }
         fillTop(tvRow, of("tv", top10tv), "tv") { i, _ -> i + 1 }
         fillTop(netflixRow, of("netflix", netflixList), "netflix") { _, p -> p.place }
-        fillPosters(cinemaRow, of("cinema", cinema), "cinema") { it.genres.take(2).joinToString(", ") }
+        fillPosters(cinemaRow, of("cinema", cinema), "cinema") { it.genreWords(2) }
         fillPosters(soonRow, of("soon", soon), "soon", badge = { releaseLabel(it.release) }) { countdown(it.release) }
         fillPosters(bdayRow, of("bday", bdayList).takeIf { it.size >= BDAY_MIN }.orEmpty(), "bday") { "${it.years} yaşında" }
         fillPosters(localRow, of("local", localList).filter { it.key !in skipNow }, "local") { scoreLine(it) }
@@ -1572,7 +1572,7 @@ class MainActivity : Activity() {
             return listOfNotNull("Yeniden izliyorsun".takeIf { again }, "${m.groupValues[1]}. Sezon ${m.groupValues[2]}. Bölüm", leftText.takeIf { !again })
                 .joinToString("  ·  ")
         }
-        return leftText ?: (listOf(p.year) + p.genres.take(1)).filter { it.isNotBlank() }.joinToString("  ·  ")
+        return leftText ?: listOf(p.year, p.genreWords(1)).filter { it.isNotBlank() }.joinToString("  ·  ")
     }
 
     private fun shelfOf(id: String): Pair<View, Int> = when (id) {
@@ -2004,7 +2004,7 @@ class MainActivity : Activity() {
             if (d !in 0..3) continue
             val t = when (d) { 0 -> "Bugün vizyonda: "; 1 -> "Yarın vizyonda: "; else -> "$d gün sonra vizyonda: " }
             out.add(Notice("soon:${p.key}:${p.release}", R.drawable.ic_film, t + p.title,
-                p.genres.take(2).joinToString(", "), pick = p) { openDetail(p, null, null) })
+                p.genreWords(2), pick = p) { openDetail(p, null, null) })
         }
         // Kinds turned off in Ayarlar › Bildirimler; films you did not ask about when only yours are
         // wanted; what was put away in the bell; and what was read before today (a countdown, an
@@ -2197,7 +2197,7 @@ class MainActivity : Activity() {
         return Notice("listold:$week", R.drawable.ic_list, "Listende $weeks haftadır bekliyor: ${p.title}",
             // What it is, to choose by.
             listOfNotNull(
-                p.genres.firstOrNull(), p.runtime.takeIf { it > 0 }?.let { lengthText(it) },
+                p.genreWords(1).ifEmpty { null }, p.runtime.takeIf { it > 0 }?.let { lengthText(it) },
                 p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) }
             ).joinToString("  ·  "), pick = p) { openDetail(p, null, null) }
     }
@@ -2261,7 +2261,7 @@ class MainActivity : Activity() {
             if (exploreKey != null) Taste.exploreShown(app, exploreKey)
         }
         val rows = three.map { p ->
-            val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genres.firstOrNull(), p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
+            val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genreWords(1).ifEmpty { null }, p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
             p.title to (if (p === other) "Alıştığından farklı · " else "") + bits.joinToString(" · ")
         }
         Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden birini deneyebilirsin", icon = R.drawable.ic_film) { i ->
@@ -2569,7 +2569,7 @@ class MainActivity : Activity() {
         val i = when (id) { "g1" -> 0; "g2" -> 1; "g3" -> 2; else -> -1 }
         val g = if (i >= 0) genreShown.getOrNull(i)?.first else null
         prefs.ownRows[id]?.let { return it.title }
-        return if (g != null) "Sana göre: $g" else Prefs.ROWS[id]
+        return if (g != null) "Sana göre: ${genreWord(g)}" else Prefs.ROWS[id]
     }
 
     /**
@@ -2602,7 +2602,7 @@ class MainActivity : Activity() {
                 row.removeAllViews()
                 continue
             }
-            (genreShelves[i].getChildAt(0) as? TextView)?.text = genreTitles[shown.first] ?: shown.first.uppercase(tr)
+            (genreShelves[i].getChildAt(0) as? TextView)?.text = genreTitles[shown.first] ?: genreWord(shown.first).uppercase(tr)
             fillPosters(row, shown.second, "g${i + 1}") { scoreLine(it) }
         }
         showTopRows()
@@ -5666,7 +5666,7 @@ class MainActivity : Activity() {
         val tags = HashMap<String, String>()
         fun ok(p: Pick) = p.backdrop.isNotEmpty() && !Remote.isHidden(p)
         val mine = forYou.filter { ok(it.pick) }.take(12).map { o ->
-            tags.getOrPut(o.pick.key) { "SENİN İÇİN" + (o.short.takeIf { it.isNotBlank() && it.length <= 34 }?.let { "  ·  " + it.uppercase(tr) } ?: "") }
+            tags.getOrPut(o.pick.key) { "SENİN İÇİN" + (o.short.takeIf { it.isNotBlank() && it.length <= 34 }?.let { "  ·  $it" } ?: "") }
             o.pick
         }
         val coming = digitalList.filter(::ok).take(12).onEach { p ->
@@ -5697,7 +5697,7 @@ class MainActivity : Activity() {
             .shuffled(java.util.Random(day))
             .take(12)
             .map { (g, p) ->
-                tags.getOrPut(p.key) { "KAÇIRMA  ·  " + g.uppercase(tr) }
+                tags.getOrPut(p.key) { "KAÇIRMA  ·  " + genreWord(g).uppercase(tr) }
                 p
             }
         // The base list's films keep their own heading (in cinemas, coming soon…).
@@ -5903,7 +5903,7 @@ class MainActivity : Activity() {
             // The platform's name is on the coloured badge under the title.
             p.provider.isNotEmpty() -> arrivedTag(p)
             p.isSeries -> "HAFTANIN DİZİLERİ"
-            "cinema" in prefs.heroKinds && cinema.any { it.key == p.key } -> "ŞU AN SİNEMADA"
+            "cinema" in prefs.heroKinds && Cinemas.state(p) == "now" -> "ŞU AN SİNEMADA"
             pickIndex == 0 -> "GÜNÜN FİLMİ"
             else -> "BU HAFTA ÖNE ÇIKANLAR"
         }
@@ -5926,7 +5926,7 @@ class MainActivity : Activity() {
         certView.text = p.cert
         certView.visibility = if (p.cert.isEmpty()) View.GONE else View.VISIBLE
         // Where to watch it: the platform it is new on, else one it streams on, else cinemas.
-        val inCinema = cinema.any { it.key == p.key }
+        val inCinema = Cinemas.state(p) == "now"
         ui.setWhere(whereView, when {
             p.provider.isNotEmpty() -> p.provider
             inCinema -> ""
@@ -5936,7 +5936,7 @@ class MainActivity : Activity() {
         val parts = ArrayList<String>()
         if (p.year.isNotEmpty()) parts.add(p.year)
         if (p.runtime > 0) parts.add(lengthText(p.runtime))
-        if (p.genres.isNotEmpty()) parts.add(p.genres.joinToString(", "))
+        if (p.genres.isNotEmpty()) parts.add(p.genreWords())
         metaView.text = if (parts.isNotEmpty() && p.imdb > 0) parts.joinToString("   ·   ")
         else p.meta.replace("  ·  ", "   ·   ")
         whyView.text = if (shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN && p.key !in pinFilmKeys)
@@ -5952,7 +5952,7 @@ class MainActivity : Activity() {
         HomeLook.story(taglineView, p.tagline, ui.u(900))
         taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
         metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
-        heroPlay.text = if (resuming) "Devam et" else "İzle"
+        HomeLook.forFilm(ui, heroPlay, p, filmColor(), if (resuming) "Devam et" else "İzle")
         heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
         HomeLook.tintTitle(titleView, filmColor())
     }
@@ -6201,7 +6201,7 @@ class MainActivity : Activity() {
     private fun playHero(p: Pick) {
         when {
             p.key == resumeKey -> resume(p)
-            cinema.any { it.key == p.key } && p.provider.isEmpty() && p.where.isEmpty() -> openDetail(p, null, null, full = true)
+            Cinemas.only(this, p) -> openDetail(p, null, null, full = true)
             else -> MediaSourcePickerActivity.open(this, p)
         }
     }
@@ -6434,24 +6434,24 @@ class MainActivity : Activity() {
         }
         greeting.text = if (prefs.name.isEmpty()) hello else "$hello, ${prefs.name}"
         greeting.visibility = if (prefs.greet) View.VISIBLE else View.GONE
-        dateText.text = smartLine(c).uppercase(tr)
+        dateText.text = smartLine(c)
     }
 
     /**
      * The line under the greeting says what matters most today: tonight's plan, a followed
-     * series' new episode, or else the date and the weather in a word.
+     * series' new episode, or else the date and the weather in a word. In capitals, but for a title: its own letters.
      */
     private fun smartLine(c: Calendar): String {
         MovieNight.get(prefs)?.takeIf { it.at > System.currentTimeMillis() }?.let { plan ->
-            return "${MovieNight.day(plan.at)}  ·  ${plan.film.title}"
+            return "${MovieNight.day(plan.at).uppercase(tr)}  ·  ${plan.film.title}"
         }
         prefs.watchlist.firstOrNull { p -> episodeToday(p) != null }?.let { p ->
             val n = Episodes.of(p)
-            return "Bugün ${n?.let { Episodes.what(it).lowercase(tr) } ?: "yeni bölüm"}  ·  ${p.title}"
+            return "BUGÜN ${(n?.let { Episodes.what(it) } ?: "yeni bölüm").uppercase(tr)}  ·  ${p.title}"
         }
         val day = SimpleDateFormat("d MMMM EEEE", tr).format(c.time)
         val w = if (prefs.weather && tempView.text.isNotEmpty() && weatherCode >= 0) "  ·  ${weatherWord(weatherCode)}, ${tempView.text}" else ""
-        return day + w
+        return (day + w).uppercase(tr)
     }
 
     // ---------- Updates ----------
@@ -6534,6 +6534,8 @@ class MainActivity : Activity() {
         super.onResume()
         inFront = true
         heroRest()
+        // Back from the film's page, where a source may have been found: "Vizyonda" is "İzle" now.
+        if (::heroPlay.isInitialized) picks.getOrNull(pickIndex)?.let { HomeLook.forFilm(ui, heroPlay, it, filmColor(), if (it.key == resumeKey) "Devam et" else "İzle") }
         // The evenings LeXia was used: a small JSON read and written, not on the way back home.
         val app = applicationContext
         Perf.later("taste-active") { Taste.active(app) }

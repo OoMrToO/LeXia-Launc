@@ -95,12 +95,32 @@ internal object TmdbDiscover {
     )
 
     /** Turkish rating text as a short badge ("7+", "13+", "18+", "Genel"); scripts/pick.py's age_band. */
-    private fun ageBand(v: String?): String {
+    internal fun ageBand(v: String?): String {
         val t = v.orEmpty().trim().uppercase(java.util.Locale.ROOT)
         if (t.isEmpty()) return ""
         if (t.startsWith("GENEL") || t == "G" || t == "GA") return "Genel"
         val digits = t.filter { it.isDigit() }.toIntOrNull() ?: return ""
-        return if (digits in 1..21) "$digits+" else ""
+        // Turkey's own bands: there is no 12+, 14+ or 15+ here (26 Aralık), another country's is the nearest one.
+        return when (digits) {
+            in 1..6 -> "6+"
+            7 -> "7+"
+            in 8..10 -> "10+"
+            in 11..14 -> "13+"
+            in 15..16 -> "16+"
+            in 17..21 -> "18+"
+            else -> ""
+        }
+    }
+
+    /**
+     * How many seasons of [o] (a series' TMDB record) there are to watch: TMDB counts an announced one too (26 Aralık:
+     * "5 sezon" under FROM with the fifth not begun). scripts/pick.py's seasons_out.
+     */
+    internal fun seasonsOut(o: JSONObject, today: String): Int {
+        val n = o.optInt("number_of_seasons")
+        val last = o.optJSONObject("last_episode_to_air")?.optInt("season_number") ?: 0
+        if (last > 0) return minOf(n, last).takeIf { it > 0 } ?: n
+        return if (o.optString("first_air_date").let { it.length == 10 && it <= today }) n else 0
     }
 
     /**
@@ -114,15 +134,19 @@ internal object TmdbDiscover {
         if (id <= 0) return ""
         val k = "$kind:$id"
         certs[k]?.let { return it }
+        val a = get(if (kind == "tv") "tv/$id/content_ratings" else "movie/$id/release_dates", emptyMap())?.optJSONArray("results") ?: return ""
+        return certOf(kind, a).also { certs[k] = it }
+    }
+
+    /** The band in [a]: TMDB's ratings of a series or a film, country by country. */
+    private fun certOf(kind: String, a: org.json.JSONArray): String {
         val found = HashMap<String, String>()
         if (kind == "tv") {
-            val a = get("tv/$id/content_ratings", emptyMap())?.optJSONArray("results") ?: return ""
             for (i in 0 until a.length()) {
                 val r = a.optJSONObject(i) ?: continue
                 r.optString("rating").takeIf { it.isNotBlank() }?.let { found.putIfAbsent(r.optString("iso_3166_1"), it) }
             }
         } else {
-            val a = get("movie/$id/release_dates", emptyMap())?.optJSONArray("results") ?: return ""
             for (i in 0 until a.length()) {
                 val r = a.optJSONObject(i) ?: continue
                 val dates = r.optJSONArray("release_dates") ?: continue
@@ -132,9 +156,7 @@ internal object TmdbDiscover {
                 }
             }
         }
-        val band = ageBand(found["TR"]).ifEmpty { US_AGE[found["US"].orEmpty().uppercase(java.util.Locale.ROOT)].orEmpty() }
-        certs[k] = band
-        return band
+        return ageBand(found["TR"]).ifEmpty { US_AGE[found["US"].orEmpty().uppercase(java.util.Locale.ROOT)].orEmpty() }
     }
 
     private fun genreIds(kind: String): Map<String, Int> {
@@ -179,7 +201,7 @@ internal object TmdbDiscover {
             "belgesel", "documentary" -> listOf("Belgesel")
             "dram", "drama" -> listOf("Dram")
             "aile", "family" -> listOf("Aile")
-            "cocuk", "kids" -> listOf(if (kind == "tv") "Çocuk" else "Aile")
+            "cocuk", "cocuklar", "kids" -> listOf(if (kind == "tv") "Çocuk" else "Aile")
             "fantastik", "fantasy" -> listOf("Fantastik")
             "tarih", "history" -> listOf("Tarih")
             "korku", "horror" -> listOf("Korku")
@@ -188,10 +210,10 @@ internal object TmdbDiscover {
             "romantik", "romance" -> listOf("Romantik")
             "bilimkurgu", "sciencefiction" -> listOf("Bilim-Kurgu")
             "gerilim", "thriller" -> listOf("Gerilim")
-            "savas", "war", "savasvepolitika", "savaspolitika", "warandpolitics", "warpolitics" -> listOf("Savaş")
+            "savas", "war", "savasvepolitika", "savaspolitika", "savaspolitik", "warandpolitics", "warpolitics" -> listOf("Savaş")
             "vahsibati", "western" -> listOf("Vahşi Batı")
-            "tvfilmi" -> listOf("TV Filmi")
-            "reality" -> listOf("Reality")
+            "tvfilmi", "tvfilm", "tvmovie" -> listOf("TV Filmi")
+            "reality", "gerceklik" -> listOf("Reality")
             "pembedizi", "soap" -> listOf("Pembe Dizi")
             "talksovu", "talk" -> listOf("Talk Şovu")
             "haber", "news" -> listOf("Haber")
@@ -343,17 +365,7 @@ internal object TmdbDiscover {
         val k = if (kind == "tv") "tv" else "movie"
         val o = get("$k/$id", mapOf("append_to_response" to "credits")) ?: return null
         val crew = o.optJSONObject("credits")?.optJSONArray("crew")
-        val people = (0 until (crew?.length() ?: 0)).mapNotNull { crew!!.optJSONObject(it) }
-        fun names(vararg jobs: String) = people.filter { it.optString("job") in jobs }.map { it.optString("name") }
-            .filter { it.isNotBlank() }.distinct().take(3).joinToString(", ")
-        val out = listOf(
-            "Senaryo" to names("Screenplay", "Writer", "Story", "Teleplay"),
-            "Uyarlandığı eser" to names("Novel", "Author", "Characters", "Comic Book"),
-            "Görüntü yönetmeni" to names("Director of Photography"),
-            "Müzik" to names("Original Music Composer", "Music"),
-            "Kurgu" to names("Editor"),
-            "Yapımcı" to names("Producer")
-        ).filter { it.second.isNotEmpty() }
+        val out = crewOf((0 until (crew?.length() ?: 0)).mapNotNull { crew!!.optJSONObject(it) })
         val set = o.optJSONObject("belongs_to_collection")
         var name = ""
         var parts = emptyList<Pick>()
@@ -366,6 +378,21 @@ internal object TmdbDiscover {
             name = c?.optString("name").orEmpty().ifBlank { set.optString("name") }
         }
         return Extras(out, name, if (parts.size >= 2) parts else emptyList())
+    }
+
+    /** Who did what among [people], TMDB's crew of a film: "Senaryo" and the names. */
+    internal fun crewOf(people: List<JSONObject>): List<Pair<String, String>> {
+        fun names(vararg jobs: String) = people.filter { it.optString("job") in jobs }.map { it.optString("name") }
+            .filter { it.isNotBlank() }.distinct().take(3).joinToString(", ")
+        return listOf(
+            "Senaryo" to names("Screenplay", "Writer", "Story", "Teleplay"),
+            // Whose book it is, not the book (26 Aralık: "Uyarlandığı eser: Frank Herbert").
+            "Eserin yazarı" to names("Novel", "Author", "Characters", "Comic Book"),
+            "Görüntü yönetmeni" to names("Director of Photography"),
+            "Müzik" to names("Original Music Composer", "Music"),
+            "Kurgu" to names("Editor"),
+            "Yapımcı" to names("Producer")
+        ).filter { it.second.isNotEmpty() }
     }
 
     /** A TMDB result (discover, a person's credits) as a page LeXia can open; null without a poster. */
@@ -583,7 +610,11 @@ internal object TmdbDiscover {
     fun similar(p: Pick, page: Int = 1): List<Pick> {
         if (p.id <= 0) return emptyList()
         val kind = if (p.isSeries) "tv" else "movie"
-        val results = get("$kind/${p.id}/recommendations", mapOf("page" to page.toString()))?.optJSONArray("results") ?: return emptyList()
+        return similarOf(get("$kind/${p.id}/recommendations", mapOf("page" to page.toString())), kind)
+    }
+
+    private fun similarOf(o: JSONObject?, kind: String): List<Pick> {
+        val results = o?.optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull { i -> results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } }
     }
 
@@ -747,11 +778,17 @@ internal object TmdbDiscover {
         if (p.id <= 0) return null
         val kind = if (p.isSeries) "tv" else "movie"
         val o = get("$kind/${p.id}", mapOf(
-            "append_to_response" to "videos,images,external_ids,credits,keywords",
+            "append_to_response" to "videos,images,external_ids,credits,keywords,recommendations," + if (kind == "tv") "content_ratings" else "release_dates",
             // Not only Turkish and English: a new Korean or Spanish film often has only its own (17 Aralık).
             "include_video_language" to "tr,en,null,ko,es,ja,fr,de,it,hi,pt,zh,da,sv,no,pl",
             "include_image_language" to "tr,en,null"
         )) ?: return null
+        return filled(p, o)
+    }
+
+    /** [p] with what it lacks taken from [o], its TMDB record with everything [complete] asks for. */
+    internal fun filled(p: Pick, o: JSONObject): Pick? {
+        val kind = if (p.isSeries) "tv" else "movie"
         val out = p.toJson()
         // Trailers on YouTube: Turkish first, then the original; trailers before teasers.
         val videos = o.optJSONObject("videos")?.optJSONArray("results")
@@ -779,7 +816,7 @@ internal object TmdbDiscover {
             Logos.find(kind, p.id, p.title, o, ::get).takeIf { it.isNotEmpty() }?.let { out.put("logo", Net.raster(it)) }
         }
         if (p.runtime <= 0) {
-            val minutes = if (kind == "tv") o.optJSONArray("episode_run_time")?.optInt(0) ?: 0 else o.optInt("runtime")
+            val minutes = if (kind == "tv") episodeMinutes(o) else o.optInt("runtime")
             if (minutes > 0) out.put("runtime", minutes)
         }
         if (p.originalTitle.isBlank()) {
@@ -824,7 +861,16 @@ internal object TmdbDiscover {
             if (o.optString("status") in setOf("Ended", "Canceled")) out.put("ended", true)
         }
         putOrigins(p, o, out)
-        if (kind == "tv" && p.seasons <= 0) out.put("seasons", o.optInt("number_of_seasons"))
+        if (kind == "tv" && p.seasons <= 0) out.put("seasons", seasonsOut(o, today()))
+        if (p.cert.isBlank()) {
+            val band = certs["$kind:${p.id}"] ?: o.optJSONObject(if (kind == "tv") "content_ratings" else "release_dates")
+                ?.optJSONArray("results")?.let { certOf(kind, it) }.orEmpty()
+            if (band.isNotEmpty()) out.put("cert", band)
+        }
+        if (p.similar.isEmpty()) {
+            val similar = similarOf(o.optJSONObject("recommendations"), kind).take(8)
+            if (similar.isNotEmpty()) out.put("similar", org.json.JSONArray(similar.map { it.toJson() }))
+        }
         if (p.imdbId.isBlank()) {
             o.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { it.startsWith("tt") }?.let { out.put("imdb_id", it) }
         }
@@ -839,12 +885,18 @@ internal object TmdbDiscover {
             }))
         }
         if (p.director.isBlank()) {
-            val name = if (kind == "tv") o.optJSONArray("created_by")?.optJSONObject(0)?.optString("name")
-            else credits?.optJSONArray("crew")?.let { c -> (0 until c.length()).mapNotNull { c.optJSONObject(it) }.firstOrNull { it.optString("job") == "Director" }?.optString("name") }
-            if (!name.isNullOrBlank()) out.put("director", name)
+            // Two of them at most, as pick.py: many films have two (Anthony and Joe Russo).
+            val people = if (kind == "tv") o.optJSONArray("created_by") else credits?.optJSONArray("crew")
+            val names = (0 until (people?.length() ?: 0)).mapNotNull { people!!.optJSONObject(it) }
+                .filter { kind == "tv" || it.optString("job") == "Director" }.map { it.optString("name") }.filter { it.isNotBlank() }.distinct().take(2)
+            if (names.isNotEmpty()) out.put("director", names.joinToString(", "))
         }
         return try { Pick.from(out) } catch (e: Exception) { null }
     }
+
+    /** An episode's usual length in [o], a series' TMDB record: said of few series any more, so its last episode's. */
+    internal fun episodeMinutes(o: JSONObject): Int = o.optJSONArray("episode_run_time")?.optInt(0)?.takeIf { it > 0 }
+        ?: o.optJSONObject("last_episode_to_air")?.optInt("runtime") ?: 0
 
     /**
      * The film's scene pictures (TMDB backdrops without words), the best liked first, at most [max];

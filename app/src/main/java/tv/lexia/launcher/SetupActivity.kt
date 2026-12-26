@@ -268,11 +268,11 @@ class SetupActivity : Activity() {
                 line.clipChildren = false
                 grid.addView(line, ui.ll(ui.wrap, ui.wrap, bottom = 14))
             }
-            val b = ui.pill(if (g in chosen) "✓  $g" else g, 60, 22)
+            val b = ui.pill((if (g in chosen) "✓  " else "") + genreWord(g), 60, 22)
             b.setOnClickListener {
                 if (!chosen.remove(g)) chosen.add(g)
                 prefs.genres = chosen
-                b.text = if (g in chosen) "✓  $g" else g
+                b.text = (if (g in chosen) "✓  " else "") + genreWord(g)
                 status.text = if (chosen.isEmpty()) "" else "${chosen.size} tür seçildi"
             }
             line!!.addView(b, ui.ll(ui.wrap, ui.wrap, left = 7, right = 7))

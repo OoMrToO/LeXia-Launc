@@ -231,7 +231,7 @@ class SceneActivity : Activity() {
         }
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))
-        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         meta.text = bits.joinToString("   ·   ")
         words.animate().alpha(1f).setStartDelay(300).setDuration(700).start()

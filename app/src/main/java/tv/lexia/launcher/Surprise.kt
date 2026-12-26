@@ -70,7 +70,7 @@ object Surprise {
             subsets.add("Sevdiğin türler" to fav)
         }
         for ((g, n) in counts.entries.sortedWith(compareBy({ -it.value }, { it.key }))) {
-            rows.add(g to "$n film")
+            rows.add(genreWord(g) to "$n film")
             subsets.add(g to all.filter { g in it.genres })
         }
         // First line: the duel, two films at a time until one is left.
@@ -91,7 +91,7 @@ object Surprise {
         val from = when (genre) {
             "" -> "Bütün türlerden seçilecek."
             "Sevdiğin türler" -> "Sevdiğin türlerden seçilecek."
-            else -> "$genre filmleri arasından seçilecek."
+            else -> "${genreWord(genre)} filmleri arasından seçilecek."
         }
         Dialogs.list(a, "Ne kadar sürsün?", options.map { it.first.name to "${it.second.size} film" }, from, R.drawable.ic_dice) { i ->
             val (length, chosen) = options[i]

@@ -157,5 +157,55 @@ class DayListTest(unittest.TestCase):
         self.assertEqual("", facts.broken(day_list(), None, []))
 
 
+class PolishTest(unittest.TestCase):
+    """What the whole list was looked through for on 26 Aralık ("bir genel cila turu")."""
+
+    def test_a_name_written_in_capitals_is_read_as_a_name(self):
+        for title, original, countries, want in (
+                ("MAJESTELERİ", "Su majestad", ["ES"], "Majesteleri"),
+                ("BLUE EYE SAMURAI", "BLUE EYE SAMURAI", ["US"], "Blue Eye Samurai"),
+                ("INVINCIBLE", "INVINCIBLE", ["US"], "Invincible"),
+                ("KIZIL GONCALAR", "KIZIL GONCALAR", ["TR"], "Kızıl Goncalar"),
+                ("THE FURTHER MIS-ADVENTURES OF CLIFF BOOTH", "", ["US"], "The Further Mis-Adventures of Cliff Booth"),
+                # Names that are so: short ones, letters with numbers.
+                ("FROM", "FROM", ["US"], "FROM"), ("DOC", "DOC", ["MX"], "DOC"), ("U-571", "U-571", ["US"], "U-571"), ("WWE ECW", "", [], "WWE ECW"),
+                ("Matrix", "The Matrix", ["US"], "Matrix")):
+            self.assertEqual(want, facts.own_letters(title, original, countries))
+
+    def test_a_story_has_one_space_between_words_and_an_end(self):
+        self.assertEqual("Bir. İki.", facts.tidy("Bir.\n\nİki", story=True))
+        self.assertEqual("Hırs olacak. İntikam olacak.", facts.tidy("Hırs olacak.  İntikam olacak."))
+        self.assertEqual("Ne oldu?", facts.tidy(" Ne oldu? ", story=True))
+        self.assertEqual("Geri dönüyor", facts.tidy("Geri dönüyor"))
+        self.assertEqual("", facts.tidy("", story=True))
+
+    def test_every_list_calls_a_series_by_one_name(self):
+        # "Rauls" in the new-episode dates, "Dolandırıcılar" on its poster.
+        d = day_list(netflix=[show(7, title="Dolandırıcılar", original_title="Rauls")], episodes=[{"id": 7, "title": "Rauls"}, {"id": 88, "title": "Başka"}],
+                     episode_trailers=[{"id": 7, "title": "Rauls"}])
+        facts.polish(d, TODAY)
+        self.assertEqual(["Dolandırıcılar", "Başka"], [e["title"] for e in d["episodes"]])
+        self.assertEqual("Dolandırıcılar", d["episode_trailers"][0]["title"])
+
+    def test_a_platform_that_has_it_is_where_it_is_watched(self):
+        # Recep İvedik 8: listed as new on Disney+, its own page did not know where it is.
+        x = film(1, provider="Disney+", added="2026-12-11", on=[{"p": "Disney+", "d": "2026-12-11"}])
+        y = show(2, provider="Netflix", added="2027-01-15", on=[{"p": "Netflix", "d": "2027-01-15"}])
+        d = day_list(platforms=[x], platform_soon=[y])
+        facts.polish(d, TODAY)
+        self.assertEqual(["Disney+"], x["where"])
+        self.assertNotIn("where", y)
+
+    def test_polish_is_no_fault(self):
+        d = day_list()
+        d["picks"][0].update(title="SESSİZ GECELER", original_title="SESSİZ GECELER", overview="Bir  gece", similar=[{"type": "movie", "id": 5, "title": "ÇIĞLIK GECESİ"}])
+        facts.polish(d, TODAY)
+        self.assertEqual("Sessiz Geceler", d["picks"][0]["title"])
+        self.assertEqual("Sessiz Geceler", d["picks"][0]["original_title"])
+        self.assertEqual("Bir gece.", d["picks"][0]["overview"])
+        self.assertEqual("Çığlık Gecesi", d["picks"][0]["similar"][0]["title"])
+        self.assertEqual([], facts.mend(d, TODAY))
+
+
 if __name__ == "__main__":
     unittest.main()

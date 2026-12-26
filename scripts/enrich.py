@@ -671,6 +671,10 @@ def apply_check(d, cache, today):
             if c and (x.get("cert") or "Genel") in BANDS and BANDS.index(c) > BANDS.index(x.get("cert") or "Genel"):
                 x["cert"] = c
                 certs += 1
+            # A family title for adults only cannot be: the rating is another cut's or a slip (Elif, 26 Aralık).
+            elif c in BANDS[:3] and x.get("cert") == "18+" and {"Aile", "Çocuklar", "Çocuk"} & set(x.get("genres") or []):
+                x["cert"] = c
+                certs += 1
             keep.append(x)
         if len(keep) != len(films) and keep:
             d[row] = keep

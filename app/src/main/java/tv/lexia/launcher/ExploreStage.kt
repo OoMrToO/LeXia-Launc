@@ -373,6 +373,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, if (compact) titleBig * 44f / 64f else titleBig)
         val place = if (compact) LogoName.Place.LINE else LogoName.Place.PAGE
         meta.text = facts(p)
+        playBtn?.let { HomeLook.forFilm(ui, it, p, tone) }
         val known = p.overview.ifBlank { Preload.better(p).overview }
         tell(known)
         if (known.isBlank() && p.id > 0) askStory(p)

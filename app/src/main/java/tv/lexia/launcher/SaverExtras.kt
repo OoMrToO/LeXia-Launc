@@ -259,7 +259,7 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         }
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year)
-        if (p.genres.isNotEmpty()) bits.add(p.genres.take(2).joinToString(", "))
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
         meta.text = bits.joinToString("   ·   ")
         meta.visibility = if (bits.isEmpty()) View.GONE else View.VISIBLE
