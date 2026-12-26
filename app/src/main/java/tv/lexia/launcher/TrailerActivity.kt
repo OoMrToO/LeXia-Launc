@@ -327,7 +327,7 @@ class TrailerActivity : Activity() {
     private var playerView: PlayerView? = null
     /** The trailer's Turkish lines ([TrailerPrompter]), over the picture of either player. */
     private lateinit var captions: SubtitleView
-    private val prompter = TrailerPrompter { if (::captions.isInitialized) captions.setCues(it) }
+    private val prompter = TrailerPrompter { if (::captions.isInitialized) TrailerCaptions.show(captions, it, ui) }
     /** The controls' block (story, buttons, bar): the subtitles rise above it while it shows. */
     private var infoFoot: View? = null
     private var subtitleLift = SUBTITLE_LOW

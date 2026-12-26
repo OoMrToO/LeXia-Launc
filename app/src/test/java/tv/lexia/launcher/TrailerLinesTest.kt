@@ -271,7 +271,8 @@ class TrailerLinesTest {
     }
 
     private val TrailerActivity.seen: String get() = field<SubtitleView>("captions").said
-    private val SubtitleView.said: String get() = field<List<Cue>>("cues").joinToString { it.text.toString() }
+    /** What is written; a line on its way out ([TrailerCaptions.show]) no longer is. */
+    private val SubtitleView.said: String get() = if (tag == true) field<List<Cue>>("cues").joinToString { it.text.toString() } else ""
 
     @Test fun theTrailerPageShowsThem() = page(pick("AAAAAAAAAB1" to "Orijinal fragman")) { page ->
         textFirst = CountDownLatch(1)

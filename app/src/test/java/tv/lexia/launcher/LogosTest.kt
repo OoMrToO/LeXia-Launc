@@ -58,6 +58,27 @@ class LogosTest {
         assertTrue("$asked", asked.isEmpty())
     }
 
+    /** 26 Aralık: TMDB gives any size asked for, a small file stretched; such a logo was soft wherever it stood. */
+    @Test fun aSmallMarkIsNotStretched() {
+        fun wide(path: String, width: Int, votes: Double) = mark(path, "en", votes).put("width", width)
+        assertEquals("/big.png", find("Ad", page("en", wide("/kucuk.png", 300, 9.0), wide("/big.png", 1200, 1.0))))
+        assertEquals("/iyi.png", find("Ad", page("en", wide("/iyi.png", 700, 9.0), wide("/dev.png", 3000, 1.0))))
+        assertEquals(0, Logos.ownWidth("/big.png"))
+        assertEquals("a small one is better than none", "/tek.png", find("Ad", page("en", wide("/tek.png", 286, 1.0))))
+        assertEquals(286, Logos.ownWidth("/tek.png"))
+        // Asked as it is, only where it would have been stretched.
+        assertEquals("original", Img.logoSize("/tek.png", 780))
+        assertEquals("w500", Img.logoSize("/tek.png", 260))
+        assertEquals("w780", Img.logoSize("/big.png", 780))
+        // The daily list tells it, and a title kept on this TV remembers.
+        val p = Pick.from(JSONObject().put("id", 5).put("type", "movie").put("title", "Ad").put("logo", "/liste.png").put("lw", 410))
+        assertEquals(410, Logos.ownWidth("/liste.png"))
+        assertEquals(410, p.toJson().optInt("lw"))
+        assertTrue(!kept(6, "/big.png").toJson().has("lw"))
+        for (odd in listOf(0, -3, 5000)) Logos.tell("/tuhaf.png", odd)
+        assertEquals(0, Logos.ownWidth("/tuhaf.png"))
+    }
+
     private fun kept(id: Int, logo: String, title: String = "Olay") = Pick.all(JSONArray().put(JSONObject()
         .put("id", id).put("type", "movie").put("title", title).put("backdrop", "/b$id.jpg").put("poster", "/p$id.jpg").put("logo", logo))).single()
 

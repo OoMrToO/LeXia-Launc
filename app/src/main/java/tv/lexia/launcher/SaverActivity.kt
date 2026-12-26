@@ -146,8 +146,6 @@ class SaverActivity : Activity() {
         stage.addView(layer, FrameLayout.LayoutParams(-1, -1))
         captions = androidx.media3.ui.SubtitleView(this)
         TrailerCaptions.style(captions, ui)
-        captions.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
-        captions.visibility = View.GONE
         stage.addView(captions, FrameLayout.LayoutParams(-1, -1))
         card = SaverNextCard(this, ui)
         card.onGaveUp = { layer.animate().alpha(1f).setDuration(500).start() }
@@ -165,8 +163,7 @@ class SaverActivity : Activity() {
         // Whether they are to be seen is the trailer's (kullanıcı, 25 Aralık: silent always, with its sound only an original one's).
         val show = trailerShowing && currentCues.isNotEmpty()
         if (show) TrailerCaptions.place(captions, ui.uf(86), trailer?.captionLift ?: 0f)
-        captions.setCues(if (show) currentCues else null)
-        captions.visibility = if (show) View.VISIBLE else View.GONE
+        TrailerCaptions.show(captions, if (show) currentCues else emptyList(), ui)
     }
 
     private fun wordsBlock(): FrameLayout {

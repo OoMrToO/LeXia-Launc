@@ -99,7 +99,6 @@ internal class HeroCinema(
         lp.setMargins(ui.u(110), 0, 0, bandH + ui.u(20))
         frame.addView(caption, lp)
         TrailerCaptions.style(subtitles, ui)
-        subtitles.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
         subtitles.visibility = View.GONE
         frame.addView(subtitles, ui.fl(ui.match, ui.match))
     }
@@ -107,7 +106,7 @@ internal class HeroCinema(
     /** The trailer's Turkish lines as they come; whether they are to be seen is [TrailerPrompter]'s. */
     fun cues(list: List<androidx.media3.common.text.Cue>) {
         currentCues = list
-        if (on) subtitles.setCues(list)
+        if (on) TrailerCaptions.show(subtitles, list, ui)
     }
 
     /** The trailer's picture came (true) or went (false). */
@@ -177,10 +176,10 @@ internal class HeroCinema(
             stage.animate().cancel()
             stage.animate().scaleX(ZOOM).scaleY(ZOOM).setDuration(20_000).setInterpolator(DecelerateInterpolator()).start()
         }
-        // Our subtitles: inside the bottom band (as in a cinema), low over a picture with no bands, or
+        // Our subtitles: inside the bottom band, both rows of them (as in a cinema), low over a picture with no bands, or
         // over the lines the picture itself has at its foot.
-        TrailerCaptions.place(subtitles, if (clear) ui.uf(56) else ui.uf(24), captionLift())
-        subtitles.setCues(currentCues)
+        TrailerCaptions.place(subtitles, if (clear) ui.uf(56) else ui.uf(FOOT), captionLift())
+        TrailerCaptions.show(subtitles, currentCues, ui)
         subtitles.alpha = 0f
         subtitles.visibility = View.VISIBLE
         subtitles.animate().alpha(1f).setStartDelay(1400).setDuration(600).start()
@@ -234,8 +233,8 @@ internal class HeroCinema(
         subtitles.animate().cancel()
         subtitles.animate().alpha(0f).setStartDelay(0).setDuration(250).withEndAction {
             if (!on) {
-                subtitles.setCues(null)
                 subtitles.visibility = View.GONE
+                TrailerCaptions.show(subtitles, emptyList(), ui)
             }
         }.start()
     }
@@ -250,11 +249,12 @@ internal class HeroCinema(
 
     fun release() = handler.removeCallbacksAndMessages(null)
 
-    private companion object {
+    companion object {
         /** How long the trailer plays with the home screen on it before it takes the stage. */
-        const val AFTER_MS = 4_000L
-        /** Cinema bands (2.39:1 on a 16:9 screen is about 138 of 1080). */
-        const val BAND = 120
-        const val ZOOM = 1.05f
+        private const val AFTER_MS = 4_000L
+        /** Cinema bands: 2.39:1 on a 16:9 screen. Both rows of a subtitle fit in one ([FOOT]). */
+        const val BAND = 138
+        const val FOOT = 22
+        private const val ZOOM = 1.05f
     }
 }
