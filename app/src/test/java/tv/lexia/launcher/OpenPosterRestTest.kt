@@ -57,8 +57,8 @@ class OpenPosterRestTest {
         }.toByteArray()
         val file = Net::class.java.declaredMethods.first { it.name == "diskFile" }.apply { isAccessible = true }
         val films = List(12) { n ->
-            Pick(title = "Film $n", meta = "", overview = "Konu", backdrop = "/s$n.jpg", reason = "", trailer = "OYNAR0000${10 + n}", logo = "",
-                imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 900 + n, kind = "movie")
+            Pick(title = "Film $n", meta = "", overview = "Konu", backdrop = "/acilan$n.jpg", reason = "", trailer = "OYNAR0000${10 + n}", logo = "",
+                imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = NOBODY + n, kind = "movie")
         }
         for (f in films) (file.invoke(Net, dir, "https://image.tmdb.org/t/p/w780${f.backdrop}") as File).writeBytes(scene)
         val list = JSONArray().apply { films.forEach { put(it.toJson()) } }
@@ -102,6 +102,12 @@ class OpenPosterRestTest {
     private fun asked(film: Pick) = views(page.get().window.decorView).filterIsInstance<WebView>()
         .any { shadowOf(it).lastEvaluatedJavascript?.contains("go('${film.trailer}'") == true }
 
+    /** Until it is asked for: the search for it is a thread's work, late on a busy machine. */
+    private fun comesFor(film: Pick): Boolean {
+        repeat(200) { if (asked(film)) return true; pass(20); Thread.sleep(16) }
+        return asked(film)
+    }
+
     private fun slow(visits: Int) = app.getSharedPreferences("lexia_guard", 0).edit().putString("slowPages",
         JSONObject().put("ExploreActivity", JSONObject().put("n", visits).put("at", System.currentTimeMillis())).toString()).commit()
 
@@ -110,7 +116,7 @@ class OpenPosterRestTest {
         assertNull("not at once: a poster passed by stays shut", opener.open)
         pass(1_100)
         assertNotNull("the poster did not open", opener.open)
-        assertTrue("its trailer was not asked for", asked(film))
+        assertTrue("its trailer was not asked for", comesFor(film))
     }
 
     @Test fun aPageOnlyMeasuredSlowKeepsIt() {
@@ -118,7 +124,7 @@ class OpenPosterRestTest {
         val (opener, film) = rest(2_000)
         assertTrue("the page itself is light", Fx.lite)
         assertNotNull("the poster did not open", opener.open)
-        assertTrue("its trailer was not asked for", asked(film))
+        assertTrue("its trailer was not asked for", comesFor(film))
     }
 
     @Test fun theOwnersLightModeClosesIt() {
@@ -138,5 +144,14 @@ class OpenPosterRestTest {
         val (opener, _) = rest(2_000)
         assertTrue(Fx.lite)
         assertNull(opener.open)
+    }
+
+    companion object {
+        /**
+         * Films TMDB does not have, and pictures no other test's films have: a title is known by its picture, and
+         * [Preload] keeps what it read of one for the whole run. Another film with "/s0.jpg", read over the net
+         * where there is one, gave its trailer to this one, and this one to the next test's (the check of #330).
+         */
+        private const val NOBODY = 2_000_000_100
     }
 }
