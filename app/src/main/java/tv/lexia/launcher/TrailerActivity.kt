@@ -723,7 +723,7 @@ class TrailerActivity : Activity() {
         pendingFlow = null
         // Which films are only in cinemas: their "Filmi izle" does not show.
         Thread {
-            cinemaNow = DetailActivity.cinemaLists(applicationContext)?.first ?: emptySet()
+            PickFile.json(applicationContext)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && ::buttons.isInitialized && buttons.findFocus() == null) bindFilm()
             }
@@ -1671,7 +1671,7 @@ class TrailerActivity : Activity() {
         if (where.visibility == View.VISIBLE) row.addView(where, ui.ll(ui.wrap, ui.wrap, right = 18))
         if (p.imdb > 0) row.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
         val date = if (upcoming(p)) releaseText(p) else p.year
-        fun words(genres: Int) = listOf(date, p.genres.take(genres).joinToString(", ")).filter { it.isNotEmpty() }.joinToString("   ·   ")
+        fun words(genres: Int) = listOf(date, p.genreWords(genres)).filter { it.isNotEmpty() }.joinToString("   ·   ")
         val t = ui.text(words(2), 21, C.TEXT2, 500)
         row.addView(t)
         row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -2279,9 +2279,6 @@ class TrailerActivity : Activity() {
 
     private fun upcoming(p: Pick) = releasePhase(p) == TrailerReleasePhase.UPCOMING
 
-    /** Keys of the films in Turkish cinemas now (pick.json's "Sinemada"), read once off the main thread. */
-    @Volatile private var cinemaNow: Set<String>? = null
-
     /**
      * The film is only in cinemas: on the "Sinemada" list, or out in the last two months with no
      * platform and no digital release yet; and never played here (no source was found for it).
@@ -2290,7 +2287,7 @@ class TrailerActivity : Activity() {
         if (p.isSeries) return false
         val store = MediaPlaybackStore(this)
         if (store.last(p.key).isNotBlank() || store.isAvailable(p.key)) return false
-        if (p.key in (cinemaNow ?: emptySet())) return true
+        if (Cinemas.state(p) == "now") return true
         val d = p.release.takeIf { it.isNotEmpty() }?.let(Episodes::daysUntil) ?: return false
         val digitalOut = p.digital.takeIf { it.isNotEmpty() }?.let(Episodes::daysUntil)?.let { it <= 0 } ?: false
         return d in -60..0 && p.provider.isEmpty() && p.where.isEmpty() && !digitalOut
@@ -2837,7 +2834,7 @@ class TrailerActivity : Activity() {
             val warnings = try { com.nuvio.tv.LeXiaNuvio.contentWarnings(app, imdb) } catch (e: Exception) { emptyList() }
             val facts = ArrayList<Pair<String, String>>()
             if (cert.isNotEmpty()) facts.add("Yaş sınırı" to if (cert == "Genel") "Genel izleyici" else cert)
-            if (p.genres.isNotEmpty()) facts.add("Tür" to p.genres.take(3).joinToString(", "))
+            if (p.genres.isNotEmpty()) facts.add("Tür" to p.genreWords(3))
             facts.addAll(warnings)
             runOnUiThread {
                 if (isFinishing || guideFactsFor != key) return@runOnUiThread

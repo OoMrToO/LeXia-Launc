@@ -133,8 +133,6 @@ class DetailActivity : Activity() {
     private lateinit var leftBtn: LinearLayout
     private lateinit var trailerBtn: View
     private lateinit var playBtn: TextView
-    /** İzle's play mark (away while it shows a cinema release). */
-    private var playIcon: android.graphics.drawable.Drawable? = null
     private lateinit var remindBtn: LinearLayout
     private lateinit var nightBtn: LinearLayout
     /** "Uyuduğun yer": where the remote was last touched before the series played on by itself ([DozeWatch]). */
@@ -395,7 +393,9 @@ class DetailActivity : Activity() {
         factLines.add(facts to 3)
         facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         meta.addView(facts)
-        if (film.cert.isNotEmpty()) meta.addView(ui.certBadge(film.cert), ui.ll(w, w, left = 20))
+        certBadge = ui.certBadge(film.cert)
+        certBadge.visibility = if (film.cert.isEmpty()) View.GONE else View.VISIBLE
+        meta.addView(certBadge, ui.ll(w, w, left = 20))
         val quality = ui.hbox()
         quality.gravity = Gravity.CENTER_VERTICAL
         quality.visibility = View.GONE
@@ -465,7 +465,6 @@ class DetailActivity : Activity() {
         // As the home screen's film and the opening (HomeLook): İzle in the film's colour, the rest
         // round glass buttons named below; the film's own marks after a thin line.
         playBtn = HomeLook.play(ui, this, "İzle") { filmAccent }
-        playIcon = playBtn.compoundDrawables[0]
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
             ui.lift(playBtn, f, D.GROW_CARD, 26)
@@ -474,7 +473,7 @@ class DetailActivity : Activity() {
             playBtn.removeCallbacks(readySources)
             if (f) playBtn.postDelayed(readySources, 2_000)
         }
-        if (!film.isSeries && isUpcoming()) cinemaState = "soon"
+        if (Cinemas.state(film) == "soon") cinemaState = "soon"
         playBtn.setOnClickListener {
             val fresh = MediaPlaybackStore(this).last(film.key).isBlank()
             if (cinemaState == "soon" && fresh) {
@@ -598,21 +597,10 @@ class DetailActivity : Activity() {
         top.addView(resumeLine, ui.ll(w, w, top = 12))
         updateDoze()
         // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
-        val platforms = (listOfNotNull(film.provider.takeIf { it.isNotEmpty() }) + film.where).distinct()
-        if (platforms.isNotEmpty()) {
-            // Platform rozeti: each platform in its own colour ("NETFLIX" on red); only telling where
-            // it is, LeXia still plays it from its own sources.
-            val line = ui.hbox()
-            line.gravity = Gravity.CENTER_VERTICAL
-            line.addView(ui.text("Platformda var", 18, C.TEXT2, 500), ui.ll(w, w, right = 14))
-            for (name in platforms.take(4)) {
-                val b = ui.whereBadge()
-                ui.setWhere(b, name)
-                b.text = name.uppercase(Locale("tr", "TR"))
-                line.addView(b, ui.ll(w, w, right = 10))
-            }
-            top.addView(line, ui.ll(w, w, top = 10))
-        }
+        whereLine = ui.hbox()
+        whereLine.gravity = Gravity.CENTER_VERTICAL
+        top.addView(whereLine, ui.ll(w, w, top = 10))
+        fillWhere()
         top.addView(voices, ui.ll(w, w, top = 8))
         // "Hangi sağlayıcılarda aranır": the add-ons and providers a source is looked for in, for this kind.
         if (!upcoming) {
@@ -690,27 +678,18 @@ class DetailActivity : Activity() {
             col.addView(rowOf(episodeRow), rowParams())
             loadEpisodes()
         }
-        if (film.cast.isNotEmpty() || film.director.isNotEmpty()) {
-            val castLabel = label(if (film.director.isNotEmpty()) "YÖNETMEN VE OYUNCULAR" else "OYUNCULAR")
-            parts.add("Oyuncular" to castLabel)
-            col.addView(castLabel, ui.ll(w, w, top = if (hasEpisodes) 40 else 10))
-            val row = ui.posterRow()
-            // The director first (each name of a few), then the cast.
-            film.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(2).forEach { d ->
-                row.addView(castCard(CastMember(d, if (film.isSeries) "Yaratıcı" else "Yönetmen", "")))
-            }
-            for (c in film.cast) row.addView(castCard(c))
-            col.addView(rowOf(row), rowParams())
-            showFamiliar()
+        // Empty (and their tabs away) for a title that came with little, until the rest is here ([completed]).
+        fun part(name: String, top: Int): LinearLayout {
+            val box = ui.vbox()
+            box.clipChildren = false
+            box.clipToPadding = false
+            box.visibility = View.GONE
+            parts.add(name to box)
+            col.addView(box, ui.ll(m, w, top = top))
+            return box
         }
-        if (film.similar.isNotEmpty()) {
-            val similarLabel = label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER")
-            parts.add("Benzerleri" to similarLabel)
-            col.addView(similarLabel, ui.ll(w, w, top = 40))
-            val row = ui.posterRow()
-            for (s in film.similar) row.addView(similarCard(s))
-            col.addView(rowOf(row), rowParams())
-        }
+        castBox = part("Oyuncular", if (hasEpisodes) 40 else 10)
+        similarBox = part("Benzerleri", 40)
         // Film serisi ("Yüzüklerin Efendisi"): filled when TMDB answers (loadExtras).
         seriesBox = ui.vbox()
         seriesBox.visibility = View.GONE
@@ -731,7 +710,10 @@ class DetailActivity : Activity() {
                 if (f) heroInView()
             }
             tabs.addView(chip, ui.ll(w, ui.u(48), right = 4))
+            if (target.visibility == View.GONE) { chip.visibility = View.GONE; laterTabs[target] = chip }
         }
+        fillPeople()
+        fillSimilar()
         // Not a place on the page: the film's picture, chosen by hand ([LookActivity]).
         if (film.id > 0) {
             val chip = HomeLook.segment(ui, "Resmini seç", false, 18)
@@ -1216,6 +1198,108 @@ class DetailActivity : Activity() {
 
     private lateinit var seriesBox: LinearLayout
     private lateinit var aboutFacts: LinearLayout
+    /** The first of "Hakkında"'s facts, the film's own ([writeFacts]); the crew and the family note stand after them. */
+    private lateinit var ownFacts: LinearLayout
+
+    private lateinit var whereLine: LinearLayout
+    private lateinit var certBadge: TextView
+    private lateinit var castBox: LinearLayout
+    private lateinit var similarBox: LinearLayout
+    /** The tabs of parts still empty. */
+    private val laterTabs = HashMap<View, View>()
+
+    /** [box] has its row now: it and its tab show. What the remote stands on below it stays where it is on the screen. */
+    private fun filled(box: LinearLayout) {
+        val below = scroll.scrollY > 0 && window.decorView.findFocus()?.let { f ->
+            val at = IntArray(2)
+            f.getLocationInWindow(at)
+            val y = at[1]
+            (box.parent as View).getLocationInWindow(at)
+            y > at[1] + box.top
+        } == true
+        box.visibility = View.VISIBLE
+        laterTabs.remove(box)?.visibility = View.VISIBLE
+        if (below) box.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                if (b <= t) return
+                v.removeOnLayoutChangeListener(this)
+                val more = b - t + (v.layoutParams as LinearLayout.LayoutParams).topMargin
+                scroll.post { scroll.scrollBy(0, more) }
+            }
+        })
+    }
+
+    /** "YÖNETMEN VE OYUNCULAR": the director first (each name of a few), then the cast. */
+    private fun fillPeople() {
+        if (castBox.childCount > 0 || film.cast.isEmpty() && film.director.isEmpty()) return
+        val maker = if (film.isSeries) "Yaratıcı" else "Yönetmen"
+        castBox.addView(label(if (film.director.isNotEmpty()) maker.uppercase(Locale("tr", "TR")) + " VE OYUNCULAR" else "OYUNCULAR"), ui.ll(ui.wrap, ui.wrap))
+        val row = ui.posterRow()
+        film.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(2).forEach { row.addView(castCard(CastMember(it, maker, ""))) }
+        for (c in film.cast) row.addView(castCard(c))
+        castBox.addView(rowOf(row), rowParams())
+        filled(castBox)
+        showFamiliar()
+    }
+
+    private fun fillSimilar() {
+        if (similarBox.childCount > 0 || film.similar.isEmpty()) return
+        similarBox.addView(label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER"), ui.ll(ui.wrap, ui.wrap))
+        val row = ui.posterRow()
+        for (s in film.similar) row.addView(similarCard(s))
+        similarBox.addView(rowOf(row), rowParams())
+        filled(similarBox)
+    }
+
+    /**
+     * Where it streams in Turkey, each platform in its own colour ("NETFLIX" on red): "Platformda var", and the one it
+     * is still to come to with its day ([Arrivals.where]). Only telling: LeXia plays it from its own sources.
+     */
+    private fun fillWhere() {
+        whereLine.removeAllViews()
+        val at = Arrivals.where(film)
+        fun badge(name: String, left: Int) {
+            val b = ui.whereBadge()
+            ui.setWhere(b, name)
+            b.text = capitals(name)
+            whereLine.addView(b, ui.ll(ui.wrap, ui.wrap, left = left, right = 10))
+        }
+        if (at.now.isNotEmpty()) whereLine.addView(ui.text("Platformda var", 18, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, right = 14))
+        at.now.take(4).forEach { badge(it, 0) }
+        if (at.coming.isNotEmpty()) {
+            badge(at.coming, if (at.now.isEmpty()) 0 else 16)
+            whereLine.addView(ui.text(Arrivals.comingWords(at.day, film.newSeason), 18, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, left = 4))
+        }
+        whereLine.visibility = if (whereLine.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    /** An episode's length, a film's own; 0 unknown. */
+    private fun minutes(): Int = film.runtime.takeIf { it > 0 } ?: seriesFacts?.episodeMinutes ?: 0
+
+    private fun writeFacts() {
+        ownFacts.removeAllViews()
+        fun fact(name: String, value: String) {
+            if (value.isBlank()) return
+            ownFacts.addView(ui.text(name.uppercase(Locale("tr", "TR")), 15, C.TEXT3, 700).also { it.letterSpacing = 0.14f }, ui.ll(ui.wrap, ui.wrap, top = if (ownFacts.childCount == 0) 0 else 18))
+            ownFacts.addView(ui.text(value, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
+        }
+        val several = "," in film.director
+        fact("Tür", film.genreWords())
+        fact(if (film.isSeries) (if (several) "Yaratıcılar" else "Yaratıcı") else if (several) "Yönetmenler" else "Yönetmen", film.director)
+        fact("Yıl", film.year)
+        if (minutes() > 0) fact(if (film.isSeries) "Bölüm süresi" else "Süre", lengthText(minutes()))
+        if (film.imdb > 0) fact("IMDb", String.format(Locale("tr", "TR"), "%.1f", film.imdb))
+        fact("Yaş sınırı", film.cert)
+        fact("Başroller", film.cast.take(4).joinToString(", ") { it.name })
+    }
+
+    /** What TMDB says of the series as a whole is here. */
+    private fun factsCame(facts: SeriesRhythm.Facts?) {
+        seriesFacts = facts
+        if (!film.isSeries || film.runtime > 0 || minutes() <= 0) return
+        writeFacts()
+        updateTonight()
+    }
 
     /** Senarist and the rest of the crew under "Hakkında"; the film series as a row of its own. */
     private fun loadExtras() {
@@ -1231,7 +1315,7 @@ class DetailActivity : Activity() {
                     aboutFacts.addView(ui.text(names, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
                 }
                 if (x.parts.isNotEmpty()) {
-                    seriesBox.addView(label("SERİNİN FİLMLERİ" + if (x.collection.isNotBlank()) "  ·  " + x.collection.uppercase(Locale("tr", "TR")) else ""), ui.ll(ui.wrap, ui.wrap, top = 40))
+                    seriesBox.addView(label("SERİNİN FİLMLERİ" + if (x.collection.isNotBlank()) "  ·  " + x.collection else ""), ui.ll(ui.wrap, ui.wrap, top = 40))
                     val row = ui.posterRow()
                     for (p in x.parts) {
                         val card = similarCard(p)
@@ -1261,18 +1345,9 @@ class DetailActivity : Activity() {
         body.addView(story, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
         val facts = ui.vbox()
         aboutFacts = facts
-        fun fact(name: String, value: String) {
-            if (value.isBlank()) return
-            facts.addView(ui.text(name.uppercase(Locale("tr", "TR")), 15, C.TEXT3, 700).also { it.letterSpacing = 0.14f }, ui.ll(ui.wrap, ui.wrap, top = if (facts.childCount == 0) 0 else 18))
-            facts.addView(ui.text(value, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
-        }
-        fact("Tür", film.genres.joinToString(", "))
-        fact(if (film.isSeries) "Yaratıcı" else "Yönetmen", film.director)
-        fact("Yıl", film.year)
-        if (film.runtime > 0) fact("Süre", lengthText(film.runtime))
-        if (film.imdb > 0) fact("IMDb", String.format(Locale("tr", "TR"), "%.1f", film.imdb))
-        fact("Yaş sınırı", film.cert)
-        fact("Başroller", film.cast.take(4).joinToString(", ") { it.name })
+        ownFacts = ui.vbox()
+        facts.addView(ownFacts, ui.ll(ui.match, ui.wrap))
+        writeFacts()
         addFamilyNote()
         body.addView(facts, ui.ll(0, ui.wrap, weight = 1f))
         box.addView(body, ui.ll(ui.match, ui.wrap, top = 18))
@@ -1432,7 +1507,7 @@ class DetailActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = found
-                seriesFacts = facts
+                factsCame(facts)
                 showStoryNotes()
                 if (found.isNotEmpty()) {
                     WatchMarks.keepSeasons(playback, film.key, found)
@@ -1464,7 +1539,7 @@ class DetailActivity : Activity() {
         if (aired.isEmpty()) return
         val left = aired.filter { !playback.isFinished(it.id) }
         val known = aired.filter { it.runtime > 0 }
-        val usual = if (known.isNotEmpty()) known.sumOf { it.runtime } / known.size else film.runtime.takeIf { it in 10..120 } ?: 45
+        val usual = if (known.isNotEmpty()) known.sumOf { it.runtime } / known.size else minutes().takeIf { it in 10..120 } ?: 45
         val parts = ArrayList<String>()
         if (left.isEmpty()) {
             parts.add("Hepsini izledin")
@@ -1627,7 +1702,7 @@ class DetailActivity : Activity() {
 
     /** The film came without what TMDB (or Gemini) can add to it: asked for as the page opens. */
     private fun incomplete() = film.id > 0 &&
-        (film.trailer.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) || (Smart.enabled && Smart.get(film) == null))
+        (film.trailer.isEmpty() || film.cast.isEmpty() || (film.originalTitle.isBlank() && !Fx.lite) || (Smart.enabled && Smart.get(film) == null))
 
     /** The film came without its story (a similar one of the day's list), and the answer is not here yet. */
     private var storyWaits = false
@@ -2216,7 +2291,7 @@ class DetailActivity : Activity() {
      */
     private fun updateTonight() {
         if (!::tonight.isInitialized) return
-        val minutes = film.runtime
+        val minutes = minutes()
         if (minutes <= 0 || isUpcoming() || cinemaLocked()) {
             tonight.visibility = View.GONE
             return
@@ -2508,7 +2583,21 @@ class DetailActivity : Activity() {
         showStoryNotes()
         // What Gemini added: the summary under "Hakkında" and the family note beside it.
         storyAnswered()
-        if (::aboutFacts.isInitialized) addFamilyNote()
+        if (::aboutFacts.isInitialized) {
+            // What the title came without: its actors, similar ones, length, age and platforms.
+            writeFacts()
+            addFamilyNote()
+            certBadge.text = full.cert
+            certBadge.visibility = if (full.cert.isEmpty()) View.GONE else View.VISIBLE
+            fillWhere()
+            fillPeople()
+            fillSimilar()
+            markSimilar()
+            if (cinemaState.isEmpty() && Cinemas.state(full) == "soon") {
+                cinemaState = "soon"
+                updatePlayBtn()
+            }
+        }
         if (full.trailer.isNotEmpty()) {
             trailerBtn.visibility = View.VISIBLE
             syncIntro()
@@ -2658,12 +2747,8 @@ class DetailActivity : Activity() {
     private fun loadCinemaState() {
         Thread {
             Perf.belowScreen()
-            val lists = cinemaLists(this) ?: return@Thread
-            val state = when (film.key) {
-                in lists.first -> "now"
-                in lists.second -> "soon"
-                else -> ""
-            }
+            cinemaLists(this) ?: return@Thread
+            val state = Cinemas.state(film)
             if (state.isEmpty()) return@Thread
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -2675,34 +2760,15 @@ class DetailActivity : Activity() {
         }.start()
     }
 
-    /** "14 Kasım'dan beri": the Turkish ablative suffix follows the month's last vowel and consonant. */
-    private fun sinceText(): String {
-        val day = releaseText()
-        if (day.isEmpty()) return ""
-        val suffix = when (day.substringAfterLast(' ')) {
-            "Ocak", "Şubat", "Mart", "Mayıs", "Ağustos", "Aralık" -> "'tan"
-            "Eylül", "Ekim" -> "'den"
-            else -> "'dan"
-        }
-        return "$day$suffix beri"
-    }
-
     /** The play pill: white as usual; warm (in cinemas) or blue (coming soon) when it shows the release. */
     private fun stylePlay(focused: Boolean) {
-        val cinema = cinemaLocked()
-        if (!cinema) {
-            // As the home screen's İzle (HomeLook): filled with the film's colour.
-            if (playBtn.compoundDrawables[0] == null) playBtn.setCompoundDrawables(playIcon, null, null, null)
-            HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
-            return
-        }
-        playBtn.setCompoundDrawables(null, null, null, null)
-        val colors = if (cinemaState == "now") intArrayOf(Color.parseColor("#FF9A3C"), Color.parseColor("#E8364F"))
-        else intArrayOf(Color.parseColor("#8F7BFF"), Color.parseColor("#3D8BFF"))
-        val plate = ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, *colors, radius = 38)
-        plate.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.WHITE else Color.argb(70, 255, 255, 255))
-        playBtn.background = plate
-        playBtn.setTextColor(Color.WHITE)
+        val state = if (cinemaLocked()) cinemaState else ""
+        // As the home screen's (HomeLook), and the opening's own the same.
+        HomeLook.cinema(ui, playBtn, state)
+        HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
+        if (!::introPlay.isInitialized) return
+        HomeLook.cinema(ui, introPlay, state)
+        HomeLook.stylePlay(ui, introPlay, filmAccent)
     }
 
     /** Every episode out is watched and another is coming: "Yetiştin" on the big button. */
@@ -2744,11 +2810,7 @@ class DetailActivity : Activity() {
         stylePlay(playBtn.isFocused)
         if (cinemaLocked()) {
             continueEpisode = ""
-            playBtn.text = if (cinemaState == "now") {
-                sinceText().let { if (it.isEmpty()) "Şu an sinemalarda" else "Vizyonda  ·  $it" }
-            } else {
-                releaseText().let { if (it.isEmpty()) "Yakında vizyonda" else "Yakında vizyonda  ·  $it" }
-            }
+            playBtn.text = Cinemas.words(film, cinemaState)
             syncIntro()
             return
         }

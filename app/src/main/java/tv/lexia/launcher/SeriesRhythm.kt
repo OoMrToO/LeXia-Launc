@@ -20,7 +20,11 @@ internal object SeriesRhythm {
         val network: String = "",
         val seasonSizes: Map<Int, Int> = emptyMap(),
         val nextDate: String = "",
-        val nextSeason: Int = 0
+        val nextSeason: Int = 0,
+        /** Season to the number of its last episode, where TMDB marks one as its final. */
+        val finales: Map<Int, Int> = emptyMap(),
+        /** How long an episode is; 0 unknown. */
+        val episodeMinutes: Int = 0
     )
 
     private val tr = Locale.forLanguageTag("tr-TR")
@@ -93,6 +97,8 @@ internal object SeriesRhythm {
             val gap = if (next != null && lastOut != null) days(lastOut, next) else null
             val weekly = weeklyDay(aired.values.toList())
             when {
+                // None of it is out yet: when it begins.
+                next != null && aired.isEmpty() -> parts.add((if (season > 1) "$season. sezon" else "Dizi") + " başlıyor: ${date(next)}")
                 // A week more than the usual one between two episodes: a break.
                 next != null && gap != null && gap >= 13 -> {
                     val weeks = ((gap - 7) + 3) / 7
@@ -100,10 +106,11 @@ internal object SeriesRhythm {
                 }
                 weekly != null -> parts.add("Her $weekly yayında")
             }
-            val total = maxOf(facts?.seasonSizes?.get(season) ?: 0, (aired.keys + coming.keys).maxOrNull() ?: 0)
-            if (total > aired.size) {
-                parts.add("bu sezon $total bölüm")
-                (coming[total] ?: "").takeIf { parse(it) != null }?.let { parts.add("final ${date(it)}") }
+            // Only a final TMDB marks: a weekly series' episodes come to it one or two ahead, and the last one it
+            // knew was called the final (26 Aralık, Uzak Şehir: "bu sezon 16 bölüm · final 28 Aralık").
+            facts?.finales?.get(season)?.takeIf { it > (aired.keys.maxOrNull() ?: 0) }?.let { last ->
+                parts.add("bu sezon $last bölüm")
+                (coming[last] ?: "").takeIf { parse(it) != null }?.let { parts.add("final ${date(it)}") }
             }
         } else if (facts != null) {
             val nextSeason = facts.nextSeason.takeIf { it > season && parse(facts.nextDate) != null && (days(today, facts.nextDate) ?: -1) >= 0 }

@@ -1406,7 +1406,7 @@ class SettingsActivity : Activity() {
     private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, PINK, keys = listOf("genres")) {
         listOf(Note("Hiçbirini seçmezsen bütün türler gelir. Seçtiğin türlerde o gün yeterli film yoksa ötekilerle tamamlanır.")) + allGenres.map { g ->
             Row(
-                g,
+                genreWord(g),
                 value = { if (g in prefs.genres) "✓" else "" },
                 action = {
                     val s = prefs.genres.toMutableSet()
@@ -1590,7 +1590,7 @@ class SettingsActivity : Activity() {
         // The special day's row stands empty the rest of the year: which days it is for.
         if (id == "special") return "Özel günler (Yılbaşı, Sevgililer Günü, Cadılar Bayramı)"
         prefs.ownRows[id]?.let { return it.title }
-        return if (genre != null) "Sana göre: $genre" else Prefs.ROWS[id] ?: id
+        return if (genre != null) "Sana göre: ${genreWord(genre)}" else Prefs.ROWS[id] ?: id
     }
 
     private fun appsPage() = Page(

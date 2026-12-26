@@ -589,5 +589,74 @@ class DigitalArrivalTest(unittest.TestCase):
         self.assertEqual("2026-12-11", got[0]["added"])
 
 
+class SeriesFactsTest(unittest.TestCase):
+    """26 Aralık, the look over every fact ("bir genel cila turu")."""
+    FOX = {"name": "FOX", "origin_country": "TR"}
+    SHOW = {"name": "Show TV", "origin_country": "TR"}
+
+    def channel(self, networks, season=None):
+        d = {"id": 85590, "networks": networks, "last_episode_to_air": {"season_number": 15}}
+        asked = []
+
+        def tmdb(path, **q):
+            asked.append(path)
+            if season is None:
+                raise OSError
+            return {"networks": season}
+
+        with patch.object(pick, "tmdb_retry", side_effect=tmdb):
+            return pick.channel_of(d), asked
+
+    def test_a_series_that_changed_channels_is_on_the_one_it_is_on_now(self):
+        # Güldür Güldür Show began on FOX (now NOW) and is on Show TV: LeXia wrote NOW.
+        self.assertEqual("Show TV", self.channel([self.FOX, self.SHOW], [self.SHOW])[0])
+        self.assertEqual("NOW", self.channel([self.FOX, self.SHOW], [self.FOX])[0])
+        # The season does not say (or both): the later of the two.
+        self.assertEqual("Show TV", self.channel([self.FOX, self.SHOW], [])[0])
+        self.assertEqual("Show TV", self.channel([self.FOX, self.SHOW], [self.FOX, self.SHOW])[0])
+        self.assertEqual("Show TV", self.channel([self.FOX, self.SHOW])[0])
+
+    def test_one_channel_is_not_asked_about(self):
+        self.assertEqual(("Show TV", []), self.channel([self.SHOW, {"name": "Netflix", "origin_country": ""}]))
+        self.assertEqual(("NOW", []), self.channel([self.FOX, {"name": "NOW", "origin_country": "TR"}]))
+        self.assertEqual((None, []), self.channel([{"name": "Show TV", "origin_country": "US"}]))
+
+    def test_seasons_are_the_ones_that_are_out(self):
+        # "5 sezon" stood under FROM with the fifth not begun.
+        out = lambda n, last: pick.seasons_out({"number_of_seasons": n, "first_air_date": "2022-02-20",
+                                                "last_episode_to_air": last and {"season_number": last}}, "2026-12-26")
+        self.assertEqual(4, out(5, 4))
+        self.assertEqual(3, out(3, 3))
+        # Seasons numbered by their year, and a record without its last episode.
+        self.assertEqual(3, out(3, 2026))
+        self.assertEqual(2, out(2, None))
+        self.assertEqual(0, pick.seasons_out({"number_of_seasons": 1, "first_air_date": "2027-01-21"}, "2026-12-26"))
+        self.assertEqual(0, pick.seasons_out({}, "2026-12-26"))
+
+    def test_turkey_has_its_own_age_bands(self):
+        self.assertEqual(["Genel", "6+", "7+", "10+", "13+", "13+", "13+", "16+", "16+", "18+", "18+", ""],
+                         [pick.age_band(v) for v in ("Genel İzleyici", "6A", "7+", "10+", "12", "13A", "14+", "15", "16+", "18", "21", "NR")])
+
+    def test_a_film_by_two_says_both(self):
+        crew = [{"job": "Director", "name": "Anthony Russo"}, {"job": "Writer", "name": "X"}, {"job": "Director", "name": "Joe Russo"}, {"job": "Director", "name": "C"}]
+        with patch.object(pick, "tmdb", return_value={"credits": {"crew": crew}}):
+            self.assertEqual("Anthony Russo, Joe Russo", pick.details_of({"type": "movie", "id": 1})["director"])
+
+    def test_a_series_followed_by_date_takes_its_new_name(self):
+        old = {"episodes": [{"id": 336108, "title": "Rauls", "backdrop": "/a.jpg", "seen": "2026-12-19"}, {"id": 2, "title": "Dizi", "seen": "2026-12-19"}]}
+        records = {"tv/336108": {"name": "Dolandırıcılar"}, "tv/2": {"name": "เพลิงพระนาง"}}
+        here = os.getcwd()
+        with tempfile.TemporaryDirectory() as t:
+            os.chdir(t)
+            try:
+                with open("pick.json", "w", encoding="utf-8") as f:
+                    json.dump(old, f)
+                with patch.object(pick, "tmdb", side_effect=lambda path, **q: records[path]):
+                    got = pick.episodes([], "2026-12-26", {})
+            finally:
+                os.chdir(here)
+        self.assertEqual(["Dolandırıcılar", "Dizi"], [e["title"] for e in got])
+
+
 if __name__ == "__main__":
     unittest.main()

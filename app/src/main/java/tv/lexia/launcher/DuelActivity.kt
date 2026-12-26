@@ -214,7 +214,7 @@ class DuelActivity : Activity() {
         LogoName.of(this, ui, p, t, logo, LogoName.Place.SLIM)
         val bits = ArrayList<String>()
         if (p.runtime > 0) bits.add(lengthText(p.runtime))
-        if (p.genres.isNotEmpty()) bits.add(p.genres.first())
+        if (p.genres.isNotEmpty()) bits.add(p.genreWords(1))
         val meta = ui.hbox()
         meta.gravity = Gravity.CENTER_VERTICAL
         if (p.imdb > 0) meta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
@@ -283,7 +283,8 @@ class DuelActivity : Activity() {
         row.clipChildren = false
         row.clipToPadding = false
         val play = HomeLook.play(ui, this, "İzle") { tone }
-        play.setOnClickListener { MediaSourcePickerActivity.open(this, p) }
+        HomeLook.forFilm(ui, play, p, tone)
+        play.setOnClickListener { Cinemas.play(this, p) }
         if (p.id > 0) row.addView(play, ui.ll(ui.wrap, ui.u(76), right = 14))
         fun round(name: String, icon: Int, go: () -> Unit) {
             val b = HomeLook.round(ui, this, name, icon) { tone }

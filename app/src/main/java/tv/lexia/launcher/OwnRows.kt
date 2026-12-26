@@ -31,7 +31,7 @@ internal object OwnRows {
             // A platform's name is not Turkish: "NETFLIX", not "NETFLİX" (tabii is).
             val place = if (where.lowercase(Locale.ROOT) == "tabii") where.uppercase(tr) else where.uppercase(Locale.ROOT)
             val words = listOf(
-                countryName, languageName, genre.replace(",", " + "),
+                countryName, languageName, genre.split(",").joinToString(" + ", transform = ::genreWord),
                 when (years) { "" -> ""; "now" -> "Bu yıl"; "last" -> "Geçen yıl"; "3y" -> "Son 3 yıl"; "old" -> "2000'den önce"
                     "2000" -> "2000'ler"; else -> "$years'${if (years == "2010" || years == "1990") "lar" else "ler"}" },
                 if (minScore > 0) "$minScore+ puan" else "",

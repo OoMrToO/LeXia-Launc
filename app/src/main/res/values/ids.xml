@@ -30,4 +30,6 @@
     <item name="lexia_card" type="id" />
     <!-- A picture that did not come: how to ask for it once more (Img). -->
     <item name="lexia_again" type="id" />
+    <!-- "İzle" on a film only in cinemas ("now") or not out yet ("soon"): it tells that instead (HomeLook.forFilm). -->
+    <item name="lexia_cinema" type="id" />
 </resources>

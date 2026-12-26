@@ -116,10 +116,13 @@ object YerliTv {
             pool.execute {
                 // The series' logo comes with it (Turkish first, else English or without words).
                 val d = try { TmdbDiscover.json("tv/$id", mapOf("append_to_response" to "images", "include_image_language" to "tr,en,null")) } catch (e: Exception) { null } ?: return@execute
-                val channel = channelOf(d.optJSONArray("networks")) ?: return@execute
+                val season = (d.optJSONObject("last_episode_to_air") ?: d.optJSONObject("next_episode_to_air"))?.optInt("season_number") ?: 0
+                val channel = channelOf(d.optJSONArray("networks")) {
+                    if (season <= 0) null else try { TmdbDiscover.json("tv/$id/season/$season")?.optJSONArray("networks") } catch (e: Exception) { null }
+                } ?: return@execute
                 val pick = ids[id] ?: return@execute
                 out.add(order to JSONObject()
-                    .put("pick", pick.toJson().put("seasons", d.optInt("number_of_seasons")).put("ended", !d.optBoolean("in_production", true))
+                    .put("pick", pick.toJson().put("seasons", TmdbDiscover.seasonsOut(d, date(0))).put("ended", !d.optBoolean("in_production", true))
                         .put("canceled", d.optString("status") == "Canceled")
                         // The channel stands where a platform would: the page's badge and its "open the app" find it.
                         .put("provider", channel)
@@ -237,14 +240,20 @@ object YerliTv {
         return pick?.optString("file_path").orEmpty().let { Net.raster(it) }
     }
 
-        private fun channelOf(networks: JSONArray?): String? {
-        for (i in 0 until (networks?.length() ?: 0)) {
-            val n = networks!!.optJSONObject(i) ?: continue
-            if (n.optString("origin_country").let { it.isNotEmpty() && it != "TR" }) continue
-            val key = n.optString("name").lowercase(Locale.ROOT).replace(" ", "")
-            CHANNELS[key]?.let { return it }
-        }
-        return null
+    /** The Turkish channels among [networks], each once. */
+    private fun channelsIn(networks: JSONArray?): List<String> = (0 until (networks?.length() ?: 0)).mapNotNull { networks!!.optJSONObject(it) }
+        .filter { n -> n.optString("origin_country").let { it.isEmpty() || it == "TR" } }
+        .mapNotNull { CHANNELS[it.optString("name").lowercase(Locale.ROOT).replace(" ", "")] }.distinct()
+
+    /**
+     * The channel a series is on. TMDB keeps every one it has been on: the season it is in now ([season], asked only
+     * then) says which, else the last one added (26 Aralık: Güldür Güldür Show began on FOX and is on Show TV; LeXia
+     * wrote NOW). scripts/pick.py's channel_of.
+     */
+    internal fun channelOf(networks: JSONArray?, season: () -> JSONArray?): String? {
+        val all = channelsIn(networks)
+        if (all.size < 2) return all.firstOrNull()
+        return channelsIn(season()).filter { it in all }.singleOrNull() ?: all.last()
     }
 
     private fun date(offset: Int): String {

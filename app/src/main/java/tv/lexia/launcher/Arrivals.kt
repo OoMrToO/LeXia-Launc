@@ -45,5 +45,23 @@ object Arrivals {
     /** The day [p] could first be told of on its platform. */
     fun listed(p: Pick): String = p.on.firstOrNull { it.platform == p.provider && it.day == p.added }?.listed.orEmpty().ifEmpty { p.added }
 
+    /** The platforms that have a title [now], and the one it is still to come to ([coming], on [day]). */
+    class Where(val now: List<String>, val coming: String, val day: String)
+
+    /** Where [p] can be watched (26 Aralık: "Platformda var: APPLE TV+" stood on series that had not begun). */
+    fun where(p: Pick): Where {
+        val ahead = p.provider.isNotEmpty() && (Episodes.daysUntil(p.added) ?: 0) > 0
+        val out = !p.notOutYet()
+        val now = if (!out) emptyList() else (listOfNotNull(p.provider.takeIf { it.isNotEmpty() && !ahead }) + p.where).distinct()
+        val coming = (if (ahead || !out) p.provider.ifEmpty { p.where.firstOrNull().orEmpty() } else "").takeIf { it !in now }.orEmpty()
+        return Where(now, coming, if (ahead) p.added else p.release)
+    }
+
+    /** "15 Ocak'ta geliyor", "Yeni sezon 21 Ekim'de": beside the platform it is coming to. */
+    fun comingWords(day: String, newSeason: Boolean): String {
+        val on = if (Episodes.daysUntil(day) == null) "" else TrailerActivity.locative(SeriesRhythm.date(day))
+        return if (newSeason) "Yeni sezon " + on.ifEmpty { "yakında" } else on.ifEmpty { "Yakında" } + " geliyor"
+    }
+
     private fun at(p: Pick, place: Place) = if (place.platform == p.provider && place.day == p.added) p else p.under(place.platform, place.day)
 }

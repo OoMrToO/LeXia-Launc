@@ -2635,7 +2635,7 @@ class MediaSourcePickerActivity : Activity() {
                 .filter { s -> fileKey(s)?.let { shownFiles.add(it) } ?: true }
             if (ordered.isEmpty()) return@forEach
             val note = if (ordered.all { unreliable(it) }) "  ·  SIK AÇILMIYOR" else ""
-            if (groupByProvider && groups.size > 1) addSectionTitle("${provider.uppercase(tr)}  ·  ${ordered.size}$note")
+            if (groupByProvider && groups.size > 1) addSectionTitle("$provider  ·  ${ordered.size}$note")
             // The same site's copies in one card ("PatronDortK · 8 seçenek"); OK lists them.
             val bundles = ordered.groupByTo(LinkedHashMap()) { sourceName(it).lowercase(tr) }.values.toList()
             addSourceGrid(bundles, number) { bundle, card ->
@@ -2822,7 +2822,7 @@ class MediaSourcePickerActivity : Activity() {
                 ?.let { if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w342$it" }
                 ?.let {
                     // A wide scene card: the film's picture, and its year · genre · IMDb under the name.
-                    val line = listOf(p.year, p.genres.firstOrNull().orEmpty(),
+                    val line = listOf(p.year, p.genreWords(1),
                         if (p.imdb > 0) String.format(Locale("tr", "TR"), "IMDb %.1f", p.imdb) else "").filter { x -> x.isNotBlank() }.joinToString(" · ")
                     val scene = p.backdrop.takeIf { b -> b.isNotBlank() }?.let { b -> if (b.startsWith("http")) b else "https://image.tmdb.org/t/p/w780$b" }.orEmpty()
                     com.nuvio.tv.LeXiaCinema.Suggestion(p.title, it, line, scene)
@@ -3259,7 +3259,7 @@ class MediaSourcePickerActivity : Activity() {
             ))
         }
         card.addView(TextView(this).apply {
-            text = film.title.uppercase(Locale.forLanguageTag("tr-TR"))
+            text = film.title
             textSize = 12.5f
             letterSpacing = 0.22f
             maxLines = 1

@@ -688,7 +688,7 @@ class WeekendActivity : Activity() {
             for (b in listOf(trailerBtn, planBtn, listBtn, infoBtn)) b.visibility = if (cover) View.GONE else View.VISIBLE
             if (!cover && p.trailer.isEmpty()) trailerBtn.visibility = View.GONE
             // Out to watch: İzle first; in cinemas (or the cover) it stays away.
-            playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0) View.GONE else View.VISIBLE
+            playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0 || Cinemas.only(this, p)) View.GONE else View.VISIBLE
             updateListBtn()
             updatePlanBtn()
             fitText()

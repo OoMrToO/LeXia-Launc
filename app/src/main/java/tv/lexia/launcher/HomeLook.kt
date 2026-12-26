@@ -253,6 +253,9 @@ internal object HomeLook {
 
     /** No colour in the picture: a calm slate, still clearly a button. */
     private const val SLATE = 0xFF6E7C96.toInt()
+    /** The button of a film in cinemas (warm), and of one not out yet (blue): where their colours begin. */
+    private const val IN_CINEMAS = 0xFFFF9A3C.toInt()
+    private const val COMING = 0xFF8F7BFF.toInt()
 
     /**
      * "İzle": filled with the film's colour, white words. Chosen, it grows a little, a white rim
@@ -264,10 +267,7 @@ internal object HomeLook {
         b.isFocusable = true
         b.isClickable = true
         b.setPadding(ui.u(44), 0, ui.u(50), 0)
-        val icon = ctx.getDrawable(R.drawable.ic_play)?.mutate()
-        icon?.setTint(Color.WHITE)
-        icon?.setBounds(0, 0, ui.u(28), ui.u(28))
-        b.setCompoundDrawables(icon, null, null, null)
+        playMark(ui, b, true)
         b.compoundDrawablePadding = ui.u(14)
         b.setShadowLayer(ui.uf(6), 0f, ui.uf(1), Color.argb(90, 0, 0, 0))
         stylePlay(ui, b, color(), false)
@@ -279,16 +279,46 @@ internal object HomeLook {
         return b
     }
 
+    private fun playMark(ui: Ui, b: TextView, on: Boolean) {
+        val icon = if (on) b.context.getDrawable(R.drawable.ic_play)?.mutate() else null
+        icon?.setTint(Color.WHITE)
+        icon?.setBounds(0, 0, ui.u(28), ui.u(28))
+        b.setCompoundDrawables(icon, null, null, null)
+    }
+
+    /**
+     * What [b] (made by [play]) says for [p]: [label], or for a film only in cinemas or not out yet its day
+     * ([Cinemas]), without the play mark and in the cinemas' or the coming ones' own colours ([stylePlay]).
+     */
+    fun forFilm(ui: Ui, b: TextView, p: Pick, c: Int, label: String = "İzle") {
+        val cinema = if (Cinemas.only(b.context, p)) Cinemas.state(p) else ""
+        b.text = if (cinema.isEmpty()) label else Cinemas.words(p, cinema)
+        cinema(ui, b, cinema)
+        stylePlay(ui, b, c)
+    }
+
+    /** [b] stands for a film in cinemas ("now"), one not out yet ("soon"), or one to watch (""). */
+    fun cinema(ui: Ui, b: TextView, state: String) {
+        if (b.getTag(R.id.lexia_cinema) as? String ?: "" == state) return
+        b.setTag(R.id.lexia_cinema, state)
+        playMark(ui, b, state.isEmpty())
+    }
+
     /**
      * Paints [b] (made by [play]) in [c]: again when the film's colour arrives or changes. The film's own
      * hue, as deep as white words need to be read on it (25 Aralık: on a yellow film they were lost).
      */
     fun stylePlay(ui: Ui, b: TextView, c: Int, focused: Boolean = b.isFocused) {
-        val base = if (c == 0) SLATE else c
-        val fill = ui.gradient(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            FilmColor.underWhite(base, 3.3f), FilmColor.underWhite(base, 6.5f), radius = 38
-        )
+        val state = b.getTag(R.id.lexia_cinema) as? String ?: ""
+        val base = if (state == "now") IN_CINEMAS else if (state == "soon") COMING else if (c == 0) SLATE else c
+        val fill = when (state) {
+            "now" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, IN_CINEMAS, 0xFFE8364F.toInt(), radius = 38)
+            "soon" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, COMING, 0xFF3D8BFF.toInt(), radius = 38)
+            else -> ui.gradient(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                FilmColor.underWhite(base, 3.3f), FilmColor.underWhite(base, 6.5f), radius = 38
+            )
+        }
         fill.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.argb(235, 255, 255, 255) else Color.argb(70, 255, 255, 255))
         b.background = fill
         glow(b, base)
