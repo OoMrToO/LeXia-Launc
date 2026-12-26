@@ -1,0 +1,50 @@
+name: List check
+
+# A change to how the day's list is made is tried on the real sources before it is merged: the list is made
+# as the daily job makes it, looked over, and told in the log. Nothing is written or published.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/pick.py"
+      - "scripts/facts.py"
+      - ".github/workflows/list-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: list-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p "$RUNNER_TEMP/before" && cp pick.json platform_seen.json "$RUNNER_TEMP/before/"
+      - run: python3 scripts/pick.py
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      - run: python3 scripts/facts.py "$RUNNER_TEMP/before"
+      - name: The list in words
+        run: |
+          python3 - "$RUNNER_TEMP/before/pick.json" <<'PY'
+          import json, sys
+          old, new = json.load(open(sys.argv[1])), json.load(open("pick.json"))
+          size = lambda d: {k: len(v) for k, v in d.items() if isinstance(v, list)}
+          print("önce ", size(old)); print("şimdi", size(new))
+          on = lambda x: ", ".join(f"{o['p']} {o['d'] or 'eskiden'}{' (listede ' + o['l'] + ')' if o.get('l') else ''}" for o in x.get("on") or [])
+          for row in ("platforms", "platform_soon"):
+              print("==", row)
+              for x in new[row]:
+                  print(f"{x['added'] or 'günü yok':10} {x['provider']:11} {x['title']} ({x['type']} {x['year']}){' yeni sezon' if x.get('season_new') else ''} | {on(x)}")
+              left = {(x["type"], x["id"]) for x in new[row]}
+              print("listeden çıkan:", "; ".join(f"{x['title']} ({x['provider']} {x['added']})" for x in old[row] if (x["type"], x["id"]) not in left))
+          print("== cümleler")
+          said = {}
+          for v in new.values():
+              for x in v if isinstance(v, list) else []:
+                  if isinstance(x, dict) and "reason" in x: said[x["reason"]] = said.get(x["reason"], 0) + 1
+          print(said)
+          PY

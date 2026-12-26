@@ -250,19 +250,21 @@ internal object TmdbDiscover {
         return (0 until results.length()).mapNotNull { i ->
             val p = results.optJSONObject(i)?.takeIf { looksReal(it) }?.let { pickOf(it, kind) } ?: return@mapNotNull null
             if (kind == "tv") {
-                val exact = exactRecentEpisodeDate(p.id, day.format(weekAgo), day.format(now))
-                if (exact.isEmpty()) null else Pick.from(p.toJson().put("release", exact))
+                val exact = platformEpisodeDate(p.id, day.format(weekAgo), day.format(now))
+                // Beside the day the series began, never in its place.
+                if (exact.isEmpty()) null else Pick.from(p.toJson().put("digital", exact))
             } else {
                 // Real films only: TMDB also lists home-made shorts with no votes (TV, 16 Aralık:
                 // "Yol", "Soğuk Cüzdan" in "Dijitalde yeni ve yakında"), as pick.py's real_film.
                 val o = results.optJSONObject(i)
                 if ((o?.optInt("vote_count") ?: 0) < 5) return@mapNotNull null
-                val exact = exactTurkeyDigitalDate(p.id)
+                val dates = releaseDates(p.id)
+                val exact = turkeyDay(dates, 4..4)
                 if (exact !in day.format(weekAgo)..day.format(now)) null else try {
-                    Pick.from(p.toJson().put("digital", exact))
+                    Pick.from(p.toJson().put("digital", exact).put("year", firstYear(p.year, dates)))
                 } catch (_: Exception) { p }
             }
-        }.sortedByDescending { if (kind == "movie") it.digital else it.release }
+        }.sortedByDescending { it.digital }
     }
 
     /**
@@ -274,7 +276,8 @@ internal object TmdbDiscover {
         val params = HashMap<String, String>()
         params["page"] = page.toString()
         params["sort_by"] = if (newest) (if (kind == "tv") "first_air_date.desc" else "primary_release_date.desc") else "popularity.desc"
-        if (kind == "movie") params["region"] = "TR"
+        // Turkey's day for what is new; an old film's would be the day it came back (Top Gun, "2026").
+        if (kind == "movie" && newest) params["region"] = "TR"
         // Films of one country (Turkey's own) have fewer votes on TMDB: a lower bar keeps the new ones.
         params["vote_count.gte"] = when {
             country.isNotEmpty() -> if (newest) "5" else "30"
@@ -439,44 +442,48 @@ internal object TmdbDiscover {
             timeZone = java.util.TimeZone.getTimeZone("Europe/Istanbul")
         }.format(java.util.Date())
 
-    private fun exactTurkeyDigitalDate(id: Int): String {
-        if (id <= 0) return ""
-        val rows = get("movie/$id/release_dates", emptyMap())?.optJSONArray("results") ?: return ""
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            if (row.optString("iso_3166_1") != "TR") continue
-            val dates = row.optJSONArray("release_dates") ?: continue
-            val exact = (0 until dates.length()).mapNotNull { j ->
-                dates.optJSONObject(j)?.takeIf { it.optInt("type") == 4 }
-                    ?.optString("release_date")?.take(10)?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }
-            }.sorted()
-            exact.firstOrNull()?.let { return it }
-        }
-        return ""
-    }
+    /** Every country's release days of a film ("release_dates"); empty when TMDB does not answer. */
+    private fun releaseDates(id: Int): org.json.JSONArray =
+        (if (id <= 0) null else get("movie/$id/release_dates", emptyMap())?.optJSONArray("results")) ?: org.json.JSONArray()
 
-    private fun exactRecentEpisodeDate(id: Int, from: String, through: String): String {
+    /** (country, TMDB's type, day) of each release in [rows]. */
+    private fun releases(rows: org.json.JSONArray): List<Triple<String, Int, String>> = (0 until rows.length()).flatMap { i ->
+        val row = rows.optJSONObject(i) ?: return@flatMap emptyList()
+        val days = row.optJSONArray("release_dates") ?: return@flatMap emptyList()
+        (0 until days.length()).mapNotNull { j -> days.optJSONObject(j)?.let { Triple(row.optString("iso_3166_1"), it.optInt("type"), it.optString("release_date").take(10)) } }
+    }.filter { it.third.matches(dayText) }
+
+    private val dayText = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    /** Turkey's first release of these [types] in [rows], from [notBefore] on; empty when there is none. */
+    private fun turkeyDay(rows: org.json.JSONArray, types: IntRange, notBefore: String = ""): String =
+        releases(rows).filter { (land, type, day) -> land == "TR" && type in types && day >= notBefore }.minOfOrNull { it.third }.orEmpty()
+
+    /** The year a film first came out anywhere (a premiere evening, type 1, is not that): [year] may be the one it came to Turkey again. */
+    internal fun firstYear(year: String, rows: org.json.JSONArray): String =
+        (releases(rows).filter { it.second != 1 }.map { it.third.take(4) } + year).filter { it.isNotEmpty() }.minOrNull().orEmpty()
+
+    /** The day of the series' latest episode when it is in [from]..[through] and on a platform in Turkey; else empty. */
+    private fun platformEpisodeDate(id: Int, from: String, through: String): String {
         if (id <= 0) return ""
         val detail = get("tv/$id", emptyMap()) ?: return ""
-        return detail.optJSONObject("last_episode_to_air")?.optString("air_date")
-            ?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && it in from..through }.orEmpty()
+        val day = detail.optJSONObject("last_episode_to_air")?.optString("air_date").orEmpty()
+        if (!day.matches(dayText) || day !in from..through) return ""
+        return if (seasonOnPlatform(detail) { n -> get("tv/$id/season/$n/watch/providers", emptyMap()) }) day else ""
     }
 
-    private fun exactTurkeyCinemaDate(id: Int, notBefore: String): String {
-        if (id <= 0) return ""
-        val rows = get("movie/$id/release_dates", emptyMap())?.optJSONArray("results") ?: return ""
-        val dates = (0 until rows.length()).flatMap { i ->
-            val row = rows.optJSONObject(i) ?: return@flatMap emptyList()
-            if (row.optString("iso_3166_1") != "TR") return@flatMap emptyList()
-            val releases = row.optJSONArray("release_dates") ?: return@flatMap emptyList()
-            (0 until releases.length()).mapNotNull { j ->
-                releases.optJSONObject(j)?.takeIf { it.optInt("type") in 2..3 }
-                    ?.optString("release_date")?.take(10)
-                    ?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && it >= notBefore }
-            }
-        }
-        return dates.minOrNull().orEmpty()
+    /**
+     * Whether the season now airing is on a platform in Turkey: the series is a platform's own, or TMDB says so of
+     * the very season ([ask]). Having the old ones is not that (The Rookie: ABC's, Netflix has the early seasons).
+     */
+    internal fun seasonOnPlatform(detail: JSONObject, ask: (Int) -> JSONObject?): Boolean {
+        if (PlatformCatalog.home(detail.optJSONArray("networks")).isNotEmpty()) return true
+        val season = detail.optJSONObject("last_episode_to_air")?.optInt("season_number") ?: 0
+        if (season <= 0) return false
+        val there = ask(season)?.optJSONObject("results")?.optJSONObject("TR")?.optJSONArray("flatrate") ?: return false
+        return (0 until there.length()).any { PlatformCatalog.valid(there.optJSONObject(it)?.optString("provider_name").orEmpty()) }
     }
+
     private val platformIds = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<Int>>>()
 
     /** Platform name (as LeXia shows it) to TMDB's ids for it in Turkey; empty when TMDB cannot be reached. */
@@ -525,7 +532,6 @@ internal object TmdbDiscover {
             params["watch_region"] = "TR"
             params["with_watch_providers"] = ids.joinToString("|")
         }
-        if (kind == "movie") params["region"] = "TR"
         return discover(kind, page, params, genre)
     }
 
@@ -550,8 +556,9 @@ internal object TmdbDiscover {
         val candidates = discover(kind, page, params)
         if (kind == "tv") return candidates.sortedBy { it.release }
         return candidates.mapNotNull { p ->
-            exactTurkeyCinemaDate(p.id, today).takeIf { it.isNotEmpty() }?.let { date ->
-                Pick.from(p.toJson().put("release", date).put("year", date.take(4)))
+            val dates = releaseDates(p.id)
+            turkeyDay(dates, 2..3, today).takeIf { it.isNotEmpty() }?.let { date ->
+                Pick.from(p.toJson().put("release", date).put("year", firstYear(p.year, dates)))
             }
         }.sortedBy { it.release }
     }
@@ -784,7 +791,8 @@ internal object TmdbDiscover {
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")
             .takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }.orEmpty()
         if (date.isNotEmpty()) {
-            if (p.year.isBlank()) out.put("year", date.take(4))
+            // A list asked for Turkey's days may have called a film by the year it came back here (Top Gun, 2026).
+            if (p.year.isBlank() || date.take(4) < p.year) out.put("year", date.take(4))
             if (p.release.isBlank()) out.put("release", date)
         }
         if (p.genres.isEmpty()) {

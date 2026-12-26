@@ -1944,8 +1944,8 @@ class MainActivity : Activity() {
                 tag = capitals(p.provider), note = "Hatırlatma kurmuştun") { openDetail(p, null, null) })
         }
         val remindedPlat = platRemind.map { it.key }.toSet()
-        for (p in PlatformMonthActivity.soon(this).filter { it.key !in remindedPlat }.take(40)) {
-            if (Episodes.daysUntil(p.added) != 1 || !myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
+        for (p in PlatformMonthActivity.soon(this).filter { Episodes.daysUntil(it.added) == 1 && it.key !in remindedPlat }.distinctBy { it.key + myPlatform(it.provider) }) {
+            if (!myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
             out.add(Notice("platsoon:${p.key}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
                 if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
@@ -2115,15 +2115,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Per platform, its films that came into the list in the last two days. A platform met for the
-     * first time is learnt quietly (no notice for its whole list); films out of the list for 90 days
-     * are forgotten.
+     * Per platform, what came to it in the last days ([Arrivals.fresh]) and is new to the owner's platforms.
      */
     private fun platformNews(): List<Pair<String, List<Pick>>> {
         return streamingFirst()
             .filter { p ->
-                p.added.isNotBlank() && daysUntil(p.added)?.let { it in -1..0 } == true &&
-                    myPlatform(p.provider) && p.provider !in prefs.noticePlatOff
+                Arrivals.fresh(p) && myPlatform(p.provider) && p.provider !in prefs.noticePlatOff
             }
             .groupBy { it.provider }
             .map { (name, films) -> name to films.distinctBy { it.key } }
@@ -2159,8 +2156,7 @@ class MainActivity : Activity() {
         val known = prefs.nowStreaming
         val saved = (prefs.watchlist + prefs.reminders).associateBy { it.key }
         val events = streamingFirst().filter {
-            PlatformCatalog.valid(it.provider) && it.added.isNotBlank() && it.key in saved &&
-                myPlatform(it.provider) && daysUntil(it.added)?.let { days -> days in -3..0 } == true
+            it.key in saved && myPlatform(it.provider) && Arrivals.fresh(it)
         }.mapNotNull { current ->
             val listed = saved[current.key] ?: return@mapNotNull null
             val previouslyKnown = PlatformCatalog.validNames(
@@ -3564,13 +3560,18 @@ class MainActivity : Activity() {
         scroller.glideTo(0)
     }
 
-    /** Which apps on this TV have new titles today (their platform's list), not yet opened today. */
-    /** Off the main thread (it asks the TV for its apps): app key to platform and today's titles. */
+    /** Platform to what came to it in the last days (its whole month stood under "bugün yeni", 26 Aralık). */
+    private fun justCame(list: List<Pick>): Map<String, List<Pick>> =
+        list.filter { !Remote.isHidden(it) }.flatMap(Arrivals::each).filter { it.provider.isNotEmpty() && Arrivals.fresh(it) }.groupBy { it.provider }
+
+    /** Off the main thread (it asks the TV for its apps): app key to platform and its new titles, those listed since its list was last opened. */
     private fun newsFor(list: List<Pick>, today: String): Map<String, Pair<String, List<Pick>>> {
         val seen = prefs.platformSeen
         val out = HashMap<String, Pair<String, List<Pick>>>()
-        for ((name, films) in list.filter { !Remote.isHidden(it) }.groupBy { it.provider }) {
-            if (name.isEmpty() || "$today|$name" in seen) continue
+        for ((name, came) in justCame(list)) {
+            val opened = seen.filter { it.endsWith("|$name") }.maxOfOrNull { it.substringBefore('|') }.orEmpty()
+            val films = came.filter { Arrivals.listed(it) > opened }
+            if (films.isEmpty() || opened >= today) continue
             val app = Apps.forPlatform(this, name) ?: continue
             if (out.containsKey(app.key)) continue
             out[app.key] = name to films
@@ -3578,11 +3579,11 @@ class MainActivity : Activity() {
         return out
     }
 
-    /** First press on a card with a badge: what is new there today; the app opens from the top line. */
+    /** First press on a card with a badge: what is new there; the app opens from the top line. */
     private fun showAppNews(app: AppEntry) {
         val (name, films) = appNews[app.key] ?: return launch(app)
         val today = prefs.pickDate
-        prefs.platformSeen = prefs.platformSeen.filter { it.startsWith("$today|") }.toSet() + "$today|$name"
+        prefs.platformSeen = prefs.platformSeen.filterNot { it.endsWith("|$name") }.toSet() + "$today|$name"
         val rows = listOf(TrailerActivity.accusative(name) + " aç" to "") +
             films.map { it.title to (if (it.isSeries) "Dizi" else "Film") + (if (it.imdb > 0) String.format(tr, "  ·  IMDb %.1f", it.imdb) else "") }
         val done = {
@@ -3591,7 +3592,7 @@ class MainActivity : Activity() {
                 refreshDock()
             }
         }
-        Dialogs.list(this, "${TrailerActivity.locative(name)} bugün yeni", rows,
+        Dialogs.list(this, "${TrailerActivity.locative(name)} yeni", rows,
             subtitle = "Bir yapıma bas, sayfası açılsın; ya da doğrudan uygulamaya geç.", icon = R.drawable.ic_tv,
             cancel = { done() }) { i ->
             done()
@@ -5532,7 +5533,7 @@ class MainActivity : Activity() {
         // Only the platforms chosen in Ayarlar › Platformlar, if any are chosen (and still in the list).
         val mine = prefs.platforms
         val valid = platformList.filter { PlatformCatalog.valid(it.provider) }
-        val chosen = if (mine.isEmpty()) valid else valid.filter { it.provider in mine }.ifEmpty { valid }
+        val chosen = valid.mapNotNull { Arrivals.forOwner(it, mine) }.ifEmpty { valid.mapNotNull { Arrivals.forOwner(it, emptySet()) } }
         fun words(s: String) = s.lowercase(tr).split(' ', '+', '-', '.').filter { it.length >= 3 && it !in setOf("video", "plus", "the", "app") }
         val labels = Apps.all(this).map { it.label.lowercase(tr) }
         val have = chosen.map { it.provider }.distinct().filter { name -> words(name).any { w -> labels.any { it.contains(w) } } }.toSet()
@@ -5940,7 +5941,7 @@ class MainActivity : Activity() {
         else p.meta.replace("  ·  ", "   ·   ")
         whyView.text = if (shortEvening() && !p.isSeries && p.runtime in 1..SHORT_MIN && p.key !in pinFilmKeys)
             "Yarın iş var: bu akşam ${shortTime(p.runtime)} biten bir film." else p.reason
-        whyView.visibility = if (p.reason.isEmpty()) View.GONE else View.VISIBLE
+        whyView.visibility = if (whyView.text.isEmpty()) View.GONE else View.VISIBLE
         descView.text = p.overview
         val resuming = p.key == resumeKey
         resumeBtn.visibility = if (resuming) View.VISIBLE else View.GONE

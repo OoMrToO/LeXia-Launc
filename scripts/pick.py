@@ -13,6 +13,8 @@ import re
 import urllib.parse
 import urllib.request
 
+import facts
+
 TMDB = os.environ.get("TMDB_KEY", "")
 IMDB_RATINGS = "https://datasets.imdbws.com/title.ratings.tsv.gz"
 MIN_RATING = 6.5
@@ -57,6 +59,10 @@ def info(m, kind):
 
 def key_of(c):
     return f'{c["type"]}-{c["id"]}'
+
+
+def turkish_today():
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).strftime("%Y-%m-%d")
 
 
 def meta_of(c):
@@ -400,6 +406,10 @@ def details_of(c):
         n = PLATFORM_NAMES.get((p.get("provider_name") or "").strip(), (p.get("provider_name") or "").strip())
         if n and n in TURKEY_PLATFORMS and n not in where:
             where.append(n)
+    # What the catalogs know besides (JustWatch has no Apple TV+ and little of Tabii in Turkey); its maker's platform first.
+    where += [n for n in ON.get(key_of(c), []) if n not in where]
+    home = home_of(d.get("networks"))
+    where.sort(key=lambda n: n != home)
     tv_countries = [
         str(code).upper()
         for code in (d.get("origin_country") or [])
@@ -419,6 +429,7 @@ def details_of(c):
         "next_ep": next_episode(d) if c["type"] == "tv" else {},
         "last_ep": last_episode(d) if c["type"] == "tv" else {},
         "release": release,
+        "year": ((d.get("first_air_date") if c["type"] == "tv" else d.get("release_date")) or "")[:4],
         "runtime": (d.get("runtime") or 0) if c["type"] == "movie" else 0,
         "seasons": d.get("number_of_seasons") or 0,
         # A series that has finished (ended or cancelled): all of it can be watched now.
@@ -542,15 +553,24 @@ def episodes(shows_now, today, names):
     return list(out.values())
 
 
-def reason_of(c):
-    r = c.get("imdb") or 0
-    if c.get("type") == "tv":
-        if r >= 8:
-            return "IMDb'de haftanın en yüksek puanlı dizilerinden."
+# The titles TMDB calls this week's most watched ("trending"), by key.
+WEEKLY = set()
+
+
+def reason_of(c, release, today):
+    """The line under a title, only when it is so (26 Aralık: all 440 were "this week's", Şeytan of 1973
+    and films not out yet too); "" when there is nothing to say."""
+    if (release or "") > today:
+        return ""
+    tv = c.get("type") == "tv"
+    r = (c.get("imdb") or 0) if (c.get("votes") or 0) >= MIN_VOTES else 0
+    if r >= 8:
+        return "IMDb'de 8 ve üstü puan alan " + ("dizilerden." if tv else "filmlerden.")
+    if key_of(c) not in WEEKLY:
+        return "İzleyicilerden yüksek puan alıyor." if r >= 7.3 else ""
+    if tv:
         return "Bu hafta en çok izlenen dizilerden."
     g = set(c.get("genres") or [])
-    if r >= 8:
-        return "IMDb'de haftanın en yüksek puanlı filmlerinden."
     if r >= 7.3:
         return "İzleyicilerden yüksek puan alıyor."
     # True of the film, not a mood it may not have ("Keyifli bir akşam için ideal" said nothing).
@@ -716,23 +736,67 @@ def load_seen():
         return {}
 
 
-def season_start(tv_id, cache):
-    """The day the season now on air started (its first episode), or "" when TMDB does not say."""
-    if tv_id in cache:
-        return cache[tv_id]
-    day = ""
-    try:
-        d = tmdb(f"tv/{tv_id}", language="tr-TR")
-        last = d.get("last_episode_to_air") or {}
-        sn = last.get("season_number")
-        if sn and sn > 0:
-            for s in d.get("seasons") or []:
-                if s.get("season_number") == sn:
-                    day = s.get("air_date") or ""
-    except Exception:
-        pass
-    cache[tv_id] = day
-    return day
+def season_now(tv_id, cache):
+    """(day, number, home) of the season now on air: the day of its first episode and the platform
+    that makes the series ([home_of]); ("", 0, "") when TMDB does not say."""
+    if tv_id not in cache:
+        cache[tv_id] = ("", 0, "")
+        try:
+            d = tmdb_retry(f"tv/{tv_id}", language="tr-TR")
+            sn = (d.get("last_episode_to_air") or {}).get("season_number") or 0
+            day = next((s.get("air_date") or "" for s in d.get("seasons") or [] if sn and s.get("season_number") == sn), "")
+            cache[tv_id] = (day, sn, home_of(d.get("networks")))
+        except Exception:
+            pass
+    return cache[tv_id]
+
+
+def season_platforms(tv_id, number, cache):
+    """The platforms that have this very season in Turkey, as far as TMDB (JustWatch) knows."""
+    k = (tv_id, number)
+    if k not in cache:
+        cache[k] = set()
+        try:
+            r = tmdb_retry(f"tv/{tv_id}/season/{number}/watch/providers")
+            tr = (r.get("results") or {}).get("TR") or {}
+            cache[k] = {canonical_platform_name(p.get("provider_name") or "") for p in tr.get("flatrate") or []} - {""}
+        except Exception:
+            pass
+    return cache[k]
+
+
+# The channels whose series are a platform's own, by TMDB's name for them.
+CHANNELS = {
+    "netflix": "Netflix", "disney+": "Disney+", "prime video": "Prime Video", "amazon": "Prime Video",
+    "hbo": "HBO Max", "hbo max": "HBO Max", "blutv": "HBO Max", "apple tv+": "Apple TV+", "apple tv": "Apple TV+",
+    "tabii": "Tabii", "exxen": "Exxen", "gain": "Gain", "tod": "TOD", "tv+": "TV+", "puhutv": "puhutv", "mubi": "MUBI",
+}
+
+
+def home_of(networks):
+    """The platform that makes a series, from its channels on TMDB: there it is out the day it airs. "" for
+    a channel that is no platform in Turkey (ABC, BBC): where its next season will be is not known before."""
+    for n in networks or []:
+        name = (n.get("name") or "").strip().casefold()
+        # "Max" is also a Norwegian and an Australian channel.
+        found = CHANNELS.get(name) or ("HBO Max" if name == "max" and n.get("origin_country") in (None, "", "US") else "")
+        if found:
+            return found
+    return ""
+
+
+# {title key: the platforms whose catalogs have it now}, filled by platforms().
+ON = {}
+SHAKY_DAYS = 3  # a title missing from a catalog's read this long is still taken to be there
+
+
+def there(v, now):
+    """The day a title came to a platform by its memory [v] ("": there before LeXia looked), None when it is gone."""
+    if v.startswith("~"):
+        gone, v = v[1:].split("|", 1)
+        if gone < (datetime.date.fromisoformat(now) - datetime.timedelta(days=SHAKY_DAYS)).isoformat():
+            return None
+    return v.lstrip("?")
 
 
 CRAWL_PAGES = 500  # TMDB's own limit (10,000 a kind); Netflix has more films than 250 pages.
@@ -751,6 +815,17 @@ NETWORKS = {
     "Apple TV+": (("2552",), "apple"),
 }
 NETWORK_PAGES = 50
+
+# The other platforms' own channels: their catalogs come from JustWatch, which can be days late with a new
+# series (Harry Potter, HBO, 25 Aralık: on no list the next day). Only for what began in the last FRESH_DAYS;
+# after that JustWatch has the last word.
+FRESH_NETWORKS = {
+    "HBO Max": (("49", "3186"), "hbo"),
+    "Netflix": (("213",), "netflix"),
+    "Disney+": (("2739",), "disney"),
+    "Prime Video": (("1024",), "prime"),
+}
+FRESH_DAYS = 14
 
 
 # Each platform's channel logo on TMDB (a white-on-clear word mark), for the app's platform chips.
@@ -782,8 +857,8 @@ def find_networks(word):
     return sorted(found)
 
 
-def networks_of(pname):
-    ids, word = NETWORKS.get(pname, ((), ""))
+def networks_of(pname, channels=None):
+    ids, word = (NETWORKS if channels is None else channels).get(pname, ((), ""))
     ok = []
     for i in list(ids) + [x for x in FOUND_NETWORKS.get(pname, []) if x not in ids]:
         try:
@@ -794,7 +869,7 @@ def networks_of(pname):
                     NETWORK_LOGOS[pname] = d["logo_path"]
         except Exception:
             pass
-    if ids and not ok:
+    if ids and not ok and channels is None:
         found = find_networks(word)
         print(f"{pname}: kanal kimliği {'/'.join(ids)} artık bu adda değil; bulunan: {found or 'yok'}")
         FOUND_NETWORKS[pname] = found
@@ -897,7 +972,8 @@ def platforms(today):
     TMDB gives no addition dates, so every platform's whole catalog is read each day and a title is
     "added" on the first day it is in it (JustWatch's data, usually a day late). Returns
     (arrived, coming): coming are series announced to start (a new series of the platform, or a new
-    season of one on it) in the next 60 days, "added" being that day."""
+    season of its own) in the next 60 days, "added" being that day. Each says in "on" every platform
+    that has the title and since when: new to TV+ is not new to who has had it on Netflix for years."""
     provs = []
     for kind in ("movie", "tv"):
         try:
@@ -927,7 +1003,13 @@ def platforms(today):
         # The old memory came from a small sample: started again from the whole catalogs.
         seen_all = {"_v": SEEN_VERSION}
     FOUND_NETWORKS.update(seen_all.get("_nets") or {})
-    seasons = {}
+    fresh_from = day(today - datetime.timedelta(days=FRESH_DAYS))
+    shaky = day(today - datetime.timedelta(days=SHAKY_DAYS))
+    seasons, season_on = {}, {}
+    # When each season was first seen on a platform that does not make it; the first time, no day is known.
+    season_days = seen_all.get("_seasons")
+    seasons_known, season_days = season_days is not None, season_days or {}
+    told, told_seasons = {}, {}
     out, coming = [], []
     # A Turkish title often has no wide picture (or summary) on TMDB yet: its poster is enough
     # (the app shows a poster card then); others still need all three.
@@ -943,13 +1025,23 @@ def platforms(today):
                 found.update(got)
                 complete = complete and ok
         nets = networks_of(pname)
+        own = set()
         if nets:
             got, ok = crawl("tv", NETWORK_PAGES, with_networks=nets)
             for k, v in got.items():
                 # Not out yet: "Yakında", never "came today".
                 if (v[1].get("first_air_date") or "9999") <= now:
                     found.setdefault(k, v)
+                    own.add(k)
             complete = complete and ok
+        mine = networks_of(pname, FRESH_NETWORKS)
+        if mine:
+            got, ok = crawl("tv", 5, with_networks=mine, **{"first_air_date.gte": fresh_from, "first_air_date.lte": now})
+            for k, v in got.items():
+                found.setdefault(k, v)
+                own.add(k)
+            complete = complete and ok
+        channel = "|".join(x for x in (nets, mine) if x)
         print(f"{pname}: {len(found)} yapım{'' if complete else ' (eksik okundu)'}")
         if not found:
             continue
@@ -965,15 +1057,32 @@ def platforms(today):
             learning = first or now < day(datetime.date.fromisoformat(since) + datetime.timedelta(days=LEARN_DAYS))
             year_ago = day(today - datetime.timedelta(days=365))
             released = lambda k: (found[k][1].get("release_date") or found[k][1].get("first_air_date") or "")
+            fresh = {k for k in own if k not in seen}
             remember(seen, found, complete, now, learning, old=lambda k: released(k) < year_ago)
+            for k in fresh:
+                # Its own series: there since the day it began, whenever it is first read.
+                seen[k] = released(k) if window <= released(k) and not learning else ""
             if nets:
                 seen["_net"] = "1"
+            # A title that slipped out of a read (Netflix's was 157 short on 26 Aralık) keeps its place meanwhile.
+            for k, v in list(seen.items()):
+                if v.startswith("~") and v[1:11] >= shaky and window <= v[12:] <= now and k not in found:
+                    kind, i = k.split("-")
+                    try:
+                        m = tmdb_retry(f"{kind}/{i}", language="tr-TR")
+                        found[k] = (kind, dict(m, genre_ids=[g["id"] for g in m.get("genres") or []]))
+                    except Exception:
+                        pass
         got, announced = [], []
         for k, (kind, m) in found.items():
             if not usable(m):
                 continue
             added = seen.get(k, "")
-            c = info(m, kind)
+            if added.startswith("~"):
+                added = there(added, now) or ""
+            c = dict(info(m, kind), own=k in own)
+            if k in own and window <= c["release_date"] <= now:
+                added = c["release_date"]
             if c["release_date"] > now:
                 # In the catalog before its day (26 Aralık: a series of 6 Ocak "came yesterday").
                 if kind == "tv" and c["release_date"] <= ahead:
@@ -982,30 +1091,40 @@ def platforms(today):
             if added and added[0] not in "~?":
                 added = max(added, c["release_date"])
             if added and added[0] not in "~?" and window <= added <= now:
-                c["added"] = added
+                c["added"] = told[(pname, k)] = added
                 got.append(c)
             elif not added and window <= c["release_date"] <= now:
                 # Already there when LeXia began reading this catalog, and out lately: no day shown.
                 c["added"] = ""
                 got.append(c)
-        # Older series on the platform whose new season started lately.
+        # Older series on the platform whose new season started lately, and is there: its own, or a season
+        # TMDB says it has (26 Aralık: ABC's The Rookie was "Netflix'te" for its old seasons).
         res = []
-        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
+        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": channel}] if channel else []):
             try:
                 res += tmdb_retry("discover/tv", language="tr-TR", sort_by="popularity.desc",
                                   **{"air_date.gte": window, "air_date.lte": now}, **where)["results"]
             except Exception:
                 pass
         have = {(c["type"], c["id"]) for c in got}
-        for m in res[:30]:
+        for m in res[:40]:
             if not usable(m) or ("tv", m["id"]) in have:
                 continue
             have.add(("tv", m["id"]))
-            c = info(m, "tv")
-            start = season_start(c["id"], seasons)
-            if start and window <= start <= now and c["release_date"] < start:
-                c["added"], c["season_new"] = start, True
-                got.append(c)
+            c = dict(info(m, "tv"), season_new=True)
+            start, number, home = season_now(c["id"], seasons)
+            if not (start and window <= start <= now and c["release_date"] < start):
+                continue
+            if home == pname:
+                c["added"], c["own"] = start, True
+            elif pname in season_platforms(c["id"], number, season_on):
+                c["added"] = season_days.setdefault(f"{pname}|{c['id']}|{number}", now if seasons_known else "")
+                if c["added"] and c["added"] < window:
+                    continue
+            else:
+                continue
+            told_seasons.setdefault(c["id"], []).append({"p": pname, "d": c["added"]})
+            got.append(c)
         got.sort(key=lambda c: (c["added"], c["release_date"], c["popularity"]), reverse=True)
         # Turkish titles past the cut are kept too (up to 6 more each): they sank under the dated ones.
         tr = lambda c: c.get("lang") == "tr" or "TR" in (c.get("countries") or [])
@@ -1018,13 +1137,13 @@ def platforms(today):
         # Announced: new seasons of its series, and new series of the platform's own channel.
         soon = list(announced)
         res = []
-        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
+        for where in ([by_provider] if provider_ids else []) + ([{"with_networks": channel}] if channel else []):
             try:
                 res += tmdb_retry("discover/tv", language="tr-TR", sort_by="popularity.desc",
                                   **{"air_date.gte": tomorrow, "air_date.lte": ahead}, **where)["results"][:15]
             except Exception:
                 pass
-        networks = set(nets.split("|")) if nets else set()
+        networks = set(channel.split("|")) if channel else set()
         done = set()
         for m in res:
             if m["id"] in done:
@@ -1032,10 +1151,11 @@ def platforms(today):
             done.add(m["id"])
             start, number, d = upcoming_season(m["id"])
             for n in (d or {}).get("networks") or []:
-                if canonical_platform_name(n.get("name") or "") == pname or (n.get("name") or "").casefold() == pname.casefold():
+                if home_of([n]) == pname:
                     networks.add(str(n.get("id")))
-            if start and tomorrow <= start <= ahead and usable(m) and number > 1:
-                c = info(m, "tv")
+            # Only its maker's: another channel's season comes to a platform on a day nobody has told yet.
+            if start and tomorrow <= start <= ahead and usable(m) and number > 1 and home_of((d or {}).get("networks")) == pname:
+                c = dict(info(m, "tv"), own=True)
                 c["added"], c["season_new"], c["season"] = start, True, number
                 soon.append(c)
         if networks:
@@ -1047,13 +1167,27 @@ def platforms(today):
                 res = []
             for m in res[:10]:
                 if usable(m) and m.get("first_air_date") and all(c["id"] != m["id"] for c in announced):
-                    c = info(m, "tv")
+                    c = dict(info(m, "tv"), own=True)
                     c["added"] = m["first_air_date"]
                     soon.append(c)
         soon.sort(key=lambda c: (c["added"], -c["popularity"]))
         coming.extend(dict(c, provider=pname) for c in soon[:12])
     for pname in [p for p in seen_all if not p.startswith("_") and p not in TURKEY_PLATFORMS]:
         del seen_all[pname]
+    order = [p for p, _ in sorted(providers.items(), key=lambda item: (item[1]["priority"], item[0])) if p in seen_all]
+    ON.clear()
+    since = {}
+    for pname in order:
+        for k, v in seen_all[pname].items():
+            at = None if k.startswith("_") else there(v, now)
+            if at is not None:
+                ON.setdefault(k, []).append(pname)
+                since[(pname, k)] = told.get((pname, k), at)
+    for c in out:
+        c["on"] = told_seasons[c["id"]] if c.get("season_new") else [{"p": p, "d": since[(p, key_of(c))]} for p in ON.get(key_of(c), [])]
+    for c in coming:
+        c["on"] = [{"p": x["provider"], "d": x["added"]} for x in coming if key_of(x) == key_of(c)]
+    seen_all["_seasons"] = {k: v for k, v in season_days.items() if not v or v >= day(today - datetime.timedelta(days=400))}
     seen_all["_nets"] = {k: v for k, v in FOUND_NETWORKS.items() if v}
     if not seen_all["_nets"]:
         del seen_all["_nets"]
@@ -1260,16 +1394,35 @@ def digital_arrivals(dig, streaming, today, window):
     return out
 
 
+LISTED_DAYS = 10  # a title that came longer ago than this is no news, whenever it is listed
+
+
+def mark_listed(rows, old, today):
+    """Beside the day a title came to a platform ("d"), the day it came onto this list when that is later ("l"):
+    the bell tells a title for a few days, and one listed late was over before it was ever told."""
+    was = {}
+    for x in (old or {}).get("platforms") or []:
+        for o in x.get("on") or [{"p": x.get("provider"), "d": x.get("added")}]:
+            if o.get("d"):
+                was[(x.get("type"), x.get("id"), o.get("p"))] = o.get("l") or o["d"]
+    first = (datetime.date.fromisoformat(today) - datetime.timedelta(days=LISTED_DAYS)).isoformat()
+    for e in rows:
+        for o in e.get("on") or []:
+            day = was.get((e["type"], e["id"], o["p"]), today) if o["d"] >= first else ""
+            if day > o["d"]:
+                o["l"] = day
+
+
 def best_streaming(items, full):
-    """The platforms' new titles as the app reads them, with the day each came ("added")."""
-    out = []
-    seen = set()
+    """The platforms' new titles as the app reads them, each once: the platform it came to (its maker's,
+    else the first it came to), the day ("added"), and every platform that has it ("on")."""
+    same = {}
     for c in items:
-        key = (c["type"], c["id"])
-        if key in seen:
-            continue
-        seen.add(key)
-        e = dict(full(c), provider=c["provider"], added=c["added"])
+        same.setdefault((c["type"], c["id"]), []).append(c)
+    out = []
+    for group in same.values():
+        c = min(group, key=lambda x: (not x.get("own"), x["added"] or "9999"))
+        e = dict(full(c), provider=c["provider"], added=c["added"], on=c.get("on") or [{"p": c["provider"], "d": c["added"]}])
         if c.get("season_new"):
             e["season_new"] = True
         if c.get("season"):
@@ -1358,7 +1511,7 @@ def entry(c, names, full):
         "overview": c["overview"],
         "backdrop": c["backdrop"],
         "poster": c.get("poster") or "",
-        "reason": reason_of(c),
+        "reason": reason_of(c, c.get("release_date", ""), turkish_today()),
         "imdb": c.get("imdb") or 0,
         "tmdb": round(c.get("rating") or 0, 1),
         "year": c["year"],
@@ -1372,6 +1525,10 @@ def entry(c, names, full):
         del e["overview"]
         return e
     d = details_of(c)
+    if d.get("year"):
+        # The film's own year: asked for Turkey's releases, TMDB may give the day it came here instead.
+        e["year"] = d["year"]
+        e["meta"] = meta_of(dict(c, year=d["year"]))
     e["original_title"] = d.get("original_title", "")
     e["countries"] = d.get("countries", [])
     e["imdb_id"] = e["imdb_id"] or d.get("imdb_id", "")
@@ -1385,6 +1542,7 @@ def entry(c, names, full):
     if "based" in d:
         e["based"] = d["based"]
     e["release"] = d.get("release") or c.get("release_date", "")
+    e["reason"] = reason_of(c, e["release"], turkish_today())
     e["tagline"] = d.get("tagline", "")
     e["cert"] = d.get("cert", "")
     if d.get("next_ep"):
@@ -1406,6 +1564,15 @@ def entry(c, names, full):
 
 # Spare titles behind each Top 10: enrich.py puts them in for the ones its check takes off, then drops the rest.
 RESERVE = 5
+
+
+def load_list():
+    """The list as it went out last, or {}."""
+    try:
+        with open("pick.json", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
 
 
 def keep_netflix(out, today):
@@ -1437,6 +1604,7 @@ def main():
     for c in cands + shows:
         c["imdb"], c["votes"] = ratings.get(c["imdb_id"], (0, 0))
         c["genres"] = [names[g] for g in c["genre_ids"] if g in names]
+    WEEKLY.update(key_of(c) for c in cands + shows)
     picks = choose(cands)
     # Top 10: this week's most watched, in TMDB's trending order.
     top = [c for c in cands if c.get("poster")][:20]
@@ -1478,7 +1646,9 @@ def main():
     # Most watched means out: a film still coming to Turkey (TMDB's trending lists the much-awaited
     # ones too) stays out of it; the next ones in TMDB's order fill its place.
     top_films = [e for e in (full(c) for c in top) if not e.get("release") or e["release"] <= today]
-    top_shows = [full(c) for c in shows]
+    top_shows = [e for e in (full(c) for c in shows) if not e.get("release") or e["release"] <= today]
+    # The same for the rows of films to watch: TMDB's day may be the world's, Turkey's still ahead.
+    ready = lambda films: [e for e in (full(c) for c in films) if not e.get("release") or e["release"] <= today]
     out = {
         "date": now.strftime("%Y-%m-%d"),
         # Today's films are suggestions to watch: none whose Turkish release is still ahead
@@ -1493,7 +1663,7 @@ def main():
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
         # Each kind cut on its own: films first had all the places, series none (20 Aralık).
-        "local": [full(c) for c in local if c.get("type") == "movie"][:12] + [full(c) for c in local if c.get("type") == "tv"][:12],
+        "local": ready(c for c in local if c.get("type") == "movie")[:12] + ready(c for c in local if c.get("type") == "tv")[:12],
         # Coming out digitally in Turkey, with that date (the calendar shows them).
         # From a week back (Keşfet's "Dijitalde yeni ve yakında"); digital() already found each date.
         "digital": [dict(full(c), digital=c["digital"]) for c in dig if c.get("digital", "") >= week_ago][:30],
@@ -1505,12 +1675,13 @@ def main():
         "platform_logos": dict(sorted(NETWORK_LOGOS.items())),
         "soon": soon,
         # Only films worth seeing again: IMDb 6.5 or more (TMDB's score if IMDb has none yet).
-        "history": [dict(full(c), years=c["years"]) for c in history][:12],
+        # (The day is the world's: that is the one it was "today", Turkey's came weeks later.)
+        "history": [dict(full(c), years=c["years"], release=c["release_date"]) for c in history][:12],
         # IMDb is used when it exists; TMDB remains the fallback and every category keeps its real kind.
         "genres": [
-            {"name": name, "films": [full(c) for c in sorted(
+            {"name": name, "films": ready(sorted(
                 films, key=lambda c: (c.get("release_date") or c["year"], c.get("imdb") or c["rating"]), reverse=True
-            )]}
+            ))}
             for name, films in by_genre.items() if films
         ],
     }
@@ -1525,6 +1696,10 @@ def main():
         out["yerli_tv"] = yerli_tv(now, full)
     except Exception as e:
         print("Yerli TV hazırlanamadı:", e)
+    mark_listed(out["platforms"], load_list(), today)
+    listed = [x for _, films, _ in facts.rows_of(out) for x in films]
+    for line in facts.compare(listed, facts.imdb_facts({x.get("imdb_id") for x in listed})):
+        print("İkinci kaynak:", line)
     with open("pick.json", "w", encoding="utf-8") as f:
         # Compact: the TV downloads this file several times a day.
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
