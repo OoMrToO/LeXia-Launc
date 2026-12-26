@@ -17,7 +17,7 @@ internal object NuvioMeta {
     /** [ids] are tried in order ("tt…", then "tmdb:…"); empty when no add-on knows the series. */
     fun episodes(context: Context, ids: List<String>, addons: List<String>): List<MediaEpisode> = runBlocking {
         runCatching { LeXiaNuvio.setStremioAddons(context, addons) }
-        val meta = LeXiaNuvio.metaRepository(context)
+        val meta = LeXiaNuvio.rawMeta(context)
         for (id in ids) {
             val result = withTimeoutOrNull(20_000) {
                 meta.getMetaFromAllAddons("series", id).first { it !is NetworkResult.Loading }

@@ -1261,7 +1261,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
             if (season != null && episode != null) {
                 Text(
                     "$season. Sezon  ·  $episode. Bölüm" +
-                        (com.nuvio.tv.ui.screens.player.realEpisodeTitle(state.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
+                        (LeXiaEpisodeWords.name(season, episode, state.currentEpisodeTitle)?.let { "  ·  $it" } ?: ""),
                     style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

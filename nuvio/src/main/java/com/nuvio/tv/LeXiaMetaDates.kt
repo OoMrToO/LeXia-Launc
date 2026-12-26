@@ -34,11 +34,18 @@ object LeXiaMetaDates {
     }
 
     internal class Repository(private val inner: MetaRepository) : MetaRepository by inner {
-        private fun Flow<NetworkResult<Meta>>.fixed() = map { if (it is NetworkResult.Success) NetworkResult.Success(fix(it.data)) else it }
+        /** LeXia's own look at them: the names as the add-on wrote them, to be put into Turkish ([LeXiaEpisodeWords]). */
+        internal val raw: MetaRepository = object : MetaRepository by inner {
+            override fun getMetaFromAllAddons(type: String, id: String, sourceAddonBaseUrl: String?) =
+                inner.getMetaFromAllAddons(type, id, sourceAddonBaseUrl).map { if (it is NetworkResult.Success) NetworkResult.Success(fix(it.data)) else it }
+        }
+
+        private fun shown(meta: Meta) = LeXiaEpisodeWords.fix(fix(meta))
+        private fun Flow<NetworkResult<Meta>>.fixed() = map { if (it is NetworkResult.Success) NetworkResult.Success(shown(it.data)) else it }
         override fun getMeta(addonBaseUrl: String, type: String, id: String) = inner.getMeta(addonBaseUrl, type, id).fixed()
         override fun getMetaFromAllAddons(type: String, id: String, sourceAddonBaseUrl: String?) =
             inner.getMetaFromAllAddons(type, id, sourceAddonBaseUrl).fixed()
         override fun getMetaFromPrimaryAddon(type: String, id: String) = inner.getMetaFromPrimaryAddon(type, id).fixed()
-        override fun getCachedMeta(type: String, id: String): Meta? = inner.getCachedMeta(type, id)?.let { fix(it) }
+        override fun getCachedMeta(type: String, id: String): Meta? = inner.getCachedMeta(type, id)?.let { shown(it) }
     }
 }
