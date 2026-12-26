@@ -2236,9 +2236,9 @@ class DetailActivity : Activity() {
             val memory = SourceMemory(applicationContext)
             val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
             val langs = listOfNotNull(
-                "Türkçe dublaj".takeIf { all.any { it.tags.turkish == "Dublaj" } },
+                "Türkçe dublaj".takeIf { !film.turkishMade && all.any { it.tags.turkish == "Dublaj" } },
                 "Türkçe altyazılı".takeIf { all.any { it.tags.turkish == "Altyazılı" } },
-                "Orijinal".takeIf { all.any { it.tags.turkish.isEmpty() } }
+                "Orijinal".takeIf { all.any { (it.tags.turkish.isEmpty() && !it.tags.otherDub) || (film.turkishMade && it.tags.turkish == "Dublaj") } }
             )
             if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -2822,7 +2822,7 @@ class DetailActivity : Activity() {
             val t = s?.tags
             val bits = if (t == null || t.cinemaCopy) emptyList() else listOfNotNull(
                 QualityBadges.picture(t), QualityBadges.hdr(t),
-                QualityBadges.turkish(t.turkish == "Dublaj", t.turkish == "Altyazılı")
+                QualityBadges.turkish(t.turkish == "Dublaj" && !film.turkishMade, t.turkish == "Altyazılı")
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed || resumeShown != last) return@runOnUiThread
