@@ -319,15 +319,40 @@ object Backup {
         Thread { done(upload(ctx)) }.start()
     }
 
+    /** What Ayarlar says of the backup: that it goes on, or plainly that it does not. */
+    fun state(ctx: Context, now: Long = System.currentTimeMillis()): String {
+        if (code(ctx) == null) return "Yedek yok"
+        val at = lastAt(ctx)
+        val days = (now - at) / 86400_000L
+        return when {
+            at == 0L -> "Henüz yedeklenmedi"
+            days >= LATE_DAYS -> "$days gündür yedeklenmedi"
+            !whole(ctx) -> "İzlediklerin yedeklenemedi"
+            else -> "Yedekleniyor"
+        }
+    }
+
+    /** An unchanged list is sent once a week ([sync]): some days more than that is late. */
+    private const val LATE_DAYS = 10L
+
+    /** The last copy sent had everything in it; false when only the one without İzlediklerim was taken. */
+    fun whole(ctx: Context): Boolean = store(ctx).getBoolean("whole", true)
+
     /** Sends the lists now; true when the site kept them. */
     fun upload(ctx: Context): Boolean {
+        val code = code(ctx) ?: return false
+        return send(ctx) { Net.postText("$ENDPOINT?id=${id(code)}", it) }
+    }
+
+    /** [upload], with [post] taking the locked copy to its place. */
+    internal fun send(ctx: Context, post: (String) -> Boolean): Boolean {
         val code = code(ctx) ?: return false
         val prefs = Prefs(ctx)
         val text = payload(ctx, prefs)
         // The backup place may refuse a large copy: then everything but İzlediklerim goes.
-        val ok = Net.postText("$ENDPOINT?id=${id(code)}", lock(code, text)) ||
-            Net.postText("$ENDPOINT?id=${id(code)}", lock(code, payload(ctx, prefs, full = false)))
-        if (ok) store(ctx).edit().putString("sig", sig(text)).putLong("at", System.currentTimeMillis()).apply()
+        val all = post(lock(code, text))
+        val ok = all || post(lock(code, payload(ctx, prefs, full = false)))
+        if (ok) store(ctx).edit().putString("sig", sig(text)).putLong("at", System.currentTimeMillis()).putBoolean("whole", all).apply()
         return ok
     }
 

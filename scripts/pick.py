@@ -960,12 +960,19 @@ def platforms(today):
             remember(seen, found, complete, now, learning, old=lambda k: released(k) < year_ago)
             if nets:
                 seen["_net"] = "1"
-        got = []
+        got, announced = [], []
         for k, (kind, m) in found.items():
             if not usable(m):
                 continue
             added = seen.get(k, "")
             c = info(m, kind)
+            if c["release_date"] > now:
+                # In the catalog before its day (26 Aralık: a series of 6 Ocak "came yesterday").
+                if kind == "tv" and c["release_date"] <= ahead:
+                    announced.append(dict(c, added=c["release_date"]))
+                continue
+            if added and added[0] not in "~?":
+                added = max(added, c["release_date"])
             if added and added[0] not in "~?" and window <= added <= now:
                 c["added"] = added
                 got.append(c)
@@ -1001,7 +1008,7 @@ def platforms(today):
         out.extend(dict(c, provider=pname) for c in films + shows)
 
         # Announced: new seasons of its series, and new series of the platform's own channel.
-        soon = []
+        soon = list(announced)
         res = []
         for where in ([by_provider] if provider_ids else []) + ([{"with_networks": nets}] if nets else []):
             try:
@@ -1031,7 +1038,7 @@ def platforms(today):
             except Exception:
                 res = []
             for m in res[:10]:
-                if usable(m) and m.get("first_air_date"):
+                if usable(m) and m.get("first_air_date") and all(c["id"] != m["id"] for c in announced):
                     c = info(m, "tv")
                     c["added"] = m["first_air_date"]
                     soon.append(c)
@@ -1353,6 +1360,8 @@ def entry(c, names, full):
         "logo": "",
     }
     if not full:
+        # A similar title: the film page asks for its story when it opens. (They were 1,6 of the list's 4 MB.)
+        del e["overview"]
         return e
     d = details_of(c)
     e["original_title"] = d.get("original_title", "")

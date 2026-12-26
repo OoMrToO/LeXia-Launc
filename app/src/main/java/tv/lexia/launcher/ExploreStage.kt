@@ -373,7 +373,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, if (compact) titleBig * 44f / 64f else titleBig)
         val place = if (compact) LogoName.Place.LINE else LogoName.Place.PAGE
         meta.text = facts(p)
-        tell(p.overview)
+        val known = p.overview.ifBlank { Preload.better(p).overview }
+        tell(known)
+        if (known.isBlank() && p.id > 0) askStory(p)
         // Its logo is here already and only the size changes: it stays.
         val here = if (!fresh && logo.visibility == View.VISIBLE) Img.bitmapOf(logo) else null
         if (here != null) HomeLook.logo(logo, here, ui, place)
@@ -389,6 +391,23 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         tale = all
         HomeLook.story(story, all, ui.u(1000))
         story.visibility = if (all.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    /** "Benzer yapımlar" come without their story: it is asked for while the film stands here, and fades in. */
+    private fun askStory(p: Pick) {
+        Perf.fetch("story:${p.key}") {
+            if (current?.key != p.key) return@fetch
+            val came = Preload.story(p)
+            if (came.isBlank()) return@fetch
+            handler.post {
+                if (current?.key != p.key || activity.isDestroyed || tale.isNotBlank()) return@post
+                tell(came)
+                if (Fx.lite) return@post
+                story.animate().cancel()
+                story.alpha = 0f
+                story.animate().alpha(1f).setStartDelay(0).setDuration(260).start()
+            }
+        }
     }
 
     /** "2024 · 2 sa 12 dk · Bilim Kurgu, Macera · IMDb 8.1". */

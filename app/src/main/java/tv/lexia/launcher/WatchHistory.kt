@@ -68,10 +68,21 @@ internal class WatchHistory(context: Context) {
     private fun write(entries: List<Entry>) {
         TitleIds.remember(entries.map { it.pick })
         val a = JSONArray()
-        entries.sortedByDescending { it.playedAt }.take(MAX_TITLES).forEach { e ->
-            a.put(JSONObject().put("pick", e.pick.toJson()).put("played", e.playedAt).put("finished", e.finishedAt))
+        entries.sortedByDescending { it.playedAt }.forEachIndexed { i, e ->
+            a.put(JSONObject().put("pick", small(e.pick.toJson(), i)).put("played", e.playedAt).put("finished", e.finishedAt))
         }
         preferences.edit().putString(KEY_TITLES, a.toString()).apply()
+    }
+
+    /**
+     * No title is ever dropped (26 Aralık), so each takes little room: its similar
+     * titles, most of its page, without their stories, and for the [WITH_SIMILAR] played last only.
+     */
+    private fun small(pick: JSONObject, place: Int): JSONObject {
+        if (place >= WITH_SIMILAR) pick.remove("similar")
+        val similar = pick.optJSONArray("similar") ?: return pick
+        for (i in 0 until similar.length()) similar.optJSONObject(i)?.remove("overview")
+        return pick
     }
 
     /** [p] was started (or went on) now. */
@@ -88,7 +99,7 @@ internal class WatchHistory(context: Context) {
         val list = finishes()
         if (list.none { it.mediaKey == mediaKey && now - it.at < SAME_FINISH_MS }) {
             val a = JSONArray()
-            (list + Finish(p.key, mediaKey, now)).takeLast(MAX_FINISHES).forEach {
+            (list + Finish(p.key, mediaKey, now)).forEach {
                 a.put(JSONObject().put("key", it.key).put("media", it.mediaKey).put("at", it.at))
             }
             preferences.edit().putString(KEY_FINISHES, a.toString()).apply()
@@ -147,7 +158,7 @@ internal class WatchHistory(context: Context) {
         }
         if (added.isEmpty()) return@synchronized
         val a = JSONArray()
-        (list + added).sortedBy { it.at }.takeLast(MAX_FINISHES).forEach {
+        (list + added).sortedBy { it.at }.forEach {
             a.put(JSONObject().put("key", it.key).put("media", it.mediaKey).put("at", it.at))
         }
         preferences.edit().putString(KEY_FINISHES, a.toString()).commit()
@@ -174,8 +185,7 @@ internal class WatchHistory(context: Context) {
                 if (same.size == 1) same[0]
                 else Entry(same.maxByOrNull { it.playedAt }!!.pick, same.maxOf { it.playedAt }, same.maxOf { it.finishedAt })
             }
-        private const val MAX_TITLES = 300
-        private const val MAX_FINISHES = 2000
+        private const val WITH_SIMILAR = 300
         /** One finish counted per film or episode within a day (the player may report twice). */
         private const val SAME_FINISH_MS = 24 * 60 * 60 * 1000L
         private val LOCK = Any()

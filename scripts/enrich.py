@@ -539,11 +539,13 @@ TOP_ROWS = ("top10", "top10tv")
 TOP_SIZE = 10
 OUT_ROWS = ("top10", "top10tv", "picks")  # pick.py lets nothing unreleased in; checked again here
 BANDS = ["Genel", "7+", "13+", "16+", "18+"]
+DOUBT_DAYS = 7  # a title taken off is asked about again after this long: a wrong answer is not for good
 CHECK_BATCH = 40
 CHECK_PROMPT = """Sen bir Türk film ve dizi editörüsün; bir TV ana ekranının satırlarını her sabah denetliyorsun.
 Sana JSON listesi halinde yapımlar veriliyor; her birinde bulunduğu satırın anlamı ("row") var. Bugün: {today}.
 Her yapım için (aynı "id" ile) şunları döndür:
 - "fits": Yapım bu satıra uyuyor mu (true/false). Satırın anlamına aykırıysa false: ör. en çok izlenenlerde henüz çıkmamış film, dizi satırında film, yerli satırında yabancı yapım, yakında satırında yıllar önce çıkmış yapım.
+  "kind" (film ya da dizi) kesindir: türü yüzünden false deme. "coming" varsa yapımın o sezonu ya da kendisi o gün gelecek; eski bir dizinin yeni sezonu da yakında satırına uyar.
 - "sure": "fits" false ise bundan gerçekten emin misin (true/false). Bilmediğin, yeni ya da az tanınan yapımlarda false.
 - "reason": "fits" false ise en çok 6 kelimelik neden; değilse boş.
 - "cert": Verilen yaş sınırı açıkça düşükse (ör. korku ya da yoğun şiddet filmine "Genel") doğru bant: {bands}. Doğruysa ya da emin değilsen boş.
@@ -564,8 +566,30 @@ CHECK_SCHEMA = {
 }
 
 
+def turkish_day(at=None):
+    """Today in Turkey: the night run is still on yesterday in UTC."""
+    return ((at or datetime.datetime.now(datetime.timezone.utc)) + datetime.timedelta(hours=3)).date()
+
+
+def doubted(v, today):
+    """A title said not to belong, a week ago or more (or before the day was written down)."""
+    cut = (datetime.date.fromisoformat(today) - datetime.timedelta(days=DOUBT_DAYS)).isoformat()
+    return v.get("ok") is False and v.get("on", "") <= cut
+
+
+def mistaken(row, x, why, today):
+    """What Gemini said against [x] is not so: its kind and its day in "Yakında" are known from TMDB."""
+    other = r"\bfilm" if kid(x).startswith("tv:") else r"\bdizi"
+    return bool(re.search(other, why.casefold())) or (row == "platform_soon" and (x.get("added") or "") > today)
+
+
+def coming(x):
+    """"9. sezon, 2027-01-06" for a title on its way to a platform."""
+    return ", ".join(([f'{x["season"]}. sezon'] if x.get("season") else []) + [x["added"]])
+
+
 def check(d, cache, today, ask=True):
-    """Asks Gemini once per title and row whether it belongs there; the answer is kept for 90 days."""
+    """Asks Gemini whether each title belongs on its row; a yes is kept for 90 days, a no asked again after a week."""
     want = []
     for row in ROWS:
         for x in d.get(row) or []:
@@ -573,12 +597,13 @@ def check(d, cache, today, ask=True):
                 k = f"chk:{row}:{kid(x)}"
                 if k in cache:
                     cache[k]["seen"] = today
-                else:
+                if k not in cache or doubted(cache[k], today):
                     want.append((k, row, x))
     asked = 0
     for i in range(0, len(want) if ask else 0, CHECK_BATCH):
         part = want[i:i + CHECK_BATCH]
-        rows = [{"id": k, "row": ROWS[row], "kind": "dizi" if kid(x).startswith("tv:") else "film",
+        rows = [{**({"coming": coming(x)} if row == "platform_soon" and x.get("added") else {}),
+                 "id": k, "row": ROWS[row], "kind": "dizi" if kid(x).startswith("tv:") else "film",
                  "title": x.get("title", ""), "original_title": x.get("original_title", ""),
                  "release": x.get("release", "") or x.get("year", ""), "genres": x.get("genres") or [],
                  "countries": x.get("countries") or [], "cert": x.get("cert", ""),
@@ -598,7 +623,7 @@ def check(d, cache, today, ask=True):
                 continue
             out = a.get("fits") is False and a.get("sure") is True
             cache[k] = {"ok": not out, "why": short(a.get("reason"), 60) if out else "",
-                        "c": a.get("cert") if a.get("cert") in BANDS else "", "seen": today}
+                        "c": a.get("cert") if a.get("cert") in BANDS else "", "seen": today, "on": today}
             asked += 1
     return asked
 
@@ -637,7 +662,8 @@ def apply_check(d, cache, today):
             late = row in OUT_ROWS and (x.get("release") or "") > today
             wrong_kind = (row == "top10" and kid(x).startswith("tv:")) or (row == "top10tv" and kid(x).startswith("movie:"))
             # At most 2 per row on Gemini's word alone, and a row keeps at least 6 titles.
-            if late or wrong_kind or (v.get("ok") is False and drops < 2 and len(films) - drops > 6):
+            no = v.get("ok") is False and not mistaken(row, x, v.get("why", ""), today)
+            if late or wrong_kind or (no and drops < 2 and len(films) - drops > 6):
                 drops += 0 if (late or wrong_kind) else 1
                 gone.append(f'{row}: {x.get("title", "")} ({"çıkmamış" if late else "tür yanlış" if wrong_kind else v.get("why", "")})')
                 continue
@@ -681,7 +707,7 @@ def save(path, data):
 
 
 def main():
-    today = datetime.date.today().isoformat()
+    today = turkish_day().isoformat()
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
     take_reserves(d)
@@ -704,7 +730,7 @@ def main():
         print("GEMINI_KEY yok: yalnızca TMDB düzeltmeleri.")
     applied = apply(d, cache)
     looks = apply_looks(d, cache)
-    cut = (datetime.date.today() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
+    cut = (turkish_day() - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     cache = {k: v for k, v in cache.items() if v.get("seen", "") >= cut}
     save(CACHE, cache)
     # The TV's copy: today's titles only, without the bookkeeping.
