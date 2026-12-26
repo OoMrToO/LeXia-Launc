@@ -85,6 +85,12 @@ class Pick(
 ) {
     val isSeries: Boolean get() = kind == "tv"
 
+    /**
+     * Made in Turkey alone: it speaks Turkish by itself, so nothing about it is "dublaj". With other
+     * countries beside it the sound may be another language's; unknown countries are not guessed.
+     */
+    val turkishMade: Boolean get() = countries.isNotEmpty() && countries.all { it == "TR" }
+
     private val givenBackdrop = backdrop
     private val givenLogo = logo
 

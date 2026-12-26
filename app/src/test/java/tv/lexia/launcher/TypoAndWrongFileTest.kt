@@ -45,4 +45,24 @@ class TypoAndWrongFileTest {
         assertTrue(WrongFile.isWrong("Dune.Prophecy.S01E01.mkv", "tt1160419", "Dune", "2021"))
         assertFalse(WrongFile.isWrong("Dune 4K HDR", "tt1160419", "Dune", "2021"))
     }
+
+    /** "1920x1080" is a picture size, not a film of 1920: the right film was left out (26 Aralık). */
+    @Test
+    fun aPictureSizeIsNotAYear() {
+        assertFalse(WrongFile.isWrong("Dune 1920x1080 WEB-DL.mkv", "tt1160419", "Dune", "2021"))
+        assertFalse(WrongFile.isWrong("Dune 1920 x 800.mkv", "tt1160419", "Dune", "2021"))
+        assertFalse(WrongFile.isWrong("Dune 1080x1920.mkv", "tt1160419", "Dune", "2021"))
+        assertTrue(WrongFile.isWrong("Dune 1984 1920x1080.mkv", "tt1160419", "Dune", "2021"))
+    }
+
+    /** One file with several episodes ("S02E04-06") holds each of them. */
+    @Test
+    fun aFileOfSeveralEpisodesHoldsEach() {
+        val key = "tt0903747:2:5"
+        assertFalse(WrongFile.isWrong("Breaking.Bad.S02E04-05.1080p.mkv", key, "Breaking Bad", "2008"))
+        assertFalse(WrongFile.isWrong("Breaking.Bad.S02E04-E06.1080p.mkv", key, "Breaking Bad", "2008"))
+        assertTrue(WrongFile.isWrong("Breaking.Bad.S02E06-07.mkv", key, "Breaking Bad", "2008"))
+        assertTrue(WrongFile.isWrong("Breaking.Bad.S02E04-720p.mkv", key, "Breaking Bad", "2008"))
+        assertTrue(WrongFile.isWrong("Breaking.Bad.S02E04-1080p.mkv", key, "Breaking Bad", "2008"))
+    }
 }
