@@ -355,6 +355,14 @@ def based_on(d):
     return [kind for kind, words in BASED.items() if names & words]
 
 
+def back_again(world, turkey):
+    """Turkey's day ([turkey]) is an old film's return to cinemas: it was out in the world over two years before."""
+    try:
+        return (datetime.date.fromisoformat(turkey) - datetime.date.fromisoformat(world)).days > 730
+    except ValueError:
+        return False
+
+
 def details_of(c):
     """Runtime, tagline, director, cast and similar films for the detail page."""
     try:
@@ -383,7 +391,7 @@ def details_of(c):
     for r in (d.get("release_dates") or {}).get("results") or []:
         if r.get("iso_3166_1") == "TR":
             dates = sorted(x.get("release_date", "")[:10] for x in r.get("release_dates") or [] if x.get("type") in (2, 3))
-            if dates:
+            if dates and not back_again(d.get("release_date") or "", dates[0]):
                 release = dates[0]
     # Where it streams in Turkey with a subscription ("Nerede izlenir"); names as people know them.
     tr_watch = ((d.get("watch/providers") or {}).get("results") or {}).get("TR") or {}
@@ -1480,7 +1488,8 @@ def main():
         "top10tv": top_shows[:10],
         "top10_more": top_films[10:10 + RESERVE],
         "top10tv_more": top_shows[10:10 + RESERVE],
-        "cinema": [full(c) for c in playing],
+        # (An old film back in cinemas: the day of its return here, its first day in the other lists.)
+        "cinema": [dict(full(c), release=c["release_date"]) for c in playing],
         # New on streaming platforms in Turkey, with the platform's name.
         # Turkish films and series: IMDb 6.0 or more (local titles score lower abroad), at most 12.
         # Each kind cut on its own: films first had all the places, series none (20 Aralık).

@@ -255,6 +255,25 @@ class PickMetadataTest(unittest.TestCase):
         arrived, coming = self.platforms_on("2026-12-26", show, {"tv-7": "2026-12-25"})
         self.assertEqual((["2026-12-25"], []), ([c["added"] for c in arrived], coming))
 
+    def release_of(self, world, turkey, c=None):
+        """What the list says of a film out in the world on [world] and in Turkey's cinemas on [turkey]."""
+        c = c or pick.info({"id": 744, "title": "Film", "release_date": world}, "movie")
+        rows = [{"iso_3166_1": "TR", "release_dates": [{"type": 3, "release_date": f"{turkey}T00:00:00.000Z"}]}]
+        with patch.object(pick, "tmdb", return_value={"release_date": world, "release_dates": {"results": rows}}), \
+                patch.object(pick, "trailers_of", return_value=[]), patch.object(pick, "logo_of", return_value=""):
+            return pick.entry(c, {}, True)["release"]
+
+    def test_an_old_film_back_in_cinemas_is_not_new(self):
+        # 26 Aralık (TV): Top Gun (1986) stood first in "Yeni çıkanlar"; TMDB's only Turkish day is its return, 15 Mayıs 2026.
+        self.assertEqual("1986-05-16", self.release_of("1986-05-16", "2026-05-15"))
+        self.assertEqual("2022-08-11", self.release_of("2022-08-11", "2026-10-09"))
+        # One that came to Turkey later than elsewhere keeps its Turkish day.
+        self.assertEqual("2026-05-22", self.release_of("2025-09-04", "2026-05-22"))
+        self.assertEqual("2003-02-28", self.release_of("2002-05-24", "2003-02-28"))
+        # In cinemas now, or on its way there, the day is that of the return.
+        back = dict(pick.info({"id": 744, "title": "Film", "release_date": "1986-05-16"}, "movie"), release_date="2027-01-15")
+        self.assertEqual("2027-01-15", self.release_of("1986-05-16", "2027-01-15", back))
+
     def test_similar_titles_come_without_their_story(self):
         # They were 1,6 of the list's 4 MB; the film page asks for the story when it opens.
         near = {"id": 9, "title": "Benzer", "overview": "Uzun bir özet.", "backdrop_path": "/b.jpg", "poster_path": "/p.jpg", "release_date": "2020-01-01"}
