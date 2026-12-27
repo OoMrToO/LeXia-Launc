@@ -774,6 +774,10 @@ internal object TmdbDiscover {
     /** The marks of titles kept from before, looked over once ([Logos.putRight]). Slow. */
     internal fun putLogosRight(prefs: Prefs, titles: List<Pick>, going: () -> Boolean) = Logos.putRight(prefs, titles, going = going, ask = ::get)
 
+    /** Only the Turkish name of a title. Slow. */
+    fun name(kind: String, id: Int): String? =
+        get("$kind/$id", emptyMap())?.let { o -> o.optString(if (kind == "tv") "name" else "title").takeIf { it.isNotBlank() } }
+
     fun complete(p: Pick): Pick? {
         if (p.id <= 0) return null
         val kind = if (p.isSeries) "tv" else "movie"

@@ -91,4 +91,55 @@ class LeaveTest {
         assertFalse(keys.onKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE), null))
         assertFalse(keys.onKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP), null))
     }
+
+    // ---------- The five forgotten ones (27 Aralık) ----------
+
+    @Test fun theListOfWhatWasNotLiked() {
+        val prefs = Prefs(app)
+        val store = MediaPlaybackStore(app)
+        val p = film()
+        store.saveLastPlayed(p.key, p.imdbId, 40 * min)
+        // Turned down before names were kept: one in Listem, one the catalogue knows, one nobody does.
+        val listed = Pick.from(p.toJson().put("title", "Listedeki").put("backdrop", "/l.jpg").put("id", 990_002).put("imdb_id", "tt990002"))
+        val asked = Pick.from(p.toJson().put("title", "Sorulan").put("backdrop", "/s.jpg").put("id", 990_003).put("imdb_id", "tt990003"))
+        prefs.watchlist = listOf(listed)
+        TitleIds.init(app)
+        TitleIds.remember(asked)
+        prefs.disliked = mapOf(listed.key to listOf("Dram"), asked.key to listOf("Dram"), "/yok.jpg" to listOf("Korku"))
+        Leave.go(prefs, store, p)
+        val asks = ArrayList<Int>()
+        val all = Leave.all(app) { _, id -> asks += id; if (id == 990_003) "Sorulan" else null }
+        assertEquals(listOf("Sıkıcı Film", "Adı bulunamadı  ·  Korku", "Sorulan", "Listedeki"), all.map { it.second })
+        Leave.all(app) { _, id -> asks += id; null }
+        assertEquals("asked once", listOf(990_003), asks)
+
+        Leave.again(prefs, store, all[0].first)
+        assertFalse(p.key in prefs.disliked)
+        assertFalse("half way again", store.isLeft(p.key))
+        assertEquals(3, Leave.all(app) { _, _ -> null }.size)
+    }
+
+    @Test fun thePlayKeyIsOurs_unlessAnotherAppsMusicPlays() {
+        val play = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
+        assertTrue(PlayKey.mine(app, play, false))
+        assertFalse(PlayKey.mine(app, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT), false))
+        shadowOf(am).setIsMusicActive(true)
+        assertFalse("the music's", PlayKey.mine(app, play, false))
+        assertTrue("LeXia's own trailer is what is heard", PlayKey.mine(app, play, true))
+        shadowOf(am).setIsMusicActive(false)
+    }
+
+    @Test fun theHeadphonesGone_untilAKey() {
+        Unplugged.init(app)
+        var told = 0
+        val ear = { told++; Unit }
+        Unplugged.follow(ear)
+        app.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, told)
+        assertTrue(Unplugged.quiet)
+        Unplugged.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+        assertFalse(Unplugged.quiet)
+        Unplugged.unfollow(ear)
+    }
 }

@@ -107,6 +107,10 @@ internal object TitleIds {
         prefs?.edit()?.putString("ids", o.toString())?.apply()
     }
 
+    /** The film catalogue's number of the title kept under [key] ("movie" or "tv"); null when it is not known. */
+    fun numberOf(key: String): Pair<String, Int>? =
+        tmdbOf[key]?.let { t -> t.substringAfter(':').toIntOrNull()?.let { t.substringBefore(':') to it } }
+
     /** Tests: back to knowing nothing (as on a TV before [init]). */
     internal fun forget(): Unit = synchronized(LOCK) {
         keys.clear()
@@ -196,7 +200,11 @@ internal object TitleIds {
         if (newLiked.isNotEmpty()) prefs.liked = liked + newLiked
         val disliked = prefs.disliked
         val newDisliked = joined.filter { it.first in disliked && it.second !in disliked }.associate { it.second to disliked.getValue(it.first) }
-        if (newDisliked.isNotEmpty()) prefs.disliked = disliked + newDisliked
+        if (newDisliked.isNotEmpty()) {
+            val names = prefs.dislikedNames
+            prefs.dislikedNames = names + joined.filter { it.second in newDisliked && it.first in names }.associate { it.second to names.getValue(it.first) }
+            prefs.disliked = disliked + newDisliked
+        }
         // "Biriktir", and what was taken out of "Yarım kalanlar" (the later of the two dates).
         val batch = prefs.batchSeries
         val newBatch = joined.filter { it.first in batch && it.second !in batch }.map { it.second }

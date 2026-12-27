@@ -300,6 +300,47 @@ class TrailerLinesTest {
         stage.release()
     }
 
+    /** The headphones gone (27 Aralık): no trailer goes on aloud on the TV's own speakers. */
+    @Test fun withoutTheHeadphonesItGoesSilent() {
+        val t = hero(pick("AAAAAAAAAE1" to "Türkçe dublaj fragman")) { sound = true }
+        t.plays(source("Deneme | Türkçe Dublajlı Fragman", own, heard))
+        assertTrue(until(20_000) { t.active && t.field<ExoPlayer?>("player")?.isPlaying == true })
+        // Its sound comes after a few seconds; the test's film is shorter.
+        t.setHeard(true)
+        assertTrue("heard", until(3_000) { t.heard })
+        Unplugged.gone()
+        assertTrue("silent", until(2_000) { !t.heard })
+        assertFalse("the next one too", t.sound)
+        Unplugged.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+        assertTrue("somebody is there", t.sound)
+        t.stop()
+    }
+
+    @Test fun theTrailerPageWaitsThen() = page(pick("AAAAAAAAAE2" to "Orijinal fragman")) { page ->
+        page.call("playNative", source("F1 | Official Trailer", own), 0)
+        assertTrue(until(20_000) { page.field<ExoPlayer>("exo").isPlaying })
+        Unplugged.gone()
+        assertTrue("paused", until(3_000) { !page.field<ExoPlayer>("exo").playWhenReady })
+        Unplugged.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+    }
+
+    /** OK on the screensaver over another page opens the film its trailer is of, as the home screen's own. */
+    @Test fun okOnTheScreensaversTrailerOpensTheFilm() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Prefs(app).apply { saverStyle = "trailers"; saverSound = 1 }
+        fun ok(shows: Boolean): Intent? {
+            PageSaver.films = listOf(pick("AAAAAAAAAE3" to "Orijinal fragman", backdrop = "/b.jpg"))
+            val screen = Robolectric.buildActivity(SaverActivity::class.java).setup()
+            val page = screen.get()
+            if (shows) page.field<HeroTrailer?>("trailer")!!.onShowing!!(true)
+            page.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+            assertTrue("it ends", page.isFinishing)
+            return shadowOf(page).nextStartedActivity.also { screen.pause().stop().destroy() }
+        }
+        assertEquals(DetailActivity::class.java.name, ok(shows = true)?.component?.className)
+        assertEquals("a picture: it only wakes", null, ok(shows = false))
+    }
+
     // ---------- The trailer page ----------
 
     private fun page(film: Pick, test: (TrailerActivity) -> Unit) {
