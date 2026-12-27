@@ -179,6 +179,9 @@ class LeXiaPlayerActivity : ComponentActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         // What the "Görüntü" fits do, for the player's words and [FitScreen].
         com.nuvio.tv.ui.screens.player.LeXiaPictureFit.attach(this)
+        val title = arguments["contentId"].orEmpty()
+        val app = applicationContext
+        com.nuvio.tv.ui.screens.player.LeXiaPictureFit.onShape = { full -> Thread { LeXiaFitRate.learn(app, title, full) }.start() }
     }
 
     /**
@@ -819,6 +822,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     // Only while the player is the page in front ([onPause] lets go).
                     wifi.hold(fourK && LeXiaCinema.playing)
                     if (!fourK) return@LaunchedEffect
+                    // Zoomed from its start it stays at the TV's usual mode ([LeXiaFitRate]): the 4K one comes with "Sığdır".
+                    val title = intent.getStringExtra("contentId").orEmpty()
+                    val mode = viewModel.uiState.value.aspectMode
+                    if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaFitRate.zooms(applicationContext, title, mode) }) {
+                        val plain = com.nuvio.tv.ui.screens.player.AspectMode.ORIGINAL
+                        do {
+                            viewModel.uiState.first { it.aspectMode == plain }
+                            kotlinx.coroutines.delay(com.nuvio.tv.ui.screens.player.LeXiaFitScreen.BACK_AFTER_MS)
+                        } while (viewModel.uiState.value.aspectMode != plain)
+                    }
                     // The film waits while the screen changes: starting in the middle of it, the
                     // picture froze and the sound broke up (TV, 22 Aralık).
                     val hold = LeXiaHold { LeXiaCinema.playing && !viewModel.controller.userPausedManually }

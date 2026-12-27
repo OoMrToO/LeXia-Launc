@@ -387,8 +387,11 @@ class PlayerKeysTest {
         fun says(w: String) = st.texts().any { w in it.first }
         st.key(RIGHT)
         assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Çalışmıyor") && says("Ses çıkışı") })
-        assertTrue("${st.soundWork()}", st.soundWork().none { "SoundCharacter" in it })
+        // The two that are for the TV's own speakers; the film's kind and the hall go on with a stereo film's sound.
+        fun two() = com.nuvio.tv.LeXiaSoundCharacter.speaker to (com.nuvio.tv.LeXiaSoundCharacter.voiceDb > 0)
+        assertEquals(false to false, two())
         go("Ses çıkışı"); st.key(RIGHT)
+        assertTrue("${two()}", st.until(4000) { two() == (true to true) })
         assertTrue("not heard: ${st.soundWork()}", st.until(4000) { st.soundWork().any { "SoundCharacter" in it } })
         assertTrue("${st.texts().map { it.first }}", st.until(4000) { says("Ayarlar bu filmde çalışıyor") })
         // Said by the viewer, so its line stays, to be taken back.
@@ -478,18 +481,19 @@ class PlayerKeysTest {
         assertFalse(over(), "altyazı penceresi" in over() || "ses paneli" in over())
     }
 
-    /** Each fit of the picture by its name, the one chosen on at once; ◀ and Geri go back. */
+    /** Each fit that changes this film by its name (the two that were always another's twin have no line), the one chosen on at once; ◀ and Geri go back. */
     @Test fun thePicturesFitsWork() {
         other("Görüntü"); st.key(OK); st.step(400)
         val first = st.chosen().substringBefore(" |")
         val names = ArrayList<String>()
-        repeat(7) {
+        repeat(5) {
             names += st.chosen().substringBefore(" |")
             st.key(OK); st.step(200)
             assertTrue("${names.last()} is not ticked: ${st.chosen()}", st.chosen().contains("Seçili"))
             st.key(DOWN); st.step(150)
         }
-        assertEquals("$names", 7, names.toSet().size)
+        assertEquals(listOf("Sığdır (Orijinal)", "Kırp", "Genişlet", "Hafif Yakınlaştırma", "Sinema Yakınlaştırma"), names)
+        assertTrue("the list goes on: ${st.chosen()}", st.chosen().startsWith("Sinema Yakınlaştırma"))
         assertEquals("Sığdır (Orijinal)", first)
         st.key(LEFT); st.step(400)
         assertTrue(st.chosen(), st.chosen().startsWith("Hız"))
