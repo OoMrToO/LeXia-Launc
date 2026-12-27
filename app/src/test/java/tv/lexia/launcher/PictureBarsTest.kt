@@ -117,8 +117,36 @@ class PictureBarsTest {
         s.event(com.nuvio.tv.ui.screens.player.PlayerEvent.OnPlayPause)
         assertTrue(drawUntil { s.now.isPlaying && LeXiaPictureFit.sameAsBefore.value })
         assertTrue("${size()}", near(size(), 1920 to 1080))
-        com.nuvio.tv.LeXiaNuvio.setAspectMode(app, AspectMode.ORIGINAL.name)
+        // It has no bars: known the next time it opens.
+        assertTrue(s.until(5_000) { !com.nuvio.tv.LeXiaFitRate.zooms(app, "tt0000001", AspectMode.FULL_SCREEN) })
     }
+
+    /**
+     * The screen went dark twice as a film with a fit of its own began: to the film's rate, and back for the fit. One
+     * that opens zoomed leaves the screen alone; the setting in Ayarlar stays as it is.
+     */
+    private fun rate(kept: AspectMode, full: Boolean): String {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        com.nuvio.tv.LeXiaNuvio.setAspectMode(app, kept.name)
+        if (full) com.nuvio.tv.LeXiaFitRate.learn(app, "tt0000001", true)
+        open(if (full) 1f else 0.744f)
+        assertEquals(kept, stage.now.aspectMode)
+        // Not asked from here: the player writes its settings on this very thread.
+        val asked = java.util.concurrent.CompletableFuture.supplyAsync { com.nuvio.tv.LeXiaNuvio.frameRateMatching(app) }
+        assertTrue("the settings never answered", stage.until(10_000) { asked.isDone })
+        assertTrue("the setting itself changed", asked.get())
+        return stage.now.frameRateMatchingMode.name
+    }
+
+    @Test fun aPlainFilmHasItsRate() = assertEquals("START_STOP", rate(AspectMode.ORIGINAL, full = false))
+    @Test fun aZoomLeavesTheScreen() = assertEquals("OFF", rate(AspectMode.CINEMA_ZOOM, full = true))
+    @Test fun aFillLeavesTheScreen() {
+        assertEquals("OFF", rate(AspectMode.FULL_SCREEN, full = false))
+        assertTrue("never filled: ${size()}", drawUntil { near(size(), 2581 to 1452) })
+    }
+
+    /** Nothing to fill in this one: "Kırp" changes nothing, "Sinema akıcılığı" stays. */
+    @Test fun aFullFilmKeepsItsRate() = assertEquals("START_STOP", rate(AspectMode.FULL_SCREEN, full = true))
 
     /** A TV that does not let the film be seen: the usual cinema film is taken, "Kırp" still does something. */
     @Test fun aTvThatShowsNothing() {

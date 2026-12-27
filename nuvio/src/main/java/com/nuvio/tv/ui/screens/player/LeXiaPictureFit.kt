@@ -53,6 +53,9 @@ object LeXiaPictureFit {
     /** The film is known to have no black bars at all. */
     val full = androidx.compose.runtime.mutableStateOf(false)
 
+    /** Told once the film's shape is known (and again when it turns out another): whether it fills the screen as it is. */
+    @Volatile var onShape: ((full: Boolean) -> Unit)? = null
+
     /** "Diğer" is open: the film's bars are read, for the list of fits to know which of them change this film. */
     @Volatile internal var listOpen = false
 
@@ -89,7 +92,7 @@ object LeXiaPictureFit {
     private val TWINS: Set<AspectMode> get() = setOf(AspectMode.VERTICAL_STRETCH, AspectMode.HORIZONTAL_STRETCH)
 
     /** The fits that depend on the film's shape. */
-    private fun shaped(mode: AspectMode) = when (mode) {
+    internal fun shaped(mode: AspectMode) = when (mode) {
         AspectMode.FULL_SCREEN, AspectMode.STRETCH, AspectMode.VERTICAL_STRETCH, AspectMode.HORIZONTAL_STRETCH -> true
         AspectMode.ORIGINAL, AspectMode.SLIGHT_ZOOM, AspectMode.CINEMA_ZOOM -> false
     }
@@ -128,6 +131,7 @@ object LeXiaPictureFit {
         var refused = 0
         var empty = 0
         var lit = false
+        var told: Boolean? = null
         /** When the shape was first known. */
         var knownAt = 0L
 
@@ -196,6 +200,10 @@ object LeXiaPictureFit {
             sameAsBefore.value = shaped(mode) && !changes && own != null
             full.value = ways != null && !film.unseen && ways.none(::shaped)
             able = ways ?: (AspectMode.entries.toSet() - TWINS)
+            if (ways != null && !film.unseen && film.told != full.value) {
+                film.told = full.value
+                onShape?.invoke(full.value)
+            }
         }
 
         private fun bars(own: LeXiaInside?) = when {

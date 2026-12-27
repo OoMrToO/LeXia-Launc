@@ -369,8 +369,6 @@ class Prefs(ctx: Context) {
     var playHall: Boolean get() = bool("playHall", playSpeakerMode && playSoundCharacter); set(v) = putBool("playHall", v)
     /** "Ses çıkışı" (26 Aralık): "" as the TV tells, "speaker" the TV's own speakers whatever it tells (read by `LeXiaSoundPath`). */
     var playSoundOut: String get() = str("playSoundOut"); set(v) = putStr("playSoundOut", v)
-    /** "Görüntüyü sabitle": the fit (an AspectMode's name) every film opens with; "": each film its own. */
-    var playFit: String get() = str("playFit"); set(v) = putStr("playFit", v)
     /** "Oynat" starts the most fitting source by itself; the source list is one Back away. */
     /** Ayarlar › Oynatma: the Nuvio provider asked first, and played without a list ("" = none). */
     var favSource: String get() = str("favSource"); set(v) = putStr("favSource", v)

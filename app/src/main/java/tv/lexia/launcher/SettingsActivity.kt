@@ -1062,7 +1062,7 @@ class SettingsActivity : Activity() {
 
     private fun playPage() = Page(
         "Oynatma", R.drawable.ic_play, RED,
-        keys = listOf("favSource", "favSourceName", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode", "playFit"),
+        keys = listOf("favSource", "favSourceName", "playAutoSource", "playMinRes", "sitesOff", "cinemaMode"),
         reset = {
             com.nuvio.tv.LeXiaCinema.enabled = true
             frames(true)
@@ -1100,14 +1100,6 @@ class SettingsActivity : Activity() {
                 "Sinema akıcılığı",
                 "Kamera kayarken görüntü takılmaz. Film başlarken ve bitince ekran bir iki saniye kararabilir, bu normaldir.",
                 { shown("frameRate") { LeXiaNuvio.frameRateMatching(this) } }, { frames(it) }
-            ),
-            Header("GÖRÜNTÜ"),
-            choice(
-                "Görüntüyü sabitle",
-                "Kapalıyken her film ve dizi, oynatıcıda ona seçtiğin görüntüyle açılır. Burada birini seçersen hepsi onunla açılır; oynatıcıda değiştirdiğin yalnızca o izlemede geçerli olur.",
-                listOf("", "FULL_SCREEN", "STRETCH", "SLIGHT_ZOOM", "CINEMA_ZOOM"),
-                listOf("Kapalı", "Kırp", "Genişlet", "Hafif Yakınlaştırma", "Sinema Yakınlaştırma"),
-                { prefs.playFit }, { prefs.playFit = it }
             ),
             Header("SONRAKİ BÖLÜM"),
             choice(
