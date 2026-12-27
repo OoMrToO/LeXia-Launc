@@ -132,6 +132,8 @@ object Press {
     private class Wrap(val a: Activity, val orig: Window.Callback) : Window.Callback by orig {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             Glass.key(a, event)
+            TvSilence.key(event)
+            Unplugged.key(event)
             key(a, event)
             if (heldOutOfRow(a, event)) return true
             if (paced(event)) return true

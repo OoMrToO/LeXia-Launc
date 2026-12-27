@@ -65,7 +65,8 @@ class SaverActivity : Activity() {
         // One watched since the home screen was left is not shown again (all of them watched: they stay).
         val store = MediaPlaybackStore(this)
         val watched = prefs.watched
-        films = PageSaver.showable().let { all -> all.filterNot { WatchMarks.seen(store, watched, it) }.ifEmpty { all } }
+        val not = prefs.disliked.keys
+        films = PageSaver.showable().let { all -> all.filterNot { it.key in not || WatchMarks.seen(store, watched, it) }.ifEmpty { all } }
         if (films.isEmpty()) return finish()
         // Trailers shown lately wait at the back (SaverMemory); the first film stays the one on screen.
         films = (films.take(1) + SaverMemory.order(prefs, SaverScenes.order(films.drop(1)))).distinctBy { it.key }
@@ -441,6 +442,15 @@ class SaverActivity : Activity() {
         // ▶: past this film, the screensaver goes on.
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && films.size > 1) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skip()
+            return true
+        }
+        // OK while a trailer plays: that film, as on the home screen's own (27 Aralık).
+        val film = films.getOrNull(index)
+        if (Glass.isOk(event) && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && trailerShowing && film != null && !isFinishing) {
+            mark(cut = false)
+            DetailActivity.open(this, film)
+            finish()
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             return true
         }
         // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.

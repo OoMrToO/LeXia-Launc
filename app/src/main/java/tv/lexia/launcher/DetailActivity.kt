@@ -21,7 +21,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** Full-screen film page: picture, story, cast and similar films. */
-class DetailActivity : Activity() {
+class DetailActivity : Activity(), Leave.Page {
 
     companion object {
         /** Tests only: the episode list without the network (null on the TV). */
@@ -2137,6 +2137,14 @@ class DetailActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // ▶ on the remote: "İzle"; on an episode's card that episode.
+        if (::playBtn.isInitialized && PlayKey.mine(this, event, pageTrailer?.heard == true)) {
+            if (PlayKey.pressed(event)) {
+                val at = window.decorView.findFocus()
+                if ((at?.tag as? String)?.startsWith("episode:") == true) at.performClick() else playBtn.performClick()
+            }
+            return true
+        }
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             if (entering.isNotEmpty()) endEntrance()
             if (introOn && event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -2187,11 +2195,15 @@ class DetailActivity : Activity() {
     /** Never suggested again; its genres move back. Liking it undoes this, and the other way round. */
     private fun toggleNot() {
         if (notForMe()) {
-            prefs.disliked = prefs.disliked - film.key
+            if (film.isSeries) prefs.disliked = prefs.disliked - film.key else Leave.back(prefs, playback, film)
             Glass.toast(this, "Yine önerilebilir")
+        } else if (waitsHalfWay()) {
+            // Not wanted, so not waiting in "Yarım kalanlar" either (27 Aralık).
+            val back = Leave.go(prefs, playback, film)
+            Glass.undo(this, Leave.line(film)) { back(); updateMarks() }
         } else {
             val like = prefs.liked[film.key]
-            prefs.disliked = prefs.disliked + (film.key to film.genres)
+            Leave.not(prefs, film)
             if (like != null) prefs.liked = prefs.liked - film.key
             Glass.undo(this, "Bir daha önerilmez, benzerleri daha az çıkar") {
                 prefs.disliked = prefs.disliked - film.key
@@ -2212,13 +2224,32 @@ class DetailActivity : Activity() {
         }
     }
 
+    /** A film left half way: in "Yarım kalanlar" (a series is let go of with its own button, for its new episodes). */
+    private fun waitsHalfWay(): Boolean {
+        val last = playback.last(film.key)
+        return !film.isSeries && last.isNotEmpty() && !playback.isFinished(last) && playback.resumePositionMs(last) > 0L
+    }
+
     private fun updateLeft() {
         val left = playback.isLeft(film.key)
-        HomeLook.relabel(leftBtn, if (left) "Bıraktın" else SeriesMemory.LET_GO, if (left) R.drawable.ic_replay else R.drawable.ic_close)
-        leftBtn.visibility = if (film.isSeries && playback.last(film.key).isNotEmpty()) View.VISIBLE else View.GONE
+        HomeLook.relabel(leftBtn, if (left) "Bıraktın" else if (film.isSeries) SeriesMemory.LET_GO else Leave.LABEL, if (left) R.drawable.ic_replay else R.drawable.ic_close)
+        // A film: only one that waits half way.
+        val begun = playback.last(film.key).isNotEmpty() && (film.isSeries || left || waitsHalfWay())
+        leftBtn.visibility = if (begun) View.VISIBLE else View.GONE
     }
 
     private fun toggleLeft() {
+        if (!film.isSeries) {
+            if (playback.isLeft(film.key)) {
+                Leave.back(prefs, playback, film)
+                Glass.toast(this, "“${film.title}” Yarım kalanlar'a geri geldi")
+            } else {
+                val back = Leave.go(prefs, playback, film)
+                Glass.undo(this, Leave.line(film)) { back(); updateMarks() }
+            }
+            updateMarks()
+            return
+        }
         if (playback.isLeft(film.key)) {
             playback.takeUp(film.key)
             Glass.toast(this, "“${film.title}” geri geldi, yeni bölümlerini haber veririm")
@@ -2228,6 +2259,8 @@ class DetailActivity : Activity() {
         }
         updateLeft()
     }
+
+    override fun leftChanged(p: Pick) = updateMarks()
 
     private fun toggleWatched() {
         val on = !watched()

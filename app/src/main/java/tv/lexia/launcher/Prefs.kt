@@ -719,6 +719,16 @@ class Prefs(ctx: Context) {
             Taste.changed()
         }
 
+    /** The names of [disliked]'s titles, for the list in Ayarlar (key to name). */
+    var dislikedNames: Map<String, String>
+        get() = try {
+            val o = JSONObject(p.getString("dislikedNames", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(v) = putStr("dislikedNames", JSONObject(v).toString())
+
     /** Genres turned down more often than liked; they come last in suggestions. */
     fun dislikedGenres(): Set<String> {
         val down = disliked.values.flatten().groupingBy { it }.eachCount()

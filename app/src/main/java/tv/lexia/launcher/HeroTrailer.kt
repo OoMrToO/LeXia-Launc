@@ -59,7 +59,7 @@ internal class HeroTrailer(
      * [TrailerPrompter]). A page that takes none costs nothing.
      */
     var onCues: ((List<androidx.media3.common.text.Cue>) -> Unit)? = null
-    private val prompter = TrailerPrompter { onCues?.invoke(it) }
+    private val prompter = TrailerPrompter(activity) { onCues?.invoke(it) }
 
     /** What is known of the trailer playing: from YouTube, else only what the catalogue calls it. */
     private fun facts() = prompter.facts ?: TrailerFacts("", "", emptyList(), label(current))
@@ -103,6 +103,8 @@ internal class HeroTrailer(
 
     /** The sound comes up softly a few seconds after the picture (and goes softly when it stops). */
     var sound = false
+        get() = field && !Unplugged.quiet
+    private val unplugged = { setHeard(false) }
 
     /**
      * The sound track is loaded but stays silent until [setHeard] (the screensaver's "Ses tuşuyla":
@@ -113,6 +115,7 @@ internal class HeroTrailer(
     /** On the volume key: the scene's sound comes in softly (true) or goes (false). */
     fun setHeard(on: Boolean) {
         if (onWeb) {
+            stage.removeCallbacks(soundUp)
             webHeard = on
             prompter.heard = on
             web.volume(if (on) SOUND_LEVEL else 0f, if (on) 1_200 else 500)
@@ -190,6 +193,7 @@ internal class HeroTrailer(
         this.film = film
         tried.clear()
         begin(youtubeId)
+        Unplugged.follow(unplugged)
     }
 
     /** What to play instead of [id], which will not play: the film's own trailer for the add-on's, else its next one. */
@@ -460,6 +464,7 @@ internal class HeroTrailer(
 
     /** The picture comes back (softly), the player is let go. */
     fun stop() {
+        Unplugged.unfollow(unplugged)
         token++
         active = false
         // However it went: with its web engine lost nothing told the page, and the screensaver's words

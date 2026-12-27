@@ -10,9 +10,10 @@ import android.view.KeyEvent
  * Fragman sesi "Ses tuşuyla" on the screensaver (home screen's and any page's): the volume keys
  * bring the trailer's own sound in and take it away without touching the TV's volume. A silent
  * trailer: up brings its sound in (the TV's volume stays). A trailer heard: down takes its sound
- * away (the TV's volume stays). Otherwise the keys change the TV's volume as always; mute too.
+ * away (the TV's volume stays). Otherwise the keys change the TV's volume as always. Mute is the TV's alone: the
+ * subtitles come with it ([TvSilence]) and the trailer is heard again with the TV. Nor is a key taken from a silent TV.
  */
-internal class SaverSoundKeys {
+internal class SaverSoundKeys(private val silent: () -> Boolean = { TvSilence.off }) {
     /** Turned up once: the next trailers of this screensaver come with sound too. */
     var heard = false
         private set
@@ -39,19 +40,16 @@ internal class SaverSoundKeys {
             KeyEvent.KEYCODE_VOLUME_UP -> if (t.soundReady && !t.heard) {
                 heard = true
                 t.setHeard(true)
+                // The TV itself is silent: the key is its own too, or nothing would be heard.
+                if (silent()) return false
                 eaten = code
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_DOWN -> if (t.heard) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> if (t.heard && !silent()) {
                 heard = false
                 t.setHeard(false)
                 eaten = code
                 return true
-            }
-            // Mute is the TV's; the trailer is quiet with it.
-            KeyEvent.KEYCODE_VOLUME_MUTE -> if (t.heard) {
-                heard = false
-                t.setHeard(false)
             }
         }
         return false
@@ -76,7 +74,8 @@ internal class SaverSoundKeys {
                 if (now > before && t.soundReady && !t.heard) {
                     heard = true
                     t.setHeard(true)
-                } else if (now < before && t.heard) {
+                } else if (now < before && t.heard && !(now == 0 && before > 1)) {
+                    // (Down to nothing at once is the mute key, not a step.)
                     heard = false
                     t.setHeard(false)
                 }

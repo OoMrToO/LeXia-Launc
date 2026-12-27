@@ -1592,6 +1592,8 @@ class MediaSourcePickerActivity : Activity() {
     private var bestUrl: String? = null
     /** A film was watched to the end in the player just closed: "Beğendin mi?" is asked. */
     @Volatile private var justFinished = false
+    /** "Beğenmedim, bırak": the place the player still keeps as it goes must not bring the film back. */
+    @Volatile private var letGo = false
 
     private fun score(stream: MediaStream) = stream.tags.score(tv, wantDubbed)
 
@@ -1921,7 +1923,7 @@ class MediaSourcePickerActivity : Activity() {
                 // restart from the beginning saves its true place a few seconds later anyway.
                 if (positionMs < 5_000L && store.resumePositionMs(own) > 60_000L) return false
                 val over = store.save(own, positionMs, durationMs, creditsMs)
-                if (over) finished(own) else store.saveLastPlayed(watchKey, own, positionMs)
+                if (over) finished(own) else if (letGo) store.saveLast(watchKey, own) else store.saveLastPlayed(watchKey, own, positionMs)
                 if (film.isSeries) DozeWatch.at(store, watchKey, own, positionMs)
                 return over
             }
@@ -2129,6 +2131,17 @@ class MediaSourcePickerActivity : Activity() {
                 WatchHistory(applicationContext).finished(opened.film, opened.key)
                 Sleep.playbackFinished(applicationContext)
             }
+        }
+        // "Beğenmedim, bırak" in the player: this page goes too, "Geri al" stands on the one under it.
+        if (resultCode == LeXiaPlayerActivity.RESULT_LEAVE) {
+            letGo = true
+            justFinished = false
+            val p = film
+            val store = MediaPlaybackStore(applicationContext)
+            val back = Leave.go(prefs, store, p)
+            Glass.undoNext(Leave.line(p)) { page -> back(); (page as? Leave.Page)?.leftChanged(p) }
+            finish()
+            return
         }
         // A film offered while the credits rolled: its page opens in place of this one.
         if (resultCode == LeXiaPlayerActivity.RESULT_SUGGEST) {
@@ -2473,7 +2486,7 @@ class MediaSourcePickerActivity : Activity() {
             finish()
         }
         answer("Beğenmedim", R.drawable.ic_not) {
-            prefs.disliked = prefs.disliked + (key to film.genres)
+            Leave.not(prefs, film)
             prefs.liked = prefs.liked - key
             Glass.toast(this, "Bu tarz filmleri daha az önereceğim")
             finish()

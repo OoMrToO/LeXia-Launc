@@ -259,7 +259,10 @@ class OwnerPagesTest {
         val half = halfway(film(53, "Yarım Film"))
         val new = film(54, "Yeni Film")
         val over = series(55, "Biten Dizi").also { store.saveSeasons(it.key, mapOf(10 to 12)) }
-        val all = listOf(seen, byHand, half, new)
+        // Not liked: never suggested again, here neither (27 Aralık).
+        val not = film(56, "Beğenilmeyen Film")
+        Prefs(app).disliked = mapOf(not.key to not.genres)
+        val all = listOf(seen, byHand, half, new, not)
         val home = Robolectric.buildActivity(MainActivity::class.java).create().get()
         settle(5)
         fun set(name: String, v: Any) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(home, v)
@@ -407,6 +410,42 @@ class OwnerPagesTest {
         val screen = a.resources.displayMetrics.widthPixels
         assertTrue("${at[0] + left.width} / $screen", left.width > 0 && at[0] + left.width < screen - screen / 40)
         assertEquals(emptyList<String>(), cut(row))
+        close(c)
+    }
+
+    /** "Bana önerme" on a film left half way: out of "Yarım kalanlar" too, and ▶ on the remote is "İzle" (27 Aralık). */
+    @Test fun notWantedIsNotWaiting_andThePlayKeyPlays() {
+        val half = halfway(film(91, "Yarım Film"))
+        played(half to 1)
+        fun going() = WatchHistory(app).going(store, Prefs(app).contOff).map { it.first.key }
+        assertEquals(listOf(half.key), going())
+        val c = Robolectric.buildActivity(DetailActivity::class.java, android.content.Intent(app, DetailActivity::class.java)
+            .putExtra("film", half.toJson().toString()).putExtra("full", true))
+        c.create().start().postCreate(null).resume()
+        val a = c.get()
+        settle(20)
+        val not = DetailActivity::class.java.getDeclaredMethod("toggleNot").apply { isAccessible = true }
+        not.invoke(a)
+        assertEquals(emptyList<String>(), going())
+        assertTrue(half.key in Prefs(app).disliked)
+        not.invoke(a)
+        assertEquals(listOf(half.key), going())
+        while (shadowOf(a).nextStartedActivity != null) Unit
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        settle(5)
+        assertEquals(MediaSourcePickerActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
+        close(c)
+    }
+
+    @Test fun thePlayKeyOnTheHomeScreen() {
+        val films = (92..95).map { film(it, "Film $it") }
+        list("picks" to films)
+        val (c, home) = open(MainActivity::class.java)
+        settle(30)
+        while (shadowOf(home).nextStartedActivity != null) Unit
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        settle(5)
+        assertEquals(MediaSourcePickerActivity::class.java.name, shadowOf(home).nextStartedActivity?.component?.className)
         close(c)
     }
 }

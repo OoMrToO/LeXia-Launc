@@ -1348,6 +1348,12 @@ class SettingsActivity : Activity() {
             sub("LeXia'nın öğrendikleri", "İzlediklerinden sevdiğini ya da sevmediğini düşündüğü türler. Yanlış anladıysa düzelt.", { learnedPage() },
                 value = { Taste.fixes(this).size.let { if (it == 0) "" else "$it düzeltme" } }),
             Row(
+                "Beğenmediklerin",
+                "“Beğenmedim” ya da “Bana önerme” dediklerin. Birini seçersen yine önerilebilir; yarım bıraktığın film Yarım kalanlar'a döner.",
+                value = { prefs.disliked.size.let { if (it == 0) "Yok" else "$it yapım" } },
+                action = { dislikedList() }
+            ),
+            Row(
                 "Zevkimi sıfırla",
                 "LeXia'nın öğrendikleri baştan başlar. İzleme geçmişin, listen ve beğendiklerin silinmez.",
                 action = {
@@ -1509,6 +1515,27 @@ class SettingsActivity : Activity() {
             prefs.sitesOff = if (i == 0) emptySet() else prefs.sitesOff - off.getOrNull(i - 1).orEmpty()
             Glass.toast(this, if (i == 0) "Bütün siteler yeniden önerilecek" else "${names.getOrNull(i - 1).orEmpty()} yeniden önerilecek")
             refreshValues()
+        }
+    }
+
+    /** "Beğenmediklerin": OK on one lets it be suggested again. Their names may have to be asked for. */
+    private fun dislikedList() {
+        if (prefs.disliked.isEmpty()) {
+            Glass.toast(this, "Beğenmediğin bir yapım yok")
+            return
+        }
+        val app = applicationContext
+        Perf.fetch("disliked") {
+            val all = Leave.all(app)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || all.isEmpty()) return@runOnUiThread
+                Dialogs.choose(this, "Beğenmediklerin", all.map { it.second }) { i ->
+                    val (key, name) = all.getOrNull(i) ?: return@choose
+                    Leave.again(prefs, MediaPlaybackStore(this), key)
+                    Glass.toast(this, "“$name” yine önerilebilir")
+                    refreshValues()
+                }
+            }
         }
     }
 
@@ -1816,7 +1843,7 @@ class SettingsActivity : Activity() {
             ),
             Row(
                 "Şimdi önizle",
-                "Ekran koruyucuyu beklemeden gör. Sağ tuş filmi geçer, başka bir tuş kapatır.",
+                "Ekran koruyucuyu beklemeden gör. Sağ tuş filmi geçer, fragman oynarken OK filmi açar, başka bir tuş kapatır.",
                 chevron = true,
                 action = { previewSaver() }
             )

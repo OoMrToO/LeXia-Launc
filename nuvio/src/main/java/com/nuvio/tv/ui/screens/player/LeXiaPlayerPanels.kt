@@ -58,6 +58,9 @@ internal object LeXiaPanels {
     /** An episode chosen from the list ([LeXiaEpisodeList]): LeXia's source page opens it. */
     @Volatile var episode: ((com.nuvio.tv.domain.model.Video) -> Unit)? = null
 
+    /** "Beğenmedim, bırak" ("Diğer"): the film closes and LeXia lets go of it. */
+    @Volatile var leave: (() -> Unit)? = null
+
     /**
      * The subtitle the viewer chose in the panel, kept by the player (TV, 10 Aralık: "ne seçersem
      * altyazı vermiyor"): the player's own automatic choice must not take it back. Null: none chosen

@@ -46,7 +46,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), Leave.Page {
 
     companion object {
         /** Hero title logos waited for before the first rows; the rest load after. */
@@ -1992,14 +1992,14 @@ class MainActivity : Activity() {
         for (p in prefs.watchlist) {
             if (p.isSeries || p.key in seenFilms) continue
             val at = playback.dubAt(p.key)
-            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isDone(p.key)) continue
+            if (at <= 0L || System.currentTimeMillis() - at > 3 * 86400_000L || playback.isDone(p.key) || playback.isLeft(p.key)) continue
             out.add(Notice("dub:${p.key}", R.drawable.ic_film, "Türkçe dublajı çıktı: ${p.title}",
                 "Listendeki film artık Türkçe izleniyor", pick = p) { openDetail(p, null, null) })
         }
         listNudge()?.let { out.add(it) }
         pausedSeries()?.takeIf { n -> out.none { it.series && it.pick?.key == n.pick?.key } }?.let { out.add(it) }
         val reminded = prefs.reminders.map { it.key }.toSet()
-        for (p in soon.filter { it.key !in reminded && !filmSeen(it) }.take(12)) {
+        for (p in soon.filter { it.key !in reminded && it.key !in prefs.disliked && !filmSeen(it) }.take(12)) {
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..3) continue
             val t = when (d) { 0 -> "Bugün vizyonda: "; 1 -> "Yarın vizyonda: "; else -> "$d gün sonra vizyonda: " }
@@ -2118,9 +2118,10 @@ class MainActivity : Activity() {
      * Per platform, what came to it in the last days ([Arrivals.fresh]) and is new to the owner's platforms.
      */
     private fun platformNews(): List<Pair<String, List<Pick>>> {
+        val not = prefs.disliked.keys
         return streamingFirst()
             .filter { p ->
-                Arrivals.fresh(p) && myPlatform(p.provider) && p.provider !in prefs.noticePlatOff
+                p.key !in not && Arrivals.fresh(p) && myPlatform(p.provider) && p.provider !in prefs.noticePlatOff
             }
             .groupBy { it.provider }
             .map { (name, films) -> name to films.distinctBy { it.key } }
@@ -2188,7 +2189,8 @@ class MainActivity : Activity() {
         if (!weekend) return null
         val added = prefs.listAdded
         val now = System.currentTimeMillis()
-        val old = prefs.watchlist.filter { it.key !in watchedNow && playback.last(it.key).isBlank() }
+        val not = prefs.disliked.keys
+        val old = prefs.watchlist.filter { it.key !in watchedNow && it.key !in not && playback.last(it.key).isBlank() }
             .mapNotNull { p -> added[p.key]?.let { p to (now - it) / (7 * 86400_000L) } }
             .filter { it.second >= 2 }.maxByOrNull { it.second } ?: return null
         val (p, weeks) = old
@@ -2738,6 +2740,29 @@ class MainActivity : Activity() {
             refreshContinue()
             focusContinue()
         }
+    }
+
+    /** "Beğenmedim, bırak" ([Leave]). */
+    private fun dislike(p: Pick) {
+        val back = Leave.go(prefs, playback, p)
+        leftChanged(p)
+        focusContinue()
+        Glass.undo(this, Leave.line(p)) { back(); leftChanged(p); focusContinue() }
+    }
+
+    override fun leftChanged(p: Pick) {
+        contSig = "-"
+        refreshContinue()
+        refreshMarks()
+        updateBell()
+        dropResumed()
+    }
+
+    /** The film of "Kaldığın yerden" was let go of: the big picture is another's. */
+    private fun dropResumed() {
+        if (resumeKey.isEmpty() || savedPicks != null || !playback.isLeft(resumeKey)) return
+        genreSig = ""
+        applyGenres()
     }
 
     private fun focusContinue() {
@@ -4042,6 +4067,7 @@ class MainActivity : Activity() {
                 val waiting = if (memory.fresh(p) != null) memory.place(p)?.waiting.orEmpty() else emptyList()
                 for ((title, _, eps) in elsewhere(waiting)) tidy.add(title to { closeMenu(); watchedElsewhere(p, eps) })
                 tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
+                tidy.add(Leave.LABEL to { closeMenu(false); dislike(p) })
                 if (p.isSeries) tidy.add(SeriesMemory.LET_GO to { closeMenu(false); letGo(p); focusContinue() })
             }
         }
@@ -4438,6 +4464,7 @@ class MainActivity : Activity() {
             return true
         }
         resetIdle()
+        if (playKey(event)) return true
         // Somebody is here again: the release of a quiet spell (a menu left open) does not come in their middle.
         if (holdReleaseQueued || holdLet) holdScreen()
         if (event.action == KeyEvent.ACTION_DOWN && movingRow == null && moving == null) {
@@ -5618,8 +5645,10 @@ class MainActivity : Activity() {
      */
     private fun saverFilms(): List<Pick> {
         // Never the trailer of what is all watched ("KAÇIRMA" stood over a film just finished, 23 Aralık).
+        // Nor of one not liked: it is never suggested again (27 Aralık).
         val watched = prefs.watched
-        return (countdownFilms() + SaverScenes.order(saverRest())).distinctBy { it.key }.filterNot { WatchMarks.seen(playback, watched, it) }
+        val not = prefs.disliked.keys
+        return (countdownFilms() + SaverScenes.order(saverRest())).distinctBy { it.key }.filterNot { it.key in not || WatchMarks.seen(playback, watched, it) }
     }
 
     /** Films you asked to be reminded of, coming within 30 days: first in the screensaver, with a countdown. */
@@ -6209,6 +6238,15 @@ class MainActivity : Activity() {
     /** The film on screen's own colour (opaque), 0 when its picture has none. */
     private fun filmColor(): Int = if (filmTint == 0) 0 else Color.rgb(Color.red(filmTint), Color.green(filmTint), Color.blue(filmTint))
 
+    /** ▶ on the remote: the film under it (a card's, else the big one) as "İzle" would, on from where it was left. */
+    private fun playKey(e: KeyEvent): Boolean {
+        if (menu != null || sidePanel != null || updateWall != null || moving != null || movingRow != null) return false
+        val p = currentFocus?.getTag(R.id.lexia_pick) as? Pick ?: picks.getOrNull(pickIndex)?.takeIf { level == 0 } ?: return false
+        if (!PlayKey.mine(this, e, ::heroTrailer.isInitialized && heroTrailer.heard)) return false
+        if (PlayKey.pressed(e)) if (playback.last(p.key).isNotBlank() && !Cinemas.only(this, p)) resume(p) else playHero(p)
+        return true
+    }
+
     /** İzle on the film of the day: on from where it was left, else its sources; a film only in cinemas, its page. */
     private fun playHero(p: Pick) {
         when {
@@ -6567,6 +6605,7 @@ class MainActivity : Activity() {
             genreSig = ""
             applyGenres()
         }
+        dropResumed()
         handler.removeCallbacks(healthy)
         handler.postDelayed(healthy, 20_000L)
         handler.removeCallbacks(liteCheck)

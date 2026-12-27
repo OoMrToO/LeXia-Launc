@@ -60,6 +60,7 @@ class App : Application() {
             if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
         } catch (_: Throwable) {
         }
+        Unplugged.init(this)
         // Why LeXia closed last time (a native crash or a frozen page never reaches the handler below).
         ExitReason.read(this)
         // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
