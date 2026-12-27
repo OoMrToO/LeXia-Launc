@@ -1541,6 +1541,11 @@ private fun LeXiaMoreMenu(
         LeXiaRemote.back = back
         onDispose { if (LeXiaRemote.back === back) LeXiaRemote.back = null }
     }
+    // Which fits change this film is known by the time their page opens, mostly.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        LeXiaPictureFit.listOpen = true
+        onDispose { LeXiaPictureFit.listOpen = false }
+    }
     // The remote left the list (to the bar, the top buttons…): the list closes, nothing stays open.
     var inside by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
@@ -1645,7 +1650,13 @@ private fun LeXiaMoreMenu(
                     )
                 }
             } else {
-                val modes = AspectMode.entries
+                // Only what changes this film. As it was when the page opened: a line gone under the remote would close the list.
+                val modes = remember { LeXiaPictureFit.fits(aspectMode) }
+                if (LeXiaPictureFit.full.value) Text(
+                    "Bu filmde siyah bant yok, ekran zaten dolu.",
+                    style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, lineHeight = 21.sp, color = Color.White.copy(alpha = 0.78f)),
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                )
                 val rq = List(modes.size) { if (modes[it] == aspectMode) first else pool[it] }
                 modes.forEachIndexed { i, mode ->
                     MenuRow(
@@ -1657,7 +1668,7 @@ private fun LeXiaMoreMenu(
                         down = rq.getOrNull(i + 1),
                         compact = true,
                         first = i == 0,
-                        last = i == AspectMode.entries.lastIndex,
+                        last = i == modes.lastIndex,
                         onLeft = { page = 0 },
                         onClick = { onAspectMode(mode) },
                         onFocused = onFocused
@@ -1818,10 +1829,14 @@ internal fun LeXiaAspectChip(text: String) {
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             modifier = Modifier.padding(start = 12.dp)
         )
-        // A 16:9 film already fills the screen: this fit looks the same, said so (not "broken"). Black bars it may
-        // still have are drawn in the film itself: only the zooms push those out.
-        if (LeXiaPictureFit.sameAsBefore.value) Text(
-            "·  Bu film ekranı zaten dolduruyor; siyah bant varsa Sinema Yakınlaştırma",
+        // Nothing changes at once: said why (the film's bars are being read, or it has none), not "broken".
+        val note = when {
+            LeXiaPictureFit.measuring.value -> "Siyah bantlar ölçülüyor"
+            LeXiaPictureFit.sameAsBefore.value -> "Bu film ekranı zaten dolduruyor"
+            else -> null
+        }
+        if (note != null) Text(
+            "·  $note",
             style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
             modifier = Modifier.padding(start = 10.dp)
         )
