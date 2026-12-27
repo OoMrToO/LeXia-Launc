@@ -164,6 +164,9 @@ object Glass {
             .withEndAction { (u.strip.parent as? ViewGroup)?.removeView(u.strip) }.start()
     }
 
+    fun isOk(e: android.view.KeyEvent) = e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+        e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+
     /** Before any key reaches a page: one that is not OK ends "Geri al" first. */
     internal fun key(a: Activity, e: android.view.KeyEvent) {
         val u = undo ?: return

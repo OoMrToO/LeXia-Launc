@@ -412,4 +412,40 @@ class OwnerPagesTest {
         assertEquals(emptyList<String>(), cut(row))
         close(c)
     }
+
+    /** "Bana önerme" on a film left half way: out of "Yarım kalanlar" too, and ▶ on the remote is "İzle" (27 Aralık). */
+    @Test fun notWantedIsNotWaiting_andThePlayKeyPlays() {
+        val half = halfway(film(91, "Yarım Film"))
+        played(half to 1)
+        fun going() = WatchHistory(app).going(store, Prefs(app).contOff).map { it.first.key }
+        assertEquals(listOf(half.key), going())
+        val c = Robolectric.buildActivity(DetailActivity::class.java, android.content.Intent(app, DetailActivity::class.java)
+            .putExtra("film", half.toJson().toString()).putExtra("full", true))
+        c.create().start().postCreate(null).resume()
+        val a = c.get()
+        settle(20)
+        val not = DetailActivity::class.java.getDeclaredMethod("toggleNot").apply { isAccessible = true }
+        not.invoke(a)
+        assertEquals(emptyList<String>(), going())
+        assertTrue(half.key in Prefs(app).disliked)
+        not.invoke(a)
+        assertEquals(listOf(half.key), going())
+        while (shadowOf(a).nextStartedActivity != null) Unit
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        settle(5)
+        assertEquals(MediaSourcePickerActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
+        close(c)
+    }
+
+    @Test fun thePlayKeyOnTheHomeScreen() {
+        val films = (92..95).map { film(it, "Film $it") }
+        list("picks" to films)
+        val (c, home) = open(MainActivity::class.java)
+        settle(30)
+        while (shadowOf(home).nextStartedActivity != null) Unit
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        settle(5)
+        assertEquals(MediaSourcePickerActivity::class.java.name, shadowOf(home).nextStartedActivity?.component?.className)
+        close(c)
+    }
 }

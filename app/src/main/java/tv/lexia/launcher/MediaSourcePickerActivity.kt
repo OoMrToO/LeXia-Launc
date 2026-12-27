@@ -2432,7 +2432,7 @@ class MediaSourcePickerActivity : Activity() {
             finish()
         }
         answer("Beğenmedim", R.drawable.ic_not) {
-            prefs.disliked = prefs.disliked + (key to film.genres)
+            Leave.not(prefs, film)
             prefs.liked = prefs.liked - key
             Glass.toast(this, "Bu tarz filmleri daha az önereceğim")
             finish()

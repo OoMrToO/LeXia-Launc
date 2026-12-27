@@ -444,6 +444,15 @@ class SaverActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skip()
             return true
         }
+        // OK while a trailer plays: that film, as on the home screen's own (27 Aralık).
+        val film = films.getOrNull(index)
+        if (Glass.isOk(event) && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && trailerShowing && film != null && !isFinishing) {
+            mark(cut = false)
+            DetailActivity.open(this, film)
+            finish()
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            return true
+        }
         // Any other key wakes it: the page under it comes back as it was; the key itself is not passed on.
         if (event.action == KeyEvent.ACTION_DOWN && !isFinishing) {
             if (trailer?.active == true) mark(cut = true)

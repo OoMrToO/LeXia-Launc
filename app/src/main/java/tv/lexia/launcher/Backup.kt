@@ -183,6 +183,7 @@ object Backup {
         .put("watched", JSONArray(p.watched.toList()))
         .put("liked", JSONObject(p.liked.mapValues { JSONArray(it.value) }))
         .put("disliked", JSONObject(p.disliked.mapValues { JSONArray(it.value) }))
+        .put("dislikedNames", JSONObject(p.dislikedNames))
         .put("recent", JSONArray(p.recent.map { it.toJson() }))
         .put("added", JSONObject(p.listAdded))
         .put("lists", JSONArray(p.myLists.map { (name, items) ->
@@ -238,6 +239,7 @@ object Backup {
         val dislikedHere = p.disliked
         p.liked = likedHere + genres("liked").filterKeys { it !in likedHere && it !in dislikedHere }
         p.disliked = dislikedHere + genres("disliked").filterKeys { it !in likedHere && it !in dislikedHere }
+        o.optJSONObject("dislikedNames")?.let { n -> p.dislikedNames = n.keys().asSequence().associateWith { n.optString(it) } + p.dislikedNames }
         p.recent = union(p.recent, picks("recent"))
         // Older backups have none of these.
         o.optJSONArray("lists")?.let { a ->
