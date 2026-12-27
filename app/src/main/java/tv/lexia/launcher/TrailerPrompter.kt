@@ -8,9 +8,9 @@ import androidx.media3.common.text.Cue
  * Keeps a trailer's Turkish lines ([TrailerWords]) with its picture, wherever a trailer plays (home
  * screen, screensaver, trailer page): in LeXia's own player by its clock, in YouTube's embedded one as
  * that tells ([TubeInside]). And it says when they are seen (kullanıcı, 25 Aralık): an original
- * trailer's always, one that speaks Turkish only while it is silent.
+ * trailer's always, one that speaks Turkish only while it is silent, or the TV is ([TvSilence]).
  */
-internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
+internal class TrailerPrompter(private val context: android.content.Context? = null, private val show: (List<Cue>) -> Unit) {
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -21,6 +21,10 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
             field = value
             put()
         }
+
+    /** The TV's own sound is off: nothing is heard, whatever the trailer does. */
+    private var silent = false
+    private val ear: (Boolean) -> Unit = { if (silent != it) { silent = it; put() } }
 
     /** The viewer turned them off. */
     var off = false
@@ -61,6 +65,7 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
         this.id = id
         this.facts = facts
         this.clock = clock
+        context?.let { TvSilence.follow(it, ear) }
         ask(facts, agent, token, 0, came)
     }
 
@@ -98,6 +103,7 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
         due = -1
         last = -1L
         put()
+        TvSilence.unfollow(ear)
     }
 
     /** LeXia's own player has no word for a line's moment: its clock is looked at then, and now and again for a jump. */
@@ -118,7 +124,7 @@ internal class TrailerPrompter(private val show: (List<Cue>) -> Unit) {
 
     private fun put() {
         val l = lines
-        val i = if (l == null || off || (l.spoken && heard) || due !in l.lines.indices) -1 else due
+        val i = if (l == null || off || (l.spoken && heard && !silent) || due !in l.lines.indices) -1 else due
         if (i == shown) return
         shown = i
         show(if (i < 0) emptyList() else listOf(Cue.Builder().setText(l!!.lines[i].text).build()))

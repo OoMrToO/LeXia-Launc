@@ -237,6 +237,13 @@ class TrailerLinesTest {
             assertEquals("", said())
             t.setHeard(false)
             assertEquals("Kim o?", said())
+            // The TV's own mute key while it is heard (27 Aralık), and again: as it was, heard at once.
+            t.setHeard(true)
+            until(500) { false }
+            mute()
+            assertTrue("the TV is silent", until(2_000) { said() == "Kim o?" })
+            mute()
+            assertTrue("heard again", until(2_000) { said() == "" })
         }
         saver("AAAAAAAAAC2", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(own, own.copy(language = "ko", heard = true)))) { t, view, said ->
             assertEquals("Kim o?", said())
@@ -256,6 +263,41 @@ class TrailerLinesTest {
         assertEquals(false to false, words("Orijinal fragman", null))
         assertEquals("the video itself is believed first", false to false, words("Türkçe fragman", TrailerFacts("Invincible | Official Trailer", "Prime Video", listOf(TrailerText("en", true, "")))))
         assertEquals("English lines in it: ours stand above", true to true, words("Orijinal fragman", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(TrailerText("ko", true, "")))))
+    }
+
+    /** A page in front of the viewer. */
+    class Front : Activity() { override fun hasWindowFocus() = true }
+
+    /** Keşfet's showcase: its trailer is heard there, and had no lines at all (27 Aralık). */
+    @Test fun kesfetsShowcaseHasThemToo() {
+        val a = Robolectric.buildActivity(Front::class.java).setup().get()
+        val frame = FrameLayout(a)
+        val stage = ExploreStage(a, Ui(a), frame)
+        frame.addView(stage.panel, FrameLayout.LayoutParams(-1, 560))
+        a.setContentView(frame)
+        until(100) { false }
+        fun plays(key: String, facts: TrailerFacts) {
+            stage.feature(listOf(pick(key to "Orijinal fragman", backdrop = "/b.jpg")), "ÖNE ÇIKAN")
+            val t = stage.field<HeroTrailer>("trailer")
+            assertTrue("its trailer starts", until(12_000) { t.now() == key && t.field<HeroWeb>("web").onTrailer != null })
+            val web = t.field<HeroWeb>("web")
+            web.onTrailer!!(key, facts)
+            assertTrue(until(5_000) { t.field<TrailerPrompter>("prompter").lines != null })
+            web.onLine!!(key, 0)
+        }
+        val view = stage.field<SubtitleView>("captions")
+        plays("AAAAAAAAAD1", TrailerFacts("F1 | Official Trailer", "", listOf(own)))
+        assertEquals("Kim o?", view.said)
+        stage.pause()
+        assertEquals("", view.said)
+        plays("AAAAAAAAAD2", TrailerFacts("Deneme | Türkçe Dublajlı Fragman", "", listOf(own, heard)))
+        assertEquals("it is heard", "", view.said)
+        until(500) { false }
+        mute()
+        assertTrue("the TV is silent", until(2_000) { view.said == "Kim o?" })
+        mute()
+        assertTrue("heard again", until(2_000) { view.said == "" })
+        stage.release()
     }
 
     // ---------- The trailer page ----------
@@ -288,14 +330,24 @@ class TrailerLinesTest {
         assertEquals("nothing over the end card", "", page.seen)
     }
 
-    /** One that speaks Turkish is heard here: nothing is even asked for. */
+    /** The remote's mute key, on a TV that tells nobody. */
+    private fun mute() {
+        TvSilence.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+        TvSilence.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+    }
+
+    /** One that speaks Turkish is heard here: its lines are only for a silent TV (27 Aralık). */
     @Test fun aDubbedOneHasNoneThere() = page(pick("AAAAAAAAAB2" to "Türkçe dublaj fragman")) { page ->
         page.call("playNative", source("Deneme | Türkçe Dublajlı Fragman", own, heard), 0)
         assertTrue(until(20_000) { page.field<ExoPlayer>("exo").isPlaying })
         until(1_000) { false }
         assertEquals("", page.seen)
         assertFalse(page.field("hasSubtitles"))
-        assertFalse(asked.any { "own" in it || "heard" in it })
+        mute()
+        assertTrue("the TV is silent", until(5_000) { page.seen.isNotEmpty() })
+        assertFalse("not a choice of the page", page.field("hasSubtitles"))
+        mute()
+        assertTrue("heard again", until(2_000) { page.seen.isEmpty() })
     }
 
     /** The original one is on (the film's Turkish one was not known yet when the page opened). */

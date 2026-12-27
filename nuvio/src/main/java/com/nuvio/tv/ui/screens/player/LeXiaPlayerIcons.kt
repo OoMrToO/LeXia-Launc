@@ -93,6 +93,14 @@ internal object LeXiaIcons {
         moveTo(8.5f, 12.5f); lineTo(5f, 16f); lineTo(8.5f, 19.5f)
     })
 
+    /** A ring with a line across: not liked. */
+    val leave: ImageVector = icon("lx_leave", {
+        moveTo(3f, 12f)
+        arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+        arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+        moveTo(5.8f, 5.8f); lineTo(18.2f, 18.2f)
+    })
+
     /** A thin tick: the chosen line in a list. */
     val check: ImageVector = icon("lx_check", {
         moveTo(5f, 12.5f)

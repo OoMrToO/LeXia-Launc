@@ -346,7 +346,7 @@ class TrailerActivity : Activity() {
     private var playerView: PlayerView? = null
     /** The trailer's Turkish lines ([TrailerPrompter]), over the picture of either player. */
     private lateinit var captions: SubtitleView
-    private val prompter = TrailerPrompter { if (::captions.isInitialized) TrailerCaptions.show(captions, it, ui) }
+    private val prompter = TrailerPrompter(this) { if (::captions.isInitialized) TrailerCaptions.show(captions, it, ui) }.also { it.heard = true }
     /** The controls' block (story, buttons, bar): the subtitles rise above it while it shows. */
     private var infoFoot: View? = null
     private var subtitleLift = SUBTITLE_LOW
@@ -1036,8 +1036,8 @@ class TrailerActivity : Activity() {
     }
 
     /**
-     * The trailer's Turkish lines are fetched while it plays ([TrailerWords]). One that speaks Turkish has
-     * none here: it is heard. [clock]: LeXia's own player; none in YouTube's embedded one, which tells itself.
+     * The trailer's Turkish lines are fetched while it plays ([TrailerWords]). Those of one that speaks Turkish are
+     * seen only while the TV is silent. [clock]: LeXia's own player; none in YouTube's embedded one, which tells itself.
      */
     private fun askLines(facts: TrailerFacts, agent: String, fromStart: Boolean, clock: (() -> Long)?) {
         val mine = id
@@ -1047,8 +1047,9 @@ class TrailerActivity : Activity() {
             if (buttons.findFocus() == null) bindFilm()
         }
         if (facts.spoken) {
-            prompter.stop()
             has(false)
+            prompter.ask(id, facts, agent, clock) { l -> if (clock == null && l != null) tube?.lines(mine, l.lines) }
+            placeSubtitles()
             return
         }
         prompter.ask(id, facts, agent, clock) { l ->
@@ -1728,7 +1729,7 @@ class TrailerActivity : Activity() {
         val called = catalogueLabel().lowercase(TR)
         // An episode's trailer says whose.
         val episode = Regex("^(\\d+\\. sezon )?\\d+\\. bölüm ").containsMatchIn(called)
-        val lines = if (!prompter.off && prompter.lines?.lines?.isNotEmpty() == true) "TÜRKÇE ALTYAZI" else ""
+        val lines = if (!prompter.off && prompter.lines?.let { it.lines.isNotEmpty() && !it.spoken } == true) "TÜRKÇE ALTYAZI" else ""
         val language = when (trailerLanguage()) {
             "dub" -> "TÜRKÇE DUBLAJ"
             "sub" -> "TÜRKÇE ALTYAZILI"

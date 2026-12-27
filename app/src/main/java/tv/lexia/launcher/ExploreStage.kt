@@ -44,6 +44,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
     /** Oynat · Fragman · Ayrıntılar: only while the showcase has the remote. */
     val buttons = LinearLayout(activity)
     private val dots = LinearLayout(activity)
+    /** The trailer's Turkish lines, beside the buttons: the picture's own foot is under the rows. */
+    private val captions = androidx.media3.ui.SubtitleView(activity)
     /** The facts and the story: they step back while the trailer plays (the logo and buttons stay). */
     private val about = ui.vbox()
     /** The line under the showcase filling up to the next film. */
@@ -141,6 +143,13 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         val dlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END)
         dlp.bottomMargin = ui.u(22)
         panel.addView(dots, dlp)
+        TrailerCaptions.style(captions, ui)
+        // As large as everywhere else, in a box that is not the whole screen.
+        captions.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.8f * 1080 / LINES_HIGH)
+        captions.setBottomPaddingFraction(0f)
+        val clp = ui.fl(ui.match, ui.u(LINES_HIGH), Gravity.BOTTOM)
+        clp.setMargins(ui.u(LINES_LEFT), 0, 0, ui.u(56))
+        panel.addView(captions, clp)
         buildButtons()
     }
 
@@ -470,6 +479,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         handler.removeCallbacks(turn)
         handler.removeCallbacks(fillTick)
         trailer.sound = prefs.heroTrailerSound
+        // One that is heard here: an original one's lines, a dubbed one's while the TV is silent (27 Aralık).
+        trailer.onCues = if (trailer.sound) { cues -> TrailerCaptions.show(captions, cues, ui) } else null
         trailer.start(p.homeTrailer, p)
     }
 
@@ -507,6 +518,9 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         /** The showcase's height with the remote on it, and while the rows have it (design units). */
         const val BIG = 560
         const val SMALL = 330
+        /** The lines' box: past İzle, Fragman and Detaylar (design units). */
+        private const val LINES_LEFT = 620
+        private const val LINES_HIGH = 200
         private const val TURN_MS = 9_000L
         private const val TRAILER_AFTER_MS = 5_000L
         /** How long a film's logo is waited for before its name is written instead. */

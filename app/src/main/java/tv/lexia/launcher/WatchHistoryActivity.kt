@@ -23,7 +23,7 @@ import java.util.Locale
  * it stopped), Diziler (where each series is, the next episode), Bitirdiklerim (with the day).
  * Above them, the month in one line: "Bu ay 6 film, 14 bölüm izledin".
  */
-class WatchHistoryActivity : Activity() {
+class WatchHistoryActivity : Activity(), Leave.Page {
 
     companion object {
         /** [tab]: open on that tab ("left": Yarım kalanlar, for the green key); empty for the first one with something in it. */
@@ -279,7 +279,7 @@ class WatchHistoryActivity : Activity() {
 
     private fun stateOf(e: WatchHistory.Entry) = WatchMarks.of(store, e.pick)
 
-    private fun leftOff() = entries.filter { !it.pick.isSeries && stateOf(it)?.fraction != null }
+    private fun leftOff() = entries.filter { !it.pick.isSeries && stateOf(it)?.fraction != null && !store.isLeft(it.pick.key) }
     private fun series() = entries.filter { it.pick.isSeries }
     private fun finished() = entries.filter { !it.pick.isSeries && it.finishedAt > 0 && stateOf(it)?.fraction == null }
         .sortedByDescending { it.finishedAt }
@@ -696,6 +696,10 @@ class WatchHistoryActivity : Activity() {
                 if (store.isLeft(p.key)) add("Bırakmadım, izliyorum", "Yeni bölümlerini yine haber veririm") { store.takeUp(p.key) }
                 else add(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { store.letGo(p.key) }
             }
+            if (!finished && last.isNotBlank() && !store.isLeft(p.key)) add(Leave.LABEL, "Benzerlerini daha az öneririm; kaldığın yer silinmez") {
+                val back = Leave.go(prefs, store, p)
+                after = { undo(Leave.line(p), back) }
+            }
             add("Listeden kaldır", "Kaldığın yer de silinir") {
                 if (last.isNotBlank()) store.clear(last)
                 history.remove(p.key)
@@ -734,6 +738,11 @@ class WatchHistoryActivity : Activity() {
         }
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
+    }
+
+    override fun leftChanged(p: Pick) {
+        entries = history.entries()
+        redrawTab()
     }
 
     /** The tab again after one of its titles went or came back, the remote on its name. */

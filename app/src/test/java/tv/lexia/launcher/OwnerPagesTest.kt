@@ -259,7 +259,10 @@ class OwnerPagesTest {
         val half = halfway(film(53, "Yarım Film"))
         val new = film(54, "Yeni Film")
         val over = series(55, "Biten Dizi").also { store.saveSeasons(it.key, mapOf(10 to 12)) }
-        val all = listOf(seen, byHand, half, new)
+        // Not liked: never suggested again, here neither (27 Aralık).
+        val not = film(56, "Beğenilmeyen Film")
+        Prefs(app).disliked = mapOf(not.key to not.genres)
+        val all = listOf(seen, byHand, half, new, not)
         val home = Robolectric.buildActivity(MainActivity::class.java).create().get()
         settle(5)
         fun set(name: String, v: Any) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(home, v)

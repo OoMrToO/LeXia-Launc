@@ -20,9 +20,21 @@ object Glass {
     @Volatile private var onScreen: WeakReference<Activity>? = null
     private var waiting: Triple<CharSequence, Boolean, Long>? = null
 
+    /** "Geri al" for the page that comes next (this one closes): what it says, what it does, and when it was. */
+    private var undoWaiting: Triple<CharSequence, (Activity) -> Unit, Long>? = null
+
+    fun undoNext(text: CharSequence, back: (Activity) -> Unit) {
+        undoWaiting = Triple(text, back, android.os.SystemClock.elapsedRealtime())
+    }
+
     /** A LeXia page came to the front: a message that came while LeXia was away shows now (10 min at most). */
     fun front(a: Activity) {
         onScreen = WeakReference(a)
+        if (!a.isFinishing) undoWaiting?.let { u ->
+            undoWaiting = null
+            if (android.os.SystemClock.elapsedRealtime() - u.third < 60_000L)
+                a.window?.decorView?.postDelayed({ if (onScreen?.get() === a) undo(a, u.first) { u.second(a) } }, 900)
+        }
         val w = waiting ?: return
         waiting = null
         if (android.os.SystemClock.elapsedRealtime() - w.third > 10 * 60_000L) return
