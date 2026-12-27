@@ -27,6 +27,8 @@ class DetailActivity : Activity() {
         /** Tests only: the episode list without the network (null on the TV). */
         @androidx.annotation.VisibleForTesting
         internal var episodeSource: ((Pick) -> List<MediaEpisode>)? = null
+        /** The series' record instead of TMDB's; only for tests. */
+        internal var factsSource: ((Pick) -> SeriesRhythm.Facts?)? = null
 
         private const val NO_STORY = "Bu yapımın Türkçe özeti yok."
 
@@ -184,6 +186,7 @@ class DetailActivity : Activity() {
         // Episode cards drawn before the picture came in take the film's colour now.
         progressFills.forEach { it.setBackgroundColor(barColor()) }
         accentTexts.forEach { it.setTextColor(barColor()) }
+        seasonPosters?.show(shownSeason, false)
         shade.tone(Shades.FILM_WASH, c)
         shade.to(Shades.FILM_WASH, 1f, 900)
     }
@@ -1549,7 +1552,7 @@ class DetailActivity : Activity() {
                 try { repository.imdbId("tv", film.id) } catch (_: Exception) { "" }
             }
             val found = try { episodeSource?.invoke(film) ?: repository.fetchEpisodes(film.id, imdb) } catch (_: Exception) { emptyList() }
-            val facts = try { repository.tmdbShowFacts(film.id) } catch (_: Exception) { null }
+            val facts = try { factsSource?.invoke(film) ?: repository.tmdbShowFacts(film.id) } catch (_: Exception) { null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 episodeList = found
@@ -1663,37 +1666,56 @@ class DetailActivity : Activity() {
         try { work() } finally { redrawing = outer }
     }
 
+    /** The seasons under their own posters; null: the names in a capsule. */
+    private var seasonPosters: SeasonPosters? = null
+
     private fun renderSeasons() {
+        val seasons = seasonsOf(episodeList)
+        // The posters are there already: only which one is lit changes.
+        seasonPosters?.let { it.show(shownSeason); return }
         redraw { seasonRow.removeAllViews() }
         seasonRow.background = null
         seasonRow.setPadding(0, 0, 0, 0)
-        val seasons = seasonsOf(episodeList)
         if (seasons.size < 2) return
+        val posters = seriesFacts?.seasonPosters.orEmpty()
+        if (SeasonPosters.worth(seasons, posters)) {
+            seasonPosters = SeasonPosters(this, ui, seasonRow, ::barColor).also {
+                it.fill(seasons, posters, film.poster, shownSeason, ::onRowFocus) { number -> chooseSeason(seasons, number) }
+            }
+            // The season being watched may lie far to the right (a long series).
+            seasonRow.post { seasonRow.findViewWithTag<View>("season:$shownSeason")?.let { v ->
+                val at = (v.parent as View).left
+                (seasonRow.parent as? GlideRow)?.let { row -> if (at + v.width > row.width) row.scrollTo(at - row.width / 2, 0) }
+            } }
+            return
+        }
         seasons.forEach { number ->
             val chosen = number == shownSeason
-            val pill = HomeLook.segment(ui, if (number > 0) "$number. Sezon" else "Özel bölümler", chosen, 19)
+            val pill = HomeLook.segment(ui, SeasonPosters.name(number), chosen, 19)
             val style = pill.onFocusChangeListener
             pill.setOnFocusChangeListener { v, f ->
                 style?.onFocusChange(v, f)
                 if (f) onRowFocus(v)
             }
-            pill.setOnClickListener {
-                if (shownSeason == number) return@setOnClickListener
-                val way = if (seasons.indexOf(number) > seasons.indexOf(shownSeason)) 1 else -1
-                shownSeason = number
-                renderSeasons()
-                // Its episodes flow in from the side the season lies on, the first of them first (25 Aralık).
-                TabFlow.turn(episodeRow, way) {
-                    renderEpisodes()
-                    (episodeRow.parent as? GlideRow)?.scrollTo(0, 0)
-                }
-                showSeason(number)
-                seasonRow.findViewWithTag<View>("season:$number")?.requestFocus()
-            }
+            pill.setOnClickListener { chooseSeason(seasons, number) }
             pill.tag = "season:$number"
             seasonRow.addView(pill, ui.ll(ui.wrap, ui.u(50), right = 4))
         }
         HomeLook.capsule(ui, seasonRow)
+    }
+
+    private fun chooseSeason(seasons: List<Int>, number: Int) {
+        if (shownSeason == number) return
+        val way = if (seasons.indexOf(number) > seasons.indexOf(shownSeason)) 1 else -1
+        shownSeason = number
+        renderSeasons()
+        // Its episodes flow in from the side the season lies on, the first of them first (25 Aralık).
+        TabFlow.turn(episodeRow, way) {
+            renderEpisodes()
+            (episodeRow.parent as? GlideRow)?.scrollTo(0, 0)
+        }
+        showSeason(number)
+        seasonRow.findViewWithTag<View>("season:$number")?.takeIf { !it.isFocused }?.requestFocus()
     }
 
     private fun renderEpisodes(focusTag: String? = null) {

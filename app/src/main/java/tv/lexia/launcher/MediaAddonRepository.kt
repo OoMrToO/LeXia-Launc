@@ -355,8 +355,12 @@ internal class MediaAddonRepository(context: Context) {
             .addPathSegment("tv").addPathSegment(tmdbId.toString())
             .addQueryParameter("api_key", key).addQueryParameter("language", "tr-TR").build())
         val sizes = HashMap<Int, Int>()
+        val posters = HashMap<Int, String>()
         show.optJSONArray("seasons")?.let { a ->
-            for (i in 0 until a.length()) a.optJSONObject(i)?.let { sizes[it.optInt("season_number")] = it.optInt("episode_count") }
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let {
+                sizes[it.optInt("season_number")] = it.optInt("episode_count")
+                it.optString("poster_path").takeIf { path -> path.startsWith("/") }?.let { path -> posters[it.optInt("season_number")] = path }
+            }
         }
         val next = show.optJSONObject("next_episode_to_air")
         // Coming out now: its season says which episode is the final, and the channel it is on.
@@ -370,7 +374,8 @@ internal class MediaAddonRepository(context: Context) {
             nextDate = next?.optString("air_date").orEmpty(),
             nextSeason = now,
             finales = seasonFinales["$tmdbId:$now"]?.let { mapOf(now to it) }.orEmpty(),
-            episodeMinutes = TmdbDiscover.episodeMinutes(show)
+            episodeMinutes = TmdbDiscover.episodeMinutes(show),
+            seasonPosters = posters
         )
     }
 
