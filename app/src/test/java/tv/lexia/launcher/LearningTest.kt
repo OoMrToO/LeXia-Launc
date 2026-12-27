@@ -6,9 +6,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Calendar
 
 /** What LeXia learns without asking (27 Aralık): how a title was watched, reasons, the evening, lands, the search. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
 class LearningTest {
     private val day = 24 * 60 * 60 * 1000L
     private val now = 1_000 * day
@@ -130,7 +135,7 @@ class LearningTest {
         assertEquals(1.0, none(long), 0.0)
         val plays = List(8) { play("s$it", true, Calendar.TUESDAY, 21) } + List(8) { play("f$it", false, Calendar.SATURDAY, 21) }
         val runtimes = (0..7).associate { "f$it" to 150 }
-        val week = Tonight.lens(plays, runtimes, 23 * 60 + 30, Tonight.slot(Calendar.WEDNESDAY, 20))
+        val week = Tonight.lens(plays, runtimes, 22 * 60 + 30, Tonight.slot(Calendar.WEDNESDAY, 20))
         assertTrue(week(series) > week(film))
         assertTrue(week(film) > week(long))
         val weekend = Tonight.lens(plays, runtimes, 25 * 60, Tonight.slot(Calendar.FRIDAY, 20))

@@ -40,7 +40,7 @@ object LeXiaAutoSkip {
         return list
     }
 
-    internal fun with(old: List<String>, episode: String): List<String> = (old - episode + episode).takeLast(ENOUGH)
+    fun with(old: List<String>, episode: String): List<String> = (old - episode + episode).takeLast(ENOUGH)
 
     fun forget(context: Context, series: String) {
         prefs(context).edit().remove("auto:$series").remove("told:$series").apply()
