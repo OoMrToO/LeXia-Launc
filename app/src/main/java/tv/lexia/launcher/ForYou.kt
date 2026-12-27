@@ -15,7 +15,12 @@ internal object ForYou {
     class Person(val name: String, val directing: Boolean, val titles: Int)
 
     /** A title offered, with its reason: [short] under the poster, [long] on the screen above. */
-    class Offer(val pick: Pick, val short: String, val long: String)
+    class Offer(val pick: Pick, val short: String, val long: String, val kind: String = "")
+
+    /** The first of [favorites] who made [p] or plays in it; null when none did. */
+    fun behind(p: Pick, favorites: List<Person>): Person? = favorites.firstOrNull { f ->
+        if (f.directing) directors(p).any { it.equals(f.name, true) } else p.cast.take(6).any { it.name.equals(f.name, true) }
+    }
 
     /** "Anthony Russo, Joe Russo" are two people. */
     private fun directors(p: Pick) = p.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -64,6 +69,8 @@ internal object ForYou {
         rating: (Pick) -> Double = { it.imdb },
         fatigue: (String) -> Double = { 1.0 },
         rising: List<String> = emptyList(),
+        /** How well each kind of reason did ([ReasonCard]). */
+        reasonWeight: (String) -> Double = { 1.0 },
         max: Int = 16
     ): List<Offer> {
         val likeOf = HashMap<String, Pair<Pick, Boolean>>()
@@ -75,9 +82,7 @@ internal object ForYou {
             .filter { it.poster.isNotEmpty() && it.key !in skip }
             .distinctBy { it.key }
         val scored = all.mapNotNull { p ->
-            val person = byPerson[p.key] ?: favorites.firstOrNull { f ->
-                if (f.directing) directors(p).any { it.equals(f.name, true) } else p.cast.take(6).any { it.name.equals(f.name, true) }
-            }
+            val person = byPerson[p.key] ?: behind(p, favorites)
             val like = likeOf[p.key]
             val genre = p.genres.firstOrNull { profile.level(it) == Taste.Level.STRONG || profile.level(it) == Taste.Level.WEAK }
             val lately = p.genres.firstOrNull { it in rising || profile.level(it) == Taste.Level.TEMPORARY }
@@ -90,7 +95,9 @@ internal object ForYou {
             val r = rating(p)
             s *= if (r <= 0) 0.9 else (0.7 + 0.08 * (r - 5)).coerceIn(0.6, 1.25)
             s *= fatigue(p.key)
-            Scored(Offer(p, short, long), s, person?.name, like?.first?.key)
+            val kind = kindOf(person, like, tag, genre)
+            s *= reasonWeight(kind)
+            Scored(Offer(p, short, long, kind), s, person?.name, like?.first?.key)
         }.sortedByDescending { it.score }
         val out = ArrayList<Offer>()
         val perGenre = HashMap<String, Int>()
@@ -116,6 +123,15 @@ internal object ForYou {
     /** "bilim kurgu", "aksiyon ve macera": a genre as it reads in a sentence. */
     internal fun said(genre: String): String = genre.replace(" & ", " ve ").replace('-', ' ').lowercase(tr)
 
+    /** Which reason [reason] gives, in one word (its order is [reason]'s). */
+    private fun kindOf(person: Person?, like: Pair<Pick, Boolean>?, tag: String?, genre: String?): String = when {
+        person != null -> if (person.directing) "director" else "actor"
+        like != null -> if (like.second) "liked" else "like"
+        tag != null -> tag.take(1)
+        genre != null -> "genre"
+        else -> "lately"
+    }
+
     /** The reason, short and long; null when there is none worth saying. */
     internal fun reason(
         p: Pick, person: Person?, like: Pair<Pick, Boolean>?, genre: String?, lately: String?, tag: String? = null
@@ -129,9 +145,12 @@ internal object ForYou {
             like != null && like.second -> "Beğendiğin ${like.first.title} gibi" to
                 "Beğendiğin bir ${if (like.first.isSeries) "diziye" else "filme"} benziyor: ${like.first.title}."
             like != null -> "${like.first.title} gibi" to
-                "Sonuna kadar izlediğin bir ${if (like.first.isSeries) "diziye" else "filme"} benziyor: ${like.first.title}."
+                "${if (like.first.isSeries) "Severek izlediğin bir diziye" else "Sonuna kadar izlediğin bir filme"} benziyor: ${like.first.title}."
             tag != null && tag.startsWith("k:") -> "Sevdiğin konu: ${tag.substring(2)}" to
                 "Sonuna kadar izlediklerinde sık geçen bir konu: ${tag.substring(2)}."
+            tag != null && tag.startsWith("u:") -> Lands.name(tag).let {
+                "Sevdiğin: $it yapımı" to "${it.replaceFirstChar { c -> c.titlecase(tr) }} yapımlarını seviyorsun; bu da onlardan."
+            }
             tag != null -> "Sevdiğin hava: ${tag.substring(2)}" to
                 "Sonuna kadar izlediklerin çoğunlukla böyle: ${tag.substring(2)}."
             genre != null -> "Sevdiğin tür: ${said(genre)}" to "Sevdiğin ${said(genre)} $kinds benziyor."

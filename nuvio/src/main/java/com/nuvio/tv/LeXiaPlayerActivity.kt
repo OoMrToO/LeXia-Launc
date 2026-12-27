@@ -313,7 +313,37 @@ class LeXiaPlayerActivity : ComponentActivity() {
             val samples = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaIntroMemory.samples(app, key) }
             val guess = LeXiaIntroMemory.guess(samples, episode)
             val learner = LeXiaIntroMemory.Learner()
+            // "Girişi kendisi atlasın" ([LeXiaAutoSkip]): pressed in three episodes, passed over from then on.
+            val series = id.removeSuffix(":$season:$episode")
+            var skips = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaAutoSkip.episodes(app, series) }
+            LeXiaAutoSkip.take()
+            val back = LeXiaAutoSkip.Back()
+            var said = false
+            var byHand = false
+            val intro = com.nuvio.tv.data.local.AutoSkipSegmentType.INTRO
             while (true) {
+                if (LeXiaAutoSkip.take()) {
+                    // From the next episode on: in this one the viewer may still go back into it.
+                    byHand = true
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaAutoSkip.learn(app, series, "$season:$episode") }
+                }
+                // (The settings, read again, put their own back.)
+                val auto = !byHand && skips.size >= LeXiaAutoSkip.ENOUGH
+                if (auto && intro !in controller.autoSkipSegmentTypes) controller.autoSkipSegmentTypes = controller.autoSkipSegmentTypes + intro
+                val passed = controller.skipIntervals.firstOrNull { LeXiaAutoSkip.isIntro(it.type) && "${it.provider}:${it.type}:${it.startTime}:${it.endTime}" in controller.autoSkippedIntervalKeys }
+                if (auto && passed != null) {
+                    if (!said) {
+                        said = true
+                        val first = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaAutoSkip.firstTime(app, series) }
+                        skippedNote.value = if (first) "Giriş atlandı  ·  Geri sararsan bir daha atlanmaz" else "Giriş atlandı"
+                    }
+                    if (back.feed(viewModel.playbackTimeline.value.currentPosition, (passed.startTime * 1000).toLong(), (passed.endTime * 1000).toLong())) {
+                        skips = emptyList()
+                        controller.autoSkipSegmentTypes = controller.autoSkipSegmentTypes - intro
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaAutoSkip.forget(app, series) }
+                        skippedNote.value = "Bu dizide giriş artık kendiliğinden atlanmaz"
+                    }
+                }
                 // Intros skipped without asking: only a place two episodes agree on.
                 val sure = samples.size > 1 || controller.autoSkipSegmentTypes.isEmpty()
                 if (guess != null && sure && controller.skipIntroEnabled && controller.skipIntervals.none { it.type !in ENDINGS }) {
@@ -682,7 +712,17 @@ class LeXiaPlayerActivity : ComponentActivity() {
             said = null
         }
         LeXiaSourceChip(said)
+        val skipped by skippedNote.collectAsState()
+        LaunchedEffect(skipped) {
+            if (skipped == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(3_200)
+            skippedNote.value = null
+        }
+        LeXiaSourceChip(skipped.takeIf { said == null }, skipped = true)
     }
+
+    /** What [LearnIntro] has to say of a beginning passed over. */
+    private val skippedNote = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     /**
      * Tells the sound work whether the sound chosen now is stereo in the file ([LeXiaSoundCharacter.stereoSource]).

@@ -285,7 +285,7 @@ class WatchHistoryActivity : Activity() {
         .sortedByDescending { it.finishedAt }
 
     /** Listem and the reminders, as cards of this page (they were not played: no dates). */
-    private fun listed() = (if (sift.any) sift.of(prefs.watchlist, prefs.listAdded) else prefs.watchlist).map { WatchHistory.Entry(it, 0L, 0L) }
+    private fun listed() = (if (sift.any) sift.of(prefs.watchlist, prefs.listAdded, prefs.listNext) { p -> Taste.known()?.fit(p) ?: 1.0 } else prefs.watchlist).map { WatchHistory.Entry(it, 0L, 0L) }
     /** Son baktıkların: film pages opened lately, newest first. */
     private fun looked() = prefs.recent.map { WatchHistory.Entry(it, 0L, 0L) }
     /** Days until a date ("yyyy-MM-dd"), or null. */

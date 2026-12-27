@@ -163,7 +163,10 @@ fun LeXiaSkipButton(
         modifier = modifier.padding(start = 56.dp - com.nuvio.tv.ui.theme.NuvioTheme.spacing.xxl)
     ) {
         Card(
-            onClick = onSkip,
+            onClick = {
+                com.nuvio.tv.LeXiaAutoSkip.press(lastType)
+                onSkip()
+            },
             modifier = Modifier
                 .focusRequester(activeFocusRequester)
                 .focusProperties {
