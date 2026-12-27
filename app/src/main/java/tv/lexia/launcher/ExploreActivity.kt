@@ -1237,6 +1237,9 @@ class ExploreActivity : Activity() {
         later.row(line, shows, CARDS_AHEAD, cards.map { make -> { line.addView(make()) } })
     }
 
+    /** [list] with what suits the owner and this time of day in front ([Tonight.order]); as it is while nothing is known. */
+    private fun suited(list: List<Pick>): List<Pick> = Tonight.suits()?.let { Tonight.order(list, it) } ?: list
+
     private fun showRowsNow() {
         val mine = all.filter { ofKind(it) && inGenrePage(it) }
         val noun = if (kind == "tv") "dizi" else "film"
@@ -1276,7 +1279,7 @@ class ExploreActivity : Activity() {
                 more = if (tmdb) { pg: Int -> TmdbDiscover.page(kind, pg, genre = g, minScore = 8.0) } else null)
             val related = mine.flatMap { it.similar }.filter { it.isSeries == (kind == "tv") && inGenrePage(it) }.distinctBy { seenKey(it) }
                 .filter { !Remote.isHidden(it) && it.key !in prefs.disliked.keys }
-            addRow("Benzer yapımlar", newestFirst(related))
+            addRow("Benzer yapımlar", suited(newestFirst(related)))
             if (g.isNotEmpty()) addRow("Daha fazla ${genreWord(g).lowercase(tr)}", emptyList()) { TmdbDiscover.page(kind, it, genre = g, newest = true) }
             return
         }
@@ -1326,13 +1329,13 @@ class ExploreActivity : Activity() {
             // To start now and see to the end: the one-season ones first; none that was cancelled half way.
             val ended = today.filter { it.whole }
             addRow("Baştan sona izle: biten diziler",
-                newestFirst(ended.filter { it.seasons == 1 }) + newestFirst(ended.filter { it.seasons > 1 }))
+                suited(newestFirst(ended.filter { it.seasons == 1 })) + newestFirst(ended.filter { it.seasons > 1 }))
             addRow("Yakında başlayacak diziler", upcoming, style = Style.WIDE,
                 more = { page -> TmdbDiscover.platformWindow("tv", page, through, monthEnd) })
             addTrueStories(today)
             return
         }
-        addRow("Puanı 8 ve üstü", today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb },
+        addRow("Puanı 8 ve üstü", suited(today.filter { it.imdb >= 8.0 }.sortedByDescending { it.imdb }),
             more = { pg: Int -> TmdbDiscover.page(kind, pg, minScore = 8.0) })
         addTrueStories(today)
         // One genre row, the owner's own (13 Aralık: the genres liked most; the list's most common
@@ -1344,14 +1347,14 @@ class ExploreActivity : Activity() {
             counts.entries.sortedByDescending { it.value }.map { it.key }.filter { it !in disliked })
             .distinct().take(1)
         for (name in genres) {
-            addRow(genreWord(name), newestFirst(today.filter { name in it.genres })) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
+            addRow(genreWord(name), suited(newestFirst(today.filter { name in it.genres }))) { TmdbDiscover.page(kind, it, genre = name, newest = true) }
         }
     }
 
     /** Told from real events: the day's own first, the best rated before, then TMDB's (23 Aralık). */
     private fun addTrueStories(today: List<Pick>) {
         val k = kind
-        addRow("Gerçek hikâyeler", today.filter { it.based?.contains("true") == true }.sortedByDescending { it.imdb },
+        addRow("Gerçek hikâyeler", suited(today.filter { it.based?.contains("true") == true }.sortedByDescending { it.imdb }),
             style = Style.WIDE, more = { pg: Int -> TmdbDiscover.trueStories(k, pg) })
     }
 

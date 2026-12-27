@@ -10,7 +10,7 @@ internal data class ListSift(
     val kind: String = "",
     val genre: String = "",
     val short: Boolean = false,
-    /** "" as kept (newest first, "Sıradaki" on top), "score", "old". */
+    /** "" as kept (newest first, "Sıradaki" on top), "score", "old", "taste" (Sana göre). */
     val order: String = ""
 ) {
     val any: Boolean get() = kind.isNotEmpty() || genre.isNotEmpty() || short || order.isNotEmpty()
@@ -20,13 +20,16 @@ internal data class ListSift(
     /** A length nobody told is not called short; a series has no length of its own. */
     private fun shortFits(p: Pick) = !short || (!p.isSeries && p.runtime in 1 until SHORT_MIN)
 
-    /** [list] (newest first) sifted and ordered; [added]: when each title came into Listem. */
-    fun of(list: List<Pick>, added: Map<String, Long>): List<Pick> {
+    /** [list] (newest first) sifted and ordered; [added]: when each title came into Listem; [next]: "Sıradaki"; [fit]: how well one suits the owner. */
+    fun of(list: List<Pick>, added: Map<String, Long>, next: String = "", fit: (Pick) -> Double = { 1.0 }): List<Pick> {
         val left = list.filter { kindFits(it) && shortFits(it) && (genre.isEmpty() || genre in it.genres) }
         return when (order) {
             "score" -> left.sortedByDescending { score(it) }
             // No date kept: its place in the list tells (the newest stand first).
             "old" -> left.withIndex().sortedWith(compareBy<IndexedValue<Pick>> { added[it.value.key] ?: 0L }.thenByDescending { it.index }).map { it.value }
+            // "Sıradaki" is the owner's own word: it stays on top.
+            "taste" -> left.map { it to fit(it) }.sortedWith(compareBy<Pair<Pick, Double>> { if (next.isNotEmpty() && it.first.key == next) 0 else 1 }
+                .thenByDescending { it.second }).map { it.first }
             else -> left
         }
     }
@@ -51,7 +54,7 @@ internal data class ListSift(
 
         const val SHORT_MIN = 90
         val KINDS = listOf("" to "Film ve dizi", "movie" to "Yalnızca film", "tv" to "Yalnızca dizi")
-        val ORDERS = listOf("" to "En yeni eklenen", "old" to "En eski eklenen", "score" to "En yüksek puan")
+        val ORDERS = listOf("" to "En yeni eklenen", "taste" to "Sana göre", "old" to "En eski eklenen", "score" to "En yüksek puan")
 
         fun score(p: Pick): Double = if (p.imdb > 0) p.imdb else p.tmdb
     }

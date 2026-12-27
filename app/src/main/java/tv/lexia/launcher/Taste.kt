@@ -63,6 +63,7 @@ internal object Taste {
         decided()
         explorePlayed(ctx, p.key)
         playedOffer(ctx, p.key)
+        ReasonCard.played(ctx, p.key)
         changed()
     }
 
@@ -184,8 +185,12 @@ internal object Taste {
         val fixes: Map<String, Int> = emptyMap(),
         val now: Long = 0L,
         /** A title's mood and topic words ("m:gerilimli", "k:soygun"); empty when none is known. */
-        val tagsOf: (Pick) -> List<String> = { emptyList() }
-    )
+        val tagsOf: (Pick) -> List<String> = { emptyList() },
+        /** How much each of [finished] says, by how it was watched ([HowWatched]), same order; empty = all count fully. */
+        val strength: List<Double> = emptyList()
+    ) {
+        internal fun strengthOf(i: Int) = strength.getOrElse(i) { 1.0 }
+    }
 
     /**
      * How sure LeXia is about a genre. A single film says little: [STRONG] needs three titles or a
@@ -207,8 +212,18 @@ internal object Taste {
         val fixed: Set<String> = emptySet(),
         /** Moods and topics learned from what was finished or left ("k:soygun" → -1..1). */
         private val tagScore: Map<String, Double> = emptyMap(),
-        private val tagsOf: (Pick) -> List<String> = { emptyList() }
+        private val tagsOf: (Pick) -> List<String> = { emptyList() },
+        /** Finished by the record, but not enjoyed by the way it was watched: an episode or two, or let go ([HowWatched]). */
+        val faint: Set<String> = emptySet(),
+        private val finishedOf: Map<String, List<String>> = emptyMap(),
+        private val leftOf: Map<String, List<String>> = emptyMap()
     ) {
+        /** The titles a genre or word was learned from (three at most): the finished ones, of a disliked one those left. */
+        fun because(key: String): List<String> {
+            val v = tagScore[key] ?: score(key)
+            return (if (v < 0) leftOf[key] else if (v > 0) finishedOf[key] else null).orEmpty()
+        }
+
         /** Genres from best liked to least, only those with any signal. */
         val genres: List<String> = genreScore.entries.sortedByDescending { it.value }.map { it.key }
 
@@ -229,12 +244,18 @@ internal object Taste {
             var m = if (g.isEmpty()) 1.0 else exp(0.55 * (g.sum() / g.size + g.max()))
             val decade = p.year.take(4).toIntOrNull()?.let { it / 10 * 10 }
             if (decade != null) m *= 1.0 + 0.25 * (decades[decade] ?: 0.0)
-            if (!p.isSeries && runtime > 0 && p.runtime > runtime + 40) m *= 0.85
+            if (tooLong(p)) m *= 0.85
             // Mood and topic: finer than the genre ("soygun", "gerilimli"); a gentler lift than it.
             val t = if (tagScore.isEmpty()) emptyList() else tagsOf(p).map { tagScore[it] ?: 0.0 }
             if (t.any { it != 0.0 }) m *= exp(0.3 * (t.sum() / t.size + t.max()))
             return m.coerceIn(0.6, 1.8)
         }
+
+        /** [p] is a film well longer than those the owner finishes. */
+        fun tooLong(p: Pick): Boolean = !p.isSeries && runtime > 0 && p.runtime > runtime + 40
+
+        /** Topics, moods and lands learned, the surest first: word to how much (-1..1). */
+        val words: List<Pair<String, Double>> get() = tagScore.entries.sortedByDescending { Math.abs(it.value) }.map { it.key to it.value }
 
         /** The topic or mood of [p] the owner clearly likes most ("k:soygun", "m:gerilimli"); null if none. */
         fun likedTag(p: Pick): String? {
@@ -266,7 +287,10 @@ internal object Taste {
         }
         s.liked.forEach { add(it, 2.0, pos); it.distinct().forEach { g -> likes[g] = (likes[g] ?: 0) + 1 } }
         s.disliked.forEach { add(it, -2.0, neg) }
-        s.finished.forEachIndexed { i, p -> add(p.genres, decay(s.finishedAt.getOrElse(i) { 0L }, s.now), pos) }
+        s.finished.forEachIndexed { i, p -> 
+            val v = s.strengthOf(i)
+            add(p.genres, v * decay(s.finishedAt.getOrElse(i) { 0L }, s.now), if (v >= HowWatched.ENOUGH) pos else null)
+        }
         // Leaving one film early says little (it was late, the source was bad): a genre falls only
         // when it was left twice or more.
         val left = HashMap<String, Int>()
@@ -284,7 +308,7 @@ internal object Taste {
 
         val score = HashMap<String, Double>()
         val levels = HashMap<String, Level>()
-        for (g in (long.keys + temp.keys + s.fixes.keys)) {
+        for (g in (long.keys + temp.keys + s.fixes.keys.filterNot(::isWord))) {
             val l = long[g] ?: 0.0
             val tp = temp[g] ?: 0.0
             when (s.fixes[g]) {
@@ -303,13 +327,23 @@ internal object Taste {
                 else -> Level.UNKNOWN
             }
         }
-        val years = s.finished
+        val whole = s.finished.filterIndexed { i, _ -> s.strengthOf(i) >= HowWatched.ENOUGH }
+        val years = whole
             .mapNotNull { it.year.take(4).toIntOrNull()?.let { y -> y / 10 * 10 } }
         val decades = if (years.size < 5) emptyMap() else years.groupingBy { it }.eachCount()
             .mapValues { (it.value.toDouble() / years.size) * 2 - 0.2 }
-        val runtimes = s.finished.filter { !it.isSeries && it.runtime > 0 }.map { it.runtime }.sorted()
+        val runtimes = whole.filter { !it.isSeries && it.runtime > 0 }.map { it.runtime }.sorted()
         val runtime = if (runtimes.size < 5) 0 else runtimes[runtimes.size / 2]
-        return Profile(score, decades, runtime, levels, s.fixes.keys, tags(s), s.tagsOf)
+        // What each was learned from, the surest first.
+        fun titles(of: List<Pick>): Map<String, List<String>> {
+            val m = HashMap<String, MutableList<String>>()
+            for (p in of) for (k in (p.genres + s.tagsOf(p)).distinct()) m.getOrPut(k) { ArrayList() }.let { if (it.size < 3 && p.title !in it) it.add(p.title) }
+            return m
+        }
+        val surest = s.finished.withIndex().filter { s.strengthOf(it.index) >= HowWatched.ENOUGH }.sortedByDescending { s.strengthOf(it.index) }.map { it.value }
+        return Profile(score, decades, runtime, levels, s.fixes.keys, tags(s), s.tagsOf,
+            s.finished.filterIndexed { i, _ -> s.strengthOf(i) < HowWatched.ENOUGH }.mapTo(HashSet()) { it.key } + s.abandoned.map { it.key },
+            titles(surest), titles(s.abandoned))
     }
 
     /**
@@ -320,7 +354,8 @@ internal object Taste {
         val w = HashMap<String, Double>()
         val n = HashMap<String, Int>()
         s.finished.forEachIndexed { i, p ->
-            val v = decay(s.finishedAt.getOrElse(i) { 0L }, s.now)
+            if (s.strengthOf(i) < HowWatched.ENOUGH) return@forEachIndexed
+            val v = s.strengthOf(i) * decay(s.finishedAt.getOrElse(i) { 0L }, s.now)
             for (t in s.tagsOf(p).distinct()) { w[t] = (w[t] ?: 0.0) + v; n[t] = (n[t] ?: 0) + 1 }
         }
         val left = HashMap<String, Int>()
@@ -329,8 +364,18 @@ internal object Taste {
             w[t] = (w[t] ?: 0.0) - (if (k >= 2) 1.0 * k else 0.4)
             if (k >= 2) n[t] = (n[t] ?: 0) + k
         }
-        return w.filter { (t, v) -> v != 0.0 && (n[t] ?: 0) >= 2 }.mapValues { tanh(it.value / 4.0) }
+        val out = HashMap(w.filter { (t, v) -> v != 0.0 && (n[t] ?: 0) >= 2 }.mapValues { tanh(it.value / 4.0) })
+        // The owner's own word on one of them.
+        for ((t, v) in s.fixes) if (isWord(t)) when (v) {
+            FIX_LOVE -> out[t] = maxOf(out[t] ?: 0.0, 0.8)
+            FIX_HATE -> out[t] = -0.8
+            else -> out.remove(t)
+        }
+        return out
     }
+
+    /** A topic ("k:"), mood ("m:") or land ("u:"), not a genre. */
+    fun isWord(key: String): Boolean = key.length > 2 && key[1] == ':'
 
     /**
      * Genres played clearly more in the last month than before (at least three plays lately, twice
@@ -389,9 +434,11 @@ internal object Taste {
      */
     fun reset(ctx: Context) = synchronized(LOCK) {
         prefs(ctx).edit()
-            .remove("tastePlays").remove("tasteOpens").remove("tasteFix").remove("tasteOffers").remove("tasteExplore")
+            .remove("tastePlays").remove("tasteOpens").remove("tasteFix").remove("tasteOffers").remove("tasteExplore").remove("tasteReasons")
             .putLong("tasteSince", System.currentTimeMillis())
             .commit()
+        offersCache = null
+        ReasonCard.forget()
         changed()
     }
 
@@ -562,6 +609,10 @@ internal object Taste {
         return compute(ctx)
     }
 
+    /** What is known of the owner's evenings, as of the last profile; null before the first one. */
+    @Volatile var evening: Tonight.Known? = null
+        private set
+
     /** True from [changed] until a profile that knows of the change is kept. */
     @Volatile private var dirty = false
 
@@ -570,6 +621,8 @@ internal object Taste {
     private fun compute(ctx: Context): Profile {
         val gen = generation.get()
         val p = profile(ctx)
+        // For the pages that order by the evening ([Tonight.suits]): read here, off the screen, not there.
+        evening = Tonight.Known(plays(ctx), WatchHistory(ctx).entries().associate { it.pick.key to it.pick.runtime }, bedtime(ctx))
         synchronized(keepLock) {
             last = p
             if (generation.get() == gen) {
@@ -610,24 +663,36 @@ internal object Taste {
         val from = since(ctx)
         val history = WatchHistory(ctx).entries().filter { it.playedAt >= from }
         val now = System.currentTimeMillis()
-        val done = history.filter { it.finishedAt > 0 }
+        // How each was watched: a series by its episodes, a film by its evenings ([HowWatched]).
+        val ends = WatchHistory(ctx).finishes().filter { it.at >= from }.groupBy { it.key }
+        val days = plays(ctx).groupBy({ it.key }, { it.at / DAY })
+        val how = history.filter { it.finishedAt > 0 }.map { e ->
+            val at = ends[e.pick.key].orEmpty()
+            e to if (e.pick.isSeries) HowWatched.series(at.groupBy { it.mediaKey }.map { (_, l) -> l.maxOf { it.at } }, e.playedAt, store.isLeft(e.pick.key), now)
+            else HowWatched.film(days[e.pick.key]?.distinct()?.size ?: 0, at.size)
+        }
+        val done = how.filter { it.second != null }.map { it.first }
+        val dropped = how.filter { it.second == null }.map { it.first.pick }
         val abandoned = history.filter { e ->
-            if (e.finishedAt > 0 || now - e.playedAt < 10 * DAY) return@filter false
+            if (e.finishedAt > 0) return@filter false
+            if (store.isLeft(e.pick.key)) return@filter true
+            if (now - e.playedAt < 10 * DAY) return@filter false
             val mark = WatchMarks.of(store, e.pick) ?: return@filter false
             if (e.pick.isSeries) isEarlyStop(mark.episode) else (mark.fraction ?: 1f) < 0.3f
-        }.map { it.pick }
+        }.map { it.pick } + dropped
         val recentPlays = plays(ctx).filter { now - it.at < 14 * DAY }.flatMap { it.genres.distinct() }
         return profile(Signals(
             prefs.liked.values.toList(), prefs.disliked.values.toList(), done.map { it.pick }, abandoned, recentOpens(ctx),
             finishedAt = done.map { it.finishedAt }, recentPlays = recentPlays, fixes = fixes(ctx), now = now,
-            tagsOf = ::smartTags
+            tagsOf = ::smartTags, strength = how.mapNotNull { it.second }
         ))
     }
 
-    /** What the daily file (or the TV itself) learned of [p]: its moods and topics. */
+    /** What the daily file (or the TV itself) learned of [p]: its moods and topics, and where it is from. */
     internal fun smartTags(p: Pick): List<String> {
-        val i = try { Smart.get(p) } catch (_: Throwable) { null } ?: return emptyList()
-        return i.moods.map { "m:$it" } + i.topics.map { "k:$it" }
+        val land = listOfNotNull(Lands.tag(p))
+        val i = try { Smart.get(p) } catch (_: Throwable) { null } ?: return land
+        return land + i.moods.map { "m:$it" } + i.topics.map { "k:$it" }
     }
 
     /** A series stopped in its first season's first two episodes. */

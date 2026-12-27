@@ -200,6 +200,8 @@ object Backup {
         .put("listNext", p.listNext)
         .put("weekend", p.weekendPlan)
         .put("searches", p.searches)
+        .put("searchOpens", p.searchOpens)
+        .put("searchPeople", p.searchPeople)
         .toString()
 
     /** Keys in order: the same choices are always the same text ([sync] compares it). */
@@ -262,6 +264,8 @@ object Backup {
         o.optString("listNext").let { n -> if (n.isNotEmpty() && p.listNext.isEmpty() && p.watchlist.any { it.key == n }) { p.listNext = n; p.watchlist = p.watchlist } }
         o.optString("weekend").let { if (it.isNotEmpty() && p.weekendPlan.isEmpty()) p.weekendPlan = it }
         o.optString("searches").let { if (it.isNotEmpty() && p.searches.isEmpty()) p.searches = it }
+        o.optString("searchOpens").let { if (it.isNotEmpty() && p.searchOpens.isEmpty()) p.searchOpens = it }
+        o.optString("searchPeople").let { if (it.isNotEmpty() && p.searchPeople.isEmpty()) p.searchPeople = it }
         o.optJSONObject("chosen")?.let { c ->
             com.nuvio.tv.LeXiaNuvio.putChosen(ctx, c.keys().asSequence().associateWith { f ->
                 c.optJSONObject(f)?.let { all -> all.keys().asSequence().associateWith { all.get(it) } }.orEmpty()

@@ -1836,7 +1836,7 @@ internal fun lexiaSource(name: String?): String? = name?.lineSequence()?.firstOr
 
 /** The new source's name for a moment, on the glass and in the place of the picture fit's; [name] null: gone. */
 @Composable
-internal fun LeXiaSourceChip(name: String?) {
+internal fun LeXiaSourceChip(name: String?, skipped: Boolean = false) {
     var last by remember { mutableStateOf("") }
     if (name != null) last = name
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { AnimatedVisibility(
@@ -1846,9 +1846,10 @@ internal fun LeXiaSourceChip(name: String?) {
             Modifier.lexiaPanel(radius = 24).padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(rememberRawSvgPainter(R.raw.ic_player_source), null, tint = Color.White, modifier = Modifier.size(20.dp))
+            if (skipped) Icon(androidx.compose.material.icons.Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            else Icon(rememberRawSvgPainter(R.raw.ic_player_source), null, tint = Color.White, modifier = Modifier.size(20.dp))
             Text(
-                "Kaynak: $last", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                if (skipped) last else "Kaynak: $last", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                 modifier = Modifier.padding(start = 12.dp).widthIn(max = 420.dp)
             )

@@ -592,6 +592,14 @@ class DetailActivity : Activity() {
         }
         top.addView(tonight, ui.ll(w, w, top = 18))
         updateTonight()
+        // "Sana uyar": what in it is the owner's; filled off the main thread ([showSuits]).
+        suitsLine = ui.text("", 18, C.TEXT2, 500)
+        suitsLine?.maxLines = 1
+        suitsLine?.ellipsize = TextUtils.TruncateAt.END
+        suitsLine?.maxWidth = ui.u(1200)
+        suitsLine?.visibility = View.GONE
+        top.addView(suitsLine, ui.ll(w, w, top = 12))
+        showSuits()
         dozeLine = ui.text("", 18, C.TEXT2, 500)
         top.addView(dozeLine, ui.ll(w, w, top = 12))
         top.addView(resumeLine, ui.ll(w, w, top = 12))
@@ -1246,7 +1254,8 @@ class DetailActivity : Activity() {
         if (similarBox.childCount > 0 || film.similar.isEmpty()) return
         similarBox.addView(label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER"), ui.ll(ui.wrap, ui.wrap))
         val row = ui.posterRow()
-        for (s in film.similar) row.addView(similarCard(s))
+        // The ones that suit the owner first ([Suits.order]; the taste already worked out, nothing is waited for).
+        for (s in Suits.order(film.similar, Taste.known())) row.addView(similarCard(s))
         similarBox.addView(rowOf(row), rowParams())
         filled(similarBox)
     }
@@ -1405,6 +1414,43 @@ class DetailActivity : Activity() {
     }
 
     private val familiar = ArrayList<Pair<String, TextView>>()
+
+    private var suitsLine: TextView? = null
+
+    /** "Sana uyar mı?" ([Suits]): said only when sure, and not of what was watched already. */
+    private fun showSuits() {
+        val line = suitsLine ?: return
+        val app = applicationContext
+        val p = film
+        Perf.later("suits-${p.key}-${System.identityHashCode(p)}") {
+            val said = try {
+                val pr = Prefs(app)
+                val entries = WatchHistory(app).entries()
+                val seen = p.key in pr.watched || p.key in pr.liked || p.key in pr.disliked || entries.any { it.pick.key == p.key }
+                if (seen) null else {
+                    val taste = Taste.cached(app)
+                    val since = Taste.since(app)
+                    val liked = pr.liked.keys
+                    val disliked = pr.disliked.keys
+                    val loved = entries.filter { it.pick.key in liked }.map { it.pick }
+                    val finished = entries.filter { it.finishedAt > 0 && it.playedAt >= since && it.pick.key !in taste.faint }.take(40).map { it.pick }
+                    Suits.line(p, taste, ForYou.favorites(loved + finished, entries.filter { it.pick.key in disliked }.map { it.pick }), loved)
+                }
+            } catch (_: Exception) { null }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || film !== p) return@runOnUiThread
+                if (said == null) { line.visibility = View.GONE; return@runOnUiThread }
+                val text = android.text.SpannableString("✦  ${said.head}:  ${said.why}")
+                text.setSpan(android.text.style.ForegroundColorSpan(C.TEXT), 0, said.head.length + 4, 0)
+                line.text = text
+                if (line.visibility != View.VISIBLE) {
+                    line.alpha = 0f
+                    line.visibility = View.VISIBLE
+                    line.animate().alpha(1f).setDuration(260).start()
+                }
+            }
+        }
+    }
 
     /** "Nereden tanıyorum?": under each photo, the watched title they were last seen in. */
     private fun showFamiliar() {
@@ -2581,6 +2627,7 @@ class DetailActivity : Activity() {
         for ((line, genres) in factLines) full.details(genres).let { if (line.text.toString() != it) line.text = it }
         showOriginalName()
         showStoryNotes()
+        showSuits()
         // What Gemini added: the summary under "Hakkında" and the family note beside it.
         storyAnswered()
         if (::aboutFacts.isInitialized) {

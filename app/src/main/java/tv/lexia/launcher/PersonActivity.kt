@@ -227,6 +227,14 @@ class PersonActivity : Activity() {
                 partners.get(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
                     .map { it to TmdbDiscover.together(person, directing, it, "$fromKind:$fromId") }.filter { it.second.isNotEmpty() }
             } catch (e: Exception) { emptyList() }
+            // "Sana en uygun" ([Suits.best]): what of theirs the owner has not seen and would like.
+            val best = try {
+                val pr = Prefs(applicationContext)
+                val out = seen + pr.watched + pr.disliked.keys + WatchHistory(applicationContext).entries().map { it.pick.key }
+                Suits.best(works.filter { !Remote.isHidden(it) && !it.notOutYet() }, Taste.cached(applicationContext), out) { p ->
+                    p.imdb.takeIf { it > 0 } ?: TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0
+                }
+            } catch (e: Exception) { emptyList() }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (person == null) {
@@ -259,7 +267,7 @@ class PersonActivity : Activity() {
                 bio.text = person.optString("biography").ifBlank { "Hakkında bir yazı yok." }
                 watched = seen
                 showBehind(works)
-                showTogether(shared)
+                showTogether(shared, best)
                 show(works)
             }
         }.start()
@@ -322,10 +330,12 @@ class PersonActivity : Activity() {
     }
 
     /** One row for each: "BİRLİKTE YAPTIKLARI · Christopher Nolan". */
-    private fun showTogether(shared: List<Pair<TmdbDiscover.Partner, List<Pick>>>) {
+    private fun showTogether(shared: List<Pair<TmdbDiscover.Partner, List<Pick>>>, best: List<Pick>) {
         together.removeAllViews()
-        for ((who, films) in shared) {
-            together.addView(ui.label("BİRLİKTE YAPTIKLARI  ·  ${who.name}"), ui.ll(ui.wrap, ui.wrap, top = 40, bottom = 18))
+        val rows = (if (best.isEmpty()) emptyList() else listOf("SANA EN UYGUN" to best)) +
+            shared.map { (who, films) -> "BİRLİKTE YAPTIKLARI  ·  ${who.name}" to films }
+        for ((name, films) in rows) {
+            together.addView(ui.label(name), ui.ll(ui.wrap, ui.wrap, top = 40, bottom = 18))
             val row = ui.posterRow()
             row.clipChildren = false
             row.clipToPadding = false
