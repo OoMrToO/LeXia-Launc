@@ -188,6 +188,50 @@ class LearningTest {
         assertTrue(SearchMemory.read("bozuk").isEmpty())
     }
 
+    @Test
+    fun peopleOpenedAreRememberedToo() {
+        val f = TmdbDiscover.Found(null, "Cillian Murphy", photo = "/a.jpg")
+        val opened = SearchMemory.readPeople(SearchMemory.addPerson(SearchMemory.addPerson("[]", "cil", f), "cill", f))
+        assertEquals(1, opened.size)
+        assertEquals(listOf("Cillian Murphy"), SearchMemory.findPeople(opened, "mu").map { it.person })
+        assertTrue(SearchMemory.findPeople(opened, "xx").isEmpty())
+        val other = TmdbDiscover.Found(null, "Cillian Başka")
+        val fresh = TmdbDiscover.Found(null, "Cillian Murphy", known = "Oppenheimer")
+        assertEquals(listOf("Oppenheimer", ""), SearchMemory.leadPeople(SearchMemory.findPeople(opened, "ci"), listOf(other, fresh)).map { it.known })
+    }
+
+    // ---------- Person's page, Keşfet, what it was learned from ----------
+
+    @Test
+    fun threeOfAPersonsWorksTheOwnerWouldLike() {
+        val p = taste(List(4) { t("S$it", listOf("Suç")) }, abandoned = listOf(t("K1", listOf("Korku")), t("K2", listOf("Korku"))))
+        val works = List(5) { t("suç$it", listOf("Suç")) } + List(4) { t("w$it", listOf("Western")) } + t("korku", listOf("Suç", "Korku"))
+        val best = Suits.best(works, p, setOf(works[0].key)) { it.imdb }
+        assertEquals(listOf("suç1", "suç2", "suç3"), best.map { it.title })
+        assertTrue(Suits.best(works.take(5), p, emptySet()) { it.imdb }.isEmpty())
+        assertTrue(Suits.best(works, p, emptySet()) { 5.0 }.isEmpty())
+        assertTrue(Suits.best(works, taste(emptyList()), emptySet()) { it.imdb }.isEmpty())
+    }
+
+    @Test
+    fun aRowMovesOnlyALittleForTheEvening() {
+        val list = List(30) { t("$it") }
+        val out = Tonight.order(list) { if (it.title == "3" || it.title == "29") 1.2 else 1.0 }.map { it.title }
+        assertEquals("3", out[0])
+        assertTrue(out.indexOf("29") > 15)
+        assertEquals(list, Tonight.order(list) { 1.0 })
+    }
+
+    @Test
+    fun whatItWasLearnedFromIsTold() {
+        val p = taste(listOf(t("A", countries = listOf("KR")), t("B", countries = listOf("KR")), t("Tek")), listOf(1.0, 1.5, 0.3),
+            abandoned = listOf(t("K1", listOf("Korku")), t("K2", listOf("Korku"))))
+        assertEquals(listOf("B", "A"), p.because("u:KR"))
+        assertEquals(listOf("K1", "K2"), p.because("Korku"))
+        assertFalse("Tek" in p.because("Dram"))
+        assertTrue(p.because("Western").isEmpty())
+    }
+
     // ---------- Listem ----------
 
     @Test

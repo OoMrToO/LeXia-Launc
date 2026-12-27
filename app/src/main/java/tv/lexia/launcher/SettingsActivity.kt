@@ -1384,12 +1384,16 @@ class SettingsActivity : Activity() {
             Taste.Level.DISLIKED -> "Sevmiyorsun"
             Taste.Level.UNKNOWN -> "Bilmiyor"
         }
+        // What it was learned from: "Bundan öğrendi: Parasite, Oldboy".
+        fun from(key: String): String = taste.because(key).let { l ->
+            if (l.isEmpty()) "" else (if ((scoreOf(taste, key)) < 0) " Yarım bıraktıkların: " else " Bunlardan öğrendi: ") + l.joinToString(", ")
+        }
         val order = listOf(Taste.Level.STRONG, Taste.Level.WEAK, Taste.Level.TEMPORARY, Taste.Level.DISLIKED, Taste.Level.UNKNOWN)
         for (g in allGenres.sortedBy { g -> if (g in fixes) -1 else order.indexOf(taste.level(g)) }) {
             items.add(
                 Row(
                     g,
-                    if (g in fixes) "Senin sözün geçerli; LeXia bu türü artık tahmin etmiyor." else "LeXia'nın tahmini: ${learned(g)}.",
+                    if (g in fixes) "Senin sözün geçerli; LeXia bu türü artık tahmin etmiyor." else "LeXia'nın tahmini: ${learned(g)}." + from(g),
                     value = {
                         val f = Taste.fixes(this)
                         if (g in f) fixNames[fixValues.indexOf(f[g]).coerceAtLeast(1)] else short(g)
@@ -1411,7 +1415,7 @@ class SettingsActivity : Activity() {
             items.add(
                 Row(
                     name,
-                    if (t in fixes) "Senin sözün geçerli; LeXia bunu artık tahmin etmiyor." else when (t[0]) { 'k' -> "Konu"; 'm' -> "Hava"; else -> "Ülke" },
+                    if (t in fixes) "Senin sözün geçerli; LeXia bunu artık tahmin etmiyor." else when (t[0]) { 'k' -> "Konu."; 'm' -> "Hava."; else -> "Ülke." } + from(t),
                     value = { Taste.fixes(this)[t]?.let { f -> fixNames[fixValues.indexOf(f).coerceAtLeast(1)] } ?: guess },
                     choices = fixNames,
                     selected = { fixValues.indexOf(Taste.fixes(this)[t]).coerceAtLeast(0) },
@@ -1421,6 +1425,8 @@ class SettingsActivity : Activity() {
         }
         items
     }
+
+    private fun scoreOf(taste: Taste.Profile, key: String) = if (Taste.isWord(key)) taste.words.toMap()[key] ?: 0.0 else taste.score(key)
 
     private fun genresPage() = Page("Sevdiğin türler", R.drawable.ic_heart, PINK, keys = listOf("genres")) {
         listOf(Note("Hiçbirini seçmezsen bütün türler gelir. Seçtiğin türlerde o gün yeterli film yoksa ötekilerle tamamlanır.")) + allGenres.map { g ->

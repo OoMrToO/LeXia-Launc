@@ -44,6 +44,30 @@ internal object SearchMemory {
 
     private fun same(a: Pick, b: Pick) = if (a.id > 0 && b.id > 0) a.id == b.id && a.isSeries == b.isSeries else a.key == b.key
 
+    class Person(val typed: String, val name: String, val directing: Boolean, val photo: String)
+
+    fun readPeople(text: String): List<Person> {
+        val a = try { JSONArray(text) } catch (e: Exception) { return emptyList() }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Person(it.optString("q"), it.optString("n"), it.optBoolean("d"), it.optString("p")) }
+            .filter { it.name.isNotBlank() }
+    }
+
+    /** The actor or director [f] was opened after typing [typed]. */
+    fun addPerson(text: String, typed: String, f: TmdbDiscover.Found): String =
+        JSONArray((listOf(Person(Wish.norm(typed), f.person, f.directing, f.photo)) + readPeople(text).filter { it.name != f.person }).take(KEEP).map {
+            JSONObject().put("q", it.typed).put("n", it.name).put("d", it.directing).put("p", it.photo)
+        }).toString()
+
+    fun findPeople(opened: List<Person>, typed: String): List<TmdbDiscover.Found> {
+        val q = Wish.norm(typed)
+        if (q.length < 2) return emptyList()
+        return opened.filter { it.typed.startsWith(q) || (" " + Wish.norm(it.name)).contains(" $q") }.take(3)
+            .map { TmdbDiscover.Found(null, it.name, it.directing, photo = it.photo) }
+    }
+
+    fun leadPeople(mine: List<TmdbDiscover.Found>, found: List<TmdbDiscover.Found>): List<TmdbDiscover.Found> =
+        mine.map { m -> found.firstOrNull { it.person == m.person } ?: m } + found.filter { f -> mine.none { it.person == f.person } }
+
     /** What a card needs; the page asks for the rest itself. */
     private fun small(p: Pick): JSONObject = p.toJson().apply { remove("similar"); remove("cast"); remove("trailers") }
 }

@@ -37,6 +37,18 @@ internal object Suits {
         else -> "${min / 60} sa ${min % 60} dk"
     }
 
+    /**
+     * "Sana en uygun" on a person's page: the three of [works] the owner would like most, not in [seen]. Only
+     * of someone with many works, and only what fits better than any other title would.
+     */
+    fun best(works: List<Pick>, taste: Taste.Profile, seen: Set<String>, rating: (Pick) -> Double): List<Pick> {
+        if (taste.empty || works.size < 8) return emptyList()
+        val down = taste.disliked
+        val good = works.filter { p -> p.key !in seen && p.poster.isNotEmpty() && p.genres.none { it in down } && taste.fit(p) > 1.05 && rating(p) >= 6.0 }
+            .sortedByDescending { taste.fit(it) * (0.7 + 0.08 * (rating(it) - 5)) }.take(3)
+        return if (good.size < 3) emptyList() else good
+    }
+
     /** "Benzerleri" as the owner would like them: the best fit first, a disliked genre last; equals keep their place. */
     fun order(similar: List<Pick>, taste: Taste.Profile?): List<Pick> {
         if (taste == null || taste.empty) return similar

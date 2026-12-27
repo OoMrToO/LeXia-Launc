@@ -51,5 +51,22 @@ internal object Tonight {
         }
     }
 
+    class Known(val plays: List<Taste.Play>, val runtimes: Map<String, Int>, val bedtime: Int?)
+
+    /**
+     * Keşfet's rows with no order of their own (not the Top 10, nor what is new or coming): what suits the
+     * owner and this time of day a little further in front; each title still keeps near its place.
+     */
+    fun order(list: List<Pick>, weigh: (Pick) -> Double): List<Pick> =
+        list.withIndex().sortedByDescending { (i, p) -> weigh(p) - 0.03 * i }.map { it.value }
+
+    /** How well a title suits the owner now, from what is already worked out; null when nothing is yet. */
+    fun suits(): ((Pick) -> Double)? {
+        val taste = Taste.known()?.takeIf { !it.empty } ?: return null
+        val k = Taste.evening ?: return null
+        val lens = lens(k.plays, k.runtimes, k.bedtime, now())
+        return { p -> taste.fit(p) * lens(p) }
+    }
+
     fun now(): Slot = Calendar.getInstance(TimeZone.getDefault(), Locale.ROOT).let { slot(it.get(Calendar.DAY_OF_WEEK), it.get(Calendar.HOUR_OF_DAY)) }
 }

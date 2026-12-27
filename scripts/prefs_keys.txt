@@ -105,6 +105,7 @@ saverStyle text
 saverWeather bool
 searches text
 searchOpens text
+searchPeople text
 setupDone bool
 setupStarted bool
 sig text

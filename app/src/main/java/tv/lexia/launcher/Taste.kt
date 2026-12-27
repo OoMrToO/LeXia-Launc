@@ -214,8 +214,16 @@ internal object Taste {
         private val tagScore: Map<String, Double> = emptyMap(),
         private val tagsOf: (Pick) -> List<String> = { emptyList() },
         /** Finished by the record, but not enjoyed by the way it was watched: an episode or two, or let go ([HowWatched]). */
-        val faint: Set<String> = emptySet()
+        val faint: Set<String> = emptySet(),
+        private val finishedOf: Map<String, List<String>> = emptyMap(),
+        private val leftOf: Map<String, List<String>> = emptyMap()
     ) {
+        /** The titles a genre or word was learned from (three at most): the finished ones, of a disliked one those left. */
+        fun because(key: String): List<String> {
+            val v = tagScore[key] ?: score(key)
+            return (if (v < 0) leftOf[key] else if (v > 0) finishedOf[key] else null).orEmpty()
+        }
+
         /** Genres from best liked to least, only those with any signal. */
         val genres: List<String> = genreScore.entries.sortedByDescending { it.value }.map { it.key }
 
@@ -326,8 +334,16 @@ internal object Taste {
             .mapValues { (it.value.toDouble() / years.size) * 2 - 0.2 }
         val runtimes = whole.filter { !it.isSeries && it.runtime > 0 }.map { it.runtime }.sorted()
         val runtime = if (runtimes.size < 5) 0 else runtimes[runtimes.size / 2]
+        // What each was learned from, the surest first.
+        fun titles(of: List<Pick>): Map<String, List<String>> {
+            val m = HashMap<String, MutableList<String>>()
+            for (p in of) for (k in (p.genres + s.tagsOf(p)).distinct()) m.getOrPut(k) { ArrayList() }.let { if (it.size < 3 && p.title !in it) it.add(p.title) }
+            return m
+        }
+        val surest = s.finished.withIndex().filter { s.strengthOf(it.index) >= HowWatched.ENOUGH }.sortedByDescending { s.strengthOf(it.index) }.map { it.value }
         return Profile(score, decades, runtime, levels, s.fixes.keys, tags(s), s.tagsOf,
-            s.finished.filterIndexed { i, _ -> s.strengthOf(i) < HowWatched.ENOUGH }.mapTo(HashSet()) { it.key } + s.abandoned.map { it.key })
+            s.finished.filterIndexed { i, _ -> s.strengthOf(i) < HowWatched.ENOUGH }.mapTo(HashSet()) { it.key } + s.abandoned.map { it.key },
+            titles(surest), titles(s.abandoned))
     }
 
     /**
@@ -593,6 +609,10 @@ internal object Taste {
         return compute(ctx)
     }
 
+    /** What is known of the owner's evenings, as of the last profile; null before the first one. */
+    @Volatile var evening: Tonight.Known? = null
+        private set
+
     /** True from [changed] until a profile that knows of the change is kept. */
     @Volatile private var dirty = false
 
@@ -601,6 +621,8 @@ internal object Taste {
     private fun compute(ctx: Context): Profile {
         val gen = generation.get()
         val p = profile(ctx)
+        // For the pages that order by the evening ([Tonight.suits]): read here, off the screen, not there.
+        evening = Tonight.Known(plays(ctx), WatchHistory(ctx).entries().associate { it.pick.key to it.pick.runtime }, bedtime(ctx))
         synchronized(keepLock) {
             last = p
             if (generation.get() == gen) {
