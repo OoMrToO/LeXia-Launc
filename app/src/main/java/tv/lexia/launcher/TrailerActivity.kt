@@ -3111,8 +3111,16 @@ class TrailerActivity : Activity() {
         else overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
+    /** The headphones are gone: it waits, as the film does ([Unplugged]). */
+    private val unplugged = {
+        if (!done && endCard == null) {
+            if (nativeMode) { if (exo?.playWhenReady == true) pauseNative() } else web?.evaluateJavascript("pauseNow()", null)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        Unplugged.unfollow(unplugged)
         away = true
         // Leaving (Home, another app): stop the sound, keep the place.
         if (!done) savePlace()
@@ -3132,6 +3140,7 @@ class TrailerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Unplugged.follow(unplugged)
         if (curtainClosedForFilm) {
             curtainClosedForFilm = false
             fadeVolume(shownSource?.level ?: 1f, 300)

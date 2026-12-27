@@ -29,6 +29,7 @@ exitSeen long
 crashes int
 defaultsDone bool
 disliked text
+dislikedNames text
 epSeen set
 error:$address text
 fav set

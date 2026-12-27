@@ -480,7 +480,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         handler.removeCallbacks(fillTick)
         trailer.sound = prefs.heroTrailerSound
         // One that is heard here: an original one's lines, a dubbed one's while the TV is silent (27 Aralık).
-        trailer.onCues = if (trailer.sound) { cues -> TrailerCaptions.show(captions, cues, ui) } else null
+        trailer.onCues = if (prefs.heroTrailerSound) { cues -> TrailerCaptions.show(captions, cues, ui) } else null
         trailer.start(p.homeTrailer, p)
     }
 

@@ -2189,7 +2189,8 @@ class MainActivity : Activity(), Leave.Page {
         if (!weekend) return null
         val added = prefs.listAdded
         val now = System.currentTimeMillis()
-        val old = prefs.watchlist.filter { it.key !in watchedNow && playback.last(it.key).isBlank() }
+        val not = prefs.disliked.keys
+        val old = prefs.watchlist.filter { it.key !in watchedNow && it.key !in not && playback.last(it.key).isBlank() }
             .mapNotNull { p -> added[p.key]?.let { p to (now - it) / (7 * 86400_000L) } }
             .filter { it.second >= 2 }.maxByOrNull { it.second } ?: return null
         val (p, weeks) = old
@@ -4463,6 +4464,7 @@ class MainActivity : Activity(), Leave.Page {
             return true
         }
         resetIdle()
+        if (playKey(event)) return true
         // Somebody is here again: the release of a quiet spell (a menu left open) does not come in their middle.
         if (holdReleaseQueued || holdLet) holdScreen()
         if (event.action == KeyEvent.ACTION_DOWN && movingRow == null && moving == null) {
@@ -6235,6 +6237,15 @@ class MainActivity : Activity(), Leave.Page {
 
     /** The film on screen's own colour (opaque), 0 when its picture has none. */
     private fun filmColor(): Int = if (filmTint == 0) 0 else Color.rgb(Color.red(filmTint), Color.green(filmTint), Color.blue(filmTint))
+
+    /** ▶ on the remote: the film under it (a card's, else the big one) as "İzle" would, on from where it was left. */
+    private fun playKey(e: KeyEvent): Boolean {
+        if (menu != null || sidePanel != null || updateWall != null || moving != null || movingRow != null) return false
+        val p = currentFocus?.getTag(R.id.lexia_pick) as? Pick ?: picks.getOrNull(pickIndex)?.takeIf { level == 0 } ?: return false
+        if (!PlayKey.mine(this, e, ::heroTrailer.isInitialized && heroTrailer.heard)) return false
+        if (PlayKey.pressed(e)) if (playback.last(p.key).isNotBlank() && !Cinemas.only(this, p)) resume(p) else playHero(p)
+        return true
+    }
 
     /** İzle on the film of the day: on from where it was left, else its sources; a film only in cinemas, its page. */
     private fun playHero(p: Pick) {
