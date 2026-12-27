@@ -265,6 +265,41 @@ class TrailerLinesTest {
         assertEquals("English lines in it: ours stand above", true to true, words("Orijinal fragman", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(TrailerText("ko", true, "")))))
     }
 
+    /** A page in front of the viewer. */
+    class Front : Activity() { override fun hasWindowFocus() = true }
+
+    /** Keşfet's showcase: its trailer is heard there, and had no lines at all (27 Aralık). */
+    @Test fun kesfetsShowcaseHasThemToo() {
+        val a = Robolectric.buildActivity(Front::class.java).setup().get()
+        val frame = FrameLayout(a)
+        val stage = ExploreStage(a, Ui(a), frame)
+        frame.addView(stage.panel, FrameLayout.LayoutParams(-1, 560))
+        a.setContentView(frame)
+        until(100) { false }
+        fun plays(key: String, facts: TrailerFacts) {
+            stage.feature(listOf(pick(key to "Orijinal fragman", backdrop = "/b.jpg")), "ÖNE ÇIKAN")
+            val t = stage.field<HeroTrailer>("trailer")
+            assertTrue("its trailer starts", until(12_000) { t.now() == key && t.field<HeroWeb>("web").onTrailer != null })
+            val web = t.field<HeroWeb>("web")
+            web.onTrailer!!(key, facts)
+            assertTrue(until(5_000) { t.field<TrailerPrompter>("prompter").lines != null })
+            web.onLine!!(key, 0)
+        }
+        val view = stage.field<SubtitleView>("captions")
+        plays("AAAAAAAAAD1", TrailerFacts("F1 | Official Trailer", "", listOf(own)))
+        assertEquals("Kim o?", view.said)
+        stage.pause()
+        assertEquals("", view.said)
+        plays("AAAAAAAAAD2", TrailerFacts("Deneme | Türkçe Dublajlı Fragman", "", listOf(own, heard)))
+        assertEquals("it is heard", "", view.said)
+        until(500) { false }
+        mute()
+        assertTrue("the TV is silent", until(2_000) { view.said == "Kim o?" })
+        mute()
+        assertTrue("heard again", until(2_000) { view.said == "" })
+        stage.release()
+    }
+
     // ---------- The trailer page ----------
 
     private fun page(film: Pick, test: (TrailerActivity) -> Unit) {
