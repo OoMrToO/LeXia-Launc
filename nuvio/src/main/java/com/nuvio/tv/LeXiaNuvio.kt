@@ -57,6 +57,7 @@ import com.nuvio.tv.core.plugin.cloudstream.ExternalRepoParser
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.PluginSyncService
 import com.nuvio.tv.data.local.PluginDataStore
+import androidx.datastore.preferences.core.edit
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.core.debrid.DebridStreamPresentation
 import com.nuvio.tv.core.debrid.DirectDebridResolver
@@ -663,6 +664,51 @@ object LeXiaNuvio {
             if (on) com.nuvio.tv.data.local.FrameRateMatchingMode.START_STOP else com.nuvio.tv.data.local.FrameRateMatchingMode.OFF
         )
     }
+
+    /**
+     * What was chosen in the player for each film or series (sound and subtitle, their timing, speed) and the intros and
+     * credits learned, for the backup: name to value (text, whole or broken number). Reads files.
+     */
+    fun chosen(context: Context): Map<String, Map<String, Any>> {
+        val app = context.applicationContext
+        val tracks = kotlinx.coroutines.runBlocking { tracks(app).data.first() }.asMap().entries.associate { it.key.name to it.value }
+        return mapOf(TRACKS to tracks) + LEARNED.associateWith { file ->
+            app.getSharedPreferences(file, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+        }
+    }
+
+    /** From the backup: what this TV does not know. A title chosen for here keeps all of its own choice. */
+    fun putChosen(context: Context, from: Map<String, Map<String, Any>>) {
+        val app = context.applicationContext
+        for (file in LEARNED) {
+            val sp = app.getSharedPreferences(file, Context.MODE_PRIVATE)
+            val e = sp.edit()
+            from[file].orEmpty().forEach { (k, v) -> if (v is String && !sp.contains(k)) e.putString(k, v) }
+            e.commit()
+        }
+        val theirs = from[TRACKS].orEmpty()
+        if (theirs.isEmpty()) return
+        kotlinx.coroutines.runBlocking {
+            tracks(app).edit { p ->
+                // Sound and subtitle are one choice: half of one and half of another would be neither.
+                fun of(name: String) = name.substringAfter('|') + when (name.substringBefore('|')) { "sub_delay_ms" -> "|d"; "playback_speed" -> "|s"; else -> "" }
+                val here = p.asMap().keys.map { of(it.name) }.toSet()
+                for ((k, v) in theirs) {
+                    if ('|' !in k || of(k) in here) continue
+                    when {
+                        k.startsWith("sub_delay_ms|") -> (v as? Number)?.let { p[androidx.datastore.preferences.core.intPreferencesKey(k)] = it.toInt() }
+                        k.startsWith("playback_speed|") -> (v as? Number)?.let { p[androidx.datastore.preferences.core.floatPreferencesKey(k)] = it.toFloat() }
+                        v is String -> p[androidx.datastore.preferences.core.stringPreferencesKey(k)] = v
+                    }
+                }
+            }
+        }
+    }
+
+    /** The file of [TrackPreferenceDataStore]. */
+    private const val TRACKS = "track_preference"
+    private val LEARNED = listOf(LeXiaIntroMemory.FILE, LeXiaEndMemory.FILE)
+    private fun tracks(app: Context) = dataStoreFactory(app).get(profileManager.activeProfileId.value, TRACKS)
 
     /** The player's picture fit (an AspectMode's name), kept on this device. */
     fun aspectMode(context: Context): String = kotlinx.coroutines.runBlocking {

@@ -392,6 +392,10 @@ class Prefs(ctx: Context) {
     /** Default "mix": today's films, cinemas and new on streaming in turn, so everyone sees what LeXia has. */
     /** Sinema Gecesi: films shown or passed over lately, and until when they stay away (JSON key → time). */
     var cinemaSeen: String get() = p.getString("cinemaSeen", "") ?: ""; set(v) = putStr("cinemaSeen", v)
+    /** Keşfet › Rastgele (series): what it offered lately, and until when that stays away (JSON key → time). */
+    var diceSeen: String get() = str("diceSeen"); set(v) = putStr("diceSeen", v)
+    /** Kütüphanem › Listem: the sift and order it was left with ([ListSift]). */
+    var listSift: String get() = str("listSift"); set(v) = putStr("listSift", v)
     var heroSource: String get() = p.getString("heroSource", "mix") ?: "mix"; set(v) = putStr("heroSource", v)
     /**
      * What the home screen's big area shows, any of "picks", "cinema", "platform" (kept in

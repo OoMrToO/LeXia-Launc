@@ -2,7 +2,9 @@
 // have (Nuvio's navigation, Hilt). Not Nuvio code: keep it minimal.
 package com.nuvio.tv
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import android.app.Activity
@@ -166,6 +168,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 SoftSubtitles()
                 NextSoon(viewModel)
                 LearnIntro(viewModel)
+                LearnEnd(viewModel)
                 Notes(viewModel)
                 Leaving()
                 ErrorCard(viewModel)
@@ -343,8 +346,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
                 // Intros skipped without asking: only a place two episodes agree on.
                 val sure = samples.size > 1 || controller.autoSkipSegmentTypes.isEmpty()
-                if (guess != null && sure && controller.skipIntroEnabled && controller.skipIntervals.isEmpty()) {
-                    controller.skipIntervals = listOf(com.nuvio.tv.data.repository.SkipInterval(
+                if (guess != null && sure && controller.skipIntroEnabled && controller.skipIntervals.none { it.type !in ENDINGS }) {
+                    controller.skipIntervals = controller.skipIntervals + listOf(com.nuvio.tv.data.repository.SkipInterval(
                         guess.first / 1000.0, guess.second / 1000.0, "intro", LeXiaIntroMemory.PROVIDER))
                 }
                 val marked = controller.skipIntervals.any { it.provider != LeXiaIntroMemory.PROVIDER }
@@ -356,6 +359,60 @@ class LeXiaPlayerActivity : ComponentActivity() {
                     }
                 }
                 kotlinx.coroutines.delay(500)
+            }
+        }
+    }
+
+    /**
+     * "Öğrenen jenerik" ([LeXiaEndMemory]): in a series whose credits nobody marked, the place the viewer goes on to
+     * the next episode by hand is kept, and once two episodes agree the card comes there. Real marks always win.
+     */
+    @androidx.compose.runtime.Composable
+    private fun LearnEnd(viewModel: PlayerViewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val season = state.currentSeason
+        val episode = state.currentEpisode
+        LaunchedEffect(season, episode) {
+            if (season == null || episode == null) return@LaunchedEffect
+            kotlinx.coroutines.delay(2_000)
+            val c = viewModel.controller
+            val id = c.currentVideoId.orEmpty()
+            if (!id.endsWith(":$season:$episode")) return@LaunchedEffect
+            val key = id.removeSuffix(":$episode")
+            val app = applicationContext
+            var guess = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaEndMemory.guess(LeXiaEndMemory.samples(app, key)) }
+            // Whether the card comes at [at] by itself, with these marks.
+            fun comes(at: Long, length: Long, marks: List<com.nuvio.tv.data.repository.SkipInterval>) =
+                com.nuvio.tv.ui.screens.player.PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
+                    at, length, marks, c.nextEpisodeThresholdModeSetting, c.nextEpisodeThresholdPercentSetting, c.nextEpisodeThresholdMinutesBeforeEndSetting)
+            fun real() = c.skipIntervals.filter { it.provider != LeXiaEndMemory.PROVIDER }
+            launch {
+                viewModel.uiState.map { (it.postPlayMode != null) to it.postPlayDismissedForCurrentEpisode }.distinctUntilChanged().collect { (card, closed) ->
+                    val t = viewModel.playbackTimeline.value
+                    if (real().any { it.type in ENDINGS }) return@collect
+                    if (closed && guess != null && comes(t.currentPosition, t.duration, c.skipIntervals) && !comes(t.currentPosition, t.duration, real())) {
+                        // The card was sent away where only LeXia had put it: it was too early.
+                        guess = null
+                        c.skipIntervals = c.skipIntervals.filterNot { it.provider == LeXiaEndMemory.PROVIDER && it.type in ENDINGS }
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LeXiaEndMemory.forget(app, key) }
+                    } else if (card && !comes(t.currentPosition + 1_500L, t.duration, c.skipIntervals)) {
+                        val left = LeXiaEndMemory.credits(t.currentPosition, t.duration) ?: return@collect
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                            LeXiaEndMemory.learn(app, key, LeXiaEndMemory.Sample(episode, left))
+                        }
+                    }
+                }
+            }
+            while (true) {
+                val left = guess
+                val length = viewModel.playbackTimeline.value.duration
+                // Never where credits are skipped without asking: a guess is not sure enough for that.
+                if (left != null && length > 2 * left && c.skipIntervals.none { it.type in ENDINGS } &&
+                    com.nuvio.tv.data.local.AutoSkipSegmentType.OUTRO !in c.autoSkipSegmentTypes) {
+                    c.skipIntervals = c.skipIntervals + com.nuvio.tv.data.repository.SkipInterval(
+                        (length - left) / 1000.0, length / 1000.0, "outro", LeXiaEndMemory.PROVIDER)
+                }
+                kotlinx.coroutines.delay(1_000)
             }
         }
     }
@@ -1859,6 +1916,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val EXTRA_BADGES = "lexia.player.badges"
         /** "wide" or "dialogue": the film's character for its sound ([LeXiaSoundNow]: heard with "Filme göre ses" on); absent as mixed. */
         const val EXTRA_SOUND = "lexia.player.sound"
+        /** The marks an episode ends with. */
+        private val ENDINGS = com.nuvio.tv.ui.screens.player.PlayerNextEpisodeRules.OUTRO_SEGMENT_TYPES
 
         /** LeXia's record of where films stop; set before [intent] is started. */
         @Volatile

@@ -82,6 +82,8 @@ class App : Application() {
                 )
             }
         }
+        // Closed by Android in the middle of a film: Ayarlar's own sound comes back.
+        Perf.later("titleLook") { com.nuvio.tv.LeXiaTitleLook.settle(app) }
         // Off the main thread: a crash from last time, and the setup build's "I was opened".
         Thread {
             Remote.sendCrash(this)

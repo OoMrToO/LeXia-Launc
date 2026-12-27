@@ -65,9 +65,11 @@ class WatchHistoryActivity : Activity() {
     private var tint = 0
     @Volatile private var backFor = ""
     private lateinit var heroBox: LinearLayout
-    /** Listem's sift and order (film/dizi, tür, kısa, sıra), while this page is open. */
+    /** Listem's sift and order (film/dizi, tür, kısa, sıra), as they were left. */
     private lateinit var sifts: LinearLayout
     private var sift = ListSift()
+    /** [sift] was read from what was kept. */
+    private var siftRead = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -283,7 +285,7 @@ class WatchHistoryActivity : Activity() {
         .sortedByDescending { it.finishedAt }
 
     /** Listem and the reminders, as cards of this page (they were not played: no dates). */
-    private fun listed() = (if (sift.any) sift.of(prefs.watchlist, prefs.listAdded, prefs.listNext, Taste.cached(this)::fit) else prefs.watchlist).map { WatchHistory.Entry(it, 0L, 0L) }
+    private fun listed() = (if (sift.any) sift.of(prefs.watchlist, prefs.listAdded, prefs.listNext) { p -> Taste.known()?.fit(p) ?: 1.0 } else prefs.watchlist).map { WatchHistory.Entry(it, 0L, 0L) }
     /** Son baktıkların: film pages opened lately, newest first. */
     private fun looked() = prefs.recent.map { WatchHistory.Entry(it, 0L, 0L) }
     /** Days until a date ("yyyy-MM-dd"), or null. */
@@ -351,8 +353,13 @@ class WatchHistoryActivity : Activity() {
         // Two titles need no sifting.
         if (tab != "list" || all.size < 3) {
             sift = ListSift()
+            siftRead = false
             sifts.visibility = View.GONE
             return
+        }
+        if (!siftRead) {
+            siftRead = true
+            sift = ListSift.from(prefs.listSift).fitting(all)
         }
         sifts.visibility = View.VISIBLE
         fun chip(id: String, label: String, on: Boolean, press: () -> Unit) {
@@ -364,6 +371,7 @@ class WatchHistoryActivity : Activity() {
         }
         fun set(id: String, s: ListSift) {
             sift = s
+            prefs.listSift = s.text()
             show()
             (sifts.findViewWithTag<View>("sift:$id") ?: sifts.getChildAt(0))?.requestFocus()
         }

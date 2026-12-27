@@ -246,3 +246,7 @@ seriesHabit bool
 kindRecord text
 blocked_until long
 whole bool
+${key}_ownsound text
+${key}_ownfit text
+diceSeen text
+listSift text

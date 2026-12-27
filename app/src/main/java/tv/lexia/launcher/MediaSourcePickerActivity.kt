@@ -348,12 +348,21 @@ class MediaSourcePickerActivity : Activity() {
     /** "Gece sesi", "Diyalog netleştirme", "Filme göre ses", "Salon hissi", "TV hoparlörü modu": the player's sound path fits them and the TV's output now. */
     private fun fitSound() {
         val app = applicationContext
-        val character = prefs.playSoundCharacter || prefs.playHall
-        val speaker = prefs.playSpeakerMode
         val watchKey = film.key
-        // "Sesi yükselt" kept for this one needs the sound worked on from its beginning.
-        Perf.later("soundPath") { com.nuvio.tv.LeXiaSoundPath.fit(app, character, speaker, MediaPlaybackStore(app).louderDb(watchKey) > 0) }
+        val own = titleLook ?: com.nuvio.tv.LeXiaTitleLook(app,
+            kept = { MediaPlaybackStore(app).ownLook(watchKey) },
+            keep = { sound, picture -> MediaPlaybackStore(app).saveOwnLook(watchKey, sound, picture) }
+        ).also { titleLook = it }
+        Perf.later("soundPath-${System.identityHashCode(this)}") {
+            // First what this film or series was given of its own ("Ses tarzı", "Görüntü").
+            own.open()
+            val now = com.nuvio.tv.LeXiaTitleLook.mix(app)
+            // "Sesi yükselt" kept for this one needs the sound worked on from its beginning.
+            com.nuvio.tv.LeXiaSoundPath.fit(app, now.character || now.hall, now.speaker, MediaPlaybackStore(app).louderDb(watchKey) > 0)
+        }
     }
+
+    private var titleLook: com.nuvio.tv.LeXiaTitleLook? = null
 
     /**
      * The list is drawn again as add-ons answer, but not more than every [RENDER_GAP_MS] and not under
@@ -395,6 +404,7 @@ class MediaSourcePickerActivity : Activity() {
         // The player keeps its own copy once it starts; left here, the closed page (its pictures and
         // lists) stayed in memory until the next film.
         if (isFinishing && LeXiaPlayerActivity.progress === progressRecord) LeXiaPlayerActivity.progress = null
+        titleLook?.let { own -> Perf.later("titleLook-${System.identityHashCode(this)}") { own.close() } }
         handler.removeCallbacksAndMessages(null)
         endRace()
         worker.shutdownNow()
@@ -1883,6 +1893,7 @@ class MediaSourcePickerActivity : Activity() {
         progressRecord = record(session)
         LeXiaPlayerActivity.progress = progressRecord
         publishCredits()
+        titleLook?.ready()
         // The audio and subtitle languages chosen in LeXia's settings, for Nuvio's player too.
         try { com.nuvio.tv.LeXiaNuvio.syncLanguages(this, prefs.playAudioLang, prefs.playSubLang, prefs.playSubSmart) } catch (_: Exception) { }
         val episode = if (film.isSeries) episodes.getOrNull(episodeIndex) else null

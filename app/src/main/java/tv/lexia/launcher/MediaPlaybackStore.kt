@@ -433,6 +433,23 @@ internal class MediaPlaybackStore(context: Context) {
         else preferences.edit().putInt("${key}_louder", db).apply()
     }
 
+    /** "Ses tarzı" and "Görüntü" the viewer gave this film or series ([com.nuvio.tv.LeXiaTitleLook]); "": as the rest. */
+    fun ownLook(watchKey: String): Pair<String, String> {
+        if (watchKey.isBlank()) return "" to ""
+        val key = prefix(watchKey)
+        return preferences.getString("${key}_ownsound", "").orEmpty() to preferences.getString("${key}_ownfit", "").orEmpty()
+    }
+
+    /** null: that one stayed. */
+    fun saveOwnLook(watchKey: String, sound: String?, picture: String?) {
+        if (watchKey.isBlank()) return
+        val key = prefix(watchKey)
+        val e = preferences.edit()
+        if (sound != null) { if (sound.isEmpty()) e.remove("${key}_ownsound") else e.putString("${key}_ownsound", sound) }
+        if (picture != null) { if (picture.isEmpty()) e.remove("${key}_ownfit") else e.putString("${key}_ownfit", picture) }
+        e.apply()
+    }
+
     fun clear(mediaKey: String) {
         if (mediaKey.isBlank()) return
         val key = prefix(mediaKey)
@@ -467,6 +484,13 @@ internal class MediaPlaybackStore(context: Context) {
         if (now.dub == 0L && old.dub > 0L) e.putLong("${key}_dub", old.dub)
         // Let go of under its old name, and not watched since under the new one.
         if (now.left == 0L && old.left > updatedAt(now.last)) e.putLong("${key}_left", old.left)
+        // How it sounds and looks goes with it too.
+        val look = ownLook(from)
+        val has = ownLook(to)
+        if (has.first.isEmpty() && look.first.isNotEmpty()) e.putString("${key}_ownsound", look.first)
+        if (has.second.isEmpty() && look.second.isNotEmpty()) e.putString("${key}_ownfit", look.second)
+        val db = louderDb(from)
+        if (db != 0 && !preferences.contains("${key}_louder")) e.putInt("${key}_louder", db)
         e.apply()
         changes++
     }

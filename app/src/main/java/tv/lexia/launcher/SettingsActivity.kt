@@ -1172,7 +1172,7 @@ class SettingsActivity : Activity() {
             Header("SES"),
             Row(
                 "Ses tarzı",
-                "Aşağıdaki beş ayarı tek seçimle kurar. Sinema: salon gibi, konuşma önde. Net konuşma: tek kelime kaçmaz. Gece: patlamalar kısılır. Filmi izlerken de değiştirebilirsin.",
+                "Aşağıdaki beş ayarı birden kurar. Sinema: salon gibi. Net konuşma: tek kelime kaçmaz. Gece: patlamalar kısılır. Filmde değiştirdiğin o filmde kalır.",
                 value = { soundStyles.getOrNull(soundStyle())?.name ?: LeXiaSoundStyle.OWN },
                 choices = soundStyles.map { it.name },
                 selected = { soundStyle() },
