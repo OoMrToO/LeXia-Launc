@@ -21,7 +21,7 @@ internal object Suits {
         }
         p.genres.firstOrNull { taste.level(it) == Taste.Level.STRONG }?.let { good.add("sevdiğin tür: ${ForYou.said(it)}") }
         val not = p.genres.firstOrNull { it in taste.disliked }?.let { "${ForYou.said(it)} türünü pek sevmiyorsun" }
-        val long = if (taste.tooLong(p)) "${length(p.runtime)}, genelde izlediklerinden uzun" else null
+        val long = if (taste.tooLong(p)) "${lengthText(p.runtime)}, genelde izlediklerinden uzun" else null
         val said = good.take(2).joinToString("  ·  ")
         val but = not ?: long
         return when {
@@ -29,12 +29,6 @@ internal object Suits {
             but != null -> Line(if (not != null) "Sana uyabilir" else "Sana uyar", "$said  ·  ama $but")
             else -> Line("Sana uyar", said)
         }
-    }
-
-    internal fun length(min: Int): String = when {
-        min < 60 -> "$min dk"
-        min % 60 == 0 -> "${min / 60} sa"
-        else -> "${min / 60} sa ${min % 60} dk"
     }
 
     /**
