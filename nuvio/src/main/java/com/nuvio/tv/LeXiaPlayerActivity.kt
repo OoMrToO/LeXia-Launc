@@ -739,9 +739,12 @@ class LeXiaPlayerActivity : ComponentActivity() {
             val open = { v: com.nuvio.tv.domain.model.Video -> answer(RESULT_NEXT, v.id, v.season, v.episode) }
             panels.player = viewModel.controller
             panels.episode = open
+            val leave = { answer(RESULT_LEAVE, null, null, null) }
+            panels.leave = leave
             onDispose {
                 if (panels.player === viewModel.controller) panels.player = null
                 if (panels.episode === open) panels.episode = null
+                if (panels.leave === leave) panels.leave = null
             }
         }
         LaunchedEffect(Unit) {
@@ -987,8 +990,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         lastKeyAt = android.os.SystemClock.uptimeMillis()
-        // (Some TVs tell nobody that their volume changed.)
-        if (event.action == android.view.KeyEvent.ACTION_UP && event.keyCode in VOLUME_KEYS) silence?.look()
+        silence?.key(event)
         if (panelKeys?.invoke(event) == true) return true
         // Geri on the "Jenerik" card closes the card, not the film.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && !passingBack &&
@@ -1887,6 +1889,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESULT_NEXT = Activity.RESULT_FIRST_USER + 1
         /** A film offered during the credits was chosen; its place in the list is [RESULT_SUGGESTION]. */
         const val RESULT_SUGGEST = Activity.RESULT_FIRST_USER + 2
+        /** "Beğenmedim, bırak": LeXia lets go of the film. */
+        const val RESULT_LEAVE = Activity.RESULT_FIRST_USER + 3
         const val RESULT_SUGGESTION = "lexia.player.suggestion"
         const val RESULT_VIDEO_ID = "lexia.player.videoId"
         const val RESULT_SEASON = "lexia.player.season"
@@ -1910,7 +1914,6 @@ class LeXiaPlayerActivity : ComponentActivity() {
         /** A position moving this much further than the clock (or back) is a jump, not playing. */
         private const val SEEK_JUMP_MS = 5_000L
         /** A subtitle meant only for the scenes in another language, by its name. */
-        private val VOLUME_KEYS = setOf(android.view.KeyEvent.KEYCODE_VOLUME_MUTE, android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
         private val FORCED_NAME = Regex("forced|zorunlu|yabanc|foreign|signs|sadece", RegexOption.IGNORE_CASE)
         /** The subtitle timing (ms) when the player closed, if a subtitle was on. */
         const val RESULT_SUB_DELAY = "lexia.player.subDelay"

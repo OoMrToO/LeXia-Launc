@@ -1570,7 +1570,8 @@ private fun LeXiaMoreMenu(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (page == 0) {
-            val n = if (scenes != null) 5 else 4
+            val leave = LeXiaPanels.leave
+            val n = (if (scenes != null) 5 else 4) + (if (leave != null) 1 else 0)
             val rq = List(n) { if (it == 0) first else pool[it] }
             fun up(i: Int) = rq.getOrNull(i - 1)
             fun down(i: Int) = rq.getOrNull(i + 1)
@@ -1590,8 +1591,9 @@ private fun LeXiaMoreMenu(
             // What plays (source, file, picture, sound) and how it goes (what is loaded, dropped frames): one card.
             val info = at++
             MenuRow(icon = LeXiaIcons.info, label = "Bilgi", value = if (LeXiaTech.shown) "Açık" else null, accent = accent, focusRequester = rq[info], up = up(info), down = down(info), onClick = onInfo, onFocused = onFocused)
-            val eng = at
-            MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = true, focusRequester = rq[eng], up = up(eng), onClick = onEngine, onFocused = onFocused)
+            val eng = at++
+            MenuRow(icon = LeXiaIcons.swap, label = "Diğer oynatıcıyla dene", accent = accent, last = leave == null, focusRequester = rq[eng], up = up(eng), down = down(eng), onClick = onEngine, onFocused = onFocused)
+            if (leave != null) MenuRow(icon = LeXiaIcons.leave, label = "Beğenmedim, bırak", accent = accent, last = true, focusRequester = rq[at], up = up(at), onClick = leave, onFocused = onFocused)
         } else if (page == 3 && scenes.isNullOrEmpty()) {
             PageHeading("SAHNELER")
             Text(

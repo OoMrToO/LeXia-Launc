@@ -59,7 +59,7 @@ internal class HeroTrailer(
      * [TrailerPrompter]). A page that takes none costs nothing.
      */
     var onCues: ((List<androidx.media3.common.text.Cue>) -> Unit)? = null
-    private val prompter = TrailerPrompter { onCues?.invoke(it) }
+    private val prompter = TrailerPrompter(activity) { onCues?.invoke(it) }
 
     /** What is known of the trailer playing: from YouTube, else only what the catalogue calls it. */
     private fun facts() = prompter.facts ?: TrailerFacts("", "", emptyList(), label(current))

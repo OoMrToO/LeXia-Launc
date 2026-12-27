@@ -609,4 +609,11 @@ class PlayerKeysTest {
             PageSaver.films = emptyList()
         }
     }
+
+    /** kullanıcı, 27 Aralık: "izlerken sıkıldım, sevmedim, yarım bırakıp atmak istiyorum". */
+    @Test fun aFilmNotLikedIsLeftFromTheList() {
+        other("Beğenmedim, bırak"); st.key(OK)
+        assertTrue("it did not close", st.until(2000) { st.page.isFinishing })
+        assertEquals(com.nuvio.tv.LeXiaPlayerActivity.RESULT_LEAVE, org.robolectric.Shadows.shadowOf(st.page as android.app.Activity).resultCode)
+    }
 }

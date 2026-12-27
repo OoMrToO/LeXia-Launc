@@ -21,7 +21,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** Full-screen film page: picture, story, cast and similar films. */
-class DetailActivity : Activity() {
+class DetailActivity : Activity(), Leave.Page {
 
     companion object {
         /** Tests only: the episode list without the network (null on the TV). */
@@ -2192,11 +2192,25 @@ class DetailActivity : Activity() {
 
     private fun updateLeft() {
         val left = playback.isLeft(film.key)
-        HomeLook.relabel(leftBtn, if (left) "Bıraktın" else SeriesMemory.LET_GO, if (left) R.drawable.ic_replay else R.drawable.ic_close)
-        leftBtn.visibility = if (film.isSeries && playback.last(film.key).isNotEmpty()) View.VISIBLE else View.GONE
+        HomeLook.relabel(leftBtn, if (left) "Bıraktın" else if (film.isSeries) SeriesMemory.LET_GO else Leave.LABEL, if (left) R.drawable.ic_replay else R.drawable.ic_close)
+        // A film: only one that waits half way.
+        val last = playback.last(film.key)
+        val begun = last.isNotEmpty() && (film.isSeries || left || (!playback.isFinished(last) && playback.resumePositionMs(last) > 0L))
+        leftBtn.visibility = if (begun) View.VISIBLE else View.GONE
     }
 
     private fun toggleLeft() {
+        if (!film.isSeries) {
+            if (playback.isLeft(film.key)) {
+                Leave.back(prefs, playback, film)
+                Glass.toast(this, "“${film.title}” Yarım kalanlar'a geri geldi")
+            } else {
+                val back = Leave.go(prefs, playback, film)
+                Glass.undo(this, Leave.line(film)) { back(); updateMarks() }
+            }
+            updateMarks()
+            return
+        }
         if (playback.isLeft(film.key)) {
             playback.takeUp(film.key)
             Glass.toast(this, "“${film.title}” geri geldi, yeni bölümlerini haber veririm")
@@ -2206,6 +2220,8 @@ class DetailActivity : Activity() {
         }
         updateLeft()
     }
+
+    override fun leftChanged(p: Pick) = updateMarks()
 
     private fun toggleWatched() {
         val on = !watched()
