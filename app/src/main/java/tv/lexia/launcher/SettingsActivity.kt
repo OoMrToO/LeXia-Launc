@@ -1732,6 +1732,7 @@ class SettingsActivity : Activity() {
         for ((color, name) in listOf("red" to "Kırmızı tuş", "green" to "Yeşil tuş", "yellow" to "Sarı tuş", "blue" to "Mavi tuş")) {
             items.add(choice(name, "Ana ekrandayken bu tuşa basınca açılacak yer.", keyActions, keyNames, { prefs.colorKey(color) }, { prefs.setColorKey(color, it) }))
         }
+        items.add(Note("Film oynarken: kırmızı tuş altyazıyı, yeşil tuş sesi, sarı tuş kaynakları açar."))
         items
     }
 
@@ -2231,7 +2232,7 @@ class SettingsActivity : Activity() {
             ),
             Row("Film listesi", "Ana ekrandaki filmlerin son yenilendiği gün. Her sabah kendiliğinden yenilenir.", value = { dayText(prefs.pickDate) }),
             Note("© 2026 LeXia Launcher. Tüm hakları saklıdır; uygulama ve tasarımı izinsiz kopyalanamaz, değiştirilip dağıtılamaz.\n" +
-                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır. Yazı tipi: Inter (SIL Open Font License).")
+                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır; eksik bölüm resimleri TVmaze'den (CC BY-SA). Yazı tipi: Inter (SIL Open Font License).")
         )
     }
 

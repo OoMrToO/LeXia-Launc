@@ -64,6 +64,10 @@ internal object LeXiaPanels {
      * in this play. Set anew by each player.
      */
     @Volatile var subtitlePin: SubtitlePin? = null
+
+    /** The list of the panel a coloured key asked for (red: the subtitles, green: the sound); null: none did. */
+    var side by mutableStateOf<Side?>(null)
+    enum class Side { SOUND, SUBTITLES }
 }
 
 /** A chosen subtitle: [key] as [lexiaSubtitleNow] says it, and how to put it on again. */
@@ -148,19 +152,25 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     // Into the chosen sound (or, with none, the chosen subtitle) as soon as the panel is there.
     val audioFirst = remember { FocusRequester() }
     val subsFirst = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        (if (audio.isNotEmpty()) audioFirst else subsFirst).take()
-    }
+    val side = LeXiaPanels.side
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { LeXiaPanels.side = null } }
     // Which list has its settings open in its place; Geri goes back to the list, on the line it was opened from.
     var page by remember { mutableStateOf(PanelPage.LISTS) }
     val soundMore = remember { FocusRequester() }
     val subsMore = remember { FocusRequester() }
     var from by remember { mutableStateOf<FocusRequester?>(null) }
     var fromDetails by remember { mutableStateOf(false) }
+    LaunchedEffect(side) {
+        // (Another coloured key while the panel is open: its list, whatever stood open in its place.)
+        from = null
+        page = PanelPage.LISTS
+        (if (audio.isNotEmpty() && side != LeXiaPanels.Side.SUBTITLES) audioFirst else subsFirst).take()
+    }
     LaunchedEffect(page) { if (page == PanelPage.LISTS) from?.take() }
     if (page != PanelPage.LISTS) androidx.compose.runtime.DisposableEffect(page) {
         val back = {
             if (page == PanelPage.DETAILS) { fromDetails = true; page = PanelPage.SOUND }
+            else if (page == PanelPage.LINES) page = PanelPage.SUBTITLES
             else { from = if (page == PanelPage.SOUND) soundMore else subsMore; page = PanelPage.LISTS }
         }
         LeXiaRemote.back = back
@@ -221,7 +231,9 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            if (page == PanelPage.SUBTITLES) SubtitleSettings(uiState, onEvent, accent) else {
+            if (page == PanelPage.SUBTITLES) SubtitleSettings(uiState, onEvent, accent) { page = PanelPage.LINES }
+            else if (page == PanelPage.LINES) SubtitleLines(uiState, onEvent, accent) { page = PanelPage.SUBTITLES }
+            else {
             Heading("ALTYAZI")
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 MenuRow(
@@ -286,7 +298,7 @@ private fun SoundPanelBody(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Uni
     }
 }
 
-private enum class PanelPage { LISTS, SOUND, DETAILS, SUBTITLES }
+private enum class PanelPage { LISTS, SOUND, DETAILS, SUBTITLES, LINES }
 
 /** A setting on its line: ◀ ▶ change it at once, faster while held; OK puts it back as it was at first. */
 @Composable
@@ -306,7 +318,7 @@ private fun StepRow(label: String, value: String, accent: Color, focus: FocusReq
 
 /** What the lines of a settings page do, under them. */
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(
         text,
         style = TextStyle(fontFamily = LeXiaFonts.Inter, fontSize = 13.sp, lineHeight = 18.sp, color = Dim),
@@ -487,7 +499,7 @@ private val SUB_LOOKS = listOf("Klasik", "Kutulu", "Kalın", "Sarı")
 
 /** The subtitles' time and look, seen at once in the line of example on top; every other detail one line further. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SubtitleSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color) {
+private fun androidx.compose.foundation.layout.ColumnScope.SubtitleSettings(uiState: PlayerUiState, onEvent: (PlayerEvent) -> Unit, accent: Color, onLines: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.take() }
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -500,6 +512,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.SubtitleSettings(uiSt
         StepRow("Zamanlama", signed(delay, "ms"), accent, focus = first, first = true, onOk = { onEvent(PlayerEvent.OnResetSubtitleDelay(showOverlay = false)) }) {
             onEvent(PlayerEvent.OnAdjustSubtitleDelay(it * SUBTITLE_DELAY_STEP_MS, showOverlay = false))
         }
+        // Only an add-on's: the film's own subtitle is not a list the player can read.
+        if (uiState.selectedAddonSubtitle != null) MenuRow(label = "Duyduğun cümleyi seç", accent = accent, compact = true, onClick = onLines, onFocused = {})
         StepRow("Boyut", "%${style.size}", accent, onOk = { onEvent(PlayerEvent.OnSetSubtitleSize(120)) }) {
             onEvent(PlayerEvent.OnSetSubtitleSize((style.size + it.coerceIn(-1, 1) * 10).coerceIn(50, 200)))
         }

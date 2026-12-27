@@ -1007,6 +1007,14 @@ class LeXiaPlayerActivity : ComponentActivity() {
         return ownKey(event) || pausesSoftly(event) || give(event)
     }
 
+    /** "Ses ve Altyazı" over the film, on the list of [side] (null: as it opens by itself); nothing for a film with neither. */
+    private fun openSound(vm: PlayerViewModel, st: com.nuvio.tv.ui.screens.player.PlayerUiState, side: com.nuvio.tv.ui.screens.player.LeXiaPanels.Side?) {
+        if (st.audioTracks.isEmpty() && st.subtitleTracks.isEmpty() && st.addonSubtitles.isEmpty()) return
+        com.nuvio.tv.ui.screens.player.LeXiaPanels.side = side
+        if (st.showPauseOverlay) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissPauseOverlay)
+        vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnShowAudioOverlay)
+    }
+
     /** ◀ or ▶ went to the next episode's card: its release goes there too. */
     private var cardKey = false
 
@@ -1037,9 +1045,28 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 if (st.showSubtitleDelayOverlay || st.showSubtitleTimingDialog) return false
                 if (pressed) when {
                     st.showAudioOverlay || st.showSubtitleOverlay -> vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissTransientOverlay)
-                    filmAlone(st) && (st.audioTracks.isNotEmpty() || st.subtitleTracks.isNotEmpty() || st.addonSubtitles.isNotEmpty()) -> {
+                    filmAlone(st) -> openSound(vm, st, null)
+                }
+                return true
+            }
+            // The coloured keys (27 Aralık): red the subtitles, green the sound, yellow the sources; the same key again closes them.
+            android.view.KeyEvent.KEYCODE_PROG_RED, android.view.KeyEvent.KEYCODE_PROG_GREEN -> {
+                val panels = com.nuvio.tv.ui.screens.player.LeXiaPanels
+                val sound = com.nuvio.tv.ui.screens.player.LeXiaPanels.Side.SOUND
+                val side = if (event.keyCode == android.view.KeyEvent.KEYCODE_PROG_GREEN) sound else com.nuvio.tv.ui.screens.player.LeXiaPanels.Side.SUBTITLES
+                if (pressed) when {
+                    st.showAudioOverlay && (panels.side ?: sound) != side -> panels.side = side
+                    st.showAudioOverlay -> vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissTransientOverlay)
+                    filmAlone(st) -> openSound(vm, st, side)
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_PROG_YELLOW -> {
+                if (pressed) when {
+                    st.showSourcesPanel -> vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissSourcesPanel)
+                    filmAlone(st) -> {
                         if (st.showPauseOverlay) vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnDismissPauseOverlay)
-                        vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnShowAudioOverlay)
+                        vm.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnShowSourcesPanel)
                     }
                 }
                 return true
