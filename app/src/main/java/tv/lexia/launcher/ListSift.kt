@@ -2,8 +2,8 @@ package tv.lexia.launcher
 
 /**
  * Kütüphanem › Listem's small glass buttons: film or series, one genre, shorter than 90 minutes, and
- * the order. Only what the kept list already knows (nothing is asked over the network); it lasts while the page
- * is open, so Listem always opens whole.
+ * the order. Only what the kept list already knows (nothing is asked over the network). Listem opens as it
+ * was left (27 Aralık); its lit buttons and "Temizle" say that it is not whole.
  */
 internal data class ListSift(
     /** "" both, "movie", "tv". */
@@ -36,7 +36,19 @@ internal data class ListSift(
         list.filter { kindFits(it) && shortFits(it) }.flatMap { it.genres.distinct() }.filter { it.isNotBlank() }
             .groupingBy { it }.eachCount().toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
 
+    /** As it is kept; "" for the whole list. */
+    fun text(): String = if (any) listOf(kind, if (short) "1" else "", order, genre).joinToString("|") else ""
+
+    /** As it can still be used: a genre nothing in [list] has any more would only hide all of it. */
+    fun fitting(list: List<Pick>): ListSift = if (genre.isEmpty() || list.any { genre in it.genres }) this else copy(genre = "")
+
     companion object {
+        fun from(text: String): ListSift {
+            val p = text.split("|", limit = 4)
+            if (p.size != 4) return ListSift()
+            return ListSift(p[0].takeIf { k -> KINDS.any { it.first == k } }.orEmpty(), p[3], p[1] == "1", p[2].takeIf { o -> ORDERS.any { it.first == o } }.orEmpty())
+        }
+
         const val SHORT_MIN = 90
         val KINDS = listOf("" to "Film ve dizi", "movie" to "Yalnızca film", "tv" to "Yalnızca dizi")
         val ORDERS = listOf("" to "En yeni eklenen", "old" to "En eski eklenen", "score" to "En yüksek puan")

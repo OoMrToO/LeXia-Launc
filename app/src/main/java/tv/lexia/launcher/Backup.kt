@@ -165,7 +165,9 @@ object Backup {
      * film came in; and (v2) where each film was left, İzlediklerim, the favourite source, the
      * Stremio add-ons and the Nuvio repositories; "Kendi listelerin" and the people followed; the series let to pile up
      * ("Biriktir") and what was taken out of "Yarım kalanlar" (23 Aralık); what was
-     * learned of the owner's taste and of the sites, and the sites left out (22 Aralık).
+     * learned of the owner's taste and of the sites, and the sites left out (22 Aralık); what was chosen in the player
+     * for each title (sound, subtitle, speed), the intros and credits learned, "Sıradaki", the weekend's plan and
+     * the last searches (27 Aralık).
      */
     internal fun payload(ctx: Context, p: Prefs, full: Boolean = true): String = JSONObject()
         .put("v", 2)
@@ -194,7 +196,20 @@ object Backup {
         .put("taste", Taste.backup(ctx))
         .put("sites", SourceMemory(ctx).backup())
         .put("sitesOff", JSONArray(p.sitesOff.sorted()))
+        .put("chosen", chosen(ctx))
+        .put("listNext", p.listNext)
+        .put("weekend", p.weekendPlan)
+        .put("searches", p.searches)
         .toString()
+
+    /** Keys in order: the same choices are always the same text ([sync] compares it). */
+    private fun chosen(ctx: Context): JSONObject = try {
+        JSONObject().also { o ->
+            for ((file, all) in com.nuvio.tv.LeXiaNuvio.chosen(ctx)) o.put(file, JSONObject().also { f -> all.toSortedMap().forEach { (k, v) -> f.put(k, v) } })
+        }
+    } catch (e: Exception) {
+        JSONObject()
+    }
 
     private fun repos(ctx: Context): List<String> = try {
         NuvioJsRepository(ctx).installedRepositories().map { it.manifestUrl }.filter { it.isNotBlank() }
@@ -244,6 +259,14 @@ object Backup {
         o.optJSONObject("sites")?.let { SourceMemory(ctx).restore(it) }
         o.optJSONObject("taste")?.let { Taste.restore(ctx, it) }
         applyMedia(ctx, p, o)
+        o.optString("listNext").let { n -> if (n.isNotEmpty() && p.listNext.isEmpty() && p.watchlist.any { it.key == n }) { p.listNext = n; p.watchlist = p.watchlist } }
+        o.optString("weekend").let { if (it.isNotEmpty() && p.weekendPlan.isEmpty()) p.weekendPlan = it }
+        o.optString("searches").let { if (it.isNotEmpty() && p.searches.isEmpty()) p.searches = it }
+        o.optJSONObject("chosen")?.let { c ->
+            com.nuvio.tv.LeXiaNuvio.putChosen(ctx, c.keys().asSequence().associateWith { f ->
+                c.optJSONObject(f)?.let { all -> all.keys().asSequence().associateWith { all.get(it) } }.orEmpty()
+            })
+        }
         true
     } catch (e: Exception) {
         false

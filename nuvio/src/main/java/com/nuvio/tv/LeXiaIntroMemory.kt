@@ -12,7 +12,7 @@ import kotlin.math.abs
  */
 object LeXiaIntroMemory {
     const val PROVIDER = "learned"
-    private const val FILE = "learned_intro"
+    internal const val FILE = "learned_intro"
     private const val KEEP = 4
     /** Two episodes' intros agree when they start this near each other (ms). */
     private const val NEAR_MS = 15_000L

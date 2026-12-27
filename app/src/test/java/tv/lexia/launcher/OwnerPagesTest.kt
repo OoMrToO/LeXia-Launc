@@ -350,6 +350,20 @@ class OwnerPagesTest {
         given.add(offered())
         repeat(12) { Surprise.next(a); given.add(offered()) }
         assertEquals(setOf<String?>("Süren Dizi", "Yeni Dizi"), given)
+        // LeXia opened anew: the one offered last does not come first again (27 Aralık).
+        val both = listOf(title(75, "Bir", "tv"), title(76, "İki", "tv"))
+        // What was offered is written behind the page: until all of it is.
+        fun written() { for (p in both + listOf(going, new)) while (Perf.busy("offered-${p.key}")) Thread.sleep(5) }
+        repeat(4) {
+            written()
+            Prefs(app).diceSeen = ""
+            Surprise.start(a, both, "")
+            val first = offered()
+            written()
+            Surprise.start(a, both, "")
+            assertEquals(setOf<String?>("Bir", "İki"), setOf(first, offered()))
+        }
+        written()
         // All of them watched: nothing opens.
         Surprise.start(a, listOf(over, byHand), "Keşfet seçimlerine göre")
         assertEquals(null, offered())
