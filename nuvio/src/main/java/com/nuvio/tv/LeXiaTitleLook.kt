@@ -20,13 +20,16 @@ class LeXiaTitleLook(
     /** What the title was given: its sound and its picture, "" where it follows the rest. */
     private val kept: () -> Pair<String, String>,
     /** The viewer changed one of the two (null: that one stayed); "" follows the rest again. */
-    private val keep: (sound: String?, picture: String?) -> Unit
+    private val keep: (sound: String?, picture: String?) -> Unit,
+    /** "Görüntüyü sabitle" in Ayarlar: the picture every title opens with, whatever it was given; "": each its own. */
+    private val pinned: () -> String = { "" }
 ) {
     private val app = context.applicationContext
     private val opened = CountDownLatch(1)
     private var closed = false
     private var sound = ""
     private var picture = ""
+    private var pin = false
 
     /** The title's settings in the player's place; again after the player closed, which notes what was changed in it. */
     fun open() {
@@ -37,7 +40,9 @@ class LeXiaTitleLook(
                 val general = general(app) ?: encode(mix(app)).also { marks(app).edit().putString(GENERAL, it).commit() }
                 val own = kept()
                 sound = decode(own.first)?.let { own.first } ?: general
-                picture = own.second.takeIf { p -> AspectMode.entries.any { it.name == p } } ?: PLAIN
+                val fixed = pinned().takeIf(::fit)
+                pin = fixed != null
+                picture = fixed ?: own.second.takeIf(::fit) ?: PLAIN
                 write(app, sound)
                 if (LeXiaNuvio.aspectMode(app) != picture) LeXiaNuvio.setAspectMode(app, picture)
                 now = this
@@ -61,11 +66,14 @@ class LeXiaTitleLook(
         try { opened.await(READY_MS, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
     }
 
+    private fun fit(name: String) = AspectMode.entries.any { it.name == name }
+
     private fun learn() {
         val heard = encode(mix(app))
         val seen = LeXiaNuvio.aspectMode(app)
         val newSound = heard.takeIf { it != sound }?.let { if (it == general(app)) "" else it }
-        val newPicture = seen.takeIf { it != picture }?.let { if (it == PLAIN) "" else it }
+        // While Ayarlar holds the picture, what is changed in the player is for this once; the title's own stays as it was.
+        val newPicture = seen.takeIf { it != picture && !pin }?.let { if (it == PLAIN) "" else it }
         if (newSound != null || newPicture != null) keep(newSound, newPicture)
         sound = heard
         picture = seen

@@ -351,7 +351,8 @@ class MediaSourcePickerActivity : Activity() {
         val watchKey = film.key
         val own = titleLook ?: com.nuvio.tv.LeXiaTitleLook(app,
             kept = { MediaPlaybackStore(app).ownLook(watchKey) },
-            keep = { sound, picture -> MediaPlaybackStore(app).saveOwnLook(watchKey, sound, picture) }
+            keep = { sound, picture -> MediaPlaybackStore(app).saveOwnLook(watchKey, sound, picture) },
+            pinned = { Prefs(app).playFit }
         ).also { titleLook = it }
         Perf.later("soundPath-${System.identityHashCode(this)}") {
             // First what this film or series was given of its own ("Ses tarzı", "Görüntü").

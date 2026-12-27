@@ -72,6 +72,27 @@ class TitleLookTest {
         assertEquals("" to "", store.ownLook("movie:1"))
     }
 
+    /** "Görüntüyü sabitle": every film opens with it, and what each was given before is still there once it is off. */
+    @Test fun aPinnedPictureIsEveryFilms() {
+        choose(cinema)
+        store.saveOwnLook("movie:7", null, "CINEMA_ZOOM")
+        fun open(key: String) = LeXiaTitleLook(app, { store.ownLook(key) }, { s, p -> store.saveOwnLook(key, s, p) }, { Prefs(app).playFit }).also { it.open() }
+        Prefs(app).playFit = "FULL_SCREEN"
+        for (key in listOf("movie:7", "movie:8")) {
+            val a = open(key)
+            assertEquals(key, "FULL_SCREEN", now().second)
+            // Changed in the player: for this once. The sound is still the film's own.
+            LeXiaNuvio.setAspectMode(app, "STRETCH"); choose(night)
+            a.close()
+            assertEquals(key, if (key == "movie:7") "CINEMA_ZOOM" else "", store.ownLook(key).second)
+            assertTrue(key, store.ownLook(key).first.isNotEmpty())
+            open(key).let { assertEquals(key, "FULL_SCREEN", now().second); it.close() }
+        }
+        Prefs(app).playFit = ""
+        open("movie:7").let { assertEquals("CINEMA_ZOOM", now().second); it.close() }
+        open("movie:8").let { assertEquals("ORIGINAL", now().second); it.close() }
+    }
+
     /** The next film's page opens before the last one's is gone. */
     @Test fun aPageClosedLateChangesNothing() {
         choose(cinema)
