@@ -40,7 +40,7 @@ class PictureFitTest {
         assertTrue(st.until(20_000) { st.now.isPlaying && !st.now.isBuffering && !st.now.showControls })
     }
 
-    @After fun close() = st.close()
+    @After fun close() { LeXiaPictureFit.shows = null; st.close() }
 
     private fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
     private fun all() = views(st.page.window.decorView)
@@ -61,19 +61,26 @@ class PictureFitTest {
         return Math.round(r.width()) to Math.round(r.height())
     }
 
+    /** The lines of the list as it opened. */
+    private var shown = emptyList<AspectMode>()
+
     /** The controls, "Diğer", "Görüntü": on the fit chosen now. */
     private fun list() {
         assertTrue("the controls stayed", drawUntil { st.now.isPlaying && !st.now.showControls })
         for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_DOWN)) { st.key(key); st.step(400) }
         assertTrue(st.chosen(), st.chosen().startsWith("Görüntü"))
+        draw(2_500)
+        shown = LeXiaPictureFit.fits(st.now.aspectMode)
         st.key(KeyEvent.KEYCODE_DPAD_CENTER); st.step(500)
         assertTrue(st.chosen(), st.chosen().contains("Seçili"))
     }
 
     /** ▼ ▲ to a fit's line, OK; every fit the player goes through until the picture has settled. */
     private fun choose(mode: AspectMode): Set<AspectMode> {
-        val key = if (mode.ordinal >= st.now.aspectMode.ordinal) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
-        repeat(Math.abs(mode.ordinal - st.now.aspectMode.ordinal)) { st.key(key); st.step(100) }
+        val lines = shown
+        val steps = lines.indexOf(mode) - lines.indexOf(st.now.aspectMode)
+        assertTrue("$mode is not in the list: $lines", mode in lines)
+        repeat(Math.abs(steps)) { st.key(if (steps > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP); st.step(100) }
         st.key(KeyEvent.KEYCODE_DPAD_CENTER)
         val through = LinkedHashSet<AspectMode>()
         repeat(60) { through += st.now.aspectMode; draw(); through += st.now.aspectMode }
@@ -84,8 +91,10 @@ class PictureFitTest {
         list()
         val should = linkedMapOf(
             AspectMode.CINEMA_ZOOM to (2554 to 1064), AspectMode.FULL_SCREEN to (2592 to 1080), AspectMode.STRETCH to (1920 to 1080),
-            AspectMode.VERTICAL_STRETCH to (2592 to 1080), AspectMode.SLIGHT_ZOOM to (2208 to 920), AspectMode.HORIZONTAL_STRETCH to (1920 to 800), AspectMode.ORIGINAL to (1920 to 800)
+            AspectMode.SLIGHT_ZOOM to (2208 to 920), AspectMode.ORIGINAL to (1920 to 800)
         )
+        // "Yüksekliğe Sığdır" would be "Kırp" again, "Genişliğe Sığdır" the film as it is: no lines of their own.
+        assertEquals(listOf(AspectMode.ORIGINAL, AspectMode.FULL_SCREEN, AspectMode.STRETCH, AspectMode.SLIGHT_ZOOM, AspectMode.CINEMA_ZOOM), shown)
         val surface = all().first { it is SurfaceView }
         for ((mode, size) in should) {
             assertEquals("the picture went through others", setOf(mode), choose(mode))
@@ -97,7 +106,7 @@ class PictureFitTest {
             assertTrue("$mode: a picture of our own", all().none { it is TextureView })
             assertEquals("$mode", 1f, surface.scaleX, 0f)
             assertTrue(LeXiaPictureFit.status, LeXiaPictureFit.status.contains("${now.first}×${now.second} / ekran 1920×1080"))
-            assertEquals("$mode: the note", mode == AspectMode.HORIZONTAL_STRETCH, LeXiaPictureFit.sameAsBefore.value)
+            assertFalse("$mode: the note", LeXiaPictureFit.sameAsBefore.value || LeXiaPictureFit.measuring.value)
             assertTrue(st.now.isPlaying)
         }
     }

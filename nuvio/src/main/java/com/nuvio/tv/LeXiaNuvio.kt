@@ -810,7 +810,9 @@ object LeXiaNuvio {
             trackingScrobbleCoordinator = TrackingScrobbleCoordinator(TrackingProviderRegistry(emptyList<TrackingProvider>())),
             traktEpisodeMappingService = TraktEpisodeMappingService(),
             skipIntroRepository = skipIntroRepository(app),
-            playerSettingsDataStore = single { PlayerSettingsDataStore(stores, profileManager, app) },
+            playerSettingsDataStore = PlayerSettingsDataStore(LeXiaFitRate.stores(stores) {
+                LeXiaFitRate.opensZoomed(app, arguments["contentId"].orEmpty(), deviceLocalPlayerPreferences(app).aspectMode.first())
+            }, profileManager, app),
             deviceLocalPlayerPreferences = deviceLocalPlayerPreferences(app),
             streamLinkCacheDataStore = single { StreamLinkCacheDataStore(stores, profileManager) },
             streamBadgeSettingsDataStore = badgeSettings,
