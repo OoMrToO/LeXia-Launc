@@ -1400,6 +1400,25 @@ class SettingsActivity : Activity() {
                 )
             )
         }
+        // Topics, moods and lands, the surest first; those the owner corrected stay to be changed back.
+        val words = (fixes.keys.filter(Taste::isWord) + taste.words.map { it.first }).distinct().take(14)
+        if (words.isNotEmpty()) items.add(Note("Konu, hava ve ülke: sonuna kadar izlediklerinde sık geçenler. Bir iki bölümle bıraktığın dizi sevdiğin sayılmaz."))
+        val scores = taste.words.toMap()
+        for (t in words) {
+            val name = if (t.startsWith("u:")) "${Lands.name(t).replaceFirstChar { it.titlecase(java.util.Locale("tr", "TR")) }} yapımları"
+                else t.substring(2).replaceFirstChar { it.titlecase(java.util.Locale("tr", "TR")) }
+            val guess = (scores[t] ?: 0.0).let { if (it >= 0.45) "Seviyorsun" else if (it > 0) "Biraz" else if (it < 0) "Sevmiyorsun" else "Bilmiyor" }
+            items.add(
+                Row(
+                    name,
+                    if (t in fixes) "Senin sözün geçerli; LeXia bunu artık tahmin etmiyor." else when (t[0]) { 'k' -> "Konu"; 'm' -> "Hava"; else -> "Ülke" },
+                    value = { Taste.fixes(this)[t]?.let { f -> fixNames[fixValues.indexOf(f).coerceAtLeast(1)] } ?: guess },
+                    choices = fixNames,
+                    selected = { fixValues.indexOf(Taste.fixes(this)[t]).coerceAtLeast(0) },
+                    pick = { Taste.fix(this, t, fixValues[it]) }
+                )
+            )
+        }
         items
     }
 

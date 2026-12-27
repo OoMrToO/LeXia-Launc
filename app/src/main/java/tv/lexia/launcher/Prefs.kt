@@ -441,6 +441,9 @@ class Prefs(ctx: Context) {
     var weekendPlan: String get() = str("weekendPlan"); set(v) = putStr("weekendPlan", v)
     /** Arama: the last searches whose results were opened, newest first, one per line (at most 8). */
     var searches: String get() = str("searches"); set(v) = putStr("searches", v)
+
+    /** Arama: the titles opened from it, with what was typed ([SearchMemory]). */
+    var searchOpens: String get() = str("searchOpens"); set(v) = putStr("searchOpens", v)
     /** The morning card ("Günaydın") after the first start of the day. */
     var morningCard: Boolean get() = bool("morningCard", true); set(v) = putBool("morningCard", v)
     /** Day ("yyyy-MM-dd") the morning card was shown. */

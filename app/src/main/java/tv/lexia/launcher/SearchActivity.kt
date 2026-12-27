@@ -338,7 +338,7 @@ class SearchActivity : Activity() {
             return
         }
         lastQuery = q
-        val mine = ++token
+        val turn = ++token
         retry.visibility = View.GONE
         if (q.length < 2) {
             showPopular()
@@ -353,6 +353,8 @@ class SearchActivity : Activity() {
             // Number keys: each digit three or four letters, as on old phones.
             val byKeys = if (q.any { !it.isDigit() }) emptyList() else
                 (digits ?: DigitSearch.load(filesDir, local).also { digits = it }).find(q).filter { it.poster.isNotBlank() }
+            // Opened from the search before, by these first letters.
+            val mine = try { SearchMemory.find(SearchMemory.read(Prefs(this).searchOpens), q).filter { it.poster.isNotBlank() && !Remote.isHidden(it) } } catch (e: Exception) { emptyList() }
             // A sentence ("kısa bir şey", "güldürsün", "dün izlediğim gibi"): LeXia's own suggestions too.
             val wish = if (byKeys.isEmpty()) Wish.parse(q) else null
             val wished = if (wish == null) emptyList() else try {
@@ -379,16 +381,20 @@ class SearchActivity : Activity() {
             }
             // Titles of today's list keep their richer data (trailer, IMDb score).
             if (found == null && wished.isNotEmpty()) {
-                runOnUiThread { if (mine == token && !isFinishing) showWish(q, wish!!, wished, emptyList(), emptyList(), false) }
+                runOnUiThread { if (turn == token && !isFinishing) showWish(q, wish!!, wished, emptyList(), emptyList(), false) }
                 return@execute
             }
             if (found == null && byKeys.isNotEmpty()) {
-                runOnUiThread { if (mine == token && !isFinishing) showResults(q, byKeys, emptyList()) }
+                runOnUiThread { if (turn == token && !isFinishing) showResults(q, byKeys, emptyList()) }
+                return@execute
+            }
+            if (found == null && mine.isNotEmpty()) {
+                runOnUiThread { if (turn == token && !isFinishing) showResults(q, mine, emptyList()) }
                 return@execute
             }
             if (found == null) {
                 runOnUiThread {
-                    if (mine == token && !isFinishing) {
+                    if (turn == token && !isFinishing) {
                         status.text = "Arama yapılamadı. İnternet bağlantısını kontrol et."
                         retry.visibility = View.VISIBLE
                         // The query is kept, so "Tekrar dene" asks again instead of being skipped.
@@ -410,6 +416,7 @@ class SearchActivity : Activity() {
                 titles = (byKeys.map { p -> byId["${p.kind}:${p.id}"] ?: p } + titles.filter { q in it.title || q in it.originalTitle })
                     .distinctBy { "${it.kind}:${it.id}" }.take(30)
             }
+            titles = SearchMemory.lead(mine, titles).take(30)
             var people = found.filter { it.pick == null && it.person.isNotBlank() }.take(16)
             // Nothing by that spelling: a typo is forgiven ("Intersteller"): today's list by the
             // nearest names, then TMDB asked for the name meant (or the words without their marks).
@@ -429,7 +436,7 @@ class SearchActivity : Activity() {
             val nq = Wish.norm(q)
             val titled = titles.take(3).any { Wish.norm(it.title).startsWith(nq) }
             runOnUiThread {
-                if (mine != token || isFinishing) return@runOnUiThread
+                if (turn != token || isFinishing) return@runOnUiThread
                 if (wish != null && wished.size >= 3) showWish(q, wish, wished, titles, people, titled) else showResults(q, titles, people, meant)
             }
         }
@@ -564,9 +571,12 @@ class SearchActivity : Activity() {
     private fun recent(): List<String> = Prefs(this).searches.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Keeps the current query once a result of it is opened (newest first, at most 8). */
-    private fun remember() {
+    private fun remember(opened: Pick? = null) {
         val q = lastQuery?.trim().orEmpty()
         if (q.length < 2) return
+        // What was opened for it stands first the next time ([SearchMemory]).
+        val app = applicationContext
+        if (opened != null) Perf.later("search-opened") { Prefs(app).let { it.searchOpens = SearchMemory.add(it.searchOpens, q, opened) } }
         val list = listOf(q) + recent().filter { !it.equals(q, ignoreCase = true) }
         Prefs(this).searches = list.take(8).joinToString("\n")
     }
@@ -594,6 +604,7 @@ class SearchActivity : Activity() {
         val clear = ui.pill("Temizle", 58, 21)
         clear.setOnClickListener {
             Prefs(this).searches = ""
+            Prefs(this).searchOpens = ""
             showRecent(false)
             box.requestFocus()
         }
@@ -680,7 +691,7 @@ class SearchActivity : Activity() {
         }
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener {
-            if (keep) remember()
+            if (keep) remember(p)
             DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster))
         }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))

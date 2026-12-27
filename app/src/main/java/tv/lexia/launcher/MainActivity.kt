@@ -5321,7 +5321,9 @@ class MainActivity : Activity() {
         val disliked = prefs.disliked.keys
         val loved = entries.filter { it.pick.key in liked }.map { it.pick }
         val since = Taste.since(this)
-        val finished = entries.filter { it.finishedAt > 0 && it.playedAt >= since }.take(40).map { it.pick }
+        val taste = Taste.cached(this)
+        // An episode or two, or let go: not something they would want more of ([HowWatched]).
+        val finished = entries.filter { it.finishedAt > 0 && it.playedAt >= since && it.pick.key !in taste.faint }.take(40).map { it.pick }
         val favorites = ForYou.favorites(loved + finished, entries.filter { it.pick.key in disliked }.map { it.pick })
         // The favourite people's other work, from TMDB once a day (the first three).
         val now = System.currentTimeMillis()
@@ -5347,16 +5349,26 @@ class MainActivity : Activity() {
         val skip = skipNow + entries.map { it.pick.key } + prefs.watchlist.map { it.key }
         val pool = (allPicks + top10 + top10tv + cinema + genrePools.flatMap { it.second } + platformList + localList)
             .filter { !Remote.isHidden(it) && (daysUntil(it.release) ?: 0) <= 0 }
+        val card = ReasonCard.of(this)
+        val slot = Tonight.now()
+        val suits = Tonight.lens(Taste.plays(this), entries.associate { it.pick.key to it.pick.runtime }, Taste.bedtime(this), slot)
         val list = ForYou.rank(
-            pool, Taste.cached(this), favorites, loved, finished, forYouWorks, skip,
+            pool, taste, favorites, loved, finished, forYouWorks, skip,
+            fit = { taste.fit(it) * suits(it) },
             rating = { p -> p.imdb.takeIf { it > 0 } ?: TmdbDiscover.score["${p.kind}:${p.id}"] ?: 0.0 },
             fatigue = Taste.fatigue(this),
-            rising = Taste.rising(this)
+            rising = Taste.rising(this),
+            reasonWeight = card::weight
         ).filter { !Remote.isHidden(it.pick) }
         val sig = list.joinToString("|") { it.pick.key + it.short }
         if (sig == forYouSig) return
         forYouSig = sig
         forYou = list
+        if (rowOn("foryou") && list.size >= 4) {
+            val app = applicationContext
+            val kinds = list.associate { it.pick.key to it.kind }
+            Perf.later("reasons") { ReasonCard.shown(app, kinds) }
+        }
         forYouWhy = list.associate { it.pick.key to it.long }
         val short = list.associate { it.pick.key to it.short }
         fillPosters(forYouRow, list.map { it.pick }, "foryou") { short[it.key].orEmpty() }
