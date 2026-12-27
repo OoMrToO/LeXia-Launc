@@ -51,7 +51,26 @@ internal object Passage {
      * film's scene comes over the page when it is in memory. Light mode, and a film with nothing to show yet:
      * the page at once.
      */
-    fun open(a: Activity, p: Pick, from: View? = null, picture: Drawable? = null, row: List<Pick>? = null, full: Boolean = false) {
+    fun open(a: Activity, p: Pick, from: View? = null, picture: Drawable? = null, row: List<Pick>? = null, full: Boolean = false) =
+        grow(a, p, from, picture, { DetailActivity.open(a, p, row = row, full = full) }) { film, top, sharp ->
+            carried = Carried(film.key, top, sharp)
+            DetailActivity.open(a, p, row = row, full = full, over = true)
+        }
+
+    /**
+     * OK held on [from], the card in which [p]'s trailer plays: it grows over the screen as for the film's page, and the
+     * trailer goes on there with its sound, from [at] (its key and second). Back, the picture goes into the card again.
+     */
+    fun trailer(a: Activity, p: Pick, at: Pair<String, Int>, from: View) {
+        // In the YouTube app instead: nothing of LeXia's to grow into.
+        if (!Prefs(a).trailerInApp) return TrailerActivity.open(a, p, at)
+        grow(a, p, from, DetailActivity.firstPicture(from), { TrailerActivity.open(a, Preload.better(p), at) }) { film, top, _ ->
+            TrailerActivity.open(a, film, at, top)
+        }
+    }
+
+    /** [from] grows over the screen, then [over] opens the page on the picture that fills it; [plain]: with nothing to grow. */
+    private fun grow(a: Activity, p: Pick, from: View?, picture: Drawable?, plain: () -> Unit, over: (Pick, Bitmap, Boolean) -> Unit) {
         val root = a.findViewById<View>(android.R.id.content) as? FrameLayout
         val under = root?.let { of(it) }
         // Pressed again while it is on its way: one page.
@@ -61,7 +80,7 @@ internal object Passage {
         val poster = if (from != null && from.width > 0) Img.bitmapOf(picture) else null
         val scene = if (film.backdrop.isEmpty()) null else Img.cached(Img.backdrop(film.backdrop, width), width)
         if (root == null || Fx.lite || (poster == null && scene == null)) {
-            DetailActivity.open(a, p, row = row, full = full)
+            plain()
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             return
         }
@@ -72,9 +91,8 @@ internal object Passage {
         val way = Crossing(a, root, film, from.takeIf { poster != null }, poster)
         root.addView(way, FrameLayout.LayoutParams(-1, -1))
         way.go(scene, width) { top, sharp ->
-            carried = Carried(film.key, top, sharp)
             try {
-                DetailActivity.open(a, p, row = row, full = full, over = true)
+                over(film, top, sharp)
                 @Suppress("DEPRECATION") a.overridePendingTransition(0, 0)
                 comeBack(a, root, way, before)
             } catch (e: Exception) {

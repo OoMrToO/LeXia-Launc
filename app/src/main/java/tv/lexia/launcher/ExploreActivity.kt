@@ -315,6 +315,7 @@ class ExploreActivity : Activity() {
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
         later = LaterCards(frame)
+        later.busy = { opener?.moving == true }
         Sound.attach(this)
 
         // The list is read off the main thread, so the page opens at once.
@@ -1997,12 +1998,20 @@ class ExploreActivity : Activity() {
         }
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener { DetailActivity.grow(this, p, opener?.open ?: poster, DetailActivity.rowAround(poster)) }
+        onHold(poster, p)
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         col.tag = poster
         return col
+    }
+
+    /** OK held on a film's card: its trailer on the whole screen, with sound, on from where the card has it. */
+    private fun onHold(card: View, p: Pick) = card.setOnLongClickListener {
+        val at = opener?.where(card)
+        if (at == null) TrailerActivity.find(this, p) else Passage.trailer(this, p, at, opener?.open ?: card)
+        true
     }
 
     /**
@@ -2042,8 +2051,11 @@ class ExploreActivity : Activity() {
         val nlp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START)
         nlp.setMargins(ui.u(18), 0, ui.u(18), ui.u(22))
         box.addView(name, nlp)
+        // What stands on the picture: it gives way when the trailer in the card has ended (OpenPoster).
+        val words = arrayListOf<View>(shade, name)
         p.logo.takeIf { it.isNotEmpty() }?.let { path ->
             val logo = ImageView(this)
+            words.add(logo)
             logo.scaleType = ImageView.ScaleType.FIT_START
             logo.adjustViewBounds = true
             logo.visibility = View.GONE
@@ -2066,10 +2078,14 @@ class ExploreActivity : Activity() {
             ui.lift(box, f, 1.06f, 30)
             fx(f)
             sub.setTextColor(if (f) C.TEXT2 else C.TEXT3)
-            if (f) stage.focusOn(p)
+            if (f) {
+                stage.focusOn(p)
+                opener?.rest(box, p, OpenPoster.Wide(box, words = words))
+            } else opener?.leave(box)
         }
         box.setTag(R.id.lexia_pick, p)
         box.setOnClickListener { DetailActivity.grow(this, p, box, DetailActivity.rowAround(box)) }
+        onHold(box, p)
         col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_H)))
         col.addView(sub, ui.ll(ui.u(WIDE_W), ui.wrap, top = 12))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
@@ -2144,15 +2160,20 @@ class ExploreActivity : Activity() {
             t.letterSpacing = -0.06f
         }
         fun restFill() {
-            val h = (fill.height.takeIf { it > 0 } ?: fill.lineHeight).toFloat()
+            val h = ((fill.height - fill.paddingTop - fill.paddingBottom).takeIf { it > 0 } ?: fill.lineHeight).toFloat()
             fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
                 Color.argb(46, 255, 255, 255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
             fill.setShadowLayer(0f, 0f, 0f, 0)
+            fill.clipBounds = null
+            fill.setLayerType(View.LAYER_TYPE_NONE, null)
             fill.invalidate()
         }
+        // Room for the glow inside the view itself, taken back outside: it is one picture while the number fills.
+        val room = ui.u(34)
+        fill.setPadding(room, room, room, room)
         // Its foot level with the poster's (the title and score lines are below the poster).
         val numberLp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        numberLp.bottomMargin = ui.u(48)
+        numberLp.setMargins(-room, -room, -room, ui.u(48) - room)
         stageBox.addView(fill, numberLp)
         stageBox.addView(outline, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(48) })
         fill.post { restFill() }
@@ -2165,8 +2186,9 @@ class ExploreActivity : Activity() {
             if (below <= 0) return@addOnLayoutChangeListener
             for (d in listOf(fill, outline)) {
                 val lp = d.layoutParams as FrameLayout.LayoutParams
-                if (lp.bottomMargin != below) {
-                    lp.bottomMargin = below
+                val foot = below - d.paddingBottom
+                if (lp.bottomMargin != foot) {
+                    lp.bottomMargin = foot
                     d.post { d.layoutParams = lp }
                 }
             }
@@ -2182,19 +2204,28 @@ class ExploreActivity : Activity() {
             if (c != 0) poster.setTag(R.id.lexia_accent, c)
             return c
         }
-        fun paintFill(t: Float, c: Int) {
-            val h = fill.height.toFloat().takeIf { it > 0f } ?: return
-            val top = 1f - t
+        fun paintFill(c: Int) {
+            val h = (fill.height - 2 * room).toFloat().takeIf { it > 0f } ?: return
             fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, Fx.blend(c, Color.WHITE, 0.55f), c, Fx.blend(c, Color.BLACK, 0.5f)),
-                floatArrayOf(0f, top, top + 0.001f, top + 0.35f * t, top + 0.7f * t, 1f),
+                intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.55f), c, Fx.blend(c, Color.BLACK, 0.5f)),
+                floatArrayOf(0f, 0.35f, 0.7f, 1f),
                 android.graphics.Shader.TileMode.CLAMP)
             fill.invalidate()
+        }
+        val shown = android.graphics.Rect()
+        /** The number seen from its foot up to [t] of its height. */
+        fun fillTo(t: Float) {
+            shown.set(0, (room + (fill.height - 2 * room) * (1f - t)).toInt(), fill.width, fill.height)
+            fill.clipBounds = shown
+        }
+        fun filled() {
+            fill.clipBounds = null
+            fill.setLayerType(View.LAYER_TYPE_NONE, null)
         }
         val numberStyle = poster.onFocusChangeListener
         poster.setOnFocusChangeListener { v, f ->
             numberStyle?.onFocusChange(v, f)
-            filling?.cancel()
+            filling.also { filling = null }?.cancel()
             if (!f) {
                 outline.setTextColor(Color.argb(150, 255, 255, 255))
                 restFill()
@@ -2203,21 +2234,26 @@ class ExploreActivity : Activity() {
             val c = accent().takeIf { it != 0 } ?: Color.rgb(140, 160, 200)
             outline.setTextColor(Color.argb(90, 255, 255, 255))
             fill.setShadowLayer(ui.uf(28), 0f, 0f, Color.argb(160, Color.red(c), Color.green(c), Color.blue(c)))
-            if (Fx.lite || Fx.held) {
-                paintFill(1f, c)
-                return@setOnFocusChangeListener
-            }
-            filling = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 420
-                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
-                addUpdateListener { paintFill(it.animatedValue as Float, c) }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (poster.isFocused) Fx.shine(fill)
-                    }
-                })
-                start()
-            }
+            paintFill(c)
+            filled()
+            if (Fx.lite || Fx.held) return@setOnFocusChangeListener
+            // Its colours and the soft glow round it are drawn once and only uncovered: worked out anew for each frame,
+            // the glow of so big a number is the dearest thing in the row (27 Aralık: "özellikle en çok izlenenlerde").
+            fill.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            fillTo(0f)
+            val up = android.animation.ValueAnimator.ofFloat(0f, 1f)
+            filling = up
+            up.duration = 420
+            up.interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            up.addUpdateListener { if (filling === up) fillTo(it.animatedValue as Float) }
+            up.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (filling !== up) return
+                    filled()
+                    if (poster.isFocused) Fx.shine(fill)
+                }
+            })
+            up.start()
         }
         // The row comes: the numbers rise into place one after another.
         if (!Fx.lite) for (v in listOf(fill, outline)) {
@@ -2309,7 +2345,10 @@ class ExploreActivity : Activity() {
         val fx = Fx.decorate(ui, box, D.CARD)
         val sub = ui.text(listOf(p.year.take(4), p.genreWords(1)).filter { it.isNotEmpty() }.joinToString("  ·  "), 17, C.TEXT3, 500)
         sub.maxLines = 1
+        val own = OpenPoster.Wide(box, picH, listOf(logo, name)) { img.animate().cancel() }
         box.setOnFocusChangeListener { _, f ->
+            // First: what gave way to the closing card is its own again before it is faded below.
+            if (f) opener?.rest(box, p, own) else opener?.leave(box)
             ui.lift(box, f, 1.06f, 30)
             fx(f)
             sub.setTextColor(if (f) C.TEXT2 else C.TEXT3)
@@ -2326,6 +2365,7 @@ class ExploreActivity : Activity() {
         }
         box.setTag(R.id.lexia_pick, p)
         box.setOnClickListener { open() }
+        onHold(box, p)
         col.addView(box, ui.ll(w, ui.u(SCENE_H)))
         col.addView(sub, ui.ll(w, ui.wrap, top = 12))
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)

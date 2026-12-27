@@ -91,12 +91,39 @@ class LaterCardsTest {
         idle(8_000)
         assertEquals(3, page.childCount)
         assertEquals(listOf(12, 12, 12), (listOf(first) + built).map { it.childCount })
-        // The remote goes down: always two rows below it, each with what the screen shows.
+        // The remote goes down: always two rows below it, the one it can go to next with what the screen shows.
         for (r in 1..6) {
             page.getChildAt(r).let { it as LinearLayout }.getChildAt(0).requestFocus()
             assertEquals(minOf(7, r + 3), page.childCount)
-            for (k in r until page.childCount) assertTrue((page.getChildAt(k) as LinearLayout).childCount >= 4)
+            for (k in r..minOf(r + 1, page.childCount - 1)) assertTrue("row $k from $r", (page.getChildAt(k) as LinearLayout).childCount >= 4)
         }
+    }
+
+    /** kullanıcı, 27 Aralık: "Satırlar arası gezerken kasma hissiyatı veriyor". Each ▼ made a whole row before the page moved. */
+    @Test fun aPressDoesNotWaitForAWholeRow() {
+        val rows = ArrayList<LinearLayout>().apply { add(row(12)); add(row(12)) }
+        repeat(8) { later.rows(page, ahead = 2, resting = 0) { rows.add(row(12)) } }
+        rows[0].getChildAt(0).requestFocus()
+        idle(400)
+        for (r in 1..6) {
+            val had = rows.sumOf { it.childCount }
+            assertTrue(rows[r].getChildAt(0).requestFocus())
+            assertEquals("row $r: cards made while ▼ waits", 0, rows.sumOf { it.childCount } - had)
+            // By the next press the row begun is whole, without a rest.
+            idle(200)
+            for (k in r..r + 2) assertTrue("row $k is not whole: ${rows[k].childCount}", rows[k].childCount >= 4)
+        }
+    }
+
+    @Test fun nothingIsMadeWhileAPosterOpens() {
+        var opens = true
+        later.busy = { opens }
+        val l = row(20)
+        idle(3_000)
+        assertEquals("a card made now would hold the opening up", 4, l.childCount)
+        opens = false
+        idle(3_000)
+        assertEquals(20, l.childCount)
     }
 
     /** A row that comes while the page rests comes a card at a time; the remote moving finishes it first. */
