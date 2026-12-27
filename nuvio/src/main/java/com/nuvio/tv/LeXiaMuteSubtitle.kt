@@ -111,12 +111,32 @@ internal class LeXiaMuteSubtitle(private val c: PlayerRuntimeController, private
 }
 
 /** Whether the TV's sound is off: muted, or turned all the way down. */
-internal class LeXiaSilence(context: Context, private val scope: CoroutineScope) {
+class LeXiaSilence(context: Context, private val scope: CoroutineScope) {
     private val app = context.applicationContext
     val now = MutableStateFlow(false)
     private var looking: Job? = null
     /** Some TVs say 0 whatever is heard (the volume is the sound system's): 0 counts once there was more. */
     @Volatile private var moves = false
+
+    /** Android itself said once that the sound was off: this TV tells. */
+    @Volatile private var tells = false
+    /** What the TV said last. */
+    private var said = false
+    /** Presses of the mute key it has not answered yet. */
+    private var presses = 0
+    /** A TV that tells nobody (its sound system is muted): the key alone says so. */
+    private var assumed = false
+
+    /** Before the TV gets the remote's [event]: mute, and the volume keys (some TVs tell nobody that their volume changed). */
+    fun key(event: android.view.KeyEvent) {
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_MUTE -> if (down && event.repeatCount == 0) presses++
+            android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> if (down) { assumed = false; presses = 0 }
+            else -> return
+        }
+        look()
+    }
 
     private val told = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -136,6 +156,8 @@ internal class LeXiaSilence(context: Context, private val scope: CoroutineScope)
 
     fun unwatch() {
         looking?.cancel()
+        assumed = false
+        presses = 0
         runCatching { app.unregisterReceiver(told) }
     }
 
@@ -143,8 +165,13 @@ internal class LeXiaSilence(context: Context, private val scope: CoroutineScope)
     fun look() {
         looking?.cancel()
         looking = scope.launch {
-            delay(REST_MS)
-            now.value = withContext(Dispatchers.IO) { off() }
+            delay(if (presses > 0) KEY_MS else REST_MS)
+            val off = withContext(Dispatchers.IO) { off() }
+            if (tells) assumed = false
+            else if (presses % 2 == 1 && off == said) assumed = !assumed
+            presses = 0
+            said = off
+            now.value = off || assumed
         }
     }
 
@@ -152,11 +179,15 @@ internal class LeXiaSilence(context: Context, private val scope: CoroutineScope)
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val none = am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
         if (!none) moves = true
-        am.isStreamMute(AudioManager.STREAM_MUSIC) || none && moves
+        val mute = am.isStreamMute(AudioManager.STREAM_MUSIC)
+        if (mute) tells = true
+        mute || none && moves
     }.getOrDefault(false)
 
     private companion object {
         const val REST_MS = 300L
+        /** After the mute key: time for the TV to say so itself. */
+        const val KEY_MS = 700L
         /** The volume before and now, as the TV tells them with a change. */
         val LEVELS = listOf("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", "android.media.EXTRA_VOLUME_STREAM_VALUE")
     }

@@ -46,7 +46,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), Leave.Page {
 
     companion object {
         /** Hero title logos waited for before the first rows; the rest load after. */
@@ -2740,6 +2740,29 @@ class MainActivity : Activity() {
         }
     }
 
+    /** "Beğenmedim, bırak" ([Leave]). */
+    private fun dislike(p: Pick) {
+        val back = Leave.go(prefs, playback, p)
+        leftChanged(p)
+        focusContinue()
+        Glass.undo(this, Leave.line(p)) { back(); leftChanged(p); focusContinue() }
+    }
+
+    override fun leftChanged(p: Pick) {
+        contSig = "-"
+        refreshContinue()
+        refreshMarks()
+        updateBell()
+        dropResumed()
+    }
+
+    /** The film of "Kaldığın yerden" was let go of: the big picture is another's. */
+    private fun dropResumed() {
+        if (resumeKey.isEmpty() || savedPicks != null || !playback.isLeft(resumeKey)) return
+        genreSig = ""
+        applyGenres()
+    }
+
     private fun focusContinue() {
         val c = contRow.getChildAt(0)
         if (contShelf.visibility == View.VISIBLE && c != null) ((c as? ViewGroup)?.getChildAt(0) ?: c).requestFocus() else focusFirst()
@@ -4042,6 +4065,7 @@ class MainActivity : Activity() {
                 val waiting = if (memory.fresh(p) != null) memory.place(p)?.waiting.orEmpty() else emptyList()
                 for ((title, _, eps) in elsewhere(waiting)) tidy.add(title to { closeMenu(); watchedElsewhere(p, eps) })
                 tidy.add("Yarım kalanlar'dan çıkar" to { closeMenu(false); dropFromContinue(p) })
+                tidy.add(Leave.LABEL to { closeMenu(false); dislike(p) })
                 if (p.isSeries) tidy.add(SeriesMemory.LET_GO to { closeMenu(false); letGo(p); focusContinue() })
             }
         }
@@ -6567,6 +6591,7 @@ class MainActivity : Activity() {
             genreSig = ""
             applyGenres()
         }
+        dropResumed()
         handler.removeCallbacks(healthy)
         handler.postDelayed(healthy, 20_000L)
         handler.removeCallbacks(liteCheck)

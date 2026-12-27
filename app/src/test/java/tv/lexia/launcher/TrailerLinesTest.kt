@@ -237,6 +237,13 @@ class TrailerLinesTest {
             assertEquals("", said())
             t.setHeard(false)
             assertEquals("Kim o?", said())
+            // The TV's own mute key while it is heard (27 Aralık), and again: as it was, heard at once.
+            t.setHeard(true)
+            until(500) { false }
+            mute()
+            assertTrue("the TV is silent", until(2_000) { said() == "Kim o?" })
+            mute()
+            assertTrue("heard again", until(2_000) { said() == "" })
         }
         saver("AAAAAAAAAC2", TrailerFacts("Decision to Leave | Official Trailer", "MUBI", listOf(own, own.copy(language = "ko", heard = true)))) { t, view, said ->
             assertEquals("Kim o?", said())
@@ -288,14 +295,24 @@ class TrailerLinesTest {
         assertEquals("nothing over the end card", "", page.seen)
     }
 
-    /** One that speaks Turkish is heard here: nothing is even asked for. */
+    /** The remote's mute key, on a TV that tells nobody. */
+    private fun mute() {
+        TvSilence.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+        TvSilence.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+    }
+
+    /** One that speaks Turkish is heard here: its lines are only for a silent TV (27 Aralık). */
     @Test fun aDubbedOneHasNoneThere() = page(pick("AAAAAAAAAB2" to "Türkçe dublaj fragman")) { page ->
         page.call("playNative", source("Deneme | Türkçe Dublajlı Fragman", own, heard), 0)
         assertTrue(until(20_000) { page.field<ExoPlayer>("exo").isPlaying })
         until(1_000) { false }
         assertEquals("", page.seen)
         assertFalse(page.field("hasSubtitles"))
-        assertFalse(asked.any { "own" in it || "heard" in it })
+        mute()
+        assertTrue("the TV is silent", until(5_000) { page.seen.isNotEmpty() })
+        assertFalse("not a choice of the page", page.field("hasSubtitles"))
+        mute()
+        assertTrue("heard again", until(2_000) { page.seen.isEmpty() })
     }
 
     /** The original one is on (the film's Turkish one was not known yet when the page opened). */
