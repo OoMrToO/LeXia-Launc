@@ -322,8 +322,19 @@ class WatchMemoryTest {
             button(page).performClick()
             assertFalse(store.isLeft(series.key))
         }
+        // A film: only one left half way, with its own words (kullanıcı, 27 Aralık: "yarım bırakıp atmak istiyorum").
+        open(DetailActivity::class.java, intent(film)) { page -> assertEquals("a film not begun", View.GONE, button(page).visibility) }
         store.save(film.imdbId, 50 * min, 120 * min); store.saveLast(film.key, film.imdbId)
-        open(DetailActivity::class.java, intent(film)) { page -> assertEquals("not for a film", View.GONE, button(page).visibility) }
+        open(DetailActivity::class.java, intent(film)) { page ->
+            assertEquals(View.VISIBLE, button(page).visibility)
+            assertTrue("${words(button(page))}", Leave.LABEL in words(button(page)))
+            button(page).performClick()
+            assertTrue(store.isLeft(film.key) && "Bıraktın" in words(button(page)))
+            button(page).performClick()
+            assertFalse(store.isLeft(film.key))
+        }
+        store.finish(film.imdbId)
+        open(DetailActivity::class.java, intent(film)) { page -> assertEquals("a film watched to its end", View.GONE, button(page).visibility) }
     }
 
     /** The player says "watched" from 90 % on; the page goes by what was kept. */
