@@ -73,6 +73,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val RENDER_GAP_MS = 900L
         /** ...and not until the remote has been still this long. */
         private const val KEY_CALM_MS = 450L
+        /** How often the waiting line counts on ([waitBeat]). */
+        private const val WAIT_BEAT_MS = 1_000L
         private const val MEMORY_SIZE = 60
         /** After an automatically chosen source fails: how many more are tried by themselves. */
         private const val MAX_AUTO_RETRIES = 2
@@ -610,6 +612,7 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     private fun clearContent(showSourceControls: Boolean = false) {
+        endWait()
         content.removeAllViews()
         listRows(false)
         // The row only holds "Tüm kaynaklar" now (the rest is under Seçenekler).
@@ -671,6 +674,8 @@ class MediaSourcePickerActivity : Activity() {
         cancelSearch()
         val mine = generation
         status.text = "Yapım bilgisi alınıyor…"
+        clearContent()
+        addSkeleton()
         worker.execute {
             val found = repository.imdbId(if (film.isSeries) "tv" else "movie", film.id)
             runOnUiThread {
@@ -729,6 +734,7 @@ class MediaSourcePickerActivity : Activity() {
             showEpisodes()
             return
         }
+        addSkeleton()
         worker.execute {
             val found = try {
                 repository.fetchEpisodes(film.id, imdb)
@@ -925,7 +931,7 @@ class MediaSourcePickerActivity : Activity() {
         frame.addView(still, android.widget.FrameLayout.LayoutParams(-1, -1))
         card.addView(frame, LinearLayout.LayoutParams(dp(256), dp(144)).apply { rightMargin = dp(22) })
         // No still yet (a series just out): the series' own picture dimmed, or a title card ([EpisodeStill]).
-        EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat())
+        EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat()) { SpareStills.of(episode, it) }
         val progress = playback.progress(episode.id)
         val finished = progress == null && playback.isFinished(episode.id)
         // A soft shade at the bottom of the still, for the bar on it.
@@ -1379,21 +1385,69 @@ class MediaSourcePickerActivity : Activity() {
      * rows of cards), instead of an empty page with one line of text. The first sources replace it.
      */
     private fun addSkeleton() {
+        waitFrom = android.os.SystemClock.uptimeMillis()
+        handler.removeCallbacks(waitBeat)
+        handler.postDelayed(waitBeat, WAIT_BEAT_MS)
         // Nothing to choose yet, nothing to read: ▼ leaves the page in its place.
         scroll.rows = true
         val glow = Color.argb(34, 255, 255, 255)
-        val hero = View(this).apply { background = Fx.Shimmer(glow, dp(22).toFloat()) }
+        val hero = View(this).apply { background = Fx.Shimmer(glow, dp(22).toFloat(), lasting = true) }
         content.addView(hero, LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(4); bottomMargin = dp(26) })
-        val label = View(this).apply { background = Fx.Shimmer(glow, dp(4).toFloat()) }
+        val label = View(this).apply { background = Fx.Shimmer(glow, dp(4).toFloat(), lasting = true) }
         content.addView(label, LinearLayout.LayoutParams(dp(180), dp(12)).apply { bottomMargin = dp(16) })
         repeat(2) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in 0 until GRID_COLUMNS) {
-                val tile = View(this).apply { background = Fx.Shimmer(glow, dp(18).toFloat()); alpha = 1f - it * 0.35f }
+                val tile = View(this).apply { background = Fx.Shimmer(glow, dp(18).toFloat(), lasting = true); alpha = 1f - it * 0.35f }
                 row.addView(tile, LinearLayout.LayoutParams(0, dp(96), 1f).apply { if (i > 0) leftMargin = dp(12) })
             }
             content.addView(row, fullWidthParams(bottom = 16))
         }
+    }
+
+    /**
+     * Nothing to show yet: the line says every second how long it has been looked for, and after a while that
+     * nothing came so far (kullanıcı, 27 Aralık: "ekran donmuş gibi görünüyor"; the line never changed).
+     */
+    private var waitFrom = 0L
+    private var waitSaid = ""
+    private var waitWords = ""
+    private val waitBeat = object : Runnable {
+        override fun run() {
+            if (waitFrom == 0L || isFinishing) return
+            // Said anew by the search meanwhile: that is what is counted on.
+            if (status.text.toString() != waitSaid) waitWords = status.text.toString()
+            val seconds = (android.os.SystemClock.uptimeMillis() - waitFrom) / 1000
+            if (seconds >= 3 && waitWords.isNotBlank()) {
+                val words = when {
+                    // The episode list, the title's own details: only counted.
+                    "aranıyor" !in waitWords || "aynak" !in waitWords || seconds < 20 -> waitWords.removeSuffix("…")
+                    seconds < 45 -> "Henüz kaynak çıkmadı, arama sürüyor"
+                    else -> "Bu yapım zor bulunuyor, arama sürüyor"
+                }
+                waitSaid = "$words  ·  $seconds sn"
+                status.text = waitSaid
+            }
+            handler.postDelayed(this, WAIT_BEAT_MS)
+        }
+    }
+
+    private fun endWait() {
+        waitFrom = 0L
+        handler.removeCallbacks(waitBeat)
+    }
+
+    /** Behind the player or another page nothing is counted. */
+    override fun onPause() {
+        handler.removeCallbacks(waitBeat)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitFrom == 0L) return
+        handler.removeCallbacks(waitBeat)
+        handler.post(waitBeat)
     }
 
     /** When the search on the page began (Açılış süreleri: until its first source). */

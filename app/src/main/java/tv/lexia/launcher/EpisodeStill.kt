@@ -30,20 +30,23 @@ internal object EpisodeStill {
 
     fun fill(
         a: Activity, ui: Ui, frame: FrameLayout, still: ImageView, width: Int,
-        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float
+        number: Int, thumbnail: String, backdrop: String, poster: String, accent: Int, radius: Float,
+        /** Where else a picture of its own may be ([SpareStills]); asked only when there is none here. */
+        spare: ((then: (String) -> Unit) -> Unit)? = null
     ) {
-        when (kind(thumbnail, backdrop)) {
+        val kind = kind(thumbnail, backdrop)
+        when (kind) {
             // An add-on's picture address that leads nowhere (16 Aralık, TV: a new series' episodes
             // were empty boxes; the add-on gives an address before the picture exists): the
             // series' picture instead.
             Kind.STILL -> Img.load(a, SIZE, thumbnail, width, still) { ok ->
                 if (!ok && !a.isFinishing && !a.isDestroyed) {
                     still.setImageDrawable(null)
-                    fill(a, ui, frame, still, width, number, "", backdrop, poster, accent, radius)
+                    fill(a, ui, frame, still, width, number, "", backdrop, poster, accent, radius, spare)
                 }
             }
             Kind.BACKDROP -> {
-                still.alpha = 0.5f
+                still.alpha = DIM
                 Img.load(a, SIZE, backdrop, width, still) { ok ->
                     if (!ok && !a.isFinishing && !a.isDestroyed) {
                         still.setImageDrawable(null)
@@ -60,14 +63,26 @@ internal object EpisodeStill {
                     intArrayOf(Fx.blend(base, Color.BLACK, 0.35f), Fx.blend(base, Color.BLACK, 0.82f))
                 ).apply { cornerRadius = radius }
                 if (poster.isNotBlank()) {
-                    still.alpha = 0.28f
+                    still.alpha = FAINT
                     Img.load(a, "w342", poster, width, still) { ok -> if (!ok) still.setImageDrawable(null) }
                 }
                 // The film's light from a corner, over the poster.
                 frame.addView(android.view.View(a).apply {
+                    tag = SHADE
                     background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT))
                 }, FrameLayout.LayoutParams(-1, -1))
                 numberOn(a, ui, frame, number, base)
+            }
+        }
+        if (kind != Kind.STILL) spare?.invoke { picture ->
+            // Over what stands there; the number and the shade go with the picture's coming.
+            if (!a.isFinishing && !a.isDestroyed) Img.load(a, SIZE, picture, width, still, over = true) { ok ->
+                if (a.isFinishing || a.isDestroyed) return@load
+                if (ok) {
+                    for (t in arrayOf(NUMBER, SHADE)) frame.findViewWithTag<android.view.View>(t)?.let { frame.removeView(it) }
+                    // (An episode already watched is dimmed by its page: that stays.)
+                    if (still.alpha == DIM || still.alpha == FAINT) still.alpha = 1f
+                } else fill(a, ui, frame, still, width, number, "", backdrop, poster, accent, radius)
             }
         }
     }
@@ -89,4 +104,7 @@ internal object EpisodeStill {
     }
 
     private const val NUMBER = "episode-number"
+    private const val SHADE = "episode-shade"
+    private const val DIM = 0.5f
+    private const val FAINT = 0.28f
 }

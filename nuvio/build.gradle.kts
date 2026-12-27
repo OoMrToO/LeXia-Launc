@@ -131,8 +131,17 @@ dependencies {
         "../app/libs/lib-datasource-release.aar",
         "../app/libs/lib-datasource-okhttp-release.aar",
         "../app/libs/lib-exoplayer-release.aar",
+        "../app/libs/lib-exoplayer-hls-release.aar",
         "../app/libs/lib-extractor-release.aar"
     ))
+    testImplementation("androidx.media3:media3-ui:1.8.0")
+    testImplementation("androidx.media3:media3-container:1.8.0")
+    // What the player's own class names: without them it cannot be stood in for (SubtitleChoiceAcrossRebuildTest).
+    testImplementation("androidx.media3:media3-decoder:1.8.0")
+    testImplementation("androidx.media3:media3-session:1.8.0")
+    testImplementation("androidx.media3:media3-effect:1.8.0")
+    testImplementation(files("../app/libs/nuvio-libass-release.aar", "../app/libs/lib-decoder-ffmpeg-release.aar"))
+    testImplementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
     testImplementation("com.google.guava:guava:33.3.1-android")
 }
 

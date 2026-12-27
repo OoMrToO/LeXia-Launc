@@ -549,6 +549,64 @@ class PlayerKeysTest {
         }
     }
 
+    /** Red the subtitles, green the sound, yellow the sources; the same key again closes them. */
+    @Test fun theColouredKeysOpenWhatTheySay() {
+        val panel = { "ses paneli" in over() }
+        // (The film's sound and its subtitle are both "Türkçe": the list is told by where the line stands.)
+        alone(); st.key(KeyEvent.KEYCODE_PROG_RED)
+        assertTrue(over(), st.until(2000) { panel() && st.chosen().isNotEmpty() })
+        st.step(400); st.key(DOWN); st.key(DOWN); st.key(DOWN); st.step(200)
+        assertTrue(st.chosen(), st.chosen().startsWith("Zamanlama ve görünüm"))
+        st.key(KeyEvent.KEYCODE_PROG_GREEN); st.step(400)
+        repeat(3) { st.key(DOWN) }; st.step(200)
+        assertTrue("${over()}: ${st.chosen()}", panel() && st.chosen().startsWith("Ses ayarları"))
+        // From a page of settings too.
+        st.key(OK); st.step(400); st.key(KeyEvent.KEYCODE_PROG_RED); st.step(400)
+        repeat(3) { st.key(DOWN) }; st.step(200)
+        assertTrue(st.chosen(), st.chosen().startsWith("Zamanlama ve görünüm"))
+        st.key(KeyEvent.KEYCODE_PROG_RED)
+        assertTrue(over(), st.until(2000) { !panel() })
+        alone(); st.key(KeyEvent.KEYCODE_PROG_YELLOW)
+        assertTrue(over(), st.until(2000) { "kaynaklar" in over() })
+        st.step(400); st.key(KeyEvent.KEYCODE_PROG_YELLOW)
+        assertTrue(over(), st.until(2000) { "kaynaklar" !in over() })
+    }
+
+    /** A line is heard, OK; the line is chosen from the list, and the subtitle stands there. */
+    @Test fun theSubtitleGoesToTheLineHeard() {
+        fun two(n: Int) = "%02d".format(n)
+        val file = File.createTempFile("cumle", ".srt").apply {
+            writeText((0 until 80).joinToString("\n") { i -> "${i + 1}\n00:${two(i * 10 / 60)}:${two(i * 10 % 60)},000 --> 00:${two(i * 10 / 60)}:${two(i * 10 % 60 + 2)},000\nCümle $i\n" })
+        }
+        val web = java.net.ServerSocket(0)
+        Thread { while (true) { val c = runCatching { web.accept() }.getOrNull() ?: break; runCatching { c.use {
+            val i = c.getInputStream().bufferedReader(); while (!i.readLine().isNullOrEmpty()) Unit
+            val b = file.readBytes()
+            c.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Type: application/x-subrip\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
+        } } } }.apply { isDaemon = true }.start()
+        val sub = com.nuvio.tv.domain.model.Subtitle("bir", "http://127.0.0.1:${web.localPort}/cumle.srt", "tr", "Ek", null)
+        alone()
+        st.state { it.copy(addonSubtitles = listOf(sub)) }
+        st.event(PlayerEvent.OnSelectAddonSubtitle(sub)); st.event(PlayerEvent.OnDismissTransientOverlay); st.step(1500)
+        st.exo!!.seekTo(200_000); alone()
+        st.key(KeyEvent.KEYCODE_PROG_RED); st.step(500); go("Zamanlama ve görünüm"); st.key(OK); st.step(400)
+        go("Duyduğun cümleyi seç"); st.key(OK); st.step(400)
+        assertTrue(st.chosen(), st.chosen().startsWith("Şimdi duydum"))
+        val at = st.exo!!.currentPosition
+        st.key(OK)
+        assertTrue("${st.chosen()} ${st.texts().map { it.first }}", st.until(5000) { st.chosen().startsWith("Cümle") })
+        val near = st.chosen().removePrefix("Cümle ").trim().toInt()
+        assertTrue("$near at $at", kotlin.math.abs(near * 10_000 - at) <= 6_000)
+        repeat(3) { st.key(DOWN); st.step(100) }
+        val line = st.chosen().removePrefix("Cümle ").trim().toInt()
+        assertEquals(near + 3, line)
+        st.key(OK); st.step(500)
+        assertTrue("${st.now.subtitleDelayMs} at $at", kotlin.math.abs(at - 300 - line * 10_000 - st.now.subtitleDelayMs) < 400)
+        assertTrue(st.chosen(), st.chosen().startsWith("Zamanlama |"))
+        assertEquals("ses paneli", over().removePrefix("kumanda, "))
+        web.close()
+    }
+
     /** ■ on a film that stands started it. */
     @Test fun stopNeverStartsTheFilm() {
         st.key(KeyEvent.KEYCODE_MEDIA_STOP)

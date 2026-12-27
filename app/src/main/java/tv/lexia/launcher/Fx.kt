@@ -545,7 +545,7 @@ object Fx {
      * made once and moved, about 30 frames a second, and it settles after 6 s (a picture that never
      * comes must not keep the screen redrawing).
      */
-    class Shimmer(private val base: Int, private val radius: Float) : android.graphics.drawable.Drawable() {
+    class Shimmer(private val base: Int, private val radius: Float, private val lasting: Boolean = false) : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = base }
         private val band = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = android.graphics.RectF()
@@ -563,7 +563,7 @@ object Fx {
 
         private fun step() {
             if (onScreen()) invalidateSelf()
-            else if (!lite && isVisible && android.os.SystemClock.uptimeMillis() - start <= 6000L)
+            else if (!lite && isVisible && (lasting || android.os.SystemClock.uptimeMillis() - start <= 6000L))
                 scheduleSelf(tick, android.os.SystemClock.uptimeMillis() + 150)
         }
 
@@ -577,7 +577,13 @@ object Fx {
             rect.set(b)
             canvas.drawRoundRect(rect, radius, radius, paint)
             val age = android.os.SystemClock.uptimeMillis() - start
-            if (lite || age > 6000L || !isVisible) return
+            if (lite || age > 6000L && !lasting || !isVisible) return
+            // [lasting]: the light goes on as long as the wait does, but rests between its passes.
+            val rest = age % 3200L
+            if (age > 6000L && rest >= 1600L) {
+                scheduleSelf(tick, android.os.SystemClock.uptimeMillis() + 3200L - rest)
+                return
+            }
             val w = b.width().toFloat()
             if (madeFor != b.width() || band.shader == null) {
                 madeFor = b.width()

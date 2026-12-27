@@ -95,7 +95,7 @@ class ResumeStartTest {
         val controller = PlayerViewModel::class.java.methods.first { it.name.startsWith("getController") }.invoke(viewModel)
         Class.forName("com.nuvio.tv.ui.screens.player.PlayerRuntimeControllerObserversKt").declaredMethods
             .first { it.name.startsWith("scheduleDeferredPlayerReinitialize") && !it.name.contains("default") }
-            .invoke(null, controller, fromMs, false)
+            .invoke(null, controller, fromMs, false, false) // clearResumeProgress, startPaused
     }
 
     @Test fun everyPlayerStartsAtItsPlace() {

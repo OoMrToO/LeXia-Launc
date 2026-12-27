@@ -9,12 +9,12 @@ import kotlin.math.roundToLong
  * taken. LeXia's AutoSync fits one timeline to the whole film and, by design, rejects mid-film
  * cuts instead of repairing them; but dense dialogue let a global fit pass its gates while a
  * whole act stayed seconds off (a 6 s cut over 46 % of the lines was "synced", each line snapped
- * to a neighbouring one). This check comes after every gate passed and can only veto, never move
- * a cue.
+ * to a neighbouring one). This check comes after every gate passed. What it refuses goes to
+ * [LeXiaAutoSyncCutRepair] first (27 Aralık): sections that clearly each have their own shift are put right.
  *
  * Taken from NuvioTV 644ff62 ("reject false AutoSync matches across different cuts":
  * MIN_WEAK_RUN, MAX_WEAK_SPREAD_MS, MIN_DISPLACEMENT_MS, the weak-run contradiction and the reused
- * peak buffer), without its local cut repair, which LeXia does not have. Thirteen windows across
+ * peak buffer). Thirteen windows across
  * the film each vote for the offset between the reference's line starts and the fit; one run of
  * windows agreeing with the fit next to a run consistently far from it is a different cut. One
  * inconclusive window between them (one straddling the cut) is allowed, a gradual drift never
@@ -33,29 +33,30 @@ internal object LeXiaAutoSyncCutCheck {
     private const val MIN_DISPLACEMENT_MS = 4_500L
     const val REJECTION = "inconsistent local timing across sections"
 
-    /** [result] itself when it holds; a non-confident copy when two sections contradict the fit. */
+    /** One of the thirteen looks: [count] lines from [from]; [sure]: a clear majority says [shift]. */
+    internal class Window(val from: Int, val count: Int, val shift: Long?, val sure: Boolean)
+
+    /** [result] itself when it holds; put right, or a non-confident copy, when two sections contradict the fit. */
     fun check(
         reference: List<SubtitleSyncCue>,
         result: AutoSyncTimelineRetimeResult?,
         cancellationCheck: (() -> Unit)? = null,
     ): AutoSyncTimelineRetimeResult? {
         if (result == null || !result.confident) return result
-        val shifts = windowShifts(reference, result, cancellationCheck) ?: return result
-        return if (contradictsGlobalFit(shifts)) {
-            result.copy(confident = false, rejectReason = REJECTION)
-        } else {
-            result
-        }
+        val windows = windows(reference, result, cancellationCheck)
+        if (windows.isEmpty() || !contradictsGlobalFit(Array(windows.size) { windows[it].shift })) return result
+        return LeXiaAutoSyncCutRepair.repair(reference, result, windows, cancellationCheck)
+            ?: result.copy(confident = false, rejectReason = REJECTION)
     }
 
-    /** Each window's offset from the fit (0 when the output already took it), null when unclear. */
-    internal fun windowShifts(
+    /** Each window's offset from the fit (0 when the output already took it), null when unclear; none: too few lines. */
+    internal fun windows(
         reference: List<SubtitleSyncCue>,
         result: AutoSyncTimelineRetimeResult,
         cancellationCheck: (() -> Unit)? = null,
-    ): Array<Long?>? {
+    ): List<Window> {
         val cues = result.cues
-        if (cues.size < MIN_CUES || reference.size < MIN_CUES) return null
+        if (cues.size < MIN_CUES || reference.size < MIN_CUES) return emptyList()
         val starts = LongArray(reference.size) { reference[it].startTimeMs }
         starts.sort()
         // The external lines under the fit alone, before any per-line anchoring.
@@ -64,15 +65,15 @@ internal object LeXiaAutoSyncCutCheck {
         }
         val window = minOf(80, maxOf(35, cues.size / 14))
         val buffer = PeakBuffer()
-        return Array(PROBES) { p ->
+        return List(PROBES) { p ->
             val from = if (p == PROBES - 1) {
                 cues.size - window
             } else {
                 ((cues.size - window).toLong() * p / (PROBES - 1)).toInt()
             }
-            val offset = peak(starts, mapped, from, window, cancellationCheck, buffer)
-                ?: buffer.tentativeShift(window)
-            offset?.let { accountForAnchors(it, cues, mapped, from, window) }
+            val clear = peak(starts, mapped, from, window, cancellationCheck, buffer)
+            val offset = clear ?: buffer.tentativeShift(window)
+            Window(from, window, offset?.let { accountForAnchors(it, cues, mapped, from, window) }, clear != null)
         }
     }
 

@@ -24,7 +24,9 @@ internal object SeriesRhythm {
         /** Season to the number of its last episode, where TMDB marks one as its final. */
         val finales: Map<Int, Int> = emptyMap(),
         /** How long an episode is; 0 unknown. */
-        val episodeMinutes: Int = 0
+        val episodeMinutes: Int = 0,
+        /** Season to its own poster ([SeasonPosters]). */
+        val seasonPosters: Map<Int, String> = emptyMap()
     )
 
     private val tr = Locale.forLanguageTag("tr-TR")

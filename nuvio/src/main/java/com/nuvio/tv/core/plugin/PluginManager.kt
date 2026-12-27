@@ -553,6 +553,27 @@ class PluginManager @Inject constructor(
         }
     }
 
+    /**
+     * Nuvio upstream 4c0363e: a provider its repository no longer lists is dropped, instead of being
+     * searched for ever. An empty list is a broken manifest: nothing is dropped for it.
+     */
+    private suspend fun pruneScrapersRemovedFromManifest(
+        existingScrapers: MutableList<ScraperInfo>,
+        repoId: String,
+        manifestScraperIds: Set<String>
+    ) {
+        if (manifestScraperIds.isEmpty()) return
+        val removed = existingScrapers.filter {
+            it.repositoryId == repoId && it.id !in manifestScraperIds
+        }
+        if (removed.isEmpty()) return
+
+        Log.w(TAG, "Pruning ${removed.size} scraper(s) removed from repository $repoId manifest")
+        removed.forEach { dataStore.deleteScraperCode(it.id) }
+        val removedIds = removed.mapTo(HashSet()) { it.id }
+        existingScrapers.removeAll { it.repositoryId == repoId && it.id in removedIds }
+    }
+
     /** Convenience overload for plain URL lists (no type hints) */
     @JvmName("reconcileWithRemoteRepoUrlStrings")
     suspend fun reconcileWithRemoteRepoUrls(
@@ -1059,6 +1080,7 @@ class PluginManager @Inject constructor(
         scraperInfos: List<ScraperManifestInfo>
     ) = withContext(Dispatchers.IO) {
         val baseUrl = manifestUrl.substringBeforeLast("/")
+        val manifestScraperIds = scraperInfos.mapTo(HashSet()) { "$repoId:${it.id}" }
         val existingScrapers = dataStore.scrapers.first().toMutableList()
         
         scraperInfos.forEach { info ->
@@ -1148,7 +1170,8 @@ class PluginManager @Inject constructor(
                 Log.e(TAG, "Error downloading scraper ${info.name}: ${e.message}", e)
             }
         }
-        
+
+        pruneScrapersRemovedFromManifest(existingScrapers, repoId, manifestScraperIds)
         dataStore.saveScrapers(existingScrapers)
     }
 

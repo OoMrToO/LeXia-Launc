@@ -48,19 +48,68 @@ class LeXiaAutoSyncCutCheckTest {
     private val cutLate: (Int) -> Long = { if (it < 370) 0L else 6_000L }
 
     @Test
-    fun aDifferentCutIsNoLongerTakenForASync() {
+    fun aDifferentCutIsPutRightFromTheJoinOn() {
         for (exact in listOf(4, 5)) for (cut in listOf(cutEarly, cutLate)) {
             val fit = sync(reference(exact, cut))!!
             // What AutoSync alone says: confident, yet hundreds of lines seconds off.
             assertTrue(fit.confident)
             assertTrue(wrongLines(fit, cut) >= 300)
-            val checked = LeXiaAutoSyncCutCheck.check(reference(exact, cut), fit)!!
-            assertFalse(checked.confident)
-            assertEquals(LeXiaAutoSyncCutCheck.REJECTION, checked.rejectReason)
-            // A veto only: no line is moved.
-            assertSame(fit.cues, checked.cues)
+            val put = LeXiaAutoSyncCutCheck.check(reference(exact, cut), fit)!!
+            assertTrue(put.confident)
+            assertEquals(LeXiaAutoSyncCutRepair.SOURCE, put.alignmentSource)
+            assertEquals(target.size, put.cues.size)
+            assertTrue("wrong lines ${wrongLines(put, cut)}", wrongLines(put, cut) <= 6)
         }
     }
+
+    @Test
+    fun theRepairedShiftIsNeverHiddenByTheViewersTolerance() {
+        // One half already right, the other 6 s off: the whole must not count as "in sync already".
+        for (cut in listOf(cutEarly, cutLate)) {
+            val put = LeXiaAutoSyncCutCheck.check(reference(5, cut), sync(reference(5, cut)))!!
+            assertTrue(put.maxAlignmentShiftMs() >= 5_500.0)
+        }
+    }
+
+    @Test
+    fun twoJoinsAreBothFound() {
+        val steps: (Int) -> Long = { if (it < 280) 0L else if (it < 540) 6_000L else 13_000L }
+        val reference = reference(5, steps)
+        val fit = sync(reference)!!.copy(confident = true, alignmentScale = 1.0, alignmentInterceptMs = 0.0, cues = same())
+        val put = LeXiaAutoSyncCutCheck.check(reference, fit)!!
+        assertTrue(put.confident)
+        assertTrue("wrong lines ${wrongLines(put, steps)}", wrongLines(put, steps) <= 10)
+    }
+
+    @Test
+    fun theLinesOfASceneTheFilmLacksAreNotShown() {
+        // Lines 380..399 belong to a scene the film does not have; what follows comes that much earlier.
+        val lost = target[400].startTimeMs - target[380].startTimeMs
+        val reference = target.filterIndexed { i, _ -> i !in 380..399 }.map {
+            if (it.startTimeMs < target[380].startTimeMs) it else it.copy(startTimeMs = it.startTimeMs - lost, endTimeMs = it.endTimeMs - lost)
+        }
+        val fit = sync(reference)!!.copy(confident = true, alignmentScale = 1.0, alignmentInterceptMs = 0.0, cues = same())
+        val put = LeXiaAutoSyncCutCheck.check(reference, fit)!!
+        assertTrue("lost $lost: ${put.rejectReason}", put.confident)
+        for (i in target.indices) if (i !in 376..403) {
+            assertEquals(target[i].startTimeMs - (if (i >= 400) lost else 0L), put.cues[i].startTimeMs)
+        }
+        val shown = (380..399).count { put.cues[it].endTimeMs - put.cues[it].startTimeMs > 1 }
+        val seen = (376..403).joinToString { "$it:${put.cues[it].startTimeMs - target[380].startTimeMs}+${put.cues[it].endTimeMs - put.cues[it].startTimeMs}/${put.cues[it].startTimeMs - target[it].startTimeMs}" }
+        assertTrue("$shown of the lost scene's lines still shown: $seen", shown <= 2)
+    }
+
+    @Test
+    fun aRepairThatIsNotCertainStaysRefused() {
+        // The second half's lines are another translation's: nothing there meets the film.
+        val other = film(430, seed = 77).map { it.copy(startTimeMs = it.startTimeMs + target[370].startTimeMs, endTimeMs = it.endTimeMs + target[370].startTimeMs) }
+        val reference = target.take(370) + other
+        val fit = sync(reference)!!.copy(confident = true, alignmentScale = 1.0, alignmentInterceptMs = 0.0, cues = same())
+        val put = LeXiaAutoSyncCutCheck.check(reference, fit)!!
+        assertFalse(put.alignmentSource == LeXiaAutoSyncCutRepair.SOURCE)
+    }
+
+    private fun same() = target.map { AutoSyncRetimedCue(it.startTimeMs, it.endTimeMs, it.startTimeMs, it.endTimeMs) }
 
     @Test
     fun aCutInTheMiddleActIsCaughtToo() {
