@@ -380,7 +380,10 @@ class ExploreActivity : Activity() {
             if (::stage.isInitialized) stage.wake()
             if (dir == -2 && ::stage.isInitialized) {
                 val f = window.decorView.findFocus()
-                if (f != null && inRows(f) && stage.takesUp(f.focusSearch(View.FOCUS_UP))) return true
+                // Only from the first row. A row over it may have slid away above the showcase, and was taken for the page's
+                // top: "En çok izlenenler" was passed over on the way up (kullanıcı, 27 Aralık).
+                if (f != null && inRows(f) && android.view.FocusFinder.getInstance().findNextFocus(grid, f, View.FOCUS_UP) == null &&
+                    stage.takesUp(f.focusSearch(View.FOCUS_UP))) return true
             }
         }
         return super.dispatchKeyEvent(event)
