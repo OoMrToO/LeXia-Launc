@@ -65,9 +65,11 @@ class WatchHistoryActivity : Activity() {
     private var tint = 0
     @Volatile private var backFor = ""
     private lateinit var heroBox: LinearLayout
-    /** Listem's sift and order (film/dizi, tür, kısa, sıra), while this page is open. */
+    /** Listem's sift and order (film/dizi, tür, kısa, sıra), as they were left. */
     private lateinit var sifts: LinearLayout
     private var sift = ListSift()
+    /** [sift] was read from what was kept. */
+    private var siftRead = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -351,8 +353,13 @@ class WatchHistoryActivity : Activity() {
         // Two titles need no sifting.
         if (tab != "list" || all.size < 3) {
             sift = ListSift()
+            siftRead = false
             sifts.visibility = View.GONE
             return
+        }
+        if (!siftRead) {
+            siftRead = true
+            sift = ListSift.from(prefs.listSift).fitting(all)
         }
         sifts.visibility = View.VISIBLE
         fun chip(id: String, label: String, on: Boolean, press: () -> Unit) {
@@ -364,6 +371,7 @@ class WatchHistoryActivity : Activity() {
         }
         fun set(id: String, s: ListSift) {
             sift = s
+            prefs.listSift = s.text()
             show()
             (sifts.findViewWithTag<View>("sift:$id") ?: sifts.getChildAt(0))?.requestFocus()
         }

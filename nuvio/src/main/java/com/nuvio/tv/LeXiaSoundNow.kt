@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 /**
  * The settings of Ayarlar › Ses ve altyazı › SES while a film plays (25 Aralık, the owner: "ayarlara gitmek
  * zorunda kalmasak"): the player's "Ses ayarları" changes them here. Each is heard at once with the
- * film going on, and is the same setting Ayarlar shows, so the next films have it too.
+ * film going on, and stays with this film or series; Ayarlar has what the others sound like ([LeXiaTitleLook]).
  *
  * The work on the sound changes hands inside the sound's own way to the speaker ([refresh]). The
  * player's way of telling it (its tracks chosen anew) seeks to where the film is, and the film stops

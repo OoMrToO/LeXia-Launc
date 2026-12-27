@@ -43,6 +43,8 @@ object Surprise {
         val down = Taste.cached(a).disliked
         pool = films.filter(::watchable).distinctBy { it.key }.filter { p -> p.genres.none { it in down } }.ifEmpty { films.filter(::watchable).distinctBy { it.key } }
         seen.clear()
+        // Offered in the last days, also before LeXia was closed: others come first.
+        seen.addAll(lately(a).keys)
         why = reason
         if (pool.isEmpty()) {
             Glass.toast(a, "Bu seçimde şu an izlenebilir film yok")
@@ -50,6 +52,26 @@ object Surprise {
         }
         next(a)
     }
+
+    /** What was offered lately, and until when it stays away. */
+    private fun lately(ctx: android.content.Context): Map<String, Long> {
+        val now = System.currentTimeMillis()
+        return try {
+            val o = org.json.JSONObject(Prefs(ctx).diceSeen.ifBlank { "{}" })
+            o.keys().asSequence().associateWith { o.optLong(it) }.filterValues { it > now }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    @Synchronized
+    private fun keepAway(ctx: android.content.Context, key: String, forget: List<String>) {
+        val all = (lately(ctx) - forget.toSet()) + (key to System.currentTimeMillis() + AWAY_MS)
+        val kept = all.entries.sortedByDescending { it.value }.take(200)
+        Prefs(ctx).diceSeen = org.json.JSONObject().apply { kept.forEach { put(it.key, it.value) } }.toString()
+    }
+
+    private const val AWAY_MS = 7L * 24 * 60 * 60 * 1000
 
     fun ask(a: Activity, films: List<Pick>, liked: Set<String>) {
         val all = films.distinctBy { it.key }.filter(::watchable)
@@ -109,6 +131,7 @@ object Surprise {
         val store = MediaPlaybackStore(a)
         val watched = Prefs(a).watched
         var allWatched = false
+        var forget = false
         var p: Pick
         while (true) {
             if (pool.isEmpty()) {
@@ -117,6 +140,8 @@ object Surprise {
             }
             var left = pool.filter { it.key !in seen }
             if (left.isEmpty()) {
+                // All of them were shown: the round begins anew, for what is kept too.
+                forget = true
                 seen.clear()
                 left = pool
             }
@@ -130,7 +155,11 @@ object Surprise {
         seen.add(p.key)
         // Written off the main thread: this is a key press.
         val app = a.applicationContext
-        Perf.later("offered-${p.key}") { Taste.offered(app, p.key) }
+        val round = if (forget) pool.map { it.key } else emptyList()
+        Perf.later("offered-${p.key}") {
+            Taste.offered(app, p.key)
+            keepAway(app, p.key, round)
+        }
         val parts = ArrayList<String>()
         if (why.isNotEmpty()) parts.add(why)
         if (p.imdb > 0) parts.add(String.format(Locale("tr", "TR"), "IMDb %.1f", p.imdb))
