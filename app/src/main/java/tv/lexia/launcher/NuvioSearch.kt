@@ -39,6 +39,10 @@ internal object NuvioSearch {
     @Volatile var notes = Notes()
         private set
 
+    /** One search being waited for: [drop] ends the wait, with nothing. */
+    private class Waiting(val videoId: String, val drop: () -> Unit)
+    private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<Waiting>()
+
     /** Searches go on here after the caller stops waiting, so what each provider found is learnt. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -51,6 +55,9 @@ internal object NuvioSearch {
      *
      * Nuvio keeps a search running by itself (StreamSearchSessionCache, 15 minutes): the same search
      * asked again, here or from the source page, joins the one already running instead of starting over.
+     *
+     * One the viewer waits for (not [quiet]) goes before all others: those wait, and whoever waited for
+     * them is told nothing was found.
      */
     fun streams(
         context: Context,
@@ -87,7 +94,8 @@ internal object NuvioSearch {
                 priorityBingeGroup = favoriteScraperId.takeIf { it.isNotBlank() }?.let { pluginBingeGroup(scraperId = it) },
                 preferredPluginOnly = favoriteScraperId.isNotBlank()
             )
-        scope.launch {
+        val dropped = AtomicBoolean(false)
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var latest: List<MediaStream> = emptyList()
             try {
                 var gave: Set<String> = emptySet()
@@ -147,9 +155,23 @@ internal object NuvioSearch {
                 if (found.error.isBlank()) found.error = e.message.orEmpty()
             } finally {
                 attached.set(false)
-                enough.complete(latest)
+                // Half a search is not kept as the title's sources.
+                enough.complete(if (dropped.get()) emptyList() else latest)
             }
         }
+        val mine = Waiting(videoId) {
+            dropped.set(true)
+            job.cancel()
+            // Dropped before it began, it never comes to its end above.
+            enough.complete(emptyList())
+        }
+        if (!quiet) {
+            waiting.filter { it.videoId != videoId }.forEach { it.drop() }
+            LeXiaNuvio.searchFirst(context, videoId)
+        }
+        waiting.add(mine)
+        job.invokeOnCompletion { waiting.remove(mine) }
+        job.start()
         // Not detached on return: add-ons not waited for still bring their sources to the page
         // ([onUpdate]) until the whole search is over; the page drops answers of a search it left.
         return runBlocking { enough.await() }

@@ -324,18 +324,25 @@ object LeXiaNuvio {
 
     /** Nuvio's stream search (StreamRepositoryImpl): Stremio addons and plugin scrapers together. */
     fun streamRepository(context: Context): StreamRepository = streams ?: synchronized(this) {
-        streams ?: StreamRepositoryImpl(
-            context.applicationContext,
-            addonApi(context),
-            addonRepository(context),
-            pluginManager(context),
-            profileManager,
-            single { DebridSettingsDataStore(dataStoreFactory(context), profileManager) },
-            tmdbService,
-            debridPresentation,
-            LocalDebridAvailabilityService(),
-            serverStreams
-        ).also { streams = it }
+        streams ?: context.applicationContext.let { app -> LeXiaSearches { newStreamRepository(app) } }.also { streams = it }
+    }
+
+    private fun newStreamRepository(context: Context): StreamRepository = StreamRepositoryImpl(
+        context,
+        addonApi(context),
+        addonRepository(context),
+        pluginManager(context),
+        profileManager,
+        single { DebridSettingsDataStore(dataStoreFactory(context), profileManager) },
+        tmdbService,
+        debridPresentation,
+        LocalDebridAvailabilityService(),
+        serverStreams
+    )
+
+    /** The viewer waits for [videoId]'s sources: the searches of titles left behind wait ([LeXiaSearches]). */
+    fun searchFirst(context: Context, videoId: String) {
+        (streamRepository(context) as? LeXiaSearches)?.only(videoId)
     }
 
 
