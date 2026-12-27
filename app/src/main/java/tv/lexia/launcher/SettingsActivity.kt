@@ -1464,7 +1464,7 @@ class SettingsActivity : Activity() {
             ),
             toggle(
                 "Keşfet kartlarında fragman",
-                "Bir afişin üstünde durunca kart yana açılır, içinde fragmanı sessiz oynar. Kapalıyken kart yine açılır, yalnızca resmi görünür.",
+                "Kartın üstünde durunca fragmanı sessiz oynar; afişler önce yana açılır. OK'e basılı tut: tam ekran, sesli. Kapalıyken yalnızca resim görünür.",
                 { prefs.cardTrailer }, { prefs.cardTrailer = it },
                 off = { if (prefs.lite) "Hafif modda oynamaz" else "" }
             ),

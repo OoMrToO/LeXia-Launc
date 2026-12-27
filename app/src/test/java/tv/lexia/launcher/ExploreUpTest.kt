@@ -49,7 +49,12 @@ class ExploreUpTest {
             for (n in 1..8) put(Pick(title = "Film $n", meta = "", overview = "Konu", backdrop = "/s$n.jpg", reason = "", trailer = "", logo = "", imdb = 7.5, year = "2026",
                 genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 960_000 + n).toJson())
         }
-        val o = JSONObject().put("picks", films).put("top10", films)
+        // More rows under it, posters and wide ones.
+        val more = JSONArray().apply {
+            for (n in 1..40) put(Pick(title = "Öteki $n", meta = "", overview = "Konu", backdrop = "/o$n.jpg", reason = "", trailer = "", logo = "", imdb = 8.4, year = "2019",
+                genres = listOf(listOf("Dram", "Komedi", "Suç")[n % 3]), runtime = 100, poster = "/q$n.jpg", id = 961_000 + n, release = "2019-05-05").toJson())
+        }
+        val o = JSONObject().put("picks", more).put("top10", films)
         PickFile.file(app).writeText(o.toString())
         PickFile.wrote(app, o)
         val c = Robolectric.buildActivity(ExploreActivity::class.java)
@@ -93,6 +98,42 @@ class ExploreUpTest {
             up()
             frames(20)
             assertTrue("then the bar", root.findFocus() !== play && root.findFocus() !in posters())
+        }
+    }
+
+    private fun down() {
+        if (!root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))) root.findFocus().focusSearch(View.FOCUS_DOWN)?.requestFocus(View.FOCUS_DOWN)
+        root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+    }
+
+    /** The words over the row with the remote; empty when it is not in the rows. */
+    private fun row(): String {
+        val grid = held(a, "grid") as ViewGroup
+        val v = generateSequence(root.findFocus()) { it.parent as? View }.firstOrNull { it.parent === grid } ?: return ""
+        return (grid.getChildAt(grid.indexOfChild(v) - 1) as TextView).text.toString()
+    }
+
+    /** kullanıcı, 27 Aralık: "Keşfette kumanda sürekli satırı atlıyor". A high row slid away above the page's showcase was taken for what stands over it. */
+    @Test fun upGoesThroughTheSameRowsAsDown() {
+        for (wait in listOf(2, 30)) {
+            (held(held(a, "stage")!!, "playBtn") as View).requestFocus()
+            frames(30)
+            val way = ArrayList<String>()
+            while (true) {
+                down()
+                frames(wait)
+                if (row() == way.lastOrNull()) break
+                way.add(row())
+            }
+            assertTrue("$way", way.size >= 5 && way.none { it.isEmpty() } && way.distinct() == way)
+            for (r in way.dropLast(1).reversed()) {
+                up()
+                frames(wait)
+                assertEquals(r, row())
+            }
+            up()
+            frames(60)
+            assertEquals(held(held(a, "stage")!!, "playBtn"), root.findFocus())
         }
     }
 

@@ -32,6 +32,9 @@ import android.widget.LinearLayout
  * outline grows; the neighbours are only slid. Nothing is loaded for a poster passed by. The
  * trailer plays in the page's one web player, small; a TV it is heavy on keeps the opening and loses it.
  * So a page only measured slow keeps both: it went away for days without a word (kullanıcı, 26 Aralık: "şu an olmuyor").
+ *
+ * A card that is wide already ([Wide]) opens nothing: the trailer starts in it, where its picture is (27 Aralık).
+ * When a trailer has ended, the card shows the film's logo, its score and where it can be watched ([finale]).
  */
 internal class OpenPoster(
     private val activity: Activity, private val ui: Ui,
@@ -77,6 +80,13 @@ internal class OpenPoster(
         }
     }
 
+    /**
+     * A card as wide as the film already: its trailer plays in [box] itself, over its first picture. [tall]: the height of
+     * the part it plays in (a frame with black bands), 0 for all of it. [words]: what stands on the picture and gives way
+     * to the closing card. [covered]: the trailer hides the picture; whatever moves in that one may stop.
+     */
+    class Wide(val box: FrameLayout, val tall: Int = 0, val words: List<View>, val covered: () -> Unit = {})
+
     private val main = Handler(Looper.getMainLooper())
     private val scenes = Workers.single()
     private val clips = Workers.single()
@@ -86,6 +96,8 @@ internal class OpenPoster(
     private lateinit var scene: ImageView
     private lateinit var cover: ImageView
     private lateinit var filmStage: FrameLayout
+    private lateinit var shade: View
+    private lateinit var words: View
     private lateinit var name: android.widget.TextView
     private lateinit var facts: android.widget.TextView
     private var trailer: HeroTrailer? = null
@@ -99,6 +111,18 @@ internal class OpenPoster(
      */
     private var beneath: View? = null
     private var beneathZ = 0f
+    /** The card the remote is on is wide by itself; null for a poster. */
+    private var wide: Wide? = null
+
+    /** The closing card, over the film's scene, and its parts. */
+    private lateinit var close: FrameLayout
+    private lateinit var closeLogo: ImageView
+    private lateinit var closeName: android.widget.TextView
+    private lateinit var closeScore: LinearLayout
+    private lateinit var closeWhere: android.widget.TextView
+    /** What gave way to the closing card, and how much of it was seen before. */
+    private var gaveWay: List<Pair<View, Float>> = emptyList()
+
     /** The trailer to play in the card: null until looked up. */
     private var clip: Pair<String, Pick?>? = null
     private var clipDue = false
@@ -120,11 +144,18 @@ internal class OpenPoster(
 
     private val off get() = Fx.lite && !Fx.slowOnly
 
-    /** The remote is on [on], the poster of [p]. */
-    fun rest(on: View, p: Pick) {
+    /** The card is on its way open or shut: nothing else should ask for the TV's time. */
+    val moving: Boolean get() = move != null
+
+    /** The trailer playing in the card [on], and how many seconds in; null when none is seen there. */
+    fun where(on: View): Pair<String, Int>? = if (poster === on) trailer?.takeIf { it.active }?.where() else null
+
+    /** The remote is on [on], the poster of [p]; [wide]: a card that need not open. */
+    fun rest(on: View, p: Pick, wide: Wide? = null) {
         drop()
-        if (off || p.backdrop.isBlank()) return
+        if (off || p.backdrop.isBlank() || wide != null && !mayPlay()) return
         poster = on
+        this.wide = wide
         film = p
         clip = null
         clipDue = false
@@ -142,6 +173,8 @@ internal class OpenPoster(
         asked++
         main.removeCallbacksAndMessages(null)
         stopTrailer()
+        uncover(CLOSE_MS)
+        wide = null
         film = null
         if (card == null || opened == 0f && move == null) {
             poster = null
@@ -156,6 +189,10 @@ internal class OpenPoster(
         main.removeCallbacksAndMessages(null)
         stopTrailer()
         film = null
+        wide = null
+        uncover(0L)
+        // Out of the page's cards, which may go now.
+        if (card != null) seat()
         move?.cancel()
         closed()
     }
@@ -188,6 +225,11 @@ internal class OpenPoster(
                 if (clipDue) startTrailer(mine)
             }
         }
+        // Its picture is there and as wide as the film: only the trailer is waited for.
+        if (wide != null) {
+            main.postDelayed({ if (may(mine)) { clipDue = true; startTrailer(mine) } }, OPEN_MS - LOAD_MS)
+            return
+        }
         scenes.execute {
             if (mine != asked) return@execute
             // The file the picture behind the page uses, when it is on disk already; else a small one of its own.
@@ -209,18 +251,21 @@ internal class OpenPoster(
         c.addView(scene, ui.fl(ui.match, ui.match))
         filmStage = FrameLayout(activity)
         c.addView(filmStage, ui.fl(ui.match, ui.match))
-        val shade = View(activity)
+        closing()
+        c.addView(close, ui.fl(ui.match, ui.match))
+        shade = View(activity)
         shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(215, 0, 0, 0), Color.TRANSPARENT)
         c.addView(shade, ui.fl(ui.match, ui.u(150), Gravity.BOTTOM))
-        val words = ui.vbox()
+        val lines = ui.vbox()
+        words = lines
         name = ui.text("", 28, C.TEXT, 800)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        words.addView(name)
+        lines.addView(name)
         facts = ui.text("", 18, C.TEXT2, 600)
         facts.maxLines = 1
         facts.ellipsize = TextUtils.TruncateAt.END
-        words.addView(facts, ui.ll(ui.match, ui.wrap, top = 4))
+        lines.addView(facts, ui.ll(ui.match, ui.wrap, top = 4))
         c.addView(words, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM).apply { setMargins(ui.u(24), 0, ui.u(24), ui.u(20)) })
         // On top, the poster it grows out of; it melts into the scene.
         cover = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -229,6 +274,8 @@ internal class OpenPoster(
         c.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         c.visibility = View.GONE
         c.elevation = ui.uf(24)
+        // On the page from the start: what the web player has posted on a place off the page could not be taken back.
+        frame.addView(c, FrameLayout.LayoutParams(1, 1))
         card = c
         return c
     }
@@ -254,8 +301,7 @@ internal class OpenPoster(
         val edge = ui.uf(20)
         // It opens to the right; near the rows' end as much to the left as is missing.
         val left = shiftLeft(x0, full, frame.width.toFloat(), edge)
-        if (c.parent == null) frame.addView(c, FrameLayout.LayoutParams(full.toInt(), h0.toInt()))
-        else c.layoutParams = c.layoutParams.also { it.width = full.toInt(); it.height = h0.toInt() }
+        c.layoutParams = c.layoutParams.also { it.width = full.toInt(); it.height = h0.toInt() }
         c.translationX = x0 - left
         c.translationY = y0
         base = x0 - left to y0
@@ -372,6 +418,7 @@ internal class OpenPoster(
     private fun closed() {
         val c = card ?: return
         if (cell == null) return
+        if (close.parent === c) uncover(0L)
         place(0f)
         frame.viewTreeObserver.removeOnPreDrawListener(follow)
         slid = emptyList()
@@ -406,8 +453,122 @@ internal class OpenPoster(
         val (id, whole) = clip ?: return
         if (id.isBlank() || !mayPlay() || !may(mine)) return
         val t = player()
-        t.onShowing = { on -> if (on && mine == asked) watch(mine) }
+        seat()
+        val p = whole ?: film ?: return
+        val on = wide
+        var seen = false
+        t.onShowing = { shows ->
+            if (shows && mine == asked) {
+                if (!seen) dress(p)
+                seen = true
+                watch(mine)
+            }
+        }
+        t.onCovering = { if (it && mine == asked) on?.covered?.invoke() }
+        t.onFinished = { if (seen && may(mine)) finale() }
         t.start(id, whole)
+    }
+
+    /** The trailer's screen, and the closing card over it, stand in the card that shows them: the open one, or a wide one of the page. */
+    private fun seat() {
+        val into: FrameLayout = wide?.box ?: build()
+        if (filmStage.parent === into) return
+        uncover(0L)
+        val tall = wide?.tall ?: 0
+        for ((v, at) in listOf(filmStage to 1, close to 2)) {
+            (v.parent as? ViewGroup)?.removeView(v)
+            into.addView(v, at, ui.fl(ui.match, if (tall > 0) tall else ui.match, Gravity.CENTER))
+        }
+        // Between a frame's bands the trailer keeps its own shape, and only the middle of it is seen.
+        filmStage.clipBounds = null
+        if (tall > 0) {
+            val whole = into.width * 9 / 16
+            filmStage.layoutParams = filmStage.layoutParams.also { it.height = whole }
+            filmStage.clipBounds = android.graphics.Rect(0, (whole - tall) / 2, into.width, (whole + tall) / 2)
+        }
+    }
+
+    // ---------- After the trailer ----------
+
+    /** The closing card's views, once. */
+    private fun closing() {
+        close = FrameLayout(activity)
+        close.setBackgroundColor(Color.argb(170, 6, 8, 14))
+        close.visibility = View.GONE
+        close.alpha = 0f
+        val col = ui.vbox()
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        closeLogo = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        col.addView(closeLogo, ui.ll(ui.u(LOGO_W), ui.u(76)))
+        closeName = ui.text("", 28, C.TEXT, 800)
+        closeName.gravity = Gravity.CENTER
+        closeName.maxLines = 2
+        closeName.ellipsize = TextUtils.TruncateAt.END
+        col.addView(closeName, ui.ll(ui.wrap, ui.wrap))
+        val line = ui.hbox()
+        closeScore = HomeLook.imdb(ui, 0.0)
+        line.addView(closeScore, ui.ll(ui.wrap, ui.wrap))
+        closeWhere = ui.text("", 20, C.TEXT, 600)
+        closeWhere.maxLines = 1
+        closeWhere.ellipsize = TextUtils.TruncateAt.END
+        line.addView(closeWhere, ui.ll(ui.wrap, ui.wrap))
+        col.addView(line, ui.ll(ui.wrap, ui.wrap, top = 16))
+        close.addView(col, ui.fl(ui.match, ui.wrap, Gravity.CENTER).apply { setMargins(ui.u(20), 0, ui.u(20), 0) })
+    }
+
+    /** The closing card says [p], readied while its trailer plays: its logo is there when the trailer ends. */
+    private fun dress(p: Pick) {
+        closeName.text = p.title
+        closeName.visibility = View.VISIBLE
+        closeLogo.setImageDrawable(null)
+        closeLogo.visibility = View.GONE
+        val mine = asked
+        if (p.logo.isNotEmpty()) Img.load(activity, "w300", p.logo, ui.u(LOGO_W), closeLogo, opaque = false, logo = true, wanted = { mine == asked }) {
+            if (it && mine == asked) {
+                closeLogo.visibility = View.VISIBLE
+                closeName.visibility = View.GONE
+            }
+        }
+        // What the card itself knows counts too: a title filled in from TMDB may have lost its score or its platform.
+        val score = p.imdb.takeIf { it > 0 } ?: film?.imdb ?: 0.0
+        (closeScore.getChildAt(1) as android.widget.TextView).text = String.format(java.util.Locale("tr", "TR"), "%.1f", score)
+        closeScore.visibility = if (score > 0) View.VISIBLE else View.GONE
+        val place = watchAt(p).ifEmpty { film?.let { watchAt(it) }.orEmpty() }
+        closeWhere.text = place
+        closeWhere.visibility = if (place.isEmpty()) View.GONE else View.VISIBLE
+        closeWhere.layoutParams = (closeWhere.layoutParams as LinearLayout.LayoutParams).also { it.leftMargin = if (score > 0) ui.u(18) else 0 }
+    }
+
+    /** The trailer is over: the film's logo, score and place to watch it stand on its scene until the remote goes on. */
+    private fun finale() {
+        if (gaveWay.isNotEmpty()) return
+        gaveWay = (wide?.words ?: listOf(shade, words)).map { it to it.alpha }
+        for ((v, _) in gaveWay) {
+            v.animate().cancel()
+            v.animate().alpha(0f).setStartDelay(0L).setDuration(FINALE_MS).start()
+        }
+        close.visibility = View.VISIBLE
+        val col = close.getChildAt(0)
+        col.translationY = ui.uf(14)
+        col.animate().translationY(0f).setDuration(FINALE_MS).setInterpolator(ease).start()
+        close.animate().cancel()
+        close.animate().alpha(1f).setDuration(FINALE_MS).withEndAction(null).start()
+    }
+
+    /** The closing card goes within [ms], and what gave way to it is back as it was. */
+    private fun uncover(ms: Long) {
+        if (gaveWay.isEmpty()) return
+        val back = gaveWay
+        gaveWay = emptyList()
+        for ((v, was) in back) {
+            v.animate().cancel()
+            if (ms == 0L) v.alpha = was else v.animate().alpha(was).setStartDelay(0L).setDuration(ms).start()
+        }
+        close.animate().cancel()
+        if (ms == 0L) {
+            close.alpha = 0f
+            close.visibility = View.GONE
+        } else close.animate().alpha(0f).setDuration(ms).withEndAction { close.visibility = View.GONE }.start()
     }
 
     private fun player(): HeroTrailer {
@@ -489,10 +650,24 @@ internal class OpenPoster(
         private const val SETTLE_MS = 1_500L
         private const val JUDGE_FRAMES = 90
         private const val REST_MS = 24L * 60 * 60 * 1000
+        /** The closing card comes, softly, in this long. */
+        private const val FINALE_MS = 500L
+        private const val LOGO_W = 250
         /** A lifted poster's height, in design units. */
         private const val HEIGHT = 324
         /** Main thread only; for the whole app. */
         private val weight = Weight()
+
+        /** Where [p] can be watched, in a few words: "Netflix ve Prime Video'da", "Sinemalarda", "Yakında  ·  5 Şubat"; empty when not known. */
+        internal fun watchAt(p: Pick): String {
+            val on = Arrivals.where(p).now.take(2)
+            if (on.isNotEmpty()) return (on.dropLast(1) + TrailerActivity.locative(on.last())).joinToString(" ve ")
+            return when (val state = Cinemas.state(p)) {
+                "now" -> "Sinemalarda"
+                "soon" -> Cinemas.words(p, state)
+                else -> ""
+            }
+        }
 
         /** How far left of the poster at [x] a card [full] wide begins, to stay [edge] inside a screen [screen] wide. */
         internal fun shiftLeft(x: Float, full: Float, screen: Float, edge: Float): Float =

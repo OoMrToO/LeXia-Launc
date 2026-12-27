@@ -1,13 +1,14 @@
 package tv.lexia.launcher
 
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 
 /**
  * What of a page the screen does not show yet, built a little later (24 Aralık: OK on a tab built a
  * hundred cards before the first of them showed). What shows is built at once; the rest comes in
- * order, a card at a time, once the remote has rested a moment ([REST_MS]), or at once when the
- * remote comes near it, so nothing is ever missing where it goes. One per page, on the main thread.
+ * order, a card at a time, once the remote has rested a moment ([REST_MS]), or when the remote comes
+ * near it ([near]), so nothing is ever missing where it goes. One per page, on the main thread.
  */
 internal class LaterCards(private val page: View) {
     /**
@@ -30,18 +31,28 @@ internal class LaterCards(private val page: View) {
     private val parts = ArrayList<Part>()
     /** True while a step comes by itself: a row begun then takes its cards one by one too. */
     private var quiet = false
+    /** The list the rows come into ([rows]), and how many of its children the next press can go past. */
+    private var list: ViewGroup? = null
+    private var next = 1
+    /** The remote has rested from here on (uptime). */
+    private var restedAt = 0L
+
+    /** Something moves that a card made now would hold up (a poster opening): what comes by itself waits for it. */
+    var busy: () -> Boolean = { false }
 
     private val tick = Runnable { rested() }
 
     init {
         page.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             if (now != null) near(now)
-            restAfter(REST_MS)
+            restedAt = SystemClock.uptimeMillis() + REST_MS
+            restAfter(if (parts.any { it.short }) BEGUN_MS else REST_MS)
         }
         // Behind another page (a film page, the player, a window over it) nothing is built: the page stays
         // attached to its window while it is stopped, and every card made then took the main thread from the
         // page in front (25 Aralık). Back in front it goes on.
         page.viewTreeObserver.addOnWindowFocusChangeListener { has ->
+            restedAt = SystemClock.uptimeMillis() + REST_MS
             if (has) restAfter(REST_MS) else page.removeCallbacks(tick)
         }
     }
@@ -64,6 +75,8 @@ internal class LaterCards(private val page: View) {
      * later. At most [resting] steps come by themselves, the others only when the remote is near.
      */
     fun rows(holder: ViewGroup, ahead: Int, resting: Int, build: () -> Unit) {
+        list = holder
+        next = maxOf(1, ahead / 2)
         val part = parts.firstOrNull { it.holder === holder } ?: Part(holder, 0, ahead, resting).also { parts.add(it) }
         part.steps.addLast(build)
         restAfter(REST_MS)
@@ -84,6 +97,7 @@ internal class LaterCards(private val page: View) {
     fun clear() {
         page.removeCallbacks(tick)
         parts.clear()
+        list = null
     }
 
     /** Builds on until [there] (the film the remote stood on is back); false when all is built and it is not. */
@@ -105,20 +119,37 @@ internal class LaterCards(private val page: View) {
         part.steps.removeFirstOrNull()?.invoke()
     }
 
+    /**
+     * The remote stands on [focus]. The row its next press can go to is whole; the one after that is only begun, and its
+     * cards come one by one: a whole row made on every ▼ held each press up (kullanıcı, 27 Aralık: "kasma hissiyatı").
+     */
     private fun near(focus: View) {
-        // A row that had begun to come by itself: whole before the remote goes on.
-        parts.filter { it.short }.forEach { p -> while (p.short) step(p) }
-        for (p in parts.toList()) while (p.steps.isNotEmpty() && (p.past(focus) ?: p.ahead) < p.ahead) step(p)
+        quiet = true
+        try {
+            for (p in parts.toList()) while (p.steps.isNotEmpty() && (p.past(focus) ?: p.ahead) < p.ahead) step(p)
+        } finally {
+            quiet = false
+        }
+        val at = place(focus)
+        parts.filter { it.short && place(it.holder).let { row -> row < 0 || row <= at + next } }.forEach { p -> while (p.short) step(p) }
         parts.removeAll { it.steps.isEmpty() }
+    }
+
+    /** Which of the [list]'s children holds [v]; -1 when none does. */
+    private fun place(v: View): Int {
+        val l = list ?: return -1
+        val child = generateSequence(v) { it.parent as? View }.firstOrNull { it.parent === l } ?: return -1
+        return l.indexOfChild(child)
     }
 
     private fun rested() {
         if (!inFront) return
+        if (busy()) return restAfter(EVERY_MS)
         val part = next(resting = true) ?: return
         part.resting--
         quiet = true
         try { step(part) } finally { quiet = false }
-        restAfter(EVERY_MS)
+        restAfter(if (parts.any { it.short }) BEGUN_MS else maxOf(EVERY_MS, restedAt - SystemClock.uptimeMillis()))
     }
 
     private fun restAfter(ms: Long) {
@@ -131,5 +162,7 @@ internal class LaterCards(private val page: View) {
         const val REST_MS = 450L
         /** Between two cards that come by themselves, so the page's own movement stays smooth. */
         const val EVERY_MS = 40L
+        /** Between the cards of a row that has begun: two frames, so it is whole before the remote's usual next press. */
+        const val BEGUN_MS = 32L
     }
 }

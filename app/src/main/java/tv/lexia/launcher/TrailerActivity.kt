@@ -91,14 +91,21 @@ class TrailerActivity : Activity() {
         /** Opens the trailer of [p], with its film known (Listeme ekle, Çıkınca haber ver, Detaylar). */
         /**
          * The film's trailer (the dubbed one first). [at] is a trailer already playing behind the
-         * page (its key and second): it carries on from there instead of starting again.
+         * page (its key and second): it carries on from there instead of starting again. [on]: the
+         * picture that fills the screen already ([Passage.trailer]).
          */
-        fun open(a: Activity, p: Pick, at: Pair<String, Int>? = null) {
+        fun open(a: Activity, p: Pick, at: Pair<String, Int>? = null, on: android.graphics.Bitmap? = null) {
             pendingFilms = listOf(p)
             val key = at?.first?.takeIf { ID.matches(it) } ?: bestTrailer(p)
-            pendingStart = if (at != null && at.first == key) at.second else 0
+            carriedFrom = if (at != null && at.first == key) at.second else 0
+            pendingPicture = on
+            // The one that was playing goes on: not another trailer of the film from the same second.
+            pendingChosen = at != null
             open(a, key, p.title)
         }
+
+        /** The picture the page being opened stands on ([Passage.trailer]); read once. */
+        private var pendingPicture: android.graphics.Bitmap? = null
 
         /** The page being opened plays a trailer chosen as it is: not changed for the film's Turkish one. */
         private var pendingChosen = false
@@ -111,7 +118,7 @@ class TrailerActivity : Activity() {
                 a.runOnUiThread {
                     if (mine != finding || left(a)) return@runOnUiThread
                     pendingFilms = listOf(film)
-                    pendingStart = 0
+                    carriedFrom = 0
                     pendingChosen = true
                     open(a, t.video, p.title)
                     if (!Prefs(a).trailerInApp) pendingChosen = false
@@ -148,8 +155,11 @@ class TrailerActivity : Activity() {
 
         private fun left(a: Activity) = a.isFinishing || a.isDestroyed || !a.hasWindowFocus()
 
-        /** The second the next trailer page starts at (a preview carried on); read once. */
-        @Volatile private var pendingStart = 0
+        /**
+         * The second the next trailer page starts at (a preview carried on); read once. Its own name: called as the
+         * page's own [pendingStart], the page read that one, and every trailer carried on began again (27 Aralık).
+         */
+        @Volatile private var carriedFrom = 0
 
         /**
          * The film's trailer to show first, Turkish first: the trailer add-on's (Streailer) dubbed
@@ -266,6 +276,7 @@ class TrailerActivity : Activity() {
         /** Opens a trailer: inside LeXia when the setting is on (Ayarlar › Filmler), otherwise in the YouTube app. */
         fun open(a: Activity, id: String, title: String) {
             if (!ID.matches(id)) {
+                noPage()
                 Glass.toast(a, "Fragman bulunamadı")
                 return
             }
@@ -274,9 +285,17 @@ class TrailerActivity : Activity() {
                 a.startActivity(Intent(a, TrailerActivity::class.java).putExtra(EXTRA_ID, id).putExtra(EXTRA_TITLE, title))
                 a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
             } else {
-                pendingFilms = emptyList()
+                noPage()
                 youtube(a, id)
             }
+        }
+
+        /** No page of LeXia's comes for what was handed over: the next one must not find it. */
+        private fun noPage() {
+            pendingFilms = emptyList()
+            pendingPicture = null
+            pendingChosen = false
+            carriedFrom = 0
         }
 
         /** "Netflix'i", "Disney+'ı", "Prime Video'yu", "MUBI'yi", "Apple TV'yi": the name as an object. */
@@ -584,8 +603,17 @@ class TrailerActivity : Activity() {
     /** The film's picture while its trailer loads: never a black screen in between; it fades as the trailer plays. */
     private lateinit var still: ImageView
     private var stillGeneration = 0
+    /** Opened out of a card, on its picture ([Passage.trailer]): it goes back there too. */
+    private var grown = false
+    private var dimmed = false
 
     private fun showStill() {
+        // The picture stands already: the lights go down on it, and it settles.
+        if (grown && !dimmed) {
+            dimmed = true
+            still.animate().alpha(STILL_ALPHA).scaleX(1f).scaleY(1f).translationX(0f).setDuration(D.SLOW).start()
+            return
+        }
         val path = film()?.backdrop?.takeIf { it.isNotEmpty() } ?: return
         val mine = ++stillGeneration
         Thread {
@@ -728,6 +756,9 @@ class TrailerActivity : Activity() {
                 if (!isFinishing && !isDestroyed && ::buttons.isInitialized && buttons.findFocus() == null) bindFilm()
             }
         }.start()
+        val on = pendingPicture
+        pendingPicture = null
+        grown = on != null
         // A film's main trailer asked for: its Turkish-dubbed one first, when it has one.
         if (pendingChosen) films.forEach { switchedFor.add(it.key) }
         else films.firstOrNull { it.trailer == id }?.let { id = bestTrailer(it) }
@@ -763,7 +794,18 @@ class TrailerActivity : Activity() {
         curtainLow = View(this)
         curtainLow.setBackgroundColor(Color.BLACK)
         frame.addView(curtainLow, ui.fl(ui.match, half, Gravity.BOTTOM))
-
+        if (on != null) {
+            // The very picture its card grew into, as it stood there: no curtain, no moment of black.
+            still.setImageBitmap(on)
+            still.colorFilter = Fx.grading
+            still.alpha = 1f
+            still.scaleX = Passage.CLOSE
+            still.scaleY = Passage.CLOSE
+            still.translationX = ui.uf(Passage.ASIDE)
+            curtainOpen = true
+            curtainTop.translationY = -half.toFloat()
+            curtainLow.translationY = half.toFloat()
+        }
 
         val pauseHint = ui.text("OK: devam et   ·   ▲ seçenekler", 20, C.TEXT2, 600)
         pauseHint.letterSpacing = 0.04f
@@ -798,7 +840,7 @@ class TrailerActivity : Activity() {
         handler.post(tick)
 
         // Opened from a trailer already playing behind the page: it carries on, no question asked.
-        val goOn = pendingStart.also { pendingStart = 0 }
+        val goOn = carriedFrom.also { carriedFrom = 0 }
         // A trailer left half way: carry on from there, or start again (a marathon always starts at the top).
         val saved = if (list.size <= 1) prefs.trailerAt[id] ?: 0 else 0
         if (goOn > 0 && savedInstanceState == null) {
@@ -3063,7 +3105,9 @@ class TrailerActivity : Activity() {
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+        // The page under it stands on the same picture, and that goes into its card.
+        if (grown && !Fx.lite) overridePendingTransition(0, R.anim.lx_fade)
+        else overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
     override fun onPause() {
