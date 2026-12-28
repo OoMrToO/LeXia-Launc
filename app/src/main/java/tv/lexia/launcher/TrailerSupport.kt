@@ -158,7 +158,7 @@ internal object TrailerDecoders {
      * sharpest it can. A decoder that does not say what it takes is believed.
      */
     fun fits(codec: String, width: Int, height: Int): Boolean = synchronized(answers) {
-        val mime = when (codec) { "avc1" -> "video/avc"; "vp9" -> "video/x-vnd.on2.vp9"; "av01" -> "video/av01"; else -> return@synchronized false }
+        val mime = when (codec) { "avc1" -> "video/avc"; "vp9" -> "video/x-vnd.on2.vp9"; "av01" -> "video/av01"; "hvc1" -> "video/hevc"; else -> return@synchronized false }
         answers.getOrPut("$codec:${width}x$height") {
             try {
                 MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->

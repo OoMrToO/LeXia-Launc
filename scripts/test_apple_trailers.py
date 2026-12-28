@@ -1,0 +1,125 @@
+"""Run: python3 -m unittest scripts/test_apple_trailers.py"""
+import datetime
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import apple_trailers as at  # noqa: E402
+
+TODAY = datetime.date(2026, 12, 28)
+ADDRESS = "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=TR&a=651376673&id=48139251&l=en-GB&aec=HD"
+
+
+def sound(lang, extra=""):
+    return f'#EXT-X-MEDIA:TYPE=AUDIO,NAME="x",GROUP-ID="a",LANGUAGE="{lang}",CHANNELS="6"{extra},URI="https://vod-fa-amt.tv.apple.com/a.m3u8"'
+
+
+def listing(width, *sounds):
+    return "\n".join(["#EXTM3U", *sounds, f"#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION={width}x800", "https://vod-fa-amt.tv.apple.com/v.m3u8"])
+
+
+def page(name, date="1986-05-16", address=ADDRESS):
+    return (f'<script type="application/ld+json">{{"@type":"Movie","name":"{name}","datePublished":"{date}T00:00:00.000Z",'
+            f'"director":[{{"name":"Tony Scott"}}]}}</script><script>{{"url":"{address.replace("&", "&amp;")}"}}</script>')
+
+
+def film(**more):
+    return {"type": "movie", "title": "Top Gun", "original_title": "Top Gun", "year": "1986", "imdb_id": "tt0092099", "director": "Tony Scott",
+            "trailer": "abcdefghijk", "trailers": [{"k": "abcdefghijk", "n": "Fragman"}], **more}
+
+
+class ReadTest(unittest.TestCase):
+    def test_turkish_sound_and_width(self):
+        for width, dub, sounds in ((1912, True, ("en", "tr-TR")), (3840, False, ("en",))):
+            r = at.read(listing(width, *map(sound, sounds)))
+            self.assertEqual((width, dub), (r["w"], r["dub"]))
+
+    def test_a_track_for_the_blind_is_not_a_dub(self):
+        told = sound("tr", ',CHARACTERISTICS="public.accessibility.describes-video"')
+        self.assertFalse(at.read(listing(1912, sound("en"), told))["dub"])
+
+    def test_the_address_is_apples_own_only(self):
+        self.assertEqual(ADDRESS, at.address(page("Top Gun")))
+        self.assertIsNone(at.address(page("Top Gun", address="https://example.com/hls/playlist.m3u8?a=1")))
+
+
+class SameFilmTest(unittest.TestCase):
+    def test_by_its_name_or_its_director_and_year(self):
+        self.assertTrue(at.same(film(), page("Top Gun", "2000-01-01")))
+        self.assertTrue(at.same(film(title="Üst Silah", original_title=""), page("Best Gun", "1987-01-01")))
+
+    def test_another_film_is_not_it(self):
+        self.assertFalse(at.same(film(title="Üst Silah", original_title=""), page("Best Gun", "2022-01-01")))
+        self.assertFalse(at.same(film(), "<html></html>"))
+
+
+class FillTest(unittest.TestCase):
+    def fill(self, d, memory, pages, lists, ids=None, length=140):
+        self.asked = []
+
+        def get(u):
+            self.asked.append(u)
+            for part, answer in {**pages, **lists, "/v.m3u8": f"#EXTINF:{length - 6},\na\n#EXTINF:6.0,\nb"}.items():
+                if part in u:
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+            raise OSError("yok")
+        return at.fill(d, TODAY, memory, ids=lambda wanted: ids or {"tt0092099": "umc.cmc.abc"}, get=get)
+
+    def test_a_dubbed_one_is_written_beside_the_films_trailers(self):
+        d, memory = {"films": [film()]}, {}
+        self.fill(d, memory, {"/tr/movie/": page("Top Gun")}, {"play-edge": listing(1912, sound("tr-TR"))})
+        x = d["films"][0]
+        self.assertEqual({"u": ADDRESS, "w": 1912}, x["apple"])
+        # Older versions of LeXia read these two: they stay YouTube's.
+        self.assertEqual(("abcdefghijk", [{"k": "abcdefghijk", "n": "Fragman"}]), (x["trailer"], x["trailers"]))
+
+    def test_the_sharper_shop_wins(self):
+        d = {"films": [film()]}
+        us = ADDRESS.replace("cc=TR", "cc=US")
+        self.fill(d, {}, {"/tr/movie/": page("Top Gun"), "/us/movie/": page("Top Gun", address=us)},
+                  {"cc=TR": listing(1912, sound("tr")), "cc=US": listing(3840, sound("tr"))})
+        self.assertEqual({"u": us, "w": 3840}, d["films"][0]["apple"])
+
+    def test_without_turkish_sound_it_stays_as_it_is(self):
+        d = {"films": [film()]}
+        self.fill(d, {}, {"/movie/": page("Top Gun")}, {"play-edge": listing(3840, sound("en"))})
+        self.assertNotIn("apple", d["films"][0])
+
+    def test_too_small_a_picture_is_left(self):
+        d = {"films": [film()]}
+        self.fill(d, {}, {"/movie/": page("Top Gun")}, {"play-edge": listing(1280, sound("tr"))})
+        self.assertNotIn("apple", d["films"][0])
+
+    def test_a_half_minute_spot_is_not_a_trailer(self):
+        d = {"films": [film()]}
+        self.fill(d, {}, {"/movie/": page("Top Gun")}, {"play-edge": listing(3840, sound("tr"))}, length=31)
+        self.assertNotIn("apple", d["films"][0])
+
+    def test_another_films_page_is_left(self):
+        d = {"films": [film()]}
+        self.fill(d, {}, {"/movie/": page("Başka Film", "2010-01-01")}, {"play-edge": listing(1912, sound("tr"))})
+        self.assertNotIn("apple", d["films"][0])
+
+    def test_the_answer_is_kept_for_a_while_but_a_failure_is_not(self):
+        d, memory = {"films": [film()]}, {}
+        self.fill(d, memory, {"/movie/": OSError("ağ")}, {})
+        self.assertEqual({}, memory)
+        self.fill(d, memory, {"/movie/": page("Top Gun")}, {"play-edge": listing(1912, sound("tr"))})
+        fresh = {"films": [film()]}
+        self.fill(fresh, memory, {"/movie/": OSError("ağ")}, {"play-edge": listing(1912, sound("tr"))})
+        self.assertEqual({"u": ADDRESS, "w": 1912}, fresh["films"][0]["apple"])
+        # Known already: only that the address still answers is looked at.
+        self.assertEqual([ADDRESS], self.asked)
+
+    def test_a_kept_address_that_went_is_not_handed_out(self):
+        memory = {"tt0092099": {"day": "2026-12-27", "u": ADDRESS, "w": 1912}}
+        d = {"films": [film(apple={"u": ADDRESS, "w": 1912})]}
+        self.fill(d, memory, {}, {"play-edge": OSError("404")})
+        self.assertNotIn("apple", d["films"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

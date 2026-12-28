@@ -10,6 +10,7 @@ on:
       - "scripts/facts.py"
       - "scripts/episode_trailers.py"
       - "scripts/film_trailers.py"
+      - "scripts/apple_trailers.py"
       - ".github/workflows/list-check.yml"
 
 permissions:
@@ -29,6 +30,7 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       - run: python3 scripts/film_trailers.py
+      - run: python3 scripts/apple_trailers.py
   list:
     runs-on: ubuntu-latest
     steps:

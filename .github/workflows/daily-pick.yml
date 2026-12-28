@@ -52,6 +52,9 @@ jobs:
       # A film's main trailer plays on the TV and fills its screen; else its next one goes first.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/film_trailers.py || echo "::warning::Fragmanlara bakılamadı; sıraları olduğu gibi."
+      # Films whose trailer speaks Turkish on Apple TV, in 1080p or 4K: written beside YouTube's.
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/apple_trailers.py || echo "::warning::Apple fragmanlarına bakılamadı; YouTube'dakiler oynar."
       # The newest episode trailer of each series (Turkish: official YouTube pages; foreign: "TV Promos"): the TV asks nothing.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
@@ -72,7 +75,7 @@ jobs:
           git add pick.json platform_seen.json
           git add ai.json ai_cache.json 2>/dev/null || true
           git add names.json 2>/dev/null || true
-          git add film_trailers.json 2>/dev/null || true
+          git add film_trailers.json apple_trailers.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
           # Where it wrote the same file (a trailer that came meanwhile, trailers.yml) the day's list goes ahead.
