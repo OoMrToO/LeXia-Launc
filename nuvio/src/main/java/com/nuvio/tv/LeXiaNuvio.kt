@@ -85,6 +85,7 @@ import com.nuvio.tv.data.local.StreamLinkCacheDataStore
 import com.nuvio.tv.data.mediaserver.ServerPlayback
 import com.nuvio.tv.data.mediaserver.ServerStreams
 import com.nuvio.tv.data.remote.api.AddonApi
+import com.nuvio.tv.data.remote.dto.AddonBehaviorHintsAdapterFactory
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.data.repository.AddonRepositoryImpl
@@ -191,7 +192,9 @@ object LeXiaNuvio {
     }
 
     /** As Nuvio's NetworkModule builds them: one validating client, and a permissive one for addon addresses. */
-    internal val moshi: Moshi by lazy { Moshi.Builder().add(KotlinJsonAdapterFactory()).build() }
+    internal val moshi: Moshi by lazy {
+        Moshi.Builder().add(AddonBehaviorHintsAdapterFactory).add(KotlinJsonAdapterFactory()).build()
+    }
 
     private fun okHttpClient(context: Context): OkHttpClient = client ?: synchronized(this) {
         client ?: OkHttpClient.Builder()
