@@ -5,8 +5,9 @@ name: Episode trailers
 # work; nothing is saved or published when none came.
 on:
   schedule:
-    # 07:23 to 01:23 in Türkiye, every two hours. GitHub starts them late, and skips some.
-    - cron: "23 4-22/2 * * *"
+    # Twice an hour, all day ("Bir daha da geç kalınmasın", 28 Aralık): GitHub starts them late, by hours at times, and
+    # skips some; many turns make up for it.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 
 permissions:
