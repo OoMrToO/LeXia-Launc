@@ -388,7 +388,7 @@ class SaverActivity : Activity() {
                     t.soundOnKey = prefs.saverSound == 1 && !soundKeys.heard
                     val first = p.homeTrailer
                     spare.clear()
-                    (p.trailers.map { it.key } + p.trailer).filter { it.isNotBlank() && it != first }
+                    (p.trailers.map { it.key } + p.trailer).filter { it.isNotBlank() && it != first && AppleTrailers.open(it) }
                         .distinct().take(2).toCollection(spare)
                     t.start(first)
                 }

@@ -207,7 +207,8 @@ internal class HeroTrailer(
         if (finder.isShutdown) return
         current = youtubeId
         tried.add(youtubeId)
-        if (YouTubeStreams.blocked()) HeroWeb.warm(activity)
+        val apple = AppleTrailers.mine(youtubeId)
+        if (YouTubeStreams.blocked() && !apple) HeroWeb.warm(activity)
         val mine = ++token
         active = true
         val sharp = height
@@ -228,7 +229,7 @@ internal class HeroTrailer(
                 else if (rejected) official?.let { begin(it) } ?: finish(mine)
                 else if (source != null) play(source, mine)
                 // YouTube asks LeXia to prove it is not a bot (20 Aralık): its embedded player instead.
-                else if (YouTubeStreams.blocked()) playWeb(youtubeId, mine)
+                else if (YouTubeStreams.blocked() && !apple) playWeb(youtubeId, mine)
                 // It has no streams: the film's own one instead of the add-on's, else its next one.
                 else nextOne(youtubeId)?.let { begin(it) } ?: finish(mine)
             }
@@ -318,13 +319,14 @@ internal class HeroTrailer(
     private fun play(source: TrailerSource, mine: Int) {
         onWeb = false
         shownSource = source
+        val apple = AppleTrailers.mine(current)
         val texture = TextureView(activity).apply { alpha = 0f }
         stage.addView(texture, FrameLayout.LayoutParams(-1, -1))
         view = texture
         // A list of sizes (HLS) starts at the best one up to [height], not small and sharpening later:
         // the trailer takes the whole screen (TV, 9 Aralık: "koruma ekranında bulanık").
         val selector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(activity).apply {
-            setParameters(buildUponParameters().setMaxVideoSize(height * 16 / 9, height).setForceHighestSupportedBitrate(true))
+            setParameters(buildUponParameters().setMaxVideoSize(height * 16 / 9, height).setForceHighestSupportedBitrate(!apple))
         }
         val exo = ExoPlayer.Builder(activity).setTrackSelector(selector).setLoadControl(TrailerBuffer.control()).build()
         player = exo
@@ -333,6 +335,7 @@ internal class HeroTrailer(
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
+                    AppleTrailers.played(current)
                     texture.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                     show(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -356,6 +359,7 @@ internal class HeroTrailer(
                     return
                 }
                 // Failed before showing anything: the film's own trailer for the add-on's, else its next one.
+                if (texture.alpha == 0f) AppleTrailers.failed(current)
                 val alt = if (texture.alpha == 0f) nextOne(current) else null
                 if (alt != null) begin(alt) else finish(mine)
             }
@@ -372,7 +376,7 @@ internal class HeroTrailer(
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
         // Without sound only the picture is loaded; with it, YouTube's separate sound track too.
-        val picture = sources.createMediaSource(item.build())
+        val picture = if (apple) AppleTrailers.media(source, height, hdr = false, quiet = true) else sources.createMediaSource(item.build())
         // A single file and an HLS list carry their sound in the picture; else YouTube's separate track
         // (TV, 9 Aralık: single-file trailers stayed silent on the volume key).
         withSound = sound || soundOnKey

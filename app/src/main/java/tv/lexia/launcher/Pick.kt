@@ -152,6 +152,7 @@ class Pick(
      * (not a subtitled one that only says "Türkçe"), otherwise the main trailer.
      */
     val homeTrailer: String get() {
+        AppleTrailers.of(this)?.let { return it }
         // The trailer add-on (Streailer) first, as on the trailer page: what it already found is used,
         // and a film it was not asked about yet is asked in the background for next time.
         StreailerTrailers.cached(this)?.let { return StreailerTrailers.choose(this, it) }
@@ -159,7 +160,7 @@ class Pick(
         val tr = java.util.Locale("tr", "TR")
         return trailers.firstOrNull { v ->
             val l = v.label.lowercase(tr)
-            "dubla" in l && "altyaz" !in l && v.key.isNotBlank()
+            "dubla" in l && "altyaz" !in l && v.key.isNotBlank() && AppleTrailers.open(v.key)
         }?.key ?: trailer
     }
 
@@ -201,11 +202,12 @@ class Pick(
         .put("type", kind).put("seasons", seasons).put("release", release)
         .put("id", id).put("cert", cert).put("years", years).put("place", place).put("weeks", placeWeeks).put("provider", provider)
         .put("where", JSONArray(where)).put("digital", digital)
-        .put("trailers", JSONArray(trailers.map { JSONObject().put("k", it.key).put("n", it.label) }))
+        .put("trailers", JSONArray(trailers.filterNot { AppleTrailers.mine(it.key) }.map { JSONObject().put("k", it.key).put("n", it.label) }))
         .put("free", JSONArray(free)).put("imdb_id", imdbId)
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
+        .also { o -> AppleTrailers.told(this)?.let { o.put("apple", it) } }
         .also { o -> if (canceled) o.put("canceled", true) }
         .also { o -> based?.let { o.put("based", JSONArray(it)) } }
         .also { o ->
@@ -293,6 +295,9 @@ class Pick(
                         val n = o.optString("n").take(40)
                         if (k.isEmpty() || !videoLabel.matches(n)) null else Video(k, n)
                     }.distinctBy { it.key }.take(5)
+                }.let { v ->
+                    if (kind != "movie") v
+                    else AppleTrailers.with(x.optInt("id", 0), x.optJSONObject("apple"), v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
                 },
                 strings(x.optJSONArray("free")).map { it.take(40) }.filter { providerName.matches(it) }.take(3),
                 safe(x.optString("imdb_id"), imdbIdPattern),

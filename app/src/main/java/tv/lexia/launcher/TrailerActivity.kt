@@ -239,7 +239,7 @@ class TrailerActivity : Activity() {
         fun turkishTrailer(p: Pick): String? {
             val tr = java.util.Locale("tr", "TR")
             fun label(v: Video) = v.label.lowercase(tr)
-            return (p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ID.matches(v.key) }
+            return (p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ID.matches(v.key) && AppleTrailers.open(v.key) }
                 ?: p.trailers.firstOrNull { v -> "altyaz" in label(v) && ID.matches(v.key) })?.key
         }
 
@@ -496,6 +496,7 @@ class TrailerActivity : Activity() {
      */
     private val nativeTooSlow = Runnable {
         findGeneration++
+        AppleTrailers.failed(id)
         if (!slowOnce) {
             slowOnce = true
             if (anotherTrailer()) return@Runnable
@@ -511,6 +512,7 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
+                    AppleTrailers.played(id)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
                     if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
                     openedAt = 0L
@@ -889,7 +891,8 @@ class TrailerActivity : Activity() {
 
     // ---------- Which player ----------
 
-    private fun nativeAllowed() = prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil && !YouTubeStreams.blocked()
+    /** One of Apple's plays only here; YouTube's pages know nothing of it. */
+    private fun nativeAllowed() = AppleTrailers.mine(id) || prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil && !YouTubeStreams.blocked()
 
     private fun nativeFailed() {
         if (++nativeFailures >= 2) {
@@ -923,7 +926,7 @@ class TrailerActivity : Activity() {
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
         val f = film()
-        val askAddon = startSec == 0 && f != null && f.key !in switchedFor && id == bestTrailer(f) &&
+        val askAddon = startSec == 0 && f != null && !AppleTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
             !StreailerTrailers.known(f)
         handler.postDelayed(nativeTooSlow, if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
         finder.execute {
@@ -972,6 +975,7 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
+        if (!nativeStarted) AppleTrailers.failed(id)
         // It broke off half way (its address went stale, the line dropped): asked for once more, on from there.
         // Another trailer began from its start in its place.
         if (nativeStarted && resumed.add(id)) {
@@ -982,7 +986,7 @@ class TrailerActivity : Activity() {
             return
         }
         if (anotherTrailer()) return
-        webOnly()
+        if (!AppleTrailers.mine(id)) webOnly()
         playInWeb(if (nativeStarted) at else pendingStart)
     }
 
@@ -1157,7 +1161,7 @@ class TrailerActivity : Activity() {
         val item = MediaItem.Builder().setUri(source.video)
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
-        val picture = sources.createMediaSource(item.build())
+        val picture = if (AppleTrailers.mine(id)) AppleTrailers.media(source, maxHeight, hdr, quiet = false) else sources.createMediaSource(item.build())
         val media = if (source.audio != null) {
             MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
         } else {
@@ -1174,7 +1178,8 @@ class TrailerActivity : Activity() {
         player.prepare()
         player.playWhenReady = true
         handler.removeCallbacks(giveUp)
-        handler.postDelayed(giveUp, 15000)
+        // Apple's has YouTube's behind it: not waited for that long.
+        handler.postDelayed(giveUp, if (AppleTrailers.mine(id)) 9_000 else 15_000)
     }
 
     private fun stopNative() {
@@ -1226,6 +1231,12 @@ class TrailerActivity : Activity() {
         findGeneration++
         handler.removeCallbacks(nativeTooSlow)
         stopNative()
+        if (AppleTrailers.mine(id)) {
+            AppleTrailers.failed(id)
+            if (tryOtherTrailer()) return
+            if (list.size > 1) nextTrailer() else finish()
+            return
+        }
         val w = ensureWeb()
         if (w == null) {
             fallBack()
@@ -2249,7 +2260,7 @@ class TrailerActivity : Activity() {
         }
         val bad = triedBad + addonBad
         val next = StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad }
-            ?: p.trailers.firstOrNull { it.key !in bad && ID.matches(it.key) }?.key
+            ?: p.trailers.firstOrNull { it.key !in bad && ID.matches(it.key) && AppleTrailers.open(it.key) }?.key
             ?: return false
         if (!ID.matches(next)) return false
         id = next
