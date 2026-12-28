@@ -101,6 +101,53 @@ class EpisodeTrailersTest(unittest.TestCase):
         self.assertEqual([], d["episode_trailers"])
 
 
+class ThroughTheDayTest(unittest.TestCase):
+    """28 Aralık: Eşref Tek's 3rd episode's trailer came in the morning; the night's list had the 2nd's until the next one."""
+    OLD = {"id": 337372, "title": "Eşref Tek", "video": "ESREF2aaaaa", "episode": 2, "part": 1, "at": NOW - 8 * 24 * HOUR}
+
+    def new(self, **x):
+        return {**self.OLD, "video": "ESREF3aaaaa", "episode": 3, "at": NOW - 2 * HOUR, **x}
+
+    def test_the_new_episodes_trailer_takes_the_old_ones_place(self):
+        other = {**self.OLD, "id": 1, "title": "Uzak Şehir", "video": "UZAK79aaaaa", "episode": 79}
+        now, came = et.merge([self.OLD, other], [self.new()])
+        self.assertEqual(["ESREF3aaaaa", "UZAK79aaaaa"], [t["video"] for t in now])
+        self.assertEqual([3], [t["episode"] for t in came])
+
+    def test_nothing_new_is_nothing_to_write(self):
+        self.assertEqual(([self.OLD], []), et.merge([self.OLD], [{**self.OLD, "at": NOW}]))
+        self.assertEqual(([self.OLD], []), et.merge([self.OLD], []))
+
+    def test_an_older_answer_does_not_take_it_back(self):
+        second = self.new(part=2, video="ESREF3bbbbb")
+        self.assertEqual([], et.merge([second], [self.new(at=NOW)])[1])
+        self.assertEqual([], et.merge([self.new()], [self.OLD])[1])
+
+    def test_a_new_season_counted_from_one_is_new(self):
+        self.assertEqual(1, len(et.merge([self.OLD], [self.new(episode=1)])[1]))
+
+    def test_the_file_is_written_only_when_one_came(self):
+        import json, os, tempfile
+        show = {"type": "tv", "id": 337372, "title": "Eşref Tek", "countries": ["TR"]}
+        tmdb = lambda path, **q: {"last_episode_to_air": {"season_number": 1, "episode_number": 2, "air_date": "2026-12-22"},
+                                  "next_episode_to_air": {"season_number": 1, "episode_number": 3, "air_date": "2026-12-29"}}
+        found = lambda title: answer(("Prime Video Türkiye", "Eşref Tek 3. Bölüm Fragmanı", "2 saat önce", "ESREF3aaaaa"))
+        kept, et.PICK = et.PICK, os.path.join(tempfile.mkdtemp(), "pick.json")
+        try:
+            with open(et.PICK, "w", encoding="utf-8") as f:
+                json.dump({"date": "2026-12-28", "local": [show], "episode_trailers": [self.OLD]}, f)
+            self.assertEqual(1, et.refresh(NOW, tmdb, found, lambda: []))
+            with open(et.PICK, encoding="utf-8") as f:
+                d = json.load(f)
+            self.assertEqual(("2026-12-28", [show]), (d["date"], d["local"]))
+            self.assertEqual({"season": 1, "episode": 3, "date": "2026-12-29"}, d["episode_trailers"][0]["of"])
+            before = os.stat(et.PICK).st_mtime_ns
+            self.assertEqual(0, et.refresh(NOW, tmdb, found, lambda: []))
+            self.assertEqual(before, os.stat(et.PICK).st_mtime_ns)
+        finally:
+            et.PICK = kept
+
+
 def page(*videos, more=None):
     """A page of the channel's videos as YouTube gives it: (title, age, id)."""
     items = [{"richItemRenderer": {"content": {"lockupViewModel": {"contentId": vid, "metadata": {"lockupMetadataViewModel": {

@@ -64,8 +64,9 @@ class HomeFilmTest {
         Net.onlyHosts = null
     }
 
+    // Two hours: a shorter one is "BU AKŞAM İÇİN KISA" from 21:00 on, and the test went red only in the evening (28 Aralık).
     private fun film(n: Int, story: String = "Konu", genre: String = "Dram") = Pick(title = "Film $n", meta = "", overview = story, backdrop = "/s$n.jpg", reason = "", trailer = "", logo = "",
-        imdb = 7.0, year = "2026", genres = listOf(genre), runtime = 100, poster = "", id = 940_000 + n)
+        imdb = 7.0, year = "2026", genres = listOf(genre), runtime = 120, poster = "", id = 940_000 + n)
 
     private fun frames(n: Int, each: () -> Unit = {}) = repeat(n) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); Thread.sleep(3); each() }
     private fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }

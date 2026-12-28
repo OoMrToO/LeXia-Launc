@@ -51,8 +51,13 @@ class MainActivity : Activity(), Leave.Page {
     companion object {
         /** Hero title logos waited for before the first rows; the rest load after. */
         private const val FIRST_LOGOS = 4
-        /** The film list is asked for again this long after it was last. */
-        private const val PICKS_EVERY_MS = 3 * 60 * 60 * 1000L
+        /**
+         * The film list is asked for again this long after it was last: an episode's trailer comes into it through the
+         * day (28 Aralık; it was three hours). A list that has not changed is a question and "no", nothing more.
+         */
+        private const val PICKS_EVERY_MS = 60 * 60 * 1000L
+        /** Nobody chooses anything now: a list that changed may draw the rows again. */
+        private const val LEFT_ALONE_MS = 60_000L
         /** [readyFirst] ran in this run of LeXia. */
         @Volatile private var readied = false
 
@@ -366,7 +371,10 @@ class MainActivity : Activity(), Leave.Page {
         override fun run() {
             lastUpdateLook = android.os.SystemClock.uptimeMillis()
             Housekeeping.refreshRepos(this@MainActivity)
-            if (picksMissed && prefs.showPicks) startPicks()
+            // The home screen left open asks too, not only a return to it.
+            val due = System.currentTimeMillis() - lastPicks > PICKS_EVERY_MS &&
+                android.os.SystemClock.uptimeMillis() - lastKeyAt > LEFT_ALONE_MS
+            if ((picksMissed || due) && prefs.showPicks) startPicks()
             // Their "asked today?" checks read their stored lists: off the main thread (every return home).
             val self = this@MainActivity
             Thread {
@@ -4937,7 +4945,7 @@ class MainActivity : Activity(), Leave.Page {
 
     /**
      * No host gave the film list: a TV switched on starts LeXia before its Wi-Fi is up, and the
-     * saved (yesterday's) list then counted as fresh for three hours. Asked again when the internet
+     * saved (yesterday's) list then counted as fresh for hours. Asked again when the internet
      * comes ([came]: how often it had come when this try began), at the half-hourly check, or on a
      * return home ten minutes later.
      */

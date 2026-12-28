@@ -34,6 +34,10 @@ internal object Perf {
     @Volatile var heapMb: Int = (Runtime.getRuntime().maxMemory() / 1024 / 1024).toInt()
         private set
 
+    /** The TV's whole memory in megabytes; 0 when it does not say. */
+    @Volatile var totalMb: Long = 0L
+        private set
+
     val tight: Boolean get() = tier == 0
 
     /** Reads the device once (Application.onCreate); before that, an ordinary TV is assumed. */
@@ -45,6 +49,7 @@ internal object Perf {
             val am = ctx.getSystemService(ActivityManager::class.java)
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
+            totalMb = mi.totalMem / 1024 / 1024
             classify(am.isLowRamDevice, mi.totalMem / 1024 / 1024, heapMb, Runtime.getRuntime().availableProcessors())
         } catch (e: Exception) {
             1
