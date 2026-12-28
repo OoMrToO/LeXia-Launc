@@ -30,7 +30,11 @@ function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
     return t;
   } };
   const classes = new Set();
-  const player = { className: "html5-video-player", getPlayerResponse: () => now };
+  const asked = [], ears = [], parent = { postMessage: (m) => page.push(m) };
+  let levels = [];
+  const player = { className: "html5-video-player", getPlayerResponse: () => now,
+    getVideoData: () => ({ video_id: now ? now.videoDetails.videoId : "" }),
+    getAvailableQualityLevels: () => levels, setPlaybackQualityRange: (from, to) => asked.push([from, to]) };
   const document = {
     adoptedStyleSheets: [],
     documentElement: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } },
@@ -41,7 +45,7 @@ function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
   const ctx = {
     document, location: { pathname: path, hostname: "www.youtube.com" },
     lexia: { postMessage: (m) => app.push(m), onmessage: null },
-    parent: { postMessage: (m) => page.push(m) },
+    parent, addEventListener: (n, f) => { if (n === "message") ears.push(f); },
     CSSStyleSheet: class { replaceSync(t) { this.text = t; } },
     VTTCue: class { constructor(from, to, text) { this.from = from; this.to = to; this.text = text; } },
     setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; },
@@ -51,7 +55,10 @@ function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
   vm.createContext(ctx);
   vm.runInContext(FRAME, ctx);
   return {
-    app, page, video, player, classes, document,
+    app, page, video, player, classes, document, asked,
+    /** What the video has, and the page around it saying how sharp it is to be. */
+    has(l) { levels = [...l, "auto"]; },
+    wants(q, source = parent) { for (const f of ears) f({ data: "lexia-q|" + q, source }); },
     lines: () => video.tracks.flatMap((t) => t.cues),
     /** YouTube's player takes [id]. */
     plays(id, o) { now = answer(id, o); video.currentTime = 0; for (const [n, f] of heard) if (n === "loadstart") f(); },
@@ -157,4 +164,26 @@ test("LeXia could not have the lines: YouTube's own may show, for that trailer o
   f.say({ v: "BBBBBBBBBBB", l: [[0, 2500]] });
   assert.strictEqual(f.classes.size, 0);
   assert.strictEqual(f.lines().length, 1);
+});
+
+// Kullanıcı, 28 Aralık: "kalite ayarım yüksekken bazı filmlerde düşük açıyor", "2K istiyorduk". YouTube's player was
+// never told: it said "auto". (The names are the real player's; tried in its own embedded page.)
+test("the picture is as sharp as Ayarlar says, else the best the trailer has below it", () => {
+  const f = frame();
+  f.wants("hd1440");
+  assert.deepStrictEqual(f.asked, [], "nothing to choose from yet");
+  f.has(["hd2160", "hd1440", "hd1080", "hd720", "large"]);
+  f.plays("AAAAAAAAAAA");
+  f.plays("AAAAAAAAAAA");
+  assert.deepStrictEqual(f.asked, [["hd1440", "hd1440"]], "once for a trailer");
+  f.has(["hd1080", "hd720", "large"]);
+  f.plays("BBBBBBBBBBB");
+  assert.deepStrictEqual(f.asked.at(-1), ["hd1080", "hd1080"]);
+  f.has(["hd2160", "hd1440", "hd1080", "hd720"]);
+  f.plays("CCCCCCCCCCC");
+  assert.deepStrictEqual(f.asked.at(-1), ["hd1440", "hd1440"], "a small one leaves nothing behind");
+  f.wants("hd720");
+  assert.deepStrictEqual(f.asked.at(-1), ["hd720", "hd720"], "a smaller place, the same trailer");
+  f.wants("hd2160", {});
+  assert.strictEqual(f.asked.length, 4, "only the page around it is listened to");
 });

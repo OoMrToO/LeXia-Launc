@@ -49,6 +49,9 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+      # A film's main trailer plays on the TV and fills its screen; else its next one goes first.
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/film_trailers.py || echo "::warning::Fragmanlara bakılamadı; sıraları olduğu gibi."
       # The newest episode trailer of each series (Turkish: official YouTube pages; foreign: "TV Promos"): the TV asks nothing.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."

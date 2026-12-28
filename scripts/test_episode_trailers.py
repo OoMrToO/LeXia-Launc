@@ -13,8 +13,9 @@ OPENS = et.opens
 
 
 def setUpModule():
-    """No test asks YouTube whether a video plays."""
+    """No test asks YouTube whether a video plays, or what a page put out."""
     et.opens = lambda video: True
+    et.feed = lambda page: []
 
 
 def answer(*videos):
@@ -117,7 +118,7 @@ class ClosedElsewhereTest(unittest.TestCase):
         ("Eşref Tek", "Eşref Tek 2. Bölüm Fragmanı | \"Eşref’in Ocağında Cesaretle Pişer Aş\"", "7 gün önce", "O4Kb1Q9ig_U"),
         ("Eşref Tek", "Eşref Tek 3. Bölüm Fragmanı | “Bütün İstanbul’da Beni Arıyorlar!”", "11 saat önce", "keQ6hr9k-n4"),
         ("Dizi Pause", "Eşref Tek 1. Sezon 3. Bölüm Fragmanı", "2 gün önce", "Um28eVCBIjQ"),
-        ("Amazon Prime Video Türkiye", "Eşref Tek 3. Bölüm Fragmanı | Prime Video Türkiye", "11 saat önce", "Ty1l7N_ChpI"),
+        ("Amazon Prime Video Türkiye", "3. Bölüm Fragmanı | Eşref Tek | Prime Video Türkiye", "11 saat önce", "Ty1l7N_ChpI"),
     ]
     CLOSED = {"MkuRSVmbOZo", "keQ6hr9k-n4"}
 
@@ -145,6 +146,79 @@ class ClosedElsewhereTest(unittest.TestCase):
                 self.assertEqual(ok, OPENS("Ty1l7N_ChpI"), code)
         with mock.patch("urllib.request.urlopen", side_effect=OSError("yok")):
             self.assertTrue(OPENS("Ty1l7N_ChpI"))
+
+
+PRIME = et.PAGES["Prime Video Türkiye"]
+OWN = "UC9KLY6Eftv__Ml3EQVbVasA"
+
+
+def iso(ms):
+    import datetime
+    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).isoformat()
+
+
+def xml(*videos):
+    """A page's feed as YouTube writes it: (channel, title, came at, id)."""
+    from xml.sax.saxutils import escape
+    return ('<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" '
+            'xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom"><title>Sayfa</title>' + "".join(
+                f"<entry><yt:videoId>{i}</yt:videoId><title>{escape(t)}</title><author><name>{escape(c)}</name></author>"
+                f"<published>{iso(at)}</published></entry>" for c, t, at, i in videos) + "</feed>").encode()
+
+
+class FeedTest(unittest.TestCase):
+    """28 Aralık: "fragmanları daha sağlam alabileceğimiz yer var mı": what the pages put out, told by themselves."""
+    # The page's own titles of that day.
+    PRIME_SAID = [
+        ("Amazon Prime Video Türkiye", "Yeni yıl kararlarının hiçbir işe yaramadığını düşünüyorum. | Ofis | Prime Video Türkiye", NOW - HOUR, "OFIS1aaaaaa"),
+        ("Amazon Prime Video Türkiye", "3. Bölüm Fragmanı | Eşref Tek | Prime Video Türkiye", NOW - 11 * HOUR, "Ty1l7N_ChpI"),
+    ]
+    SHOWS = {"local": [{"type": "tv", "id": 337372, "title": "Eşref Tek", "countries": ["TR"]},
+                       {"type": "tv", "id": 5, "title": "Mehmed: Fetihler Sultanı", "countries": ["TR"]}]}
+
+    def test_the_name_after_the_episode(self):
+        said = {PRIME: et.entries(xml(*self.PRIME_SAID))}
+        self.assertEqual({"video": "Ty1l7N_ChpI", "episode": 3, "part": 1, "at": NOW - 11 * HOUR},
+                         et.newest("Eşref Tek", {}, NOW, said=said))
+        # Another series' name there is another series, and a part of a name is no name.
+        self.assertIsNone(et.newest("Eşref", {}, NOW, said=said))
+        self.assertIsNone(et.named("Ofis", "eşref tek 3. bölüm fragmanı | ofis | prime video türkiye"))
+
+    def test_the_feed_comes_first_and_only_the_rest_is_searched(self):
+        asked, searched = [], []
+        d = {**self.SHOWS, "episode_trailers": [{"id": 5, "title": "Mehmed: Fetihler Sultanı", "video": "MEHMED96aaa", "episode": 96,
+                                                 "part": 1, "at": NOW - 7 * 24 * HOUR, "page": OWN}]}
+
+        def feed(page):
+            asked.append(page)
+            return et.entries(xml(*self.PRIME_SAID)) if page == PRIME else et.entries(xml(
+                ("Mehmed: Fetihler Sultanı", "Mehmed: Fetihler Sultanı 97. Bölüm 2. Fragmanı @trt1", NOW - HOUR, "MEHMED97bbb"))) if page == OWN else []
+
+        found, answered = et.fill(d, NOW, lambda t: searched.append(t) or answer(), None, feed, all_searched=False)
+        self.assertEqual((2, 2, []), (found, answered, searched))
+        self.assertIn(OWN, asked)
+        # Its own page is remembered for the next look; the pages everybody knows need not be.
+        self.assertEqual([None, OWN], [t.get("page") for t in d["episode_trailers"]])
+        self.assertEqual((97, 2), (d["episode_trailers"][1]["episode"], d["episode_trailers"][1]["part"]))
+
+    def test_a_page_that_does_not_answer_leaves_it_to_the_search(self):
+        def feed(page):
+            raise OSError("yok")
+        d = dict(self.SHOWS)
+        et.fill(d, NOW, lambda t: answer(("Eşref Tek", "Eşref Tek 3. Bölüm Fragmanı", "2 saat önce", "ESREF3aaaaa")) if t == "Eşref Tek" else answer(),
+                None, feed, all_searched=False)
+        self.assertEqual(["ESREF3aaaaa"], [t["video"] for t in d["episode_trailers"]])
+
+    def test_the_search_tells_the_page_it_was_on(self):
+        a = answer(("Mehmed: Fetihler Sultanı", "Mehmed: Fetihler Sultanı 97. Bölüm 2. Fragmanı @trt1", "1 saat önce", "MEHMED97bbb"))
+        for v in et.every(a, "videoRenderer"):
+            v["ownerText"]["runs"][0]["navigationEndpoint"] = {"browseEndpoint": {"browseId": OWN}}
+        self.assertEqual(OWN, et.newest("Mehmed: Fetihler Sultanı", a, NOW)["page"])
+
+    def test_an_old_one_is_no_news_and_a_fans_is_none(self):
+        said = {"x": et.entries(xml(("Prime Video Türkiye", "Eşref Tek 2. Bölüm Fragmanı", NOW - 9 * 24 * HOUR, "ESREF2aaaaa"),
+                                    ("Dizi Pause", "Eşref Tek 4. Bölüm Fragmanı", NOW - HOUR, "FAN4aaaaaaa")))}
+        self.assertIsNone(et.newest("Eşref Tek", {}, NOW, said=said))
 
 
 class ThroughTheDayTest(unittest.TestCase):

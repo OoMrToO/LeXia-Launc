@@ -104,7 +104,8 @@ def trailers_of(c):
             continue
         # Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
         official = [v for v in res if v.get("official")]
-        res = official or res
+        # Of the same kind the full-size ones first (kullanıcı, 28 Aralık: some films' trailers opened small).
+        res = sorted(official or res, key=lambda v: 0 < (v.get("size") or 0) < 1080)
         for kind in ("Trailer", "Teaser"):
             for v in res:
                 key = v.get("key") or ""
@@ -114,15 +115,15 @@ def trailers_of(c):
                 out.append({"k": key, "n": video_label(v, lang[:2])})
     # A Turkish-dubbed trailer, when there is one, is the main one (the user's wish, 23 Nov 2026).
     out.sort(key=lambda t: 0 if t["n"].startswith("Türkçe dublaj") else 1)
-    # Two trailers of the same kind read the same; number them so the choice is clear.
-    names = [t["n"] for t in out]
-    for t in out:
-        if names.count(t["n"]) > 1:
-            same = [x for x in out if x["n"] == t["n"]]
-            for i, x in enumerate(same):
-                if not x["n"].endswith(")"):
-                    x["n"] = f'{x["n"]} ({i + 1})'
-    return out[:4]
+    return numbered(out[:4])
+
+
+def numbered(out):
+    """Two trailers of the same kind read the same; number them so the choice is clear, in the order they stand."""
+    names = [re.sub(r" \(\d+\)$", "", t["n"]) for t in out]
+    for i, (t, n) in enumerate(zip(out, names)):
+        t["n"] = f"{n} ({names[:i + 1].count(n)})" if names.count(n) > 1 else n
+    return out
 
 
 def trailer_of(c):

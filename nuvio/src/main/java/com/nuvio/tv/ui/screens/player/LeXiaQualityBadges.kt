@@ -62,6 +62,7 @@ private fun lookOf(label: String, subtitle: Boolean): LeXiaBadgeLook {
     val l = label.lowercase()
     return when {
         l == "4k" -> LeXiaBadgeLook("screen", "4K", "UHD", Gold)
+        l == "2k" -> LeXiaBadgeLook("screen", "2K", "QHD", Violet)
         l == "1080p" -> LeXiaBadgeLook("screen", "1080p", "FULL HD", Violet)
         l == "720p" -> LeXiaBadgeLook("screen", "720p", "HD", Plain)
         HEIGHT.matches(l) -> LeXiaBadgeLook("screen", label, "", Plain)

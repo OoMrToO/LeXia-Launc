@@ -291,6 +291,16 @@ class TrailerLookTest {
         }
     }
 
+    /** The badge says what plays now, no more (TV photo, 28 Aralık: "720p" was YouTube's own choice). */
+    @Test fun theBadgeSaysWhatPlays() = page(film()) { page ->
+        page.options()
+        for ((told, shown) in listOf("hd720" to listOf("720p", "HD"), "hd1440" to listOf("2K", "QHD"), "hd1080" to listOf("1080p", "FULL HD"), "large" to listOf("480p"))) {
+            page.call("showWebQuality", told)
+            val said = words(page.field("infoMeta")).map { it.text.toString() }
+            assertEquals(told, shown, said.filter { it in setOf("4K", "UHD", "2K", "QHD", "1080p", "FULL HD", "720p", "HD", "480p") })
+        }
+    }
+
     /** The end card: the film's logo as on the home screen, and its facts whole within the card. */
     @Test fun theEndCardHoldsItsWords() {
         val busy = film(logo = logo(3.7f), genres = listOf("Bilim-Kurgu & Fantazi", "Aksiyon & Macera"), provider = "Amazon Prime Video", release = "2020-03-01")

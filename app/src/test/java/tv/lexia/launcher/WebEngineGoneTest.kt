@@ -44,7 +44,7 @@ class WebEngineGoneTest {
         activity.setContentView(stage)
         val web = HeroWeb(activity, stage)
         var failed = 0
-        assertTrue(web.play("AAAAAAAAAA1", 0, false))
+        assertTrue(web.play("AAAAAAAAAA1", 0, false, 1080))
         web.onError = { failed++ }
         val view = web.view!!
         assertEquals(1, stage.childCount)
@@ -58,7 +58,7 @@ class WebEngineGoneTest {
         idle()
         assertEquals("the trailer counts as failed (the page goes on with its picture)", 1, failed)
         // The next trailer makes a new player.
-        assertTrue(web.play("AAAAAAAAAA2", 0, false))
+        assertTrue(web.play("AAAAAAAAAA2", 0, false, 1080))
         assertNotSame(view, web.view)
         assertFalse(activity.isFinishing)
 

@@ -5,8 +5,8 @@ name: Episode trailers
 # work; nothing is saved or published when none came.
 on:
   schedule:
-    # Twice an hour, all day ("Bir daha da geç kalınmasın", 28 Aralık): GitHub starts them late, by hours at times, and
-    # skips some; many turns make up for it.
+    # Twice an hour, all day ("Bir daha da geç kalınmasın", 28 Aralık). GitHub starts them hours late or not at all, so
+    # each look starts the next one itself (`again`); these only set it going when that chain broke.
     - cron: "13,43 * * * *"
   workflow_dispatch:
 
@@ -50,3 +50,24 @@ jobs:
     if: needs.look.outputs.new == 'true'
     uses: ./.github/workflows/publish.yml
     secrets: inherit
+
+  # The next look, half an hour on (two hours in the night, 01-07 in Türkiye). One chain only: the group above lets one
+  # run at a time and keeps one waiting.
+  again:
+    needs: [look, publish]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hour=$(TZ=Europe/Istanbul date +%-H)
+          if [ "$hour" -ge 1 ] && [ "$hour" -lt 7 ]; then sleep 7200; else sleep 1700; fi
+          for i in 1 2 3; do
+            if gh workflow run trailers.yml --repo "$GITHUB_REPOSITORY" --ref main; then exit 0; fi
+            sleep 20
+          done
+          echo "::warning::Sıradaki tur başlatılamadı; saatli tur başlatır."

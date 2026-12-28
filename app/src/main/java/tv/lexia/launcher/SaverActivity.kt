@@ -52,7 +52,6 @@ class SaverActivity : Activity() {
     private var turns = 0
     /** Films passed over in a row, their pictures not to be had. */
     private var missed = 0
-    private var trailersUntil = 0L
     /** Fragman sesi "Ses tuşuyla": the volume keys are the trailer's, not the TV's. */
     private val soundKeys = SaverSoundKeys()
     private val tr = Locale("tr", "TR")
@@ -92,12 +91,8 @@ class SaverActivity : Activity() {
         stage.addView(shade, FrameLayout.LayoutParams(-1, -1))
         // Light mode by choice or after crashes; not only because a page was measured heavy (17 Aralık).
         val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity") || intent.getBooleanExtra(STILL, false)
-        val lasts = if (noTrailers) 0L else SaverTurn.lasts(prefs.saverStyle, 30 * 60_000L)
         turn = if (prefs.saverStyle == "mix") SaverTurn() else null
-        trailer = if (lasts > 0) HeroTrailer(this, film).also { t ->
-            // Full screen: 2K on a 4K screen, else 1080p; a size down when the TV stutters.
-            t.height = HeroTrailer.fullScreen(this)
-            t.onStutter = { t.stepDown() }
+        trailer = if (!noTrailers && SaverTurn.plays(prefs.saverStyle)) HeroTrailer(this, film).also { t ->
             t.sound = prefs.saverSound == 2
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1
@@ -142,7 +137,6 @@ class SaverActivity : Activity() {
                 if (other != null) t.start(other) else onTrailerDone()
             }
         } else null
-        trailersUntil = if (trailer != null) System.currentTimeMillis() + lasts else 0L
         layer = wordsBlock()
         stage.addView(layer, FrameLayout.LayoutParams(-1, -1))
         captions = androidx.media3.ui.SubtitleView(this)
@@ -271,8 +265,8 @@ class SaverActivity : Activity() {
         return c
     }
 
-    /** Trailers are playing now (the marathon's time, and their turn). */
-    private fun trailersNow() = System.currentTimeMillis() < trailersUntil && turn?.trailers != false
+    /** Trailers are playing now (theirs is the chosen look, and it is their turn). */
+    private fun trailersNow() = trailer != null && turn?.trailers != false
 
     /** The film shown for place [i]; while trailers play, one whose trailer comes. */
     private fun place(i: Int): Int {

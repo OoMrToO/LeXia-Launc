@@ -78,8 +78,6 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
     var quality = ""
         private set
 
-    val shrink: Float get() = HeroWeb.shrink
-
     /** Where the trailer is, in seconds, as last reported. */
     var at = 0
         private set
@@ -147,11 +145,6 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         return w
     }
 
-    private fun size(w: WebView) = fit(w, stage)
-
-    /** Counts late frames for the first 20 seconds of a trailer. */
-    fun watchFrames() = watch(stage)
-
     /** The web engine went away under the page: forget the view, tell the trailer it failed. */
     private fun gone(w: WebView) {
         try { stage.removeView(w) } catch (_: Throwable) {}
@@ -177,8 +170,11 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         if (failed != null) stage.post(failed)
     }
 
-    /** Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them. False without a web view. */
-    fun play(id: String, startSec: Int, subtitles: Boolean): Boolean {
+    /**
+     * Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them; [height]: how
+     * sharp ([TubeInside.sharpness]). False without a web view.
+     */
+    fun play(id: String, startSec: Int, subtitles: Boolean, height: Int): Boolean {
         stage.removeCallbacks(idleRelease)
         // The engine went twice in a short while: the picture alone, until it has rested.
         if (System.currentTimeMillis() < restUntil) return false
@@ -189,18 +185,17 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         at = startSec
         quality = ""
         coming = false
-        size(w)
         w.animate().cancel()
         w.alpha = 0f
-        w.scaleX = maxOf(1f, shrink); w.scaleY = maxOf(1f, shrink)
+        w.scaleX = 1f; w.scaleY = 1f
         w.visibility = View.VISIBLE
         if (loaded) {
-            w.evaluateJavascript("subsOn=$subtitles;go('$key',$startSec)", null)
+            w.evaluateJavascript("subsOn=$subtitles;sharp('${TubeInside.sharpness(height)}');go('$key',$startSec)", null)
             // The same trailer again in the same player: YouTube does not tell it twice.
             tube?.told(key)?.let { facts -> stage.post { onTrailer?.invoke(key, facts) } }
             return true
         }
-        load(w, "{v:'$key',s:$startSec}", subtitles)
+        load(w, "{v:'$key',s:$startSec}", subtitles, TubeInside.sharpness(height))
         return true
     }
 
@@ -208,15 +203,14 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
     fun prepare() {
         if (loaded || System.currentTimeMillis() < restUntil) return
         val w = ensure() ?: return
-        size(w)
         w.alpha = 0f
-        load(w, "null", false)
+        load(w, "null", false, "")
         stage.removeCallbacks(idleRelease)
         stage.postDelayed(idleRelease, IDLE_MS)
     }
 
     /** The page itself; [want]: the trailer to start with, in its script's words. */
-    private fun load(w: WebView, want: String, subtitles: Boolean) {
+    private fun load(w: WebView, want: String, subtitles: Boolean, sharpness: String) {
         loaded = true
         ready = false
         loadedAt = System.currentTimeMillis()
@@ -229,6 +223,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             var subsOn=$subtitles,want=$want;
             ${SUBS_JS}
             ${TubeInside.PAGE_JS}
+            sharp('$sharpness');
             ${FLOW_JS}
             ${TrailerTrim.JS}
             ${PAGE_JS}
@@ -256,7 +251,6 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         onWait = null
         onTrailer = null
         onLine = null
-        unwatch()
         w.evaluateJavascript("halt()", null)
         w.animate().cancel()
         if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { w.visibility = View.INVISIBLE }.start()
@@ -278,8 +272,6 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
     }
 
     companion object {
-        private const val LATE_FRAMES = 30
-
         /** The web player waits this long for the next trailer. */
         private const val IDLE_MS = 45_000L
 
@@ -433,64 +425,6 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             // The viewer's own pause while it waits: it stands where it stuck.
             function lexiaPause(p){flFree(p);flHeld=true;try{p.pauseVideo();lexiaJump(p,flAt);}catch(x){}flLoudAgain(p);flSay('pause');}
             function lexiaReset(p){flFree(p);flOn=false;flMine=false;flGo=null;flWant=null;flHeld=false;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
-
-        /**
-         * How much smaller than its place an embedded player is drawn, then enlarged (1 = full
-         * size). YouTube picks the picture by the player's size: a TV that stutters gets a lighter
-         * picture (720p, then 540p) instead of dropped frames. For the run, on every screen.
-         */
-        @Volatile var shrink = 1f
-            private set
-
-        /** [w] drawn [shrink] times smaller than [parent] and enlarged back to fill it. */
-        fun fit(w: View, parent: View) {
-            val pw = parent.width
-            val ph = parent.height
-            if (shrink <= 1f || pw <= 0 || ph <= 0) {
-                if (w.layoutParams?.width != -1) w.layoutParams = FrameLayout.LayoutParams(-1, -1)
-                w.scaleX = 1f; w.scaleY = 1f
-                return
-            }
-            w.layoutParams = FrameLayout.LayoutParams((pw / shrink).toInt(), (ph / shrink).toInt())
-            w.pivotX = 0f
-            w.pivotY = 0f
-            w.scaleX = shrink
-            w.scaleY = shrink
-        }
-
-        private var lateFrames = 0
-        private var lastFrame = 0L
-        private var watching = false
-        private val frames = object : android.view.Choreographer.FrameCallback {
-            override fun doFrame(now: Long) {
-                if (!watching) return
-                if (lastFrame > 0 && now - lastFrame > 50_000_000L) lateFrames++
-                lastFrame = now
-                if (lateFrames >= LATE_FRAMES && shrink < 2f) {
-                    // Stutters at this size: the next trailers lighter.
-                    shrink = if (shrink < 1.5f) 1.5f else 2f
-                    watching = false
-                    return
-                }
-                android.view.Choreographer.getInstance().postFrameCallback(this)
-            }
-        }
-
-        /** Counts the frames drawn late during the first 20 seconds of an embedded trailer (main thread). */
-        fun watch(any: View) {
-            lateFrames = 0
-            lastFrame = 0L
-            if (watching) return
-            watching = true
-            android.view.Choreographer.getInstance().postFrameCallback(frames)
-            any.postDelayed({ watching = false }, 20_000)
-        }
-
-        /** The trailer is over: what stutters from now on is a page, and no reason for a smaller picture. */
-        private fun unwatch() {
-            watching = false
-            android.view.Choreographer.getInstance().removeFrameCallback(frames)
-        }
 
         @Volatile private var warmed = false
 
