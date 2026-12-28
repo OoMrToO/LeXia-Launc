@@ -110,6 +110,9 @@ class TrailerActivity : Activity() {
         /** The page being opened plays a trailer chosen as it is: not changed for the film's Turkish one. */
         private var pendingChosen = false
 
+        /** The page being opened is for this one, a coming episode's trailer ([openEpisode]); read once. */
+        private var pendingEpisode = ""
+
         /** Opens [t], the trailer of [p]'s coming episode; the series' own trailers stay in its "Fragmanlar" menu. */
         internal fun openEpisode(a: Activity, p: Pick, t: EpisodeTrailers.Found) {
             val mine = ++finding
@@ -120,8 +123,9 @@ class TrailerActivity : Activity() {
                     pendingFilms = listOf(film)
                     carriedFrom = 0
                     pendingChosen = true
+                    pendingEpisode = t.video
                     open(a, t.video, p.title)
-                    if (!Prefs(a).trailerInApp) pendingChosen = false
+                    if (!Prefs(a).trailerInApp) { pendingChosen = false; pendingEpisode = "" }
                 }
             }.apply { isDaemon = true }.start()
         }
@@ -295,6 +299,7 @@ class TrailerActivity : Activity() {
             pendingFilms = emptyList()
             pendingPicture = null
             pendingChosen = false
+            pendingEpisode = ""
             carriedFrom = 0
         }
 
@@ -763,6 +768,8 @@ class TrailerActivity : Activity() {
         if (pendingChosen) films.forEach { switchedFor.add(it.key) }
         else films.firstOrNull { it.trailer == id }?.let { id = bestTrailer(it) }
         pendingChosen = false
+        episodeVideo = pendingEpisode
+        pendingEpisode = ""
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         list = intent.getStringArrayListExtra(EXTRA_LIST)?.filter { ID.matches(it) } ?: emptyList()
         titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: emptyList()
@@ -990,6 +997,8 @@ class TrailerActivity : Activity() {
 
     /** Every trailer failed in LeXia's player: YouTube is not answering it; the embedded player for 15 minutes. */
     private fun webOnly() {
+        // One video that does not open says nothing about the others.
+        if (id == episodeVideo) return
         nativeFailures = 0
         nativeOffUntil = System.currentTimeMillis() + 15 * 60_000L
     }
@@ -2217,6 +2226,13 @@ class TrailerActivity : Activity() {
     /** Trailer keys of the add-on that would not play here: the film's own trailer plays instead. */
     private val addonBad = HashSet<String>()
 
+    /**
+     * The coming episode's trailer this page was opened for, else empty. No other one takes its place when it does not
+     * play here: Eşref Tek's first trailer came up as its 3rd episode's (kullanıcı, 28 Aralık). The embedded player is
+     * tried, then the YouTube app, both with this very video.
+     */
+    private var episodeVideo = ""
+
     /** Trailers that would not play on this page (neither player): not tried again. */
     private val triedBad = HashSet<String>()
 
@@ -2226,6 +2242,7 @@ class TrailerActivity : Activity() {
      * does not skip the film (TV, 25 Kasım). False when the film has nothing else to try.
      */
     private fun tryOtherTrailer(): Boolean {
+        if (id == episodeVideo) return false
         val p = film() ?: return false
         if (done) return false
         triedBad.add(id)

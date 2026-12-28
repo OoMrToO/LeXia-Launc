@@ -182,6 +182,34 @@ class EpisodeTrailersTest {
         assertTrue(told > 0 && System.currentTimeMillis() - told > 3 * day)
     }
 
+    /** 28 Aralık: the episode's trailer plays only on YouTube, and the series' very first one came up in its place. */
+    @Test fun anotherTrailerNeverTakesTheEpisodesPlace() {
+        val blocked = YouTubeStreams::class.java.getDeclaredField("blockedUntil").apply { isAccessible = true }
+        blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
+        try {
+            val p = series("Eşref Tek", trailer = "GENERALaaaa")
+            val from = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
+            TrailerActivity.openEpisode(from, p, EpisodeTrailers.Found("OWN3aaaaaaa", 3, 1, System.currentTimeMillis()))
+            until("the trailer page opens") { shadowOf(from).peekNextStartedActivity() != null }
+            ActivityScenario.launch<TrailerActivity>(shadowOf(from).nextStartedActivity).use { scenario ->
+                var page: TrailerActivity? = null
+                scenario.onActivity { page = it }
+                val a = page!!
+                fun field(name: String) = TrailerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a)
+                until("YouTube's player is there") { field("web") != null }
+                val web = field("web") as android.webkit.WebView
+                shadowOf(web).webChromeClient.onReceivedTitle(web, "e:150")
+                assertEquals("OWN3aaaaaaa", field("id"))
+                // The YouTube app gets this very video.
+                assertTrue(a.isFinishing)
+                val next = shadowOf(a).nextStartedActivity
+                assertTrue("${next?.data}", next?.data.toString().contains("OWN3aaaaaaa"))
+            }
+        } finally {
+            blocked.setLong(YouTubeStreams, 0L)
+        }
+    }
+
     /** What "Fragman" on [p]'s page opens. */
     private fun fragmanOpens(p: Pick): String? {
         EpisodeTrailers.load(list(p))

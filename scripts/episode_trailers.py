@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -100,9 +101,24 @@ def text(v, key):
     return "".join(r.get("text", "") for r in (v.get(key) or {}).get("runs") or [])
 
 
-def newest(title, answer, now):
-    """The trailer of [title]'s latest episode (its last one when it has several), or None."""
-    best = None
+def opens(video):
+    """Whether [video] plays outside YouTube (LeXia's embedded player): makers bar it on some of their uploads, while
+    the platform's own copy of the same trailer plays (Eşref Tek, 28 Aralık). Not answered: taken as playing."""
+    page = urllib.parse.quote(f"https://www.youtube.com/watch?v={video}", safe="")
+    req = urllib.request.Request(f"https://www.youtube.com/oembed?format=json&url={page}", headers={"User-Agent": "LeXia"})
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            return True
+    except urllib.error.HTTPError as e:
+        return e.code not in (401, 403, 404)
+    except Exception:
+        return True
+
+
+def newest(title, answer, now, opens=lambda video: True):
+    """The trailer of [title]'s latest episode (its last one when it has several), or None. Of that episode's, the
+    first that [opens]; when none does, the last one all the same (the TV hands it to the YouTube app)."""
+    found = []
     for v in every(answer, "videoRenderer"):
         name = lower(text(v, "title"))
         m = EPISODE.search(name)
@@ -115,9 +131,10 @@ def newest(title, answer, now):
         if not all_official(title, text(v, "ownerText")):
             continue
         t = {"video": v["videoId"], "episode": int(m.group(1)), "part": int(m.group(2) or 1), "at": now - ago}
-        if best is None or (t["episode"], t["part"], t["at"]) > (best["episode"], best["part"], best["at"]):
-            best = t
-    return best
+        found.append(t)
+    found.sort(key=lambda t: (t["episode"], t["part"], t["at"]), reverse=True)
+    same = [t for t in found if t["episode"] == found[0]["episode"]]
+    return next((t for t in same if opens(t["video"])), same[0] if same else None)
 
 
 def series(d):
@@ -157,7 +174,7 @@ def tmdb(path, **q):
         return json.loads(r.read())
 
 
-def fill(d, now, search=search):
+def fill(d, now, search=search, opens=None):
     """Puts "episode_trailers" in the list [d]; (found, series answered)."""
     def one(item):
         try:
@@ -165,7 +182,7 @@ def fill(d, now, search=search):
         except Exception as e:
             print("  yanıt yok:", item[1], str(e)[:80])
             return None
-        t = newest(item[1], answer, now)
+        t = newest(item[1], answer, now, opens or globals()["opens"])
         return {"id": item[0], "title": item[1], **t} if t else {}
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -297,30 +314,35 @@ def later(new, old):
     return mark(new) > mark(old) or new["at"] > old["at"] + 2 * DAY_MS
 
 
-def merge(old, new):
+def merge(old, new, opens=lambda video: True):
     """(the trailers of the day with the ones that came since, the ones that came). One not found this time stays: a
-    search that does not answer, or answers with less, takes nothing away (the day's list looks at all of them anew)."""
+    search that does not answer, or answers with less, takes nothing away (the day's list looks at all of them anew).
+    One that does not play ([opens]) gives way to another of the same episode."""
     have = {t["id"]: t for t in old}
-    came = [t for t in new if t["id"] not in have or later(t, have[t["id"]])]
+
+    def instead(t, o):
+        return t["video"] != o["video"] and t["episode"] == o["episode"] and (t.get("season") or 0) == (o.get("season") or 0) \
+            and not opens(o["video"]) and opens(t["video"])
+    came = [t for t in new if t["id"] not in have or later(t, have[t["id"]]) or instead(t, have[t["id"]])]
     for t in came:
         have[t["id"]] = t
     return list(have.values()), came
 
 
-def refresh(now, tmdb=tmdb, search=search, pages=promo_pages):
+def refresh(now, tmdb=tmdb, search=search, pages=promo_pages, opens=None):
     """Through the day (kullanıcı, 28 Aralık: Eşref Tek's trailer came in the morning, the list was made in the night
     before): only the trailers are looked for, and pick.json is written only when there is a new one. How many."""
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
     look = {**d, "episode_trailers": []}
-    _, answered = fill(look, now, search)
+    _, answered = fill(look, now, search, opens)
     try:
         fill_foreign(look, now, pages, tmdb)
     except Exception as e:
         print("::warning::Yabancı bölüm tanıtımları alınamadı:", type(e).__name__)
     if not answered:
         print("::warning::Bölüm fragmanları alınamadı; YouTube yanıt vermedi.")
-    all_now, came = merge(d.get("episode_trailers") or [], look["episode_trailers"])
+    all_now, came = merge(d.get("episode_trailers") or [], look["episode_trailers"], opens or globals()["opens"])
     place({"episode_trailers": came}, tmdb)
     print(f"{answered} dizi yanıt aldı, {len(came)} yeni fragman")
     for t in came:
