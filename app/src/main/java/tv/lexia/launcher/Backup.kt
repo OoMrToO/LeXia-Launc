@@ -371,9 +371,11 @@ object Backup {
     fun whole(ctx: Context): Boolean = store(ctx).getBoolean("whole", true)
 
     /** Sends the lists now; true when the site kept them. Never before the ones there were brought back ([bringBack]). */
-    fun upload(ctx: Context): Boolean {
+    fun upload(ctx: Context): Boolean = upload(ctx) { restore(ctx, it) }
+
+    internal fun upload(ctx: Context, bring: (String) -> Came): Boolean {
         val code = code(ctx) ?: return false
-        if (!Prefs(ctx).backupChecked && !bringBack(ctx, code)) return false
+        if (!Prefs(ctx).backupChecked && !bringBack(ctx, code) { bring(code) }) return false
         return send(ctx) { Net.postText("$ENDPOINT?id=${id(code)}", it) }
     }
 

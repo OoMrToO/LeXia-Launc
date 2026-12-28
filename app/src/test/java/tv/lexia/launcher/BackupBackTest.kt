@@ -51,8 +51,8 @@ class BackupBackTest {
 
     @Test fun nothingIsSentBeforeItCameBack() {
         app.getSharedPreferences("lexia_backup", 0).edit().putString("code", code).commit()
-        // Nobody answers here (no such server in a test).
-        assertFalse(Backup.upload(app))
+        // Never the real place: a test that reached it would write there.
+        assertFalse(Backup.upload(app) { Backup.Came.OFFLINE })
         assertEquals(0L, Backup.lastAt(app))
         assertFalse(Prefs(app).backupChecked)
     }
