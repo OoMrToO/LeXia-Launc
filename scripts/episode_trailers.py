@@ -1,7 +1,8 @@
 """Bölüm fragmanları: the newest episode trailer of each Turkish series in pick.json ("episode_trailers").
 
 Turkish channels put a trailer of every coming episode on YouTube; TMDB does not carry them (TV, 22 Aralık:
-"bölüm bölüm fragman veriyorlar, göremiyorum"). Looked for here once a day, so the TV itself asks nothing.
+"bölüm bölüm fragman veriyorlar, göremiyorum"). Looked for here, so the TV itself asks nothing: with the day's list, and
+through the day for the new ones alone (--yeni, trailers.yml).
 Only from official pages: the series' own, its channel's or its maker's (fans upload made-up "2. fragman"s).
 
 Foreign series (kullanıcı, 22 Aralık: "yabancı dizi için de yap", Türkçe altyazıyla): American networks do not put
@@ -12,6 +13,7 @@ import concurrent.futures
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -283,7 +285,60 @@ def place(d, tmdb=tmdb):
     return sum(1 for of in got if of)
 
 
+DAY_MS = 86_400_000
+
+
+def later(new, old):
+    """[new] came out after [old] for the same series: a later trailer of the episode, or a later episode. A channel
+    that starts counting anew ("1. bölüm" of a new season) is told by the day; a day or two is how well that is known."""
+    if new["video"] == old["video"]:
+        return False
+    mark = lambda t: (t.get("season") or 0, t["episode"], t["part"])
+    return mark(new) > mark(old) or new["at"] > old["at"] + 2 * DAY_MS
+
+
+def merge(old, new):
+    """(the trailers of the day with the ones that came since, the ones that came). One not found this time stays: a
+    search that does not answer, or answers with less, takes nothing away (the day's list looks at all of them anew)."""
+    have = {t["id"]: t for t in old}
+    came = [t for t in new if t["id"] not in have or later(t, have[t["id"]])]
+    for t in came:
+        have[t["id"]] = t
+    return list(have.values()), came
+
+
+def refresh(now, tmdb=tmdb, search=search, pages=promo_pages):
+    """Through the day (kullanıcı, 28 Aralık: Eşref Tek's trailer came in the morning, the list was made in the night
+    before): only the trailers are looked for, and pick.json is written only when there is a new one. How many."""
+    with open(PICK, encoding="utf-8") as f:
+        d = json.load(f)
+    look = {**d, "episode_trailers": []}
+    _, answered = fill(look, now, search)
+    try:
+        fill_foreign(look, now, pages, tmdb)
+    except Exception as e:
+        print("::warning::Yabancı bölüm tanıtımları alınamadı:", type(e).__name__)
+    if not answered:
+        print("::warning::Bölüm fragmanları alınamadı; YouTube yanıt vermedi.")
+    all_now, came = merge(d.get("episode_trailers") or [], look["episode_trailers"])
+    place({"episode_trailers": came}, tmdb)
+    print(f"{answered} dizi yanıt aldı, {len(came)} yeni fragman")
+    for t in came:
+        print(f'  {t["title"]}: {t["episode"]}. bölüm, {t["part"]}. fragman, {t["video"]}')
+    if came:
+        d["episode_trailers"] = all_now
+        with open(PICK, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+    return len(came)
+
+
 def main():
+    if "--yeni" in sys.argv[1:]:
+        came = refresh(int(time.time() * 1000))
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"new={'true' if came else 'false'}\n")
+        return
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
     found, answered = fill(d, int(time.time() * 1000))

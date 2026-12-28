@@ -2140,11 +2140,15 @@ class SettingsActivity : Activity() {
             ) { which ->
                 Glass.toast(this, "Yedek aranıyor…")
                 Thread {
-                    val ok = if (which == 0) Backup.restoreSources(this, code) else Backup.restoreNow(this, code)
+                    val came = if (which == 0) Backup.restoreSources(this, code) else Backup.restoreNow(this, code)
                     runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                        val done = if (which == 0) "Kaynaklar geldi" else "Listelerin geri geldi"
-                        Glass.toast(this, if (ok) done else "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)", long = true)
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        Glass.toast(this, when (came) {
+                            Backup.Came.YES -> if (which == 0) "Kaynaklar geldi" else "Listelerin geri geldi"
+                            Backup.Came.NONE -> "Bu kodla yedek bulunamadı (kod yanlış ya da 3 ay kullanılmadığı için silinmiş)"
+                            Backup.Came.OFFLINE -> "Yedeğe ulaşılamadı; internet bağlantısını kontrol edip yeniden dene"
+                            Backup.Came.BROKEN -> "Yedek bulundu ama okunamadı; biraz sonra yeniden dene"
+                        }, long = true)
                         render(focusedRow(), false)
                     }
                 }.start()

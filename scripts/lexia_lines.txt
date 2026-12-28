@@ -51,6 +51,7 @@ cached.copy(expiresAtMs = minOf(cached.expiresAtMs, System.currentTimeMillis() +
 com.nuvio.tv.LeXiaSoundCharacter.chain(gainAudioProcessor, nightModeAudioProcessor)
 com.nuvio.tv.LeXiaPlaybackSecurity.walk(url, headers)
 com.nuvio.tv.LeXiaResume.startAt(resolvePendingInitialResumePosition(), _uiState.value.pendingSeekPosition)
+.setTargetBufferBytes(com.nuvio.tv.LeXiaFilmMemory.bytes(context, parallelOverheadMb))
 
 [ui/screens/player/PlayerRuntimeControllerMpv.kt]
 com.nuvio.tv.LeXiaPlaybackSecurity.walked(currentStreamUrl, currentHeaders)

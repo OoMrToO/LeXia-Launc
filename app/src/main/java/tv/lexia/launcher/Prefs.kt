@@ -497,7 +497,7 @@ class Prefs(ctx: Context) {
             for ((k, t) in v.entries.toList().takeLast(30)) o.put(k, t)
             putStr("trailerAt", o.toString())
         }
-    /** A fresh install already looked for a backup to bring back (see [Backup.sync]). */
+    /** The backup was brought back on a fresh install, or there was none; until then nothing is sent over it (see [Backup.bringBack]). */
     var backupChecked: Boolean get() = bool("backupChecked", false); set(v) = putBool("backupChecked", v)
     /** When the Nuvio repositories were last refreshed by themselves (Housekeeping). */
     var reposRefreshedAt: Long get() = p.getLong("reposAt", 0L); set(v) = p.edit().putLong("reposAt", v).apply()

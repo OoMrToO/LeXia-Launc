@@ -8,6 +8,7 @@ on:
     paths:
       - "scripts/pick.py"
       - "scripts/facts.py"
+      - "scripts/episode_trailers.py"
       - ".github/workflows/list-check.yml"
 
 permissions:
@@ -18,6 +19,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What the look through the day finds now, beside the list as it is.
+  trailers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/episode_trailers.py --yeni
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
   list:
     runs-on: ubuntu-latest
     steps:

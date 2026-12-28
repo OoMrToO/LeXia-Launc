@@ -61,6 +61,15 @@ class App : Application() {
         } catch (_: Throwable) {
         }
         Unplugged.init(this)
+        // Switched off by hand: a sleep timer still running was for this evening.
+        try {
+            val r = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context, i: android.content.Intent) = Sleep.screenOff()
+            }
+            val f = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_NOT_EXPORTED) else registerReceiver(r, f)
+        } catch (_: Throwable) {
+        }
         // Why LeXia closed last time (a native crash or a frozen page never reaches the handler below).
         ExitReason.read(this)
         // Before anything goes online: the DNS chosen in Ayarlar › Hız ve bakım.
@@ -95,6 +104,8 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: android.app.Activity) {
                 Guard.page = a.javaClass.simpleName
+                Perf.later("page-note") { ExitReason.note(app, Guard.page) }
+                if (a is com.nuvio.tv.LeXiaPlayerActivity) FilmRoom.opened(a)
                 Glass.front(a)
                 // Also light where this TV draws the page slowly (Smooth measures it while it is used).
                 Smooth.dress(a, Guard.page)
