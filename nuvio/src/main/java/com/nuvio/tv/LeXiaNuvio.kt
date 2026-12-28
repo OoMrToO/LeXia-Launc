@@ -146,6 +146,11 @@ object LeXiaNuvio {
     var pausedAt = 0L
         private set
 
+    /** When the searches last went on again (uptime): the providers a pause stopped are asked anew from then. */
+    @Volatile
+    var resumedAt = 0L
+        private set
+
     /** The searches wait now ([pauseSearches]). */
     @Volatile
     var searchesPaused = false
@@ -153,6 +158,7 @@ object LeXiaNuvio {
 
     fun pauseSearches(context: Context, paused: Boolean) {
         if (paused) pausedAt = System.currentTimeMillis()
+        else if (searchesPaused) resumedAt = android.os.SystemClock.uptimeMillis()
         searchesPaused = paused
         try { streamRepository(context).setLocalPluginSearchPaused(paused) } catch (_: Exception) {}
     }

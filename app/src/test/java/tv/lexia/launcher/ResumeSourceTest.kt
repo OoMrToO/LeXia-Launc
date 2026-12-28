@@ -91,14 +91,20 @@ class ResumeSourceTest {
             override fun getStreamsFromAllAddons(
                 type: String, videoId: String, season: Int?, episode: Int?, forceRefresh: Boolean,
                 priorityBingeGroup: String?, preferredPluginOnly: Boolean, continuePluginOnly: Boolean
-            ): Flow<NetworkResult<List<AddonStreams>>> = found.takeWhile { it != null }.map { all ->
-                NetworkResult.Success(all!!.groupBy { it.addonName }.map { (site, of) -> AddonStreams(site, null, of) })
+            ): Flow<NetworkResult<List<AddonStreams>>> {
+                anew += forceRefresh
+                return found.takeWhile { it != null }.map { all ->
+                    NetworkResult.Success(all!!.groupBy { it.addonName }.map { (site, of) -> AddonStreams(site, null, of) })
+                }
             }
             override suspend fun getCachedStreamsFromAllAddons(type: String, videoId: String, season: Int?, episode: Int?): List<AddonStreams>? = null
             override suspend fun getStreamsFromAddon(addon: Addon, type: String, videoId: String): NetworkResult<List<Stream>> =
                 NetworkResult.Success(emptyList())
         }
     }
+
+    /** Each search: whether it was made anew, not joined to the one before. */
+    private val anew = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
 
     /** The next test in this JVM searches for itself. */
     private val before = LeXiaNuvio.streams
@@ -220,6 +226,22 @@ class ResumeSourceTest {
                     .putExtra(LeXiaPlayerActivity.RESULT_STALLS, stalls)
                     .putExtra(LeXiaPlayerActivity.RESULT_STALL_MS, waited))
             settle()
+        }
+
+        fun <T> its(name: String): T {
+            @Suppress("UNCHECKED_CAST")
+            return field(name) as T
+        }
+
+        fun press(key: Int) {
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+        }
+
+        /** The player comes back: its source would not open. */
+        fun wouldNotOpen() {
+            MediaSourcePickerActivity::class.java.getDeclaredMethod("onActivityResult", Int::class.java, Int::class.java, Intent::class.java)
+                .apply { isAccessible = true }.invoke(activity, 41, PlayerActivity.RESULT_FAILED, Intent())
         }
 
         fun says(text: String): Boolean {
@@ -680,5 +702,157 @@ class ResumeSourceTest {
         }
         assertEquals(b, memory.lastPlayed("$key:1:2")!!.url)
         assertEquals(a, memory.lastPlayed(key)!!.url)
+    }
+
+    // ---------- 28 Aralık: the page's speed and its keys ----------
+
+    private fun kept(site: String, address: String) = MediaStream(site, "$site - 1080p", "Deneme Filmi dublaj", address, emptyMap(), emptyList())
+
+    /** SiteA and SiteC have answered in two seconds until now, both with dubbed copies. */
+    private fun known() {
+        repeat(SourceMemory.ANSWER_SEARCHES) { memory.answered("tt1$it", setOf("SiteA", "SiteC")) }
+        repeat(4) { memory.addonsAnswered(mapOf("SiteA" to Triple(2_000L, 3, true), "SiteC" to Triple(2_000L, 1, true))) }
+        // The page's clock starts again with each test; so does what is counted by it.
+        LeXiaNuvio.pauseSearches(app, true)
+        LeXiaNuvio.pauseSearches(app, false)
+    }
+
+    private fun Page.sinceTheFirst() = android.os.SystemClock.uptimeMillis() - its<Long>("firstAt")
+
+    /** An add-on that finds nothing never says so: the film stood seven seconds more for it. */
+    @Test fun anAddonThatFindsNothingIsNotWaitedForLong() {
+        known()
+        val a = opens()
+        search(source("SiteA", a))
+        resume {
+            assertEquals(a, started(pace = 2))
+            assertTrue("${sinceTheFirst()} ms", sinceTheFirst() <= 3_200)
+        }
+    }
+
+    /** Türkçe dublaj first: with only the original there, a dubbed copy that is a little late is still waited for. */
+    @Test fun aLateDubbedCopyIsStillWaitedFor() {
+        known()
+        val c = opens()
+        val original = source("SiteA", opens(), sound = "altyazılı")
+        search(original)
+        resume {
+            has(1)
+            staysPut(4_000 - sinceTheFirst(), pace = 2)
+            search(original, source("SiteC", c))
+            assertEquals(c, started(pace = 2))
+        }
+    }
+
+    /** The better of the two refuses, the other is slow: not the one that refused. */
+    @Test fun theOneThatRefusedDoesNotWinTheRace() {
+        repeat(3) { memory.played("SiteA") }
+        val b = opens(afterMs = 4_000)
+        search(source("SiteA", gone()), source("SiteB", b), over = true)
+        resume { assertEquals(b, started(pace = 1)) }
+    }
+
+    /** "Devam et" with a quick, proven site at hand: both were opened, one player on the other. */
+    @Test fun devamEtOpensOnePlayer() {
+        val a = opens()
+        repeat(3) { memory.played("SiteB") }
+        memory.started("SiteB", 1_000)
+        left("SiteA", a)
+        memory.keep(key, listOf(kept("SiteB", opens())))
+        resume {
+            assertEquals(a, started())
+            has(1)
+            staysPut(8_000)
+        }
+    }
+
+    /** Its source would not open and the others take their time: the film still starts by itself. */
+    @Test fun whatComesLateStillStarts() {
+        val b = opens()
+        left("SiteA", opens())
+        resume {
+            started()
+            wouldNotOpen()
+            staysPut(20_000)
+            assertNull("not a dark page all this while", its<View?>("curtain"))
+            search(source("SiteB", b))
+            assertEquals(b, started())
+        }
+    }
+
+    @Test fun louderIsNoChoosing() {
+        val a = opens()
+        search(source("SiteA", a))
+        resume {
+            has(1)
+            press(KeyEvent.KEYCODE_VOLUME_UP)
+            press(KeyEvent.KEYCODE_VOLUME_MUTE)
+            assertEquals(a, started())
+        }
+    }
+
+    /** "En hızlı kaynak seçiliyor…": a key still means the viewer chooses. */
+    @Test fun aKeyEndsTheRace() {
+        search(source("SiteA", opens(afterMs = 1_500)), source("SiteB", opens(afterMs = 1_500)), over = true)
+        resume {
+            comesToSay("En hızlı kaynak seçiliyor…")
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            staysPut(4_000, pace = 1)
+            assertTrue(says("Bir kaynak seç"))
+        }
+    }
+
+    /** Looked for again after nothing opened: really asked again, and what would not open does not start again. */
+    @Test fun lookedForAgainIsAskedAgain() {
+        val a = opens()
+        val b = opens()
+        search(source("SiteA", a), over = true)
+        resume {
+            assertEquals(a, started())
+            newSearch()
+            search(source("SiteA", a), source("SiteB", b), over = true)
+            wouldNotOpen()
+            assertEquals(b, started())
+        }
+        assertEquals(listOf(false, true), anew.toList())
+    }
+
+    private fun age(minutes: Int) = File(app.cacheDir, "sources").listFiles()!!.maxBy { it.lastModified() }.let { f ->
+        val o = JSONObject(f.readText())
+        val at = System.currentTimeMillis() - minutes * min
+        val all = o.getJSONArray("streams")
+        for (i in 0 until all.length()) all.getJSONObject(i).put("at", at)
+        f.writeText(o.put("at", at).toString())
+    }
+
+    /** Kept three hours, whatever is written of the others meanwhile. */
+    @Test fun anOldAddressDoesNotBecomeNew() {
+        memory.keep(key, listOf(kept("SiteA", "http://x/1"), kept("SiteB", "http://x/2"), kept("SiteC", "http://x/3")))
+        age(170)
+        memory.drop(key, "http://x/1")
+        memory.keep(key, listOf(kept("SiteB", "http://x/2"), kept("SiteC", "http://x/3"), kept("SiteD", "http://x/4")), old = setOf("http://x/2"))
+        assertEquals(3, memory.kept(key).size)
+        val f = File(app.cacheDir, "sources").listFiles()!!.maxBy { it.lastModified() }
+        val all = JSONObject(f.readText()).getJSONArray("streams")
+        val ages = (0 until all.length()).map { (System.currentTimeMillis() - all.getJSONObject(it).getLong("at")) / min }
+        assertEquals(listOf(170L, 0L, 0L), ages)
+        // Kept by the LeXia before: as old as its file.
+        f.writeText(JSONObject().put("at", System.currentTimeMillis() - 181 * min).put("streams", all).toString())
+        assertEquals(0, memory.kept(key).size)
+    }
+
+    /** The site answered with a new address: the old one is gone, from the list and from what is kept. */
+    @Test fun aNewAddressTakesTheOldOnesPlace() {
+        Prefs(app).playAutoSource = false
+        val fresh = opens()
+        memory.keep(key, listOf(kept("SiteA", opens()), kept("SiteB", "http://127.0.0.1:9/b.mp4")))
+        search(source("SiteA", fresh), over = true)
+        resume {
+            comesToSay("Bir kaynak seç")
+            val urls = its<List<MediaStream>>("streams").map { it.url }
+            assertEquals(setOf(fresh, "http://127.0.0.1:9/b.mp4"), urls.toSet())
+            settle()
+            assertEquals(urls.toSet(), memory.kept(key).map { it.url }.toSet())
+        }
     }
 }

@@ -399,11 +399,17 @@ internal class SourceMemory(context: Context) {
         )
     }
 
-    fun keep(key: String, streams: List<MediaStream>) {
+    /**
+     * [streams] are [key]'s sources now. The addresses in [old] were kept before and not found again: they stay as
+     * old as they are (28 Aralık: every visit made them new again, and they were offered long after they had expired).
+     */
+    fun keep(key: String, streams: List<MediaStream>, old: Set<String> = emptySet()) {
         if (key.isBlank() || streams.isEmpty()) return
         TrMarks.note(app, key, streams)
+        val now = System.currentTimeMillis()
+        val before = if (old.isEmpty()) emptyMap() else keptWithAge(key).associate { (s, at) -> s.url to at }
         val list = JSONArray()
-        streams.take(MAX_KEPT).forEach { list.put(toJson(it)) }
+        streams.take(MAX_KEPT).forEach { list.put(toJson(it).put("at", if (it.url in old) before[it.url] ?: now else now)) }
         try {
             fileOf(key).writeText(JSONObject().put("at", System.currentTimeMillis()).put("streams", list).toString())
         } catch (_: Exception) {
@@ -411,16 +417,26 @@ internal class SourceMemory(context: Context) {
     }
 
     /** The sources kept for [key], if found less than [KEEP_MS] ago. */
-    fun kept(key: String): List<MediaStream> {
+    fun kept(key: String): List<MediaStream> = keptWithAge(key).map { it.first }
+
+    /** [kept], each with when it was found. */
+    private fun keptWithAge(key: String): List<Pair<MediaStream, Long>> {
         if (key.isBlank()) return emptyList()
         val o = try {
             JSONObject(fileOf(key).readText())
         } catch (e: Exception) {
             return emptyList()
         }
-        if (System.currentTimeMillis() - o.optLong("at") > KEEP_MS) return emptyList()
+        val written = o.optLong("at")
+        val now = System.currentTimeMillis()
+        if (now - written > KEEP_MS) return emptyList()
         val list = o.optJSONArray("streams") ?: return emptyList()
-        return (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { fromJson(it) } }
+        return (0 until list.length()).mapNotNull { i ->
+            val s = list.optJSONObject(i) ?: return@mapNotNull null
+            // (Kept by an older LeXia: all as old as the file.)
+            val at = s.optLong("at", written)
+            if (now - at > KEEP_MS) null else fromJson(s)?.let { it to at }
+        }
     }
 
     // ---------- The source a film or episode last played from ----------
@@ -484,7 +500,7 @@ internal class SourceMemory(context: Context) {
     /** A kept source would not play: it is dropped, the rest stay. */
     fun drop(key: String, url: String) {
         val rest = kept(key).filter { it.url != url }
-        if (rest.isEmpty()) fileOf(key).delete() else keep(key, rest)
+        if (rest.isEmpty()) fileOf(key).delete() else keep(key, rest, old = rest.mapTo(HashSet()) { it.url })
     }
 
     // ---------- Each add-on's record (karne, 10 Aralık) ----------
@@ -493,6 +509,13 @@ internal class SourceMemory(context: Context) {
     class AddonRecord(val searches: Int, val found: Int, val dubbed: Int, val avgMs: Long) {
         /** It usually keeps the viewer waiting: not waited for once other sources are on the page. */
         val slow: Boolean get() = searches >= 3 && avgMs > SLOW_ADDON_MS
+
+        /**
+         * How long it is waited for before it is taken to have nothing (it does not say so itself): half as long
+         * again as it usually takes; three times when what is there does not have the wanted sound ([patient]).
+         */
+        fun patienceMs(patient: Boolean): Long =
+            if (patient) (avgMs * 3).coerceIn(5_000L, SLOW_ADDON_MS) else (avgMs * 3 / 2).coerceIn(1_500L, SLOW_ADDON_MS)
     }
 
     /**
