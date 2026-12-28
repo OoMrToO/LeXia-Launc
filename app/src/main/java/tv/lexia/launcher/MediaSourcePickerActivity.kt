@@ -86,6 +86,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val RETRY_PAUSE_MS = 900L
         /** ":season:episode" at the end of an episode's id. */
         private val EPISODE_END = Regex(":(\\d+):(\\d+)$")
+        /** [com.nuvio.tv.LeXiaRescue.at]. */
+        private val EPISODE_AT = Regex("(\\d+):(\\d+)")
 
         /** [resumeEpisode] ("tt…:2:5"): a series opens straight on that episode's sources. */
         fun open(activity: Activity, film: Pick, resumeEpisode: String = "") {
@@ -145,14 +147,9 @@ class MediaSourcePickerActivity : Activity() {
      */
     private fun left(s: Session, key: String, now: LeXiaLeft) {
         val app = applicationContext
-        val there = MediaStream(now.addonName, now.name, "", now.url, now.headers, emptyList())
+        val there = MediaStream(now.addonName, now.name, now.description.take(400), now.url, now.headers, emptyList())
         if (key == s.key) {
-            val all = streams + heldPart.orEmpty()
-            s.stream = if (!now.changed) s.first
-                else all.firstOrNull { it.url == now.url }
-                    // Its own list looked again (after a quarter of an hour): the same source, a new address.
-                    ?: all.firstOrNull { it.addonName == now.addonName && it.name == now.name.take(120) }?.copy(url = now.url, headers = now.headers)
-                    ?: there
+            s.stream = if (!now.changed) s.first else known(now.url, now.addonName, now.name)?.let { if (it.url == now.url) it else it.copy(url = now.url, headers = now.headers) } ?: there
             // The player tells of it only once its picture came.
             s.seen = true
         }
@@ -174,6 +171,14 @@ class MediaSourcePickerActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    /** A source of this page (or of the episode gone on to) by what the player calls it. */
+    private fun known(url: String, addonName: String, name: String): MediaStream? {
+        val all = streams + heldPart.orEmpty() + lent
+        return all.firstOrNull { it.url == url }
+            // Its own list looked again (after a quarter of an hour): the same source, a new address.
+            ?: all.firstOrNull { it.addonName == addonName && it.name == name.take(120) }
     }
 
     /** A minute of it was watched (or all of it): İzlediklerim and the taste learn it, once per opening. */
@@ -273,6 +278,12 @@ class MediaSourcePickerActivity : Activity() {
     /** The key that took the curtain down: its release is not passed on. */
     private var curtainKey = -1
     @Volatile private var playing: MediaStream? = null
+    /** What the player is on by now, when it is not [playing] any more: chosen in there, or by LeXia's rescue, or the next episode's (28 Aralık). */
+    @Volatile private var onNow: MediaStream? = null
+    /** The sources of the episode the player went on to, lent to it by [rescueOptions]. */
+    @Volatile private var lent: List<MediaStream> = emptyList()
+    /** A source that would not open in the episode searched for next ([search] forgets the ones before): its address and why. */
+    private var failedThere: Pair<String, String>? = null
     /** The next [play] is the viewer's own choice on this page (a card pressed), not LeXia's. */
     private var byHand = false
     /** The source playing now was the viewer's own choice: the player does not replace it by itself ([com.nuvio.tv.LeXiaRescue]). */
@@ -1250,6 +1261,8 @@ class MediaSourcePickerActivity : Activity() {
         addonSubtitles = emptyList()
         // Looked for again because they would not open: the very same addresses are not tried again by themselves.
         if (!anew) { failed.clear(); lastFailure = "" }
+        failedThere?.let { (url, why) -> failed[url] = why; lastFailure = why }
+        failedThere = null
         lastFailedFile = null
         autoRetries = 0
         resumeChain = false
@@ -1593,7 +1606,8 @@ class MediaSourcePickerActivity : Activity() {
                 worker.execute {
                     val why = try { whyNothing() } catch (_: Exception) { "Kurulu eklentiler bu yapım için oynatılabilir bir kaynak vermedi." }
                     runOnUiThread {
-                        if (asked != generation || isFinishing || isDestroyed) return@runOnUiThread
+                        // (One may have come meanwhile: the list stands there.)
+                        if (asked != generation || isFinishing || isDestroyed || streams.isNotEmpty()) return@runOnUiThread
                         showMessage(heading, why)
                         if (film.isSeries) addBackToEpisodes()
                     }
@@ -1948,6 +1962,8 @@ class MediaSourcePickerActivity : Activity() {
         if (playingByHand) intent.putExtra(LeXiaPlayerActivity.EXTRA_RESCUE, LeXiaPlayerActivity.RESCUE_MANUAL)
         watchdog(intent, stream)
         playing = stream
+        onNow = null
+        lent = emptyList()
         focusedUrl = stream.url
         startActivityForResult(intent, REQUEST_PLAY)
     }
@@ -2012,7 +2028,13 @@ class MediaSourcePickerActivity : Activity() {
                 return over
             }
             override fun finished(key: String) = finished(local(key))
-            private fun site(url: String): String? = ((streams + heldPart.orEmpty()).firstOrNull { it.url == url } ?: playing?.takeIf { it.url == url })?.let { siteOf(it) }
+            private fun of(url: String): MediaStream? =
+                (streams + heldPart.orEmpty() + lent).firstOrNull { it.url == url } ?: listOfNotNull(onNow, playing).firstOrNull { it.url == url }
+            private fun site(url: String): String? = of(url)?.let { siteOf(it) }
+            override fun subtitleDelayMs(url: String): Int? = of(url)?.let { memory.usualSubtitleDelay(sourceName(it)) }
+            override fun plays(now: LeXiaLeft) {
+                onNow = if (!now.changed) null else known(now.url, now.addonName, now.name)?.let { if (it.url == now.url) it else it.copy(url = now.url) } ?: MediaStream(now.addonName, now.name, now.description.take(400), now.url, now.headers, emptyList())
+            }
             override fun soundDelayMs(url: String): Int? = site(url)?.let { store.soundDelayMs(watchKey, it) }
             override fun louderDb(): Int = store.louderDb(watchKey)
             override fun keepSound(url: String, delayMs: Int?, louderDb: Int?) {
@@ -2084,6 +2106,8 @@ class MediaSourcePickerActivity : Activity() {
         if (playingByHand) intent.putExtra(LeXiaPlayerActivity.EXTRA_RESCUE, LeXiaPlayerActivity.RESCUE_MANUAL)
         watchdog(intent, stream)
         playing = stream
+        onNow = null
+        lent = emptyList()
         focusedUrl = stream.url
         startActivityForResult(intent, REQUEST_PLAY)
     }
@@ -2099,20 +2123,34 @@ class MediaSourcePickerActivity : Activity() {
      */
     private val rescueOptions: (String, Set<String>) -> List<com.nuvio.tv.LeXiaRescue.Option> = { current, tried ->
         val task = java.util.concurrent.FutureTask {
-            Triple((streams + heldPart.orEmpty()).distinctBy { it.url }, HashSet(failed.keys), playing)
+            Triple(elsewhere(), HashSet(failed.keys), (streams + heldPart.orEmpty()).distinctBy { it.url } to (onNow ?: playing))
         }
         runOnUiThread(task)
-        val (all, broken, now) = try { task.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { Triple(emptyList(), emptySet<String>(), null) }
+        val (there, broken, here) = try { task.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { Triple(null, emptySet<String>(), emptyList<MediaStream>() to null) }
+        // Gone on to another episode in the player: only that one's own sources ([nextSoon] kept them).
+        val all = if (there == null) here.first else memory.kept(there).also { lent = it }
+        val on = here.second
         val pool = all.filter {
             it.url.startsWith("http") && it.infoHash.isBlank() && it.url != current && it.url !in tried && it.url !in broken
         }
-        rescueChoices(ranked(pool), now).take(6).map { s ->
+        rescueChoices(ranked(pool), on).take(6).map { s ->
             com.nuvio.tv.LeXiaRescue.Option(
                 url = s.url, headers = s.headers, name = s.name, addonName = s.addonName,
                 description = s.description, sizeBytes = s.sizeBytes, fileName = s.fileName
             )
         }
     }
+
+    /** The id of the episode the player went on to by itself; null while it is on the one it was opened with. */
+    private fun elsewhere(): String? {
+        if (!film.isSeries) return null
+        val at = EPISODE_AT.matchEntire(com.nuvio.tv.LeXiaRescue.at)?.groupValues?.let { it[1].toInt() to it[2].toInt() } ?: return null
+        val opened = episodes.getOrNull(episodeIndex)?.let { it.season to it.episode } ?: (typedSeason to typedEpisode)
+        return if (at == opened) null else episodeId(at.first, at.second)
+    }
+
+    private fun episodeId(s: Int, e: Int) = episodes.firstOrNull { it.season == s && it.episode == e }?.id
+        ?: "${imdb.ifBlank { "tmdb:${film.id}" }}:$s:$e"
 
     /** The player's own list of sources: named, marked and ordered as on this page. */
     private val playerSources: (List<com.nuvio.tv.LeXiaSources.Given>) -> List<com.nuvio.tv.LeXiaSources.Row> = { given ->
@@ -2122,7 +2160,7 @@ class MediaSourcePickerActivity : Activity() {
         }
         // (With a favourite site only its own are ranked: the rest come after them, none is left out.)
         // Near the source playing now: the next episode comes from the same site when it is as good.
-        val order = playing?.let { ranked(pool, signature(it)) } ?: ranked(pool)
+        val order = (onNow ?: playing)?.let { ranked(pool, signature(it)) } ?: ranked(pool)
         val there = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaStream, Boolean>()).apply { addAll(order) }
         (order + pool.filter { it !in there }).map { s -> com.nuvio.tv.LeXiaSources.Row(at.getValue(s), sourceName(s), s.tags.words(film.turkishMade), s.tags.sizeName) }
     }
@@ -2142,14 +2180,22 @@ class MediaSourcePickerActivity : Activity() {
     }
 
     private fun rescued(url: String, ok: Boolean, reason: String, ms: Long) {
-        val stream = (streams + heldPart.orEmpty()).firstOrNull { it.url == url } ?: return
+        if (reason == com.nuvio.tv.LeXiaRescue.REASON_LEFT) {
+            // It had played: its address is not tried again by itself, its site is not blamed.
+            failed[url] = "Oynatırken kesildi"
+            return
+        }
+        val own = (streams + heldPart.orEmpty()).firstOrNull { it.url == url }
+        val stream = own ?: lent.firstOrNull { it.url == url } ?: return
         val site = sourceName(stream)
         val kind = kindName
+        val key = if (own != null) mediaKey else elsewhere() ?: mediaKey
         val old = session?.stream
         if (ok) {
             // The film goes on from it: "Devam et" opens this one; the stalling one did worse with this kind.
-            session?.let { it.stream = stream; if (it.seen) keepSource(it) }
-            val oldSite = old?.let { sourceName(it) }
+            // (Another episode's: that one's record is written as the player is left, [left].)
+            if (own != null) session?.let { it.stream = stream; if (it.seen) keepSource(it) }
+            val oldSite = old?.takeIf { own != null }?.let { sourceName(it) }
             worker.submit {
                 memory.played(site)
                 if (ms > 0) memory.started(site, ms)
@@ -2162,7 +2208,7 @@ class MediaSourcePickerActivity : Activity() {
             worker.submit {
                 memory.failed(site)
                 memory.kindPlayed(site, kind, ok = false)
-                memory.drop(mediaKey, url)
+                memory.drop(key, url)
             }
         }
     }
@@ -2237,8 +2283,32 @@ class MediaSourcePickerActivity : Activity() {
                 return
             }
         }
-        val stream = playing
+        // The episode it went on to in there: this page goes on from that one.
+        val at = data?.getStringExtra(LeXiaPlayerActivity.RESULT_AT)?.let { EPISODE_END.find(it) }?.groupValues?.let { it[1].toInt() to it[2].toInt() }
+            ?.takeIf { film.isSeries }
+        val first = playing
+        // What the player was on when it closed: what did not open, what the next episode goes on from, whose site the
+        // subtitle's timing and the picture are. Not always what it was opened with (28 Aralık).
+        val stream = data?.getStringExtra(LeXiaPlayerActivity.RESULT_ON_URL)?.takeIf { first != null && it != first.url }?.let { url ->
+            val name = data.getStringExtra(LeXiaPlayerActivity.RESULT_ON_NAME).orEmpty()
+            val addonName = data.getStringExtra(LeXiaPlayerActivity.RESULT_ON_ADDON).orEmpty()
+            known(url, addonName, name)?.let {
+                // (The same source, its link renewed by the player: still the one it was opened with.)
+                if (it.url == url) it else if (at == null && it.url == first?.url) first else it.copy(url = url)
+            } ?: MediaStream(addonName, name, data.getStringExtra(LeXiaPlayerActivity.RESULT_ON_WORDS).orEmpty().take(400), url, emptyMap(), emptyList())
+        } ?: onNow.takeIf { !failedNow } ?: first
         playing = null
+        onNow = null
+        lent = emptyList()
+        if (at != null) {
+            // What was still being looked for was the first one's.
+            cancelSearch()
+            heldPart = null
+            renderHeld = false
+            mediaKey = episodeId(at.first, at.second)
+            episodeIndex = episodes.indexOfFirst { it.season == at.first && it.episode == at.second }
+            if (episodeIndex >= 0) season = at.first else { typedSeason = at.first; typedEpisode = at.second }
+        }
         com.nuvio.tv.LeXiaNuvio.pauseSearches(this, false)
         heldPart?.let { heldPart = null; renewed(it); addStreams(it) }
         if (renderHeld) { renderHeld = false; if (streams.isNotEmpty()) renderNow() }
@@ -2254,24 +2324,29 @@ class MediaSourcePickerActivity : Activity() {
         }
         // What LeXia learns about the site: it would not open, or it played. A dropped connection or
         // a picture this TV cannot show is not the site's fault.
-        if (stream != null) {
+        if (stream != null && failedNow) {
             val site = sourceName(stream)
-            if (failedNow) {
-                if (why.sourceFault) {
-                    memory.failed(site)
-                    memory.kindPlayed(site, kindName, ok = false)
-                    failedSites.add(site.trim().lowercase())
+            // (What the rescue tried and gave up in the player was told already.)
+            if (why.sourceFault && stream.url !in failed) {
+                memory.failed(site)
+                memory.kindPlayed(site, kindName, ok = false)
+                failedSites.add(site.trim().lowercase())
+            }
+            // A dropped connection says nothing about the source: it stays in the list and in "Devam et".
+            if (why.tryAnother) {
+                val key = mediaKey
+                val last = opened?.stream?.url?.takeIf { opened.stream === stream || first === stream }
+                worker.submit {
+                    memory.drop(key, stream.url)
+                    val kept = memory.lastPlayed(key)?.url
+                    if (kept != null && (kept == stream.url || kept == last)) memory.forgetPlayed(key)
                 }
-                // A dropped connection says nothing about the source: it stays in the list and in "Devam et".
-                if (why.tryAnother) {
-                    val key = mediaKey
-                    worker.submit {
-                        memory.drop(key, stream.url)
-                        val last = memory.lastPlayed(key)?.url
-                        if (last != null && (last == stream.url || last == opened?.stream?.url)) memory.forgetPlayed(key)
-                    }
-                }
-            } else if ((opened?.seen == true || opened?.finished == true) && !opened.learned) {
+            }
+        }
+        // What it was opened with played, whatever it was changed for later: its record is its own.
+        if (first != null && (!failedNow || stream !== first)) {
+            val site = sourceName(first)
+            if ((opened?.seen == true || opened?.finished == true) && !opened.learned) {
                 // Its picture came this time (not a place or an "İzlendi" kept from before). How
                 // steadily it played (takılma hafızası): one that kept stopping is not forgiven.
                 val playedMs = data?.getLongExtra(LeXiaPlayerActivity.RESULT_PLAYED_MS, 0L) ?: 0L
@@ -2280,16 +2355,24 @@ class MediaSourcePickerActivity : Activity() {
                     data?.getIntExtra(LeXiaPlayerActivity.RESULT_STALLS, 0) ?: 0,
                     data?.getLongExtra(LeXiaPlayerActivity.RESULT_STALL_MS, 0L) ?: 0L
                 )
-                memory.played(site, heal = !shook)
-                if (opened?.stream === stream) memory.kindPlayed(site, kindName, ok = !shook)
+                // (Changed before its own picture came: nothing was seen of it.)
+                if (stream === first || playedMs > 0 || startMs > 0) {
+                    memory.played(site, heal = !shook)
+                    if (opened.stream === first) memory.kindPlayed(site, kindName, ok = !shook)
+                }
             }
             // How fast it started, for "Hızlı açılıyor" and the order of the list.
-            if (startMs > 0 && !failedNow) memory.started(site, startMs)
-            if (startMs > 0 && !failedNow) Timings.add(this, Timings.PLAYER, startMs)
+            if (startMs > 0) {
+                memory.started(site, startMs)
+                Timings.add(this, Timings.PLAYER, startMs)
+            }
+        }
+        if (stream != null) {
+            val site = sourceName(stream)
             // What really played: a site that labels 720p as 1080p goes back a class; its usual subtitle timing.
             val height = data?.getIntExtra(LeXiaPlayerActivity.RESULT_HEIGHT, 0) ?: 0
             if (height > 0) memory.realHeight(site, stream.tags.resolution, height)
-            if (data?.hasExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY) == true && resultCode != PlayerActivity.RESULT_FAILED) {
+            if (data?.hasExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY) == true && !failedNow) {
                 memory.subtitleDelay(site, data.getIntExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY, 0))
             }
         }
@@ -2311,7 +2394,15 @@ class MediaSourcePickerActivity : Activity() {
                     lastFailedFile = stream
                     if (remembered("choices") == signature(stream)) remember("choices", "")
                 }
-                val resumedFailed = stream != null && resumed != null && stream.url == resumed.url
+                if (at != null) {
+                    // It would not open in the episode gone on to: that one's own sources, from where it stands.
+                    if (stream != null) failedThere = stream.url to (failed[stream.url] ?: why.text)
+                    val by = if (why.tryAnother) Auto.BEST else Auto.NO
+                    if (episodeIndex >= 0) loadEpisodeStreams(episodeIndex, by) else loadTypedEpisode(at.first, at.second, by)
+                    return
+                }
+                // (Also when the player had gone on to another source meanwhile, and that one failed.)
+                val resumedFailed = stream != null && resumed != null && first?.url == resumed.url
                 if (resumedFailed) {
                     resumeChain = true
                     // "Devam et": the last source no longer opens (its address expired, or it was too
@@ -2405,7 +2496,11 @@ class MediaSourcePickerActivity : Activity() {
                 }
                 loadEpisodes()
             }
-            else -> if (streams.isNotEmpty()) renderStreams()
+            // Left in the episode gone on to: the list of episodes, on that one (the sources here are the first one's).
+            else -> if (at != null) {
+                if (episodeIndex >= 0) remember("episodes", mediaKey)
+                loadEpisodes()
+            } else if (streams.isNotEmpty()) renderStreams()
         }
     }
 

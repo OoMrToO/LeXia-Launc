@@ -160,6 +160,9 @@ internal class PlayerStage(
 
     val now: PlayerUiState get() = flow<PlayerUiState>("_uiState").value
     val exo: androidx.media3.exoplayer.ExoPlayer? get() = vm.exoPlayer
+    fun tell(setter: String, value: Any?) { controller.javaClass.methods.first { it.name.startsWith(setter) && it.parameterCount == 1 }.invoke(controller, value) }
+    /** What the player itself has under [getter]. */
+    fun said(getter: String): Any? = controller.javaClass.methods.first { it.name.startsWith(getter) && it.parameterCount == 0 }.invoke(controller)
     fun event(e: com.nuvio.tv.ui.screens.player.PlayerEvent) = vm.onEvent(e)
     /** This film again from another address, as the list of sources gives it. */
     fun source(name: String) = com.nuvio.tv.domain.model.Stream(name, null, null, "http://127.0.0.1:${server.localPort}/${name.hashCode()}.mkv", null, null, null, null, null, name, null)

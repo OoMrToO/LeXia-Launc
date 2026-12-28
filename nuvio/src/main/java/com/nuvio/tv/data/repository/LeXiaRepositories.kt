@@ -32,6 +32,10 @@ interface LeXiaProgress {
     fun louderDb(): Int = 0
     /** The viewer changed one of the two while [url] played; null: that one stayed. */
     fun keepSound(url: String, delayMs: Int?, louderDb: Int?) {}
+    /** The usual subtitle timing of the site [url] is from (ms, 0 when it has none); null: the site is not known. */
+    fun subtitleDelayMs(url: String): Int? = null
+    /** Another source's picture came: it is what plays from now on (its watching numbers are not in yet). */
+    fun plays(now: LeXiaLeft) {}
     /** The player was left, by any way out. */
     fun left(now: LeXiaLeft) {}
 }
@@ -54,7 +58,9 @@ class LeXiaLeft(
     val playedMs: Long,
     val stalls: Int,
     val stallMs: Long,
-    val silent: Boolean
+    val silent: Boolean,
+    /** What the source says of itself (its sound, its picture), when the player has it. */
+    val description: String = ""
 )
 
 /** Nuvio's watch history, kept in LeXia's record ([progress]); with none, it stays empty. */

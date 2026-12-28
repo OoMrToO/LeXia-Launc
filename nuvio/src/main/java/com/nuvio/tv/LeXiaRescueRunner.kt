@@ -61,6 +61,24 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
     val run = remember { RescueRun() }
     val engine = remember { LeXiaKeepEngine(viewModel.controller) }
     LaunchedEffect(Unit) { if (!auto) policy.chosenByHand() }
+    // Before a source has played its first error may come at any moment, and must find [engine] there; also while
+    // LeXia itself tries others.
+    LaunchedEffect(Unit) {
+        var unmade = ""
+        while (true) {
+            val st = viewModel.uiState.value
+            val mpv = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false)
+            engine.look(if (mpv) null else viewModel.exoPlayer, mpv, st.currentStreamUrl.orEmpty(),
+                st.isPlaying && !st.isBuffering && !st.showLoadingOverlay && st.error == null)
+            // The player could not even be made for it (no error of a player's, so [engine] heard none): the other engine, once.
+            if (st.error != null && !mpv && unmade != st.currentStreamUrl && viewModel.controller.lastPlaybackIssueError?.let { it.errorCode == null } == true) {
+                unmade = st.currentStreamUrl.orEmpty()
+                viewModel.onEvent(PlayerEvent.OnSwitchToMpvPlayer)
+            }
+            // (At once with another source: one that is gone says so within a tenth of a second.)
+            if (engine.played || st.error != null) withTimeoutOrNull(300) { viewModel.uiState.first { it.currentStreamUrl != st.currentStreamUrl } } else delay(30)
+        }
+    }
 
     // A source chosen in the player's own "Kaynak" panel: the viewer's choice, not LeXia's. (A link
     // the player renews by itself, or the next episode, is not a choice.) Another episode: a fresh count.
@@ -77,6 +95,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                 run.fruitless = 0
             }
             run.what = what
+            LeXiaRescue.at = what
             val url = st.currentStreamUrl.orEmpty()
             if (url.isBlank()) return@collect
             if (run.url.isNotEmpty() && url != run.url && url != run.switchingTo && !run.busy &&
@@ -114,7 +133,6 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
             val mpv = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false)
             val exo = if (mpv) null else viewModel.exoPlayer
             val loading = st.isBuffering || st.showLoadingOverlay
-            engine.look(exo, mpv, st.currentStreamUrl.orEmpty(), st.isPlaying && !loading)
             // The other engine (mpv) has no ExoPlayer: its pause is "not playing, not loading". Its
             // pause screen does not come while a panel is open, so that alone was not enough: a
             // pause with the sound panel open looked frozen and the source was switched under it.
@@ -178,8 +196,6 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
                 LeXiaRescue.Need.RESCUE -> {
                     val switches = policy.switches
                     run.busy = true
-                    // The sources it tries may need the other engine.
-                    engine.giveBack()
                     LeXiaRescue.switching = true
                     try {
                         rescue(viewModel, context, policy, run, broken) { status = it }
@@ -367,6 +383,10 @@ private suspend fun rescue(
             return
         }
         LeXiaRescue.Verdict.SOURCE -> Unit
+    }
+    // It broke while another answers well: not gone back to by itself.
+    if (broken) LeXiaRescue.report?.let { r ->
+        runCatching { r(LeXiaRescue.Option(oldUrl, oldHeaders, st0.currentStreamName.orEmpty(), st0.currentStreamAddonName.orEmpty(), ""), false, LeXiaRescue.REASON_LEFT, 0L) }
     }
     if (good.isEmpty()) good.addAll(options.filter { it.url !in run.tried }.take(1))
     // The viewer paused while LeXia looked: nothing is changed under them.
