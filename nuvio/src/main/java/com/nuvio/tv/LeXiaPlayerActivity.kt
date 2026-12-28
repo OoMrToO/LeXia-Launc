@@ -623,7 +623,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             viewModel.playbackTimeline.collect { t -> if (playingNow && rescue.target == 0L && t.currentPosition > 0L) rescue.place = t.currentPosition }
         }
         val fault = state.error?.takeIf { LeXiaResume.readerFault(it) }
-        LaunchedEffect(fault) {
+        // (Each source's fault is its own, whatever its words; and the engine named may still be the one before's.)
+        LaunchedEffect(fault, url, state.internalPlayerEngine) {
             if (fault == null || rescue.done) return@LaunchedEffect
             if (state.internalPlayerEngine == com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER) return@LaunchedEffect
             rescue.done = true

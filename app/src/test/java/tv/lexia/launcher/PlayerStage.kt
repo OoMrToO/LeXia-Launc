@@ -246,6 +246,18 @@ internal class PlayerStage(
 
     fun key(k: Int) { for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) page.dispatchKeyEvent(KeyEvent(a, k)) }
 
+    /**
+     * The other engine (mpv) is a library of the TV's own processor; without it here its screen brought down the
+     * drawing of the whole page, unseen, and what came after was tested on a page that stood still (pr-build, 28
+     * Aralık). This one takes every word and plays nothing.
+     */
+    @org.robolectric.annotation.Implements(className = "is.xyz.mpv.MPV")
+    class OtherEngine {
+        companion object {
+            @JvmStatic @org.robolectric.annotation.Implementation fun __staticInitializer__() = Unit
+        }
+    }
+
     fun shot(): Bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { page.window.decorView.draw(Canvas(it)) }
 
     private fun nodes(): List<SemanticsNode> {

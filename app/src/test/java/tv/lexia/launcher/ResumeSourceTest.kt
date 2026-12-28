@@ -755,6 +755,19 @@ class ResumeSourceTest {
         resume { assertEquals(b, started(pace = 1)) }
     }
 
+    /** The same on a TV whose page falls behind: both questions are over before its own clock says so. */
+    @Test fun norWhenThePageIsBusy() {
+        repeat(3) { memory.played("SiteA") }
+        val b = opens(afterMs = 9_000)
+        search(source("SiteA", gone()), source("SiteB", b), over = true)
+        resume {
+            val end = System.currentTimeMillis() + 10_000
+            while (!its<Boolean>("racing")) { assertTrue(System.currentTimeMillis() < end); staysPut(50) }
+            Thread.sleep(4_000)
+            assertEquals(b, started())
+        }
+    }
+
     /** "Devam et" with a quick, proven site at hand: both were opened, one player on the other. */
     @Test fun devamEtOpensOnePlayer() {
         val a = opens()

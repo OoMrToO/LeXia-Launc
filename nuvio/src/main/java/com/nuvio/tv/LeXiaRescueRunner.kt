@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.data.local.InternalPlayerEngine
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
@@ -67,6 +69,16 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
         var unmade = ""
         while (true) {
             val st = viewModel.uiState.value
+            // Another source chosen while the engine was being changed: that change, late, still named the other engine. The
+            // page showed that one's empty picture over the film, and asked it for the place. (Every change of the engine
+            // lets the player go first: one that loads or plays is the one in use.)
+            val c = viewModel.controller
+            if ((st.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER || c.currentInternalPlayerEngine == InternalPlayerEngine.MVP_PLAYER) &&
+                viewModel.exoPlayer?.playbackState.let { it == Player.STATE_BUFFERING || it == Player.STATE_READY }) {
+                c.currentInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
+                c.runtimeInternalPlayerEngineOverride = null
+                c._uiState.update { it.copy(internalPlayerEngine = InternalPlayerEngine.EXOPLAYER) }
+            }
             val mpv = runCatching { viewModel.controller.isUsingMpvEngine() }.getOrDefault(false)
             engine.look(if (mpv) null else viewModel.exoPlayer, mpv, st.currentStreamUrl.orEmpty(),
                 st.isPlaying && !st.isBuffering && !st.showLoadingOverlay && st.error == null)

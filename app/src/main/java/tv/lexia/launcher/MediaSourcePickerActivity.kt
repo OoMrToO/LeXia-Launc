@@ -1851,8 +1851,9 @@ class MediaSourcePickerActivity : Activity() {
         val settled = java.util.concurrent.atomic.AtomicBoolean(false)
         val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val from = System.nanoTime()
-        // The better one said no (not: it was too slow to answer).
-        val refused = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Who said no (not: was too slow to answer).
+        val refused = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        fun neither() = if (first.url in refused && second.url !in refused) second else first
         fun start(s: MediaStream) = runOnUiThread {
             if (id != raceId || mine != generation || isFinishing || playing != null) return@runOnUiThread
             play(s)
@@ -1862,12 +1863,12 @@ class MediaSourcePickerActivity : Activity() {
             val probe = probe(s, RACE_MS)
             Thread {
                 val ok = probe.answers()
-                if (!ok && s === first && (System.nanoTime() - from) / 1_000_000 < RACE_MS - REFUSED_EDGE_MS) refused.set(true)
+                if (!ok && (System.nanoTime() - from) / 1_000_000 < RACE_MS - REFUSED_EDGE_MS) refused.add(s.url)
                 if (ok && settled.compareAndSet(false, true)) start(s)
-                else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
+                else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(neither())
             }.start()
         }
-        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(if (refused.get()) second else first) }, RACE_MS)
+        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(neither()) }, RACE_MS)
     }
 
     /** The first-byte questions still out ([race], "Devam et"); main thread only. */

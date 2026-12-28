@@ -36,7 +36,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class, shadows = [RaceToPlayerTest.Speaker::class])
+@Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class, shadows = [RaceToPlayerTest.Speaker::class, PlayerStage.OtherEngine::class])
 class PlayerStartTest {
     private lateinit var st: PlayerStage
     private val web = MockWebServer()
@@ -168,19 +168,51 @@ class PlayerStartTest {
         assertFalse("the picture the first one had is not this one's", shadowOf(st.page).resultIntent.hasExtra(LeXiaPlayerActivity.RESULT_HEIGHT))
     }
 
+    /** The other engine has it, and the fault is gone from the screen. */
+    private fun taken() {
+        val was = LinkedHashSet<String>()
+        val ok = st.until(3_000) {
+            st.now.let { was += "${it.internalPlayerEngine} ${it.error} ${it.loadingMessage} ${st.exo?.playbackState} ${st.page.isFinishing}"; it.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER && it.error == null }
+        }
+        assertTrue("it stood there: $was", ok)
+    }
+
     /** The file's reader broke, and the other engine took the film; the next source has the same right. */
     @Test fun everySourceHasTheOtherEngineOnce() {
         open()
         assertTrue(st.plays())
         fun breaks() = st.state { it.copy(error = "Unexpected ArrayIndexOutOfBoundsException: length=4") }
         breaks()
-        assertTrue(st.until(3_000) { st.now.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER })
+        taken()
         st.state { it.copy(internalPlayerEngine = InternalPlayerEngine.EXOPLAYER) }
         st.event(PlayerEvent.OnSourceStreamSelected(st.source("yeni")))
         assertTrue(st.until(3_000) { st.now.currentStreamUrl == st.source("yeni").url }); pass(500)
         st.state { it.copy(internalPlayerEngine = InternalPlayerEngine.EXOPLAYER) }; pass(200)
         breaks()
-        assertTrue("it stood there: ${st.now.error}", st.until(3_000) { st.now.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER })
+        taken()
+    }
+
+    /** The next source breaks in the very same words before the page was drawn again: no other fault to be seen, and it stood there. */
+    @Test fun theSameWordsOfTheNextSourceAreItsOwn() {
+        open()
+        assertTrue(st.plays()); pass(300)
+        fun breaks() = st.state { it.copy(error = "Unexpected ArrayIndexOutOfBoundsException: length=4", internalPlayerEngine = InternalPlayerEngine.EXOPLAYER) }
+        breaks()
+        taken()
+        st.event(PlayerEvent.OnSourceStreamSelected(st.source("yeni")))
+        breaks()
+        taken()
+    }
+
+    /** Chosen while the engine was being changed: the page shows the picture of the one that plays. */
+    @Test fun thePageNamesTheEngineThatPlays() {
+        open()
+        assertTrue(st.plays()); pass(300)
+        st.tell("setCurrentInternalPlayerEngine", InternalPlayerEngine.MVP_PLAYER)
+        st.state { it.copy(internalPlayerEngine = InternalPlayerEngine.MVP_PLAYER) }
+        assertTrue(st.until(3_000) { st.now.internalPlayerEngine == InternalPlayerEngine.EXOPLAYER })
+        assertEquals("and it is the one asked for the place", InternalPlayerEngine.EXOPLAYER, st.said("getCurrentInternalPlayerEngine"))
+        assertNotNull(st.exo)
     }
 
     /** The player could not be made at all: the other engine still has its try, once. */
