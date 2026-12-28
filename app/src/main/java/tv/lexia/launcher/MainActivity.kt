@@ -82,8 +82,6 @@ class MainActivity : Activity(), Leave.Page {
         /** The side panel of apps: its width and its tiles' (two 16:9 tiles to a row). */
         private const val SIDE_PANEL_W = 700
         private const val SIDE_TILE_W = 284
-        /** How long the screensaver's trailer marathon lasts before the pictures come back. */
-        private const val SAVER_TRAILERS_MS = 30 * 60_000L
         /** This many of the screensaver's pictures in a row that do not come: the line is down. */
         private const val SAVER_MISSED = 3
         private const val SHELF_H = 330
@@ -440,7 +438,7 @@ class MainActivity : Activity(), Leave.Page {
     /** The side panel's glass, whose light glides as the remote moves over the apps. */
     private var sideGlass: LiquidGlass? = null
     /** The screensaver's trailer marathon: trailers play until this time, then the pictures come back. */
-    private var saverTrailersUntil = 0L
+    private var saverPlays = false
     /**
      * Light mode chosen in Ayarlar, or the home screen crashed twice: no screensaver trailers. A home
      * screen measured as heavy (Smooth) alone does not stop them (TV, 17 Aralık: only posters came).
@@ -522,9 +520,6 @@ class MainActivity : Activity(), Leave.Page {
                     schedule()
                 }
             }
-            // The full-screen trailer (sinema anı) in 1080p; a TV that stutters goes back to 720p for good.
-            t.height = HeroTrailer.fullScreen(this)
-            t.onStutter = { t.stepDown() }
             t.onShowing = { on ->
                 if (::heroStage.isInitialized) heroStage.trailerShowing(on)
                 if (idle) saverTrailerShowing(on) else trailerLight(on)
@@ -4642,10 +4637,9 @@ class MainActivity : Activity(), Leave.Page {
         Housekeeping.prefetch(this)
         Housekeeping.warmPictures(this)
         Housekeeping.putLogosRight(this)
-        // "Sessiz fragman maratonu": the films' trailers, silent, one after another, for half an hour.
+        // "Sessiz fragman maratonu": the films' trailers, silent, one after another, until it is woken.
         // "Dönüşümlü": a few trailers, a few pictures, in turn.
-        val lasts = if (saverLite) 0L else SaverTurn.lasts(prefs.saverStyle, SAVER_TRAILERS_MS)
-        saverTrailersUntil = if (lasts > 0) System.currentTimeMillis() + lasts else 0L
+        saverPlays = !saverLite && SaverTurn.plays(prefs.saverStyle)
         saverTurn = if (prefs.saverStyle == "mix") SaverTurn() else null
         handler.removeCallbacks(saverTrailer)
         if (saverTrailersOn()) handler.postDelayed(saverTrailer, 2_500)
@@ -4653,7 +4647,7 @@ class MainActivity : Activity(), Leave.Page {
 
     private var saverTurn: SaverTurn? = null
 
-    private fun saverTrailersOn() = idle && System.currentTimeMillis() < saverTrailersUntil
+    private fun saverTrailersOn() = idle && saverPlays
 
     /** Fragman sesi "Ses tuşuyla" on the screensaver: the volume keys are the trailer's, not the TV's. */
     private val saverKeys = SaverSoundKeys()
@@ -4712,7 +4706,7 @@ class MainActivity : Activity(), Leave.Page {
         if (saverTurn?.trailers != false) handler.postDelayed(saverTrailer, 1_500) else saverTurn?.picture()
     }
 
-    /** The film on the screensaver plays its trailer: silent, 720p (light for the TV), full screen. */
+    /** The film on the screensaver plays its trailer: silent, full screen. */
     private fun startSaverTrailer() {
         if (!saverTrailersOn() || !::heroTrailer.isInitialized) return
         val p = picks.getOrNull(pickIndex) ?: return
@@ -4745,8 +4739,6 @@ class MainActivity : Activity(), Leave.Page {
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
         heroTrailer.soundOnKey = mode == 1 && !saverKeys.heard
-        // Full screen in the screensaver: 2K on a 4K screen (720p looked blurry, 9 Aralık).
-        heroTrailer.height = HeroTrailer.fullScreen(this)
         heroTrailer.start(p.homeTrailer, p)
     }
 
@@ -4835,11 +4827,8 @@ class MainActivity : Activity(), Leave.Page {
         saverAt = -1
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
-        saverTrailersUntil = 0L
-        if (::heroTrailer.isInitialized) {
-            heroTrailer.stop()
-            heroTrailer.height = HeroTrailer.fullScreen(this)
-        }
+        saverPlays = false
+        if (::heroTrailer.isInitialized) heroTrailer.stop()
         saverKeys.reset()
         Housekeeping.stopPrefetch()
         holdScreen()

@@ -87,7 +87,7 @@ function page(first, start = 0, video = {}) {
     state: (n) => { v.state = n; player.opts.events.onStateChange({ target: player, data: n }); },
     v,
     box,
-    word: (data, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin })),
+    word: (data, source, origin = "https://www.youtube.com") => ears.forEach((f) => f({ data, origin, source })),
     tick: () => tick && tick(),
     /** The trailer runs on by [sec], its clock and the page's own timers with it. */
     play(sec) {
@@ -393,7 +393,7 @@ test("a page's own card is left out where YouTube's end screen starts; a film st
   // Another trailer's end screen, or another page's word, says nothing about this one.
   const p = playing({ author: "Netflix", title: "X | Trailer", length: 120 });
   p.word("lexia|BBBBBBBBBBB|50000");
-  p.word("lexia|L6lmu3Sl3EI|50000", "https://example.com");
+  p.word("lexia|L6lmu3Sl3EI|50000", undefined, "https://example.com");
   p.v.now = 100;
   assert.ok(Math.abs(p.play(30) - 119.6) <= 0.15);
 });
@@ -690,4 +690,14 @@ test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could 
   p.run("go('BBBBBBBBBBB',0)");
   p.go(6);
   assert.ok(!p.yt.track || !p.yt.track.languageCode, "the next one starts without");
+});
+
+test("each of YouTube's frames is told how sharp the trailers are to be, one that comes later too", () => {
+  const p = page("AAAAAAAAAAA");
+  const told = [], source = { postMessage: (m, to) => told.push([m, to]) };
+  vm.runInContext("sharp('hd1440')", p.ctx);
+  p.word("lexia|in", source);
+  assert.deepStrictEqual(told, [["lexia-q|hd1440", "https://www.youtube.com"]]);
+  vm.runInContext("sharp('hd720')", p.ctx);
+  assert.strictEqual(told.at(-1)[0], "lexia-q|hd720");
 });

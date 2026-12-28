@@ -41,15 +41,13 @@ internal class HeroTrailer(
         private set
 
     /**
-     * The picture's height: 720 is light for weaker TVs; the home screen asks 1080 (its trailer
-     * takes the whole screen) until the TV is seen to drop frames, see [onStutter].
+     * The picture's height: what "Fragman kalitesi" says ([fullScreen]), asked at each start; a small place sets
+     * its own. The film page, the calendar, Hafta sonu, Keşfet's showcase and the home screen's rows asked for
+     * 720 whatever was chosen, and a TV that dropped frames was given less for the rest of the run
+     * (kullanıcı, 28 Aralık: "2K istiyorduk ayarda"). It never goes down by itself.
      */
-    var height = 720
-
-    /** Called once when this TV drops many frames playing the trailer, so the next ones go lighter. */
-    var onStutter: (() -> Unit)? = null
-    private var dropped = 0
-    private var stutterSaid = false
+    var height = 0
+        get() = if (field > 0) field else fullScreen(activity)
 
     /** Called when the trailer ends or fails, so the hero can carry on. */
     var onFinished: (() -> Unit)? = null
@@ -212,10 +210,10 @@ internal class HeroTrailer(
         if (YouTubeStreams.blocked()) HeroWeb.warm(activity)
         val mine = ++token
         active = true
+        val sharp = height
         finder.execute {
             val source = try {
-                // [height]: 1080 full screen, 720 on a TV that stuttered at it.
-                YouTubeStreams.find(youtubeId, height, TrailerDecoders::canDecode)
+                YouTubeStreams.find(youtubeId, sharp, TrailerDecoders::canDecode)
             } catch (_: Exception) {
                 null
             }
@@ -276,7 +274,6 @@ internal class HeroTrailer(
                 webShown = true
                 v.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                 show(true)
-                web.watchFrames()
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
             }
         }
@@ -288,7 +285,7 @@ internal class HeroTrailer(
                 if (alt != null) begin(alt) else finish(mine)
             }
         }
-        if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions())) {
+        if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions(), height)) {
             onWeb = false
             finish(mine)
             return
@@ -333,17 +330,6 @@ internal class HeroTrailer(
         player = exo
         exo.volume = 0f
         exo.setVideoTextureView(texture)
-        // The safeguard: a TV that drops many frames at this size is told so (once) and goes lighter next time.
-        dropped = 0
-        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-            override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
-                dropped += droppedFrames
-                if (height > 1080 && dropped >= STUTTER_FRAMES && !stutterSaid && mine == token) {
-                    stutterSaid = true
-                    onStutter?.invoke()
-                }
-            }
-        })
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
@@ -434,9 +420,8 @@ internal class HeroTrailer(
             show(false)
             if (webHeard) web.volume(0f, 500)
             w.animate().cancel()
-            val base = maxOf(1f, web.shrink)
-            w.animate().alpha(0f).scaleX(base * 1.04f).scaleY(base * 1.04f).setDuration(1_600)
-                .withEndAction { w.scaleX = base; w.scaleY = base; if (mine == token) finish(mine) }.start()
+            w.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1_600)
+                .withEndAction { w.scaleX = 1f; w.scaleY = 1f; if (mine == token) finish(mine) }.start()
             return
         }
         val v = view ?: return finish(mine)
@@ -519,22 +504,7 @@ internal class HeroTrailer(
 
     private var withSound = false
 
-    /**
-     * The TV stuttered at this size: a size down for this run, 4K to 2K and 2K to 1080p; never
-     * under 1080p.
-     */
-    fun stepDown() {
-        // The next stutter at the new size is heard too.
-        stutterSaid = false
-        height = if (height > 1440) 1440 else 1080
-    }
-
     companion object {
-        /**
-         * How sharp a trailer playing by itself is asked for (the home screen, the screensaver, Sinema
-         * Gecesi): "Fragman kalitesi" ([Prefs.trailerRes]: 1080p, 2K by default, or 4K), on any
-         * screen. YouTube has 2K and 4K in VP9/AV1: a TV without their decoder gets 1080p by itself.
-         */
         /**
          * YouTube's own captions in the embedded player: only where the page shows lines ([wanted]), and
          * not on the home screen's trailer, whose sound comes by itself ([autoSound]): they would stand
@@ -542,6 +512,11 @@ internal class HeroTrailer(
          */
         internal fun captionsOn(wanted: Boolean, autoSound: Boolean) = wanted && !autoSound
 
+        /**
+         * How sharp a trailer playing by itself is asked for, on every page: "Fragman kalitesi"
+         * ([Prefs.trailerRes]: 1080p, 2K by default, or 4K), on any screen. YouTube has 2K and 4K in
+         * VP9/AV1: a TV without their decoder gets 1080p by itself.
+         */
         fun fullScreen(a: Activity): Int = Prefs(a).trailerRes.coerceIn(1080, 2160)
 
         private const val SOUND_AFTER_MS = 4_000L
@@ -561,6 +536,5 @@ internal class HeroTrailer(
         internal fun loud(source: TrailerSource?): Float = SOUND_LEVEL * (source?.level ?: 1f)
 
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
-        private const val STUTTER_FRAMES = 40
     }
 }

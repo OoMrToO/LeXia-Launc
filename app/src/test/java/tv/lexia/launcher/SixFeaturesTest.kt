@@ -154,9 +154,7 @@ class SixFeaturesTest {
         val u = SaverTurn()
         repeat(9) { u.picture() }
         assertTrue(u.trailers)
-        assertEquals(0L, SaverTurn.lasts("stills", 5))
-        assertEquals(5L, SaverTurn.lasts("trailers", 5))
-        assertTrue(SaverTurn.lasts("mix", 5) > 5)
+        assertEquals(listOf(false, true, true), listOf("stills", "trailers", "mix").map(SaverTurn::plays))
     }
 
     @Test fun theSettingKeepsItsOldDefault() {

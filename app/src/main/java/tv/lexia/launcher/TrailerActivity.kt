@@ -1232,8 +1232,6 @@ class TrailerActivity : Activity() {
             return
         }
         w.visibility = View.VISIBLE
-        // Drawn smaller on a TV that stuttered with it (YouTube then sends a lighter picture).
-        HeroWeb.fit(w, frame)
         if (!webLoaded) {
             load(w, startSec)
         } else {
@@ -1354,7 +1352,6 @@ class TrailerActivity : Activity() {
                             leaveUnofficial()
                         } else {
                             onPlaying()
-                            HeroWeb.watch(frame)
                         }
                     }
                     t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
@@ -1450,6 +1447,7 @@ class TrailerActivity : Activity() {
             ${HeroWeb.SUBS_JS}
             // YouTube's words hidden inside its own frame, and where its end screen starts.
             ${TubeInside.PAGE_JS}
+            sharp('${TubeInside.sharpness(maxHeight)}');
             // It does not come fast enough: the film's picture covers it ("w") until it goes on ("c").
             ${HeroWeb.FLOW_JS}
             function flSay(m){document.title=m;}
@@ -1781,9 +1779,14 @@ class TrailerActivity : Activity() {
         if (nativeMode) return
         val name = when (q) {
             "highres", "hd2880", "hd2160" -> "4K"
-            "hd1440" -> "1440p"
+            "hd1440" -> "2K"
             "hd1080" -> "1080p"
             "hd720" -> "720p"
+            // Said too: the sharper badge of a moment ago would stand over a smaller picture.
+            "large" -> "480p"
+            "medium" -> "360p"
+            "small" -> "240p"
+            "tiny" -> "144p"
             else -> return
         }
         webQuality = name
@@ -1814,13 +1817,7 @@ class TrailerActivity : Activity() {
         (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
         qualityView = null
         if (!::infoMeta.isInitialized) return
-        val picture = when (name) {
-            "" -> null
-            "4K" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
-            "1080p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "1080p", "FULL HD", QualityBadges.Tint.VIOLET)
-            "720p" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
-            else -> QualityBadges.Badge(R.drawable.ic_q_screen, name, "", QualityBadges.Tint.PLAIN)
-        }
+        val picture = QualityBadges.screen(name)
         val hdr = when (transfer) {
             androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
             androidx.media3.common.C.COLOR_TRANSFER_HLG -> QualityBadges.Badge(R.drawable.ic_q_sun, "HLG", "", QualityBadges.Tint.SUN)

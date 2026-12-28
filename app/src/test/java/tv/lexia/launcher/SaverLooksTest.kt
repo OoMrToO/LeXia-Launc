@@ -232,6 +232,21 @@ class SaverLooksTest {
         }
     }
 
+    /** Kullanıcı, 28 Aralık: "bir süre sonra sadece posterler dönmeye başlıyor" (after half an hour): they go on, at the chosen quality. */
+    @Test fun trailersGoOnAsLongAsTheScreensaver() {
+        Prefs(app).apply { saverStyle = "trailers"; trailerRes = 1440 }
+        val films = (0..3).map { film("", names[it], "/sahne$it.jpg", 2_000_000_100 + it, "AAAAAAAAAA$it") }
+        over(films, { scene(60) }) { root ->
+            val hero = SaverActivity::class.java.getDeclaredField("trailer").apply { isAccessible = true }.get(page) as HeroTrailer
+            assertTrue("${said(root)}", until(8_000) { hero.now() in films.map { it.trailer } })
+            assertEquals(1440, hero.height)
+            // Five hours on, whatever is playing goes and the next film's turn comes.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofHours(5))
+            val now = SaverActivity::class.java.getDeclaredMethod("trailersNow").apply { isAccessible = true }
+            assertEquals(true, now.invoke(page))
+        }
+    }
+
     /** The cinema's colour is on a picture from its first moment: it jumped as the picture was handed from one layer to the next. */
     @Test fun aPictureKeepsItsColour() = over(films(), { scene(40 + 40 * it) }) { root ->
         assertTrue(until(4_000) { names[0] in said(root) })

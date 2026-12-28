@@ -800,7 +800,9 @@ internal object TmdbDiscover {
             .filter { it.optString("site") == "YouTube" && it.optString("key").isNotBlank() && it.optString("type") in setOf("Trailer", "Teaser") }
             // Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
             .let { all -> all.filter { it.optBoolean("official") }.ifEmpty { all } }
-            .sortedWith(compareBy({ when (it.optString("iso_639_1")) { "tr" -> 0; "en", "" -> 1; else -> 2 } }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }))
+            .sortedWith(compareBy({ when (it.optString("iso_639_1")) { "tr" -> 0; "en", "" -> 1; else -> 2 } }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 },
+                // Of the same kind the full-size ones first (28 Aralık).
+                { if (it.optInt("size", 1080) < 1080) 1 else 0 }))
             .take(6)
         if (list.isNotEmpty() && p.trailer.isEmpty()) {
             out.put("trailer", list[0].optString("key"))

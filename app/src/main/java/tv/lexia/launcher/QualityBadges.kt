@@ -164,12 +164,21 @@ internal class QualityBadges(
     companion object {
         /** "4K UHD", "1080p FULL HD", "720p HD": the picture class; null when the source does not say. */
         fun picture(t: StreamTags): Badge? = when {
-            t.resolution >= 4320 -> Badge(R.drawable.ic_q_screen, "8K", "UHD", Tint.GOLD)
-            t.resolution >= 2160 -> Badge(R.drawable.ic_q_screen, "4K", "UHD", Tint.GOLD)
-            t.resolution >= 1080 -> Badge(R.drawable.ic_q_screen, t.resolutionName, "FULL HD", Tint.VIOLET)
-            t.resolution >= 720 -> Badge(R.drawable.ic_q_screen, t.resolutionName, "HD", Tint.PLAIN)
-            t.resolution > 0 -> Badge(R.drawable.ic_q_screen, t.resolutionName, "", Tint.PLAIN)
+            t.resolution > 0 -> screen(t.resolutionName)
             else -> null
+        }
+
+        /**
+         * A picture class by its name, with the small word that belongs to it and no other (kullanıcı, 28 Aralık:
+         * "yanlış yazım istemiyorum, özellikle bu kalite logoları"): 2K stood as "1440p FULL HD".
+         */
+        fun screen(name: String): Badge? = when (name) {
+            "" -> null
+            "8K", "4K" -> Badge(R.drawable.ic_q_screen, name, "UHD", Tint.GOLD)
+            "2K" -> Badge(R.drawable.ic_q_screen, name, "QHD", Tint.VIOLET)
+            "1080p" -> Badge(R.drawable.ic_q_screen, name, "FULL HD", Tint.VIOLET)
+            "720p" -> Badge(R.drawable.ic_q_screen, name, "HD", Tint.PLAIN)
+            else -> Badge(R.drawable.ic_q_screen, name, "", Tint.PLAIN)
         }
 
         fun hdr(t: StreamTags): Badge? = when (t.hdr) {

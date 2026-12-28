@@ -159,11 +159,13 @@ internal class SaverTurn {
     companion object {
         const val TRAILERS = 3
         const val PICTURES = 6
-        /** Alternating goes on this long, then pictures only: not a whole night of video. */
-        const val LAST_MS = 3 * 60 * 60_000L
 
-        /** How long trailers may come for the chosen look; 0 never. */
-        fun lasts(style: String, plain: Long): Long = when (style) { "trailers" -> plain; "mix" -> LAST_MS; else -> 0L }
+        /**
+         * Trailers come with the chosen look, for as long as the screensaver stays. They stopped after half an hour
+         * (three hours, alternating) and only pictures came (kullanıcı, 28 Aralık), though since 26 Aralık the
+         * screensaver itself stays until the remote is touched.
+         */
+        fun plays(style: String): Boolean = style == "trailers" || style == "mix"
     }
 }
 

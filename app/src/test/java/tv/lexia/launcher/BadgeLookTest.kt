@@ -65,6 +65,12 @@ class BadgeLookTest {
         QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "ALTYAZI", QualityBadges.Tint.PLAIN)
     )
 
+    /** Kullanıcı, 28 Aralık: "yanlış yazım istemiyorum, özellikle bu kalite logoları": 2K stood as "1440p FULL HD". */
+    @Test fun eachPictureClassHasItsOwnWords() {
+        val said = listOf("Film 2160p", "Film 1440p", "Film 1080p", "Film 720p", "Film 480p").map { StreamTags.of(it).let { t -> QualityBadges.picture(t)!!.let { b -> b.word to b.small } } }
+        assertEquals(listOf("4K" to "UHD", "2K" to "QHD", "1080p" to "FULL HD", "720p" to "HD", "480p" to ""), said)
+    }
+
     @Test fun theSmallWordIsReadFromTheSofa() {
         val box = LinearLayout(page).apply { orientation = LinearLayout.VERTICAL; setPadding(60, 60, 60, 60) }
         for (size in listOf(17f, 20f, 24f)) for (half in all.chunked(6))

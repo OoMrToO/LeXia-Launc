@@ -9,6 +9,7 @@ on:
       - "scripts/pick.py"
       - "scripts/facts.py"
       - "scripts/episode_trailers.py"
+      - "scripts/film_trailers.py"
       - ".github/workflows/list-check.yml"
 
 permissions:
@@ -27,6 +28,7 @@ jobs:
       - run: python3 scripts/episode_trailers.py --yeni
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      - run: python3 scripts/film_trailers.py
   list:
     runs-on: ubuntu-latest
     steps:

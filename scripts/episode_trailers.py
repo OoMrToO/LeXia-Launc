@@ -3,13 +3,16 @@
 Turkish channels put a trailer of every coming episode on YouTube; TMDB does not carry them (TV, 22 Aralık:
 "bölüm bölüm fragman veriyorlar, göremiyorum"). Looked for here, so the TV itself asks nothing: with the day's list, and
 through the day for the new ones alone (--yeni, trailers.yml).
-Only from official pages: the series' own, its channel's or its maker's (fans upload made-up "2. fragman"s).
+Only from official pages: the series' own, its channel's or its maker's (fans upload made-up "2. fragman"s). First
+from what the pages themselves put out (their feeds: YouTube's own list of a page's last 15 videos, with the minute
+each came); a search only for the series they say nothing of (kullanıcı, 28 Aralık: "daha sağlam alabileceğimiz yer").
 
 Foreign series (kullanıcı, 22 Aralık: "yabancı dizi için de yap", Türkçe altyazıyla): American networks do not put
 episode promos on their own pages; "TV Promos" gathers the networks' own. Only that one page, by its id. LeXia's
 trailer player shows their English captions in Turkish (HeroWeb.SUBS_JS).
 """
 import concurrent.futures
+import datetime
 import json
 import os
 import re
@@ -18,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PICK = os.path.join(HERE, "..", "pick.json")
@@ -26,7 +30,20 @@ APP_LIST = os.path.join(HERE, "..", "app/src/main/java/tv/lexia/launcher/Streail
 
 # Only these fields are asked for: 5 KB an answer instead of 600.
 VIDEO = "contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents.itemSectionRenderer.contents.videoRenderer."
-FIELDS = ",".join(VIDEO + f for f in ("videoId", "title.runs.text", "ownerText.runs.text", "publishedTimeText.simpleText"))
+FIELDS = ",".join(VIDEO + f for f in ("videoId", "title.runs.text", "ownerText.runs.text", "publishedTimeText.simpleText",
+                                         "ownerText.runs.navigationEndpoint.browseEndpoint.browseId"))
+
+# The pages most episode trailers come out on, by their ids (28 Aralık). The series' own pages are remembered from the
+# trailers found on them ("page").
+PAGES = {
+    "KanalD": "UCFoe1tg8MuHjRzmqXtV816A", "Show TV": "UC9JMe_We017gYrRc7kZHgmg", "STAR TV": "UCsFINj3y7SjBaeUxiSdRjlA",
+    "NOW": "UCJe13zu6MyE6Oueac41KAqg", "atv": "UCUVZ7T_kwkxDOGFcDlFI-hg", "TRT 1": "UCvFudBDDILdDljN4VIZ4Msw",
+    "Prime Video Türkiye": "UCC2WX81SKnhj7utVypKTzyQ", "Netflix Türkiye": "UCeZOywU-zg9j3SxYG0FdLtw",
+    "Disney+ Türkiye": "UCFQ3Joj8PuZD5gWU-mgbEoQ", "HBO Max Türkiye": "UCgwVmujVzvH8jjCf2e1-W7g",
+    "GAİN": "UCCKvXsPR5nbm13qfkvT8d3g", "EXXEN": "UC19iH75xP9I4Iw9AYPr6RGQ",
+}
+FEED = "https://www.youtube.com/feeds/videos.xml?channel_id="
+ATOM, YT = "{http://www.w3.org/2005/Atom}", "{http://www.youtube.com/xml/schemas/2015}"
 
 MAX_DAYS = 8
 AGE_MS = {"saniye": 1000, "dakika": 60_000, "saat": 3_600_000, "gün": 86_400_000}
@@ -115,24 +132,80 @@ def opens(video):
         return True
 
 
-def newest(title, answer, now, opens=lambda video: True):
-    """The trailer of [title]'s latest episode (its last one when it has several), or None. Of that episode's, the
-    first that [opens]; when none does, the last one all the same (the TV hands it to the YouTube app)."""
-    found = []
+def feed(page):
+    """The last videos of a page as it tells them itself: [(id, title, page's name, came at)]. Asked twice."""
+    for again in (True, False):
+        try:
+            req = urllib.request.Request(FEED + page, headers={"User-Agent": "LeXia"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return entries(r.read())
+        except Exception:
+            if not again:
+                raise
+            time.sleep(1)
+
+
+def entries(xml):
+    out = []
+    for e in ET.fromstring(xml).iter(ATOM + "entry"):
+        came = datetime.datetime.fromisoformat(e.findtext(ATOM + "published"))
+        out.append((e.findtext(YT + "videoId") or "", e.findtext(ATOM + "title") or "",
+                    e.findtext(f"{ATOM}author/{ATOM}name") or "", int(came.timestamp() * 1000)))
+    return out
+
+
+def feeds(pages, feed=feed):
+    """({page: its last videos}); one that does not answer is left out."""
+    def one(page):
+        try:
+            return page, feed(page)
+        except Exception as e:
+            print("  sayfa yanıt vermedi:", page, str(e)[:60])
+            return page, None
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        return {p: v for p, v in pool.map(one, pages) if v is not None}
+
+
+def named(title, name):
+    """The match in [name] (small letters) when it is an episode trailer of [title]. The name stands right before the
+    episode ("Uzak Şehir 79. Bölüm 2. Fragman"; the channel's other series come up too), or the title begins with the
+    episode and gives the name after it ("3. Bölüm Fragmanı | Eşref Tek | Prime Video Türkiye")."""
+    m = EPISODE.search(name)
+    if not m:
+        return None
+    before = name[:m.start()].strip()
+    if not before:
+        return m if any(plain(part) == plain(title) for part in name[m.end():].split("|")[1:]) else None
+    return m if plain(SEASON.sub("", before)).endswith(plain(title)) else None
+
+
+def trailer(title, video, name, channel, at, page=""):
+    """[video] as an episode trailer of [title] from an official page, or None."""
+    m = named(title, lower(name))
+    if not m or not ID.match(video) or not all_official(title, channel):
+        return None
+    t = {"video": video, "episode": int(m.group(1)), "part": int(m.group(2) or 1), "at": at}
+    return {**t, "page": page} if page and page not in PAGES.values() else t
+
+
+def newest(title, answer, now, opens=lambda video: True, said=()):
+    """The trailer of [title]'s latest episode (its last one when it has several), or None: from a search [answer] and
+    from what the pages [said] themselves ({page: feed}). Of that episode's, the first that [opens]; when none does,
+    the last one all the same (the TV hands it to the YouTube app)."""
+    found = {}
     for v in every(answer, "videoRenderer"):
-        name = lower(text(v, "title"))
-        m = EPISODE.search(name)
         ago = age_ms((v.get("publishedTimeText") or {}).get("simpleText"))
-        if not m or ago is None or not ID.match(v.get("videoId") or ""):
-            continue
-        # The channel's other series come up too: the name must stand right before the episode.
-        if not plain(SEASON.sub("", name[:m.start()].rstrip())).endswith(plain(title)):
-            continue
-        if not all_official(title, text(v, "ownerText")):
-            continue
-        t = {"video": v["videoId"], "episode": int(m.group(1)), "part": int(m.group(2) or 1), "at": now - ago}
-        found.append(t)
-    found.sort(key=lambda t: (t["episode"], t["part"], t["at"]), reverse=True)
+        if ago is not None:
+            page = next((b["browseId"] for b in every(v.get("ownerText"), "browseEndpoint") if b.get("browseId")), "")
+            t = trailer(title, v.get("videoId") or "", text(v, "title"), text(v, "ownerText"), now - ago, page)
+            if t:
+                found[t["video"]] = t
+    for page, videos in dict(said).items():
+        for video, name, channel, at in videos:
+            t = trailer(title, video, name, channel, at, page) if now - at <= MAX_DAYS * AGE_MS["gün"] else None
+            if t:
+                found[video] = t
+    found = sorted(found.values(), key=lambda t: (t["episode"], t["part"], t["at"]), reverse=True)
     same = [t for t in found if t["episode"] == found[0]["episode"]]
     return next((t for t in same if opens(t["video"])), same[0] if same else None)
 
@@ -174,15 +247,25 @@ def tmdb(path, **q):
         return json.loads(r.read())
 
 
-def fill(d, now, search=search, opens=None):
-    """Puts "episode_trailers" in the list [d]; (found, series answered)."""
+def fill(d, now, search=search, opens=None, feed=None, all_searched=True):
+    """Puts "episode_trailers" in the list [d]; (found, series answered). The pages' own feeds first; searched for:
+    every series, or only those the feeds say nothing of."""
+    known = {t["page"] for t in d.get("episode_trailers") or [] if t.get("page")}
+    said = feeds(list(PAGES.values()) + sorted(known), feed or globals()["feed"])
+    print(f"  {len(said)} sayfa kendisi söyledi")
+
     def one(item):
-        try:
-            answer = search(item[1])
-        except Exception as e:
-            print("  yanıt yok:", item[1], str(e)[:80])
-            return None
-        t = newest(item[1], answer, now, opens or globals()["opens"])
+        ok = opens or globals()["opens"]
+        t = None if all_searched else newest(item[1], {}, now, ok, said)
+        if not t:
+            try:
+                answer = search(item[1])
+            except Exception as e:
+                print("  yanıt yok:", item[1], str(e)[:80])
+                answer = None
+            t = newest(item[1], answer or {}, now, ok, said)
+            if answer is None and not t:
+                return None
         return {"id": item[0], "title": item[1], **t} if t else {}
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -329,13 +412,13 @@ def merge(old, new, opens=lambda video: True):
     return list(have.values()), came
 
 
-def refresh(now, tmdb=tmdb, search=search, pages=promo_pages, opens=None):
+def refresh(now, tmdb=tmdb, search=search, pages=promo_pages, opens=None, feed=None):
     """Through the day (kullanıcı, 28 Aralık: Eşref Tek's trailer came in the morning, the list was made in the night
     before): only the trailers are looked for, and pick.json is written only when there is a new one. How many."""
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
-    look = {**d, "episode_trailers": []}
-    _, answered = fill(look, now, search, opens)
+    look = dict(d)
+    _, answered = fill(look, now, search, opens, feed, all_searched=False)
     try:
         fill_foreign(look, now, pages, tmdb)
     except Exception as e:

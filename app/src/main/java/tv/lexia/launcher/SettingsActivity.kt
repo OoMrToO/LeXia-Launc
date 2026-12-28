@@ -1478,7 +1478,7 @@ class SettingsActivity : Activity() {
             Header("TAM EKRAN FRAGMAN"),
             choice(
                 "Fragman kalitesi",
-                "2K önerilir. Fragman takılıyorsa 1080p seç; 4K daha net ama TV'yi ve interneti yorar. Filmleri etkilemez.",
+                "2K önerilir. 2K'sı olmayan fragman en yüksek halinde oynar. Fragman takılıyorsa 1080p seç; 4K TV'yi ve interneti yorar.",
                 listOf(1080, 1440, 2160), listOf("1080p", "2K", "4K"),
                 { prefs.trailerRes.coerceIn(1080, 2160).let { if (it in 1081..1440) 1440 else it } }, { prefs.trailerRes = it }
             ),
@@ -1805,7 +1805,7 @@ class SettingsActivity : Activity() {
             ),
             choice(
                 "Fragman ya da resim",
-                "Fragman maratonu yarım saat fragman, sonra film resimleri gösterir; Dönüşümlü ikisini sırayla.",
+                "Fragman maratonu hep fragman oynatır; Dönüşümlü birkaç fragman, birkaç film resmi, sırayla.",
                 listOf("trailers", "mix", "stills"), listOf("Fragman maratonu", "Dönüşümlü", "Resimler"),
                 { prefs.saverStyle }, { prefs.saverStyle = it },
                 off = { off().ifEmpty { if (prefs.lite) "Hafif modda hep resimler" else "" } }

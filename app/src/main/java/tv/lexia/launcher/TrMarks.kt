@@ -113,9 +113,9 @@ internal object TrMarks {
         load(context)
         val badge = when (quality[id]) {
             "dv" -> QualityBadges.Badge(R.drawable.ic_q_dv, "DOLBY", "VISION", QualityBadges.Tint.SUN)
-            "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
-            "fhd" -> QualityBadges.Badge(R.drawable.ic_q_screen, "1080p", "FULL HD", QualityBadges.Tint.VIOLET)
-            "hd" -> QualityBadges.Badge(R.drawable.ic_q_screen, "720p", "HD", QualityBadges.Tint.PLAIN)
+            "4k" -> QualityBadges.screen("4K")!!
+            "fhd" -> QualityBadges.screen("1080p")!!
+            "hd" -> QualityBadges.screen("720p")!!
             else -> return null
         }
         return QualityBadges(context, ui, listOf(badge), ui.uf(1), size)

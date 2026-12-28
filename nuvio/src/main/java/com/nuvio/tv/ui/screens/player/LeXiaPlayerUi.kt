@@ -389,6 +389,7 @@ internal fun lexiaQuality(info: PlayerMediaInfo): List<String> = buildList {
     val h = info.videoHeight ?: 0
     when {
         w >= 3200 || h >= 2000 -> add("4K")
+        w >= 2400 || h >= 1400 -> add("2K")
         w >= 1800 || h >= 1000 -> add("1080p")
         w >= 1200 || h >= 700 -> add("720p")
         h > 0 -> add("${h}p")

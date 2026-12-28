@@ -1,0 +1,183 @@
+"""The day's list, last look at the films' and series' own trailers: the main one plays on the TV and fills its screen.
+
+TMDB lists what was put on YouTube, not whether it still plays: some are closed to other apps or deleted, and some are
+upright telephone videos (28 Aralık: 4 of the day's 291 films opened with one that does not play, 2 with an upright
+one, though each had others). Such a one goes behind the film's others; none is taken away. YouTube's `oembed` answers
+both, without a key: refused = does not play, its shape = the picture's.
+
+Films with no Turkish trailer on TMDB (162 of those 291; kullanıcı, 28 Aralık: "olur, ekle") are searched for on YouTube:
+only the distributors' and platforms' own Turkish pages, only when the video's name is this very film's.
+"""
+import concurrent.futures
+import datetime
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pick  # noqa: E402
+import episode_trailers as et  # noqa: E402
+
+PICK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pick.json")
+MEMORY = os.path.join(os.path.dirname(PICK), "film_trailers.json")
+GOOD, UPRIGHT, CLOSED = 0, 1, 2
+# Searches a day, seconds between them, and days until a film without one is asked about again.
+A_DAY, PAUSE, AGAIN = 20, 3, 14
+
+
+def look(video):
+    """GOOD, UPRIGHT or CLOSED; not answered: taken as good. (Asked as a "short": only so is the true shape told.)"""
+    page = urllib.parse.quote(f"https://www.youtube.com/shorts/{video}", safe="")
+    req = urllib.request.Request(f"https://www.youtube.com/oembed?format=json&url={page}", headers={"User-Agent": "LeXia"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            o = json.loads(r.read())
+            return UPRIGHT if 0 < (o.get("width") or 0) < (o.get("height") or 0) else GOOD
+    except urllib.error.HTTPError as e:
+        return CLOSED if e.code in (401, 403, 404) else GOOD
+    except Exception:
+        return GOOD
+
+
+def titles(d):
+    """Every film and series in the list that has trailers, wherever it stands."""
+    if isinstance(d, dict):
+        if d.get("trailer") and d.get("trailers") and d.get("title"):
+            yield d
+        for v in d.values():
+            yield from titles(v)
+    elif isinstance(d, list):
+        for v in d:
+            yield from titles(v)
+
+
+def order(d, look=look):
+    """Puts the main trailers right in [d]; the names of those it changed."""
+    all_of = list(titles(d))
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        mains = sorted({x["trailer"] for x in all_of})
+        known = dict(zip(mains, pool.map(look, mains)))
+        rest = sorted({t["k"] for x in all_of if known[x["trailer"]] != GOOD for t in x["trailers"]} - known.keys())
+        known.update(zip(rest, pool.map(look, rest)))
+    changed = {}
+    for x in all_of:
+        if known[x["trailer"]] == GOOD:
+            continue
+        best = sorted(x["trailers"], key=lambda t: known[t["k"]])
+        if known[best[0]["k"]] < known[x["trailer"]]:
+            x["trailers"] = pick.numbered([dict(t) for t in best])
+            x["trailer"] = best[0]["k"]
+            changed[x["title"]] = best[0]["k"]
+    return changed
+
+
+# "Türkçe Altyazılı Fragman", "Resmi Dublajlı Teaser", "2. Fragman", "18 Aralık'ta Sinemalarda": all but the film's name.
+KIND = re.compile(r"\b(?:t[üu]rk[çc]e|dublaj(?:l[ıi])?|alt\s?yaz[ıi](?:l[ıi])?|resm[iî]|official|yeni|ilk|ana|final|son|k[ıi]sa|[1-9]\s*\."
+                  r"|fragman[ıi]?|trailer|teaser|tan[ıi]t[ıi]m[ıi]?|hd|4k|tr|imax|filmi)(?!\w)|[\"“”.,!]")
+YEARS = re.compile(r"(\d+)\s*(saniye|dakika|saat|gün|hafta|ay|yıl)\s+önce")
+TURKISH = re.compile(r"fragman|dublaj|alt\s?yaz[ıi]")
+
+
+def says(film, name):
+    """What kind of trailer of [film] the video [name] is ("Türkçe dublaj fragman"), or None when it is not one. The
+    film's whole name stands on its own between the bars: "Dune" is not "Dune: Bölüm İki", nor a scene of it."""
+    n = et.lower(name)
+    if not TURKISH.search(n) or not re.search(r"fragman|trailer|teaser", n):
+        return None
+    whole = {et.plain(film["title"]), et.plain(film.get("original") or film["title"])} - {""}
+    parts = [et.plain(KIND.sub(" ", re.sub(r"\((?:19|20)\d\d\)", " ", x))) for x in re.split(r"[|()\[\]•]|\s[-–—]\s", n)]
+    if not whole & set(parts):
+        return None
+    return pick.video_label({"name": n, "type": "Teaser" if "teaser" in n and "fragman" not in n else "Trailer"}, "tr")
+
+
+def years_ago(s):
+    m = YEARS.search(s or "")
+    return None if not m else int(m.group(1)) if m.group(2) == "yıl" else 0
+
+
+def turkish(film, answer, year_now):
+    """The Turkish trailer of [film] in a search [answer], the dubbed one first; None without one. From an official
+    page only, and put out in the film's own time (not another film of the same name)."""
+    out = []
+    for v in et.every(answer, "videoRenderer"):
+        video, kind = v.get("videoId") or "", says(film, et.text(v, "title"))
+        ago = years_ago((v.get("publishedTimeText") or {}).get("simpleText"))
+        if not kind or not et.ID.match(video) or ago is None or not et.all_official("", et.text(v, "ownerText")):
+            continue
+        year = int(film.get("year") or 0)
+        if year and not year - 2 <= year_now - ago <= year + 2:
+            continue
+        out.append({"k": video, "n": kind})
+    rank = ("Türkçe dublaj fragman", "Türkçe altyazılı fragman", "Türkçe fragman")
+    return sorted(out, key=lambda t: rank.index(t["n"]) if t["n"] in rank else len(rank))
+
+
+def ask(q):
+    time.sleep(PAUSE)
+    return et.youtube("search", {"query": q}, et.FIELDS)
+
+
+def fill(d, today, memory, search=ask, look=look):
+    """Puts a Turkish trailer first for the films TMDB has none of; {title: its kind}. The others stay behind it.
+
+    [memory] ({film id: {"day", "k", "n"}}, film_trailers.json) keeps what was found, and when nothing was: YouTube
+    shuts out who asks a hundred at once (28 Aralık), so only [A_DAY] films a day, one by one, the never asked first,
+    and none after a refusal."""
+    films = {}
+    for x in titles(d):
+        if x.get("type") == "movie" and "TR" not in (x.get("countries") or []) and not any(t["n"].startswith("Türkçe") for t in x["trailers"]):
+            films.setdefault(str(x.get("id")), []).append(x)
+    old = (today - datetime.timedelta(days=AGAIN)).isoformat()
+    due = sorted((i for i in films if not memory.get(i, {}).get("k") and memory.get(i, {}).get("day", "") < old),
+                 key=lambda i: memory.get(i, {}).get("day", ""))
+    asked = 0
+    for i in due[:A_DAY]:
+        x = films[i][0]
+        try:
+            found = turkish(x, search(f'{x["title"]} {x.get("year") or ""} türkçe fragman'), today.year)
+        except Exception as e:
+            print("  arama durdu:", x["title"], str(e)[:60])
+            break
+        asked += 1
+        memory[i] = {"day": today.isoformat(), **next((t for t in found if look(t["k"]) == GOOD), {})}
+    done = {}
+    for i, same in films.items():
+        t = memory.get(i, {})
+        # One found on another day may be gone by now.
+        if not t.get("k") or look(t["k"]) != GOOD:
+            continue
+        for x in same:
+            x["trailers"] = pick.numbered([{"k": t["k"], "n": t["n"]}] + [o for o in x["trailers"] if o["k"] != t["k"]][:3])
+            x["trailer"] = t["k"]
+            done[x["title"]] = f'{t["n"]} {t["k"]}'
+    print(f"{len(films)} filmin Türkçe fragmanı yok; {asked} film arandı, {len(done)} filme Türkçe fragman kondu",
+          *(f"  {a}: {b}" for a, b in done.items()), sep="\n")
+    return done
+
+
+def main():
+    with open(PICK, encoding="utf-8") as f:
+        d = json.load(f)
+    try:
+        with open(MEMORY, encoding="utf-8") as f:
+            memory = json.load(f)
+    except (OSError, ValueError):
+        memory = {}
+    filled = fill(d, datetime.date.today(), memory)
+    with open(MEMORY, "w", encoding="utf-8") as f:
+        json.dump(memory, f, ensure_ascii=False, separators=(",", ":"))
+    changed = order(d)
+    print(f"{len(changed)} yapımın ana fragmanı değişti", *(f"  {t}: {k}" for t, k in changed.items()), sep="\n")
+    if changed or filled:
+        with open(PICK, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+
+
+if __name__ == "__main__":
+    main()

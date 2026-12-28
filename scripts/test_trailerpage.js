@@ -32,6 +32,7 @@ function pageScript(first, start) {
     .replace("${HeroWeb.SUBS_JS}", () => SUBS)
     .replace("${HeroWeb.FLOW_JS}", () => FLOW)
     .replace("${TubeInside.PAGE_JS}", () => INSIDE)
+    .replace("${TubeInside.sharpness(maxHeight)}", "hd1440")
     .replace("${TrailerTrim.JS}", () => TRIM);
   assert.ok(!script.includes("${"), "a Kotlin value this test does not fill in");
   return script;

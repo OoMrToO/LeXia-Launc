@@ -39,7 +39,7 @@ internal class StreamTags(
         get() = when {
             resolution >= 4320 -> "8K"
             resolution >= 2160 -> "4K"
-            resolution >= 1440 -> "1440p"
+            resolution >= 1440 -> "2K"
             resolution > 0 -> "${resolution}p"
             else -> ""
         }

@@ -645,7 +645,8 @@ internal class OpenPoster(
         private const val CLOSE_MS = 220L
         /** From the opening to asking for the silent trailer: as soon as the box stands open ([GROW_MS]). */
         internal const val TRAILER_MS = 460L
-        private const val TRAILER_HEIGHT = 480
+        /** A small box: 720 is as sharp as it shows (kullanıcı, 28 Aralık); the full screens ask what Ayarlar says. */
+        private const val TRAILER_HEIGHT = 720
         private const val WATCH_MS = 7_000L
         private const val SETTLE_MS = 1_500L
         private const val JUDGE_FRAMES = 90

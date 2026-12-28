@@ -2765,7 +2765,7 @@ class MediaSourcePickerActivity : Activity() {
             val badge = when (k) {
                 "dub" -> QualityBadges.turkish(dubbed = true, subtitled = false)
                 "sub" -> QualityBadges.turkish(dubbed = false, subtitled = true)
-                "4k" -> QualityBadges.Badge(R.drawable.ic_q_screen, "4K", "UHD", QualityBadges.Tint.GOLD)
+                "4k" -> QualityBadges.screen("4K")
                 "hdr" -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
                 else -> null
             }
