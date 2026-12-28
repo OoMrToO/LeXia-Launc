@@ -126,6 +126,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 LeXiaNuvio.playerViewModel(applicationContext, arguments, keep) as T
         })[PlayerViewModel::class.java]
         playerViewModel = viewModel
+        byHand = intent.getStringExtra(EXTRA_RESCUE) == RESCUE_MANUAL
         val curtain = LeXiaCinema.enabled && savedInstanceState == null
         com.nuvio.tv.ui.screens.player.LeXiaTech.shown = false
         setContent {
@@ -420,55 +421,103 @@ class LeXiaPlayerActivity : ComponentActivity() {
         }
     }
 
+    /** The viewer chose what plays (on the source page, or in here): LeXia does not close or replace it by itself. */
+    private var byHand = false
+
     /**
-     * "Devam et" from a remembered source: a link that has gone stale must not keep the film on
-     * "Yayın başlatılıyor". If nothing plays within [ms], LeXia's source list takes over.
+     * Until the first picture: a source that would not open must not keep the film on "Yayın başlatılıyor". One LeXia
+     * chose is left as soon as its error is known, else after [ms], and LeXia's source page takes over; one the viewer
+     * chose stays with its error on the screen ([ErrorCard]). Another source chosen in here, or the other engine, has
+     * the whole time again (28 Aralık); while the viewer looks through the list, or reads the error, it stands still.
      */
     @androidx.compose.runtime.Composable
     private fun QuickFail(viewModel: PlayerViewModel, ms: Long) {
-        val state by viewModel.uiState.collectAsState()
-        var started by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        if (state.isPlaying && !state.showLoadingOverlay) started = true
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(ms)
-            if (!started) answer(RESULT_FAILED, null, null, null, reason = REASON_TIMEOUT)
+        LaunchedEffect(Unit) {
+            val clock = { System.nanoTime() / 1_000_000 }
+            var until = clock() + ms
+            var listAt = Long.MIN_VALUE / 2
+            var brokenAt = -1L
+            var url = ""
+            val engines = HashSet<com.nuvio.tv.data.local.InternalPlayerEngine>()
+            while (true) {
+                val st = viewModel.uiState.value
+                val now = clock()
+                if (st.error == null && (st.isPlaying && !st.showLoadingOverlay || viewModel.controller.hasRenderedFirstFrame)) return@LaunchedEffect
+                if (st.showSourcesPanel || st.showEpisodesPanel) { listAt = now; until = maxOf(until, now + AFTER_LIST_MS) }
+                val address = st.currentStreamUrl.orEmpty()
+                if (address.isNotEmpty() && address != url) {
+                    // (A link the player renews by itself is no other source.)
+                    if (url.isNotEmpty() && now - listAt < 60_000L) {
+                        byHand = true
+                        until = now + ms
+                        engines.clear()
+                    }
+                    url = address
+                }
+                if (engines.add(st.internalPlayerEngine) && engines.size > 1) until = now + ms
+                val error = st.error
+                if (error == null) {
+                    brokenAt = -1L
+                    if (now > until) { answer(RESULT_FAILED, null, null, null, reason = REASON_TIMEOUT); return@LaunchedEffect }
+                } else {
+                    if (brokenAt < 0) brokenAt = now
+                    until = now + ms
+                    // (A moment for [ReaderRescue], which clears its own.)
+                    if (!byHand && now - brokenAt > 500L) { answer(RESULT_FAILED, null, null, null, reason = error); return@LaunchedEffect }
+                }
+                kotlinx.coroutines.delay(100)
+            }
         }
     }
 
-    /** The picture's real height, read once it plays (0 until then); sent back with the result. */
+    /** The picture's real height, read once it plays (0 until then), and of which source; sent back with the result. */
     private var realHeight = 0
-    /** The subtitle timing at the end (null when no subtitle was on). */
+    private var heightOf = ""
+    /** The subtitle timing at the end (null when no subtitle was on, or it says nothing of the source on now). */
     private var lastSubtitleDelay: Int? = null
 
     /**
      * LeXia's watchdog, once the picture moves:
      * - the file's length against the film's (or episode's) known length ([EXTRA_EXPECT_MIN]): far
      *   shorter or longer in the first three minutes means another film or episode came, so LeXia's
-     *   source list takes the next one ([REASON_WRONG]);
+     *   source list takes the next one ([REASON_WRONG]); what the viewer chose plays whatever its length;
      * - the picture's real height, so a site that labels 720p as 1080p is found out;
-     * - the site's usual subtitle timing ([EXTRA_SITE_SUB_DELAY]) when this video has none of its own.
+     * - the usual subtitle timing of the site it plays from, when this video has none of its own: another
+     *   source has its own site's, not the one of the site before.
      */
     @androidx.compose.runtime.Composable
     private fun Watchdog(viewModel: PlayerViewModel) {
         val state by viewModel.uiState.collectAsState()
-        var started by remember { mutableStateOf(false) }
-        if (!started && state.isPlaying && !state.showLoadingOverlay) started = true
+        val url = state.currentStreamUrl.orEmpty()
+        // The source whose picture came last.
+        var on by remember { mutableStateOf("") }
+        if (url.isNotEmpty() && url != on && state.isPlaying && !state.showLoadingOverlay && state.error == null) on = url
         val subtitleOn = state.selectedSubtitleTrackIndex >= 0 || state.selectedAddonSubtitle != null
-        lastSubtitleDelay = if (subtitleOn) state.subtitleDelayMs else null
-        LaunchedEffect(started) {
-            if (!started) return@LaunchedEffect
+        val timing = remember { Timing() }
+        if (on.isNotEmpty() && timing.url != on) {
+            // Carried over from the source before: until it is changed it says nothing of this one's site.
+            timing.carried = if (timing.url.isEmpty()) 0 else state.subtitleDelayMs
+            timing.url = on
+        }
+        if (state.subtitleDelayMs != timing.carried) timing.carried = 0
+        lastSubtitleDelay = if (subtitleOn && timing.carried == 0) state.subtitleDelayMs else null
+        LaunchedEffect(on) {
+            if (on.isEmpty()) return@LaunchedEffect
             // Another cut of the film (another length): the kept place moves by share, not by time.
             val (place, kept) = LeXiaResume.take()
             val first = viewModel.playbackTimeline.value
             LeXiaResume.moved(place, kept, first.duration, first.currentPosition)?.let {
                 viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(it))
             }
-            val expect = intent.getStringExtra(EXTRA_EXPECT_MIN)?.toIntOrNull() ?: 0
+            // Only of what the player was opened with is the length known, and only LeXia's own choice is taken back.
+            val expect = if (byHand || changed(viewModel.uiState.value)) 0 else intent.getStringExtra(EXTRA_EXPECT_MIN)?.toIntOrNull() ?: 0
+            if (heightOf != on) { heightOf = on; realHeight = 0 }
             repeat(10) {
                 kotlinx.coroutines.delay(1500)
+                if (viewModel.uiState.value.currentStreamUrl != on) return@LaunchedEffect
                 if (realHeight <= 0) realHeight = viewModel.playerMediaInfo().videoHeight ?: 0
                 val t = viewModel.playbackTimeline.value
-                if (expect >= 20 && t.duration > 0 && t.currentPosition < 3 * 60_000L) {
+                if (expect >= 20 && !byHand && t.duration > 0 && t.currentPosition < 3 * 60_000L) {
                     val minutes = t.duration / 60_000.0
                     if (minutes < expect * 0.5 || minutes > expect * 2.2) {
                         answer(RESULT_FAILED, null, null, null, reason = REASON_WRONG)
@@ -477,17 +526,35 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        val siteDelay = intent.getStringExtra(EXTRA_SITE_SUB_DELAY)?.toIntOrNull() ?: 0
-        var delayDone by remember { mutableStateOf(false) }
-        LaunchedEffect(subtitleOn, started) {
-            if (delayDone || siteDelay == 0 || !subtitleOn || !started) return@LaunchedEffect
+        LaunchedEffect(subtitleOn, on) {
+            if (!subtitleOn || on.isEmpty() || timing.asked == on) return@LaunchedEffect
             // After the player's own setup (it restores this video's timing, if any).
             kotlinx.coroutines.delay(2500)
-            delayDone = true
-            if (viewModel.uiState.value.subtitleDelayMs == 0) {
-                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnAdjustSubtitleDelay(siteDelay, showOverlay = false))
+            if (viewModel.uiState.value.currentStreamUrl != on) return@LaunchedEffect
+            timing.asked = on
+            val own = record?.subtitleDelayMs(on)
+                ?: if (changed(viewModel.uiState.value)) 0 else intent.getStringExtra(EXTRA_SITE_SUB_DELAY)?.toIntOrNull() ?: 0
+            val now = viewModel.uiState.value.subtitleDelayMs
+            // The viewer's own stays.
+            if (now == timing.given && now != own) {
+                viewModel.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnAdjustSubtitleDelay(own - now, showOverlay = false))
+                timing.given = own
             }
         }
+    }
+
+    /** The subtitle's timing: [given] by LeXia (0: none), [carried] over from the source before the one at [url]. */
+    private class Timing {
+        var url = ""
+        var asked = ""
+        var given = 0
+        var carried = 0
+    }
+
+    /** Not what the player was opened with any more: another source, or another episode. */
+    private fun changed(st: com.nuvio.tv.ui.screens.player.PlayerUiState): Boolean {
+        val opened = first ?: return false
+        return st.currentStreamUrl != opened.first || "${st.currentSeason}:${st.currentEpisode}" != opened.second
     }
 
     /**
@@ -539,7 +606,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
     /**
      * The player's file reader broke on a spot of the file ([LeXiaResume.readerFault]): its own
      * two retries go back to the same spot and break again, leaving "Oynatma Hatası" on screen.
-     * Once per film, LeXia hands the file to the other engine at the same minute instead; when
+     * Once per source, LeXia hands the file to the other engine at the same minute instead; when
      * that one starts near the beginning, it goes to the place that last played.
      */
     @androidx.compose.runtime.Composable
@@ -548,11 +615,16 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val rescue = remember { Rescue() }
         val playing = state.isPlaying && !state.showLoadingOverlay && !state.isBuffering
         val playingNow by rememberUpdatedState(playing)
+        val url = state.currentStreamUrl.orEmpty()
+        val what = "${state.currentSeason}:${state.currentEpisode}"
+        if (what != rescue.what) { rescue.what = what; rescue.place = 0L }
+        if (url.isNotEmpty() && url != rescue.url) { rescue.url = url; rescue.done = false; rescue.target = 0L }
         LaunchedEffect(Unit) {
             viewModel.playbackTimeline.collect { t -> if (playingNow && rescue.target == 0L && t.currentPosition > 0L) rescue.place = t.currentPosition }
         }
         val fault = state.error?.takeIf { LeXiaResume.readerFault(it) }
-        LaunchedEffect(fault) {
+        // (Each source's fault is its own, whatever its words; and the engine named may still be the one before's.)
+        LaunchedEffect(fault, url, state.internalPlayerEngine) {
             if (fault == null || rescue.done) return@LaunchedEffect
             if (state.internalPlayerEngine == com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER) return@LaunchedEffect
             rescue.done = true
@@ -570,6 +642,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     private class Rescue {
+        var url = ""
+        var what = ""
         var done = false
         var place = 0L
         var target = 0L
@@ -594,7 +668,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
         val plays = state.isPlaying && !state.showLoadingOverlay
         LaunchedEffect(plays, state.currentStreamUrl) { if (plays) LeXiaWithheld.forget(state.currentStreamUrl) }
         if (startMs < 0 && state.isPlaying && !state.showLoadingOverlay) {
-            startMs = android.os.SystemClock.elapsedRealtime() - openedAt
+            // (Of the source it was opened with; another one chosen meanwhile began later.)
+            startMs = if (changed(state)) 0L else android.os.SystemClock.elapsedRealtime() - openedAt
         }
     }
 
@@ -882,8 +957,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             url, st.currentStreamName.orEmpty(), st.currentStreamAddonName.orEmpty(), viewModel.controller.getCurrentHeaders(),
             changed = url != opened.first,
             elsewhere = if (what == opened.second) null else intent.getStringExtra("contentId").orEmpty() + ":" + what,
-            playedMs = 0, stalls = 0, stallMs = 0, silent = false
-        )
+            playedMs = 0, stalls = 0, stallMs = 0, silent = false, description = st.currentStreamDescription.orEmpty()
+        ).also { record?.plays(it) }
     }
 
     /** Left by any way out. A source that would not go on ([RESULT_FAILED]) is nothing to go on from. */
@@ -893,7 +968,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
         if (told) return
         told = isFinishing
         stalls.close()
-        record?.left(LeXiaLeft(now.url, now.name, now.addonName, now.headers, now.changed, now.elsewhere, stalls.playedMs, stalls.stalls, stalls.stallMs, silent))
+        record?.left(LeXiaLeft(now.url, now.name, now.addonName, now.headers, now.changed, now.elsewhere, stalls.playedMs, stalls.stalls, stalls.stallMs, silent, now.description))
     }
 
     @androidx.compose.runtime.Composable
@@ -1890,7 +1965,18 @@ class LeXiaPlayerActivity : ComponentActivity() {
             season?.let { putExtra(RESULT_SEASON, it) }
             episode?.let { putExtra(RESULT_EPISODE, it) }
             if (startMs > 0) putExtra(RESULT_START_MS, startMs)
-            if (realHeight > 0) putExtra(RESULT_HEIGHT, realHeight)
+            playerViewModel?.uiState?.value?.let { st ->
+                // Which source this is about, and which episode, when they are not the ones it was opened with.
+                if (changed(st) && !st.currentStreamUrl.isNullOrBlank()) {
+                    putExtra(RESULT_ON_URL, st.currentStreamUrl)
+                    putExtra(RESULT_ON_NAME, st.currentStreamName.orEmpty())
+                    putExtra(RESULT_ON_ADDON, st.currentStreamAddonName.orEmpty())
+                    putExtra(RESULT_ON_WORDS, st.currentStreamDescription.orEmpty())
+                    val what = "${st.currentSeason}:${st.currentEpisode}"
+                    if (what != first?.second) putExtra(RESULT_AT, intent.getStringExtra("contentId").orEmpty() + ":" + what)
+                }
+                if (realHeight > 0 && heightOf == st.currentStreamUrl) putExtra(RESULT_HEIGHT, realHeight)
+            }
             stalls.close()
             if (stalls.playedMs > 0) {
                 putExtra(RESULT_PLAYED_MS, stalls.playedMs)
@@ -1929,6 +2015,14 @@ class LeXiaPlayerActivity : ComponentActivity() {
         const val RESULT_WITHHELD_SHORT = "lexia.player.withheldShort"
         /** How many milliseconds the source took to start (absent when it never did). */
         const val RESULT_START_MS = "lexia.player.startMs"
+        /** The source it was on by then and the episode ("tt…:2:6"), each only when it is not what it was opened with. */
+        const val RESULT_ON_URL = "lexia.player.onUrl"
+        const val RESULT_ON_NAME = "lexia.player.onName"
+        const val RESULT_ON_ADDON = "lexia.player.onAddon"
+        const val RESULT_ON_WORDS = "lexia.player.onWords"
+        const val RESULT_AT = "lexia.player.at"
+        /** After the list of sources closes with nothing chosen, the source before has at least this long left. */
+        private const val AFTER_LIST_MS = 5_000L
         const val REASON_TIMEOUT = "lexia:timeout"
         /** With [RESULT_FAILED]: the file's length is far from the film's: another film or episode. */
         const val REASON_WRONG = "lexia:wrong"

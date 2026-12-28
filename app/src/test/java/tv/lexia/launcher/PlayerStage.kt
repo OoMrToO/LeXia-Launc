@@ -160,6 +160,9 @@ internal class PlayerStage(
 
     val now: PlayerUiState get() = flow<PlayerUiState>("_uiState").value
     val exo: androidx.media3.exoplayer.ExoPlayer? get() = vm.exoPlayer
+    fun tell(setter: String, value: Any?) { controller.javaClass.methods.first { it.name.startsWith(setter) && it.parameterCount == 1 }.invoke(controller, value) }
+    /** What the player itself has under [getter]. */
+    fun said(getter: String): Any? = controller.javaClass.methods.first { it.name.startsWith(getter) && it.parameterCount == 0 }.invoke(controller)
     fun event(e: com.nuvio.tv.ui.screens.player.PlayerEvent) = vm.onEvent(e)
     /** This film again from another address, as the list of sources gives it. */
     fun source(name: String) = com.nuvio.tv.domain.model.Stream(name, null, null, "http://127.0.0.1:${server.localPort}/${name.hashCode()}.mkv", null, null, null, null, null, name, null)
@@ -242,6 +245,18 @@ internal class PlayerStage(
     fun stay() { (controller.javaClass.methods.first { it.name.startsWith("getHideControlsJob") }.invoke(controller) as kotlinx.coroutines.Job?)?.cancel() }
 
     fun key(k: Int) { for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) page.dispatchKeyEvent(KeyEvent(a, k)) }
+
+    /**
+     * The other engine (mpv) is a library of the TV's own processor; without it here its screen brought down the
+     * drawing of the whole page, unseen, and what came after was tested on a page that stood still (pr-build, 28
+     * Aralık). This one takes every word and plays nothing.
+     */
+    @org.robolectric.annotation.Implements(className = "is.xyz.mpv.MPV")
+    class OtherEngine {
+        companion object {
+            @JvmStatic @org.robolectric.annotation.Implementation fun __staticInitializer__() = Unit
+        }
+    }
 
     fun shot(): Bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).also { page.window.decorView.draw(Canvas(it)) }
 

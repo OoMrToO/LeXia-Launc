@@ -46,6 +46,9 @@ object LeXiaRescue {
      */
     @Volatile var report: ((option: Option, ok: Boolean, reason: String, startMs: Long) -> Unit)? = null
 
+    /** The episode the player is on ("2:6"), told before [options] is asked: it may have gone on from the one it was opened with. */
+    @Volatile var at = ""
+
     /** LeXia is changing the source itself, and says so in its own line. */
     @Volatile var switching = false
 
@@ -53,6 +56,8 @@ object LeXiaRescue {
     const val REASON_ERROR = "rescue:error"
     const val REASON_BROKEN = "rescue:broken"
     const val REASON_DEAD = "rescue:dead"
+    /** It had played and broke down, and another one took over: not tried again, and no more is held against its site. */
+    const val REASON_LEFT = "rescue:left"
 
     /** What a small test read of a source said. */
     class Probe(

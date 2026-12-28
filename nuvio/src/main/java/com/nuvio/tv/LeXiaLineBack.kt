@@ -2,7 +2,6 @@ package com.nuvio.tv
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 
 /**
@@ -34,6 +33,18 @@ object LeXiaLineBack {
     fun ofLine(errorCode: Int, httpStatus: Int?): Boolean =
         LeXiaRetry.kind(errorCode, httpStatus).let { it == LeXiaRetry.Kind.NETWORK || it == LeXiaRetry.Kind.HTTP_BUSY }
 
+    /**
+     * An error at the start that the other engine would meet just the same: the file is not there, the server is busy or
+     * does not answer. A refusal (401, 403) or a certificate ([secure]) is another matter: that one asks in its own way.
+     */
+    fun goneForBoth(errorCode: Int, httpStatus: Int?, secure: Boolean = false): Boolean = when {
+        httpStatus != null -> httpStatus == 404 || httpStatus == 410 || httpStatus == 451 || LeXiaRescue.busyStatus(httpStatus)
+        secure -> false
+        else -> errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+    }
+
     private val HTTP = Regex("""^HTTP (\d{3})\b""")
     private val WAY = Regex("NETWORK_CONNECTION_(FAILED|TIMEOUT)|IO_UNSPECIFIED|ERROR_CODE_TIMEOUT|time[d ]*out|unable to resolve|" +
         "failed to connect|connection (reset|refused|abort|closed)|unexpected end of stream", RegexOption.IGNORE_CASE)
@@ -51,50 +62,61 @@ object LeXiaLineBack {
 }
 
 /**
- * A source that has played keeps its engine when the line goes. The player took the third failed try for a fault of
- * its engine and went over to the other one (mpv), which did not reach the source either and tells no error after such
- * a change: a wheel for ever, and a film without LeXia's sound once it did go on (25 Aralık). A fault of the picture
- * or the sound still brings the other engine, as does a source that never played.
+ * A source keeps its engine when the trouble is the way to it. The player took any error at the start, and the third
+ * failed try later, for a fault of its engine and went over to the other one (mpv), which did not reach the source
+ * either and whose errors nobody hears after such a change: a wheel for ever, and a film without LeXia's sound once it
+ * did go on (25, 28 Aralık). A fault of the picture, the sound or the file still brings the other engine, and what that
+ * one says is heard.
  */
-internal class LeXiaKeepEngine(private val controller: PlayerRuntimeController) : Player.Listener {
-    private var player: Player? = null
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class LeXiaKeepEngine(private val controller: PlayerRuntimeController) : androidx.media3.exoplayer.analytics.AnalyticsListener {
+    private var player: androidx.media3.exoplayer.ExoPlayer? = null
     private var url = ""
-    private var played = false
-    /** The setting as it was, while it is held off. */
-    private var setting: Boolean? = null
+    /** The source on now has played. */
+    var played = false
+        private set
+    /** The setting is on, and held off for now. */
+    private var held = false
 
     /** The player now: its [exo] (null while the other engine plays), what it plays and whether it really does. */
-    fun look(exo: Player?, mpv: Boolean, address: String, plays: Boolean) {
-        if (address != url) { url = address; played = false; giveBack() }
+    fun look(exo: androidx.media3.exoplayer.ExoPlayer?, mpv: Boolean, address: String, plays: Boolean) {
+        if (address != url) { url = address; played = false }
+        // Held off until [onPlayerError] has seen what it is: a source that is gone may say so before this one listens
+        // to the new player, and a fault of the picture never comes that soon.
+        if (!played && !mpv) holdOff()
         if (exo !== player) {
-            player?.let { runCatching { it.removeListener(this) } }
+            player?.let { runCatching { it.removeAnalyticsListener(this) } }
             player = exo
-            exo?.addListener(this)
+            exo?.addAnalyticsListener(this)
+        }
+        if (mpv && (plays || controller.startupEngineFailoverTriggered)) {
+            // It took over: from now on its errors are told, and it does not go back to the one that could not.
+            controller.startupEngineFailoverTriggered = false
+            holdOff()
         }
         if (!plays) return
         played = true
-        if (mpv) {
-            // It took over and plays: from now on its errors are told, and it does not go back to the one that could not.
-            controller.startupEngineFailoverTriggered = false
-            holdOff()
-        } else giveBack()
+        if (!mpv) giveBack()
     }
 
-    // The player's own listener came first: this is for the try after this one.
-    override fun onPlayerError(error: PlaybackException) {
-        if (!played) return
-        val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
-        if (LeXiaLineBack.ofLine(error.errorCode, status)) holdOff() else giveBack()
+    /** Comes before the player's own handling of the same error. */
+    override fun onPlayerError(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, error: PlaybackException) {
+        val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+        val status = causes.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
+        val hold = if (played) LeXiaLineBack.ofLine(error.errorCode, status)
+            else LeXiaLineBack.goneForBoth(error.errorCode, status, causes.any { it is javax.net.ssl.SSLException })
+        if (hold) holdOff() else giveBack()
     }
 
     private fun holdOff() {
-        if (setting == null) setting = controller.autoSwitchInternalPlayerOnErrorEnabled
+        if (!controller.autoSwitchInternalPlayerOnErrorEnabled) return
+        held = true
         controller.autoSwitchInternalPlayerOnErrorEnabled = false
     }
 
-    /** Another source, or the film plays: as the setting says. */
-    fun giveBack() {
-        setting?.let { controller.autoSwitchInternalPlayerOnErrorEnabled = it }
-        setting = null
+    /** As the setting says. */
+    private fun giveBack() {
+        if (held) controller.autoSwitchInternalPlayerOnErrorEnabled = true
+        held = false
     }
 }

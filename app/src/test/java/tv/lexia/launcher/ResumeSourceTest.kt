@@ -254,9 +254,12 @@ class ResumeSourceTest {
     private fun settle() = repeat(15) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(20) }
 
     /** "Devam et" pressed: the source page as it opens on the TV. */
-    private fun resume(test: Page.() -> Unit) {
+    private fun resume(test: Page.() -> Unit) = resume(film, {}, test)
+
+    private fun resume(film: Pick, first: (MediaSourcePickerActivity) -> Unit, test: Page.() -> Unit) {
         val page = Robolectric.buildActivity(MediaSourcePickerActivity::class.java,
             Intent(app, MediaSourcePickerActivity::class.java).putExtra("media.pick", film.toJson().toString()))
+        first(page.get())
         page.create().start().postCreate(null).resume()
         Activity::class.java.getDeclaredField("mDecor").apply { isAccessible = true }.set(page.get(), page.get().window.decorView)
         Activity::class.java.getDeclaredMethod("makeVisible").apply { isAccessible = true }.invoke(page.get())
@@ -752,6 +755,19 @@ class ResumeSourceTest {
         resume { assertEquals(b, started(pace = 1)) }
     }
 
+    /** The same on a TV whose page falls behind: both questions are over before its own clock says so. */
+    @Test fun norWhenThePageIsBusy() {
+        repeat(3) { memory.played("SiteA") }
+        val b = opens(afterMs = 9_000)
+        search(source("SiteA", gone()), source("SiteB", b), over = true)
+        resume {
+            val end = System.currentTimeMillis() + 10_000
+            while (!its<Boolean>("racing")) { assertTrue(System.currentTimeMillis() < end); staysPut(50) }
+            Thread.sleep(4_000)
+            assertEquals(b, started())
+        }
+    }
+
     /** "Devam et" with a quick, proven site at hand: both were opened, one player on the other. */
     @Test fun devamEtOpensOnePlayer() {
         val a = opens()
@@ -854,5 +870,147 @@ class ResumeSourceTest {
             settle()
             assertEquals(urls.toSet(), memory.kept(key).map { it.url }.toSet())
         }
+    }
+
+    // ---------- The source changed inside the player (28 Aralık) ----------
+
+    private fun told(on: Stream, elsewhere: String? = null) = LeXiaLeft(
+        url = on.url!!, name = on.name.orEmpty(), addonName = on.addonName, headers = emptyMap(), changed = true, elsewhere = elsewhere,
+        playedMs = 0, stalls = 0, stallMs = 0, silent = false
+    )
+
+    /** The player comes back with [result]; what it says of the source it was on is in [extra]. */
+    private fun Page.back(result: Int, extra: Intent.() -> Unit = {}) {
+        MediaSourcePickerActivity::class.java.getDeclaredMethod("onActivityResult", Int::class.java, Int::class.java, Intent::class.java)
+            .apply { isAccessible = true }.invoke(activity, 41, result, Intent().putExtra(LeXiaPlayerActivity.RESULT_START_MS, 1_200L).apply(extra))
+        settle()
+    }
+
+    private fun Intent.on(s: Stream, at: String? = null) = putExtra("lexia.player.onUrl", s.url).putExtra("lexia.player.onName", s.name)
+        .putExtra("lexia.player.onAddon", s.addonName).apply { at?.let { putExtra("lexia.player.at", it) } }
+
+    private fun Intent.refused() = putExtra(LeXiaPlayerActivity.RESULT_REASON, "HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]")
+
+    /** SiteA opens and plays for five minutes; then [test]: the player is on SiteB. */
+    private fun changed(test: Page.(Stream, Stream) -> Unit) {
+        val a = source("SiteA", opens()); val b = source("SiteB", opens())
+        left("SiteA", a.url!!); search(a, b, over = true)
+        resume {
+            assertEquals(a.url, started()); has(2)
+            LeXiaPlayerActivity.progress!!.save(key, place + 5 * min, 120 * min, 0L)
+            test(a, b)
+        }
+    }
+
+    private fun choices() = app.getSharedPreferences("media_source_picker", 0).all.values.map { "$it" }
+
+    /** The next episode went back to the site that had been left. */
+    @Test fun theNextEpisodeStaysWithTheSourceThatPlays() = changed { _, b ->
+        LeXiaPlayerActivity.progress!!.plays(told(b))
+        back(LeXiaPlayerActivity.RESULT_NEXT)
+        assertTrue("${choices()}", choices().any { "siteb|1080" in it })
+        assertTrue("${choices()}", choices().none { "sitea|1080" in it })
+    }
+
+    @Test fun theNextEpisodeInThePlayerStaysWithItToo() = changed { _, b ->
+        LeXiaPlayerActivity.progress!!.plays(told(b))
+        settle()
+        val rows = com.nuvio.tv.LeXiaSources.read!!(listOf("SiteA", "SiteB").map { com.nuvio.tv.LeXiaSources.Given(it, "$it - 1080p", "Deneme Filmi dublaj", "http://x/$it", "", 0L) })
+        assertEquals(1, rows.first().at)
+    }
+
+    @Test fun aSubtitleTimingIsKeptForTheSiteItWasSetOn() {
+        repeat(2) { n ->
+            newSearch()
+            changed { _, b ->
+                LeXiaPlayerActivity.progress!!.plays(told(b))
+                back(Activity.RESULT_CANCELED) { on(b).putExtra(LeXiaPlayerActivity.RESULT_SUB_DELAY, 3_000 + n) }
+            }
+        }
+        assertEquals(0, memory.usualSubtitleDelay("SiteA"))
+        assertTrue("${memory.usualSubtitleDelay("SiteB")}", memory.usualSubtitleDelay("SiteB") in 3_000..3_001)
+    }
+
+    /** SiteB would not open, and SiteA, which had played, was put away for it; SiteB was opened again by itself. */
+    @Test fun theOneThatFailedIsTheOneLeft() = changed { a, b ->
+        back(LeXiaPlayerActivity.RESULT_FAILED) { on(b).refused() }
+        assertEquals(setOf(b.url), its<Map<String, String>>("failed").keys)
+        assertEquals(setOf("siteb"), its<Set<String>>("failedSites"))
+        assertEquals("what had played goes on", a.url, started())
+    }
+
+    /** The player had fetched SiteA's link anew before it gave up: the old one is not opened again for it. */
+    @Test fun aRenewedLinkIsTheSameSource() = changed { a, b ->
+        back(LeXiaPlayerActivity.RESULT_FAILED) { on(source("SiteA", "http://x/anew.mp4")).refused() }
+        assertEquals(setOf(a.url), its<Map<String, String>>("failed").keys)
+        assertEquals(b.url, started())
+    }
+
+    /** The player had left SiteA for SiteB because it broke: it is not gone back to. */
+    @Test fun whatBrokeInTheMiddleIsNotTriedAgain() = changed { a, b ->
+        LeXiaRescue.report!!(LeXiaRescue.Option(a.url!!, emptyMap(), a.name!!, a.addonName, ""), false, LeXiaRescue.REASON_LEFT, 0L)
+        settle()
+        assertEquals(setOf(a.url), its<Map<String, String>>("failed").keys)
+        assertEquals("it had played: nothing against the site", emptySet<String>(), its<Set<String>>("failedSites"))
+        back(LeXiaPlayerActivity.RESULT_FAILED) { on(b).refused() }
+        assertEquals(setOf(a.url, b.url), its<Map<String, String>>("failed").keys)
+    }
+
+    // ---------- The next episode, gone on to inside the player (28 Aralık) ----------
+
+    private val shows = (1..3).map { MediaEpisode("$key:1:$it", "Bölüm $it", 1, it, released = "2024-01-0$it", runtime = 45) }
+
+    /** The first episode opens from SiteA; the second one's only source, [Page] in hand, is SiteC. */
+    private fun series(test: Page.(Stream, Stream) -> Unit) {
+        val a = source("SiteA", opens()); val c = source("SiteC", opens())
+        memory.keep("$key:1:2", listOf(kept("SiteC", c.url!!)))
+        search(a, over = true)
+        val show = Pick(
+            title = "Deneme Dizisi", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
+            imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 45, kind = "tv", id = film.id, imdbId = key
+        )
+        resume(show, { page ->
+            MediaSourcePickerActivity::class.java.getDeclaredField("episodes").apply { isAccessible = true }.set(page, shows)
+        }) {
+            val load = MediaSourcePickerActivity::class.java.declaredMethods.first { it.name == "loadEpisodeStreams" }.apply { isAccessible = true }
+            load.invoke(activity, 0, load.parameterTypes[1].enumConstants.first { "$it" == "BEST" })
+            assertEquals(a.url, started())
+            LeXiaPlayerActivity.progress!!.save("$key:1:1", 44 * min, 45 * min, 0L)
+            test(a, c)
+        }
+    }
+
+    /** The first episode's sources were offered for the second one: another episode would have gone on under its name. */
+    @Test fun theRescueKnowsWhichEpisodePlays() = series { a, c ->
+        val answer = java.util.concurrent.atomic.AtomicReference<List<String>?>()
+        fun ask(at: String): List<String> {
+            answer.set(null)
+            LeXiaRescue.at = at
+            Thread { answer.set(LeXiaRescue.options!!("http://x/now", emptySet()).map { it.url }) }.start()
+            val end = System.currentTimeMillis() + 10_000
+            while (answer.get() == null && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
+            return answer.get()!!
+        }
+        assertEquals(listOf(a.url), ask("1:1"))
+        assertEquals(listOf(c.url), ask("1:2"))
+        assertEquals("nothing known of it: nothing is offered", emptyList<String>(), ask("1:3"))
+    }
+
+    /** The second episode would not open, and the page opened the first one again. */
+    @Test fun anEpisodeThatWouldNotOpenIsTheOneTriedAgain() = series { a, c ->
+        newSearch(); search(over = true)
+        val dead = source("SiteD", "http://127.0.0.1:9/d.mp4")
+        back(LeXiaPlayerActivity.RESULT_FAILED) { on(dead, at = "$key:1:2").refused() }
+        assertEquals("$key:1:2", its<String>("mediaKey"))
+        assertEquals(c.url, started())
+        assertTrue("${its<Map<String, String>>("failed")}", a.url !in its<Map<String, String>>("failed"))
+    }
+
+    /** Watched on to the end of the second one: the list opens on the third, not on the second again. */
+    @Test fun theListOpensAfterTheEpisodeWatchedLast() = series { _, c ->
+        LeXiaPlayerActivity.progress!!.plays(told(c, elsewhere = "$key:1:2"))
+        LeXiaPlayerActivity.progress!!.finished("$key:1:2")
+        back(Activity.RESULT_OK) { on(c, at = "$key:1:2") }
+        assertTrue("${choices()}", choices().any { "$key:1:3" in it })
     }
 }
