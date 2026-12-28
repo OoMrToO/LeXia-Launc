@@ -9,6 +9,14 @@ NOW = 1_797_969_600_000
 HOUR = 3_600_000
 
 
+OPENS = et.opens
+
+
+def setUpModule():
+    """No test asks YouTube whether a video plays."""
+    et.opens = lambda video: True
+
+
 def answer(*videos):
     """A search answer as YouTube gives it: (channel, title, age, id)."""
     items = []
@@ -99,6 +107,44 @@ class EpisodeTrailersTest(unittest.TestCase):
         d = {"local": [{"type": "tv", "id": 1, "title": "Uzak Şehir", "countries": ["TR"]}]}
         self.assertEqual((0, 0), et.fill(d, NOW, down))
         self.assertEqual([], d["episode_trailers"])
+
+
+class ClosedElsewhereTest(unittest.TestCase):
+    """28 Aralık, YouTube's own answer: the maker's copy plays only on YouTube, the platform's everywhere. The TV
+    could not play the first and showed the series' very first trailer in its place."""
+    ESREF = [
+        ("TİMSBİ Productions", "Eşref Tek 3. Bölüm Fragmanı | “Bütün İstanbul’da Beni Arıyorlar!”", "5 saat önce", "MkuRSVmbOZo"),
+        ("Eşref Tek", "Eşref Tek 2. Bölüm Fragmanı | \"Eşref’in Ocağında Cesaretle Pişer Aş\"", "7 gün önce", "O4Kb1Q9ig_U"),
+        ("Eşref Tek", "Eşref Tek 3. Bölüm Fragmanı | “Bütün İstanbul’da Beni Arıyorlar!”", "11 saat önce", "keQ6hr9k-n4"),
+        ("Dizi Pause", "Eşref Tek 1. Sezon 3. Bölüm Fragmanı", "2 gün önce", "Um28eVCBIjQ"),
+        ("Amazon Prime Video Türkiye", "Eşref Tek 3. Bölüm Fragmanı | Prime Video Türkiye", "11 saat önce", "Ty1l7N_ChpI"),
+    ]
+    CLOSED = {"MkuRSVmbOZo", "keQ6hr9k-n4"}
+
+    def test_the_copy_that_plays_is_taken(self):
+        t = et.newest("Eşref Tek", answer(*self.ESREF), NOW, lambda v: v not in self.CLOSED)
+        self.assertEqual(("Ty1l7N_ChpI", 3), (t["video"], t["episode"]))
+
+    def test_never_an_older_episodes_in_its_place(self):
+        t = et.newest("Eşref Tek", answer(*self.ESREF), NOW, lambda v: v == "O4Kb1Q9ig_U")
+        self.assertEqual(3, t["episode"])
+
+    def test_a_closed_one_in_the_list_gives_way(self):
+        old = {"id": 1, "video": "MkuRSVmbOZo", "episode": 3, "part": 1, "at": NOW}
+        new = {**old, "video": "Ty1l7N_ChpI", "at": NOW - 6 * HOUR}
+        self.assertEqual([new], et.merge([old], [new], lambda v: v not in self.CLOSED)[1])
+        self.assertEqual([], et.merge([old], [new])[1])
+        self.assertEqual([], et.merge([old], [{**new, "episode": 2}], lambda v: v not in self.CLOSED)[1])
+
+    def test_what_youtube_answers(self):
+        import unittest.mock as mock
+        import urllib.error
+        said = lambda code: mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("", code, "", None, None))
+        for code, ok in [(401, False), (403, False), (404, False), (429, True), (500, True)]:
+            with said(code):
+                self.assertEqual(ok, OPENS("Ty1l7N_ChpI"), code)
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("yok")):
+            self.assertTrue(OPENS("Ty1l7N_ChpI"))
 
 
 class ThroughTheDayTest(unittest.TestCase):
