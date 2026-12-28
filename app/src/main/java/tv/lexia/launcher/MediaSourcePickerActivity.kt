@@ -63,6 +63,8 @@ class MediaSourcePickerActivity : Activity() {
         private const val GRID_COLUMNS = 6
         /** İki kaynak yarışı: how long the two sources get to answer before the better one is played anyway. */
         private const val RACE_MS = 2_500L
+        /** An answer this close to [RACE_MS] is the time running out, not a refusal. */
+        private const val REFUSED_EDGE_MS = 300L
         /** Yesterday's source asked again for "Devam et": its whole redirect chain, each step within [RACE_MS]. */
         private const val OLD_SOURCE_MS = 10_000L
         /** Once the first sources are in, how long the rest get before the best so far is played. */
@@ -226,6 +228,8 @@ class MediaSourcePickerActivity : Activity() {
     private var rerun: (() -> Unit)? = null
     /** The film (its key) whose sources were already looked for again after they stopped opening. */
     private var researchedFor = ""
+    /** The next search asks the add-ons again: joined to the last one, it brought the same dead addresses back (28 Aralık). */
+    private var askAnew = false
 
     /** The favourite provider (Ayarlar › Oynatma) this search keeps to; "" for none. */
     private val favoriteId: String get() = if (skipFavorite) "" else prefs.favSource
@@ -418,6 +422,9 @@ class MediaSourcePickerActivity : Activity() {
             lastKeyAt = android.os.SystemClock.uptimeMillis()
             DozeWatch.touched(lastKeyAt)
         }
+        // Louder, quieter, silent: no choosing of sources. Neither the search nor the curtain ends by it.
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(event)
         // "Nasıldı?" is up: Geri leaves without an answer.
         if (likedScreen != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) finish()
@@ -439,7 +446,7 @@ class MediaSourcePickerActivity : Activity() {
             return true
         }
         // The viewer is choosing: nothing starts by itself any more.
-        if (event.action == KeyEvent.ACTION_DOWN && (resumeSite.isNotEmpty() || auto != Auto.NO && searching)) cancelAuto()
+        if (event.action == KeyEvent.ACTION_DOWN && (resumeSite.isNotEmpty() || racing || auto != Auto.NO && searching)) cancelAuto()
         if (event.action == KeyEvent.ACTION_DOWN && nextTry != null) {
             handler.removeCallbacks(tryNext)
             nextTry = null
@@ -712,6 +719,8 @@ class MediaSourcePickerActivity : Activity() {
     private fun loadMovieStreams() {
         episodeIndex = -1
         rerun = { loadMovieStreams() }
+        val anew = askAnew
+        askAnew = false
         // Stremio add-ons commonly expect IMDb IDs; Nuvio turns it into the TMDB id its scrapers take.
         val stremioId = imdb.ifBlank { "tmdb:${film.id}" }
         search(
@@ -720,7 +729,8 @@ class MediaSourcePickerActivity : Activity() {
             key = stremioId,
             // With a favourite provider the film starts without a list, as the viewer asked.
             auto = if (prefs.playAutoSource || favoriteId.isNotBlank()) Auto.BEST else Auto.NO,
-            sources = { update -> nuvioSearch("movie", stremioId, null, null, update = update) },
+            anew = anew,
+            sources = { update -> nuvioSearch("movie", stremioId, null, null, anew = anew, update = update) },
             subtitles = { SubtitleCache.get(repository, "movie", stremioId) }
         )
     }
@@ -1097,13 +1107,16 @@ class MediaSourcePickerActivity : Activity() {
 
     private fun searchEpisode(videoId: String, title: String, s: Int, e: Int, auto: Auto) {
         rerun = { searchEpisode(videoId, title, s, e, Auto.NO) }
+        val anew = askAnew
+        askAnew = false
         search(
             message = "Kaynaklar aranıyor  ·  $title",
             title = "${film.title} · $title",
             key = videoId,
             auto = if (auto == Auto.NO && favoriteId.isNotBlank()) Auto.BEST else auto,
+            anew = anew,
             sources = { update ->
-                nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, update = update)
+                nuvioSearch("series", videoId, s.takeIf { it > 0 && e > 0 }, e.takeIf { s > 0 && it > 0 }, anew = anew, update = update)
             },
             subtitles = { SubtitleCache.get(repository, "series", videoId) }
         )
@@ -1120,6 +1133,7 @@ class MediaSourcePickerActivity : Activity() {
         episode: Int?,
         favourite: String = favoriteId,
         quiet: Boolean = false,
+        anew: Boolean = false,
         update: (List<MediaStream>) -> Unit
     ): List<MediaStream> {
         val app = applicationContext
@@ -1132,7 +1146,7 @@ class MediaSourcePickerActivity : Activity() {
         } catch (e: Exception) {
             Log.w("LeXiaSources", "Add-ons not handed to Nuvio: ${e.message}")
         }
-        return NuvioSearch.streams(app, type, videoId, season, episode, favourite, quiet, onUpdate = update)
+        return NuvioSearch.streams(app, type, videoId, season, episode, favourite, quiet, anew, onUpdate = update)
     }
 
     /**
@@ -1188,6 +1202,7 @@ class MediaSourcePickerActivity : Activity() {
         generation++
         endRace()
         handler.removeCallbacks(autoDeadline)
+        handler.removeCallbacks(startLater)
         handler.removeCallbacks(tryNext)
         nextTry = null
         running.forEach { it.cancel(true) }
@@ -1218,20 +1233,24 @@ class MediaSourcePickerActivity : Activity() {
         title: String,
         key: String,
         auto: Auto,
+        anew: Boolean,
         sources: ((List<MediaStream>) -> Unit) -> List<MediaStream>,
         subtitles: () -> List<MediaSubtitle>
     ) {
         cancelSearch()
         val mine = ++generation
         searchAt = android.os.SystemClock.uptimeMillis()
+        searchFrom = searchAt
         streams = emptyList()
+        oldAddresses.clear()
+        starved = false
         lowHidden.clear()
         waitedForDub = false
         wrongHidden.clear()
         addonSubtitles = emptyList()
-        failed.clear()
+        // Looked for again because they would not open: the very same addresses are not tried again by themselves.
+        if (!anew) { failed.clear(); lastFailure = "" }
         lastFailedFile = null
-        lastFailure = ""
         autoRetries = 0
         resumeChain = false
         focusedUrl = ""
@@ -1250,8 +1269,9 @@ class MediaSourcePickerActivity : Activity() {
         // The kept sources and the last source are files: read away from the screen (a long list
         // of kept sources held the page's opening on a weak TV), then the search goes on here.
         addSkeleton()
+        val dead = failed.keys.toSet()
         running.add(worker.submit {
-            val last = try { if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null } catch (_: Exception) { null }
+            val last = (try { if (playback.resumePositionMs(key) > 0) memory.lastPlayed(key) else null } catch (_: Exception) { null })?.takeIf { it.url !in dead }
             // It gave trouble, or the owner has put its site away since ("Bu siteyi önerme").
             val troubled = last != null && try {
                 memory.troubled(key, sourceName(last)) || siteKey(last) in sitesOff()
@@ -1293,7 +1313,9 @@ class MediaSourcePickerActivity : Activity() {
         // Sources found for this a little while ago: on the page (and the best one started) at
         // once; the fresh search below adds what is new.
         if (kept.isNotEmpty()) {
-            addStreams(kept)
+            oldAddresses.addAll(kept.map { it.url })
+            // The last source starts by itself below: none of these does (28 Aralık: two players were opened).
+            addStreams(kept, start = resumeFrom == null)
             if (resumeSite.isEmpty() && this.auto != Auto.NO && resumeFrom == null) playBestNow()
         }
 
@@ -1307,6 +1329,7 @@ class MediaSourcePickerActivity : Activity() {
             if (mine == generation && !isFinishing) {
                 // The player is up: late answers wait here; redrawing the hidden page made the film stutter.
                 if (playing != null) { heldPart = part; return@runOnUiThread }
+                renewed(part)
                 addStreams(part)
                 smartStart()
             }
@@ -1450,10 +1473,33 @@ class MediaSourcePickerActivity : Activity() {
         handler.post(waitBeat)
     }
 
+    /** When the search on the page began ([stillExpected]). */
+    private var searchFrom = 0L
+
     /** When the search on the page began (Açılış süreleri: until its first source). */
     private var searchAt = 0L
 
-    private fun addStreams(part: List<MediaStream>) {
+    /** Addresses kept from an earlier search that this one has not found (yet). */
+    private val oldAddresses = HashSet<String>()
+
+    /** The same source of a site, whatever its address is now. */
+    private fun sameSource(s: MediaStream) = "${s.addonName.trim().lowercase()}|${s.name}|${s.tags.resolution}"
+
+    /** [part] answers the search: what it found again is no longer old, and a new address takes the old one's place. */
+    private fun renewed(part: List<MediaStream>) {
+        if (oldAddresses.isEmpty()) return
+        part.forEach { oldAddresses.remove(it.url) }
+        val here = part.mapTo(HashSet()) { sameSource(it) }
+        val gone = streams.filter { it.url in oldAddresses && sameSource(it) in here }
+        if (gone.isEmpty()) return
+        gone.forEach { oldAddresses.remove(it.url) }
+        streams = streams - gone.toSet()
+        // The remote stays on that source.
+        gone.firstOrNull { it.url == focusedUrl }?.let { was -> focusedUrl = part.first { sameSource(it) == sameSource(was) }.url }
+    }
+
+    /** [start]: one of them may start by itself. */
+    private fun addStreams(part: List<MediaStream>, start: Boolean = true) {
         val known = streams.mapTo(HashSet()) { "${it.addonName.lowercase()}|${it.url}" }
         val new = part.filter { known.add("${it.addonName.lowercase()}|${it.url}") }
         // Below the lowest picture wanted (Ayarlar › Oynatma ve Takip): left out, only counted.
@@ -1480,6 +1526,7 @@ class MediaSourcePickerActivity : Activity() {
         renderSoon(first)
         // The site of the source most likely to play is reached now: the player takes that connection.
         best()?.let { com.nuvio.tv.LeXiaWarmUp.site(it.url, it.headers) }
+        if (!start) return
         // "Devam et" asking its last source: its site's fresh address starts it too; nothing else does meanwhile.
         if (resumeSite.isNotEmpty()) {
             if (searching) playResumeSite()
@@ -1489,7 +1536,11 @@ class MediaSourcePickerActivity : Activity() {
             playBestNow()
             return
         }
-        if (first && auto != Auto.NO && searching) {
+        if ((first || starved) && auto != Auto.NO && searching) {
+            // Waited for long enough already.
+            val now = starved && fresh.any { it.url !in failed && rightSound(it) }
+            starved = false
+            if (now) { playBestNow(); return }
             handler.removeCallbacks(autoDeadline)
             handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
         }
@@ -1555,7 +1606,8 @@ class MediaSourcePickerActivity : Activity() {
         updateStatus()
         val found = streams
         val key = mediaKey
-        worker.submit { memory.keep(key, found) }
+        val old = HashSet(oldAddresses)
+        worker.submit { memory.keep(key, found, old) }
         if (auto != Auto.NO) playBestNow()
     }
 
@@ -1677,21 +1729,35 @@ class MediaSourcePickerActivity : Activity() {
      * starts as soon as nothing better can come, instead of on a timer. Every add-on that has ever
      * brought a Türkçe dublaj copy (and is not slow) has answered, and either a Full HD source is
      * here or every add-on worth waiting for has answered. Until each add-on has a record, the
-     * timers decide as before.
+     * timers decide as before. One that finds nothing never says so: it is waited for as long as it
+     * usually takes, no longer ([stillExpected]; 28 Aralık: the film stood seven seconds more for it).
      */
     private fun smartStart() {
         if (auto == Auto.NO || !searching || resumeSite.isNotEmpty() || favoriteName.isNotBlank() || streams.isEmpty()) return
         val records = memory.addonRecords()
         if (records.values.none { it.searches >= 3 }) return
-        val answered = NuvioSearch.notes.answered
-        if (dubFirst && memory.dubAddons().any { it !in answered }) return
         val choice = best() ?: return
         if (choice.tags.tier(tv) == 0) return
+        if (dubFirst && stillExpected(memory.dubAddons(), records, patient = !rightSound(choice))) return
         val waitFor = (memory.worthWaiting() ?: return) - memory.slowAddons()
-        if ((honestTier(choice) < 3 || gaveTrouble(choice)) && waitFor.any { it !in answered }) return
+        if ((honestTier(choice) < 3 || gaveTrouble(choice)) && stillExpected(waitFor, records, patient = false)) return
         // Nothing dubbed is still on its way: no extra wait for one.
         waitedForDub = true
         playBestNow()
+    }
+
+    private val startLater = Runnable { smartStart() }
+
+    /** One of [names] may still bring something: it has not answered, within its usual time. Looked at again when that is over. */
+    private fun stillExpected(names: Set<String>, records: Map<String, SourceMemory.AddonRecord>, patient: Boolean): Boolean {
+        val answered = NuvioSearch.notes.answered
+        val waited = android.os.SystemClock.uptimeMillis() - maxOf(searchFrom, LeXiaNuvio.resumedAt)
+        val left = names.filter { it !in answered }
+            .maxOfOrNull { (records[it]?.patienceMs(patient) ?: SourceMemory.SLOW_ADDON_MS) - waited } ?: return false
+        if (left <= 0) return false
+        handler.removeCallbacks(startLater)
+        handler.postDelayed(startLater, left)
+        return true
     }
 
     /** [stream] is the same file as the source that just failed, from another site. */
@@ -1703,6 +1769,9 @@ class MediaSourcePickerActivity : Activity() {
     /** Two sources of one file: the same size to the byte (known) and the same picture. */
     private fun sameFile(a: MediaStream, b: MediaStream): Boolean =
         a.url != b.url && a.sizeBytes > 0 && a.sizeBytes == b.sizeBytes && a.tags.resolution == b.tags.resolution
+
+    /** The time to start came and nothing that opens had been found: the first that comes starts (28 Aralık). */
+    private var starved = false
 
     /** Waited once more for a Türkçe dublaj copy in this search. */
     private var waitedForDub = false
@@ -1718,8 +1787,14 @@ class MediaSourcePickerActivity : Activity() {
             handler.postDelayed(autoDeadline, AUTO_WAIT_MS)
             return
         }
-        auto = Auto.NO
         val order = ranked()
+        if (order.isEmpty() && searching && (favoriteName.isBlank() || streams.isEmpty())) {
+            // Still looked for: the page shows that it goes on, and the film still starts by itself.
+            starved = true
+            hideCurtain()
+            return
+        }
+        auto = Auto.NO
         val choice = order.firstOrNull()
         if (choice == null) hideCurtain()
         updateStatus()
@@ -1739,6 +1814,9 @@ class MediaSourcePickerActivity : Activity() {
     /** Incremented by every [play]: a race that has not ended yet starts nothing once a source was chosen. */
     private var raceId = 0
 
+    /** [race] is asking its two sources: nothing plays yet, a key still means "I choose". */
+    private var racing = false
+
     /** Two sources worth racing: both web addresses, the same sound (dubbed or not) and picture class. */
     private fun raceable(a: MediaStream, b: MediaStream): Boolean =
         a.url.startsWith("http") && b.url.startsWith("http") && a.url != b.url &&
@@ -1749,14 +1827,18 @@ class MediaSourcePickerActivity : Activity() {
     /**
      * İki kaynak yarışı: the two sources LeXia would start are asked for their first bytes at the
      * same moment; the one that answers first is played (the better one when neither answers in
-     * [RACE_MS], or both fail). A slow site no longer holds the film up.
+     * [RACE_MS], or both fail; the other one when the better one refused). A slow site no longer holds the film up.
      */
     private fun race(first: MediaStream, second: MediaStream) {
         val id = ++raceId
         val mine = generation
+        racing = true
         status.text = "En hızlı kaynak seçiliyor…"
         val settled = java.util.concurrent.atomic.AtomicBoolean(false)
         val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val from = System.nanoTime()
+        // The better one said no (not: it was too slow to answer).
+        val refused = java.util.concurrent.atomic.AtomicBoolean(false)
         fun start(s: MediaStream) = runOnUiThread {
             if (id != raceId || mine != generation || isFinishing || playing != null) return@runOnUiThread
             play(s)
@@ -1766,11 +1848,12 @@ class MediaSourcePickerActivity : Activity() {
             val probe = probe(s, RACE_MS)
             Thread {
                 val ok = probe.answers()
+                if (!ok && s === first && (System.nanoTime() - from) / 1_000_000 < RACE_MS - REFUSED_EDGE_MS) refused.set(true)
                 if (ok && settled.compareAndSet(false, true)) start(s)
                 else if (!ok && failedCount.incrementAndGet() == 2 && settled.compareAndSet(false, true)) start(first)
             }.start()
         }
-        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(first) }, RACE_MS)
+        handler.postDelayed({ if (settled.compareAndSet(false, true)) start(if (refused.get()) second else first) }, RACE_MS)
     }
 
     /** The first-byte questions still out ([race], "Devam et"); main thread only. */
@@ -1782,6 +1865,7 @@ class MediaSourcePickerActivity : Activity() {
     /** Nothing is waited for any more: a race starts nothing now, and its questions are dropped. */
     private fun endRace() {
         raceId++
+        racing = false
         if (probes.isEmpty()) return
         val left = probes.toList()
         probes.clear()
@@ -2156,7 +2240,7 @@ class MediaSourcePickerActivity : Activity() {
         val stream = playing
         playing = null
         com.nuvio.tv.LeXiaNuvio.pauseSearches(this, false)
-        heldPart?.let { heldPart = null; addStreams(it) }
+        heldPart?.let { heldPart = null; renewed(it); addStreams(it) }
         if (renderHeld) { renderHeld = false; if (streams.isNotEmpty()) renderNow() }
         val wasAuto = autoChosen
         autoChosen = false
@@ -2276,6 +2360,7 @@ class MediaSourcePickerActivity : Activity() {
                     researchedFor = mediaKey
                     val again = rerun
                     if (again != null) {
+                        askAnew = true
                         again()
                         status.text = "${why.text}  ·  Kaynaklar yeniden aranıyor…"
                     }

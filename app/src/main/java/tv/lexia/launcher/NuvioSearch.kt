@@ -57,7 +57,8 @@ internal object NuvioSearch {
      * asked again, here or from the source page, joins the one already running instead of starting over.
      *
      * One the viewer waits for (not [quiet]) goes before all others: those wait, and whoever waited for
-     * them is told nothing was found.
+     * them is told nothing was found. [anew]: asked again from the beginning, not joined: the addresses
+     * found a moment ago would not open.
      */
     fun streams(
         context: Context,
@@ -67,6 +68,7 @@ internal object NuvioSearch {
         episode: Int?,
         favoriteScraperId: String = "",
         quiet: Boolean = false,
+        anew: Boolean = false,
         onUpdate: (List<MediaStream>) -> Unit
     ): List<MediaStream> {
         // Live TV providers saying "tv" (Kool, TvVoo) are not asked for series.
@@ -89,6 +91,7 @@ internal object NuvioSearch {
         val flow = LeXiaNuvio.streamRepository(context)
             .getStreamsFromAllAddons(
                 type, videoId, season, episode,
+                forceRefresh = anew,
                 // Nuvio's own "keep to this provider": it runs alone first; the other providers
                 // run only when it finds nothing (PluginManager.executeScrapersStreaming).
                 priorityBingeGroup = favoriteScraperId.takeIf { it.isNotBlank() }?.let { pluginBingeGroup(scraperId = it) },
