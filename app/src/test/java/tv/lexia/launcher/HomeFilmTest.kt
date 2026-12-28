@@ -64,7 +64,7 @@ class HomeFilmTest {
         Net.onlyHosts = null
     }
 
-    // (Two hours long: a shorter one is "BU AKŞAM İÇİN KISA" from 21.00 on, and the test failed only in the evening, 28 Aralık.)
+    // Two hours: a shorter one is "BU AKŞAM İÇİN KISA" from 21:00 on, and the test went red only in the evening (28 Aralık).
     private fun film(n: Int, story: String = "Konu", genre: String = "Dram") = Pick(title = "Film $n", meta = "", overview = story, backdrop = "/s$n.jpg", reason = "", trailer = "", logo = "",
         imdb = 7.0, year = "2026", genres = listOf(genre), runtime = 120, poster = "", id = 940_000 + n)
 

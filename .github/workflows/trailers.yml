@@ -1,0 +1,52 @@
+name: Episode trailers
+
+# The day's list is made in the night; channels put a coming episode's trailer out during the day (28 Aralık: Eşref
+# Tek's came in the morning, for an episode of that same night). Only the trailers are looked for here, a minute's
+# work; nothing is saved or published when none came.
+on:
+  schedule:
+    # Twice an hour, all day ("Bir daha da geç kalınmasın", 28 Aralık): GitHub starts them late, by hours at times, and
+    # skips some; many turns make up for it.
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: episode-trailers
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: look
+        run: python3 scripts/episode_trailers.py --yeni
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      - if: steps.look.outputs.new == 'true'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add pick.json
+          git commit -m "Yeni bölüm fragmanı"
+          # The day's list may have been saved meanwhile: that one stays, and the next look finds the trailer again.
+          for i in 1 2 3; do
+            if git pull -q --rebase && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          echo "::error::Yeni fragman kaydedilemedi."
+          exit 1
+
+  publish:
+    needs: look
+    if: needs.look.outputs.new == 'true'
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit

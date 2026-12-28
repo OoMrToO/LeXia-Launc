@@ -11,6 +11,7 @@ appSort text
 appsSide bool
 at long
 autoUpdate bool
+back bool
 backupChecked bool
 batchSeries set
 bg text
@@ -118,6 +119,7 @@ textSize int
 tester bool
 trailerAt text
 trailerInApp bool
+tries int
 usage text
 used text
 watch text

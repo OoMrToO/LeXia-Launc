@@ -155,4 +155,28 @@ class QuietScreenTest {
         val (_, open) = sleepNow(offAtOnce = false)
         assertEquals("com.android.systemui.Somnambulator", open?.component?.className)
     }
+
+    /** Nothing puts the TV to sleep, and nothing says it will. */
+    private fun leftAlone(meanwhile: (Application) -> Unit) {
+        val s = Robolectric.buildService(HomeButtonService::class.java).create().get()
+        HomeButtonService.instance = s
+        val app = s.applicationContext as Application
+        shadowOf(s.getSystemService(PowerManager::class.java)).turnScreenOn(true)
+        Sleep.start(app, 30)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(10))
+        meanwhile(app)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(25))
+        assertFalse(Sleep.warning)
+        assertEquals(0, Sleep.minutesLeft)
+        assertTrue(shadowOf(s).globalActionsPerformed.isEmpty())
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    /** 28 Aralık: the timer stood still with the TV off and went on the next day. */
+    @Test fun aTvSwitchedOffByHandForgetsTheTimer() = leftAlone { Sleep.screenOff() }
+
+    @Test fun aTimerLongPastByTheClockIsForgotten() = leftAlone {
+        val f = Sleep::class.java.getDeclaredField("endsAt").apply { isAccessible = true }
+        f.setLong(Sleep, System.currentTimeMillis() - 8 * 3_600_000L)
+    }
 }

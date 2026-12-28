@@ -77,7 +77,7 @@ class PicksMissedTest {
         missed(0)
         assertTrue(field("picksMissed").getBoolean(home))
         assertFalse("still offline: not asked again at once", field("loadingPicks").getBoolean(home))
-        val wait = field("lastPicks").getLong(home) + 3 * 60 * 60_000L - System.currentTimeMillis()
+        val wait = field("lastPicks").getLong(home) + field("PICKS_EVERY_MS").getLong(null) - System.currentTimeMillis()
         assertEquals(10 * 60_000.0, wait.toDouble(), 30_000.0)
     }
 

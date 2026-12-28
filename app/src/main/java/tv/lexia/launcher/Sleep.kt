@@ -25,6 +25,8 @@ import java.util.Locale
 object Sleep {
     private const val WARN_MS = 60_000L
     private const val EXTEND_MIN = 30
+    /** Later than this by the wall clock, the TV slept meanwhile: the timer was for the evening before. */
+    private const val LATE_MS = 90_000L
     /** The TV's screen is off within this long of being told to, or it does not listen. */
     private const val OFF_WAIT_MS = 5_000L
 
@@ -66,6 +68,7 @@ object Sleep {
         val ms = minutes * 60000L
         endsAt = System.currentTimeMillis() + ms
         val r = Runnable {
+            if (stale()) return@Runnable cancel()
             endsAt = 0L
             task = null
             warning = false
@@ -77,6 +80,15 @@ object Sleep {
         warnTask = w
         handler.postDelayed(w, (ms - WARN_MS).coerceAtLeast(0L))
     }
+
+    /**
+     * The TV was switched off by hand before the timer ran out. The timer's clock stands still while the TV sleeps:
+     * it went on from there the next day and put the TV to sleep in the middle of something (28 Aralık).
+     */
+    fun screenOff() = cancel()
+
+    /** The time has come long ago by the wall clock (a TV that never said its screen went off). */
+    private fun stale() = endsAt != 0L && System.currentTimeMillis() - endsAt > LATE_MS
 
     fun cancel() {
         task?.let { handler.removeCallbacks(it) }
@@ -101,6 +113,7 @@ object Sleep {
     private fun warn(a: Context) {
         warnTask = null
         if (endsAt == 0L) return
+        if (stale()) return cancel()
         warning = true
         toast(a, "TV 1 dakika içinde uykuya geçecek. Ertelemek için kumandada bir tuşa bas.")
     }

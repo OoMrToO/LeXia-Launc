@@ -71,7 +71,14 @@ jobs:
           git add names.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
-          for i in 1 2 3; do git pull -q --rebase && git push && break; sleep 5; done
+          # Where it wrote the same file (a trailer that came meanwhile, trailers.yml) the day's list goes ahead.
+          for i in 1 2 3; do
+            if git pull -q --rebase -X theirs && git push; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          echo "::error::Günün listesi kaydedilemedi; TV eski listeyle kalır."
+          exit 1
 
   publish:
     needs: pick

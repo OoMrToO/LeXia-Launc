@@ -22,6 +22,32 @@ object ExitReason {
     /** [codeCrash]: the code itself broke (a provider's script can cause it); a freeze or no memory is not that. */
     class Last(val at: Long, val crashed: Boolean, val codeCrash: Boolean = false)
 
+    /**
+     * What is on screen now ("Film oynuyordu"), left with Android: it comes back with the reason LeXia closed for, so
+     * the owner's photo says where the memory ran out (28 Aralık: it said only how much). Off the main thread.
+     */
+    fun note(ctx: Context, page: String) {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).setProcessStateSummary(page.take(100).toByteArray())
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** A page's class name in the owner's words. */
+    internal fun said(page: String): String = when (page) {
+        "" -> ""
+        "MainActivity" -> "Ana ekrandaydı"
+        "LeXiaPlayerActivity", "PlayerActivity" -> "Film oynuyordu"
+        "TrailerActivity" -> "Fragman oynuyordu"
+        "MediaSourcePickerActivity" -> "Kaynak sayfasındaydı"
+        "DetailActivity" -> "Film sayfasındaydı"
+        "ExploreActivity" -> "Keşfet'teydi"
+        "SaverActivity" -> "Ekran koruyucudaydı"
+        "SettingsActivity" -> "Ayarlar'daydı"
+        else -> "Sayfa: ${page.removeSuffix("Activity")}"
+    }
+
     fun read(ctx: Context) {
         if (Build.VERSION.SDK_INT < 30) return
         try {
@@ -47,9 +73,11 @@ object ExitReason {
             }
             val time = SimpleDateFormat("d MMMM HH:mm", Locale("tr", "TR")).format(Date(e.timestamp))
             val about = e.description.orEmpty()
-            val mb = if (e.pss > 0) "Bellek: ${e.pss / 1024} MB" else ""
+            val ofTv = Perf.totalMb.takeIf { it > 0 }?.let { "  ·  TV'nin belleği: $it MB" }.orEmpty()
+            val mb = if (e.pss > 0) "Bellek: ${e.pss / 1024} MB$ofTv" else ""
+            val where = said(e.processStateSummary?.toString(Charsets.UTF_8).orEmpty())
             val trace = if (e.reason == ApplicationExitInfo.REASON_ANR) anrMain(e) else ""
-            val text = listOf("$time  ·  #${BuildConfig.BUILD_NO}", what, about, mb, trace).filter { it.isNotBlank() }.joinToString("\n\n")
+            val text = listOf("$time  ·  #${BuildConfig.BUILD_NO}", what, where, about, mb, trace).filter { it.isNotBlank() }.joinToString("\n\n")
             App.crashFile(ctx).writeText(text)
         } catch (_: Throwable) {
         }

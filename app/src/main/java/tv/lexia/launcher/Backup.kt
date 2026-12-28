@@ -222,18 +222,19 @@ object Backup {
 
     internal fun apply(ctx: Context, p: Prefs, text: String): Boolean = try {
         val o = JSONObject(text)
-        fun picks(n: String) = o.optJSONArray(n)?.let { a -> (0 until a.length()).map { Pick.from(a.getJSONObject(it)) } } ?: emptyList()
+        // One record that cannot be read is left out; it kept the whole backup from coming back (28 Aralık).
+        fun picks(n: String) = Pick.all(o.optJSONArray(n))
         fun genres(n: String): Map<String, List<String>> = o.optJSONObject(n)?.let { m ->
-            m.keys().asSequence().associateWith { k -> m.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } } }
+            m.keys().asSequence().mapNotNull { k -> m.optJSONArray(k)?.let { a -> k to (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } }.toMap()
         } ?: emptyMap()
-        val added = o.optJSONObject("added")?.let { m -> m.keys().asSequence().associateWith { m.getLong(it) } } ?: emptyMap()
+        val added = o.optJSONObject("added")?.let { m -> m.keys().asSequence().associateWith { m.optLong(it) }.filterValues { it > 0L } } ?: emptyMap()
         // Record by record: what is on this TV stays, what only the backup has is added.
         p.watchlist = union(p.watchlist, picks("watch"))
         val addedHere = p.listAdded
         p.listAdded = addedHere + added.filter { (k, at) -> addedHere[k]?.let { at < it } ?: true }
         p.reminders = union(p.reminders, picks("remind"))
         p.platReminders = union(p.platReminders, picks("platRemind"))
-        p.watched = p.watched + (o.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet())
+        p.watched = p.watched + (o.optJSONArray("watched")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() } ?: emptySet())
         // A title liked here and turned down in the backup (or the other way) keeps this TV's word.
         val likedHere = p.liked
         val dislikedHere = p.disliked
@@ -344,7 +345,9 @@ object Backup {
     /** Turns backups on with a new code and sends the first copy (off the main thread). */
     fun start(ctx: Context, done: (Boolean) -> Unit) {
         val code = newCode()
-        store(ctx).edit().putString("code", code).remove("sig").remove("at").apply()
+        store(ctx).edit().putString("code", code).remove("sig").remove("at").remove("tries").apply()
+        // A new code: there is nothing of it to bring back first.
+        Prefs(ctx).backupChecked = true
         Thread { done(upload(ctx)) }.start()
     }
 
@@ -367,9 +370,12 @@ object Backup {
     /** The last copy sent had everything in it; false when only the one without İzlediklerim was taken. */
     fun whole(ctx: Context): Boolean = store(ctx).getBoolean("whole", true)
 
-    /** Sends the lists now; true when the site kept them. */
-    fun upload(ctx: Context): Boolean {
+    /** Sends the lists now; true when the site kept them. Never before the ones there were brought back ([bringBack]). */
+    fun upload(ctx: Context): Boolean = upload(ctx) { restore(ctx, it) }
+
+    internal fun upload(ctx: Context, bring: (String) -> Came): Boolean {
         val code = code(ctx) ?: return false
+        if (!Prefs(ctx).backupChecked && !bringBack(ctx, code) { bring(code) }) return false
         return send(ctx) { Net.postText("$ENDPOINT?id=${id(code)}", it) }
     }
 
@@ -388,7 +394,7 @@ object Backup {
     /**
      * On the home screen: a changed list is sent at most once an hour, an unchanged one once a week,
      * which keeps it from being removed after three months. Also, on a fresh install where Android
-     * brought the code back, the lists come back by themselves once.
+     * brought the code back, the lists come back by themselves ([bringBack]) before anything is sent.
      */
     fun sync(ctx: Context, restored: () -> Unit = {}) {
         val code = code(ctx) ?: return
@@ -399,9 +405,10 @@ object Backup {
         Perf.fetch("backup") {
             lookedAt = now
             if (!prefs.backupChecked) {
-                prefs.backupChecked = true
-                val empty = prefs.watchlist.isEmpty() && prefs.watched.isEmpty() && prefs.liked.isEmpty()
-                if (empty && restoreNow(ctx, code)) {
+                // Not brought back yet: asked again at the next return home, and nothing is sent over it.
+                if (!bringBack(ctx, code)) return@fetch
+                if (store(ctx).getBoolean("back", false)) {
+                    store(ctx).edit().remove("back").apply()
                     restored()
                     return@fetch
                 }
@@ -423,28 +430,76 @@ object Backup {
     private const val SENT_MS = 3600_000L
     private const val LOOK_MS = 10 * 60_000L
 
-    /** Brings the lists of [code] to this TV, added to what is here record by record. Off the main thread. */
-    fun restoreNow(ctx: Context, code: String): Boolean {
-        val blob = Net.get("$ENDPOINT?id=${id(code)}") ?: return false
-        val text = unlock(code, blob) ?: return false
-        if (!apply(ctx, Prefs(ctx), text)) return false
-        store(ctx).edit().putString("code", code).putString("sig", sig(text)).putLong("at", System.currentTimeMillis()).apply()
-        return true
+    /** How bringing a backup back went. */
+    enum class Came {
+        /** The lists are here. */
+        YES,
+        /** The place answered: there is no backup under this code. */
+        NONE,
+        /** Nobody answered (no internet yet, a busy server). */
+        OFFLINE,
+        /** Something came, but it could not be read. */
+        BROKEN
     }
+
+    /**
+     * On a fresh install whose code Android brought back: the lists come from the backup, added to what is here. True
+     * when that is settled (they came, or there is none), so this TV's own may be sent. It was tried once, whatever
+     * came of it: with the Wi-Fi not up yet the empty lists were then sent over the good backup (28 Aralık).
+     */
+    internal fun bringBack(ctx: Context, code: String, bring: () -> Came = { restore(ctx, code) }): Boolean = synchronized(this) {
+        val prefs = Prefs(ctx)
+        if (prefs.backupChecked) return true
+        val st = store(ctx)
+        val came = bring()
+        val settled = when (came) {
+            Came.YES, Came.NONE -> true
+            Came.OFFLINE -> false
+            // Cut short on the way perhaps; one that never can be read is no backup to keep.
+            Came.BROKEN -> (st.getInt("tries", 0) + 1).also { st.edit().putInt("tries", it).apply() } >= BROKEN_TRIES
+        }
+        if (settled) {
+            st.edit().remove("tries").putBoolean("back", came == Came.YES).apply()
+            prefs.backupChecked = true
+        }
+        settled
+    }
+
+    private const val BROKEN_TRIES = 10
+
+    /** What is kept under [code], unlocked; without it, why. */
+    private fun fetch(code: String): Pair<Came, String?> {
+        val a = Net.answer("$ENDPOINT?id=${id(code)}")
+        if (a.code == 404) return Came.NONE to null
+        val blob = a.text ?: return Came.OFFLINE to null
+        return unlock(code, blob)?.let { Came.YES to it } ?: (Came.BROKEN to null)
+    }
+
+    /** Brings the lists of [code] to this TV, added to what is here record by record. Off the main thread. */
+    fun restore(ctx: Context, code: String): Came {
+        val (came, text) = fetch(code)
+        if (text == null) return came
+        if (!apply(ctx, Prefs(ctx), text)) return Came.BROKEN
+        store(ctx).edit().putString("code", code).putString("sig", sig(text)).putLong("at", System.currentTimeMillis()).apply()
+        return Came.YES
+    }
+
+    /** [restore] by hand (Ayarlar): this TV goes on with that backup. */
+    fun restoreNow(ctx: Context, code: String): Came = restore(ctx, code).also { if (it == Came.YES) Prefs(ctx).backupChecked = true }
 
     /**
      * Another person's TV: only the sources of [code] come (add-ons, repositories, the favourite
      * source); no list, nothing watched, and the code is not kept here, so this TV never writes
      * its own lists over that backup. Off the main thread.
      */
-    fun restoreSources(ctx: Context, code: String): Boolean {
-        val blob = Net.get("$ENDPOINT?id=${id(code)}") ?: return false
-        val text = unlock(code, blob) ?: return false
+    fun restoreSources(ctx: Context, code: String): Came {
+        val (came, text) = fetch(code)
+        if (text == null) return came
         return try {
             applySources(ctx, Prefs(ctx), JSONObject(text))
-            true
+            Came.YES
         } catch (e: Exception) {
-            false
+            Came.BROKEN
         }
     }
 

@@ -598,6 +598,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 )
                 DefaultLoadControl.Builder()
                     .setBackBuffer(1_500, /* retainBackBufferFromKeyframe = */ true)
+                    .setTargetBufferBytes(com.nuvio.tv.LeXiaFilmMemory.bytes(context, parallelOverheadMb)) // LeXia: the film and its pieces fit the TV's memory (28 Aralık)
                     .build()
             }
             _loadControl = loadControl

@@ -260,6 +260,25 @@ object Net {
 
     fun get(address: String): String? = bytes(address)?.toString(Charsets.UTF_8)
 
+    /** A server's answer as it is: [code] 0 when none came (no internet yet), [text] only with a good one. */
+    class Answer(val code: Int, val text: String?)
+
+    /** [get], for who must tell "there is no such thing" (404) from "nobody answered". */
+    fun answer(address: String): Answer {
+        val c = try { URL(address).openConnection() as HttpURLConnection } catch (e: Exception) { return Answer(0, null) }
+        return try {
+            c.connectTimeout = 10000
+            c.readTimeout = 15000
+            c.setRequestProperty("User-Agent", "LeXia")
+            val code = c.responseCode
+            Answer(code, if (code == HttpURLConnection.HTTP_OK) c.inputStream.use { readCapped(it) }?.toString(Charsets.UTF_8) else null)
+        } catch (e: Exception) {
+            Answer(0, null)
+        } finally {
+            c.disconnect()
+        }
+    }
+
     /** A short plain-text POST; true when the server took it. */
     fun postText(address: String, body: String): Boolean = try {
         val data = body.toByteArray(Charsets.UTF_8)
