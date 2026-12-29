@@ -117,7 +117,7 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
     private fun work(x: FloatArray, n: Int, ch: Int) {
         val plain = LeXiaSoundCharacter.asMixed
         val curve = if (plain) null else CURVES[night.currentMode()]
-        val up = if (plain) 0f else (if (louder.isGainEnabled()) LeXiaSoundCharacter.louderDb.coerceIn(1, 10) else 0) +
+        val up = if (plain) 0f else (if (louder.isGainEnabled()) LeXiaSoundCharacter.louderDb.coerceIn(0, 10) else 0) +
             (if (LeXiaSoundCharacter.speaker) FULLER_DB else 0f)
         val blocks = (n + BLOCK - 1) / BLOCK
         if (needs.size < blocks) needs = FloatArray(blocks)

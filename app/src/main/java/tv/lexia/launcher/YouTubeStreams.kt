@@ -37,7 +37,9 @@ internal data class TrailerSource(
     /** How loud to play it, so every trailer is as loud as the next ([YouTubeStreams.level]). */
     val level: Float = 1f,
     /** Where the trailer itself is over (ms; 0 not known), looked at beforehand ([DailyTrailers]). */
-    val over: Long = 0L
+    val over: Long = 0L,
+    /** It came quieter than the others: so many dB up ([TrailerLoudness]). */
+    val lift: Int = 0
 ) {
     /** Where it ends when it is [length] long, without the card its page put after it; 0: with the video. */
     fun end(length: Long): Long = if (over in 1 until length) over else TrailerTrim.end(channel, title, length, endAt)

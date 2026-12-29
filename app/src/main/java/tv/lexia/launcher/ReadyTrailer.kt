@@ -20,6 +20,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -28,6 +30,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.nuvio.tv.LeXiaTrailerSound
 
 /**
  * The trailer of the film whose page is open, made ready behind it (kullanıcı, 29 Aralık: "ben bişey anlamayayım
@@ -66,6 +69,8 @@ internal object ReadyTrailer {
     private var heldWeb: HeldWeb? = null
 
     private val leave = Runnable { letGo() }
+    /** The page is behind another one: a film may be opening there, whose sound is not to be touched. */
+    private var away = false
 
     /**
      * Makes the trailer "Fragman" would open ready: [p]'s first one, or its coming [episode]'s. [web]: YouTube's page
@@ -75,6 +80,7 @@ internal object ReadyTrailer {
         val prefs = Prefs(a)
         if (Fx.lite || !prefs.trailerInApp) return
         main.removeCallbacks(leave)
+        away = false
         val what = "${p.key}|${episode?.video.orEmpty()}|$web"
         val fresh = held?.let { System.currentTimeMillis() - it.at < GOOD_MS } == true || heldWeb != null
         if (what == wanted || (fresh && wanted.substringBeforeLast('|') == what.substringBeforeLast('|'))) return
@@ -83,6 +89,7 @@ internal object ReadyTrailer {
         val mine = ++turn
         val (height, hdr) = TrailerActivity.size(a).let { HeroWeb.carried(it.first) to it.second }
         val app = a.applicationContext
+        sound(app)
         val page = java.lang.ref.WeakReference(a)
         worker.execute {
             try {
@@ -96,9 +103,9 @@ internal object ReadyTrailer {
                 if (source != null && episode == null && StreailerTrailers.unofficial(key, source.channel, p)) return@execute
                 main.post {
                     val on = page.get()
-                    if (mine != turn || on == null || on.isFinishing || on.isDestroyed) return@post
+                    if (mine != turn || away || on == null || on.isFinishing || on.isDestroyed) return@post
                     try {
-                        if (source != null) held = hold(app, key, source, height, hdr)
+                        if (source != null) held = hold(app, p, key, source, height, hdr)
                         else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, height)
                     } catch (_: Throwable) {
                         letGo()
@@ -127,6 +134,7 @@ internal object ReadyTrailer {
 
     /** The page is left: what it made ready goes, unless the trailer's page takes it in a moment. */
     fun leaving() {
+        away = true
         main.removeCallbacks(leave)
         main.postDelayed(leave, 3_000)
     }
@@ -145,8 +153,32 @@ internal object ReadyTrailer {
 
     // ---------- The player ----------
 
+    /** The film's sound settings, for its trailer too ([LeXiaTrailerSound]). Read beside the rest: no trailer waits for it. */
+    fun sound(ctx: Context) {
+        val app = ctx.applicationContext
+        Perf.later("trailerSound") {
+            try {
+                val prefs = Prefs(app)
+                LeXiaTrailerSound.read(app, prefs.playSpeakerMode, prefs.playSoundCharacter, prefs.playHall)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** [p]'s trailer plays now: with its film's character, as loud as the others. */
+    fun begin(p: Pick?, source: TrailerSource) = LeXiaTrailerSound.begin(character(p), source.lift)
+
+    private fun character(p: Pick?) = p?.let { SoundCharacter.of(it.genres, it.isSeries) }.orEmpty()
+
+    /** The trailer's sound goes through the same work as a film's. */
+    private open class Sound(ctx: Context) : DefaultRenderersFactory(ctx) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(LeXiaTrailerSound.chain()).build()
+    }
+
     /** LeXia's own player for a trailer's page. */
-    fun player(ctx: Context, hold: Hold? = null): ExoPlayer = ExoPlayer.Builder(ctx, if (hold == null) DefaultRenderersFactory(ctx) else Late(ctx))
+    fun player(ctx: Context, hold: Hold? = null): ExoPlayer = ExoPlayer.Builder(ctx, if (hold == null) Sound(ctx) else Late(ctx))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setLoadControl(hold ?: TrailerBuffer.control())
         // A picture chip that hangs does not hold the remote: the page goes on without waiting for it.
@@ -161,12 +193,13 @@ internal object ReadyTrailer {
         val item = MediaItem.Builder().setUri(source.video)
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
-        val picture = if (OwnTrailers.mine(key)) OwnTrailers.media(source, height, hdr, quiet = false) else sources.createMediaSource(item.build())
+        val picture = if (OwnTrailers.mine(key)) OwnTrailers.media(source, height, hdr, quiet = LeXiaTrailerSound.here) else sources.createMediaSource(item.build())
         return if (source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio))) else picture
     }
 
-    private fun hold(app: Context, key: String, source: TrailerSource, height: Int, hdr: Boolean): Held {
+    private fun hold(app: Context, p: Pick, key: String, source: TrailerSource, height: Int, hdr: Boolean): Held {
         val hold = Hold()
+        LeXiaTrailerSound.ready(character(p))
         val exo = player(app, hold)
         exo.volume = 0f
         exo.setMediaSource(media(key, source, height, hdr), TrailerTrim.start(source.channel, source.title))
@@ -194,7 +227,7 @@ internal object ReadyTrailer {
      * The TV's picture chip is taken only once there is a place to draw in: it has one or two of them, and the page's
      * own silent trailer may be playing.
      */
-    private class Late(ctx: Context) : DefaultRenderersFactory(ctx) {
+    private class Late(ctx: Context) : Sound(ctx) {
         override fun buildVideoRenderers(
             context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
             eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>

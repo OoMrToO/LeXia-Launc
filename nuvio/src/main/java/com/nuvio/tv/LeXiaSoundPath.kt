@@ -95,6 +95,9 @@ object LeXiaSoundPath {
         return if (want) Fitted.TAKEN else Fitted.AS_IT_WAS
     }
 
+    /** Films are heard from the TV's own speakers, as the TV tells or the viewer says. Not on the main thread. */
+    internal fun here(context: Context): Boolean = saysSpeaker(context) || speakers(context)
+
     /** True when films are heard from the TV's own speakers; false when not known. */
     private fun speakers(context: Context): Boolean = try {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager

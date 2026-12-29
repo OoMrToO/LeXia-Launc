@@ -15,6 +15,7 @@ on:
       - "scripts/trailer_ends.py"
       - "scripts/channel_trailers.py"
       - "scripts/trailer_words.py"
+      - "scripts/trailer_loudness.py"
       - ".github/workflows/list-check.yml"
 
 permissions:
@@ -42,6 +43,7 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       - run: python3 scripts/channel_trailers.py
       - run: python3 scripts/trailer_words.py
+      - run: python3 scripts/trailer_loudness.py 3
   list:
     runs-on: ubuntu-latest
     steps:

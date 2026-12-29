@@ -5046,6 +5046,7 @@ class MainActivity : Activity(), Leave.Page {
                 }
                 Episodes.load(o)
                 EpisodeTrailers.load(o)
+                TrailerLoudness.load(o)
                 // Keşfet › Yerli TV: the morning's list, when the TV's own is missing or older.
                 YerliTv.daily(this, o)
                 SeasonWatch.load(this)
