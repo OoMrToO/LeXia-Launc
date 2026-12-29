@@ -107,6 +107,35 @@ class DailymotionTrailersTest(unittest.TestCase):
         dt.episodes([t], [its])
         self.assertNotIn("dm", t)
 
+    def test_told_to_slow_down_it_waits_and_asks_again(self):
+        # 29 Aralık: from GitHub Dailymotion said "too many requests" to 176 titles, and 108 films came down to 69.
+        import email.message
+        import io
+        import urllib.error
+        from unittest import mock
+        slept, asked = [], []
+        late = email.message.Message()
+        late["Retry-After"] = "7"
+
+        def open_(r, timeout):
+            asked.append(r.full_url)
+            if len(asked) <= 4:
+                raise urllib.error.HTTPError(r.full_url, 429, "Too Many Requests", late, None)
+            return io.BytesIO(b"{}")
+        with mock.patch.object(dt.urllib.request, "urlopen", open_), mock.patch.object(dt, "PACE", dt.Pace(slept.append, lambda: sum(slept))):
+            self.assertEqual("{}", dt.get("https://api.dailymotion.com/videos?a"))
+        self.assertEqual(5, len(asked))
+        self.assertGreaterEqual(sum(slept), 28)
+
+    def test_a_title_not_answered_today_keeps_yesterdays(self):
+        def closed(**q):
+            raise OSError("closed")
+        d = {"picks": [film(), dict(film(), id=6)]}
+        dt.fill(d, closed, french=lambda x: "", before={("movie", film()["id"]): [{"k": "xaaaaa1", "n": dt.SUB}]})
+        self.assertEqual("xaaaaa1", d["picks"][0]["dm"][0]["k"])
+        # Nothing known of it: the TV asks itself.
+        self.assertNotIn("dm", d["picks"][1])
+
 
 if __name__ == "__main__":
     unittest.main()

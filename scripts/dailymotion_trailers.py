@@ -18,8 +18,11 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -49,15 +52,60 @@ REST = re.compile(r"\b(?:t[üu]rk[çc]e|dublaj(?:l[ıi])?|alt\s?yaz[ıi](?:l[ıi
 EPISODE = re.compile(r"\b(\d{1,4})\s*\.\s*bölüm\b|\bbölüm\s*(\d{1,4})\b")
 
 
+class Pace:
+    """No faster than Dailymotion likes: one question after another, and when it says "too many" (429) everybody waits as
+    long as it asks and goes slower from then on. Past [LAST] seconds nothing is waited for any more."""
+    LAST = 1200
+
+    def __init__(self, sleep=time.sleep, now=time.monotonic):
+        self.sleep, self.now, self.lock = sleep, now, threading.Lock()
+        self.gap, self.next, self.began = 0.1, 0.0, now()
+
+    def wait(self):
+        with self.lock:
+            at = max(self.next, self.now())
+            self.next = at + self.gap
+        if at > self.now():
+            self.sleep(at - self.now())
+
+    def slower(self, seconds):
+        """False: there is no more time to wait."""
+        with self.lock:
+            now = self.now()
+            if now + seconds - self.began > self.LAST:
+                return False
+            # Those asked at the same moment are told so together: slowed down once.
+            if self.next < now + seconds:
+                self.gap = min(self.gap * 1.5, 1.0)
+                self.next = now + seconds
+            return True
+
+
+PACE = Pace()
+
+
 def get(url):
-    for again in (True, False):
+    tries = 0
+    while True:
+        PACE.wait()
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "LeXia"}), timeout=20) as r:
                 return r.read().decode("utf-8", "replace")
-        except Exception:
-            if not again:
+        except urllib.error.HTTPError as e:
+            tries += 1
+            if e.code == 429:
+                said = (e.headers.get("Retry-After") or "") if e.headers else ""
+                if tries > 8 or not PACE.slower(min(int(said), 120) if said.isdigit() else min(5 * 2 ** (tries - 1), 60)):
+                    raise
+            elif tries > 1:
                 raise
-            time.sleep(1)
+            else:
+                PACE.sleep(1)
+        except Exception:
+            tries += 1
+            if tries > 1:
+                raise
+            PACE.sleep(1)
 
 
 def ask(**q):
@@ -215,8 +263,9 @@ def look(x, ask=ask, heard=heard, french=french):
     return of(x, videos.values(), heard, called)
 
 
-def fill(d, ask=ask, heard=heard, french=french):
-    """Writes `dm` beside the trailers of the titles in [d]; one that was not answered gets none (the TV asks itself)."""
+def fill(d, ask=ask, heard=heard, french=french, before=None):
+    """Writes `dm` beside the trailers of the titles in [d]; one that was not answered keeps yesterday's ([before]), or gets
+    none (the TV asks itself)."""
     same = {}
     for x in ft.titles(d):
         x.pop("dm", None)
@@ -228,7 +277,7 @@ def fill(d, ask=ask, heard=heard, french=french):
             return key, look(same[key][0], ask, heard, french)
         except Exception as e:
             print("  bakılamadı:", same[key][0]["title"], str(e)[:60])
-            return key, None
+            return key, (before or {}).get(key) or None
 
     done = {}
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
@@ -292,13 +341,22 @@ def finish(d):
             t[field] = ends[id]
 
 
+def yesterday():
+    """The trailers of the list as it was last saved, by title."""
+    try:
+        old = json.loads(subprocess.run(["git", "show", "HEAD:pick.json"], cwd=os.path.dirname(PICK), capture_output=True, check=True).stdout)
+        return {(x.get("type"), x.get("id")): x["dm"] for x in ft.titles(old) if x.get("dm")}
+    except Exception:
+        return {}
+
+
 def main(only_new=False):
     """[only_new] (`--yeni`, twice an hour): the episode trailers alone; the list is saved only when one came."""
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
     n = 0
     if not only_new:
-        fill(d)
+        fill(d, before=yesterday())
     try:
         n = episodes(d.get("episode_trailers") or [], recent(int(time.time() * 1000)))
         print(f"{n} bölüm fragmanı Dailymotion'da da var")
