@@ -63,6 +63,28 @@ class SettingsOrderTest {
     private fun leave() { a.onBackPressed(); idle() }
     private fun texts(v: View): List<TextView> = when (v) { is TextView -> listOf(v); is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }; else -> emptyList() }
 
+    /** 29 Aralık: the screensaver's small picture went on changing (and fetching the next) under another app. */
+    @Test fun theLivePictureRestsWhileAnotherAppIsInFront() {
+        val page = SettingsActivity::class.java.declaredMethods.first { it.name == "sleepPage" }.apply { isAccessible = true }.invoke(a)
+        val preview = a.get("preview")!!
+        SettingsActivity::class.java.declaredMethods.first { it.name == "push" }.apply { isAccessible = true }.invoke(a, page)
+        idle()
+        Preview::class.java.getDeclaredField("films").apply { isAccessible = true }.set(preview,
+            (1..3).map { Pick("Film $it", "", "", "/b$it.jpg", "", "", "", 7.0, "2024", listOf("Dram"), 100, id = it) })
+        SettingsActivity::class.java.getDeclaredMethod("showPreview").apply { isAccessible = true }.invoke(a)
+        fun at() = Preview::class.java.getDeclaredField("saverAt").apply { isAccessible = true }.getInt(preview)
+        val first = at()
+        idle(8_000)
+        assertTrue("it changes while it is looked at", at() > first)
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any?>(a, "onPause")
+        val left = at()
+        idle(20_000)
+        assertEquals(left, at())
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any?>(a, "onResume")
+        idle(8_000)
+        assertTrue("and goes on when it is back", at() > left)
+    }
+
     /** What opens a page of its own here (Medya kaynakları and the lists open other screens). */
     private fun opens(row: Any) = row.get("chevron") == true && row.get("pageIcon") != 0 && row.get("title") != "Medya kaynakları"
 

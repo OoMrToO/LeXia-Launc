@@ -2461,6 +2461,12 @@ class SettingsActivity : Activity() {
         if (Updater.waitingForPermission && Updater.canInstall(this)) update()
     }
 
+    override fun onPause() {
+        super.onPause()
+        // It changed on, and fetched its next pictures, under the app in front; [refreshValues] draws it again (29 Aralık).
+        preview.stop()
+    }
+
     private fun setUpdate(s: String) {
         updateState = s
         refreshValues()

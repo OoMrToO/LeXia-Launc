@@ -388,7 +388,7 @@ class MainActivity : Activity(), Leave.Page {
                 showUpdatePill()
                 updateBell()
                 // Never in the middle of a film: the update waits for the next check.
-                if (Updater.available && prefs.autoUpdate && Updater.canInstall(this@MainActivity) && !com.nuvio.tv.LeXiaCinema.playing) startUpdate()
+                if (Updater.available && prefs.autoUpdate && Updater.mayBeginByItself() && Updater.canInstall(this@MainActivity) && !com.nuvio.tv.LeXiaCinema.playing) startUpdate()
             }
             handler.postDelayed(this, 30 * 60 * 1000L)
         }
