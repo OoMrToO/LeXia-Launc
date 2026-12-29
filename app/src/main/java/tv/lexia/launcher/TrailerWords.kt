@@ -16,7 +16,9 @@ internal data class TrailerText(val language: String, val heard: Boolean, val ad
     val turkish get() = language.startsWith("tr", ignoreCase = true)
     val english get() = language.startsWith("en", ignoreCase = true)
     /** A plain subtitle file (Dailymotion's), not YouTube's. */
-    val srt get() = address.substringBefore('?').endsWith(".srt")
+    val srt get() = own || address.substringBefore('?').endsWith(".srt")
+    /** Written down for LeXia ([OwnWords]). */
+    val own get() = address.startsWith(OwnWords.ADDRESS)
 }
 
 /** A line on the screen, in ms from the video's start; at most two rows. */
@@ -63,6 +65,8 @@ internal data class TrailerFacts(
     val spoken: Boolean
         get() = when {
             turkishSound || heard.any { it.turkish } -> true
+            // Nothing is written down of one that speaks Turkish.
+            texts.any { it.own } -> false
             SUBTITLED.containsMatchIn(name) || "orijinal" in name -> false
             "dubla" in name -> true
             // Another language was heard in it.
@@ -74,7 +78,7 @@ internal data class TrailerFacts(
 
     /** Turkish subtitles are in its picture: every foreign trailer put on YouTube for Turkey, unless it brings them as a text. */
     val subtitled: Boolean
-        get() = !spoken && "orijinal" !in name && texts.none { it.turkish } && (turkishPage || SUBTITLED.containsMatchIn(name))
+        get() = !spoken && "orijinal" !in name && texts.none { it.own } && texts.none { it.turkish } && (turkishPage || SUBTITLED.containsMatchIn(name))
 
     /** English subtitles are in its picture: a third language is spoken, on an English page. */
     val foreignWords: Boolean
@@ -159,12 +163,14 @@ internal object TrailerWords {
     }
 
     /** [get], here and now; not on the main thread. */
-    internal fun load(id: String, facts: TrailerFacts, agent: String): TrailerLines? {
+    internal fun load(trailer: String, facts: TrailerFacts, agent: String): TrailerLines? {
+        // A title's own trailer may be another video tomorrow: its lines are kept by the video.
+        val id = facts.texts.firstOrNull { it.own }?.let { "LXA" + it.address.substringAfter('#') } ?: trailer
         remembered(id)?.let { return it }
         var left = facts
         while (true) {
             val text = pick(left) ?: break
-            val json = (if (text.srt) fetch(text.address, agent)?.let { fromSrt(it) } else fetch(json3(text.address), agent)) ?: return null
+            val json = (if (text.srt) (if (text.own) OwnWords.of(text.address) else fetch(text.address, agent))?.let { fromSrt(it) } else fetch(json3(text.address), agent)) ?: return null
             val lines = when {
                 text.turkish && text.heard -> heardTurkish(json)
                 text.turkish -> written(json)

@@ -16,7 +16,8 @@ import org.json.JSONObject
 /**
  * Trailers that speak Turkish on Apple TV, in 1080p or 4K and often with 5.1 sound (kullanıcı, 28 Aralık: "Türkçeyi
  * Apple TV'den al, yabancıları YouTube'dan"). The day's list has them beside the film's YouTube trailers (pick.json
- * "apple", scripts/apple_trailers.py). Here such a one is the film's first trailer, under a key of LeXia's own shaped
+ * "apple", scripts/apple_trailers.py). Since 29 Aralık those in their own language too
+ * ("apple_sub", series as well), with LeXia's own Turkish lines ([OwnWords]). Here such a one is the title's first trailer, under a key of LeXia's own shaped
  * as YouTube's, so every page plays it as any other; one that does not open gives way to the film's YouTube trailers.
  */
 internal object AppleTrailers {
@@ -25,9 +26,13 @@ internal object AppleTrailers {
         Regex("^https://play-edge\\.itunes\\.apple\\.com/WebObjects/MZPlayLocal\\.woa/hls/(?:subscription/)?playlist\\.m3u8\\?[A-Za-z0-9=&.%_-]+$")
     private const val BROWSER = "Mozilla/5.0 (Linux; Android 12; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
     private const val OFF_MS = 30 * 60_000L
+    private const val SERIES = 90_000_000
 
-    /** Key -> the address of its list and its width, as the day's list told them. */
-    private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
+    /** [foreign]: not in Turkish; [words]: the language it was written down in ("tr": Apple's own Turkish), "" when it was not. */
+    internal class Told(val address: String, val width: Int, val foreign: Boolean = false, val words: String = "")
+
+    /** Key -> what the day's list told of it. */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Told>()
     /** Those that did not open, and until when they are passed over; "" is all of them. */
     private val off = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var lastFailed = ""
@@ -45,24 +50,40 @@ internal object AppleTrailers {
     /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
     fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
 
-    /** The film's [trailers] with the one [o] (pick.json "apple") tells of before them. */
-    fun with(id: Int, o: JSONObject?, trailers: List<Video>, turkishMade: Boolean): List<Video> {
+    /** What it was written down in; "" for one that speaks Turkish, or has no text. */
+    fun words(key: String): String = known[key]?.words.orEmpty()
+
+    /** It speaks its own language and there is nothing to read. */
+    fun silent(key: String): Boolean = known[key]?.let { it.foreign && it.words.isEmpty() } == true
+
+    /** The title's [trailers] with the one [o] (pick.json "apple", "apple_sub") tells of before them. */
+    fun with(kind: String, id: Int, o: JSONObject?, trailers: List<Video>, turkishMade: Boolean): List<Video> {
         val rest = trailers.filterNot { mine(it.key) }
-        if (id <= 0 || id > 99_999_999) return rest
-        val key = "LXA" + id.toString().padStart(8, '0')
+        if (id <= 0 || id >= SERIES) return rest
+        // A film and a series may have the same number.
+        val key = "LXA" + (if (kind == "tv") SERIES + id else id).toString().padStart(8, '0')
         val address = o?.optString("u").orEmpty()
-        if (address.isNotEmpty() && ADDRESS.matches(address)) known[key] = address to o!!.optInt("w")
+        if (address.isNotEmpty() && ADDRESS.matches(address)) known[key] =
+            Told(address, o!!.optInt("w"), o.has("s"), o.optString("l").takeIf { it.length in 2..5 }.orEmpty())
         if (!known.containsKey(key)) return rest
-        return listOf(Video(key, if (turkishMade) "Fragman" else "Türkçe dublaj fragman")) + rest
+        val name = when {
+            silent(key) -> DailyTrailers.ORIGINAL
+            words(key).isNotEmpty() -> DailyTrailers.SUB
+            turkishMade -> DailyTrailers.OWN
+            else -> DailyTrailers.DUB
+        }
+        return listOf(Video(key, name)) + rest
     }
 
     /** [p]'s, as it stands in the list, to be kept with the film; null without one. */
     fun told(p: Pick): JSONObject? = p.trailers.firstOrNull { mine(it.key) }?.let { known[it.key] }
-        ?.let { (address, width) -> JSONObject().put("u", address).put("w", width) }
+        ?.let { t -> JSONObject().put("u", t.address).put("w", t.width).also { if (t.foreign) it.put("s", 1).put("l", t.words) } }
 
     /** The source for LeXia's own player; nothing is asked of anyone for it. */
     fun source(key: String): TrailerSource? =
-        if (!open(key)) null else known[key]?.let { TrailerSource(it.first, null, true, BROWSER, emptyList(), 0, turkishAudio = true) }
+        if (!open(key)) null else known[key]?.let { t ->
+            TrailerSource(t.address, null, true, BROWSER, OwnWords.text(t.address, t.words), 0, turkishAudio = !t.foreign)
+        }
 
     /** It did not open: passed over for half an hour; after two different ones in a row, all of them (Apple does not answer here). */
     fun failed(key: String) {
@@ -106,7 +127,7 @@ internal object AppleTrailers {
     /**
      * Apple's list has every size three times over (its three carriers) and every language, up to half a megabyte of it.
      * Left in: the sharpest picture not taller than [height] that this TV plays, in all its weights (the line decides
-     * among those: sharp from its first moment), from one carrier, and the Turkish sound; never the one that tells the
+     * among those: sharp from its first moment), from one carrier, and the Turkish sound, else the one it was made in; never the one that tells the
      * picture to the blind. HDR only where it is wanted.
      */
     internal fun trim(
@@ -138,7 +159,7 @@ internal object AppleTrailers {
         val sounds = lines.filter { it.startsWith("#EXT-X-MEDIA:") && told(it, "TYPE") == "AUDIO" && told(it, "GROUP-ID") in groups && "describes-video" !in it }
         val turkish = sounds.filter { told(it, "LANGUAGE").startsWith("tr") }
         return (listOf("#EXTM3U") + lines.filter { it.startsWith("#EXT-X-VERSION") || it.startsWith("#EXT-X-INDEPENDENT-SEGMENTS") } +
-            turkish.ifEmpty { sounds } + left.flatMap { listOf(it.line, it.address) }).joinToString("\n", postfix = "\n")
+            turkish.ifEmpty { sounds.filter { told(it, "DEFAULT") == "YES" } }.ifEmpty { sounds } + left.flatMap { listOf(it.line, it.address) }).joinToString("\n", postfix = "\n")
     }
 
     internal fun clearForTests() {

@@ -13,6 +13,8 @@ on:
       - "scripts/apple_trailers.py"
       - "scripts/dailymotion_trailers.py"
       - "scripts/trailer_ends.py"
+      - "scripts/channel_trailers.py"
+      - "scripts/trailer_words.py"
       - ".github/workflows/list-check.yml"
 
 permissions:
@@ -38,6 +40,8 @@ jobs:
           python3 scripts/dailymotion_trailers.py
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      - run: python3 scripts/channel_trailers.py
+      - run: python3 scripts/trailer_words.py
   list:
     runs-on: ubuntu-latest
     steps:

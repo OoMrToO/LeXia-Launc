@@ -1,30 +1,50 @@
 package tv.lexia.launcher
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 
 /**
- * The trailers LeXia's own player opens by itself, sharp and light: Apple's that speak Turkish ([AppleTrailers]), then
- * Dailymotion's ([DailyTrailers]). YouTube's come last (kullanıcı, 29 Aralık). Nobody is told where one comes from: one
+ * The trailers LeXia's own player opens by itself, sharp and light: Apple's ([AppleTrailers]), Dailymotion's
+ * ([DailyTrailers]) and the Turkish channels' own ([ChannelTrailers]). YouTube's come last (kullanıcı, 29 Aralık). Nobody is told where one comes from: one
  * that does not open gives way to the next by itself.
  */
 internal object OwnTrailers {
-    fun mine(key: String): Boolean = AppleTrailers.mine(key) || DailyTrailers.mine(key)
+    fun mine(key: String): Boolean = AppleTrailers.mine(key) || DailyTrailers.mine(key) || ChannelTrailers.mine(key)
+
+    /** Goes up when a title got one more ([Pick.trailers]). */
+    val version: Int get() = DailyTrailers.version + ChannelTrailers.version
 
     /** [key] may be played now: a YouTube video, or one of these that did not just fail. */
-    fun open(key: String): Boolean = AppleTrailers.open(key) && DailyTrailers.open(key)
+    fun open(key: String): Boolean = AppleTrailers.open(key) && DailyTrailers.open(key) && ChannelTrailers.open(key)
 
     /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
     fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
 
-    /** The title's [given] trailers with Dailymotion's before YouTube's; those that would read the same are numbered. */
+    /**
+     * The title's [given] trailers with LeXia's own before YouTube's: spoken in Turkish first, then with somebody's
+     * Turkish to read, then with LeXia's own, one with nothing to read last. Those that would read the same are numbered.
+     */
     fun order(kind: String, id: Int, given: List<Video>): List<Video> {
-        val daily = DailyTrailers.of(kind, id)
+        val daily = DailyTrailers.of(kind, id) + ChannelTrailers.of(kind, id)
         // In their place already (a coming episode's own stands before them).
         if (daily.isNotEmpty() && daily.all { d -> given.any { it.key == d.key } }) return given
         if (daily.isEmpty() && given.none { AppleTrailers.mine(it.key) }) return given
         val (own, rest) = given.filterNot { v -> daily.any { it.key == v.key } }.partition { mine(it.key) }
-        return numbered(own + daily + rest)
+        return numbered((own + daily).sortedBy { rank(it) } + rest)
+    }
+
+    /** A coming episode's own stands before everything. */
+    private fun rank(v: Video): Int = when {
+        AppleTrailers.mine(v.key) -> if (AppleTrailers.silent(v.key)) 6 else when (AppleTrailers.words(v.key)) { "" -> 1; "tr" -> 2; else -> 4 }
+        !DailyTrailers.mine(v.key) -> if (v.label.startsWith("1. ")) 3 else 0
+        else -> when (NUMBER.replace(v.label, "")) {
+            DailyTrailers.DUB -> 1
+            DailyTrailers.SUB, DailyTrailers.OWN -> 3
+            DailyTrailers.ORIGINAL -> 5
+            else -> 0
+        }
     }
 
     private val NUMBER = Regex(" \\(\\d+\\)$")
@@ -37,12 +57,17 @@ internal object OwnTrailers {
         }
     }
 
-    fun source(key: String): TrailerSource? = if (DailyTrailers.mine(key)) DailyTrailers.source(key) else AppleTrailers.source(key)
+    fun source(key: String): TrailerSource? = when {
+        DailyTrailers.mine(key) -> DailyTrailers.source(key)
+        ChannelTrailers.mine(key) -> ChannelTrailers.source(key)
+        else -> AppleTrailers.source(key)
+    }
 
     /** It did not open. */
     fun failed(key: String) {
         AppleTrailers.failed(key)
         DailyTrailers.failed(key)
+        ChannelTrailers.failed(key)
     }
 
     /** It plays. */
@@ -51,8 +76,9 @@ internal object OwnTrailers {
         DailyTrailers.played(key)
     }
 
-    /** What the player is given: the one size wanted, of either's list ([AppleTrailers.trim]). */
+    /** What the player is given: the one size wanted out of a list of them ([AppleTrailers.trim]), or the one file there is. */
     @UnstableApi
     fun media(source: TrailerSource, height: Int, hdr: Boolean, quiet: Boolean): MediaSource =
-        AppleTrailers.media(source, height, hdr, quiet) { if (source.userAgent == DailyTrailers.NAME) DailyTrailers.look(it) }
+        if (!source.hls) ProgressiveMediaSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent)).createMediaSource(MediaItem.fromUri(source.video))
+        else AppleTrailers.media(source, height, hdr, quiet) { if (source.userAgent == DailyTrailers.NAME) DailyTrailers.look(it) }
 }
