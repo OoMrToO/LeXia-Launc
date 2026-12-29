@@ -84,6 +84,7 @@ class PluginManager @Inject constructor(
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(com.nuvio.tv.LeXiaPluginGuard.sized) // LeXia: the size as it is read, not as it is said
         .build()
 
     private fun sha256Hex(text: String): String {

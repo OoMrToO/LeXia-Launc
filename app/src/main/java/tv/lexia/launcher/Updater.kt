@@ -42,6 +42,26 @@ object Updater {
         return true
     }
 
+    // Self-started tries of one build that ended with the old LeXia still here (no room, refused, "İptal").
+    @Volatile private var triedBuild = 0
+    @Volatile private var tries = 0
+    @Volatile private var restsUntil = 0L
+
+    /**
+     * An update may begin by itself now. One that did not take was downloaded whole again at every return to the home
+     * screen (29 Aralık); now it rests, longer each time. A newer build, or the owner's own press, does not wait.
+     */
+    fun mayBeginByItself(): Boolean = latest != triedBuild || android.os.SystemClock.elapsedRealtime() >= restsUntil
+
+    private fun didNotTake(build: Int) {
+        tries = if (build == triedBuild) tries + 1 else 1
+        triedBuild = build
+        restsUntil = android.os.SystemClock.elapsedRealtime() + restMs(tries)
+    }
+
+    /** A little under the half-hourly look at first (the line may only have dropped), then doubled up to half a day. */
+    internal fun restMs(tries: Int): Long = (25 * 60_000L shl (tries - 1).coerceIn(0, 5)).coerceAtMost(12 * 3600_000L)
+
     /** What the update is doing now ("İndiriliyor %40", "Hazır · ana ekranda kurulacak"); empty when idle. */
     @Volatile var status = ""
         private set
@@ -220,6 +240,7 @@ object Updater {
         waitingForPermission = false
         busy = true
         installNow = false
+        val build = latest
         // The thread below uses only these two, never the page itself (see [Screen]).
         val app = activity.applicationContext
         val screen = Screen(activity, progress)
@@ -303,6 +324,8 @@ object Updater {
                     if (failed != null) Glass.toast(screen.context, failed, long = true)
                 }
             } finally {
+                // (One that takes closes LeXia: nobody comes back to read this.)
+                if (auto) didNotTake(build)
                 busy = false
                 installNow = false
                 // A failed or finished try leaves no 100 MB file behind.

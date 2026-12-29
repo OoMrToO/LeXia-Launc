@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "tv.lexia.launcher"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         // TVs run ARM, and every Android TV runs 32-bit ARM code (many, like most Google TVs, only that).
         // One ABI keeps the APK (MPV, FFmpeg, libass) under GitHub's 100 MB file limit for the copy.

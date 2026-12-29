@@ -2126,10 +2126,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun backupRestore() {
-        Dialogs.input(this, "Yedek kodu (LX-XXXX-XXXX)", "") { raw ->
+        Dialogs.input(this, "Yedek kodu (LX-XXXX-XXXX-XXXX)", "") { raw ->
             val code = Backup.normalize(raw)
             if (code == null) {
-                Glass.toast(this, "Kod LX ile başlar ve 8 harf/rakamdan oluşur", long = true)
+                Glass.toast(this, "Kod LX ile başlar; ardından 12 harf/rakam gelir (eski kodlarda 8)", long = true)
                 return@input
             }
             Dialogs.list(
@@ -2459,6 +2459,12 @@ class SettingsActivity : Activity() {
         readSources()
         if (stack.isNotEmpty()) refreshValues()
         if (Updater.waitingForPermission && Updater.canInstall(this)) update()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // It changed on, and fetched its next pictures, under the app in front; [refreshValues] draws it again (29 Aralık).
+        preview.stop()
     }
 
     private fun setUpdate(s: String) {

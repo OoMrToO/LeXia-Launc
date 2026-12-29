@@ -108,4 +108,24 @@ class NetResilienceTest {
         declaredLength = Net.MAX_BYTES + 1
         assertNull(Net.bytes(url("film.mkv")))
     }
+
+    /** What was sent is sent: the line to the server is let go of, not left open until memory is cleared. */
+    @Test
+    fun aPostLeavesNoConnectionOpen() {
+        val rest = java.util.concurrent.LinkedBlockingQueue<Int>()
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { own ->
+            Thread {
+                own.accept().use {
+                    it.soTimeout = 3_000
+                    val input = it.getInputStream()
+                    while (true) { val line = StringBuilder(); while (true) { val c = input.read(); if (c < 0 || c == 10) break; if (c != 13) line.append(c.toChar()) }; if (line.isEmpty()) break }
+                    repeat(5) { _ -> input.read() }
+                    it.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray()); flush() }
+                    rest.put(try { input.read() } catch (e: java.net.SocketTimeoutException) { -2 })
+                }
+            }.start()
+            org.junit.Assert.assertTrue(Net.postText("http://127.0.0.1:${own.localPort}/backup", "hello"))
+            assertEquals("closed by LeXia (-2: still open)", -1, rest.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
 }

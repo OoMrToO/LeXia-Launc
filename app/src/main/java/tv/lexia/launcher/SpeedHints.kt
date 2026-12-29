@@ -45,14 +45,28 @@ internal object SpeedHints {
             c.readTimeout = 10_000
             c.setRequestProperty("User-Agent", "LeXia")
             if (c.responseCode != HttpURLConnection.HTTP_OK || c.contentLengthLong > MAX_BYTES) return null
-            c.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
-            if (whole(target)) return target
+            // (The length said is not always there: what comes is measured too.)
+            val all = c.inputStream.use { input -> target.outputStream().use { out -> copy(input, out) } }
+            if (all && whole(target)) return target
         } catch (_: Exception) {
         } finally {
             c?.disconnect()
         }
         target.delete()
         return null
+    }
+
+    /** All of [input] into [out]; false once it passes [MAX_BYTES]. */
+    private fun copy(input: java.io.InputStream, out: java.io.OutputStream): Boolean {
+        val part = ByteArray(16 * 1024)
+        var all = 0L
+        while (true) {
+            val n = input.read(part)
+            if (n < 0) return true
+            all += n
+            if (all > MAX_BYTES) return false
+            out.write(part, 0, n)
+        }
     }
 
     /** A whole zip with the list in it, not a host's error page or a file cut short. */

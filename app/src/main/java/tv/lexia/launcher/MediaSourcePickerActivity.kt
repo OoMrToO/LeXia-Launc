@@ -85,7 +85,7 @@ class MediaSourcePickerActivity : Activity() {
         /** The moment between two tries; the curtain ([showCurtain]) is up, there is nothing to read. */
         private const val RETRY_PAUSE_MS = 900L
         /** ":season:episode" at the end of an episode's id. */
-        private val EPISODE_END = Regex(":(\\d+):(\\d+)$")
+        private val EPISODE_END = Regex(":(\\d{1,9}):(\\d{1,9})$")
         /** [com.nuvio.tv.LeXiaRescue.at]. */
         private val EPISODE_AT = Regex("(\\d+):(\\d+)")
 

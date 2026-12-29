@@ -47,6 +47,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.13
+      # The providers' own script engine, run for real by LeXiaPluginGuardTest (without it those tests are left out).
+      - name: Script engine for the tests
+        run: |
+          if python3 scripts/quickjs_here.py "$RUNNER_TEMP/quickjs"; then echo "LEXIA_QUICKJS=$RUNNER_TEMP/quickjs" >> "$GITHUB_ENV"
+          else echo "::warning::Sağlayıcı motoru hazırlanamadı; o testler atlanır."; fi
       - name: Run unit and screen tests
         run: gradle testFullDebugUnitTest :nuvio:testDebugUnitTest --no-daemon
       # The memory the tests had in use, the least of each minute.

@@ -280,35 +280,29 @@ object Net {
     }
 
     /** A short plain-text POST; true when the server took it. */
-    fun postText(address: String, body: String): Boolean = try {
-        val data = body.toByteArray(Charsets.UTF_8)
-        val c = URL(address).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000
-        c.readTimeout = 10000
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.setRequestProperty("User-Agent", "LeXia")
-        c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-        c.setFixedLengthStreamingMode(data.size)
-        c.outputStream.use { it.write(data) }
-        c.responseCode in 200..299
-    } catch (e: Exception) {
-        false
-    }
+    fun postText(address: String, body: String): Boolean = send(address, body.toByteArray(Charsets.UTF_8), "text/plain; charset=utf-8")
 
     /** An empty POST; true when the server took it. */
-    fun post(address: String): Boolean = try {
-        val c = URL(address).openConnection() as HttpURLConnection
-        c.connectTimeout = 10000
-        c.readTimeout = 10000
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.setRequestProperty("User-Agent", "LeXia")
-        c.setFixedLengthStreamingMode(0)
-        c.outputStream.close()
-        c.responseCode in 200..299
-    } catch (e: Exception) {
-        false
+    fun post(address: String): Boolean = send(address, ByteArray(0), null)
+
+    private fun send(address: String, data: ByteArray, type: String?): Boolean {
+        val c = try { URL(address).openConnection() as HttpURLConnection } catch (e: Exception) { return false }
+        return try {
+            c.connectTimeout = 10000
+            c.readTimeout = 10000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("User-Agent", "LeXia")
+            if (type != null) c.setRequestProperty("Content-Type", type)
+            c.setFixedLengthStreamingMode(data.size)
+            c.outputStream.use { it.write(data) }
+            c.responseCode in 200..299
+        } catch (e: Exception) {
+            false
+        } finally {
+            // Its answer is not read: the line is let go of here, not whenever memory is cleared.
+            c.disconnect()
+        }
     }
 
     private fun diskFile(dir: File, address: String) = File(dir, address.hashCode().toUInt().toString(16) + "_" + address.length)

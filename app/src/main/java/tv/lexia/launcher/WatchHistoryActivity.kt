@@ -33,7 +33,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         }
 
         private const val EXTRA_TAB = "tab"
-        private val EPISODE = Regex(":(\\d+):(\\d+)$")
+        private val EPISODE = Regex(":(\\d{1,9}):(\\d{1,9})$")
     }
 
     private lateinit var ui: Ui

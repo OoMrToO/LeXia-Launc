@@ -410,7 +410,9 @@ internal object TrailerWords {
     }
 
     private fun unmarked(html: String): String =
-        Regex("&#(\\d+);").replace(html.replace(Regex("</?[a-zA-Z][^>]*>"), "")) { it.groupValues[1].toInt().toChar().toString() }
+        Regex("&#(\\d+);").replace(html.replace(Regex("</?[a-zA-Z][^>]*>"), "")) { m ->
+            m.groupValues[1].toIntOrNull()?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) } ?: m.value
+        }
             .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
 
     // ---------- On the screen ----------

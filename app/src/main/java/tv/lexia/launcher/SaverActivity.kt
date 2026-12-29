@@ -403,9 +403,10 @@ class SaverActivity : Activity() {
 
     /** [p]'s words, a little off the last ones' place (the clock too): nothing burns into the screen. */
     private fun say(p: Pick, colour: Int) {
+        val tag = PageSaver.tags[p.key]
         val heading = when {
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
-            PageSaver.tags.containsKey(p.key) -> PageSaver.tags.getValue(p.key)
+            tag != null -> tag
             p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             else -> "GÜNÜN FİLMLERİ"
         }

@@ -33,7 +33,8 @@ internal object WatchMarks {
     private const val LONG_CREDITS = 0.85f
     private const val LONG_CREDITS_MS = 10 * 60_000L
 
-    private val EPISODE = Regex(":(\\d+):(\\d+)$")
+    /** Nine digits at most: an add-on's id may end in a number no episode has ("…:20240115123456"), and it is read at every start. */
+    private val EPISODE = Regex(":(\\d{1,9}):(\\d{1,9})$")
     private val GENERIC1 = Regex("""(?i)^(episode|bölüm)\s*\d+$""")
     private val GENERIC2 = Regex("""(?i)^\d+\.\s*bölüm$""")
 

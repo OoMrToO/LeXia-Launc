@@ -22,8 +22,6 @@ import java.util.Locale
 object MovieNight {
     class Plan(val film: Pick, val at: Long)
 
-    private val hm = SimpleDateFormat("HH:mm", Locale.US)
-
     /** The plan, while it is still ahead or at most three hours past. */
     fun get(prefs: Prefs): Plan? {
         val s = prefs.movieNight
@@ -45,14 +43,15 @@ object MovieNight {
         prefs.movieNight = ""
     }
 
-    fun time(at: Long): String = hm.format(Date(at))
+    /** A formatter of its own each time: the bell's list is made in the background, and one is not for two at once. */
+    fun time(at: Long): String = SimpleDateFormat("HH:mm", Locale.US).format(Date(at))
 
-    /** "Bu akşam 21:00" or "Yarın 21:00". */
+    /** "Bu akşam 21:00" or "Yarın 21:00"; "Dün 23:00" while a plan just past is still kept ([get]). */
     fun day(at: Long): String {
         val c = Calendar.getInstance()
         val today = c.get(Calendar.DAY_OF_YEAR)
         c.timeInMillis = at
-        return (if (c.get(Calendar.DAY_OF_YEAR) == today) "Bu akşam " else "Yarın ") + time(at)
+        return (if (c.get(Calendar.DAY_OF_YEAR) == today) "Bu akşam " else if (at < System.currentTimeMillis()) "Dün " else "Yarın ") + time(at)
     }
 
     /** "2 sa 10 dk", "25 dk". */

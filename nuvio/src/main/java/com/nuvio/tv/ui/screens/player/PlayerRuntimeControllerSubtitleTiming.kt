@@ -28,6 +28,7 @@ private fun OkHttpClient.Builder.subtitleDownloadDefaults(): OkHttpClient.Builde
     .retryOnConnectionFailure(true)
     .followRedirects(true)
     .followSslRedirects(true)
+    .addInterceptor(com.nuvio.tv.LeXiaPluginGuard.sizedLong) // LeXia: a subtitle without an end does not fill the memory
     .addNetworkInterceptor(ForwardedStreamHeaderGuard)
 
 // Validating client. Interceptors are cleared so playbackHttpClient's trust-all SSL fallback can't

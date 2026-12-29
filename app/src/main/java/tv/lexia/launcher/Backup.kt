@@ -17,50 +17,68 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 /**
- * Listem's backup, with no account: a code like "LX-7K4P-92QM" is made on the TV. The lists are
- * locked (AES-GCM) with a key from that code and kept on the site under a hash of it, so neither the
- * site nor its owner can read them. The code itself is also kept in a small preferences file that
+ * Listem's backup, with no account: a code like "LX-7K4P-92QM-3F5T" is made on the TV. The lists are
+ * locked (AES-GCM) with a key from that code and kept on the site under a hash of that key, so neither the
+ * site nor its owner can read them. Codes made until 29 Aralık have eight letters and go on as they are. The code itself is also kept in a small preferences file that
  * Android's own backup (the TV's Google account) may carry over to a new install.
  * A backup not refreshed for 90 days is removed by the site; using the TV refreshes it weekly.
  */
 object Backup {
     private const val FILE = "lexia_backup"
     private const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-    private const val ENDPOINT = Net.OLD_SITE + "/api/backup"
+    /** Replaced in tests. */
+    @Volatile internal var endpoint = Net.OLD_SITE + "/api/backup"
 
     private fun store(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** The code, "LX-XXXX-XXXX", or null when backups are off. */
+    /** The code, "LX-XXXX-XXXX-XXXX" (older: "LX-XXXX-XXXX"), or null when backups are off. */
     fun code(ctx: Context): String? = store(ctx).getString("code", null)?.takeIf { valid(it) }
 
     fun lastAt(ctx: Context): Long = store(ctx).getLong("at", 0L)
 
-    fun valid(code: String) = Regex("^LX-[$ALPHABET]{4}-[$ALPHABET]{4}$").matches(code)
+    fun valid(code: String) = Regex("^LX(-[$ALPHABET]{4}){2,3}$").matches(code)
 
     /** "lx 7k4p 92qm", "LX7K4P92QM" → "LX-7K4P-92QM"; null if it is not a code. */
     fun normalize(raw: String): String? {
         val s = raw.uppercase().filter { it.isLetterOrDigit() }.removePrefix("LX")
-        if (s.length != 8) return null
-        val c = "LX-" + s.take(4) + "-" + s.drop(4)
+        if (s.length != LETTERS && s.length != OLD_LETTERS) return null
+        val c = written(s)
         return if (valid(c)) c else null
     }
 
     private fun newCode(): String {
         val r = SecureRandom()
-        val s = (1..8).map { ALPHABET[r.nextInt(ALPHABET.length)] }.joinToString("")
-        return "LX-" + s.take(4) + "-" + s.drop(4)
+        return written((1..LETTERS).map { ALPHABET[r.nextInt(ALPHABET.length)] }.joinToString(""))
     }
 
-    /** Where the backup lives on the site: a hash of the code, so the site never sees the code. */
-    private fun id(code: String): String = hex(MessageDigest.getInstance("SHA-256").digest(("lexia-id:" + code).toByteArray()))
+    /** Eight letters could be tried one by one by who holds a locked copy; twelve cannot (29 Aralık). */
+    private const val LETTERS = 12
+    private const val OLD_LETTERS = 8
+
+    private fun written(letters: String) = "LX-" + letters.chunked(4).joinToString("-")
+
+    /**
+     * Where the backup lives on the site: a hash of the slow [key], so the site never sees the code. Until 29 Aralık
+     * it was one of the code itself: who saw the address could try every code against it in minutes, past the lock.
+     */
+    private fun id(code: String): String = hex(MessageDigest.getInstance("SHA-256").digest("lexia-place:".toByteArray() + key(code).encoded))
+
+    /** Where a code of the older kind was kept until then: still read from, never written to; the site clears it itself. */
+    private fun oldId(code: String): String? =
+        if (code.count { it.isLetterOrDigit() } != OLD_LETTERS + 2) null
+        else hex(MessageDigest.getInstance("SHA-256").digest(("lexia-id:" + code).toByteArray()))
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 
+    /** The last code's key: slow to make, and asked for by its address and its lock. */
+    @Volatile private var made: Pair<String, SecretKeySpec>? = null
+
     private fun key(code: String): SecretKeySpec {
+        made?.let { (c, k) -> if (c == code) return k }
         val salt = "lexia-backup-v1".toByteArray()
         val f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
         val k = f.generateSecret(PBEKeySpec(code.toCharArray(), salt, 20000, 256)).encoded
-        return SecretKeySpec(k, "AES")
+        return SecretKeySpec(k, "AES").also { made = code to it }
     }
 
     /** Packed (gzip) before locking: the watch history makes the text large. */
@@ -72,6 +90,9 @@ object Backup {
         return Base64.encodeToString(iv + c.doFinal(packed), Base64.NO_WRAP)
     }
 
+    /** A whole backup unpacked is a few megabytes; another person's code may hold anything (29 Aralık). */
+    private const val MAX_BYTES = 32 * 1024 * 1024
+
     /** Older backups were not packed; both are read. */
     private fun unlock(code: String, blob: String): String? = try {
         val all = Base64.decode(blob.trim(), Base64.NO_WRAP)
@@ -79,7 +100,7 @@ object Backup {
         c.init(Cipher.DECRYPT_MODE, key(code), GCMParameterSpec(128, all.copyOfRange(0, 12)))
         val plain = c.doFinal(all.copyOfRange(12, all.size))
         val gzip = plain.size > 2 && plain[0] == 0x1f.toByte() && plain[1] == 0x8b.toByte()
-        val bytes = if (gzip) GZIPInputStream(ByteArrayInputStream(plain)).use { it.readBytes() } else plain
+        val bytes = if (gzip) GZIPInputStream(ByteArrayInputStream(plain)).use { Net.readCapped(it, MAX_BYTES) } else plain
         String(bytes, Charsets.UTF_8)
     } catch (e: Exception) {
         null
@@ -376,7 +397,7 @@ object Backup {
     internal fun upload(ctx: Context, bring: (String) -> Came): Boolean {
         val code = code(ctx) ?: return false
         if (!Prefs(ctx).backupChecked && !bringBack(ctx, code) { bring(code) }) return false
-        return send(ctx) { Net.postText("$ENDPOINT?id=${id(code)}", it) }
+        return send(ctx) { Net.postText("$endpoint?id=${id(code)}", it) }
     }
 
     /** [upload], with [post] taking the locked copy to its place. */
@@ -469,7 +490,13 @@ object Backup {
 
     /** What is kept under [code], unlocked; without it, why. */
     private fun fetch(code: String): Pair<Came, String?> {
-        val a = Net.answer("$ENDPOINT?id=${id(code)}")
+        val now = fetch(code, id(code))
+        val before = oldId(code)
+        return if (now.first == Came.NONE && before != null) fetch(code, before) else now
+    }
+
+    private fun fetch(code: String, id: String): Pair<Came, String?> {
+        val a = Net.answer("$endpoint?id=$id")
         if (a.code == 404) return Came.NONE to null
         val blob = a.text ?: return Came.OFFLINE to null
         return unlock(code, blob)?.let { Came.YES to it } ?: (Came.BROKEN to null)
@@ -506,7 +533,10 @@ object Backup {
     /** Removes the copy on the site and turns backups off on this TV. Off the main thread. */
     fun delete(ctx: Context): Boolean {
         val code = code(ctx) ?: return true
-        val ok = Net.postText("$ENDPOINT?id=${id(code)}&del=1", "")
+        // Both places are tried; one with nothing in it is as good as removed.
+        val ok = listOfNotNull(id(code), oldId(code)).map { id ->
+            Net.postText("$endpoint?id=$id&del=1", "") || Net.answer("$endpoint?id=$id").code == 404
+        }.all { it }
         if (ok) store(ctx).edit().clear().apply()
         return ok
     }

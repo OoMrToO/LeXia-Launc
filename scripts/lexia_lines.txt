@@ -72,3 +72,13 @@ com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
 
 [ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+
+[core/plugin/PluginRuntime.kt]
+com.nuvio.tv.LeXiaPluginGuard.limit(this, scraperSettings)
+.addNetworkInterceptor(com.nuvio.tv.LeXiaPluginGuard.awayFromHome)
+
+[core/plugin/PluginManager.kt]
+.addInterceptor(com.nuvio.tv.LeXiaPluginGuard.sized)
+
+[ui/screens/player/PlayerRuntimeControllerSubtitleTiming.kt]
+.addInterceptor(com.nuvio.tv.LeXiaPluginGuard.sizedLong)

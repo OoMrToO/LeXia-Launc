@@ -248,7 +248,7 @@ internal object Housekeeping {
      */
     fun findEpisodeSources(ctx: Context, film: Pick, videoId: String): List<MediaStream> {
         val app = ctx.applicationContext
-        val match = Regex(":(\\d+):(\\d+)$").find(videoId) ?: return emptyList()
+        val match = Regex(":(\\d{1,9}):(\\d{1,9})$").find(videoId) ?: return emptyList()
         val addons = MediaAddonRepository(app)
         if (addons.installedAddons().isEmpty() && NuvioJsRepository(app).installedRepositories().isEmpty()) return emptyList()
         val memory = SourceMemory(app)
