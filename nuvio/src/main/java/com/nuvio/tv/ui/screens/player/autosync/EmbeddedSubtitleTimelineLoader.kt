@@ -662,7 +662,9 @@ internal object EmbeddedSubtitleTimelineLoader {
         boxStart: Int,
         boxEnd: Int,
         header: Mp4BoxHeader,
+        depth: Int = 0, // LeXia: how deep it is
     ): Mp4Box.ContainerBox? {
+        if (LeXiaMp4Depth.tooDeep(depth)) return null // LeXia: a file made to run the reader out of stack
         val container = Mp4Box.ContainerBox(header.type, boxEnd.toLong())
         var position = header.dataStart(boxStart)
 
@@ -676,7 +678,7 @@ internal object EmbeddedSubtitleTimelineLoader {
             val childEnd = mp4BoxEnd(position, child, boxEnd) ?: return null
 
             if (isNeededMp4ContainerType(child.type)) {
-                val parsed = parseMp4Container(bytes, position, childEnd, child) ?: return null
+                val parsed = parseMp4Container(bytes, position, childEnd, child, depth + 1) ?: return null // LeXia: one deeper
                 container.add(parsed)
             } else if (isNeededMp4LeafType(child.type)) {
                 addMp4Leaf(container, bytes, position, childEnd, child.type)
