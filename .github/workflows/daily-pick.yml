@@ -87,6 +87,7 @@ jobs:
         timeout-minutes: 30
         continue-on-error: true
         run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
           mkdir -p ~/speech
           for f in config.json preprocessor_config.json tokenizer.json vocabulary.json model.bin; do
             [ -s ~/speech/$f ] || { curl -sSfL --retry 2 -o ~/speech/$f.part "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/$f" && mv ~/speech/$f.part ~/speech/$f; }
