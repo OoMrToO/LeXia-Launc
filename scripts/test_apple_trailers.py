@@ -40,8 +40,8 @@ class ReadTest(unittest.TestCase):
         self.assertFalse(at.read(listing(1912, sound("en"), told))["dub"])
 
     def test_the_address_is_apples_own_only(self):
-        self.assertEqual(ADDRESS, at.address(page("Top Gun")))
-        self.assertIsNone(at.address(page("Top Gun", address="https://example.com/hls/playlist.m3u8?a=1")))
+        self.assertEqual([ADDRESS], at.addresses(page("Top Gun")))
+        self.assertEqual([], at.addresses(page("Top Gun", address="https://example.com/hls/playlist.m3u8?a=1")))
 
 
 class SameFilmTest(unittest.TestCase):
@@ -83,10 +83,11 @@ class FillTest(unittest.TestCase):
                   {"cc=TR": listing(1912, sound("tr")), "cc=US": listing(3840, sound("tr"))})
         self.assertEqual({"u": us, "w": 3840}, d["films"][0]["apple"])
 
-    def test_without_turkish_sound_it_stays_as_it_is(self):
-        d = {"films": [film()]}
-        self.fill(d, {}, {"/movie/": page("Top Gun")}, {"play-edge": listing(3840, sound("en"))})
+    def test_without_turkish_sound_it_is_not_put_in_the_list(self):
+        d, memory = {"films": [film()]}, {}
+        self.fill(d, memory, {"/movie/": page("Top Gun")}, {"play-edge": listing(3840, sound("en"))})
         self.assertNotIn("apple", d["films"][0])
+        self.assertEqual((1, ""), (memory["tt0092099"]["s"], memory["tt0092099"]["t"]))
 
     def test_too_small_a_picture_is_left(self):
         d = {"films": [film()]}
@@ -114,11 +115,67 @@ class FillTest(unittest.TestCase):
         # Known already: only that the address still answers is looked at.
         self.assertEqual([ADDRESS], self.asked)
 
+    def test_when_wikidata_does_not_answer_what_is_kept_still_plays(self):
+        # 29 Aralık: "429 Too many requests" ended the whole step; that day no film would have had its trailer from Apple.
+        def busy(_):
+            raise OSError("HTTP Error 429: Too many requests")
+        old = {"tt0092099": {"day": "2026-12-01", "v": at.VERSION, "u": ADDRESS, "w": 1912}}
+        memory, d = {k: dict(v) for k, v in old.items()}, {"films": [film()]}
+        at.fill(d, TODAY, memory, ids=busy, get=lambda u: listing(1912, sound("tr")))
+        self.assertEqual({"u": ADDRESS, "w": 1912}, d["films"][0]["apple"])
+        # Still due: asked again the next day. One never asked about is not taken for one without.
+        self.assertEqual(old, memory)
+        empty = {}
+        at.fill({"films": [film()]}, TODAY, empty, ids=busy, get=lambda u: listing(1912, sound("tr")))
+        self.assertEqual({}, empty)
+
     def test_a_kept_address_that_went_is_not_handed_out(self):
-        memory = {"tt0092099": {"day": "2026-12-27", "u": ADDRESS, "w": 1912}}
+        memory = {"tt0092099": {"day": "2026-12-27", "v": at.VERSION, "u": ADDRESS, "w": 1912}}
         d = {"films": [film(apple={"u": ADDRESS, "w": 1912})]}
         self.fill(d, memory, {}, {"play-edge": OSError("404")})
         self.assertNotIn("apple", d["films"][0])
+
+    WORDS = "https://vod-fa-aoc.tv.apple.com/t.m3u8"
+
+    def test_apples_own_series_with_its_turkish_subtitles(self):
+        # 29 Aralık: the page's first video is a half-minute spot, the whole trailers stand after it.
+        spot, whole = ADDRESS.replace("id=48139251", "id=1"), ADDRESS.replace("id=48139251", "id=2")
+        words = '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="tr",NAME="Türkçe",FORCED=NO,URI="https://vod-fa-aoc.tv.apple.com/t.m3u8"'
+        its = page("Surface", address=spot).replace("Movie", "TVSeries") + f'"{whole}"'
+        x = film(type="tv", title="Surface", original_title="Surface")
+        lists = {"id=1": listing(3840, sound("en"), words).replace("/v.m3u8", "/spot.m3u8"), "id=2": listing(3840, sound("en"), words),
+                 "/spot.m3u8": "#EXTINF:30.0,\na", "/t.m3u8": "#EXTM3U\n#EXTINF:6,\nt-.webvtt\n"}
+        d, memory = {"series": [x]}, {}
+        self.fill(d, memory, {"/show/": its}, lists)
+        # It is told of in the memory; trailer_words.py puts it in the list with its words.
+        self.assertNotIn("apple", x)
+        kept = {"day": "2026-12-28", "v": at.VERSION, "u": whole, "w": 3840, "s": 1, "t": self.WORDS}
+        self.assertEqual({"tt0092099": kept}, memory)
+        self.fill({"series": [film(type="tv", title="Surface")]}, memory, {}, lists)
+        self.assertEqual({"tt0092099": kept}, memory)
+        # Words of the picture's signs alone are no subtitles.
+        self.assertFalse(at.read(listing(3840, words.replace("FORCED=NO", "FORCED=YES")))["sub"])
+
+    def test_the_one_that_speaks_turkish_goes_before_a_sharper_subtitled_one(self):
+        d = {"films": [film()]}
+        us = ADDRESS.replace("cc=TR", "cc=US")
+        words = '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="tr",FORCED=NO,URI="t.m3u8"'
+        self.fill(d, {}, {"/tr/movie/": page("Top Gun"), "/us/movie/": page("Top Gun", address=us)},
+                  {"cc=TR": listing(1912, sound("tr")), "cc=US": listing(3840, sound("en"), words)})
+        self.assertEqual({"u": ADDRESS, "w": 1912}, d["films"][0]["apple"])
+
+    def test_a_pages_episodes_and_interviews_are_no_trailers(self):
+        part = lambda kind, n, title="Trailer #1": {"type": kind, "playable": {"title": title, "assets": {"hlsUrl": ADDRESS.replace("a=651376673", f"a={n}")}}}
+        o = {"items": [part("Episode", 1), part("Preview", 2), part("Bonus", 3), {"title": "Behind the Scenes", "playable": {"hlsUrl": ADDRESS}}]}
+        got = at.addresses(f'<script type="application/json" id="x">{at.json.dumps(o)}</script>')
+        self.assertEqual([ADDRESS.replace("a=651376673", "a=2")], got)
+
+    def test_a_subscribers_video_is_passed_over(self):
+        shut = at.urllib.error.HTTPError(ADDRESS, 403, "", None, None)
+        two = ADDRESS.replace("id=48139251", "id=2")
+        d = {"films": [film()]}
+        self.fill(d, {}, {"/movie/": page("Top Gun") + f'"{two}"'}, {"id=48139251": shut, "id=2": listing(1912, sound("tr"))})
+        self.assertEqual({"u": two, "w": 1912}, d["films"][0]["apple"])
 
 
 if __name__ == "__main__":

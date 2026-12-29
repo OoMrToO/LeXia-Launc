@@ -135,7 +135,7 @@ class Pick(
 
     /** Every trailer the title has, those LeXia's own player opens by itself first ([OwnTrailers.order]). */
     val trailers: List<Video> get() {
-        val v = DailyTrailers.version
+        val v = OwnTrailers.version
         if (trailersVersion != v) {
             trailersKept = OwnTrailers.order(kind, id, givenTrailers)
             trailersVersion = v
@@ -232,7 +232,7 @@ class Pick(
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
-        .also { o -> AppleTrailers.told(this)?.let { o.put("apple", it) } }
+        .also { o -> AppleTrailers.told(this)?.let { o.put(if (it.has("s")) "apple_sub" else "apple", it) } }
         .also { o -> if (canceled) o.put("canceled", true) }
         .also { o -> based?.let { o.put("based", JSONArray(it)) } }
         .also { o ->
@@ -304,6 +304,7 @@ class Pick(
             val shown = Looks.choose(own, looks, Taste.known())
             Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
             DailyTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("dm"))
+            ChannelTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("own"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),
@@ -336,8 +337,7 @@ class Pick(
                         if (k.isEmpty() || !videoLabel.matches(n)) null else Video(k, n)
                     }.distinctBy { it.key }.take(5)
                 }.let { v ->
-                    if (kind != "movie") v
-                    else AppleTrailers.with(x.optInt("id", 0), x.optJSONObject("apple"), v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
+                    AppleTrailers.with(kind, x.optInt("id", 0), x.optJSONObject("apple") ?: x.optJSONObject("apple_sub"), v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
                 },
                 strings(x.optJSONArray("free")).map { it.take(40) }.filter { providerName.matches(it) }.take(3),
                 safe(x.optString("imdb_id"), imdbIdPattern),

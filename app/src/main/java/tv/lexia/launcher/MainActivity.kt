@@ -1901,7 +1901,7 @@ class MainActivity : Activity(), Leave.Page {
         for ((p, t) in trailers.values) {
             if (p.isSeries) continue
             out.add(Notice("trailer:${t.video}", R.drawable.ic_film, "Yeni fragman çıktı: ${p.title}",
-                t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.open(this, t.video, p.title) })
+                t.name.ifBlank { "Fragman" }, pick = p, tag = "YENİ FRAGMAN") { TrailerActivity.openNew(this, p, t.video, t.name) })
         }
         for (p in openReminders()) {
             val d = daysUntil(p.release) ?: continue
@@ -2056,7 +2056,7 @@ class MainActivity : Activity(), Leave.Page {
                     when {
                         n.episode.isNotEmpty() -> MediaSourcePickerActivity.open(this, n.pick, resumeEpisode = n.episode)
                         n.trailer != null -> TrailerActivity.openEpisode(this, n.pick, n.trailer)
-                        n.video.isNotEmpty() -> TrailerActivity.open(this, n.video, n.pick.title)
+                        n.video.isNotEmpty() -> TrailerActivity.openNew(this, n.pick, n.video, n.sub)
                         else -> openDetail(n.pick, null, null)
                     }
                 }

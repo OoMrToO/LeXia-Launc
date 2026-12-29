@@ -40,6 +40,7 @@ jobs:
           cp pick.json out/
           if [ -f ai.json ]; then cp ai.json out/; fi
           if [ -f names.json ]; then cp names.json out/; fi
+          if [ -f trailer_words.json ]; then cp trailer_words.json out/; fi
           # Asked again when GitHub stumbles. Published without them, the update (and a new TV's setup file) would be
           # gone from the site and the copy until the next day; the job stops instead and the old files stay.
           got=""
@@ -107,7 +108,7 @@ jobs:
           TOKEN=$(printf '%s' "$DIST_TOKEN" | tr -d '[:space:]')
           M=$(mktemp -d)
           mkdir -p $M/apk
-          for f in pick.json ai.json names.json version.txt test.txt kur.apk apk/app.apk apk/test.apk apk/app-28.dm apk/app-31.dm; do
+          for f in pick.json ai.json names.json trailer_words.json version.txt test.txt kur.apk apk/app.apk apk/test.apk apk/app-28.dm apk/app-31.dm; do
             if [ -f out/$f ]; then cp out/$f $M/$f; elif [ -f big/$f ]; then cp big/$f $M/$f; fi
           done
           cd $M

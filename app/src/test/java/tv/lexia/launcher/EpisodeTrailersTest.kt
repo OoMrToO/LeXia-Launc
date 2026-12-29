@@ -200,10 +200,9 @@ class EpisodeTrailersTest {
                 val web = field("web") as android.webkit.WebView
                 shadowOf(web).webChromeClient.onReceivedTitle(web, "e:150")
                 assertEquals("OWN3aaaaaaa", field("id"))
-                // The YouTube app gets this very video.
+                // The page says so and goes; the YouTube app does not come up over LeXia (kullanıcı, 29 Aralık).
                 assertTrue(a.isFinishing)
-                val next = shadowOf(a).nextStartedActivity
-                assertTrue("${next?.data}", next?.data.toString().contains("OWN3aaaaaaa"))
+                assertEquals(null, shadowOf(a).nextStartedActivity)
             }
         } finally {
             blocked.setLong(YouTubeStreams, 0L)

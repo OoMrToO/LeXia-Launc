@@ -67,6 +67,77 @@ class AppleTrailersTest {
         assertEquals("LXA00000744", p.homeTrailer)
     }
 
+    private fun sub(language: String) = JSONObject().put("u", address).put("w", 3840).put("s", 1).put("l", language)
+
+    /** 29 Aralık ("orijinal dil olanlar için kendi altyazı sistemimi"): written down beforehand, LeXia's Turkish lines over it. */
+    @Test fun oneInItsOwnLanguageBringsItsWords() {
+        for ((language, heard) in listOf("tr" to false, "en" to true)) {
+            AppleTrailers.clearForTests()
+            val p = Pick.from(json(u = null).put("type", "tv").put("apple_sub", sub(language)))
+            assertEquals("LXA90000744", p.trailers[0].key)
+            assertEquals("Türkçe altyazılı fragman", p.trailers[0].label)
+            val s = OwnTrailers.source(p.trailers[0].key)!!
+            assertFalse(s.turkishAudio)
+            val facts = TrailerFacts(s, p.trailers[0].label)
+            assertFalse(facts.spoken || facts.subtitled || facts.wordless || facts.foreignWords)
+            val text = TrailerWords.pick(facts)!!
+            assertTrue(text.own && text.srt && text.heard == heard && text.address.endsWith("#651376673"))
+            // A film with the same number is another title.
+            assertEquals("LXA00000744", Pick.from(json()).trailers[0].key)
+            val kept = p.toJson().toString()
+            AppleTrailers.clearForTests()
+            assertEquals("LXA90000744", Pick.from(JSONObject(kept)).trailers[0].key)
+        }
+    }
+
+    @Test fun itsWordsAreReadFromTheFileOnceADay() {
+        val folder = java.nio.file.Files.createTempDirectory("lexia").toFile()
+        val before = Net.diskCache
+        Net.diskCache = java.io.File(folder, "img")
+        val asked = ArrayList<Boolean>()
+        val srt = "00:00:01,000 --> 00:00:02,000\nMerhaba dostum."
+        OwnWords.fetch = { _, whole -> asked += whole; Net.Fresh(JSONObject().put("7", JSONObject().put("l", "tr").put("s", srt)).toString(), "x", null) }
+        try {
+            assertEquals(srt, OwnWords.of(OwnWords.ADDRESS + "7"))
+            assertEquals(srt, OwnWords.of(OwnWords.ADDRESS + "7"))
+            assertEquals(listOf(false), asked)
+            // One that is not in the kept file: it came since.
+            assertNull(OwnWords.of(OwnWords.ADDRESS + "8"))
+            assertEquals(listOf(false, true), asked)
+            OwnWords.fetch = { _, _ -> null }
+            assertEquals(srt, OwnWords.of(OwnWords.ADDRESS + "7"))
+            val facts = TrailerFacts("", "", listOf(TrailerText("tr", false, OwnWords.ADDRESS + "7")), "Türkçe altyazılı fragman")
+            assertEquals(listOf("Merhaba dostum."), TrailerWords.load("LXA00000744", facts, "")!!.lines.map { it.text })
+        } finally {
+            OwnWords.fetch = { kept, whole -> Net.fresh("/trailer_words.json", kept, whole) }
+            Net.diskCache = before
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun whatSpeaksTurkishGoesFirstAndTheSilentOneLast() {
+        fun of(language: String, name: String): List<String> {
+            AppleTrailers.clearForTests()
+            DailyTrailers.clearForTests()
+            return Pick.from(json(u = null).put("apple_sub", sub(language)).put("dm", JSONArray().put(JSONObject().put("k", "xaaaaa1").put("n", name))))
+                .trailers.map { it.key.take(3) }.take(2)
+        }
+        assertEquals(listOf("LXD", "LXA"), of("tr", DailyTrailers.DUB))
+        assertEquals(listOf("LXA", "LXD"), of("tr", DailyTrailers.SUB))
+        // Somebody's Turkish before LeXia's own.
+        assertEquals(listOf("LXD", "LXA"), of("en", DailyTrailers.SUB))
+        assertEquals(listOf("LXA", "LXD"), of("en", DailyTrailers.ORIGINAL))
+        assertEquals(listOf("LXD", "LXA"), of("", DailyTrailers.ORIGINAL))
+    }
+
+    @Test fun withoutTurkishSoundTheOneItWasMadeInIsKept() {
+        fun sound(l: String, first: String) = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"$l\",NAME=\"$l\",DEFAULT=$first,URI=\"https://vod-fa-aoc.tv.apple.com/$l.m3u8\""
+        val list = listOf("#EXTM3U", sound("en", "NO"), sound("de", "YES"), "#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"a\"",
+            "https://vod-fa-aoc.tv.apple.com/v.m3u8").joinToString("\n")
+        val left = AppleTrailers.trim(list, 1080, false, false) { _, _, _ -> true }
+        assertTrue("LANGUAGE=\"de\"" in left && "LANGUAGE=\"en\"" !in left)
+    }
+
     @Test fun onlyApplesOwnAddressIsTaken() {
         for (u in listOf(null, "", "http://play-edge.itunes.apple.com/x", "https://example.com/hls/playlist.m3u8?a=1", "$address\"onload=1"))
             assertEquals("abcdefghijk", Pick.from(json(u = u)).trailers[0].key)
@@ -117,8 +188,8 @@ class AppleTrailersTest {
     private fun unanswered(): Pick {
         val p = Pick.from(json())
         @Suppress("UNCHECKED_CAST")
-        val known = AppleTrailers::class.java.getDeclaredField("known").apply { isAccessible = true }.get(AppleTrailers) as MutableMap<String, Pair<String, Int>>
-        known["LXA00000744"] = "http://127.0.0.1:${silent.localPort}/playlist.m3u8" to 1912
+        val known = AppleTrailers::class.java.getDeclaredField("known").apply { isAccessible = true }.get(AppleTrailers) as MutableMap<String, AppleTrailers.Told>
+        known["LXA00000744"] = AppleTrailers.Told("http://127.0.0.1:${silent.localPort}/playlist.m3u8", 1912)
         return p
     }
 

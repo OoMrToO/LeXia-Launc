@@ -37,6 +37,26 @@ internal object TrailerWatch {
             .sortedByDescending { it.at }
     }
 
+    /**
+     * [p] with the trailer told of ([video]) first among its own. The bell gave the trailer's page the video alone: YouTube
+     * did not let it play outside its own app, the page knew no other trailer of the film, and the YouTube app came up over
+     * LeXia though a Turkish one of the same film opens in LeXia's player (Arıcı 2; kullanıcı, 29 Aralık). Off the main
+     * thread: JSON.
+     */
+    fun film(p: Pick, video: String, name: String): Pick {
+        val low = name.lowercase(java.util.Locale("tr", "TR"))
+        val label = p.trailers.firstOrNull { it.key == video }?.label ?: when {
+            "altyaz" in low -> DailyTrailers.SUB
+            "dublaj" in low -> DailyTrailers.DUB
+            else -> "Yeni fragman"
+        }
+        val all = ArrayList<Video>()
+        all.add(Video(video, label))
+        all.addAll(p.trailers)
+        if (p.trailer.isNotEmpty()) all.add(Video(p.trailer, "Fragman"))
+        return Pick.from(p.toJson().put("trailers", JSONArray(OwnTrailers.numbered(all.distinctBy { it.key }).map { JSONObject().put("k", it.key).put("n", it.label) })))
+    }
+
     /** The YouTube trailers and teasers in a TMDB "videos" answer, by id with their names. */
     internal fun trailers(o: JSONObject?): Map<String, String> {
         val a = o?.optJSONArray("results") ?: return emptyMap()

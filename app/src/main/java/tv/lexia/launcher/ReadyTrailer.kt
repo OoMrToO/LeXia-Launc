@@ -104,6 +104,9 @@ internal object ReadyTrailer {
                         letGo()
                     }
                 }
+                // Its Turkish lines with it: the first one is there when it is said.
+                if (source != null && source.texts.isNotEmpty())
+                    TrailerWords.get(key, TrailerFacts(source, p.trailers.firstOrNull { it.key == key }?.label.orEmpty()), source.userAgent) {}
             } catch (_: Throwable) {
             }
         }
