@@ -8,7 +8,7 @@ package tv.lexia.launcher
  * leaves the page as it was.
  */
 internal object EpisodeReturn {
-    private val END = Regex(":(\\d+):(\\d+)$")
+    private val END = Regex(":(\\d{1,9}):(\\d{1,9})$")
 
     /** The episode to focus on return, or null to keep the focus where it is. */
     fun target(focusedTag: String?, lastBefore: String, lastNow: String, episodes: List<MediaEpisode>): MediaEpisode? {

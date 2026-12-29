@@ -2126,10 +2126,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun backupRestore() {
-        Dialogs.input(this, "Yedek kodu (LX-XXXX-XXXX)", "") { raw ->
+        Dialogs.input(this, "Yedek kodu (LX-XXXX-XXXX-XXXX)", "") { raw ->
             val code = Backup.normalize(raw)
             if (code == null) {
-                Glass.toast(this, "Kod LX ile başlar ve 8 harf/rakamdan oluşur", long = true)
+                Glass.toast(this, "Kod LX ile başlar; ardından 12 harf/rakam gelir (eski kodlarda 8)", long = true)
                 return@input
             }
             Dialogs.list(

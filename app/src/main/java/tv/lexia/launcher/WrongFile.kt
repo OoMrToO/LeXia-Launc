@@ -29,8 +29,9 @@ internal object WrongFile {
             val until = ep.groupValues[3].toIntOrNull()?.takeIf { it > episodes.last() }
             val spans = RANGE.findAll(ep.groupValues[2]).map { it.groupValues[1].toInt()..it.groupValues[2].toInt() }.toList() +
                 listOfNotNull(until?.let { episodes.last()..it })
-            val number = asked.groupValues[2].toInt()
-            return season != asked.groupValues[1].toInt() || (number !in episodes && spans.none { number in it })
+            // A number no episode has says nothing of the file.
+            val number = asked.groupValues[2].toIntOrNull() ?: return false
+            return season != (asked.groupValues[1].toIntOrNull() ?: return false) || (number !in episodes && spans.none { number in it })
         }
         // A film: an episode's file is never it.
         if (ep != null) return true

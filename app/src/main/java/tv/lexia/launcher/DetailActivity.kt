@@ -2917,7 +2917,7 @@ class DetailActivity : Activity(), Leave.Page {
             return
         }
         val position = if (last.isNotBlank()) store.resumePositionMs(last) else 0L
-        val episode = Regex(":(\\d+):(\\d+)$").find(last)
+        val episode = Regex(":(\\d{1,9}):(\\d{1,9})$").find(last)
         continueEpisode = ""
         caughtUp = false
         playBtn.text = when {
@@ -2931,7 +2931,7 @@ class DetailActivity : Activity(), Leave.Page {
                 } else {
                     // After a season's last episode the next season's first; every episode out watched: the list.
                     val next = WatchMarks.next(store, film, last)
-                    val n = next?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                    val n = next?.let { Regex(":(\\d{1,9}):(\\d{1,9})$").find(it) }
                     val waiting = next?.let { id -> episodeList.firstOrNull { it.id == id || (n != null && it.season == n.groupValues[1].toInt() && it.episode == n.groupValues[2].toInt()) } }
                         ?.takeIf { isUnaired(it) }
                     val coming = if (next == null || waiting != null) comingEpisodeId()?.let { id -> episodeList.firstOrNull { it.id == id } } else null

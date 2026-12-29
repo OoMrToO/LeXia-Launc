@@ -397,4 +397,12 @@ class TrailerWordsTest {
         assertEquals(3, asked.size)
         dir.deleteRecursively()
     }
+
+    /** 29 Aralık: a sign written as a number ("&#128512;") came out as another letter, and an impossible one lost the whole trailer's words. */
+    @Test fun aSignWrittenAsANumberStaysItself() {
+        val said = listOf("I love it.", "Me too.")
+        fun back(first: String) = TrailerWords.untangled("<a i=0>$first</a> <a i=1>Ben de.</a>", said)
+        assertEquals(mapOf(0 to "Bay\u0131ld\u0131m \uD83D\uDE00.", 1 to "Ben de."), back("Bay&#305;ld&#305;m &#128512;."))
+        assertEquals("Ben de.", back("Bay&#305;ld&#305;m &#99999999999;.")[1])
+    }
 }

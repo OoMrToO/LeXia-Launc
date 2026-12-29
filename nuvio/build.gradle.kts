@@ -15,7 +15,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 26
         // Nuvio scrapers use TMDB to resolve the selected title before searching providers.
         val tmdbApiKey = System.getenv("TMDB_API_KEY").orEmpty()
         buildConfigField("String", "TMDB_API_KEY", "\"${tmdbApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")

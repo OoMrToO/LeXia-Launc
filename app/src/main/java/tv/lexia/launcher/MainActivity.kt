@@ -56,6 +56,8 @@ class MainActivity : Activity(), Leave.Page {
          * day (28 Aralık; it was three hours). A list that has not changed is a question and "no", nothing more.
          */
         private const val PICKS_EVERY_MS = 60 * 60 * 1000L
+        /** The favourite people's other work ("Senin için") is asked for once a day. */
+        private const val FOR_YOU_EVERY_MS = 20 * 60 * 60 * 1000L
         /** Nobody chooses anything now: a list that changed may draw the rows again. */
         private const val LEFT_ALONE_MS = 60_000L
         /** [readyFirst] ran in this run of LeXia. */
@@ -1560,7 +1562,7 @@ class MainActivity : Activity(), Leave.Page {
     /** "2. Sezon 5. Bölüm · 23 dk kaldı", "1 sa 12 dk kaldı", "Sıradaki · 2. Sezon 6. Bölüm". */
     private fun continueLine(p: Pick, state: WatchMarks.State?): String {
         val last = playback.last(p.key)
-        val m = Regex(":(\\d+):(\\d+)$").find(last)
+        val m = Regex(":(\\d{1,9}):(\\d{1,9})$").find(last)
         val left = (playback.durationMs(last) - playback.resumePositionMs(last)).takeIf { state?.fraction != null && it > 0 }
         val leftText = left?.let {
             "${lengthText(((it + 59_999) / 60_000).toInt())} kaldı"
@@ -1568,7 +1570,7 @@ class MainActivity : Activity(), Leave.Page {
         if (p.isSeries && m != null) {
             val again = SeriesMemory(playback).again(p)
             if (state?.fraction == null) {
-                val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p, last) else last)?.let { Regex(":(\\d+):(\\d+)$").find(it) }
+                val next = (if (playback.isFinished(last)) WatchMarks.next(playback, p, last) else last)?.let { Regex(":(\\d{1,9}):(\\d{1,9})$").find(it) }
                 if (next != null) return "${if (again) "Yeniden izliyorsun" else "Sıradaki"}  ·  ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
             }
             // A second round: said in place of the minutes, which the bar shows.
@@ -1965,7 +1967,7 @@ class MainActivity : Activity(), Leave.Page {
             val p = today[series.key] ?: series
             val r = Episodes.recent(p, 120) ?: continue
             if (r.season <= 0 || r.episode <= 0) continue
-            val last = Regex(":(\\d+):(\\d+)$").find(playback.last(p.key))
+            val last = Regex(":(\\d{1,9}):(\\d{1,9})$").find(playback.last(p.key))
             val watched = last?.let {
                 val (s, e) = it.groupValues[1].toInt() to it.groupValues[2].toInt()
                 when {
@@ -3036,10 +3038,11 @@ class MainActivity : Activity(), Leave.Page {
     /** The screensaver's heading of a film shown on another page (as [saverSaid]'s). */
     private fun saverHeading(p: Pick, todays: Boolean): String {
         val ahead = daysUntil(p.release)?.let { it > 0 } == true
+        val tag = saverTags[p.key]
         return when {
             ahead && prefs.isReminded(p) -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
-            saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
+            tag != null -> tag
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr) +
                 (p.release.take(4).takeIf { it != Calendar.getInstance().get(Calendar.YEAR).toString() }?.let { " $it" } ?: "")
             todays -> "GÜNÜN FİLMLERİ"
@@ -3053,11 +3056,12 @@ class MainActivity : Activity(), Leave.Page {
         val days = daysUntil(p.release)
         val ahead = savedPicks != null && days != null && days > 0
         val countdownFilm = ahead && prefs.isReminded(p)
+        val tag = saverTags[p.key]
         val heading = when {
             countdownFilm -> "HATIRLATTIĞIN FİLM  ·  " + releaseLabel(p.release).uppercase(tr)
             p.years > 0 -> "SİNEMA TARİHİNDE BUGÜN"
             savedPicks == null -> "GÜNÜN FİLMLERİ"
-            saverTags.containsKey(p.key) -> saverTags.getValue(p.key)
+            tag != null -> tag
             p.provider.isNotEmpty() -> "YENİ  ·  " + capitals(p.provider)
             ahead -> "YAKINDA  ·  " + releaseLabel(p.release).uppercase(tr)
             else -> "ŞU AN SİNEMALARDA"
@@ -5257,7 +5261,7 @@ class MainActivity : Activity(), Leave.Page {
     /** The source page, on the film (it opens where it stopped) or the series' episode to go on with. */
     private fun resume(p: Pick) {
         val last = playback.last(p.key)
-        val m = Regex(":(\\d+):(\\d+)$").find(last)
+        val m = Regex(":(\\d{1,9}):(\\d{1,9})$").find(last)
         val episode = if (p.isSeries && m != null) {
             if (playback.isFinished(last) && playback.resumePositionMs(last) <= 0) WatchMarks.next(playback, p, last).orEmpty()
             else last
@@ -5354,7 +5358,7 @@ class MainActivity : Activity(), Leave.Page {
         val favorites = ForYou.favorites(loved + finished, entries.filter { it.pick.key in disliked }.map { it.pick })
         // The favourite people's other work, from TMDB once a day (the first three).
         val now = System.currentTimeMillis()
-        if (favorites.isNotEmpty() && !forYouFetching && now - forYouWorksAt > 20 * 3600_000L) {
+        if (favorites.isNotEmpty() && !forYouFetching && now - forYouWorksAt > FOR_YOU_EVERY_MS) {
             forYouFetching = true
             val wanted = favorites.take(3)
             Thread {
@@ -5366,7 +5370,14 @@ class MainActivity : Activity(), Leave.Page {
                 runOnUiThread {
                     forYouFetching = false
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (got.isNotEmpty()) { forYouWorks = got; forYouWorksAt = System.currentTimeMillis() }
+                    // Nobody's page came (no internet): asked again in ten minutes. It was asked again at once, without
+                    // end, and the whole row was made anew at every round (29 Aralık).
+                    if (got.isEmpty()) {
+                        forYouWorksAt = System.currentTimeMillis() - FOR_YOU_EVERY_MS + 10 * 60_000L
+                        return@runOnUiThread
+                    }
+                    forYouWorks = got
+                    forYouWorksAt = System.currentTimeMillis()
                     forYouSig = "-"
                     refreshForYou()
                     showTopRows()

@@ -18,7 +18,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - PR ayrıntısı `docs/HISTORY.md` sonuna 1–3 satır; bu dosya yalnızca kalıcı kural değişince güncellenir.
 
 ## Mimari
-- `app/` (paket `tv.lexia.launcher`, düz View, Compose yok) + `nuvio/` (`com.nuvio.tv`, NuvioTV kopyası + Compose). minSdk 24, target 36, Kotlin 2.3.21, AGP 8.13.2, Media3 1.8.0 (`app/libs/*.aar`), yalnızca `armeabi-v7a`.
+- `app/` (paket `tv.lexia.launcher`, düz View, Compose yok) + `nuvio/` (`com.nuvio.tv`, NuvioTV kopyası + Compose). minSdk 26, target 36, Kotlin 2.3.21, AGP 8.13.2, Media3 1.8.0 (`app/libs/*.aar`), yalnızca `armeabi-v7a`.
 - Önemli: `MainActivity` (ana ekran), `DetailActivity` (film/dizi), `MediaSourcePickerActivity` (kaynak sayfası, oynatıcıyı açar, sonuç kodları), `SourceMemory`, `MediaPlaybackStore`, `NuvioSearch`, `MediaAddonRepository`, `TmdbDiscover`, `Net`, `Prefs`, `SettingsActivity`, `Updater`, `Guard`. `PlayerActivity` eski oynatıcı, bilerek duruyor.
 - `nuvio/.../LeXia*.kt` LeXia'nın köprüleri: `LeXiaNuvio` (nesne kurulumu, ayar köprüleri), `LeXiaPlayerActivity` (oynatıcı, sonuç kodları), `LeXiaCinema`; `ui/screens/player/LeXiaPlayerUi.kt` görünüm.
 - İş akışları: `build.yml` (main → imzalı APK → yayın, sürüm = çalıştırma no), `pr-build.yml` (prefs denetimi, test, debug derleme), `daily-pick.yml` (liste yayından önce `scripts/facts.py`'den geçer), `list-check.yml` (liste kodu değişen PR'da listeyi gerçek kaynaklarla dener).

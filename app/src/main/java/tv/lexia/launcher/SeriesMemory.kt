@@ -10,7 +10,7 @@ internal data class Ep(val season: Int, val number: Int) : Comparable<Ep> {
     val label: String get() = "$season. sezon $number. bölüm"
 
     companion object {
-        private val KEY = Regex(":(\\d+):(\\d+)$")
+        private val KEY = Regex(":(\\d{1,9}):(\\d{1,9})$")
 
         /** Of "tt123:3:15"; null for a film's key. */
         fun of(key: String): Ep? = KEY.find(key)?.let { make(it.groupValues[1].toIntOrNull(), it.groupValues[2].toIntOrNull()) }
