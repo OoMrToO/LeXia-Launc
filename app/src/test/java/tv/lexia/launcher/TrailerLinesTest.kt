@@ -317,7 +317,7 @@ class TrailerLinesTest {
     }
 
     @Test fun theTrailerPageWaitsThen() = page(pick("AAAAAAAAAE2" to "Orijinal fragman")) { page ->
-        page.call("playNative", source("F1 | Official Trailer", own), 0)
+        page.call("playNative", source("F1 | Official Trailer", own), 0, false)
         assertTrue(until(20_000) { page.field<ExoPlayer>("exo").isPlaying })
         Unplugged.gone()
         assertTrue("paused", until(3_000) { !page.field<ExoPlayer>("exo").playWhenReady })
@@ -359,7 +359,7 @@ class TrailerLinesTest {
 
     @Test fun theTrailerPageShowsThem() = page(pick("AAAAAAAAAB1" to "Orijinal fragman")) { page ->
         textFirst = CountDownLatch(1)
-        page.call("playNative", source("F1 | Official Trailer", own), 0)
+        page.call("playNative", source("F1 | Official Trailer", own), 0, false)
         assertTrue("its line", until(20_000) { page.seen == "Kim o?" })
         assertTrue(page.field("hasSubtitles"))
         assertEquals("FRAGMAN  ·  ORİJİNAL SES  ·  TÜRKÇE ALTYAZI", page.field<android.widget.TextView>("infoLabel").text.toString())
@@ -379,7 +379,7 @@ class TrailerLinesTest {
 
     /** One that speaks Turkish is heard here: its lines are only for a silent TV (27 Aralık). */
     @Test fun aDubbedOneHasNoneThere() = page(pick("AAAAAAAAAB2" to "Türkçe dublaj fragman")) { page ->
-        page.call("playNative", source("Deneme | Türkçe Dublajlı Fragman", own, heard), 0)
+        page.call("playNative", source("Deneme | Türkçe Dublajlı Fragman", own, heard), 0, false)
         assertTrue(until(20_000) { page.field<ExoPlayer>("exo").isPlaying })
         until(1_000) { false }
         assertEquals("", page.seen)

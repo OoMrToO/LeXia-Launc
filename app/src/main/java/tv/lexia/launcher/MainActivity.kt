@@ -5998,14 +5998,14 @@ class MainActivity : Activity(), Leave.Page {
         val resuming = p.key == resumeKey
         resumeBtn.visibility = if (resuming) View.VISIBLE else View.GONE
         if (resuming) resumeBtn.text = resumeLabel(p)
-        trailerBtn.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
+        trailerBtn.visibility = if (p.hasTrailer) View.VISIBLE else View.GONE
         updateListBtn()
         // What is on screen: the slogan, one line of facts, İzle (or Devam et), Fragman when there is one.
         HomeLook.story(taglineView, p.tagline, ui.u(900))
         taglineView.visibility = if (p.tagline.isBlank()) View.GONE else View.VISIBLE
         metaView.text = p.details(1).ifBlank { p.meta.replace("  ·  ", "   ·   ") }
         HomeLook.forFilm(ui, heroPlay, p, filmColor(), if (resuming) "Devam et" else "İzle")
-        heroTrailerRound.visibility = if (p.trailer.isEmpty()) View.GONE else View.VISIBLE
+        heroTrailerRound.visibility = if (p.hasTrailer) View.VISIBLE else View.GONE
         HomeLook.tintTitle(titleView, filmColor())
     }
 

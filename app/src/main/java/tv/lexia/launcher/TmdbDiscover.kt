@@ -79,6 +79,10 @@ internal object TmdbDiscover {
     /** Any TMDB page in Turkish (null without a key or on failure), for the few callers outside this file. */
     fun json(path: String, params: Map<String, String> = emptyMap()): JSONObject? = get(path, params)
 
+    /** What [p] is called in France; "" when TMDB does not say. */
+    internal fun french(p: Pick): String =
+        get("${if (p.isSeries) "tv" else "movie"}/${p.id}", emptyMap(), "fr-FR")?.let { it.optString(if (p.isSeries) "name" else "title") }.orEmpty()
+
     private fun get(path: String, params: Map<String, String>, lang: String = "tr-TR"): JSONObject? {
         val key = BuildConfig.TMDB_API_KEY
         if (key.isBlank()) return null

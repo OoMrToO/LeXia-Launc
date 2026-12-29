@@ -35,6 +35,7 @@ class AppleTrailersTest {
     @Before fun ready() {
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         AppleTrailers.clearForTests()
+        DailyTrailers.clearForTests()
         StreailerTrailers.clearForTests()
         StreailerTrailers.fetch = { null }
     }
@@ -62,7 +63,7 @@ class AppleTrailersTest {
 
     @Test fun aTurkishFilmsIsNotCalledDubbed() {
         val p = Pick.from(json(country = "TR"))
-        assertEquals("Fragman · Apple TV", p.trailers[0].label)
+        assertEquals("Fragman", p.trailers[0].label)
         assertEquals("LXA00000744", p.homeTrailer)
     }
 

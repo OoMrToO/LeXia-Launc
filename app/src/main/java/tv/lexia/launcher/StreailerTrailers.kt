@@ -431,8 +431,8 @@ internal object StreailerTrailers {
      * the add-on's answer (null when none yet), [bad] keys that would not play here.
      */
     fun choose(p: Pick, found: Found?, bad: Set<String> = emptySet()): String {
-        AppleTrailers.of(p, bad)?.let { return it }
-        fun ok(k: String?) = k != null && k.isNotBlank() && k !in bad && AppleTrailers.open(k)
+        OwnTrailers.of(p, bad)?.let { return it }
+        fun ok(k: String?) = k != null && k.isNotBlank() && k !in bad && OwnTrailers.open(k)
         val label = { v: Video -> v.label.lowercase(TR) }
         val listDub = p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ok(v.key) }?.key
         val listSub = p.trailers.firstOrNull { v -> "altyaz" in label(v) && ok(v.key) }?.key

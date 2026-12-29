@@ -265,9 +265,10 @@ class TrailerWaitTest {
     }
 
     @Test fun thePageDoesNotGiveUpOnOneThatIsComing() = page { a, _, says ->
-        pass(11_000)
+        // Opening the page took a good second of the test's clock already (the wait's words come in late).
+        pass(9_000)
         says("h")
-        pass(6_000)
+        pass(8_000)
         assertFalse("17 seconds after it was asked", a.isFinishing)
         assertFalse(a.field("done"))
         says("p|Netflix|Ray Gunn")

@@ -1,0 +1,231 @@
+package tv.lexia.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+
+/**
+ * The trailer of the film whose page is open, made ready behind it (kullanıcı, 29 Aralık: "ben bişey anlamayayım
+ * açarken"): its address is found and its first seconds are in, so "Fragman" shows it at once. One at a time; the TV's
+ * picture chip is not touched until it is shown, and it is let go when the page is left. A trailer only YouTube has, on
+ * a TV YouTube gives no streams to, has its page readied instead, once the remote stands on "Fragman".
+ */
+@UnstableApi
+internal object ReadyTrailer {
+    /** How much of it is fetched ahead: enough to start at once, light on the line and the memory. */
+    private const val AHEAD_US = 8_000_000L
+    /** Its address may have gone stale by then: found again when it is asked for. */
+    private const val GOOD_MS = 10 * 60_000L
+
+    class Held(val key: String, val height: Int, val hdr: Boolean, val source: TrailerSource, val exo: ExoPlayer, private val hold: Hold) {
+        val at = System.currentTimeMillis()
+        fun open() { hold.open = true }
+    }
+
+    /** YouTube's page with [key] in it, not playing. */
+    class HeldWeb(val key: String, val view: WebView, val tube: TubeInside?, val context: MutableContextWrapper) {
+        val at = System.currentTimeMillis()
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(1),
+        { r -> Thread(r, "lexia-trailer-ready").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    private var turn = 0
+    /** What is being made ready, or is ready: film and trailer. */
+    private var wanted = ""
+    private var held: Held? = null
+    private var heldWeb: HeldWeb? = null
+
+    private val leave = Runnable { letGo() }
+
+    /**
+     * Makes the trailer "Fragman" would open ready: [p]'s first one, or its coming [episode]'s. [web]: YouTube's page
+     * too, when it is that one's turn. On the main thread; everything slow is off it.
+     */
+    fun ready(a: Activity, p: Pick, episode: EpisodeTrailers.Found? = null, web: Boolean = false) {
+        val prefs = Prefs(a)
+        if (Fx.lite || !prefs.trailerInApp) return
+        main.removeCallbacks(leave)
+        val what = "${p.key}|${episode?.video.orEmpty()}|$web"
+        val fresh = held?.let { System.currentTimeMillis() - it.at < GOOD_MS } == true || heldWeb != null
+        if (what == wanted || (fresh && wanted.substringBeforeLast('|') == what.substringBeforeLast('|'))) return
+        letGo()
+        wanted = what
+        val mine = ++turn
+        val (height, hdr) = TrailerActivity.size(a).let { HeroWeb.carried(it.first) to it.second }
+        val app = a.applicationContext
+        val page = java.lang.ref.WeakReference(a)
+        worker.execute {
+            try {
+                if (episode == null) {
+                    DailyTrailers.lookup(p)
+                    if (OwnTrailers.of(p) == null) StreailerTrailers.lookup(p)
+                }
+                val key = episode?.play ?: TrailerActivity.bestTrailer(p)
+                if (key.isEmpty()) return@execute
+                val source = if (OwnTrailers.mine(key) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(key, height, TrailerDecoders::canDecode, hdr) else null
+                if (source != null && episode == null && StreailerTrailers.unofficial(key, source.channel, p)) return@execute
+                main.post {
+                    val on = page.get()
+                    if (mine != turn || on == null || on.isFinishing || on.isDestroyed) return@post
+                    try {
+                        if (source != null) held = hold(app, key, source, height, hdr)
+                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, height)
+                    } catch (_: Throwable) {
+                        letGo()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** [key] made ready at this size, to be played now; it is the caller's from here on. Null: there is none. */
+    fun take(key: String, height: Int, hdr: Boolean): Held? {
+        val h = held ?: return null
+        if (h.key != key || h.height != height || h.hdr != hdr || h.exo.playerError != null || System.currentTimeMillis() - h.at > GOOD_MS) return null
+        held = null
+        wanted = ""
+        h.open()
+        return h
+    }
+
+    /** YouTube's page made ready, with [key] in it or not: it plays any. */
+    fun takeWeb(): HeldWeb? = heldWeb?.also { heldWeb = null; wanted = "" }
+
+    /** The page is left: what it made ready goes, unless the trailer's page takes it in a moment. */
+    fun leaving() {
+        main.removeCallbacks(leave)
+        main.postDelayed(leave, 3_000)
+    }
+
+    fun letGo() {
+        main.removeCallbacks(leave)
+        turn++
+        wanted = ""
+        held?.exo?.release()
+        held = null
+        heldWeb?.view?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} }
+        heldWeb = null
+    }
+
+    internal fun heldKey(): String = held?.key ?: heldWeb?.key ?: ""
+
+    // ---------- The player ----------
+
+    /** LeXia's own player for a trailer's page. */
+    fun player(ctx: Context, hold: Hold? = null): ExoPlayer = ExoPlayer.Builder(ctx, if (hold == null) DefaultRenderersFactory(ctx) else Late(ctx))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setLoadControl(hold ?: TrailerBuffer.control())
+        // A picture chip that hangs does not hold the remote: the page goes on without waiting for it.
+        .setDetachSurfaceTimeoutMs(500)
+        .build().also { p ->
+            // Its Turkish lines are LeXia's own ([TrailerWords]), not a track of the video's.
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        }
+
+    /** What the player is given for [key]. */
+    fun media(key: String, source: TrailerSource, height: Int, hdr: Boolean): MediaSource {
+        val item = MediaItem.Builder().setUri(source.video)
+        if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
+        val picture = if (OwnTrailers.mine(key)) OwnTrailers.media(source, height, hdr, quiet = false) else sources.createMediaSource(item.build())
+        return if (source.audio != null) MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio))) else picture
+    }
+
+    private fun hold(app: Context, key: String, source: TrailerSource, height: Int, hdr: Boolean): Held {
+        val hold = Hold()
+        val exo = player(app, hold)
+        exo.volume = 0f
+        exo.setMediaSource(media(key, source, height, hdr), TrailerTrim.start(source.channel, source.title))
+        exo.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                // Nobody asked for it yet: found again when "Fragman" is pressed.
+                if (held?.exo !== exo) return
+                // Under 1080p ([DailyTrailers.look]): the title's next one is opened.
+                if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED) OwnTrailers.failed(key)
+                letGo()
+            }
+        })
+        exo.prepare()
+        return Held(key, height, hdr, source, exo, hold)
+    }
+
+    /** Fetches only the first seconds until the trailer is asked for ([TrailerBuffer] from then on). */
+    class Hold : DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), 15_000, 30_000, 2_000, 4_000, TrailerBuffer.BYTES, false, 0, false) {
+        @Volatile var open = false
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+            (open || parameters.bufferedDurationUs < AHEAD_US) && super.shouldContinueLoading(parameters)
+    }
+
+    /**
+     * The TV's picture chip is taken only once there is a place to draw in: it has one or two of them, and the page's
+     * own silent trailer may be playing.
+     */
+    private class Late(ctx: Context) : DefaultRenderersFactory(ctx) {
+        override fun buildVideoRenderers(
+            context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+            eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>
+        ) {
+            out.add(object : MediaCodecVideoRenderer(
+                Builder(context).setMediaCodecSelector(mediaCodecSelector).setCodecAdapterFactory(codecAdapterFactory)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs).setEnableDecoderFallback(enableDecoderFallback)
+                    .setEventHandler(eventHandler).setEventListener(eventListener).setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+            ) {
+                private var placed = false
+                override fun handleMessage(messageType: Int, message: Any?) {
+                    if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT && message != null) placed = true
+                    super.handleMessage(messageType, message)
+                }
+                override fun shouldInitCodec(codecInfo: MediaCodecInfo): Boolean = placed && super.shouldInitCodec(codecInfo)
+            })
+        }
+    }
+
+    // ---------- YouTube's page ----------
+
+    private fun holdWeb(app: Context, key: String, height: Int): HeldWeb {
+        val context = MutableContextWrapper(app)
+        val w = WebView(context)
+        w.setBackgroundColor(Color.BLACK)
+        TrailerWebPage.dress(w)
+        w.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                if (heldWeb?.view === view) letGo() else try { view.destroy() } catch (_: Throwable) {}
+                return true
+            }
+        }
+        val tube = TubeInside.into(w)
+        TrailerWebPage.load(w, key, 0, dubbed = false, sharp = HeroWeb.asked(height), held = true)
+        return HeldWeb(key, w, tube, context)
+    }
+}

@@ -53,7 +53,7 @@ internal object AppleTrailers {
         val address = o?.optString("u").orEmpty()
         if (address.isNotEmpty() && ADDRESS.matches(address)) known[key] = address to o!!.optInt("w")
         if (!known.containsKey(key)) return rest
-        return listOf(Video(key, if (turkishMade) "Fragman · Apple TV" else "Türkçe dublaj fragman · Apple TV")) + rest
+        return listOf(Video(key, if (turkishMade) "Fragman" else "Türkçe dublaj fragman")) + rest
     }
 
     /** [p]'s, as it stands in the list, to be kept with the film; null without one. */
@@ -84,9 +84,9 @@ internal object AppleTrailers {
      * as it is, where the player's volume does not reach it.
      */
     @UnstableApi
-    fun media(source: TrailerSource, height: Int, hdr: Boolean, quiet: Boolean): MediaSource =
+    fun media(source: TrailerSource, height: Int, hdr: Boolean, quiet: Boolean, look: (String) -> Unit = {}): MediaSource =
         HlsMediaSource.Factory(YouTubeChunkedDataSource.Factory(source.userAgent))
-            .setPlaylistParserFactory(Short { trim(it, height, hdr, quiet) })
+            .setPlaylistParserFactory(Short { look(it); trim(it, height, hdr, quiet) })
             .createMediaSource(MediaItem.Builder().setUri(source.video).setMimeType(MimeTypes.APPLICATION_M3U8).build())
 
     @UnstableApi
