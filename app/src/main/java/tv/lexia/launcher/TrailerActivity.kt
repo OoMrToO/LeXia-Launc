@@ -51,7 +51,7 @@ import java.util.concurrent.Executors
  *  2. YouTube's own embedded player in a web view, whenever the first finds nothing, is too slow
  *     or fails while playing; the trailer carries on from where it was.
  *
- * When neither plays (the studio turned embedding off, no web view), the YouTube app opens.
+ * When neither plays (the studio turned embedding off, no web view), the page says so and closes.
  * Can be switched off in Ayarlar › Filmler › "Fragmanlar LeXia'da oynasın".
  */
 @OptIn(UnstableApi::class)
@@ -2185,7 +2185,7 @@ class TrailerActivity : Activity() {
     /**
      * The coming episode's trailer this page was opened for, else empty. No other one takes its place when it does not
      * play here: Eşref Tek's first trailer came up as its 3rd episode's (kullanıcı, 28 Aralık). The embedded player is
-     * tried, then the YouTube app, both with this very video.
+     * tried with this very video; when that does not play either, the page says so and closes.
      */
     private var episodeVideo = ""
     /** The very same trailer on YouTube, when [episodeVideo] is LeXia's own copy of it. */
