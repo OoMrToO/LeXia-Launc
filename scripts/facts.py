@@ -111,6 +111,13 @@ def tidy(text, story=False):
     return text + "." if story and text and text[-1].isalnum() else text
 
 
+def prose(text, story=False):
+    """[tidy], and the spaces between sentences: "yapar.Bu virüsün" and "yolcuların , müziği" (29 Aralık) are not so
+    written. A word of three small letters stands before the full stop: "Ph.D" and "S.W.A.T" are left."""
+    text = re.sub(r"\s+([,;!?.])(?=\s|$)", r"\1", tidy(text, story))
+    return re.sub(r"(?<=[a-zçğıöşü]{3})([.!?])(?=[A-ZÇĞİÖŞÜ](?:[a-zçğıöşü]|\.\s))", r"\1 ", text)
+
+
 def polish(d, today):
     """How the day's list is written: names, stories, one name for a series everywhere, and the platform it came to
     among the places to watch it. None of it is a fault ([broken] does not count it)."""
@@ -124,7 +131,7 @@ def polish(d, today):
             x["original_title"] = own_letters(x["original_title"], "", x.get("countries"))
         for key, story in (("overview", True), ("tagline", False)):
             if x.get(key):
-                x[key] = tidy(x[key], story)
+                x[key] = prose(x[key], story)
         for s in x.get("similar") or []:
             s["title"] = own_letters(tidy(s.get("title")))
         here = [o["p"] for o in x.get("on") or [] if (o.get("d") or "") <= today and not x.get("season_new")]

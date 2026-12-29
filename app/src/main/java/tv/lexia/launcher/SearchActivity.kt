@@ -844,6 +844,7 @@ class SearchActivity : Activity() {
         (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(box.windowToken, 0)
     }
 
+    private val marks = Regex("\\p{M}+")
     private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(tr), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace('ı', 'i').trim()
+        .replace(marks, "").replace('ı', 'i').trim()
 }

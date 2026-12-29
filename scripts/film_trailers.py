@@ -2,8 +2,8 @@
 
 TMDB lists what was put on YouTube, not whether it still plays: some are closed to other apps or deleted, and some are
 upright telephone videos (28 Aralık: 4 of the day's 291 films opened with one that does not play, 2 with an upright
-one, though each had others). Such a one goes behind the film's others; none is taken away. YouTube's `oembed` answers
-both, without a key: refused = does not play, its shape = the picture's.
+one, though each had others). Such a one goes behind the film's others; one that is not there any more is taken off
+their list ([sweep]). YouTube's `oembed` answers both, without a key: refused = does not play, its shape = the picture's.
 
 Films with no Turkish trailer on TMDB (162 of those 291; kullanıcı, 28 Aralık: "olur, ekle") are searched for on YouTube:
 only the distributors' and platforms' own Turkish pages, only when the video's name is this very film's.
@@ -25,13 +25,13 @@ import episode_trailers as et  # noqa: E402
 
 PICK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pick.json")
 MEMORY = os.path.join(os.path.dirname(PICK), "film_trailers.json")
-GOOD, UPRIGHT, CLOSED = 0, 1, 2
+GOOD, UPRIGHT, CLOSED, GONE = 0, 1, 2, 3
 # Searches a day, seconds between them, and days until a film without one is asked about again.
 A_DAY, PAUSE, AGAIN = 20, 3, 14
 
 
 def look(video):
-    """GOOD, UPRIGHT or CLOSED; not answered: taken as good. (Asked as a "short": only so is the true shape told.)"""
+    """GOOD, UPRIGHT, CLOSED (to other apps) or GONE (deleted, or its owner's alone); not answered: taken as good. (Asked as a "short": only so is the true shape told.)"""
     page = urllib.parse.quote(f"https://www.youtube.com/shorts/{video}", safe="")
     req = urllib.request.Request(f"https://www.youtube.com/oembed?format=json&url={page}", headers={"User-Agent": "LeXia"})
     try:
@@ -39,7 +39,7 @@ def look(video):
             o = json.loads(r.read())
             return UPRIGHT if 0 < (o.get("width") or 0) < (o.get("height") or 0) else GOOD
     except urllib.error.HTTPError as e:
-        return CLOSED if e.code in (401, 403, 404) else GOOD
+        return CLOSED if e.code == 401 else GONE if e.code in (403, 404) else GOOD
     except Exception:
         return GOOD
 
@@ -74,6 +74,25 @@ def order(d, look=look):
             x["trailer"] = best[0]["k"]
             changed[x["title"]] = best[0]["k"]
     return changed
+
+
+def sweep(d, look=look):
+    """Takes the videos that are not on YouTube any more off the titles' lists ("Fragmanlar" offered them, and ▶ stopped
+    at each; 29 Aralık: 9 of 877); how many. A title keeps its last one. When more than one in twenty is refused, that
+    is YouTube shutting this job out, not films' trailers going: all stay."""
+    all_of = list(titles(d))
+    keys = sorted({t["k"] for x in all_of for t in x["trailers"]})
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        gone = {k for k, how in zip(keys, pool.map(look, keys)) if how == GONE}
+    if not gone or len(gone) * 20 > max(len(keys), 60):
+        return 0
+    for x in all_of:
+        left = [dict(t) for t in x["trailers"] if t["k"] not in gone]
+        if left and len(left) < len(x["trailers"]):
+            x["trailers"] = pick.numbered(left)
+            if x["trailer"] in gone:
+                x["trailer"] = left[0]["k"]
+    return len(gone)
 
 
 # "Türkçe Altyazılı Fragman", "Resmi Dublajlı Teaser", "2. Fragman", "18 Aralık'ta Sinemalarda": all but the film's name.
@@ -174,7 +193,9 @@ def main():
         json.dump(memory, f, ensure_ascii=False, separators=(",", ":"))
     changed = order(d)
     print(f"{len(changed)} yapımın ana fragmanı değişti", *(f"  {t}: {k}" for t, k in changed.items()), sep="\n")
-    if changed or filled:
+    swept = sweep(d)
+    print(f"{swept} fragman artık YouTube'da yok")
+    if changed or filled or swept:
         with open(PICK, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
 

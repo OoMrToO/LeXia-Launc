@@ -18,10 +18,17 @@ internal fun genreWord(genre: String): String = if (genre == "Bilim-Kurgu") "Bil
 private val UNCREDITED = Regex("\\s*\\((?:uncredited|credit only)\\)", RegexOption.IGNORE_CASE)
 private val VOICE = Regex("\\(voice[^)]*\\)", RegexOption.IGNORE_CASE)
 private val ARCHIVE = Regex("\\(archive[^)]*\\)", RegexOption.IGNORE_CASE)
+/** One of them stands in every part [roleWords] says otherwise. */
+private val PLAIN_WORDS = arrayOf("self", "themselves", "host", "presenter", "narrator")
 private val ASIDE = Regex("^(.*?)(\\s*\\([^)]*\\))?$")
 
-/** Whom an actor plays, TMDB's English words for it in Turkish: "Rocky (voice)" is "Rocky (seslendirme)", "Self" "Kendisi". */
+/**
+ * Whom an actor plays, TMDB's English words for it in Turkish: "Rocky (voice)" is "Rocky (seslendirme)", "Self" "Kendisi".
+ * Nearly every part is a plain name and stands as it is: the day's list has near four thousand of them, and five searches
+ * in each were a good part of its reading (29 Aralık).
+ */
 internal fun roleWords(role: String): String {
+    if ('(' !in role && '/' !in role && PLAIN_WORDS.none { role.contains(it, ignoreCase = true) }) return role.trim()
     val said = role.replace(UNCREDITED, "").replace(VOICE, "(seslendirme)").replace(ARCHIVE, "(arşiv görüntüsü)").trim()
     if (said == "(seslendirme)") return "Seslendirme"
     return said.split(" / ").joinToString(" / ") { part ->
@@ -235,10 +242,24 @@ class Pick(
         private val providerName = Regex("^[\\p{L}0-9 +.&'-]{2,40}$")
         private val videoLabel = Regex("^[\\p{L}0-9 ·()+.,'-]{2,40}$")
         private val imdbIdPattern = Regex("^tt[0-9]{7,10}$")
-        private val imagePath = Regex("^/[A-Za-z0-9_-]+\\.(jpg|jpeg|png)$")
+        /**
+         * A picture's place at TMDB ("/ab-12_C.jpg"), nothing else. Letter by letter: asked some ten thousand times as
+         * the day's list is read, where a regular expression is slow on the TV (29 Aralık).
+         */
+        internal fun isImagePath(v: String): Boolean {
+            val dot = v.length - (if (v.endsWith(".jpeg")) 5 else if (v.endsWith(".jpg") || v.endsWith(".png")) 4 else return false)
+            if (dot < 2 || v[0] != '/') return false
+            for (i in 1 until dot) {
+                val c = v[i]
+                if (c !in 'a'..'z' && c !in 'A'..'Z' && c !in '0'..'9' && c != '_' && c != '-') return false
+            }
+            return true
+        }
+
+        private fun picture(v: String) = if (isImagePath(v)) v else ""
 
         /** Only accept values that fit the YouTube and TMDB URLs they are pasted into. */
-        private fun safe(v: String, re: Regex) = if (re.matches(v)) v else ""
+        private fun safe(v: String, re: Regex) = if (v.isNotEmpty() && re.matches(v)) v else ""
 
         private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
 
@@ -260,26 +281,26 @@ class Pick(
             val title = x.optString("title").let { t ->
                 if (ai != null && ai.title.isNotBlank() && t.isNotBlank() && t == x.optString("original_title")) ai.title else t
             }
-            val own = safe(x.optString("backdrop"), imagePath)
-            val looks = Looks.read(x.optJSONArray("looks"), kind, imagePath)
+            val own = picture(x.optString("backdrop"))
+            val looks = Looks.read(x.optJSONArray("looks"), kind)
             val shown = Looks.choose(own, looks, Taste.known())
-            Logos.tell(safe(x.optString("logo"), imagePath), x.optInt("lw"))
+            Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
-                safe(x.optString("logo"), imagePath), x.optDouble("imdb", 0.0), x.optString("year"),
+                picture(x.optString("logo")), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
-                safe(x.optString("poster"), imagePath), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
+                picture(x.optString("poster")), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
                 (0 until (c?.length() ?: 0)).mapNotNull {
                     val o = c!!.optJSONObject(it) ?: return@mapNotNull null
-                    CastMember(o.optString("name"), roleWords(o.optString("role")), safe(o.optString("photo"), imagePath))
+                    CastMember(o.optString("name"), roleWords(o.optString("role")), picture(o.optString("photo")))
                 }.filter { it.name.isNotEmpty() },
                 // Similar films go one level deep only.
                 if (depth > 0) emptyList() else (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.let { o -> from(o, depth + 1) } },
                 kind,
                 x.optInt("seasons", 0),
-                x.optString("release").takeIf { dayPattern.matches(it) } ?: "",
+                safe(x.optString("release"), dayPattern),
                 x.optInt("id", 0),
                 safe(x.optString("cert"), certText),
                 x.optInt("years", 0).coerceIn(0, 150),
@@ -287,7 +308,7 @@ class Pick(
                 x.optInt("weeks", 0).coerceIn(0, 999),
                 PlatformCatalog.canonical(x.optString("provider").take(40)).orEmpty(),
                 PlatformCatalog.validNames(strings(x.optJSONArray("where"))).take(4),
-                x.optString("digital").takeIf { dayPattern.matches(it) } ?: "",
+                safe(x.optString("digital"), dayPattern),
                 x.optJSONArray("trailers").let { v ->
                     (0 until (v?.length() ?: 0)).mapNotNull {
                         val o = v!!.optJSONObject(it) ?: return@mapNotNull null
@@ -304,7 +325,7 @@ class Pick(
                 x.optString("original_title"),
                 strings(x.optJSONArray("countries")).map { it.uppercase() }.filter { countryPattern.matches(it) }.distinct(),
                 x.optBoolean("ended", false),
-                x.optString("added").takeIf { dayPattern.matches(it) } ?: "",
+                safe(x.optString("added"), dayPattern),
                 x.optBoolean("season_new", false),
                 x.optDouble("tmdb", 0.0),
                 if (shown != own) own else "",

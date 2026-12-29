@@ -179,6 +179,15 @@ class PolishTest(unittest.TestCase):
         self.assertEqual("Geri dönüyor", facts.tidy("Geri dönüyor"))
         self.assertEqual("", facts.tidy("", story=True))
 
+    def test_sentences_stand_apart(self):
+        """29 Aralık, the day's own stories: 12 Maymun, U-571, Nuh'un Gemisi."""
+        for raw, said in (("kurarak yaşamaya başlar.Bu virüsün", "kurarak yaşamaya başlar. Bu virüsün."),
+                          ("bir umut doğar.I. Dünya Savaşı", "bir umut doğar. I. Dünya Savaşı."),
+                          ("yolcuların , müziği", "yolcuların, müziği."), ("Kim ?", "Kim?"),
+                          ("S.W.A.T. ekibi, Ph.D öğrencisi", "S.W.A.T. ekibi, Ph.D öğrencisi."), ("Bekle ...", "Bekle ..."),
+                          ("Saat 20.30'da .hack izler", "Saat 20.30'da .hack izler.")):
+            self.assertEqual(said, facts.prose(raw, story=True))
+
     def test_every_list_calls_a_series_by_one_name(self):
         # "Rauls" in the new-episode dates, "Dolandırıcılar" on its poster.
         d = day_list(netflix=[show(7, title="Dolandırıcılar", original_title="Rauls")], episodes=[{"id": 7, "title": "Rauls"}, {"id": 88, "title": "Başka"}],

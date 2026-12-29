@@ -26,10 +26,14 @@ object PlatformCatalog {
         "puhutv" to "puhutv"
     )
 
+    private val SPACES = Regex("\\s+")
+
     fun canonical(name: String): String? {
         val trimmed = name.trim()
+        // Most titles of the day's list name none.
+        if (trimmed.isEmpty()) return null
         turkeyList.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
-        val key = trimmed.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
+        val key = trimmed.lowercase(java.util.Locale.ROOT).replace(SPACES, " ")
         return aliases[key]
     }
 

@@ -48,7 +48,7 @@ class LooksTest {
             .put(JSONObject().put("b", "/b.jpg").put("g", ""))
             .put("x")
             .put(JSONObject().put("b", "/c.jpg").put("g", "Bilim-Kurgu"))
-        val read = Looks.read(a, "movie", path)
+        val read = Looks.read(a, "movie")
         assertEquals(listOf("/a.jpg", "/c.jpg"), read.map { it.path })
         assertEquals(listOf("Aksiyon"), read[0].genres)
     }

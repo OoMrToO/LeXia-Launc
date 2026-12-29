@@ -196,7 +196,6 @@ internal class HeroTrailer(
         this.film = film
         tried.clear()
         begin(youtubeId)
-        Unplugged.follow(unplugged)
     }
 
     /** What to play instead of [id], which will not play: the film's own trailer for the add-on's, else its next one. */
@@ -216,6 +215,9 @@ internal class HeroTrailer(
         if (YouTubeStreams.blocked() && !apple) HeroWeb.warm(activity)
         val mine = ++token
         active = true
+        // Here, not once in [start]: [stop] let go of it, and the one that came in a closed trailer's place (or went on
+        // where the line dropped) stayed aloud when the headphones were gone (29 Aralık).
+        Unplugged.follow(unplugged)
         val sharp = height
         finder.execute {
             val source = try {

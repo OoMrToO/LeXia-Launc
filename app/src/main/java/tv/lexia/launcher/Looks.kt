@@ -39,10 +39,10 @@ object Looks {
     }
 
     /** The looks of a title, pictures that do not read as a TMDB path left out. */
-    fun read(a: JSONArray?, kind: String, imagePath: Regex): List<Look> =
+    fun read(a: JSONArray?, kind: String): List<Look> =
         (0 until (a?.length() ?: 0)).mapNotNull { i ->
             val o = a!!.optJSONObject(i) ?: return@mapNotNull null
-            val path = o.optString("b").takeIf { imagePath.matches(it) } ?: return@mapNotNull null
+            val path = o.optString("b").takeIf { Pick.isImagePath(it) } ?: return@mapNotNull null
             val genres = TmdbDiscover.canonicalGenreNames(kind, o.optString("g")).filter { it.isNotBlank() }
             if (genres.isEmpty()) null else Look(path, genres, o.optString("g"))
         }
