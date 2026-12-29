@@ -60,6 +60,9 @@ jobs:
         run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      # Trailers in 1080p or more on Dailymotion, by the same names (films, series, coming episodes): played before YouTube's.
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/dailymotion_trailers.py || echo "::warning::Dailymotion fragmanlarına bakılamadı; YouTube'dakiler oynar."
       # The best-known titles for "Rakamla arama" (weekly; the other days it stops at once).
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/names.py || echo "::warning::Ad listesi alınamadı; eskisi kalır."

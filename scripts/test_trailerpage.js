@@ -1,4 +1,4 @@
-// The trailer page's own script (TrailerActivity.load), run against a fake YouTube player.
+// The trailer page's own script (TrailerWebPage), run against a fake YouTube player.
 // No device, no network (pr-build). 22 Aralık: the first trailer opened slowly, the next one was
 // asked for while YouTube's player was still loading, and was lost.
 const test = require("node:test");
@@ -10,7 +10,7 @@ const { simulate, whole, kotlin } = require("./youtube_sim.js");
 
 const dir = path.join(__dirname, "../app/src/main/java/tv/lexia/launcher");
 const heroWeb = fs.readFileSync(path.join(dir, "HeroWeb.kt"), "utf8");
-const page = fs.readFileSync(path.join(dir, "TrailerActivity.kt"), "utf8");
+const page = fs.readFileSync(path.join(dir, "TrailerWebPage.kt"), "utf8");
 const cut = (text, a, b) => {
   const from = text.indexOf(a);
   assert.ok(from >= 0, `${a} not found`);
@@ -23,16 +23,17 @@ const TRIM = kotlin("TrailerTrim.kt", "JS");
 const INSIDE = kotlin("TubeInside.kt", "PAGE_JS");
 
 /** The page's script as the TV loads it with [first] at [start]. */
-function pageScript(first, start) {
+function pageScript(first, start, held = false) {
   const script = cut(page, '<script src="https://www.youtube.com/iframe_api"></script>', "</script></body>")
     .replace("<script>", "")
-    .replace("${jsId(id)}", () => first)
-    .replace("$start", () => String(start))
-    .replace("${currentTrailerDubbed()}", () => "false")
+    .replaceAll("$first", () => first)
+    .replaceAll("$start", () => String(start))
+    .replace("$dubbed", () => "false")
+    .replace("$held", () => String(held))
     .replace("${HeroWeb.SUBS_JS}", () => SUBS)
     .replace("${HeroWeb.FLOW_JS}", () => FLOW)
     .replace("${TubeInside.PAGE_JS}", () => INSIDE)
-    .replace("${HeroWeb.asked(maxHeight)}", "hd1440")
+    .replace("$sharp", "hd1440")
     .replace("${TrailerTrim.JS}", () => TRIM);
   assert.ok(!script.includes("${"), "a Kotlin value this test does not fill in");
   return script;
@@ -43,7 +44,7 @@ function open(first, start = 0, video = {}) {
   const v = { author: "Netflix", title: "Fragman", length: 120, now: start, state: -1, ...video };
   const timers = [];
   const every = [];
-  const script = pageScript(first, start);
+  const script = pageScript(first, start, video.held);
   const calls = [];
   const players = {};
   const boxes = { w0: { style: {} }, w1: { style: {} } };
@@ -60,7 +61,7 @@ function open(first, start = 0, video = {}) {
     pauseVideo() { calls.push(["pause", this.id]); }
     seekTo(t) { v.now = t; calls.push(["seek", t]); }
     stopVideo() { calls.push(["stop", this.id]); }
-    loadVideoById(v) { calls.push(["load", this.id, v]); }
+    loadVideoById(v, s) { calls.push(s ? ["load", this.id, v, s] : ["load", this.id, v]); }
     cueVideoById(v) { calls.push(["cue", this.id, v]); }
     getPlayerState() { return v.state; }
     getVideoData() { return { author: v.author, title: v.title, video_id: v.id || first }; }
@@ -127,6 +128,29 @@ test("a second trailer asked for once the player is ready loads at once", () => 
   p.ready();
   p.run("play('BBBBBBBBBBB')");
   assert.deepStrictEqual(p.calls.at(-1), ["load", "p0", "BBBBBBBBBBB"]);
+});
+
+// kullanıcı, 29 Aralık: no empty wait; the page stands ready beside LeXia's own player.
+test("made ready it does not play, and starts at once when it is asked for", () => {
+  const p = open("AAAAAAAAAAA", 0, { held: true });
+  p.apiReady();
+  p.ready();
+  assert.deepStrictEqual(p.calls, [["new", "p0", "AAAAAAAAAAA", 0]]);
+  p.run("play('AAAAAAAAAAA',0)");
+  assert.deepStrictEqual(p.calls.slice(1), [["play", "p0"]]);
+});
+
+test("made ready, another trailer or another second is loaded; asked before it is ready it is not lost", () => {
+  const p = open("AAAAAAAAAAA", 0, { held: true });
+  p.apiReady();
+  p.ready();
+  p.run("play('AAAAAAAAAAA',30)");
+  assert.deepStrictEqual(p.calls.at(-1), ["load", "p0", "AAAAAAAAAAA", 30]);
+  const q = open("AAAAAAAAAAA", 0, { held: true });
+  q.apiReady();
+  q.run("play('AAAAAAAAAAA',0)");
+  q.ready();
+  assert.deepStrictEqual(q.calls.at(-1), ["play", "p0"]);
 });
 
 test("a marathon's next trailer, ready in the hidden player, still starts there", () => {
@@ -629,7 +653,8 @@ test("paused and the page left in the same moment: it stays paused after", () =>
 });
 
 test("back from the film's page (its sound had gone down with the curtain): heard again, after a wait too", () => {
-  const back = cut(page, "if (curtainClosedForFilm) {", "openCurtain()").match(/web\?\.evaluateJavascript\("([^"]+)"/)[1];
+  const activity = fs.readFileSync(path.join(dir, "TrailerActivity.kt"), "utf8");
+  const back = cut(activity, "if (curtainClosedForFilm) {", "openCurtain()").match(/web\?\.evaluateJavascript\("([^"]+)"/)[1];
   const p = real();
   p.go(12);
   p.run("fadeTo(0,420)");

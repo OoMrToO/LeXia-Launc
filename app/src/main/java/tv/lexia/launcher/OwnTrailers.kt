@@ -1,0 +1,58 @@
+package tv.lexia.launcher
+
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.MediaSource
+
+/**
+ * The trailers LeXia's own player opens by itself, sharp and light: Apple's that speak Turkish ([AppleTrailers]), then
+ * Dailymotion's ([DailyTrailers]). YouTube's come last (kullanıcı, 29 Aralık). Nobody is told where one comes from: one
+ * that does not open gives way to the next by itself.
+ */
+internal object OwnTrailers {
+    fun mine(key: String): Boolean = AppleTrailers.mine(key) || DailyTrailers.mine(key)
+
+    /** [key] may be played now: a YouTube video, or one of these that did not just fail. */
+    fun open(key: String): Boolean = AppleTrailers.open(key) && DailyTrailers.open(key)
+
+    /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
+    fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
+
+    /** The title's [given] trailers with Dailymotion's before YouTube's; those that would read the same are numbered. */
+    fun order(kind: String, id: Int, given: List<Video>): List<Video> {
+        val daily = DailyTrailers.of(kind, id)
+        // In their place already (a coming episode's own stands before them).
+        if (daily.isNotEmpty() && daily.all { d -> given.any { it.key == d.key } }) return given
+        if (daily.isEmpty() && given.none { AppleTrailers.mine(it.key) }) return given
+        val (own, rest) = given.filterNot { v -> daily.any { it.key == v.key } }.partition { mine(it.key) }
+        return numbered(own + daily + rest)
+    }
+
+    private val NUMBER = Regex(" \\(\\d+\\)$")
+
+    internal fun numbered(all: List<Video>): List<Video> {
+        val names = all.map { NUMBER.replace(it.label, "") }
+        return all.mapIndexed { i, v ->
+            val name = if (names.count { it == names[i] } > 1) "${names[i]} (${names.take(i + 1).count { it == names[i] }})" else names[i]
+            if (name == v.label) v else Video(v.key, name)
+        }
+    }
+
+    fun source(key: String): TrailerSource? = if (DailyTrailers.mine(key)) DailyTrailers.source(key) else AppleTrailers.source(key)
+
+    /** It did not open. */
+    fun failed(key: String) {
+        AppleTrailers.failed(key)
+        DailyTrailers.failed(key)
+    }
+
+    /** It plays. */
+    fun played(key: String) {
+        AppleTrailers.played(key)
+        DailyTrailers.played(key)
+    }
+
+    /** What the player is given: the one size wanted, of either's list ([AppleTrailers.trim]). */
+    @UnstableApi
+    fun media(source: TrailerSource, height: Int, hdr: Boolean, quiet: Boolean): MediaSource =
+        AppleTrailers.media(source, height, hdr, quiet) { if (source.userAgent == DailyTrailers.NAME) DailyTrailers.look(it) }
+}

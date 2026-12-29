@@ -211,7 +211,7 @@ internal class HeroTrailer(
         if (finder.isShutdown) return
         current = youtubeId
         tried.add(youtubeId)
-        val apple = AppleTrailers.mine(youtubeId)
+        val apple = OwnTrailers.mine(youtubeId)
         if (YouTubeStreams.blocked() && !apple) HeroWeb.warm(activity)
         val mine = ++token
         active = true
@@ -327,7 +327,7 @@ internal class HeroTrailer(
     private fun play(source: TrailerSource, mine: Int) {
         onWeb = false
         shownSource = source
-        val apple = AppleTrailers.mine(current)
+        val apple = OwnTrailers.mine(current)
         val texture = TextureView(activity).apply { alpha = 0f }
         stage.addView(texture, FrameLayout.LayoutParams(-1, -1))
         view = texture
@@ -351,7 +351,7 @@ internal class HeroTrailer(
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
-                    AppleTrailers.played(current)
+                    OwnTrailers.played(current)
                     texture.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                     show(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -370,12 +370,13 @@ internal class HeroTrailer(
                 // instead of the next film coming before it ended (TV, 17 Aralık).
                 if (texture.alpha > 0f && resumed < 2 && current.isNotBlank()) {
                     resumed++
+                    DailyTrailers.forget(current)
                     val at = exo.currentPosition.coerceAtLeast(1L)
                     begin(current, at)
                     return
                 }
                 // Failed before showing anything: the film's own trailer for the add-on's, else its next one.
-                if (texture.alpha == 0f) AppleTrailers.failed(current)
+                if (texture.alpha == 0f) OwnTrailers.failed(current)
                 val alt = if (texture.alpha == 0f) nextOne(current) else null
                 if (alt != null) begin(alt) else finish(mine)
             }
@@ -392,7 +393,7 @@ internal class HeroTrailer(
         if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
         // Without sound only the picture is loaded; with it, YouTube's separate sound track too.
-        val picture = if (apple) AppleTrailers.media(source, height, hdr = false, quiet = true) else sources.createMediaSource(item.build())
+        val picture = if (apple) OwnTrailers.media(source, height, hdr = false, quiet = true) else sources.createMediaSource(item.build())
         // A single file and an HLS list carry their sound in the picture; else YouTube's separate track
         // (TV, 9 Aralık: single-file trailers stayed silent on the volume key).
         withSound = sound || soundOnKey
@@ -561,6 +562,6 @@ internal class HeroTrailer(
         private const val PAGE_HEIGHT = 1080
 
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
-        private const val DROPPED_FRAMES = 40
+        internal const val DROPPED_FRAMES = 40
     }
 }

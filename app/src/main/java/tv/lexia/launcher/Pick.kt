@@ -87,7 +87,7 @@ class Pick(
     /** Turkish digital release date (yyyy-MM-dd) for "Dijitalde" in the calendar; empty otherwise. */
     val digital: String = "",
     /** Every trailer the film has (dubbed, subtitled, original, teaser), the main one first; may be empty. */
-    val trailers: List<Video> = emptyList(),
+    trailers: List<Video> = emptyList(),
     /** Where it is free to watch in Turkey (free or with ads: tabii, puhutv...); empty if nowhere known. */
     val free: List<String> = emptyList(),
     /** IMDb identifier for Stremio-compatible media add-ons; absent on older feed records. */
@@ -128,9 +128,22 @@ class Pick(
 
     private val givenBackdrop = backdrop
     private val givenLogo = logo
+    private val givenTrailers = trailers
 
     /** The title's mark: the one it came with, or the right one when that was not its own here ([Logos]). */
     val logo: String get() = Logos.of(kind, id) ?: givenLogo
+
+    /** Every trailer the title has, those LeXia's own player opens by itself first ([OwnTrailers.order]). */
+    val trailers: List<Video> get() {
+        val v = DailyTrailers.version
+        if (trailersVersion != v) {
+            trailersKept = OwnTrailers.order(kind, id, givenTrailers)
+            trailersVersion = v
+        }
+        return trailersKept
+    }
+    @Volatile private var trailersKept: List<Video> = emptyList()
+    @Volatile private var trailersVersion = -1
 
     /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
     val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
@@ -159,7 +172,9 @@ class Pick(
      * (not a subtitled one that only says "Türkçe"), otherwise the main trailer.
      */
     val homeTrailer: String get() {
-        AppleTrailers.of(this)?.let { return it }
+        OwnTrailers.of(this)?.let { return it }
+        // Asked about in the background when the day's list does not say: there next time.
+        DailyTrailers.prefetch(this)
         // The trailer add-on (Streailer) first, as on the trailer page: what it already found is used,
         // and a film it was not asked about yet is asked in the background for next time.
         StreailerTrailers.cached(this)?.let { return StreailerTrailers.choose(this, it) }
@@ -167,7 +182,7 @@ class Pick(
         val tr = java.util.Locale("tr", "TR")
         return trailers.firstOrNull { v ->
             val l = v.label.lowercase(tr)
-            "dubla" in l && "altyaz" !in l && v.key.isNotBlank() && AppleTrailers.open(v.key)
+            "dubla" in l && "altyaz" !in l && v.key.isNotBlank() && OwnTrailers.open(v.key)
         }?.key ?: trailer
     }
 
@@ -209,7 +224,7 @@ class Pick(
         .put("type", kind).put("seasons", seasons).put("release", release)
         .put("id", id).put("cert", cert).put("years", years).put("place", place).put("weeks", placeWeeks).put("provider", provider)
         .put("where", JSONArray(where)).put("digital", digital)
-        .put("trailers", JSONArray(trailers.filterNot { AppleTrailers.mine(it.key) }.map { JSONObject().put("k", it.key).put("n", it.label) }))
+        .put("trailers", JSONArray(trailers.filterNot { OwnTrailers.mine(it.key) }.map { JSONObject().put("k", it.key).put("n", it.label) }))
         .put("free", JSONArray(free)).put("imdb_id", imdbId)
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
@@ -285,6 +300,7 @@ class Pick(
             val looks = Looks.read(x.optJSONArray("looks"), kind)
             val shown = Looks.choose(own, looks, Taste.known())
             Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
+            DailyTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("dm"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),

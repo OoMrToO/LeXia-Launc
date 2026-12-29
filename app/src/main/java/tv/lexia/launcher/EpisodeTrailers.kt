@@ -24,7 +24,9 @@ internal object EpisodeTrailers {
      * [season]: a foreign series' (Turkish ones count their episodes from the first season on), else 0.
      * [of]: the same episode as TMDB counts it, with its day when known.
      */
-    class Found(val video: String, val episode: Int, val part: Int, val posted: Long, val season: Int = 0, val of: Episodes.Next? = null) {
+    class Found(val video: String, val episode: Int, val part: Int, val posted: Long, val season: Int = 0, val of: Episodes.Next? = null, val sharp: String = "") {
+        /** What to play: the same trailer where it is sharp and light ([DailyTrailers]), else YouTube's. */
+        val play: String get() = sharp.takeIf { it.isNotEmpty() && DailyTrailers.open(it) } ?: video
         val episodeLabel: String get() = (if (season > 0) "$season. sezon " else "") + "$episode. bölüm"
         val label: String get() = "$episodeLabel " + (if (part > 1) "$part. " else "") + "fragmanı"
     }
@@ -39,7 +41,8 @@ internal object EpisodeTrailers {
         for (i in 0 until a.length()) {
             val e = a.optJSONObject(i) ?: continue
             val of = e.optJSONObject("of")?.let { Episodes.Next(it.optString("date"), it.optInt("season"), it.optInt("episode")) }
-            val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"), e.optInt("season"), of)
+            val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"), e.optInt("season"), of,
+                e.optString("dm").takeIf { it.isNotEmpty() }?.let { DailyTrailers.key(it) }?.takeIf { DailyTrailers.mine(it) }.orEmpty())
             if (e.optInt("id") > 0 && t.episode > 0 && ID.matches(t.video)) out[e.optInt("id")] = t
         }
         found = out
@@ -80,10 +83,11 @@ internal object EpisodeTrailers {
     /** [p] with [t] first among its trailers, its own after it for the "Fragmanlar" menu (off the main thread: JSON). */
     fun film(p: Pick, t: Found): Pick {
         val all = ArrayList<Video>()
+        if (t.play != t.video) all.add(Video(t.play, t.label))
         all.add(Video(t.video, t.label))
         all.addAll(p.trailers)
         if (p.trailer.isNotEmpty()) all.add(Video(p.trailer, "Fragman"))
         StreailerTrailers.cached(p)?.let { all.add(Video(it.key, it.label)) }
-        return Pick.from(p.toJson().put("trailers", JSONArray(all.distinctBy { it.key }.map { JSONObject().put("k", it.key).put("n", it.label) })))
+        return Pick.from(p.toJson().put("trailers", JSONArray(OwnTrailers.numbered(all.distinctBy { it.key }).map { JSONObject().put("k", it.key).put("n", it.label) })))
     }
 }

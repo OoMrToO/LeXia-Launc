@@ -83,7 +83,7 @@ class TrailerSoftPauseTest {
         }
         // A page whose own card stands where YouTube's end screen starts, a little after the fifth second here.
         val source = TrailerSource(server.url("/film.mkv").toString(), null, false, "deneme", emptyList(), 1080, "Deneme | Resmî Fragman", channel = "Netflix Türkiye", endAt = 5_600, level = 0.5f)
-        TrailerActivity::class.java.getDeclaredMethod("playNative", TrailerSource::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(page, source, 0)
+        TrailerActivity::class.java.getDeclaredMethod("playNative", TrailerSource::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(page, source, 0, false)
         val exo = field<ExoPlayer>("exo")
         assertTrue("it plays: ${exo.playerError}", until(20_000) { exo.isPlaying })
         assertTrue(until(4_000) { exo.volume > 0.49f })

@@ -101,16 +101,6 @@ class LongRunTest {
         assertTrue(waitFor(5_000) { StreailerTrailers.prefetchesForTests() == 0 })
     }
 
-    // The trailer page's readying: again once the address has gone stale, and a short list kept.
-    @Test fun readyingIsTimedAndBounded() {
-        val t0 = 5_000_000L
-        assertTrue(TrailerActivity.claimWarm("lr-a", t0))
-        assertFalse(TrailerActivity.claimWarm("lr-a", t0 + 60_000))
-        assertTrue(TrailerActivity.claimWarm("lr-a", t0 + TrailerActivity.WARM_AGAIN_MS))
-        (1..500).forEach { TrailerActivity.claimWarm("lr-$it", t0) }
-        assertEquals(TrailerActivity.WARM_KEEP, TrailerActivity.warmedForTests())
-    }
-
     private fun views(root: View): List<View> =
         listOf(root) + if (root is ViewGroup) (0 until root.childCount).flatMap { views(root.getChildAt(it)) } else emptyList()
 

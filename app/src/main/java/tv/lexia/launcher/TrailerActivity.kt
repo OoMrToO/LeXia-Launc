@@ -85,6 +85,9 @@ class TrailerActivity : Activity() {
         private var nativeFailures = 0
         private var nativeOffUntil = 0L
 
+        /** YouTube's trailers play in LeXia's own player now. */
+        internal fun nativeOk(prefs: Prefs) = prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil && !YouTubeStreams.blocked()
+
         /** The films of the trailers being opened (same order), for the menu and the end card; read once. */
         private var pendingFilms: List<Pick> = emptyList()
 
@@ -112,6 +115,7 @@ class TrailerActivity : Activity() {
 
         /** The page being opened is for this one, a coming episode's trailer ([openEpisode]); read once. */
         private var pendingEpisode = ""
+        private var pendingSpare = ""
 
         /** Opens [t], the trailer of [p]'s coming episode; the series' own trailers stay in its "Fragmanlar" menu. */
         internal fun openEpisode(a: Activity, p: Pick, t: EpisodeTrailers.Found) {
@@ -123,9 +127,11 @@ class TrailerActivity : Activity() {
                     pendingFilms = listOf(film)
                     carriedFrom = 0
                     pendingChosen = true
-                    pendingEpisode = t.video
-                    open(a, t.video, p.title)
-                    if (!Prefs(a).trailerInApp) { pendingChosen = false; pendingEpisode = "" }
+                    val inside = Prefs(a).trailerInApp
+                    pendingEpisode = if (inside) t.play else t.video
+                    pendingSpare = t.video.takeIf { it != pendingEpisode }.orEmpty()
+                    open(a, pendingEpisode, p.title)
+                    if (!inside) { pendingChosen = false; pendingEpisode = "" }
                 }
             }.apply { isDaemon = true }.start()
         }
@@ -172,38 +178,6 @@ class TrailerActivity : Activity() {
          */
         fun bestTrailer(p: Pick): String = StreailerTrailers.choose(p, StreailerTrailers.cached(p))
 
-        /**
-         * Films readied lately, with when ([warm]). Before (20 Aralık denetimi) a set that only grew
-         * for the whole run: a film readied once was never readied again, even after its address had
-         * gone stale ([YouTubeStreams] keeps one 30 minutes), and every film looked at stayed listed.
-         */
-        private val warmed = LinkedHashMap<String, Long>()
-        /** A film is readied again after this (its address is kept 30 minutes). */
-        internal const val WARM_AGAIN_MS = 25 * 60 * 1000L
-        internal const val WARM_KEEP = 64
-
-        /** True when [key] may be readied now (and marks it): not within [WARM_AGAIN_MS]; [WARM_KEEP] films kept. */
-        internal fun claimWarm(key: String, now: Long = System.currentTimeMillis()): Boolean = synchronized(warmed) {
-            val at = warmed[key]
-            if (at != null && now - at in 0L until WARM_AGAIN_MS) return false
-            warmed.remove(key)
-            warmed[key] = now
-            while (warmed.size > WARM_KEEP) warmed.remove(warmed.keys.first())
-            true
-        }
-
-        internal fun warmedForTests(): Int = synchronized(warmed) { warmed.size }
-
-        /**
-         * One background lane for [warm], the newest few waiting: moving across film pages queued a
-         * thread (and YouTube lookups) per film before; now an old wait gives way to the newest.
-         */
-        private val warmer = java.util.concurrent.ThreadPoolExecutor(
-            1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(3),
-            { r -> Thread(r, "lexia-trailer-warm").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
-            java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
-        ).apply { allowCoreThreadTimeOut(true) }
-
         /** The tallest trailer picture and whether HDR: the chosen quality, within what the screen shows. */
         fun size(a: Activity): Pair<Int, Boolean> {
             val wanted = Prefs(a).trailerRes
@@ -213,33 +187,11 @@ class TrailerActivity : Activity() {
             return 2160 to TrailerDecoders.screenHdr(a)
         }
 
-        /**
-         * Readies [p]'s trailer before it is asked for (the remote is on "Fragmanı izle"): the add-on's
-         * answer, then the video address at the size this page will want. Only the address, no video;
-         * once per film every 25 minutes ([claimWarm]), and not in light mode or with the embedded player.
-         */
-        fun warm(a: Activity, p: Pick) {
-            if (Fx.lite || p.trailer.isEmpty() || !Prefs(a).trailerNative || !claimWarm(p.key)) return
-            // The same size the trailer page asks for.
-            val (height, hdr) = size(a)
-            try {
-                warmer.execute {
-                    try {
-                        StreailerTrailers.lookup(p)
-                        val id = bestTrailer(p)
-                        if (ID.matches(id)) YouTubeStreams.find(id, height, TrailerDecoders::canDecode, hdr)
-                    } catch (_: Exception) {
-                    }
-                }
-            } catch (_: Throwable) {
-            }
-        }
-
         /** The film's Turkish-dubbed trailer, else its Turkish-subtitled one; null when it has neither. */
         fun turkishTrailer(p: Pick): String? {
             val tr = java.util.Locale("tr", "TR")
             fun label(v: Video) = v.label.lowercase(tr)
-            return (p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ID.matches(v.key) && AppleTrailers.open(v.key) }
+            return (p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ID.matches(v.key) && OwnTrailers.open(v.key) }
                 ?: p.trailers.firstOrNull { v -> "altyaz" in label(v) && ID.matches(v.key) })?.key
         }
 
@@ -344,6 +296,8 @@ class TrailerActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var webLoaded = false
+    /** YouTube's page stands ready and does not play: it takes over when LeXia's own player is late ([readySpare]). */
+    private var webHeld = false
     /** LeXia's own script in YouTube's frame; null when this TV's web engine is too old for it. */
     private var tube: TubeInside? = null
     /** LeXia's own player and its picture; made the first time a trailer plays in it. */
@@ -498,8 +452,16 @@ class TrailerActivity : Activity() {
      */
     private val nativeTooSlow = Runnable {
         findGeneration++
-        AppleTrailers.failed(id)
-        if (!slowOnce) {
+        if (OwnTrailers.mine(id)) {
+            OwnTrailers.failed(id)
+            if (!anotherTrailer()) playInWeb(pendingStart)
+            return@Runnable
+        } else if (webHeld) {
+            // YouTube's own page stands ready with it.
+            nativeFailed()
+            playInWeb(pendingStart)
+            return@Runnable
+        } else if (!slowOnce) {
             slowOnce = true
             if (anotherTrailer()) return@Runnable
         }
@@ -514,8 +476,9 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
-                    AppleTrailers.played(id)
-                    if (maxHeight > 1080) HeroWeb.watch(behindPage = false) {}
+                    OwnTrailers.played(id)
+                    handler.removeCallbacks(readySpare)
+                    handler.postDelayed(dropSpare, 3_000)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
                     if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
                     openedAt = 0L
@@ -532,7 +495,17 @@ class TrailerActivity : Activity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (nativeMode && playbackState == Player.STATE_ENDED) showEnd()
+            if (!nativeMode) return
+            handler.removeCallbacks(stuck)
+            handler.removeCallbacks(stuckLong)
+            when (playbackState) {
+                Player.STATE_ENDED -> showEnd()
+                // It waits for the rest of itself: the film's picture instead of a frozen one, then its address again.
+                Player.STATE_BUFFERING -> if (nativeStarted) {
+                    handler.postDelayed(stuck, 1_500)
+                    handler.postDelayed(stuckLong, 12_000)
+                }
+            }
         }
 
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -543,6 +516,42 @@ class TrailerActivity : Activity() {
             if (nativeMode) giveUpOnNative()
         }
     }
+    private val stuck = Runnable { if (nativeMode && exo?.playWhenReady == true) waitBegins() }
+    private val stuckLong = Runnable { if (nativeMode && !paused && !done && endCard == null && exo?.playWhenReady == true) giveUpOnNative() }
+
+    /**
+     * LeXia's own player is late: the one that would take its place is made ready meanwhile, unseen, so it comes at
+     * once (kullanıcı, 29 Aralık: no empty wait).
+     */
+    private val readySpare = Runnable {
+        if (playing || done || isFinishing || isDestroyed || web != null) return@Runnable
+        val next = if (!OwnTrailers.mine(id)) id else if (id == episodeVideo) episodeSpare else {
+            val bad = triedBad + addonBad + id
+            film()?.let { p -> StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad } }.orEmpty()
+        }
+        if (!ID.matches(next)) return@Runnable
+        if (next != id && (OwnTrailers.mine(next) || nativeOk(prefs))) {
+            val height = maxHeight
+            val wantsHdr = hdr
+            finder.execute { try { YouTubeStreams.find(next, height, TrailerDecoders::canDecode, wantsHdr) } catch (_: Exception) {} }
+        } else ensureWeb()?.let { w ->
+            w.visibility = View.INVISIBLE
+            if (!webLoaded) load(w, next, if (next == id) pendingStart else 0, held = true)
+        }
+    }
+
+    /** The trailer plays in LeXia's player: YouTube's page, made ready for nothing, goes. */
+    private val dropSpare = Runnable {
+        val w = web ?: return@Runnable
+        if (!webHeld || !nativeMode) return@Runnable
+        web = null
+        tube = null
+        webLoaded = false
+        webHeld = false
+        (w.parent as? android.view.ViewGroup)?.removeView(w)
+        try { w.destroy() } catch (_: Throwable) {}
+    }
+
     /**
      * The controls go down while the trailer plays; left on the buttons, they go too after a
      * longer while (TV photo, 24 Kasım: the panel stayed up), and the first key brings them back.
@@ -745,7 +754,6 @@ class TrailerActivity : Activity() {
         shield.animate().alpha(a).setDuration(D.MED).start()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     /** When the page opened, until its first trailer shows (Açılış süreleri); 0 once measured. */
     private var openedAt = 0L
 
@@ -774,7 +782,9 @@ class TrailerActivity : Activity() {
         else films.firstOrNull { it.trailer == id }?.let { id = bestTrailer(it) }
         pendingChosen = false
         episodeVideo = pendingEpisode
+        episodeSpare = pendingSpare
         pendingEpisode = ""
+        pendingSpare = ""
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         list = intent.getStringArrayListExtra(EXTRA_LIST)?.filter { ID.matches(it) } ?: emptyList()
         titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: emptyList()
@@ -845,7 +855,7 @@ class TrailerActivity : Activity() {
         // No card before the first trailer (the viewer asked): the guide at the top left says it all.
         bindFilm()
         // Not for one that is there at once (it goes on from the film's page): no words in a blink.
-        showWait("Fragman yükleniyor…", after = 250L)
+        showWait("Fragman yükleniyor…", after = 1_500L)
         // The film's details stay hidden while the trailer plays (TV photo, 20 Aralık: they covered
         // the picture); the remote's ⓘ (or ▲) brings them up, ⓘ again puts them away.
         info.alpha = 0f
@@ -894,8 +904,8 @@ class TrailerActivity : Activity() {
 
     // ---------- Which player ----------
 
-    /** One of Apple's plays only here; YouTube's pages know nothing of it. */
-    private fun nativeAllowed() = AppleTrailers.mine(id) || prefs.trailerNative && System.currentTimeMillis() >= nativeOffUntil && !YouTubeStreams.blocked()
+    /** One of LeXia's own plays only here; YouTube's pages know nothing of it. */
+    private fun nativeAllowed() = OwnTrailers.mine(id) || nativeOk(prefs)
 
     private fun nativeFailed() {
         if (++nativeFailures >= 2) {
@@ -919,7 +929,22 @@ class TrailerActivity : Activity() {
             exo?.stop()
         }
         if (!playing) showStill()
-        if (!nativeAllowed()) {
+        handler.removeCallbacks(readySpare)
+        handler.postDelayed(readySpare, 2_500)
+        // Made ready on the film's page: it comes at once.
+        if (exo == null) ReadyTrailer.take(id, maxHeight, hdr)?.let { r ->
+            findGeneration++
+            follow(r.exo)
+            exo = r.exo
+            playNative(r.source, startSec, ready = true)
+            return
+        }
+        // The film's trailer chosen by LeXia, and the day's list does not say whether a sharp one is there: asked first.
+        val film = film()
+        val askDaily = startSec == 0 && film != null && !OwnTrailers.mine(id) && film.key !in switchedFor && id == bestTrailer(film) &&
+            !DailyTrailers.known(film)
+        if (!askDaily && !nativeAllowed()) {
+            handler.removeCallbacks(readySpare)
             playInWeb(startSec)
             return
         }
@@ -929,12 +954,13 @@ class TrailerActivity : Activity() {
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
         val f = film()
-        val askAddon = startSec == 0 && f != null && !AppleTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
+        val askAddon = startSec == 0 && f != null && !OwnTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
             !StreailerTrailers.known(f)
-        handler.postDelayed(nativeTooSlow, if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
+        handler.postDelayed(nativeTooSlow, if (OwnTrailers.mine(id) || !nativeAllowed()) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
         finder.execute {
-            if (askAddon && f != null) {
-                val better = StreailerTrailers.choose(f, StreailerTrailers.lookup(f), addonBad)
+            if (askDaily && f != null) DailyTrailers.lookup(f)
+            if (askAddon && f != null || askDaily) {
+                val better = StreailerTrailers.choose(f!!, if (askAddon && OwnTrailers.of(f) == null) StreailerTrailers.lookup(f) else StreailerTrailers.cached(f), addonBad)
                 if (better != wanted && ID.matches(better)) {
                     val was = wanted
                     wanted = better
@@ -947,11 +973,11 @@ class TrailerActivity : Activity() {
                     }
                 }
             }
-            val source = YouTubeStreams.find(wanted, maxHeight, TrailerDecoders::canDecode, hdr)
+            val source = if (!OwnTrailers.mine(wanted) && !nativeOk(prefs)) null else YouTubeStreams.find(wanted, maxHeight, TrailerDecoders::canDecode, hdr)
             runOnUiThread {
                 if (mine != findGeneration || done || isFinishing || wanted != id) return@runOnUiThread
                 handler.removeCallbacks(nativeTooSlow)
-                if (source == null && YouTubeStreams.blocked()) {
+                if (source == null && !nativeAllowed()) {
                     // YouTube asks every app to prove it is not a bot (20 Aralık 2026): no other
                     // trailer would open here either; YouTube's embedded player at once.
                     playInWeb(startSec)
@@ -978,7 +1004,8 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
-        if (!nativeStarted) AppleTrailers.failed(id)
+        DailyTrailers.forget(id)
+        if (!nativeStarted) OwnTrailers.failed(id)
         // It broke off half way (its address went stale, the line dropped): asked for once more, on from there.
         // Another trailer began from its start in its place.
         if (nativeStarted && resumed.add(id)) {
@@ -989,7 +1016,7 @@ class TrailerActivity : Activity() {
             return
         }
         if (anotherTrailer()) return
-        if (!AppleTrailers.mine(id)) webOnly()
+        if (!OwnTrailers.mine(id)) webOnly()
         playInWeb(if (nativeStarted) at else pendingStart)
     }
 
@@ -1022,7 +1049,8 @@ class TrailerActivity : Activity() {
     private fun trailerLanguage(): String {
         val tr = java.util.Locale("tr", "TR")
         val source = shownSource
-        if (source?.turkishAudio == true) return "dub"
+        // A Turkish film speaks Turkish by itself: nothing about it is dubbed.
+        if (source?.turkishAudio == true) return if (film()?.turkishMade == true) "tr" else "dub"
         // In YouTube's embedded player the video's own title comes from the page once it plays.
         val title = (source?.title ?: webTitle.takeIf { webTitleFor == id })?.lowercase(tr).orEmpty()
         if ("dubla" in title) return "dub"
@@ -1099,7 +1127,7 @@ class TrailerActivity : Activity() {
 
     /** YouTube's embedded player has a trailer: what it is and what it carries, before it plays. */
     private fun told(of: String, facts: TrailerFacts) {
-        if (nativeMode || done || isFinishing || of != id) return
+        if (nativeMode || webHeld || done || isFinishing || of != id) return
         known(facts.title)
         val all = facts.copy(label = catalogueLabel())
         if (!playing && all.wordless && turkishInstead()) return
@@ -1122,7 +1150,23 @@ class TrailerActivity : Activity() {
     /** Films whose trailer was already changed for a Turkish one (or chosen by hand): once is enough. */
     private val switchedFor = HashSet<String>()
 
-    private fun playNative(source: TrailerSource, startSec: Int) {
+    /** What the page hears of its player [p]. */
+    private fun follow(p: ExoPlayer) {
+        p.addListener(nativeListener)
+        // A size the TV's picture chip does not keep up with: 1080p from the next one on. Its own late frames only;
+        // the page's were counted here, and 2K went for good because a menu had moved slowly (29 Aralık).
+        p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                dropped += droppedFrames
+                if (nativeMode && maxHeight > 1080 && dropped >= HeroTrailer.DROPPED_FRAMES) HeroWeb.tired = true
+            }
+        })
+    }
+
+    private var dropped = 0
+
+    /** [ready]: [exo] holds it already, made ready on the film's page. */
+    private fun playNative(source: TrailerSource, startSec: Int, ready: Boolean = false) {
         // Now the video itself is known: its badge says what it really is.
         val before = trailerLanguage()
         shownSource = source
@@ -1146,43 +1190,30 @@ class TrailerActivity : Activity() {
             playerView = v
         }
         view.visibility = View.VISIBLE
-        val player = exo ?: ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(MediaC.USAGE_MEDIA).setContentType(MediaC.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                true
-            )
-            .setLoadControl(TrailerBuffer.control())
-            .build().also { p ->
-                p.addListener(nativeListener)
-                // Its Turkish lines are LeXia's own ([TrailerWords]), not a track of the video's.
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MediaC.TRACK_TYPE_TEXT, true).build()
-                exo = p
-            }
+        val player = exo ?: ReadyTrailer.player(this).also { p ->
+            follow(p)
+            exo = p
+        }
         view.player = player
 
         askLines(facts, source.userAgent, startSec == 0) { exo?.currentPosition ?: 0L }
-        val item = MediaItem.Builder().setUri(source.video)
-        if (source.hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        val sources = DefaultMediaSourceFactory(YouTubeChunkedDataSource.Factory(source.userAgent))
-        val picture = if (AppleTrailers.mine(id)) AppleTrailers.media(source, maxHeight, hdr, quiet = false) else sources.createMediaSource(item.build())
-        val media = if (source.audio != null) {
-            MergingMediaSource(picture, sources.createMediaSource(MediaItem.fromUri(source.audio)))
-        } else {
-            picture
-        }
         nativeMode = true
         nativeStarted = false
+        dropped = 0
         pendingStart = startSec
         volumeFade?.cancel()
         endFading = false
         player.volume = 0f
         // Past the channel's own logo (Box Office Türkiye).
-        player.setMediaSource(media, maxOf(startSec * 1000L, TrailerTrim.start(source.channel, source.title)))
-        player.prepare()
+        val from = maxOf(startSec * 1000L, TrailerTrim.start(source.channel, source.title))
+        if (!ready) {
+            player.setMediaSource(ReadyTrailer.media(id, source, maxHeight, hdr), from)
+            player.prepare()
+        } else if (startSec > 0) player.seekTo(from)
         player.playWhenReady = true
         handler.removeCallbacks(giveUp)
-        // Apple's has YouTube's behind it: not waited for that long.
-        handler.postDelayed(giveUp, if (AppleTrailers.mine(id)) 9_000 else 15_000)
+        // LeXia's own have another behind them: not waited for that long.
+        handler.postDelayed(giveUp, if (OwnTrailers.mine(id)) 7_000 else 15_000)
     }
 
     private fun stopNative() {
@@ -1212,7 +1243,10 @@ class TrailerActivity : Activity() {
         val p = exo ?: return
         // Nothing to hear yet: at once.
         if (!p.isPlaying || p.volume <= 0f) {
+            val waits = nativeStarted && !p.isPlaying && p.playWhenReady
             p.playWhenReady = false
+            // It stood still, waiting for the rest of itself: the player says nothing of this pause.
+            if (waits) onPaused()
             return
         }
         val source = shownSource
@@ -1234,8 +1268,8 @@ class TrailerActivity : Activity() {
         findGeneration++
         handler.removeCallbacks(nativeTooSlow)
         stopNative()
-        if (AppleTrailers.mine(id)) {
-            AppleTrailers.failed(id)
+        if (OwnTrailers.mine(id)) {
+            OwnTrailers.failed(id)
             if (tryOtherTrailer()) return
             if (list.size > 1) nextTrailer() else finish()
             return
@@ -1247,9 +1281,10 @@ class TrailerActivity : Activity() {
         }
         w.visibility = View.VISIBLE
         if (!webLoaded) {
-            load(w, startSec)
+            load(w, id, startSec)
         } else {
-            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};sharp('${HeroWeb.asked(maxHeight)}');play('${jsId(id)}')", null)
+            webHeld = false
+            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};sharp('${HeroWeb.asked(maxHeight)}');play('${TrailerWebPage.jsId(id)}',$startSec)", null)
             // The same trailer again in the same player: YouTube does not tell it twice.
             val again = id
             tube?.told(again)?.let { facts -> handler.post { told(again, facts) } }
@@ -1312,29 +1347,24 @@ class TrailerActivity : Activity() {
         playInWeb(webAgainAt)
     }
 
-    /**
-     * A YouTube id as it may stand in the page's code: only its own letters. Ids come from add-ons and
-     * searches too; one with a quote in it could have run its own code in the player page.
-     */
-    private fun jsId(v: String) = v.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun ensureWeb(): WebView? {
         web?.let { return it }
         // Some TVs have no working web view; then the YouTube app it is.
-        val w = try {
+        // The one the film's page made ready, else a new one.
+        val ready = ReadyTrailer.takeWeb()
+        val w = ready?.view ?: try {
             WebView(this)
         } catch (e: Throwable) {
             null
         }
         if (w == null) return null
+        ready?.context?.baseContext = this
         web = w
+        webLoaded = ready != null
+        webHeld = ready != null
         w.setBackgroundColor(Color.BLACK)
-        w.isFocusable = false
-        w.settings.javaScriptEnabled = true
-        w.settings.domStorageEnabled = true
-        w.settings.mediaPlaybackRequiresUserGesture = false
-        w.settings.setSupportZoom(false)
+        if (ready == null) TrailerWebPage.dress(w)
         w.webViewClient = object : WebViewClient() {
             // Links inside the player (YouTube logo, "watch on YouTube") open the YouTube app instead.
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
@@ -1354,7 +1384,7 @@ class TrailerActivity : Activity() {
         w.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, t: String?) {
                 // The trailer moved to LeXia's own player, or this is a page that already went: stale.
-                if (nativeMode || view !== web) return
+                if (nativeMode || webHeld || view !== web) return
                 when {
                     t == "p" || t?.startsWith("p|") == true -> {
                         // A YouTube search answer plays only from an official channel (17 Aralık).
@@ -1384,7 +1414,7 @@ class TrailerActivity : Activity() {
                 }
             }
         }
-        tube = TubeInside.into(w)?.also { t ->
+        tube = (if (ready != null) ready.tube else TubeInside.into(w))?.also { t ->
             t.onTrailer = { of, facts -> if (web === w) told(of, facts) }
             t.onLine = { of, line -> if (web === w && !nativeMode) prompter.due(of, line) }
         }
@@ -1394,117 +1424,13 @@ class TrailerActivity : Activity() {
         return w
     }
 
-    /**
-     * YouTube's own iframe player. The page address is LeXia's site, so YouTube knows where it is embedded.
-     * The frame is taller than the screen (same width): the video keeps the full width with no zoom, while
-     * YouTube's title (frame top) and logo and "more videos" (frame bottom) fall off the screen.
-     * A marathon keeps a second, hidden player with the next trailer ready, so the next one starts at once.
-     * The sound rises softly at the start and falls at the end.
-     */
-    private fun load(w: WebView, start: Int) {
+    /** YouTube's page with [key] in it ([TrailerWebPage.load]); [held]: made ready only. */
+    private fun load(w: WebView, key: String, start: Int, held: Boolean = false) {
         if (done || isFinishing) return
-        val html = """
-            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}.f{position:fixed;left:0;top:-20vh;width:100vw;height:140vh;pointer-events:none}.f iframe{width:100%;height:100%;border:0}</style>
-            </head><body><div class="f" id="w0"><div id="p0"></div></div><div class="f" id="w1" style="visibility:hidden"><div id="p1"></div></div>
-            <script src="https://www.youtube.com/iframe_api"></script>
-            <script>
-            // want: a trailer asked for while YouTube's player was still loading; it plays, not the first (it was lost, 22 Aralık).
-            var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
-            // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part of the video.
-            ${TrailerTrim.JS}
-            var begun=false,from=0,to=0,turn=0,soon=null,who='',what='',which='';
-            // YouTube knows the length exactly only once the trailer plays, and its end screen may be told later: the cut follows.
-            function sized(){if(!begun||ending)return;var len=0;try{len=player.getDuration();}catch(x){}if(!(len>0))return;
-              var tr=lexiaTrim(who,what,len,ends[which]);cut=to=tr.to;from=tr.from;}
-            var lastQ='';
-            setInterval(function(){try{if(!player||player.getPlayerState()!==1)return;var q=player.getPlaybackQuality()||'';if(q&&q!==lastQ){lastQ=q;document.title='q:'+q;}}catch(x){}},2000);
-            // ending: the pause made here to cut the end card is not the viewer's (it would draw the pause look over the end).
-            var ending=false;
-            function left(){return cut>0&&player&&player.getPlayerState()===1?cut-player.getCurrentTime():99;}
-            function atEnd(){try{if(left()<=0.05){cut=0;ending=true;document.title='end';player.pauseVideo();}}catch(x){}}
-            // Its last sound goes down with the cut (low), not off like a switch; gone back, it is heard again.
-            var low=false;
-            function heard(){if(low){low=false;fadeTo(100,300);}}
-            // Looked at once a second; in the last one, just as the card would come up.
-            function lastLook(){clearTimeout(soon);var l=left();if(l<=0.05){atEnd();return;}
-              if(l<=0.35&&!low){low=true;fadeTo(0,l*1000);}soon=setTimeout(lastLook,(l>0.35?l-0.35:l)*1000);}
-            setInterval(function(){sized();atEnd();try{var l=left();if(l>1)heard();if(l<1.1)lastLook();else clearTimeout(soon);}catch(x){}},1000);
-            var PV={autoplay:0,controls:0,rel:0,playsinline:1,iv_load_policy:3,modestbranding:1,fs:0,disablekb:1,cc_load_policy:0,cc_lang_pref:'tr',hl:'tr'};
-            function mk(i,v,start){
-              var pv={};for(var k in PV)pv[k]=PV[k];if(start>0)pv.start=start;
-              P[i]=new YT.Player('p'+i,{videoId:v,playerVars:pv,
-                events:{
-                  onReady:function(e){ready[i]=true;subs(e.target);
-                    if(i===cur){player=e.target;e.target.setVolume(0);if(want&&want!==v)e.target.loadVideoById(want);else e.target.playVideo();want='';}
-                    else if(cued[i]&&cued[i]!==v){e.target.cueVideoById(cued[i]);}},
-                  onApiChange:function(e){subs(e.target);},
-                  onStateChange:function(e){if(i!==cur||lexiaFlow(e.target,e.data))return;
-                    if(e.data===1){ending=false;var d={};try{d=e.target.getVideoData()||{};}catch(x){}var a=String(d.author||'');
-                      var len=0,now=0;try{len=e.target.getDuration();now=e.target.getCurrentTime()||0;}catch(x){}
-                      who=a;what=d.title;which=d.video_id;var tr=lexiaTrim(a,d.title,len,ends[which]);cut=to=tr.to;from=tr.from;
-                      if(!begun){begun=true;
-                        // Past the channel's logo while the film's picture still covers the screen; told once the film itself plays.
-                        if(now<from-0.3||(to>0&&now>=to-1)){var n=turn;e.target.seekTo(from,true);
-                          setTimeout(function(){try{if(n===turn&&!faded&&!flow&&e.target.getPlayerState()===1)first(e,a,d);}catch(x){}},900);return;}}
-                      if(faded)shown(e,a,d);else first(e,a,d);}
-                    else if(e.data===0)document.title='end';else if(e.data===2&&!ending&&(faded||!begun))document.title='pause';},
-                  onError:function(e){if(i===cur)document.title='e:'+e.data;}
-                }});
-            }
-            // Shown once its first seconds are in (HeroWeb.FLOW_JS).
-            function first(e,a,d){lexiaReady(e.target,function(){shown(e,a,d);});}
-            function shown(e,a,d){document.title='p|'+a.replace(/\|/g,' ')+'|'+String(d.title||'');if(!faded){faded=true;fadeTo(100,1600);}setTimeout(function(){subs(e.target);},400);setTimeout(function(){subs(e.target);},2500);}
-            function onYouTubeIframeAPIReady(){if(want)mk(0,want,0);else mk(0,'${jsId(id)}',$start);}
-            // Subtitles: the trailer's own Turkish ones, else another language's translated to Turkish (HeroWeb.SUBS_JS).
-            // A Turkish-dubbed trailer: no subtitles at all (noSubs, set by the app for each trailer).
-            var noSubs=${currentTrailerDubbed()};
-            ${HeroWeb.SUBS_JS}
-            // YouTube's words hidden inside its own frame, and where its end screen starts.
-            ${TubeInside.PAGE_JS}
-            sharp('${HeroWeb.asked(maxHeight)}');
-            // It does not come fast enough: the film's picture covers it ("w") until it goes on ("c").
-            ${HeroWeb.FLOW_JS}
-            function flSay(m){document.title=m;}
-            function flUp(){fadeTo(aim,600);}
-            function subs(pl){lexiaSubs(pl,!noSubs&&(!inside||tubeSubs));}
-            // Both players' boxes fit the screen while captions show (HeroWeb.SUBS_JS `fit`).
-            function lexiaBoxes(){return [document.getElementById('w0'),document.getElementById('w1')];}
-            var aim=100;
-            function fadeTo(t,ms){clearInterval(fading);aim=t;var p=player;if(!p||!p.setVolume)return;var v=0;try{v=p.getVolume();}catch(x){}
-              var n=Math.max(1,Math.round(ms/50)),d=(t-v)/n,k=0;
-              fading=setInterval(function(){k++;v+=d;try{p.setVolume(Math.max(0,Math.min(100,Math.round(v))));}catch(x){}if(k>=n)clearInterval(fading);},50);}
-            // Paused while nothing comes, YouTube goes on telling that it waits (3): the viewer's pause is kept in flHeld.
-            function going(){var s=player.getPlayerState();return s===1||(s===3&&!flHeld);}
-            // Yumuşak duraklatma: the sound goes down first, in under a tenth of a second, and comes up again as softly.
-            var hush=null;
-            function hushed(){clearInterval(hush);hush=null;}
-            function pauseNow(){if(!player||flow>1)return;if(flow)lexiaPause(player);else if(going()&&!hush){flHeld=true;clearInterval(fading);
-              var p=player,k=0,v=100;try{v=p.getVolume();}catch(x){}
-              hush=setInterval(function(){k++;try{p.setVolume(Math.round(v*(4-k)/4));}catch(x){}if(k>3){hushed();p.pauseVideo();}},20);}}
-            function playNow(){if(!player||flow||player.getPlayerState()===1)return;flMine=true;flHeld=false;player.playVideo();if(faded)fadeTo(aim,250);}
-            function toggle(){if(!player)return;if(flow||going())pauseNow();else playNow();}
-            // Left (Home, another app) and back: a wait goes on where it was.
-            function rest(){if(!player)return false;if(hush){hushed();player.pauseVideo();return false;}if(flow)flSeq++;else if(!going())return false;player.pauseVideo();return true;}
-            function goOn(){if(!player)return;if(flow>1)flHold(player);else if(flow)flGather(player);else playNow();}
-            function halt(){hushed();lexiaReset(player);if(player)player.stopVideo();}
-            function seek(s){if(!player||flow>1)return;var waits=flow>0,now=lexiaAt(player),t=Math.max(from,now+s);if(to>0)t=Math.min(t,to-1);
-              if(t<flBase||t>now+flAhead(player,now))flBase=t;
-              if(waits){flFree(player);flLoudAgain(player);}
-              if(cut-t>1)heard();
-              flMine=true;lexiaJump(player,t);if(waits)player.playVideo();}
-            // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
-            function place(){return (player&&player.getDuration)?(lexiaAt(player)+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
-            function play(v){hushed();lexiaReset(player);tubeSubs=false;document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
-              if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
-                document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
-                cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
-              else{if(!player){want=v;return;}player.setVolume(0);player.loadVideoById(v);}}
-            function prep(v){var o=1-cur;if(cued[o]===v)return;cued[o]=v;if(!P[o]){mk(o,v,0);}else if(ready[o]){P[o].cueVideoById(v);}}
-            </script></body></html>
-        """.trimIndent()
         webLoaded = true
-        w.loadDataWithBaseURL(Net.OLD_SITE + "/", html, "text/html", "utf-8", null)
+        webHeld = held
+        TrailerWebPage.load(w, key, start, !held && currentTrailerDubbed(), HeroWeb.asked(maxHeight), held)
+        if (held) return
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, 15000)
     }
@@ -2244,6 +2170,8 @@ class TrailerActivity : Activity() {
      * tried, then the YouTube app, both with this very video.
      */
     private var episodeVideo = ""
+    /** The very same trailer on YouTube, when [episodeVideo] is LeXia's own copy of it. */
+    private var episodeSpare = ""
 
     /** Trailers that would not play on this page (neither player): not tried again. */
     private val triedBad = HashSet<String>()
@@ -2254,9 +2182,15 @@ class TrailerActivity : Activity() {
      * does not skip the film (TV, 25 Kasım). False when the film has nothing else to try.
      */
     private fun tryOtherTrailer(): Boolean {
-        if (id == episodeVideo) return false
-        val p = film() ?: return false
         if (done) return false
+        if (id == episodeVideo) {
+            if (episodeSpare.isEmpty()) return false
+            OwnTrailers.failed(id)
+            episodeVideo = episodeSpare
+            episodeSpare = ""
+            return goOnWith(episodeVideo)
+        }
+        val p = film() ?: return false
         triedBad.add(id)
         if (fromAddon(p)) {
             addonBad.add(id)
@@ -2264,9 +2198,13 @@ class TrailerActivity : Activity() {
         }
         val bad = triedBad + addonBad
         val next = StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad }
-            ?: p.trailers.firstOrNull { it.key !in bad && ID.matches(it.key) && AppleTrailers.open(it.key) }?.key
+            ?: p.trailers.firstOrNull { it.key !in bad && ID.matches(it.key) && OwnTrailers.open(it.key) }?.key
             ?: return false
         if (!ID.matches(next)) return false
+        return goOnWith(next)
+    }
+
+    private fun goOnWith(next: String): Boolean {
         id = next
         shownSource = null
         playing = false
@@ -2811,7 +2749,7 @@ class TrailerActivity : Activity() {
         // Before leaving for the YouTube app: another trailer of the same film.
         if (tryOtherTrailer()) return
         done = true
-        youtube(this, id)
+        if (!OwnTrailers.mine(id)) youtube(this, id)
         finish()
     }
 

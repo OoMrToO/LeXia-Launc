@@ -525,11 +525,11 @@ class DetailActivity : Activity(), Leave.Page {
         }
         if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null &&
             episodeTrailer() == null) trailer.visibility = View.GONE
-        // The remote on "Fragman": the trailer's video address is found now, so it starts at once.
+        // The remote on "Fragman": its trailer is made ready now, if it is not yet, so it starts at once.
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
-            if (f && episodeTrailer() == null) TrailerActivity.warm(this, film)
+            if (f) readyTrailer(true)
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
@@ -913,7 +913,7 @@ class DetailActivity : Activity(), Leave.Page {
         val trailerStyle = introTrailer.onFocusChangeListener
         introTrailer.setOnFocusChangeListener { v, f ->
             trailerStyle?.onFocusChange(v, f)
-            if (f && episodeTrailer() == null) TrailerActivity.warm(this, film)
+            if (f) readyTrailer(true)
         }
         // LeXia's pick for tonight: another one is a press away here too.
         if (intent.getBooleanExtra(SURPRISE, false)) {
@@ -2716,11 +2716,25 @@ class DetailActivity : Activity(), Leave.Page {
         if (!isFinishing && hasWindowFocus() && (!::scroll.isInitialized || scroll.scrollY == 0)) pageTrailer?.start(film.homeTrailer, film)
     }
 
+    /**
+     * "Fragman" opens at once (kullanıcı, 29 Aralık): the page's trailer is made ready a moment after the page stands,
+     * once, and when the remote comes to the button ([atHand]).
+     */
+    private fun readyTrailer(atHand: Boolean) {
+        if (isFinishing || !front || (film.trailer.isEmpty() && film.trailers.isEmpty() && episodeTrailer() == null)) return
+        trailerReadied = true
+        // YouTube's page is heavy: not beside the one playing silently behind this page.
+        ReadyTrailer.ready(this, film, episodeTrailer(), web = atHand && pageTrailer?.active != true)
+    }
+
+    private var trailerReadied = false
+    private val trailerReady = Runnable { if (!trailerReadied) readyTrailer(false) }
+
     /** After five quiet seconds on the page, the silent trailer (Ayarlar › Görünüm › sessiz fragman). */
     private fun queuePageTrailer() {
         if (!::frame.isInitialized || pageTrailer?.active == true) return
         frame.removeCallbacks(trailerSoon)
-        if (prefs.heroTrailer && !Fx.lite && film.trailer.isNotEmpty()) frame.postDelayed(trailerSoon, 5000L)
+        if (prefs.heroTrailer && !Fx.lite && (film.trailer.isNotEmpty() || film.trailers.isNotEmpty())) frame.postDelayed(trailerSoon, 5000L)
     }
 
     private var mood: FilmMood? = null
@@ -2762,6 +2776,8 @@ class DetailActivity : Activity(), Leave.Page {
         if (::frame.isInitialized) frame.removeCallbacks(everyMinute)
         lastAtPause = playback.last(film.key)
         stopPageTrailer()
+        if (::frame.isInitialized) frame.removeCallbacks(trailerReady)
+        ReadyTrailer.leaving()
         leaveMood(now = true)
         back.removeCallbacks(sceneTurn)
         sceneMove?.pause()
@@ -2779,6 +2795,7 @@ class DetailActivity : Activity(), Leave.Page {
         front = true
         sceneMove?.resume()
         queuePageTrailer()
+        if (::frame.isInitialized && !Fx.lite) { frame.removeCallbacks(trailerReady); frame.postDelayed(trailerReady, 2_500) }
         if (::frame.isInitialized) { frame.removeCallbacks(everyMinute); everyMinute.run() }
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         if (looksSeen != Looks.version) {

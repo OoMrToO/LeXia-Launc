@@ -165,7 +165,7 @@ internal object YouTubeStreams {
         fits: (String, Int, Int) -> Boolean = TrailerDecoders::fits
     ): TrailerSource? {
         if (!ID.matches(id)) return null
-        if (AppleTrailers.mine(id)) return AppleTrailers.source(id)
+        if (OwnTrailers.mine(id)) return OwnTrailers.source(id)
         // The same trailer can be wanted at another size (home screen, trailer page) or in HDR.
         val slot = "$id|$maxHeight|$hdr"
         synchronized(cache) {
