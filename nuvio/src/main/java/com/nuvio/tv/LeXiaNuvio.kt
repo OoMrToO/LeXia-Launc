@@ -226,6 +226,8 @@ object LeXiaNuvio {
             // stranger on the network cannot pose as the add-on. Before, every certificate passed.
             okHttpClient(context).newBuilder()
                 .cache(Cache(File(context.cacheDir, "addon_http_cache"), 50L * 1024 * 1024))
+                // An answer without an end cannot fill the TV's memory (29 Aralık).
+                .addInterceptor(LeXiaPluginGuard.sizedLong)
                 .build().also { permissiveClient = it }
         }
     }

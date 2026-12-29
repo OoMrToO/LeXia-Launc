@@ -56,6 +56,7 @@ class PluginRuntime @Inject constructor() {
         .followRedirects(true)
         .followSslRedirects(true)
         .proxy(java.net.Proxy.NO_PROXY)
+        .addNetworkInterceptor(com.nuvio.tv.LeXiaPluginGuard.awayFromHome) // LeXia: not the devices at home
         .dispatcher(okhttp3.Dispatcher(
             java.util.concurrent.Executors.newCachedThreadPool { runnable ->
                 Thread({
@@ -262,6 +263,7 @@ class PluginRuntime @Inject constructor() {
         try {
             quickJs(parentDispatcher) {
                 qjsInstance = this
+                com.nuvio.tv.LeXiaPluginGuard.limit(this, scraperSettings) // LeXia: the engine stops an endless script itself
                 // Define console object - must return null to avoid quickjs conversion issues
                 define("console") {
                         function("log") { args ->

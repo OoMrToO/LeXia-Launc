@@ -48,6 +48,15 @@ class SpeedHintsTest {
         assertNull(answer(MockResponse().setBody(Buffer().write(good.copyOf(good.size / 2)))))
     }
 
+    /** The host said no length: what comes is still measured, or it could fill the TV's disk. */
+    @Test fun aListWithoutAnEndIsLeft() {
+        val huge = ByteArrayOutputStream().also { o ->
+            val noise = java.util.Random(7)
+            ZipOutputStream(o).use { z -> z.putNextEntry(ZipEntry("primary.prof")); z.write(ByteArray(5 shl 20).also { noise.nextBytes(it) }); z.closeEntry() }
+        }.toByteArray()
+        assertNull(answer(MockResponse().setChunkedBody(Buffer().write(huge), 64 * 1024)))
+    }
+
     @Test fun onlyARefusalIsPutDownToTheList() {
         assertTrue(SpeedHints.toBlame(PackageInstaller.STATUS_FAILURE_INVALID))
         assertTrue(SpeedHints.toBlame(PackageInstaller.STATUS_FAILURE))

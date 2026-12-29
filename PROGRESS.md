@@ -65,3 +65,12 @@ Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); he
 
 1. OK tuşu, hatırlanan gecikme ve yükseltme, "Ses tarzı", LeXia Sinema Sesi: bitti. **TV'de henüz denenmedi.**
 2. Salon hissi (filmin türüne göre; konuşma kuru kalır) ve TV'nin sesi kapanınca Türkçe altyazı, açılınca gitmesi: bitti. **TV'de henüz denenmedi.**
+
+## Kapsamlı denetim (29 Aralık, kullanıcı istedi; küçük ve kanıtlı düzeltmeler uygulanır, veri biçimi değişikliği onaya sunulur)
+
+1. **Harita:** `app/` (ana ekran, film, kaynak sayfası, yedek, güncelleme) → `NuvioSearch`/`LeXiaNuvio` (eklenti ve sağlayıcı araması) → `LeXiaPlayerActivity`. 4 TODO var, hepsi dış kaynaklı `MatroskaExtractor.java`'da.
+2. **Güvenlik (bakılan):** `PluginManager`, `PluginRuntime`, `PluginDataStore`, `LeXiaPlaybackSecurity`, `MediaAddonRepository`, `Backup`, `Updater`, `SpeedHints`, `Net`, `AndroidManifest`, WebView sayfaları, `functions/ai.js`, iş akışları. Kırmızı testle kanıtlanıp düzeltilenler: sonsuz dönen sağlayıcı kodu hiç durmuyordu; sağlayıcı kodu modeme/ev aygıtlarına istek atabiliyordu; depo, eklenti, canlı kaynak listesi, altyazı, yedek ve hız listesi indirmelerinde gerçek boy sınırı yoktu; `Net.postText`/`post` bağlantıyı açık bırakıyordu. Açık çıkmayanlar: sağlayıcı adıyla klasör dışına çıkma (testi var), yönlendirmede başlık sızması, güncelleme imzası.
+3. **Performans (bakılan):** `Perf`, `Img`, `Net` önbelleği, `Workers`, sayfa kapanışları, `HeroTrailer`. Yeni darboğaz kanıtlanmadı; optimizasyon yapılmadı.
+4. **Oynatıcı ve kaynak (bakılan):** `LeXiaPlayerActivity`, `LeXiaRescue*`, `SourceMemory`, `MediaPlaybackStore` ve `MediaSourcePickerActivity`'nin akış kısımları. Yeni hata bulunmadı.
+5. **Test:** `LeXiaPluginGuardTest` (gerçek sağlayıcı motoru: `scripts/quickjs_here.py`, `LEXIA_QUICKJS`), `BackupBackTest`, `SpeedHintsTest`, `NetResilienceTest` ekleri.
+6. **Onay gereken:** yedek adresi koddan tek SHA-256 ile çıkıyor; adresi ele geçiren kodu çevrimdışı deneyerek bulabilir. Düzeltmesi yedek biçimini değiştirir. TV'de henüz denenmedi.

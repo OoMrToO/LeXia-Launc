@@ -141,6 +141,8 @@ dependencies {
     testImplementation("androidx.media3:media3-session:1.8.0")
     testImplementation("androidx.media3:media3-effect:1.8.0")
     testImplementation(files("../app/libs/nuvio-libass-release.aar", "../app/libs/lib-decoder-ffmpeg-release.aar"))
+    // The providers' engine, for its limits (LeXiaPluginGuardTest).
+    testImplementation(files("../app/libs/quickjs-kt-android-1.0.5-nuvio.aar"))
     testImplementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
     testImplementation("com.google.guava:guava:33.3.1-android")
 }

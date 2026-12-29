@@ -140,7 +140,7 @@ object LeXiaLiveSources {
             c.connectTimeout = 8_000
             c.readTimeout = 10_000
             c.setRequestProperty("Accept", "application/json")
-            if (c.responseCode in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null
+            if (c.responseCode in 200..299) c.inputStream.use { LeXiaPluginGuard.text(it) } else null
         } finally {
             c.disconnect()
         }

@@ -71,4 +71,23 @@ class BackupBackTest {
         assertEquals(listOf("Dune"), p.watchlist.map { it.title })
         assertEquals(setOf("movie:2"), p.liked.keys)
     }
+
+    /** A backup as [Backup] locks it: [megabytes] of zeros, a few hundred kilobytes once packed. */
+    private fun locked(megabytes: Int): String {
+        val packed = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.GZIPOutputStream(o).use { z -> repeat(megabytes) { z.write(ByteArray(1 shl 20) { '0'.code.toByte() }) } }
+        }.toByteArray()
+        val key = Backup::class.java.getDeclaredMethod("key", String::class.java).apply { isAccessible = true }.invoke(Backup, code) as java.security.Key
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, ByteArray(12)))
+        return android.util.Base64.encodeToString(ByteArray(12) + c.doFinal(packed), android.util.Base64.NO_WRAP)
+    }
+
+    /** Another person's code ("kaynakları al") may hold anything: small on the way, it must not fill the TV's memory. */
+    @Test fun oneThatUnpacksWithoutAnEndIsRefused() {
+        val unlock = Backup::class.java.getDeclaredMethod("unlock", String::class.java, String::class.java).apply { isAccessible = true }
+        assertEquals(3 shl 20, (unlock.invoke(Backup, code, locked(3)) as String).length)
+        // (Its length only: a failure would print all of it.)
+        assertEquals("not opened", null, (unlock.invoke(Backup, code, locked(65)) as String?)?.length)
+    }
 }

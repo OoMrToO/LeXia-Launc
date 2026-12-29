@@ -72,6 +72,9 @@ object Backup {
         return Base64.encodeToString(iv + c.doFinal(packed), Base64.NO_WRAP)
     }
 
+    /** A whole backup unpacked is a few megabytes; another person's code may hold anything (29 Aralık). */
+    private const val MAX_BYTES = 32 * 1024 * 1024
+
     /** Older backups were not packed; both are read. */
     private fun unlock(code: String, blob: String): String? = try {
         val all = Base64.decode(blob.trim(), Base64.NO_WRAP)
@@ -79,7 +82,7 @@ object Backup {
         c.init(Cipher.DECRYPT_MODE, key(code), GCMParameterSpec(128, all.copyOfRange(0, 12)))
         val plain = c.doFinal(all.copyOfRange(12, all.size))
         val gzip = plain.size > 2 && plain[0] == 0x1f.toByte() && plain[1] == 0x8b.toByte()
-        val bytes = if (gzip) GZIPInputStream(ByteArrayInputStream(plain)).use { it.readBytes() } else plain
+        val bytes = if (gzip) GZIPInputStream(ByteArrayInputStream(plain)).use { Net.readCapped(it, MAX_BYTES) } else plain
         String(bytes, Charsets.UTF_8)
     } catch (e: Exception) {
         null
