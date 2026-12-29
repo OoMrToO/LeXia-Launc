@@ -115,7 +115,7 @@ class AppleTrailersTest {
         }
     }
 
-    @Test fun whatSpeaksTurkishGoesFirstAndTheSilentOneLast() {
+    @Test fun whatSpeaksTurkishGoesFirst() {
         fun of(language: String, name: String): List<String> {
             AppleTrailers.clearForTests()
             DailyTrailers.clearForTests()
@@ -126,8 +126,12 @@ class AppleTrailersTest {
         assertEquals(listOf("LXA", "LXD"), of("tr", DailyTrailers.SUB))
         // Somebody's Turkish before LeXia's own.
         assertEquals(listOf("LXD", "LXA"), of("en", DailyTrailers.SUB))
-        assertEquals(listOf("LXA", "LXD"), of("en", DailyTrailers.ORIGINAL))
-        assertEquals(listOf("LXD", "LXA"), of("", DailyTrailers.ORIGINAL))
+    }
+
+    /** 29 Aralık: there was nothing to read in it, while the film's YouTube trailer had words LeXia puts into Turkish. */
+    @Test fun oneInItsOwnLanguageWithNothingToReadIsNotTaken() {
+        val p = Pick.from(json(u = null).put("apple_sub", sub("")))
+        assertEquals(listOf("abcdefghijk", "lmnopqrstuv"), p.trailers.map { it.key })
     }
 
     @Test fun withoutTurkishSoundTheOneItWasMadeInIsKept() {

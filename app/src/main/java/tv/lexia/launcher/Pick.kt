@@ -186,7 +186,7 @@ class Pick(
         return trailers.firstOrNull { v ->
             val l = v.label.lowercase(tr)
             "dubla" in l && "altyaz" !in l && v.key.isNotBlank() && OwnTrailers.open(v.key)
-        }?.key ?: trailer
+        }?.key ?: trailer.takeIf { OwnTrailers.open(it) } ?: trailers.firstOrNull { OwnTrailers.open(it.key) }?.key ?: trailer
     }
 
     /** The key everything about this title is kept under: its picture's, or the one it was first kept under ([TitleIds]). */

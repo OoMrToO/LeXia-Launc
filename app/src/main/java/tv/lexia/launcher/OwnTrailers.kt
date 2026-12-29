@@ -16,15 +16,29 @@ internal object OwnTrailers {
     /** Goes up when a title got one more ([Pick.trailers]). */
     val version: Int get() = DailyTrailers.version + ChannelTrailers.version
 
-    /** [key] may be played now: a YouTube video, or one of these that did not just fail. */
-    fun open(key: String): Boolean = AppleTrailers.open(key) && DailyTrailers.open(key) && ChannelTrailers.open(key)
+    /**
+     * YouTube's videos that are gone, or closed to Türkiye or to every app (29 Aralık: "FROM", "Lioness"), and until when
+     * they are passed over: found out where one was tried first, a preview most of the time, so "Fragman" does not wait for it.
+     */
+    private val shut = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val SHUT_MS = 24 * 60 * 60_000L
+
+    /** YouTube's player gave [error] for [key]. Only what does not pass by itself is kept (100: gone; 101, 150: closed). */
+    fun refused(key: String, error: String) {
+        if (error !in setOf("100", "101", "150") || mine(key)) return
+        if (shut.size > 300) shut.clear()
+        shut[key] = System.currentTimeMillis() + SHUT_MS
+    }
+
+    /** [key] may be played now: a YouTube video that opens here, or one of these that did not just fail. */
+    fun open(key: String): Boolean = (shut[key] ?: 0L) < System.currentTimeMillis() && AppleTrailers.open(key) && DailyTrailers.open(key) && ChannelTrailers.open(key)
 
     /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
     fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
 
     /**
      * The title's [given] trailers with LeXia's own before YouTube's: spoken in Turkish first, then with somebody's
-     * Turkish to read, then with LeXia's own, one with nothing to read last. Those that would read the same are numbered.
+     * Turkish to read, then with LeXia's own. Those that would read the same are numbered.
      */
     fun order(kind: String, id: Int, given: List<Video>): List<Video> {
         val daily = DailyTrailers.of(kind, id) + ChannelTrailers.of(kind, id)
@@ -37,12 +51,11 @@ internal object OwnTrailers {
 
     /** A coming episode's own stands before everything. */
     private fun rank(v: Video): Int = when {
-        AppleTrailers.mine(v.key) -> if (AppleTrailers.silent(v.key)) 6 else when (AppleTrailers.words(v.key)) { "" -> 1; "tr" -> 2; else -> 4 }
+        AppleTrailers.mine(v.key) -> when (AppleTrailers.words(v.key)) { "" -> 1; "tr" -> 2; else -> 4 }
         !DailyTrailers.mine(v.key) -> if (v.label.startsWith("1. ")) 3 else 0
         else -> when (NUMBER.replace(v.label, "")) {
             DailyTrailers.DUB -> 1
             DailyTrailers.SUB, DailyTrailers.OWN -> 3
-            DailyTrailers.ORIGINAL -> 5
             else -> 0
         }
     }
@@ -75,6 +88,8 @@ internal object OwnTrailers {
         AppleTrailers.played(key)
         DailyTrailers.played(key)
     }
+
+    internal fun clearForTests() = shut.clear()
 
     /** What the player is given: the one size wanted out of a list of them ([AppleTrailers.trim]), or the one file there is. */
     @UnstableApi

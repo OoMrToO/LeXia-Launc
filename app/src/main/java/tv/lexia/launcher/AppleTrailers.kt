@@ -17,8 +17,9 @@ import org.json.JSONObject
  * Trailers that speak Turkish on Apple TV, in 1080p or 4K and often with 5.1 sound (kullanıcı, 28 Aralık: "Türkçeyi
  * Apple TV'den al, yabancıları YouTube'dan"). The day's list has them beside the film's YouTube trailers (pick.json
  * "apple", scripts/apple_trailers.py). Since 29 Aralık those in their own language too
- * ("apple_sub", series as well), with LeXia's own Turkish lines ([OwnWords]). Here such a one is the title's first trailer, under a key of LeXia's own shaped
- * as YouTube's, so every page plays it as any other; one that does not open gives way to the film's YouTube trailers.
+ * ("apple_sub", series as well), when there is a text of it, with LeXia's own Turkish lines ([OwnWords]); without one the
+ * film's YouTube trailer plays. Here such a one is the title's first trailer, under a key of LeXia's own shaped as
+ * YouTube's, so every page plays it as any other; one that does not open gives way to the film's YouTube trailers.
  */
 internal object AppleTrailers {
     private val KEY = Regex("^LXA\\d{8}$")
@@ -28,7 +29,7 @@ internal object AppleTrailers {
     private const val OFF_MS = 30 * 60_000L
     private const val SERIES = 90_000_000
 
-    /** [foreign]: not in Turkish; [words]: the language it was written down in ("tr": Apple's own Turkish), "" when it was not. */
+    /** [foreign]: not in Turkish; [words]: the language it was written down in ("tr": Apple's own Turkish), "" when it is in Turkish. */
     internal class Told(val address: String, val width: Int, val foreign: Boolean = false, val words: String = "")
 
     /** Key -> what the day's list told of it. */
@@ -50,11 +51,8 @@ internal object AppleTrailers {
     /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
     fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
 
-    /** What it was written down in; "" for one that speaks Turkish, or has no text. */
+    /** What it was written down in; "" for one that speaks Turkish. */
     fun words(key: String): String = known[key]?.words.orEmpty()
-
-    /** It speaks its own language and there is nothing to read. */
-    fun silent(key: String): Boolean = known[key]?.let { it.foreign && it.words.isEmpty() } == true
 
     /** The title's [trailers] with the one [o] (pick.json "apple", "apple_sub") tells of before them. */
     fun with(kind: String, id: Int, o: JSONObject?, trailers: List<Video>, turkishMade: Boolean): List<Video> {
@@ -63,11 +61,12 @@ internal object AppleTrailers {
         // A film and a series may have the same number.
         val key = "LXA" + (if (kind == "tv") SERIES + id else id).toString().padStart(8, '0')
         val address = o?.optString("u").orEmpty()
-        if (address.isNotEmpty() && ADDRESS.matches(address)) known[key] =
-            Told(address, o!!.optInt("w"), o.has("s"), o.optString("l").takeIf { it.length in 2..5 }.orEmpty())
+        val words = o?.optString("l")?.takeIf { it.length in 2..5 }.orEmpty()
+        // In its own language with nothing to read: YouTube's, whose words LeXia puts into Turkish, plays instead.
+        if (address.isNotEmpty() && ADDRESS.matches(address) && (!o!!.has("s") || words.isNotEmpty())) known[key] =
+            Told(address, o.optInt("w"), o.has("s"), words)
         if (!known.containsKey(key)) return rest
         val name = when {
-            silent(key) -> DailyTrailers.ORIGINAL
             words(key).isNotEmpty() -> DailyTrailers.SUB
             turkishMade -> DailyTrailers.OWN
             else -> DailyTrailers.DUB

@@ -45,6 +45,8 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
     var onPlaying: ((String) -> Unit)? = null
     var onEnd: (() -> Unit)? = null
     var onError: (() -> Unit)? = null
+    /** The trailer asked for last. */
+    private var playing = ""
 
     /** It stuck (true: YouTube's player is not to be seen) and goes on where it was (false). */
     var onWait: ((Boolean) -> Unit)? = null
@@ -132,7 +134,10 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
                     t == "w" -> onWait?.invoke(true)
                     t == "c" -> onWait?.invoke(false)
                     t == "end" -> onEnd?.invoke()
-                    t.startsWith("e:") -> onError?.invoke()
+                    t.startsWith("e:") -> {
+                        OwnTrailers.refused(playing, t.substring(2))
+                        onError?.invoke()
+                    }
                 }
             }
         }
@@ -184,6 +189,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         val w = ensure() ?: return false
         val key = id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }.take(64)
         at = startSec
+        playing = key
         quality = ""
         coming = false
         w.animate().cancel()

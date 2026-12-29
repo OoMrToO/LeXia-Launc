@@ -4,12 +4,14 @@ TMDB lists what was put on YouTube, not whether it still plays: some are closed 
 upright telephone videos (28 Aralık: 4 of the day's 291 films opened with one that does not play, 2 with an upright
 one, though each had others). Such a one goes behind the film's others; one that is not there any more is taken off
 their list ([sweep]). YouTube's `oembed` answers both, without a key: refused = does not play, its shape = the picture's.
+It says nothing of a video that is closed to a country ("The Apothecary Diaries", 29 Aralık): its own page does ([here]).
 
 Films with no Turkish trailer on TMDB (162 of those 291; kullanıcı, 28 Aralık: "olur, ekle") are searched for on YouTube:
 only the distributors' and platforms' own Turkish pages, only when the video's name is this very film's.
 """
 import concurrent.futures
 import datetime
+import gzip
 import json
 import os
 import re
@@ -26,8 +28,12 @@ import episode_trailers as et  # noqa: E402
 PICK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pick.json")
 MEMORY = os.path.join(os.path.dirname(PICK), "film_trailers.json")
 GOOD, UPRIGHT, CLOSED, GONE = 0, 1, 2, 3
-# Searches a day, seconds between them, and days until a film without one is asked about again.
-A_DAY, PAUSE, AGAIN = 20, 3, 14
+# Searches a day, seconds between them, and days until a film without one is asked about again; days it holds whether a video
+# is open in Türkiye.
+A_DAY, PAUSE, AGAIN, OPEN = 20, 3, 14, 30
+# Trailers with nothing to read, and the same film's with words LeXia can put into Turkish. Seen in YouTube's own player on
+# 29 Aralık (23 of the day's 198 had none, these four had such another); it tells that to no server, so they stand here.
+READ = {"iFN9DouWuYY": "lmojk6mH6yw", "nufP15iN4GE": "HVCAewLf6e8", "MXmGxRfC014": "ymTlXvI9AEU", "9KEDnfuXOVA": "FG0H1JJLBeo"}
 
 
 def look(video):
@@ -44,6 +50,25 @@ def look(video):
         return GOOD
 
 
+def page(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "LeXia", "Referer": "https://lexia-tv.pages.dev/", "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read()
+        return (gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw).decode("utf-8", "replace")
+
+
+def here(video, get=page):
+    """[video] is open in Türkiye. Looked at closer only when the player refuses it where this runs: open there alone (the
+    distributors' own Turkish ones), it is good; closed to Türkiye too, it is not. None: not told this time."""
+    try:
+        if not re.search(r'previewPlayabilityStatus\\?":\{\\?"status\\?":\\?"UNPLAYABLE', get("https://www.youtube.com/embed/" + video)):
+            return True
+        m = re.search(r'itemprop="regionsAllowed" content="([^"]*)"', get("https://www.youtube.com/watch?v=" + video))
+        return "TR" in m.group(1).split(",") if m else None
+    except Exception:
+        return None
+
+
 def titles(d):
     """Every film and series in the list that has trailers, wherever it stands."""
     if isinstance(d, dict):
@@ -56,17 +81,38 @@ def titles(d):
             yield from titles(v)
 
 
-def order(d, look=look):
-    """Puts the main trailers right in [d]; the names of those it changed."""
+def order(d, look=look, here=here, memory=None, today=None):
+    """Puts the main trailers right in [d]; the names of those it changed. [memory] ("open": {video: [day, open here]}) keeps
+    for [OPEN] days whether a video is open in Türkiye: only the new ones are asked about."""
     all_of = list(titles(d))
+    kept = (memory if memory is not None else {}).setdefault("open", {})
+    day = today or datetime.date.today()
+    old = (day - datetime.timedelta(days=OPEN)).isoformat()
+
+    def seen(video):
+        how = look(video)
+        if how != GOOD:
+            return how
+        if kept.get(video, [""])[0] <= old:
+            is_open = here(video)
+            if is_open is None:
+                return GOOD
+            kept[video] = [day.isoformat(), int(is_open)]
+        return GOOD if kept[video][1] else CLOSED
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         mains = sorted({x["trailer"] for x in all_of})
-        known = dict(zip(mains, pool.map(look, mains)))
+        known = dict(zip(mains, pool.map(seen, mains)))
         rest = sorted({t["k"] for x in all_of if known[x["trailer"]] != GOOD for t in x["trailers"]} - known.keys())
-        known.update(zip(rest, pool.map(look, rest)))
+        known.update(zip(rest, pool.map(seen, rest)))
+    for k in [k for k in kept if k not in known]:
+        del kept[k]
     changed = {}
     for x in all_of:
         if known[x["trailer"]] == GOOD:
+            other = READ.get(x["trailer"])
+            if any(t["k"] == other for t in x["trailers"]):
+                x["trailers"] = pick.numbered(sorted((dict(t) for t in x["trailers"]), key=lambda t: t["k"] != other))
+                x["trailer"] = changed[x["title"]] = other
             continue
         best = sorted(x["trailers"], key=lambda t: known[t["k"]])
         if known[best[0]["k"]] < known[x["trailer"]]:
@@ -189,9 +235,9 @@ def main():
     except (OSError, ValueError):
         memory = {}
     filled = fill(d, datetime.date.today(), memory)
+    changed = order(d, memory=memory)
     with open(MEMORY, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, separators=(",", ":"))
-    changed = order(d)
     print(f"{len(changed)} yapımın ana fragmanı değişti", *(f"  {t}: {k}" for t, k in changed.items()), sep="\n")
     swept = sweep(d)
     print(f"{swept} fragman artık YouTube'da yok")

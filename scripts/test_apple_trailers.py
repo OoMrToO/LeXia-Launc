@@ -115,6 +115,26 @@ class FillTest(unittest.TestCase):
         # Known already: only that the address still answers is looked at.
         self.assertEqual([ADDRESS], self.asked)
 
+    def test_a_new_films_is_asked_about_every_day_until_there_is_a_turkish_one(self):
+        # 29 Aralık: "yeni yapımları nasıl takip edicek": an answer of "none" held a week for a film whose trailers were still coming.
+        kept = lambda days, **more: {"day": (TODAY - datetime.timedelta(days=days)).isoformat(), "v": at.VERSION, **more}
+        new, old = film(release="2027-01-15"), film(release="1986-05-16")
+        self.assertTrue(at.due(new, kept(1), TODAY))
+        self.assertFalse(at.due(new, kept(0), TODAY), "once a day")
+        self.assertTrue(at.due(new, kept(1, u=ADDRESS, w=1912, s=1, t=""), TODAY), "in its own language, nothing to read")
+        self.assertFalse(at.due(new, kept(1, u=ADDRESS, w=1912), TODAY))
+        self.assertFalse(at.due(new, kept(1, u=ADDRESS, w=1912, s=1, t=self.WORDS), TODAY))
+        self.assertFalse(at.due(old, kept(1), TODAY))
+        self.assertTrue(at.due(old, kept(7), TODAY))
+        self.assertTrue(at.due(film(release="2019-01-01", season_new=True), kept(1), TODAY))
+
+    def test_one_asked_again_in_vain_plays_on(self):
+        old = {"tt0092099": {"day": "2026-12-01", "v": at.VERSION, "u": ADDRESS, "w": 1912}}
+        d, memory = {"films": [film()]}, {k: dict(v) for k, v in old.items()}
+        self.fill(d, memory, {"/movie/": OSError("ağ")}, {"play-edge": listing(1912, sound("tr"))})
+        self.assertEqual({"u": ADDRESS, "w": 1912}, d["films"][0]["apple"])
+        self.assertEqual(old, memory)
+
     def test_when_wikidata_does_not_answer_what_is_kept_still_plays(self):
         # 29 Aralık: "429 Too many requests" ended the whole step; that day no film would have had its trailer from Apple.
         def busy(_):
