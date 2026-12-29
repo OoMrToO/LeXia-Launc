@@ -461,7 +461,7 @@ class TrailerActivity : Activity() {
     private var countdown: Runnable? = null
 
     private val skipEnd = Runnable { skipSum = 0 }
-    /** Nothing played after this long: the YouTube app takes over (or the next trailer). */
+    /** Nothing played after this long: another trailer takes over, or the page says so ([fallBack]). */
     private val giveUp = Runnable {
         if (!playing) {
             if (nativeMode) giveUpOnNative() else if (!tryOtherTrailer()) { if (list.size > 1) nextTrailer() else fallBack() }
@@ -1371,7 +1371,7 @@ class TrailerActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun ensureWeb(): WebView? {
         web?.let { return it }
-        // Some TVs have no working web view; then the YouTube app it is.
+        // Some TVs have no working web view.
         // The one the film's page made ready, else a new one.
         val ready = ReadyTrailer.takeWeb()
         val w = ready?.view ?: try {
@@ -1387,11 +1387,8 @@ class TrailerActivity : Activity() {
         w.setBackgroundColor(Color.BLACK)
         if (ready == null) TrailerWebPage.dress(w)
         w.webViewClient = object : WebViewClient() {
-            // Links inside the player (YouTube logo, "watch on YouTube") open the YouTube app instead.
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                fallBack()
-                return true
-            }
+            // Links inside the player (YouTube logo, "watch on YouTube") lead nowhere: the trailer stays.
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
 
             // The web engine's own process died (a crash, or the TV took its memory back). Unhandled,
             // Android ends LeXia with it (20 Aralık denetimi): the page makes a new player instead.
@@ -2764,13 +2761,16 @@ class TrailerActivity : Activity() {
         }
     }
 
-    /** Could not be played here: the YouTube app, once, then this screen closes. */
+    /**
+     * Nothing of it plays here: said in a word, and the page behind is there again. Never the YouTube app: it came up over
+     * LeXia all at once (kullanıcı, 29 Aralık). It opens only when the viewer chose it (Ayarlar › Fragmanlar).
+     */
     private fun fallBack() {
         if (done) return
-        // Before leaving for the YouTube app: another trailer of the same film.
+        // Another trailer of the same film first.
         if (tryOtherTrailer()) return
         done = true
-        if (!OwnTrailers.mine(id)) youtube(this, id)
+        Glass.toast(this, "Bu fragman açılamadı")
         finish()
     }
 

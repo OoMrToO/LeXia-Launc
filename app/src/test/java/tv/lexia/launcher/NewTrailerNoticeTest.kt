@@ -47,4 +47,10 @@ class NewTrailerNoticeTest {
         val main = File("src/main/java/tv/lexia/launcher/MainActivity.kt").readText()
         assertEquals(emptyList<String>(), Regex("TrailerActivity\\.open\\(this, \\w+\\.video.*").findAll(main).map { it.value }.toList())
     }
+
+    @Test fun theYouTubeAppOpensOnlyWhenItWasChosen() {
+        val page = File("src/main/java/tv/lexia/launcher/TrailerActivity.kt").readText()
+        // In `open`, under the setting; the page itself never leaves for it.
+        assertEquals(listOf("youtube(a, id)"), Regex("(?<!fun )\\byoutube\\([^)]*\\)").findAll(page).map { it.value }.toList())
+    }
 }
