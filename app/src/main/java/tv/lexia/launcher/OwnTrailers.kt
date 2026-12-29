@@ -18,7 +18,7 @@ internal object OwnTrailers {
 
     /**
      * YouTube's videos that are gone, or closed to Türkiye or to every app (29 Aralık: "FROM", "Lioness"), and until when
-     * they are passed over: found out where one was tried first, a preview most of the time, so "Fragman" does not wait for it.
+     * they go behind the film's others: found out where one was tried first, a preview most of the time, so "Fragman" does not wait for it.
      */
     private val shut = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val SHUT_MS = 24 * 60 * 60_000L

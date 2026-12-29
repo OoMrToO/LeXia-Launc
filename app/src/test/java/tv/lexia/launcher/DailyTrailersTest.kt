@@ -218,6 +218,7 @@ class DailyTrailersTest {
         // With nothing better it is tried all the same.
         OwnTrailers.refused("abcdefghijk", "100")
         assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
+        assertEquals("lmnopqrstuv", StreailerTrailers.spare(p, setOf("abcdefghijk")))
         OwnTrailers.clearForTests()
         OwnTrailers.refused("abcdefghijk", "101")
         assertEquals("lmnopqrstuv", p.homeTrailer)

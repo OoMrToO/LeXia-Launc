@@ -34,7 +34,10 @@ class SpareTrailerTest {
     private val blocked = YouTubeStreams::class.java.getDeclaredField("blockedUntil").apply { isAccessible = true }
 
     /** YouTube gives no direct streams (as on the TV): its embedded player is used. */
-    @Before fun embedded() = blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
+    @Before fun embedded() {
+        blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
+        OwnTrailers.clearForTests()
+    }
     @After fun tearDown() = blocked.setLong(YouTubeStreams, 0L)
 
     private fun settle() = repeat(20) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)) }
