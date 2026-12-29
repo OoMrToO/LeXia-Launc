@@ -972,6 +972,7 @@ class TrailerActivity : Activity() {
         var wanted = id
         val mine = ++findGeneration
         pendingStart = startSec
+        ReadyTrailer.sound(this)
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
         val f = film()
@@ -1225,6 +1226,7 @@ class TrailerActivity : Activity() {
         volumeFade?.cancel()
         endFading = false
         player.volume = 0f
+        ReadyTrailer.begin(film(), source)
         // Past the channel's own logo (Box Office Türkiye).
         val from = maxOf(startSec * 1000L, TrailerTrim.start(source.channel, source.title))
         if (!ready) {

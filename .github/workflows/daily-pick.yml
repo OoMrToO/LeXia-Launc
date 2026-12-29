@@ -94,6 +94,11 @@ jobs:
           done
           python3 -m venv ~/hear && ~/hear/bin/pip install -q faster-whisper==1.2.1 ctranslate2==4.9.5
           ~/hear/bin/python scripts/trailer_words.py 18 ~/speech
+      # How loud each trailer is, listened to once (kullanıcı, 29 Aralık: "Eşit ses"): the TV is told a number and evens them out.
+      - if: steps.day.outputs.needed == 'true'
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; } || true
+          python3 scripts/trailer_loudness.py 10 || echo "::warning::Fragmanların sesi ölçülemedi; geldikleri gibi çalar."
       # The best-known titles for "Rakamla arama" (weekly; the other days it stops at once).
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/names.py || echo "::warning::Ad listesi alınamadı; eskisi kalır."
@@ -111,7 +116,7 @@ jobs:
           git add names.json 2>/dev/null || true
           git add film_trailers.json apple_trailers.json 2>/dev/null || true
           git add trailer_ends.json 2>/dev/null || true
-          git add trailer_words.json 2>/dev/null || true
+          git add trailer_words.json trailer_loudness.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
           # Where it wrote the same file (a trailer that came meanwhile, trailers.yml) the day's list goes ahead.

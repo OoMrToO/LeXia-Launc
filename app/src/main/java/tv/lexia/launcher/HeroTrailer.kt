@@ -555,7 +555,7 @@ internal class HeroTrailer(
         private const val SOUND_LEVEL = 0.7f
 
         /** The sound behind a page: softer than on the trailer's own page, and as loud for every trailer. */
-        internal fun loud(source: TrailerSource?): Float = SOUND_LEVEL * (source?.level ?: 1f)
+        internal fun loud(source: TrailerSource?): Float = (SOUND_LEVEL * (source?.level ?: 1f) * Math.pow(10.0, (source?.lift ?: 0) / 20.0).toFloat()).coerceAtMost(1f)
 
         /** Behind a page: as sharp as LeXia's own pages are drawn. */
         private const val PAGE_HEIGHT = 1080

@@ -61,7 +61,7 @@ internal object OwnTrailers {
         DailyTrailers.mine(key) -> DailyTrailers.source(key)
         ChannelTrailers.mine(key) -> ChannelTrailers.source(key)
         else -> AppleTrailers.source(key)
-    }
+    }?.let { TrailerLoudness.told(key, it) }
 
     /** It did not open. */
     fun failed(key: String) {
