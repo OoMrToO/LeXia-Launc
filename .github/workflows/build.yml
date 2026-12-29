@@ -9,6 +9,7 @@ on:
       - ".gitignore"
       - "pick.json"
       - "trailer_words.json"
+      - "trailer_loudness.json"
       - "docs/**"
       - "scripts/pick.py"
       - ".github/workflows/daily-pick.yml"

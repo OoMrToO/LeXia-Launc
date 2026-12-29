@@ -235,6 +235,8 @@ class MediaSourcePickerActivity : Activity() {
     private var researchedFor = ""
     /** The next search asks the add-ons again: joined to the last one, it brought the same dead addresses back (28 Aralık). */
     private var askAnew = false
+    /** Why a source would not open while the search still ran: once it is over and nothing else came, looked for again ([settled]). */
+    private var againWhy = ""
 
     /** The favourite provider (Ayarlar › Oynatma) this search keeps to; "" for none. */
     private val favoriteId: String get() = if (skipFavorite) "" else prefs.favSource
@@ -1264,6 +1266,7 @@ class MediaSourcePickerActivity : Activity() {
         failedThere?.let { (url, why) -> failed[url] = why; lastFailure = why }
         failedThere = null
         lastFailedFile = null
+        againWhy = ""
         autoRetries = 0
         resumeChain = false
         focusedUrl = ""
@@ -1622,7 +1625,20 @@ class MediaSourcePickerActivity : Activity() {
         val key = mediaKey
         val old = HashSet(oldAddresses)
         worker.submit { memory.keep(key, found, old) }
+        val why = againWhy
+        againWhy = ""
+        // The search ended with nothing but what would not open.
+        if (why.isNotEmpty() && playing == null && researchedFor != mediaKey && found.all { it.url in failed }) { lookAgain(why); return }
         if (auto != Auto.NO) playBestNow()
+    }
+
+    /** Every source is asked again, once per film: fresh addresses in place of the ones that went stale. */
+    private fun lookAgain(why: String) {
+        researchedFor = mediaKey
+        val again = rerun ?: return
+        askAnew = true
+        again()
+        status.text = "$why  ·  Kaynaklar yeniden aranıyor…"
     }
 
     private fun updateStatus() {
@@ -2448,14 +2464,8 @@ class MediaSourcePickerActivity : Activity() {
                 // 13 Aralık: one source was left, "kaynak çıkmıyor"): the sources are looked for again,
                 // fresh addresses in place of the ones that went stale; the page then works as on
                 // opening (the best one may start by itself). Once per film, with the connection up.
-                if (next == null && !waitMore && !searching && why.tryAnother && researchedFor != mediaKey) {
-                    researchedFor = mediaKey
-                    val again = rerun
-                    if (again != null) {
-                        askAnew = true
-                        again()
-                        status.text = "${why.text}  ·  Kaynaklar yeniden aranıyor…"
-                    }
+                if (next == null && why.tryAnother && researchedFor != mediaKey) {
+                    if (searching) againWhy = why.text else lookAgain(why.text)
                 }
             }
             PlayerActivity.RESULT_NEXT -> {
