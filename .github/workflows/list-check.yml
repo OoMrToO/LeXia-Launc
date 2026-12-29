@@ -10,11 +10,7 @@ on:
       - "scripts/facts.py"
       - "scripts/episode_trailers.py"
       - "scripts/film_trailers.py"
-      - "scripts/apple_trailers.py"
-      - "scripts/dailymotion_trailers.py"
-      - "scripts/trailer_ends.py"
       - "scripts/channel_trailers.py"
-      - "scripts/trailer_words.py"
       - "scripts/trailer_loudness.py"
       - ".github/workflows/list-check.yml"
 
@@ -35,15 +31,10 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       - run: python3 scripts/film_trailers.py
-      - run: python3 scripts/apple_trailers.py
+      - run: python3 scripts/channel_trailers.py
       - run: |
           command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; } || true
-          python3 scripts/dailymotion_trailers.py
-        env:
-          TMDB_KEY: ${{ secrets.TMDB_KEY }}
-      - run: python3 scripts/channel_trailers.py
-      - run: python3 scripts/trailer_words.py
-      - run: python3 scripts/trailer_loudness.py 3
+          python3 scripts/trailer_loudness.py 3
   list:
     runs-on: ubuntu-latest
     steps:

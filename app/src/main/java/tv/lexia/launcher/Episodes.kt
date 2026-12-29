@@ -61,8 +61,6 @@ object Episodes {
         val lastBacks = HashMap<String, Next>()
         for (i in 0 until a.length()) {
             val e = a.optJSONObject(i) ?: continue
-            // Its trailers in LeXia's own player, for a series the list has no page of.
-            DailyTrailers.tell("tv", e.optInt("id"), e.optJSONArray("dm"))
             // The latest episode that has aired, for "Yeni bölüm çıktı".
             e.optJSONObject("last")?.let { l ->
                 val date = l.optString("date")

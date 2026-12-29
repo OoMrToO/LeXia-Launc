@@ -22,8 +22,6 @@ class ChannelTrailersTest {
 
     @Before fun ready() {
         ChannelTrailers.clearForTests()
-        DailyTrailers.clearForTests()
-        AppleTrailers.clearForTests()
     }
 
     @After fun restore() {
@@ -66,5 +64,15 @@ class ChannelTrailersTest {
 
     @Test fun onlyTheChannelsOwnServersAreTaken() {
         for (u in listOf("", "http://$file", "https://example.com/a_1920x1080.mp4", "$file?x=1", file.replace("1080p", "720p"))) assertEquals(u, "", ChannelTrailers.key(u))
+    }
+
+    @Test fun nobodyElsesTrailerIsAskedFor() {
+        // kullanıcı, 29 Aralık: "Dailymotion ve Apple'ı kaldır, eski sistemimi geri getir": what an older list says of them is passed over.
+        val p = Pick.from(JSONObject().put("title", "Saplantı").put("id", 744).put("type", "movie").put("trailer", "abcdefghijk")
+            .put("trailers", JSONArray().put(JSONObject().put("k", "abcdefghijk").put("n", "Orijinal fragman")))
+            .put("dm", JSONArray().put(JSONObject().put("k", "xaaaaa1").put("n", "Türkçe altyazılı fragman")))
+            .put("apple", JSONObject().put("u", "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=TR&a=1&id=2").put("w", 1912)))
+        assertEquals(listOf("abcdefghijk"), p.trailers.map { it.key })
+        assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
     }
 }

@@ -50,7 +50,7 @@ internal object ChannelTrailers {
 
     /** Nothing is asked of anyone for it. */
     fun source(key: String): TrailerSource? =
-        if (!open(key)) null else known[key]?.let { TrailerSource(it, null, it.endsWith(".m3u8"), DailyTrailers.NAME, emptyList(), 0, turkishAudio = true) }
+        if (!open(key)) null else known[key]?.let { TrailerSource(it, null, it.endsWith(".m3u8"), "LeXia", emptyList(), 0, turkishAudio = true) }
 
     fun failed(key: String) { if (mine(key)) off[key] = System.currentTimeMillis() + OFF_MS }
 

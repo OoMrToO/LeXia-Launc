@@ -24,9 +24,9 @@ internal object EpisodeTrailers {
      * [season]: a foreign series' (Turkish ones count their episodes from the first season on), else 0.
      * [of]: the same episode as TMDB counts it, with its day when known.
      */
-    class Found(val video: String, val episode: Int, val part: Int, val posted: Long, val season: Int = 0, val of: Episodes.Next? = null, val sharp: String = "", val channel: String = "") {
-        /** What to play: the same trailer where it is sharp and light ([ChannelTrailers], [DailyTrailers]), else YouTube's. */
-        val play: String get() = listOf(channel, sharp).firstOrNull { it.isNotEmpty() && OwnTrailers.open(it) } ?: video
+    class Found(val video: String, val episode: Int, val part: Int, val posted: Long, val season: Int = 0, val of: Episodes.Next? = null, val channel: String = "") {
+        /** What to play: the same trailer where it is sharp and light ([ChannelTrailers]), else YouTube's. */
+        val play: String get() = channel.takeIf { it.isNotEmpty() && OwnTrailers.open(it) } ?: video
         val episodeLabel: String get() = (if (season > 0) "$season. sezon " else "") + "$episode. bölüm"
         val label: String get() = "$episodeLabel " + (if (part > 1) "$part. " else "") + "fragmanı"
     }
@@ -42,9 +42,7 @@ internal object EpisodeTrailers {
             val e = a.optJSONObject(i) ?: continue
             val of = e.optJSONObject("of")?.let { Episodes.Next(it.optString("date"), it.optInt("season"), it.optInt("episode")) }
             val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"), e.optInt("season"), of,
-                e.optString("dm").takeIf { it.isNotEmpty() }?.let { DailyTrailers.key(it) }?.takeIf { DailyTrailers.mine(it) }.orEmpty(),
                 ChannelTrailers.key(e.optString("own")))
-            if (t.sharp.isNotEmpty()) DailyTrailers.over(t.sharp, e.optDouble("dm_end", 0.0))
             if (e.optInt("id") > 0 && t.episode > 0 && ID.matches(t.video)) out[e.optInt("id")] = t
         }
         found = out

@@ -94,7 +94,6 @@ internal object ReadyTrailer {
         worker.execute {
             try {
                 if (episode == null) {
-                    DailyTrailers.lookup(p)
                     if (OwnTrailers.of(p) == null) StreailerTrailers.lookup(p)
                 }
                 val key = episode?.play ?: TrailerActivity.bestTrailer(p)
@@ -207,7 +206,7 @@ internal object ReadyTrailer {
             override fun onPlayerError(error: PlaybackException) {
                 // Nobody asked for it yet: found again when "Fragman" is pressed.
                 if (held?.exo !== exo) return
-                // Under 1080p ([DailyTrailers.look]): the title's next one is opened.
+                // A list that cannot be read: the title's next one is opened.
                 if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED) OwnTrailers.failed(key)
                 letGo()
             }

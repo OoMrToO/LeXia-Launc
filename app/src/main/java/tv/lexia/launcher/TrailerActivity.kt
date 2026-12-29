@@ -151,8 +151,6 @@ class TrailerActivity : Activity() {
                     }
                     open(a, video, p.title)
                 }
-                // Is there a sharp one of the film? Known by the time it is needed.
-                try { DailyTrailers.lookup(film) } catch (_: Exception) {}
             }.apply { isDaemon = true }.start()
         }
 
@@ -174,7 +172,6 @@ class TrailerActivity : Activity() {
             Glass.toast(a, "Fragman aranıyor…")
             Thread {
                 val full = StreailerTrailers.official(known)?.also { Preload.keep(it) } ?: known
-                if (!full.hasTrailer) DailyTrailers.lookup(full)
                 if (!full.hasTrailer) try { StreailerTrailers.lookup(full) } catch (_: Exception) {}
                 a.runOnUiThread {
                     // Another page is open by now, or another film was asked for: nothing comes over it.
@@ -479,7 +476,7 @@ class TrailerActivity : Activity() {
             return@Runnable
         } else if (webHeld) {
             // YouTube's own page stands ready with it.
-            if (nativeAllowed()) nativeFailed()
+            nativeFailed()
             playInWeb(pendingStart)
             return@Runnable
         } else if (!slowOnce) {
@@ -497,7 +494,6 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
-                    OwnTrailers.played(id)
                     handler.removeCallbacks(readySpare)
                     handler.postDelayed(dropSpare, 3_000)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
@@ -960,11 +956,7 @@ class TrailerActivity : Activity() {
             playNative(r.source, startSec, ready = true)
             return
         }
-        // The film's trailer chosen by LeXia, and the day's list does not say whether a sharp one is there: asked first.
-        val film = film()
-        val askDaily = startSec == 0 && film != null && !OwnTrailers.mine(id) && film.key !in switchedFor && id == bestTrailer(film) &&
-            !DailyTrailers.known(film)
-        if (!askDaily && !nativeAllowed()) {
+        if (!nativeAllowed()) {
             handler.removeCallbacks(readySpare)
             playInWeb(startSec)
             return
@@ -972,23 +964,16 @@ class TrailerActivity : Activity() {
         var wanted = id
         val mine = ++findGeneration
         pendingStart = startSec
-        // Only YouTube's page is left if nothing is found: it is made ready meanwhile, and waited for less.
-        val pageNext = askDaily && !nativeAllowed()
-        if (pageNext) {
-            handler.removeCallbacks(readySpare)
-            handler.postDelayed(readySpare, 800)
-        }
         ReadyTrailer.sound(this)
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
         val f = film()
         val askAddon = startSec == 0 && f != null && !OwnTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
             !StreailerTrailers.known(f)
-        handler.postDelayed(nativeTooSlow, if (pageNext) 3_500 else if (OwnTrailers.mine(id)) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
+        handler.postDelayed(nativeTooSlow, if (OwnTrailers.mine(id)) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
         finder.execute {
-            if (askDaily && f != null) DailyTrailers.lookup(f)
-            if (askAddon && f != null || askDaily) {
-                val better = StreailerTrailers.choose(f!!, if (askAddon && OwnTrailers.of(f) == null) StreailerTrailers.lookup(f) else StreailerTrailers.cached(f), addonBad)
+            if (askAddon && f != null) {
+                val better = StreailerTrailers.choose(f, StreailerTrailers.lookup(f), addonBad)
                 if (better != wanted && ID.matches(better)) {
                     val was = wanted
                     wanted = better
@@ -1032,7 +1017,6 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
-        DailyTrailers.forget(id)
         if (!nativeStarted) OwnTrailers.failed(id)
         // It broke off half way (its address went stale, the line dropped): asked for once more, on from there.
         // Another trailer began from its start in its place.

@@ -84,13 +84,13 @@ class ChannelTrailersTest(unittest.TestCase):
         self.assertEqual(0, ct.fill(d, NOW, closed))
         self.assertEqual(KD, d["episode_trailers"][0]["own"])
 
-    def test_a_series_with_nothing_else_gets_its_first_one(self):
+    def test_a_turkish_series_gets_its_first_one(self):
         x = {"type": "tv", "id": 7, "title": "Uzak Şehir", "countries": ["TR"], "trailer": "abcdefghijk", "trailers": [{"k": "abcdefghijk", "n": "Fragman"}]}
-        has = dict(x, id=8, dm=[{"k": "xaaaaa1", "n": "Fragman"}])
-        d = {"series": [x, has]}
+        foreign = dict(x, id=8, countries=["US"])
+        d = {"series": [x, foreign]}
         ct.fill(d, NOW, net(UZAK))
         self.assertEqual([{"u": KD.replace("79_3", "1"), "n": "1. bölüm fragmanı"}], x["own"])
-        self.assertNotIn("own", has)
+        self.assertNotIn("own", foreign)
 
     def test_through_the_day_only_the_new_ones_are_asked_about(self):
         asked = []

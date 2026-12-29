@@ -118,7 +118,7 @@ def fill(d, now, get=get, only_new=False):
     same = {}
     for x in [] if only_new else ft.titles(d):
         x.pop("own", None)
-        if x.get("type") == "tv" and x.get("id") and "TR" in (x.get("countries") or []) and not x.get("dm"):
+        if x.get("type") == "tv" and x.get("id") and "TR" in (x.get("countries") or []):
             same.setdefault(x["id"], []).append(x)
     names = {**{i: xs[0]["title"] for i, xs in same.items()}, **{i: t["title"] for i, t in eps.items()}}
 

@@ -21,7 +21,7 @@ jobs:
   look:
     runs-on: ubuntu-latest
     outputs:
-      new: ${{ steps.look.outputs.new == 'true' || steps.sharp.outputs.new == 'true' || steps.own.outputs.new == 'true' }}
+      new: ${{ steps.look.outputs.new == 'true' || steps.own.outputs.new == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,18 +30,14 @@ jobs:
         run: python3 scripts/episode_trailers.py --yeni
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
-      # The same trailers where they are sharp and light; one that came only now is published too.
-      - id: sharp
-        run: python3 scripts/dailymotion_trailers.py --yeni || echo "::warning::Dailymotion'a bakılamadı; YouTube'dakiler oynar."
-      # And from the channels' own pages (Kanal D, Show TV, atv).
+      # The same trailers from the channels' own pages (Kanal D, Show TV, atv).
       - id: own
         run: python3 scripts/channel_trailers.py --yeni || echo "::warning::Kanalların sayfalarına bakılamadı; YouTube'dakiler oynar."
-      - if: steps.look.outputs.new == 'true' || steps.sharp.outputs.new == 'true' || steps.own.outputs.new == 'true'
+      - if: steps.look.outputs.new == 'true' || steps.own.outputs.new == 'true'
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add pick.json
-          git add trailer_ends.json 2>/dev/null || true
           git commit -m "Yeni bölüm fragmanı"
           # The day's list may have been saved meanwhile: that one stays, and the next look finds the trailer again.
           for i in 1 2 3; do

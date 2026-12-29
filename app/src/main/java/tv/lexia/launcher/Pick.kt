@@ -176,8 +176,6 @@ class Pick(
      */
     val homeTrailer: String get() {
         OwnTrailers.of(this)?.let { return it }
-        // Asked about in the background when the day's list does not say: there next time.
-        DailyTrailers.prefetch(this)
         // The trailer add-on (Streailer) first, as on the trailer page: what it already found is used,
         // and a film it was not asked about yet is asked in the background for next time.
         StreailerTrailers.cached(this)?.let { return StreailerTrailers.choose(this, it) }
@@ -232,7 +230,6 @@ class Pick(
         .put("original_title", originalTitle).put("countries", JSONArray(countries))
         .put("ended", ended).put("added", added).put("season_new", newSeason)
         .put("tmdb", tmdb)
-        .also { o -> AppleTrailers.told(this)?.let { o.put(if (it.has("s")) "apple_sub" else "apple", it) } }
         .also { o -> if (canceled) o.put("canceled", true) }
         .also { o -> based?.let { o.put("based", JSONArray(it)) } }
         .also { o ->
@@ -303,7 +300,6 @@ class Pick(
             val looks = Looks.read(x.optJSONArray("looks"), kind)
             val shown = Looks.choose(own, looks, Taste.known())
             Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
-            DailyTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("dm"))
             ChannelTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("own"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
@@ -336,8 +332,6 @@ class Pick(
                         val n = o.optString("n").take(40)
                         if (k.isEmpty() || !videoLabel.matches(n)) null else Video(k, n)
                     }.distinctBy { it.key }.take(5)
-                }.let { v ->
-                    AppleTrailers.with(kind, x.optInt("id", 0), x.optJSONObject("apple") ?: x.optJSONObject("apple_sub"), v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
                 },
                 strings(x.optJSONArray("free")).map { it.take(40) }.filter { providerName.matches(it) }.take(3),
                 safe(x.optString("imdb_id"), imdbIdPattern),
