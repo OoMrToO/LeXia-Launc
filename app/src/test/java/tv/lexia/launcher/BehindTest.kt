@@ -48,7 +48,11 @@ class BehindTest {
         val url = "https://image.tmdb.org/t/p/$size$path"
         val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE); setHasAlpha(false) }
         val dir = Net.diskCache!!.also { it.mkdirs() }
-        File(dir, url.hashCode().toUInt().toString(16) + "_" + url.length).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Written whole, then named, as [Net] does: the page may be reading that very picture (29 Aralık: "it did not come").
+        val f = File(dir, url.hashCode().toUInt().toString(16) + "_" + url.length)
+        val part = File(dir, f.name + ".part")
+        part.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(part.renameTo(f))
     }
 
     @Before fun setUp() {

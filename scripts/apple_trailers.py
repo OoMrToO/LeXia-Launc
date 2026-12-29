@@ -28,9 +28,10 @@ import film_trailers as ft  # noqa: E402
 
 PICK = ft.PICK
 MEMORY = os.path.join(os.path.dirname(PICK), "apple_trailers.json")
-# Turkey's shop, then America's: some are 4K only there. Days an answer holds; the least width and seconds.
+# Turkey's shop, then America's: some are 4K only there. Days an answer holds ([FRESH] days after its release a title without
+# a Turkish one is asked about daily: its trailers are still coming); the least width and seconds.
 # A page's videos: this many are looked at. A subtitled one may be shorter (a cartoon's: 62 seconds).
-SHOPS, AGAIN, WIDE, LONG = ("tr", "us"), 7, 1800, 90
+SHOPS, AGAIN, FRESH, WIDE, LONG = ("tr", "us"), 7, 60, 1800, 90
 SHORTER, LONGEST, LOOKED = 60, 300, 4
 # What else a page shows under its trailers.
 OTHER = re.compile(r"behind|inside|interview|featurette|sneak|recap|first look|making|clip", re.I)
@@ -171,35 +172,46 @@ def find(film, apple, get):
     return best
 
 
+def due(film, kept, today):
+    """The title is to be asked about today; [kept]: what was answered last. (kullanıcı, 29 Aralık: a new film's sharp trailer
+    is to come by itself once it is out.)"""
+    new = bool(film.get("season_new")) or (film.get("release") or "") > (today - datetime.timedelta(days=FRESH)).isoformat()
+    turkish = "u" in kept and ("s" not in kept or bool(kept.get("t")))
+    days = 1 if new and not turkish else AGAIN
+    return kept.get("v") != VERSION or kept.get("day", "") <= (today - datetime.timedelta(days=days)).isoformat()
+
+
 def fill(d, today, memory, ids=apple_ids, get=fetch):
     """Writes `apple` beside the trailers of the titles in [d]; {title: width}. [memory] (apple_trailers.json) keeps each
-    film's answer a week; a kept address is looked at once more every day, and one that went is not handed out."""
+    film's answer for a while ([due]); a kept address is looked at once more every day, and one that went is not handed out."""
     films = {}
     for x in ft.titles(d):
         x.pop("apple", None)
         if x.get("type") in ("movie", "tv") and re.fullmatch(r"tt\d{7,10}", x.get("imdb_id") or ""):
             films.setdefault(x["imdb_id"], []).append(x)
-    old = (today - datetime.timedelta(days=AGAIN)).isoformat()
     for i in [i for i in memory if i not in films]:
         del memory[i]
-    due = [i for i in films if memory.get(i, {}).get("day", "") <= old or memory[i].get("v") != VERSION]
+    asked = [i for i in films if due(films[i][0], memory.get(i, {}), today)]
     try:
-        known = ids(sorted(due)) if due else {}
+        known = ids(sorted(asked)) if asked else {}
     except (OSError, ValueError) as e:
         # Wikidata has no time now (429, 29 Aralık): what is kept plays on, and the rest is asked the next day.
         print("  Wikidata'ya sorulamadı, eldekiler kalır:", str(e)[:60])
-        films, due, known = {i: x for i, x in films.items() if i in memory}, [], {}
+        films, asked, known = {i: x for i, x in films.items() if i in memory}, [], {}
 
     def one(i):
-        if i in due:
+        kept = {k: memory[i][k] for k in ("u", "w", "s", "t") if k in memory.get(i, {})}
+        if i in asked:
             if i not in known:
                 return i, {}
             try:
                 return i, find(films[i][0], known[i], get)
             except Exception as e:
                 print("  bakılamadı:", films[i][0]["title"], str(e)[:60])
-                return i, None
-        kept = {k: memory[i][k] for k in ("u", "w", "s", "t") if k in memory[i]}
+                if not kept:
+                    return i, None
+                # Asked again tomorrow; what is known of it plays on.
+                again.add(i)
         if not kept:
             return i, {}
         try:
@@ -208,13 +220,13 @@ def fill(d, today, memory, ids=apple_ids, get=fetch):
         except Exception:
             return i, None
 
-    done, subs = {}, []
+    done, subs, again = {}, [], set()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for i, got in pool.map(one, list(films)):
             if got is None:
                 memory.pop(i, None)
                 continue
-            if i in due:
+            if i in asked and i not in again:
                 memory[i] = {"day": today.isoformat(), "v": VERSION, **got}
             for x in films[i] if got else []:
                 if "s" not in got:

@@ -17,24 +17,21 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * Trailers on Dailymotion, on the verified page of a Turkish film magazine, in 1080p or more and most with the Turkish
- * words in the picture (kullanıcı, 29 Aralık: "kasmayacağı kaliteli bişeyler", "YouTube'u en sona atacağız"). They play
- * in LeXia's own player. The day's list has them (pick.json "dm", scripts/dailymotion_trailers.py); a title that is not
- * in it is asked about here, once, in the background, by the same rules. What has nothing Turkish there is looked for on its
- * French sister page (Allociné: "VO", the original sound and no words in the picture), and LeXia writes the Turkish. Under a key of LeXia's own shaped as YouTube's.
+ * Trailers on Dailymotion, on the verified page of a Turkish film magazine, in 1080p or more (kullanıcı, 29 Aralık:
+ * "kasmayacağı kaliteli bişeyler", "YouTube'u en sona atacağız"): dubbed, with the Turkish words in the picture, or Turkey's
+ * own. The others play on YouTube: what a machine wrote of them here was broken. They play in LeXia's own player. The day's
+ * list has them (pick.json "dm", scripts/dailymotion_trailers.py); a title that is not in it is asked about here, once, in
+ * the background, by the same rules: nobody waits for the answer. Under a key of LeXia's own shaped as YouTube's.
  */
 internal object DailyTrailers {
     private const val API = "https://api.dailymotion.com/videos?limit=40" +
-        "&fields=id,title,width,height,duration,created_time,available_formats,tags,detected_language,owner.username"
-    private const val TURKISH_PAGE = "beyazperde"
-    private const val FRENCH_PAGE = "allocine"
+        "&fields=id,title,width,height,duration,created_time,available_formats&owners=beyazperde&search="
     private const val VIDEO = "https://www.dailymotion.com/player/metadata/video/"
     /** LeXia says who it is: to an app that calls itself a browser Dailymotion gives 288p only (29 Aralık). */
     internal const val NAME = "LeXia"
     private val KEY = Regex("^LXD(?=.{8}$)_*x[a-z0-9]{4,7}$")
     private val ID = Regex("^x[a-z0-9]{4,7}$")
     private val ADDRESS = Regex("^https://[a-z0-9.-]+\\.dailymotion\\.com/\\S+$")
-    private val TEXT = Regex("^https://[a-z0-9.-]+\\.dmcdn\\.net/\\S+\\.srt(?:\\?\\S*)?$")
 
     private const val HOUR = 60 * 60_000L
     private const val LIST_MS = 36 * HOUR
@@ -50,8 +47,7 @@ internal object DailyTrailers {
     const val DUB = "Türkçe dublaj fragman"
     const val SUB = "Türkçe altyazılı fragman"
     const val OWN = "Fragman"
-    const val ORIGINAL = "Orijinal fragman"
-    private val RANK = listOf(DUB, SUB, OWN, ORIGINAL)
+    private val RANK = listOf(DUB, SUB, OWN)
 
     private class Answer(val videos: List<Video>, val until: Long, val listed: Boolean)
 
@@ -82,9 +78,6 @@ internal object DailyTrailers {
 
     /** The page at an address, or null; another one in tests. */
     @Volatile internal var fetch: (String) -> String? = ::download
-
-    /** What a title is called in France, "" when not known; another answer in tests. */
-    @Volatile internal var french: (Pick) -> String = TmdbDiscover::french
 
     fun init(ctx: Context) {
         val app = ctx.applicationContext
@@ -159,33 +152,14 @@ internal object DailyTrailers {
         }
     }
 
-    /** [p]'s trailers, asked of both pages; null (or a broken line): not answered. */
+    /** [p]'s trailers, by both its names; null (or a broken line): not answered. */
     private fun find(p: Pick): List<Video>? {
         val all = LinkedHashMap<String, JSONObject>()
-        fun ask(page: String, words: String): Boolean {
-            val list = fetch("$API&owners=$page&search=" + URLEncoder.encode(words, "UTF-8"))?.let { JSONObject(it).optJSONArray("list") } ?: return false
+        for (name in listOf(p.title, p.originalTitle).filter { it.isNotBlank() }.distinct()) {
+            val list = fetch(API + URLEncoder.encode("$name fragman", "UTF-8"))?.let { JSONObject(it).optJSONArray("list") } ?: return null
             for (i in 0 until list.length()) list.optJSONObject(i)?.let { all[it.optString("id")] = it }
-            return true
         }
-        for (name in listOf(p.title, p.originalTitle).filter { it.isNotBlank() }.distinct()) if (!ask(TURKISH_PAGE, "$name fragman")) return null
-        val got = choose(p, all.values)
-        if (got.isNotEmpty() && got[0].label != ORIGINAL || p.countries.firstOrNull().equals("TR", true)) return got
-        val called = try { french(p) } catch (_: Exception) { "" }
-        for (name in listOf(p.originalTitle.ifBlank { p.title }, called).filter { it.isNotBlank() }.distinct())
-            if (!ask(FRENCH_PAGE, "$name bande-annonce")) return null
-        return choose(p, all.values, called, ::heard)
-    }
-
-    /**
-     * The video [id] opens, and what is said in it is there to be put into Turkish (false: not); null when Dailymotion
-     * gives its picture to no app, or not in 1080p.
-     */
-    private fun heard(id: String): Boolean? {
-        val o = fetch(VIDEO + id)?.let { JSONObject(it) } ?: return null
-        val list = address(o)?.let { fetch(it) } ?: return null
-        if (SIZE.findAll(list).none { it.groupValues[1].toInt() >= 1900 || it.groupValues[2].toInt() >= 1080 }) return null
-        val said = text(o)?.let { fetch(it) } ?: return false
-        return JSONObject(TrailerWords.fromSrt(said)).getJSONArray("events").length() >= 5
+        return choose(p, all.values)
     }
 
     private val asking = HashSet<String>()
@@ -268,64 +242,32 @@ internal object DailyTrailers {
                 p.countries.any { it.equals("TR", true) } -> if (dub || sub) null else OWN
                 dub -> DUB
                 sub -> SUB
-                // Another country's voices are no use here; an original one, LeXia writes what is said.
-                v.optString("detected_language") == "tr" || "Turkish" in strings(v.optJSONArray("tags")) -> null
-                else -> ORIGINAL
+                // Neither is said of it: in its own language, with nothing to read.
+                else -> null
             } ?: return null
             return label to (season?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2] }.toInt() } ?: 0)
         }
         return null
     }
 
-    private val SAISON = Regex("\\bsaison\\s*(\\d{1,2})\\b")
-    private val VO = Regex("\\((?:19|20)\\d\\d\\)|\\b(?:bande-annonce|teaser)(?: finale?| officielle?| non censurée)?(?: \\(\\d\\))?(?= v)|[\\s–—-]")
-    private val FRENCH_KIND = Regex("(?:bande-annonce|teaser)\\b.* v[of]$")
-    private val YEAR = Regex("\\(((?:19|20)\\d\\d)\\)")
-
-    /** [kind] on the French page: the original one, without French words; a French film's own is "VF" there. */
-    private fun sister(p: Pick, v: JSONObject, called: String): Pair<String, Int>? {
-        val own = p.countries.firstOrNull()?.uppercase(Locale.ROOT) in setOf("FR", "BE")
-        for (title in listOf(p.originalTitle.ifBlank { p.title }, called).filter { it.isNotBlank() }.distinct()) {
-            val rest = after(v.optString("title"), title) ?: continue
-            if (!FRENCH_KIND.containsMatchIn(rest) || !own && rest.endsWith("f")) continue
-            val years = YEAR.findAll(rest).map { it.groupValues[1] }.toList()
-            if (VO.replace(SAISON.replace(rest, ""), "") !in setOf("vo", "vf") || years.isNotEmpty() && p.year !in years) continue
-            return ORIGINAL to (SAISON.find(rest)?.groupValues?.get(1)?.toInt() ?: 0)
-        }
-        return null
-    }
-
-    /**
-     * [p]'s trailers among the [videos] of both pages, the best first: its own, of its own time, in 1080p or more.
-     * [called]: its name in France. An original one is taken only as [heard] says: before YouTube's Turkish one with its
-     * words, without them only where YouTube has nothing Turkish either.
-     */
-    internal fun choose(p: Pick, videos: Collection<JSONObject>, called: String = "", heard: (String) -> Boolean? = { true }): List<Video> {
+    /** [p]'s trailers among the page's [videos], the best first: its own, of its own time, in 1080p or more. */
+    internal fun choose(p: Pick, videos: Collection<JSONObject>): List<Video> {
         val year = p.year.toIntOrNull() ?: return emptyList()
-        val turkish = p.trailers.any { !mine(it.key) && it.label.startsWith("Türkçe") }
         // A film that was put off for years had its first ones long before; not said of a short name, an older film's too.
         val early = if (plain(p.originalTitle.ifBlank { p.title }).length >= 12) 3 else 1
-        class Fit(val id: String, val label: String, val season: Int, val teaser: Boolean, val there: Boolean, val at: Long)
-        val fits = videos.mapNotNull { v ->
+        class Fit(val id: String, val label: String, val season: Int, val teaser: Boolean, val at: Long)
+        return videos.mapNotNull { v ->
             if (!ID.matches(v.optString("id")) || strings(v.optJSONArray("available_formats")).none { it == "hd1080" || it == "uhd1440" || it == "uhd2160" } ||
                 v.optInt("width") <= v.optInt("height") || v.optInt("duration") !in 40..300) return@mapNotNull null
-            val there = v.optString("owner.username").equals(FRENCH_PAGE, true)
-            val (label, season) = (if (there) sister(p, v, called) else kind(p, v)) ?: return@mapNotNull null
+            val (label, season) = kind(p, v) ?: return@mapNotNull null
             val at = v.optLong("created_time")
             val came = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = at * 1000 }.get(Calendar.YEAR)
             val its = if (p.isSeries) {
                 if (season > 0) season in maxOf(p.seasons, 1)..maxOf(p.seasons, 1) + 1 else p.seasons <= 1 && came in year - 1..year
             } else season == 0 && came in year - early..year + 1
-            if (its) Fit(v.optString("id"), label, maxOf(season, 1), "teaser" in v.optString("title").lowercase(TR), there, at) else null
-        }.sortedWith(compareByDescending<Fit> { it.season }.thenBy { RANK.indexOf(it.label) }.thenBy { it.teaser }.thenBy { it.there }.thenByDescending { it.at })
-        fits.filter { it.label != ORIGINAL }.take(2).takeIf { it.isNotEmpty() }?.let { all -> return all.map { Video(key(it.id), it.label) } }
-        val silent = ArrayList<Fit>()
-        for (f in fits.take(3)) {
-            val said = heard(f.id) ?: continue
-            if (said) return (listOf(f) + silent).map { Video(key(it.id), it.label) }
-            if (!turkish) silent.add(f)
-        }
-        return silent.take(2).map { Video(key(it.id), it.label) }
+            if (its) Fit(v.optString("id"), label, maxOf(season, 1), "teaser" in v.optString("title").lowercase(TR), at) else null
+        }.sortedWith(compareByDescending<Fit> { it.season }.thenBy { RANK.indexOf(it.label) }.thenBy { it.teaser }.thenByDescending { it.at })
+            .take(2).map { Video(key(it.id), it.label) }
     }
 
     // ---------- Playing one ----------
@@ -345,11 +287,6 @@ internal object DailyTrailers {
     private fun address(o: JSONObject): String? =
         o.optJSONObject("qualities")?.optJSONArray("auto")?.optJSONObject(0)?.optString("url")?.takeIf { ADDRESS.matches(it) }
 
-    /** What a machine there wrote down of what is said. */
-    private fun text(o: JSONObject): String? = o.optJSONObject("subtitles")?.optJSONObject("data")?.let { d ->
-        d.keys().asSequence().mapNotNull { d.optJSONObject(it)?.optJSONArray("urls")?.optString(0) }.firstOrNull { TEXT.matches(it) }
-    }
-
     internal fun read(key: String, text: String): TrailerSource? {
         val o = JSONObject(text)
         val address = address(o) ?: return null
@@ -357,10 +294,7 @@ internal object DailyTrailers {
         val tallest = o.optJSONObject("stream_formats")?.keys()?.asSequence()?.mapNotNull { it.toIntOrNull() }?.maxOrNull()
         if (tallest != null && tallest < 1080) return null
         val label = names[key]
-        // Put into Turkish under an original one. Its language is not said right there (each page files it under its own, and
-        // the French one's is English speech written down in French): the translator finds it out ("").
-        val texts = if (label != ORIGINAL) emptyList() else text(o)?.let { listOf(TrailerText("", true, it)) }.orEmpty()
-        return TrailerSource(address, null, true, NAME, texts, 0, turkishAudio = label != SUB && label != ORIGINAL, over = ends[key] ?: 0L)
+        return TrailerSource(address, null, true, NAME, emptyList(), 0, turkishAudio = label != SUB, over = ends[key] ?: 0L)
     }
 
     private val SIZE = Regex("RESOLUTION=(\\d+)x(\\d+)")
@@ -396,7 +330,6 @@ internal object DailyTrailers {
     internal fun clearForTests(asking: Boolean = false) {
         asks = asking
         fetch = { null }
-        french = { "" }
         synchronized(known) { known.clear() }
         names.clear(); ends.clear(); off.clear(); sources.clear()
         lastFailed = ""

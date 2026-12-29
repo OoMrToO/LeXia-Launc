@@ -105,6 +105,8 @@ internal data class TrailerFacts(
  * translation 0.28 s. Google Translate's own two doors are asked in turn, YouTube's translation last.
  */
 internal object TrailerWords {
+    /** How long the first door is waited for alone. */
+    private const val DOOR_MS = 2_500L
     private const val FIRST = "https://translate-pa.googleapis.com/v1/translateHtml"
     private const val SECOND = "https://translate.googleapis.com/translate_a/single?client=gtx&tl=tr&dt=t&dj=1"
     /** The key Google's website translator carries on every page that uses it; not a secret, not LeXia's. */
@@ -355,6 +357,15 @@ internal object TrailerWords {
      * by itself in the same question too: where the talk came back with a line's end in the next one, that is used.
      */
     private fun translate(lines: List<String>, language: String): List<String>? {
+        val best = workers.submit(java.util.concurrent.Callable { inTalks(lines, language) })
+        val soon = try { best.get(DOOR_MS, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null }
+        if (soon != null) return soon
+        // It says nothing: the other door is asked meanwhile. Whoever is here first; the better one when both are.
+        val other = byLine(lines)
+        return if (other == null || best.isDone) best.get() ?: other else other
+    }
+
+    private fun inTalks(lines: List<String>, language: String): List<String>? {
         val from = if (language.startsWith("zh")) "zh-CN" else language.substringBefore('-').ifBlank { "auto" }
         try {
             val talks = talks(lines)
@@ -370,7 +381,11 @@ internal object TrailerWords {
             }
         } catch (_: Exception) {
         }
-        return try {
+        return null
+    }
+
+    private fun byLine(lines: List<String>): List<String>? =
+        try {
             send(Request.Builder().url("$second${if ('?' in second) "&" else "?"}sl=auto")
                 .post(okhttp3.FormBody.Builder().add("q", lines.joinToString("\n")).build()).build())?.let { answer ->
                 val parts = JSONObject(answer).getJSONArray("sentences")
@@ -380,7 +395,6 @@ internal object TrailerWords {
         } catch (_: Exception) {
             null
         }
-    }
 
     /** [lines] as talks of about [TALK] letters at most: `<a i=0>Did you hear that?</a> <a i=1>Hear what?</a>`. */
     private fun talks(lines: List<String>): List<String> {

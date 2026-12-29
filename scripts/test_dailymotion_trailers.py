@@ -11,7 +11,7 @@ import dailymotion_trailers as dt  # noqa: E402
 def video(id, title, year=2026, sizes=("sd", "hd720", "hd1080"), **more):
     at = int(datetime.datetime(year, 6, 1, tzinfo=datetime.timezone.utc).timestamp())
     return {"id": id, "title": title, "width": 1920, "height": 1080, "duration": 120, "created_time": at,
-            "available_formats": list(sizes), "tags": ["Trailer", "English"], "detected_language": "en", **more}
+            "available_formats": list(sizes), **more}
 
 
 def film(title="Saplantı", original="Obsession", year="2026", **more):
@@ -24,14 +24,19 @@ def series(seasons=1, year="2026", countries=("TR",), **more):
 
 
 class DailymotionTrailersTest(unittest.TestCase):
-    def keys(self, x, *videos, heard=lambda id: True):
-        return [(t["k"], t["n"]) for t in dt.of(x, videos, heard)]
+    def keys(self, x, *videos, opens=lambda id: True):
+        return [(t["k"], t["n"]) for t in dt.of(x, videos, opens)]
 
-    def test_dubbed_then_subtitled_then_original(self):
+    def test_dubbed_then_subtitled(self):
         self.assertEqual([("xaaaaa3", dt.DUB), ("xaaaaa2", dt.SUB)], self.keys(
             film(), video("xaaaaa1", "Obsession Fragman"), video("xaaaaa2", "Saplantı Altyazılı Fragman (2)"),
             video("xaaaaa3", "SAPLANTI Dublajlı Fragman")))
-        self.assertEqual([("xaaaaa1", dt.ORIGINAL)], self.keys(film(), video("xaaaaa1", "Obsession Fragman")))
+
+    def test_only_what_is_sure_to_be_in_turkish(self):
+        # 29 Aralık: the words Dailymotion's machine wrote of the original ones were broken; they play on YouTube.
+        self.assertEqual([], self.keys(film(), video("xaaaaa1", "Obsession Fragman")))
+        self.assertEqual([], self.keys(film(), video("xaaaaa1", "Obsession Orijinal Fragman")))
+        self.assertEqual([("xaaaaa1", dt.OWN)], self.keys(film("Gelin", "Gelin", countries=["TR"]), video("xaaaaa1", "Gelin Fragman")))
 
     def test_never_under_1080p(self):
         # kullanıcı, 29 Aralık: "720p yi istemiyorum".
@@ -50,26 +55,14 @@ class DailymotionTrailersTest(unittest.TestCase):
         x = film("Dune: Çöl Gezegeni – Bölüm Üç", "Dune: Part Three")
         self.assertEqual([("xaaaaa1", dt.DUB)], self.keys(x, video("xaaaaa1", "Dune: Çöl Gezegeni Bölüm Üç Dublajlı Fragman")))
 
-    def test_an_original_before_youtubes_turkish_only_with_its_words(self):
-        its, turkish = video("xaaaaa1", "Obsession Fragman"), film(trailers=[{"k": "abcdefghijk", "n": "Türkçe altyazılı fragman"}])
-        self.assertEqual([("xaaaaa1", dt.ORIGINAL)], self.keys(turkish, its))
-        self.assertEqual([], self.keys(turkish, its, heard=lambda id: False))
-        self.assertEqual([("xaaaaa1", dt.ORIGINAL)], self.keys(film(), its, heard=lambda id: False))
-        # Dailymotion gives its picture to no app: never in the list.
-        self.assertEqual([], self.keys(film(), its, heard=lambda id: None))
-
-    def test_the_french_sister_page(self):
-        def vo(name, year=2026):
-            return video("xaaaaa1", name, year, **{"owner.username": "allocine"})
-        for name in ("Obsession Bande-annonce VO", "Obsession Bande-annonce (2) VO", "Obsession Teaser VO"):
-            self.assertEqual([("xaaaaa1", dt.ORIGINAL)], self.keys(film(), vo(name)), name)
-        # French voices, French words in the picture, another film, a clip, another year's.
-        for name in ("Obsession Bande-annonce VF", "Obsession Bande-annonce VO STFR", "Obsession 2 Bande-annonce VO", "Obsession EXTRAIT VO"):
-            self.assertEqual([], self.keys(film(), vo(name)), name)
-        self.assertEqual([], self.keys(film(), vo("Obsession Bande-annonce VO", 2016)))
-        x = film("Kayıp", "Lost", type="tv", seasons=2)
-        self.assertEqual([("xaaaaa1", dt.ORIGINAL)], self.keys(x, vo("Lost - saison 2 Bande-annonce VO")))
-        self.assertEqual([], self.keys(x, vo("Lost - saison 1 Bande-annonce VO")))
+    def test_one_that_does_not_open_never_goes_in_the_list(self):
+        two = video("xaaaaa1", "Saplantı Dublajlı Fragman"), video("xaaaaa2", "Saplantı Altyazılı Fragman")
+        self.assertEqual([("xaaaaa2", dt.SUB)], self.keys(film(), *two, opens=lambda id: id != "xaaaaa1"))
+        page = lambda sizes: lambda u: "\n".join(f"#EXT-X-STREAM-INF:RESOLUTION={s}" for s in sizes) if "m3u8" in u else \
+            '{"qualities": {"auto": [{"url": "https://a/b.m3u8"}]}}'
+        self.assertTrue(dt.opens("xaaaaa1", page(["512x288", "1920x804"])))
+        self.assertFalse(dt.opens("xaaaaa1", page(["512x288", "1280x720"])))
+        self.assertFalse(dt.opens("xaaaaa1", lambda u: '{"error": {"code": "DM007"}}'))
 
     def test_a_series_season(self):
         now = video("xaaaaa2", "Yeraltı - Sezon 2 Fragman")
@@ -80,16 +73,22 @@ class DailymotionTrailersTest(unittest.TestCase):
 
     def test_written_beside_youtubes(self):
         d = {"picks": [film()], "cinema": [film()]}
-        dt.fill(d, lambda **q: {"list": [video("xaaaaa1", "Saplantı Altyazılı Fragman")]}, french=lambda x: "")
+        opened = []
+        its = lambda **q: {"list": [video("xaaaaa1", "Saplantı Altyazılı Fragman")]}
+        dt.fill(d, its, lambda id: not opened.append(id))
+        self.assertEqual(["xaaaaa1"], opened)
+        # In yesterday's list already: not opened again.
+        dt.fill(d, its, lambda id: not opened.append(id), {("movie", 1): [{"k": "xaaaaa1", "n": dt.SUB}]})
+        self.assertEqual(["xaaaaa1"], opened)
         for x in (d["picks"][0], d["cinema"][0]):
             self.assertEqual([{"k": "xaaaaa1", "n": dt.SUB}], x["dm"])
             self.assertEqual("abcdefghijk", x["trailer"])
-        dt.fill(d, lambda **q: {"list": []}, french=lambda x: "")
+        dt.fill(d, lambda **q: {"list": []})
         self.assertEqual([], d["picks"][0]["dm"])
 
         def away(**q):
             raise OSError("no answer")
-        dt.fill(d, away, french=lambda x: "")
+        dt.fill(d, away)
         self.assertNotIn("dm", d["picks"][0])
 
     def test_an_episodes_trailer(self):
@@ -131,7 +130,7 @@ class DailymotionTrailersTest(unittest.TestCase):
         def closed(**q):
             raise OSError("closed")
         d = {"picks": [film(), dict(film(), id=6)]}
-        dt.fill(d, closed, french=lambda x: "", before={("movie", film()["id"]): [{"k": "xaaaaa1", "n": dt.SUB}]})
+        dt.fill(d, closed, before={("movie", film()["id"]): [{"k": "xaaaaa1", "n": dt.SUB}]})
         self.assertEqual("xaaaaa1", d["picks"][0]["dm"][0]["k"])
         # Nothing known of it: the TV asks itself.
         self.assertNotIn("dm", d["picks"][1])

@@ -39,6 +39,7 @@ class DailyTrailersTest {
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         AppleTrailers.clearForTests()
         DailyTrailers.clearForTests()
+        OwnTrailers.clearForTests()
         StreailerTrailers.clearForTests()
         StreailerTrailers.fetch = { null }
         ReadyTrailer.letGo()
@@ -60,17 +61,15 @@ class DailyTrailersTest {
             if (apple) o.put("apple", JSONObject().put("u", "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=TR&a=1&id=2").put("w", 1912))
         }
 
-    private fun page(vararg sizes: Int, heard: String = "en", url: String = "https://cdndirector.dailymotion.com/cdn/manifest/video/xaaaaa1.m3u8?sec=1") = JSONObject()
+    private fun page(vararg sizes: Int, url: String = "https://cdndirector.dailymotion.com/cdn/manifest/video/xaaaaa1.m3u8?sec=1") = JSONObject()
         .put("qualities", JSONObject().put("auto", JSONArray().put(JSONObject().put("type", "application/x-mpegURL").put("url", url))))
         .put("stream_formats", JSONObject().also { o -> sizes.forEach { o.put("$it", "h264") } })
-        .put("detected_language", heard)
         .put("subtitles", JSONObject().put("data", JSONObject().put("tr-auto", JSONObject().put("urls", JSONArray(listOf("https://static2.dmcdn.net/static/video/1/2.srt"))))))
         .toString()
 
-    private fun video(id: String, title: String, year: Int = 2026, sizes: List<String> = listOf("hd720", "hd1080"), more: JSONObject.() -> Unit = {}) = JSONObject()
+    private fun video(id: String, title: String, year: Int = 2026, sizes: List<String> = listOf("hd720", "hd1080")) = JSONObject()
         .put("id", id).put("title", title).put("width", 1920).put("height", 1080).put("duration", 120)
         .put("created_time", java.time.LocalDate.of(year, 6, 1).toEpochDay() * 86_400).put("available_formats", JSONArray(sizes))
-        .put("tags", JSONArray(listOf("English"))).put("detected_language", "en").apply(more)
 
     // ---------- Whose comes first ----------
 
@@ -132,17 +131,14 @@ class DailyTrailersTest {
         }
     }
 
-    @Test fun lexiaWritesTurkishOnlyUnderAnOriginalOne() {
-        Pick.from(json(dm = listOf("xaaaaa1" to DailyTrailers.SUB, "xaaaaa2" to DailyTrailers.ORIGINAL, "xaaaaa3" to DailyTrailers.DUB)))
-        assertTrue(DailyTrailers.read(key, page(1080))!!.texts.isEmpty())
-        assertFalse(DailyTrailers.read(key, page(1080))!!.turkishAudio)
-        // Whatever language the page says was heard: the translator finds it out.
-        for (heard in listOf("en", "fr", "und")) {
-            val s = DailyTrailers.read("LXD_xaaaaa2", page(1080, heard = heard))!!
-            assertTrue(heard, s.texts.single().let { it.srt && it.heard && it.language.isEmpty() })
-            assertNotNull(TrailerWords.pick(TrailerFacts(s, DailyTrailers.ORIGINAL)))
-        }
+    /** 29 Aralık: the machine's words of an original one were broken; those play on YouTube, with LeXia's own lines. */
+    @Test fun onlyWhatIsInTurkishIsTakenAndNothingIsWrittenOverIt() {
+        val p = Pick.from(json(dm = listOf("xaaaaa1" to DailyTrailers.SUB, "xaaaaa2" to "Orijinal fragman", "xaaaaa3" to DailyTrailers.DUB)))
+        assertEquals(listOf("LXD_xaaaaa3", key), p.trailers.map { it.key }.filter { DailyTrailers.mine(it) })
+        val s = DailyTrailers.read(key, page(1080))!!
+        assertTrue(s.texts.isEmpty() && !s.turkishAudio)
         assertTrue(DailyTrailers.read("LXD_xaaaaa3", page(1080))!!.turkishAudio)
+        assertFalse(TrailerFacts(s, DailyTrailers.SUB).wordless)
     }
 
     /** kullanıcı, 29 Aralık: the "ABONE OL" card at the end of Netflix's is not shown. */
@@ -195,53 +191,37 @@ class DailyTrailersTest {
         assertTrue(of(video("xaaaaa1", "Saplantı Altyazılı Fragman", sizes = listOf("hd720"))).isEmpty())
         for (n in listOf("Saplantı 2 Altyazılı Fragman", "Saplantılar Altyazılı Fragman", "Büyük Saplantı Altyazılı Fragman", "Saplantı Kamera Arkası"))
             assertTrue(n, of(video("xaaaaa1", n)).isEmpty())
-        // YouTube has it with Turkish words: an original one goes before it only when LeXia can write them.
-        val its = listOf(video("xaaaaa1", "Obsession Fragman"))
-        assertEquals(1, DailyTrailers.choose(p, its) { true }.size)
-        assertTrue(DailyTrailers.choose(p, its) { false }.isEmpty())
-        assertTrue(DailyTrailers.choose(p, its) { null }.isEmpty())
-    }
-
-    private fun vo(name: String, year: Int = 2026) = video("xaaaaa1", name, year) { put("owner.username", "allocine") }
-
-    @Test fun theFrenchSisterPageGivesTheOriginalSound() {
-        val p = Pick.from(json(dm = null))
-        fun of(v: JSONObject, called: String = "") = DailyTrailers.choose(p, listOf(v), called).map { it.label }
-        for (n in listOf("Obsession Bande-annonce VO", "Obsession Bande-annonce (2) VO", "Obsession Teaser VO"))
-            assertEquals(n, listOf(DailyTrailers.ORIGINAL), of(vo(n)))
-        for (n in listOf("Obsession Bande-annonce VF", "Obsession Bande-annonce VO STFR", "Obsession 2 Bande-annonce VO", "Obsession EXTRAIT VO"))
-            assertTrue(n, of(vo(n)).isEmpty())
-        assertTrue(of(vo("Obsession Bande-annonce VO", 2016)).isEmpty())
-        assertTrue(of(vo("Hantise Bande-annonce VO")).isEmpty())
-        assertEquals(1, of(vo("Hantise Bande-annonce VO"), "Hantise").size)
+        assertTrue("in its own language", of(video("xaaaaa1", "Obsession Fragman")).isEmpty())
     }
 
     /** kullanıcı, 29 Aralık: "bulunmayan fragman kalmasın": a film YouTube has nothing of. */
     @Test fun aFilmWithoutAnyTrailerGetsItsOwn() {
         DailyTrailers.clearForTests(asking = true)
-        val said = (1..8).joinToString("\n\n") { "$it\n00:00:0$it,000 --> 00:00:0$it,900\nLine number $it here" }
-        DailyTrailers.fetch = { a ->
-            when {
-                "owners=allocine" in a -> JSONObject().put("list", JSONArray(listOf(vo("Obsession Bande-annonce VO")))).toString()
-                "owners=" in a -> JSONObject().put("list", JSONArray()).toString()
-                ".m3u8" in a -> "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080\nhttps://a/1"
-                ".srt" in a -> said
-                else -> page(1080)
-            }
-        }
-        fun bare(id: Int) = Pick.from(json(id, dm = null).apply { remove("trailer"); remove("trailers") })
-        val p = bare(9)
+        DailyTrailers.fetch = { JSONObject().put("list", JSONArray(listOf(video("xaaaaa1", "Saplantı Altyazılı Fragman")))).toString() }
+        val p = Pick.from(json(9, dm = null).apply { remove("trailer"); remove("trailers") })
         assertFalse(p.hasTrailer)
         DailyTrailers.lookup(p)
         assertTrue(p.hasTrailer)
         assertEquals(key, TrailerActivity.bestTrailer(p))
-        // A page whose picture Dailymotion gives to no app is not promised.
-        val open = DailyTrailers.fetch
-        DailyTrailers.fetch = { a -> if (".m3u8" in a) null else open(a) }
-        val q = bare(10)
-        DailyTrailers.lookup(q)
-        assertFalse(q.hasTrailer)
-        assertTrue(DailyTrailers.known(q))
+    }
+
+    /** 29 Aralık ("FROM", "Lioness"): closed to Türkiye, tried again at every opening before the film's other one came. */
+    @Test fun aYouTubeVideoThatIsClosedHereIsPassedOverTheNextTime() {
+        val p = Pick.from(json(dm = emptyList()))
+        assertEquals("lmnopqrstuv", TrailerActivity.bestTrailer(p))
+        assertEquals("abcdefghijk", p.homeTrailer)
+        // Its player had a bad moment: nothing is held against it.
+        OwnTrailers.refused("lmnopqrstuv", "5")
+        assertEquals("lmnopqrstuv", TrailerActivity.bestTrailer(p))
+        OwnTrailers.refused("lmnopqrstuv", "150")
+        assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
+        // With nothing better it is tried all the same.
+        OwnTrailers.refused("abcdefghijk", "100")
+        assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
+        assertEquals("lmnopqrstuv", StreailerTrailers.spare(p, setOf("abcdefghijk")))
+        OwnTrailers.clearForTests()
+        OwnTrailers.refused("abcdefghijk", "101")
+        assertEquals("lmnopqrstuv", p.homeTrailer)
     }
 
     // ---------- The trailer page ----------
@@ -312,6 +292,30 @@ class DailyTrailersTest {
             assertEquals(false, a.its("webHeld"))
             assertSame("the very same page", web, a.its("web"))
             assertTrue("play('${a.its("id")}'" in shadowOf(web).lastEvaluatedJavascript)
+        } finally {
+            gate.countDown()
+            screen.pause().stop().destroy()
+        }
+    }
+
+    /** kullanıcı, 29 Aralık: pressed before anything is known of it, YouTube's starts at once; a sharp one is there the next time. */
+    @Test fun aFilmOutsideTheListDoesNotWaitForTheSharpOne() {
+        DailyTrailers.clearForTests(asking = true)
+        val gate = CountDownLatch(1)
+        DailyTrailers.fetch = { gate.await(20, TimeUnit.SECONDS); JSONObject().put("list", JSONArray(listOf(video("xaaaaa1", "Saplantı Altyazılı Fragman")))).toString() }
+        val p = Pick.from(json(77, dm = null))
+        val screen = open(p)
+        val a = screen.get()
+        try {
+            val web = a.its("web") as WebView
+            assertEquals(false, a.its("webHeld"))
+            assertTrue("held=false" in shadowOf(web).lastLoadDataWithBaseURL.data)
+            val playing = a.its("id")
+            gate.countDown()
+            until("known for the next time") { TrailerActivity.bestTrailer(p) == key }
+            settle()
+            assertEquals("the one playing plays on", playing, a.its("id"))
+            assertSame(web, a.its("web"))
         } finally {
             gate.countDown()
             screen.pause().stop().destroy()

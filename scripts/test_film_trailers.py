@@ -27,19 +27,56 @@ class FilmTrailersTest(unittest.TestCase):
     def test_one_that_plays_and_fills_the_screen_comes_first(self):
         d = {"picks": [film("Son Durak: Kan Bağı", ("xitSoRbHJ50", "Orijinal fragman (1)"), ("UWMzKXsY9A4", "Orijinal fragman (2)"))],
              "local": [film("Ennio", ("q5WBbULw_0U", "Orijinal fragman"), ("ennio2aaaaa", "Orijinal kısa tanıtım"))]}
-        self.assertEqual({"Son Durak: Kan Bağı": "UWMzKXsY9A4", "Ennio": "ennio2aaaaa"}, ft.order(d, self.look))
+        self.assertEqual({"Son Durak: Kan Bağı": "UWMzKXsY9A4", "Ennio": "ennio2aaaaa"}, ft.order(d, self.look, lambda v: True))
         self.assertEqual([{"k": "UWMzKXsY9A4", "n": "Orijinal fragman (1)"}, {"k": "xitSoRbHJ50", "n": "Orijinal fragman (2)"}],
                          d["picks"][0]["trailers"])
         self.assertEqual("ennio2aaaaa", d["local"][0]["trailer"])
 
     def test_the_rest_is_left_as_it_is_and_not_asked_about(self):
         d = {"picks": [film("Wonka", ("JIHbW_oYapk", "Türkçe dublaj fragman"), ("DMBMKLnqfSk", "Türkçe altyazılı fragman"))]}
-        self.assertEqual({}, ft.order(d, self.look))
+        self.assertEqual({}, ft.order(d, self.look, lambda v: True))
         self.assertEqual((["JIHbW_oYapk"], "JIHbW_oYapk"), (self.asked, d["picks"][0]["trailer"]))
 
     def test_with_nothing_better_it_stays(self):
         d = {"picks": [film("Tek", ("closedaaaaa", "Orijinal fragman"))]}
-        self.assertEqual({}, ft.order(d, self.look))
+        self.assertEqual({}, ft.order(d, self.look, lambda v: True))
+
+    def test_one_closed_to_turkiye_goes_behind_one_that_is_open(self):
+        """29 Aralık: "The Apothecary Diaries" opened with one for Asia alone; "Yapay"s, for Türkiye alone, does not open where this runs."""
+        embed = 'x previewPlayabilityStatus\\":{\\"status\\":\\"%s\\",\\"reason'
+
+        def of(status, regions=None):
+            asked = []
+
+            def get(url):
+                asked.append(url)
+                return embed % status if "/embed/" in url else '<meta itemprop="regionsAllowed" content="%s">' % regions if regions is not None else ""
+            return ft.here("aaaaaaaaaaa", get), len(asked)
+        self.assertEqual((True, 1), of("OK"))
+        self.assertEqual((False, 2), of("UNPLAYABLE", "AF,BD,BN"))
+        self.assertEqual((False, 2), of("UNPLAYABLE", ""))
+        self.assertEqual((True, 2), of("UNPLAYABLE", "TR"))
+        # Not told this time (its page comes without it now and then): asked again the next day, nothing is moved.
+        self.assertEqual((None, 2), of("UNPLAYABLE"))
+        d, memory = {"picks": [film("Tek", ("asiaaaaaaaa", "Orijinal fragman"), ("worldaaaaaa", "Orijinal fragman"))]}, {}
+        self.assertEqual(({}, {"open": {}}), (ft.order(d, self.look, lambda v: None, memory, TODAY), memory))
+        self.assertEqual((True, 1), of("LOGIN_REQUIRED", ""))
+
+        asked, memory = [], {}
+        here = lambda v: not asked.append(v) and v != "asiaaaaaaaa"
+        for day in (TODAY, TODAY + datetime.timedelta(days=5)):
+            d = {"picks": [film("Eczacı", ("asiaaaaaaaa", "Orijinal fragman (1)"), ("worldaaaaaa", "Orijinal fragman (2)"))]}
+            self.assertEqual({"Eczacı": "worldaaaaaa"}, ft.order(d, self.look, here, memory, day))
+        self.assertEqual(["asiaaaaaaaa", "worldaaaaaa"], asked, "asked once a month")
+        ft.order({"picks": []}, self.look, here, memory, TODAY)
+        self.assertEqual({}, memory["open"])
+
+    def test_one_with_nothing_to_read_gives_way_to_the_same_films_with_words(self):
+        d = {"picks": [film("In the Grey", ("nufP15iN4GE", "Orijinal fragman"), ("HVCAewLf6e8", "Orijinal kısa tanıtım")),
+                       film("Başka", ("9KEDnfuXOVA", "Orijinal fragman"))]}
+        self.assertEqual({"In the Grey": "HVCAewLf6e8"}, ft.order(d, self.look, lambda v: True))
+        self.assertEqual(["HVCAewLf6e8", "nufP15iN4GE"], [t["k"] for t in d["picks"][0]["trailers"]])
+        self.assertEqual("9KEDnfuXOVA", d["picks"][1]["trailer"])
 
     def test_what_is_gone_from_youtube_is_offered_no_more(self):
         """29 Aralık: Tarot's list had two deleted ones behind its trailer."""

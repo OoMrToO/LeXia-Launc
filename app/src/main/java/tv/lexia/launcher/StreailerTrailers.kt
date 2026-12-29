@@ -446,7 +446,10 @@ internal object StreailerTrailers {
             f != null && f.turkish -> f.key
             ok(listSub) -> listSub!!
             ok(p.trailer) -> p.trailer
-            else -> p.trailers.firstOrNull { ok(it.key) }?.key ?: f?.key ?: p.trailer
+            else -> p.trailers.firstOrNull { ok(it.key) }?.key ?: f?.key
+                // All that is left was refused the last time ([OwnTrailers.refused]): asked again, a refusal can pass.
+                ?: (listOf(p.trailer) + p.trailers.map { it.key }).firstOrNull { it.isNotBlank() && it !in bad && !OwnTrailers.mine(it) }
+                ?: p.trailer
         }
         if (f != null && key == f.key && listed == null && key != p.trailer) synchronized(handedOut) {
             handedOut[key] = p

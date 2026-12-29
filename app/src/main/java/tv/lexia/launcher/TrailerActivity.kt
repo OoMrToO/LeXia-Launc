@@ -213,7 +213,7 @@ class TrailerActivity : Activity() {
             val tr = java.util.Locale("tr", "TR")
             fun label(v: Video) = v.label.lowercase(tr)
             return (p.trailers.firstOrNull { v -> "dubla" in label(v) && "altyaz" !in label(v) && ID.matches(v.key) && OwnTrailers.open(v.key) }
-                ?: p.trailers.firstOrNull { v -> "altyaz" in label(v) && ID.matches(v.key) })?.key
+                ?: p.trailers.firstOrNull { v -> "altyaz" in label(v) && ID.matches(v.key) && OwnTrailers.open(v.key) })?.key
         }
 
         /** A marathon of these films' trailers (each film's dubbed one first). */
@@ -960,11 +960,10 @@ class TrailerActivity : Activity() {
             playNative(r.source, startSec, ready = true)
             return
         }
-        // The film's trailer chosen by LeXia, and the day's list does not say whether a sharp one is there: asked first.
-        val film = film()
-        val askDaily = startSec == 0 && film != null && !OwnTrailers.mine(id) && film.key !in switchedFor && id == bestTrailer(film) &&
-            !DailyTrailers.known(film)
-        if (!askDaily && !nativeAllowed()) {
+        // The day's list does not say whether a sharp one is there: asked in the background, for the next time. This one
+        // starts at once (kullanıcı, 29 Aralık).
+        film()?.let { DailyTrailers.prefetch(it) }
+        if (!nativeAllowed()) {
             handler.removeCallbacks(readySpare)
             playInWeb(startSec)
             return
@@ -978,11 +977,10 @@ class TrailerActivity : Activity() {
         val f = film()
         val askAddon = startSec == 0 && f != null && !OwnTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
             !StreailerTrailers.known(f)
-        handler.postDelayed(nativeTooSlow, if (OwnTrailers.mine(id) || !nativeAllowed()) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
+        handler.postDelayed(nativeTooSlow, if (OwnTrailers.mine(id)) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
         finder.execute {
-            if (askDaily && f != null) DailyTrailers.lookup(f)
-            if (askAddon && f != null || askDaily) {
-                val better = StreailerTrailers.choose(f!!, if (askAddon && OwnTrailers.of(f) == null) StreailerTrailers.lookup(f) else StreailerTrailers.cached(f), addonBad)
+            if (askAddon && f != null) {
+                val better = StreailerTrailers.choose(f, StreailerTrailers.lookup(f), addonBad)
                 if (better != wanted && ID.matches(better)) {
                     val was = wanted
                     wanted = better
@@ -1429,8 +1427,10 @@ class TrailerActivity : Activity() {
                         handler.postDelayed(giveUp, 15000)
                     }
                     t == "end" -> showEnd()
-                    t != null && t.startsWith("e:") -> if (tryOtherTrailer()) Unit
-                        else if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
+                    t != null && t.startsWith("e:") -> {
+                        OwnTrailers.refused(id, t.substring(2))
+                        if (tryOtherTrailer()) Unit else if (list.size > 1 && at < list.size - 1) nextTrailer() else fallBack()
+                    }
                 }
             }
         }
