@@ -37,6 +37,11 @@ def apart(a, b):
     return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
 
 
+def same(a, b):
+    """Nothing in [a] changed from [b], thin words on a dark ground neither: those hardly move the whole picture's mean."""
+    return max(abs(x - y) for x, y in zip(a, b)) < 14
+
+
 def black(f):
     return sum(f) / len(f) < 6
 
@@ -62,7 +67,7 @@ def over(frames):
         return dark
     last = frames[n - RATE]
     i = n - RATE
-    while i and apart(frames[i - 1], last) < 2.5:
+    while i and same(frames[i - 1], last):
         i -= 1
     return i + SHOWN * RATE if n - i >= STANDS * RATE else None
 

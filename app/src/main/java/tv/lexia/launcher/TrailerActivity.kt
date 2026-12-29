@@ -147,14 +147,15 @@ class TrailerActivity : Activity() {
         fun find(a: Activity, p: Pick, at: Pair<String, Int>? = null) {
             val known = Preload.better(p)
             val mine = ++finding
-            if (at != null || known.trailer.isNotEmpty() || StreailerTrailers.cached(known) != null) {
+            if (at != null || known.hasTrailer || StreailerTrailers.cached(known) != null) {
                 open(a, known, at)
                 return
             }
             Glass.toast(a, "Fragman aranıyor…")
             Thread {
                 val full = StreailerTrailers.official(known)?.also { Preload.keep(it) } ?: known
-                if (full.trailer.isEmpty()) try { StreailerTrailers.lookup(full) } catch (_: Exception) {}
+                if (!full.hasTrailer) DailyTrailers.lookup(full)
+                if (!full.hasTrailer) try { StreailerTrailers.lookup(full) } catch (_: Exception) {}
                 a.runOnUiThread {
                     // Another page is open by now, or another film was asked for: nothing comes over it.
                     if (mine != finding || left(a)) return@runOnUiThread
@@ -586,7 +587,7 @@ class TrailerActivity : Activity() {
         val p = exo ?: return
         val src = shownSource ?: return
         val length = p.duration
-        val end = TrailerTrim.end(src.channel, src.title, length, src.endAt)
+        val end = src.end(length)
         if (end <= 0 || length <= 0) return
         val left = end - p.currentPosition
         handler.removeCallbacks(cutSoon)
@@ -615,7 +616,7 @@ class TrailerActivity : Activity() {
     private fun ownFrame(p: Player): LongRange? {
         val src = shownSource ?: return null
         if (p.duration <= 0) return null
-        val end = TrailerTrim.end(src.channel, src.title, p.duration, src.endAt).takeIf { it > 0 } ?: p.duration
+        val end = src.end(p.duration).takeIf { it > 0 } ?: p.duration
         return TrailerTrim.start(src.channel, src.title)..end
     }
 

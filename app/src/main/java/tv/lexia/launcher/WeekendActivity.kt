@@ -296,7 +296,7 @@ class WeekendActivity : Activity() {
         }
         playBtn = HomeLook.play(ui, this, "İzle") { tint }
         playBtn.setOnClickListener { shown?.film?.let { MediaSourcePickerActivity.open(this, it) } }
-        trailerBtn = round("Fragman", R.drawable.ic_film) { shown?.film?.let { if (it.trailer.isNotEmpty()) TrailerActivity.open(this, it) } }
+        trailerBtn = round("Fragman", R.drawable.ic_film) { shown?.film?.let { if (it.hasTrailer) TrailerActivity.open(this, it) } }
         listBtn = round("Listeme ekle", R.drawable.ic_plus) { toggleList() }
         planBtn = round("Programa ekle", R.drawable.ic_calendar) { choosePlanDay() }
         infoBtn = round("Detaylar", R.drawable.ic_info) { shown?.film?.let { Passage.open(this, it, full = true) } }
@@ -686,7 +686,7 @@ class WeekendActivity : Activity() {
                 showCast(p)
             }
             for (b in listOf(trailerBtn, planBtn, listBtn, infoBtn)) b.visibility = if (cover) View.GONE else View.VISIBLE
-            if (!cover && p.trailer.isEmpty()) trailerBtn.visibility = View.GONE
+            if (!cover && !p.hasTrailer) trailerBtn.visibility = View.GONE
             // Out to watch: İzle first; in cinemas (or the cover) it stays away.
             playBtn.visibility = if (cover || item.line.contains("vizyon") || p.id <= 0 || Cinemas.only(this, p)) View.GONE else View.VISIBLE
             updateListBtn()

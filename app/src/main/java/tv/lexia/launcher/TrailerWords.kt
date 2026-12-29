@@ -501,7 +501,7 @@ internal object TrailerWords {
 
     private val SRT_TIME = Regex("(\\d+):(\\d+):(\\d+)[,.](\\d+)\\s*-->\\s*(\\d+):(\\d+):(\\d+)[,.](\\d+)")
     /** What the machine writes where nobody speaks. */
-    private val NOTHING_SAID = Regex("izlediğiniz için teşekkür|altyazı m\\.?k|abone ol|thanks? (?:you )?for watching|subtitles by", RegexOption.IGNORE_CASE)
+    private val NOTHING_SAID = Regex("izlediğiniz için teşekkür|altyazı m\\.?k|sous-titr|radio-canada|amara\\.org|abone ol|thanks? (?:you )?for watching|subtitles by", RegexOption.IGNORE_CASE)
 
     /** A subtitle file in YouTube's shape, without the lines nobody said. */
     internal fun fromSrt(srt: String): String {

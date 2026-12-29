@@ -38,6 +38,7 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add pick.json
+          git add trailer_ends.json 2>/dev/null || true
           git commit -m "Yeni bölüm fragmanı"
           # The day's list may have been saved meanwhile: that one stays, and the next look finds the trailer again.
           for i in 1 2 3; do

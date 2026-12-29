@@ -152,7 +152,7 @@ object MovieNight {
             b.setOnClickListener { go() }
             buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
         }
-        if (film.trailer.isNotEmpty()) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(a, film) }
+        if (film.hasTrailer) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(a, film) }
         round("Detaylar", R.drawable.ic_info) {
             d.dismiss()
             openDetail(film)

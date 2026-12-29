@@ -35,8 +35,13 @@ internal data class TrailerSource(
      */
     val endAt: Long = 0L,
     /** How loud to play it, so every trailer is as loud as the next ([YouTubeStreams.level]). */
-    val level: Float = 1f
-)
+    val level: Float = 1f,
+    /** Where the trailer itself is over (ms; 0 not known), looked at beforehand ([DailyTrailers]). */
+    val over: Long = 0L
+) {
+    /** Where it ends when it is [length] long, without the card its page put after it; 0: with the video. */
+    fun end(length: Long): Long = if (over in 1 until length) over else TrailerTrim.end(channel, title, length, endAt)
+}
 
 /**
  * Asks YouTube's player service for a video's streams, the way YouTube's own apps do.

@@ -145,6 +145,9 @@ class Pick(
     @Volatile private var trailersKept: List<Video> = emptyList()
     @Volatile private var trailersVersion = -1
 
+    /** It has a trailer to play, YouTube's or one of LeXia's own (known by now). */
+    val hasTrailer: Boolean get() = trailer.isNotEmpty() || trailers.isNotEmpty()
+
     /** The title's big picture: the one the owner chose by hand ([Looks.pick]), or the one it came with. */
     val backdrop: String get() = Looks.picked(kind, id) ?: givenBackdrop
 

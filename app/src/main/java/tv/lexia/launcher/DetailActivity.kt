@@ -513,7 +513,7 @@ class DetailActivity : Activity(), Leave.Page {
             val episode = episodeTrailer()
             if (episode != null) {
                 TrailerActivity.openEpisode(this, film, episode)
-            } else if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null) {
+            } else if (!film.hasTrailer && StreailerTrailers.cached(film) == null) {
                 Glass.toast(this, "Fragman bulunamadı")
             } else {
                 try {
@@ -523,7 +523,7 @@ class DetailActivity : Activity(), Leave.Page {
                 }
             }
         }
-        if (film.trailer.isEmpty() && film.trailers.isEmpty() && StreailerTrailers.cached(film) == null &&
+        if (!film.hasTrailer && StreailerTrailers.cached(film) == null &&
             episodeTrailer() == null) trailer.visibility = View.GONE
         // The remote on "Fragman": its trailer is made ready now, if it is not yet, so it starts at once.
         val style = trailer.onFocusChangeListener
@@ -2672,6 +2672,11 @@ class DetailActivity : Activity(), Leave.Page {
                 if (full !== before) completed(before, full)
                 else if (!isFinishing && !isDestroyed && film === before) storyAnswered()
             }
+            // YouTube has none of it: Dailymotion may.
+            if (!originsOnly && !full.hasTrailer) {
+                DailyTrailers.lookup(full)
+                if (full.hasTrailer) runOnUiThread { if (!isFinishing && !isDestroyed && film === full) trailerCame() }
+            }
         }.start()
     }
 
@@ -2700,12 +2705,14 @@ class DetailActivity : Activity(), Leave.Page {
                 updatePlayBtn()
             }
         }
-        if (full.trailer.isNotEmpty()) {
-            trailerBtn.visibility = View.VISIBLE
-            syncIntro()
-            queuePageTrailer()
-        }
+        if (full.hasTrailer) trailerCame()
         updateTonight()
+    }
+
+    private fun trailerCame() {
+        trailerBtn.visibility = View.VISIBLE
+        syncIntro()
+        queuePageTrailer()
     }
 
     private lateinit var trailerStage: FrameLayout
@@ -2721,7 +2728,7 @@ class DetailActivity : Activity(), Leave.Page {
      * once, and when the remote comes to the button ([atHand]).
      */
     private fun readyTrailer(atHand: Boolean) {
-        if (isFinishing || !front || (film.trailer.isEmpty() && film.trailers.isEmpty() && episodeTrailer() == null)) return
+        if (isFinishing || !front || (!film.hasTrailer && episodeTrailer() == null)) return
         trailerReadied = true
         // YouTube's page is heavy: not beside the one playing silently behind this page.
         ReadyTrailer.ready(this, film, episodeTrailer(), web = atHand && pageTrailer?.active != true)
@@ -2734,7 +2741,7 @@ class DetailActivity : Activity(), Leave.Page {
     private fun queuePageTrailer() {
         if (!::frame.isInitialized || pageTrailer?.active == true) return
         frame.removeCallbacks(trailerSoon)
-        if (prefs.heroTrailer && !Fx.lite && (film.trailer.isNotEmpty() || film.trailers.isNotEmpty())) frame.postDelayed(trailerSoon, 5000L)
+        if (prefs.heroTrailer && !Fx.lite && film.hasTrailer) frame.postDelayed(trailerSoon, 5000L)
     }
 
     private var mood: FilmMood? = null

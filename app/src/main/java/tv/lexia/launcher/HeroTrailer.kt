@@ -419,8 +419,7 @@ internal class HeroTrailer(
                 if (mine != token) return
                 val p = player ?: return
                 // The end card ("SUBSCRIBE", "abone ol") is not shown: the trailer ends where it starts.
-                val end = shownSource?.let { TrailerTrim.end(it.channel, it.title, p.duration, it.endAt) }
-                    ?: 0L
+                val end = shownSource?.end(p.duration) ?: 0L
                 val left = untilCut(p.currentPosition, p.duration, end)
                 if (left == 0L) {
                     p.playWhenReady = false

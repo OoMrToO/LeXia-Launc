@@ -62,7 +62,12 @@ jobs:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       # Trailers in 1080p or more on Dailymotion, by the same names (films, series, coming episodes): played before YouTube's.
       - if: steps.day.outputs.needed == 'true'
-        run: python3 scripts/dailymotion_trailers.py || echo "::warning::Dailymotion fragmanlarına bakılamadı; YouTube'dakiler oynar."
+        # ffmpeg: the last seconds of each are looked at once, for the card its studio put there (trailer_ends.py).
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; } || true
+          python3 scripts/dailymotion_trailers.py || echo "::warning::Dailymotion fragmanlarına bakılamadı; YouTube'dakiler oynar."
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
       # The best-known titles for "Rakamla arama" (weekly; the other days it stops at once).
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/names.py || echo "::warning::Ad listesi alınamadı; eskisi kalır."
@@ -79,6 +84,7 @@ jobs:
           git add ai.json ai_cache.json 2>/dev/null || true
           git add names.json 2>/dev/null || true
           git add film_trailers.json apple_trailers.json 2>/dev/null || true
+          git add trailer_ends.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
           # Where it wrote the same file (a trailer that came meanwhile, trailers.yml) the day's list goes ahead.

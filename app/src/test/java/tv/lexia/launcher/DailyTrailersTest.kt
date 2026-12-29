@@ -132,14 +132,30 @@ class DailyTrailersTest {
         }
     }
 
-    @Test fun lexiaWritesTurkishOnlyUnderAnOriginalOneHeardInEnglish() {
+    @Test fun lexiaWritesTurkishOnlyUnderAnOriginalOne() {
         Pick.from(json(dm = listOf("xaaaaa1" to DailyTrailers.SUB, "xaaaaa2" to DailyTrailers.ORIGINAL, "xaaaaa3" to DailyTrailers.DUB)))
         assertTrue(DailyTrailers.read(key, page(1080))!!.texts.isEmpty())
         assertFalse(DailyTrailers.read(key, page(1080))!!.turkishAudio)
-        val s = DailyTrailers.read("LXD_xaaaaa2", page(1080))!!
-        assertTrue(s.texts.single().let { it.english && it.srt })
-        assertTrue(DailyTrailers.read("LXD_xaaaaa2", page(1080, heard = "fr"))!!.texts.isEmpty())
+        // Whatever language the page says was heard: the translator finds it out.
+        for (heard in listOf("en", "fr", "und")) {
+            val s = DailyTrailers.read("LXD_xaaaaa2", page(1080, heard = heard))!!
+            assertTrue(heard, s.texts.single().let { it.srt && it.heard && it.language.isEmpty() })
+            assertNotNull(TrailerWords.pick(TrailerFacts(s, DailyTrailers.ORIGINAL)))
+        }
         assertTrue(DailyTrailers.read("LXD_xaaaaa3", page(1080))!!.turkishAudio)
+    }
+
+    /** kullanıcı, 29 Aralık: the "ABONE OL" card at the end of Netflix's is not shown. */
+    @Test fun itEndsBeforeTheStudiosCard() {
+        val o = json()
+        o.getJSONArray("dm").getJSONObject(0).put("e", 89.0)
+        Pick.from(o)
+        val s = DailyTrailers.read(key, page(1080))!!
+        assertEquals(89_000L, s.end(103_000L))
+        assertEquals("not known of a shorter one", 0L, s.end(80_000L))
+        // Without it, whole.
+        Pick.from(json())
+        assertEquals(0L, DailyTrailers.read(key, page(1080))!!.end(103_000L))
     }
 
     @Test fun aSubtitleFileIsReadWithoutWhatNobodySaid() {
@@ -179,8 +195,53 @@ class DailyTrailersTest {
         assertTrue(of(video("xaaaaa1", "Saplantı Altyazılı Fragman", sizes = listOf("hd720"))).isEmpty())
         for (n in listOf("Saplantı 2 Altyazılı Fragman", "Saplantılar Altyazılı Fragman", "Büyük Saplantı Altyazılı Fragman", "Saplantı Kamera Arkası"))
             assertTrue(n, of(video("xaaaaa1", n)).isEmpty())
-        // YouTube has it with Turkish words: an original one is not put before it.
-        assertTrue(of(video("xaaaaa1", "Obsession Fragman")).isEmpty())
+        // YouTube has it with Turkish words: an original one goes before it only when LeXia can write them.
+        val its = listOf(video("xaaaaa1", "Obsession Fragman"))
+        assertEquals(1, DailyTrailers.choose(p, its) { true }.size)
+        assertTrue(DailyTrailers.choose(p, its) { false }.isEmpty())
+        assertTrue(DailyTrailers.choose(p, its) { null }.isEmpty())
+    }
+
+    private fun vo(name: String, year: Int = 2026) = video("xaaaaa1", name, year) { put("owner.username", "allocine") }
+
+    @Test fun theFrenchSisterPageGivesTheOriginalSound() {
+        val p = Pick.from(json(dm = null))
+        fun of(v: JSONObject, called: String = "") = DailyTrailers.choose(p, listOf(v), called).map { it.label }
+        for (n in listOf("Obsession Bande-annonce VO", "Obsession Bande-annonce (2) VO", "Obsession Teaser VO"))
+            assertEquals(n, listOf(DailyTrailers.ORIGINAL), of(vo(n)))
+        for (n in listOf("Obsession Bande-annonce VF", "Obsession Bande-annonce VO STFR", "Obsession 2 Bande-annonce VO", "Obsession EXTRAIT VO"))
+            assertTrue(n, of(vo(n)).isEmpty())
+        assertTrue(of(vo("Obsession Bande-annonce VO", 2016)).isEmpty())
+        assertTrue(of(vo("Hantise Bande-annonce VO")).isEmpty())
+        assertEquals(1, of(vo("Hantise Bande-annonce VO"), "Hantise").size)
+    }
+
+    /** kullanıcı, 29 Aralık: "bulunmayan fragman kalmasın": a film YouTube has nothing of. */
+    @Test fun aFilmWithoutAnyTrailerGetsItsOwn() {
+        DailyTrailers.clearForTests(asking = true)
+        val said = (1..8).joinToString("\n\n") { "$it\n00:00:0$it,000 --> 00:00:0$it,900\nLine number $it here" }
+        DailyTrailers.fetch = { a ->
+            when {
+                "owners=allocine" in a -> JSONObject().put("list", JSONArray(listOf(vo("Obsession Bande-annonce VO")))).toString()
+                "owners=" in a -> JSONObject().put("list", JSONArray()).toString()
+                ".m3u8" in a -> "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080\nhttps://a/1"
+                ".srt" in a -> said
+                else -> page(1080)
+            }
+        }
+        fun bare(id: Int) = Pick.from(json(id, dm = null).apply { remove("trailer"); remove("trailers") })
+        val p = bare(9)
+        assertFalse(p.hasTrailer)
+        DailyTrailers.lookup(p)
+        assertTrue(p.hasTrailer)
+        assertEquals(key, TrailerActivity.bestTrailer(p))
+        // A page whose picture Dailymotion gives to no app is not promised.
+        val open = DailyTrailers.fetch
+        DailyTrailers.fetch = { a -> if (".m3u8" in a) null else open(a) }
+        val q = bare(10)
+        DailyTrailers.lookup(q)
+        assertFalse(q.hasTrailer)
+        assertTrue(DailyTrailers.known(q))
     }
 
     // ---------- The trailer page ----------
