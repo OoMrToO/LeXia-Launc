@@ -366,7 +366,9 @@ class TrailerActivity : Activity() {
     private var pendingStart = 0
     private val finder = Workers.cached()
     /** Ayarlar › Fragman kalitesi (Full HD unless chosen otherwise: 4K/HDR wore the TV out, 29 Kasım). Films are not touched. */
-    private val maxHeight by lazy { size(this).first }
+    private val chosen by lazy { size(this).first }
+    /** As chosen in Ayarlar; 1080 from the first one this TV could not carry. */
+    private val maxHeight get() = HeroWeb.carried(chosen)
     private val hdr by lazy { size(this).second }
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
@@ -513,6 +515,7 @@ class TrailerActivity : Activity() {
                     nativeStarted = true
                     nativeFailures = 0
                     AppleTrailers.played(id)
+                    if (maxHeight > 1080) HeroWeb.watch(behindPage = false) {}
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
                     if (openedAt > 0) Timings.add(this@TrailerActivity, Timings.TRAILER, android.os.SystemClock.uptimeMillis() - openedAt)
                     openedAt = 0L
@@ -1246,7 +1249,7 @@ class TrailerActivity : Activity() {
         if (!webLoaded) {
             load(w, startSec)
         } else {
-            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};play('${jsId(id)}')", null)
+            w.evaluateJavascript("noSubs=${currentTrailerDubbed()};sharp('${HeroWeb.asked(maxHeight)}');play('${jsId(id)}')", null)
             // The same trailer again in the same player: YouTube does not tell it twice.
             val again = id
             tube?.told(again)?.let { facts -> handler.post { told(again, facts) } }
@@ -1363,6 +1366,7 @@ class TrailerActivity : Activity() {
                             leaveUnofficial()
                         } else {
                             onPlaying()
+                            HeroWeb.watch(behindPage = false) { if (web === view) view.evaluateJavascript("sharp('auto')", null) }
                         }
                     }
                     t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
@@ -1458,7 +1462,7 @@ class TrailerActivity : Activity() {
             ${HeroWeb.SUBS_JS}
             // YouTube's words hidden inside its own frame, and where its end screen starts.
             ${TubeInside.PAGE_JS}
-            sharp('${TubeInside.sharpness(maxHeight)}');
+            sharp('${HeroWeb.asked(maxHeight)}');
             // It does not come fast enough: the film's picture covers it ("w") until it goes on ("c").
             ${HeroWeb.FLOW_JS}
             function flSay(m){document.title=m;}
@@ -3144,6 +3148,7 @@ class TrailerActivity : Activity() {
     }
 
     override fun onPause() {
+        HeroWeb.unwatch()
         super.onPause()
         Unplugged.unfollow(unplugged)
         away = true

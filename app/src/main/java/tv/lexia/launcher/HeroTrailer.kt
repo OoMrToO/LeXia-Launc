@@ -40,14 +40,19 @@ internal class HeroTrailer(
     var waiting = false
         private set
 
+    /** The trailer is alone on the screen (the screensaver); else a page stands and moves over it. */
+    var alone = false
+
     /**
-     * The picture's height: what "Fragman kalitesi" says ([fullScreen]), asked at each start; a small place sets
-     * its own. The film page, the calendar, Hafta sonu, Keşfet's showcase and the home screen's rows asked for
-     * 720 whatever was chosen, and a TV that dropped frames was given less for the rest of the run
-     * (kullanıcı, 28 Aralık: "2K istiyorduk ayarda"). It never goes down by itself.
+     * The picture's height. Alone on the screen what "Fragman kalitesi" says ([fullScreen]; kullanıcı, 28 Aralık:
+     * "2K istiyorduk ayarda"), 1080 from the first one the TV could not carry ([HeroWeb.asked] for YouTube's own
+     * player). Behind a page never over 1080, and that player chooses for itself ([HeroWeb.play]): held at 2K
+     * there, LeXia froze (kullanıcı, 29 Aralık).
+     * A small place sets its own.
      */
     var height = 0
-        get() = if (field > 0) field else fullScreen(activity)
+        get() = if (field > 0) field else if (alone) HeroWeb.carried(fullScreen(activity)) else PAGE_HEIGHT
+    private var dropped = 0
 
     /** Called when the trailer ends or fails, so the hero can carry on. */
     var onFinished: (() -> Unit)? = null
@@ -273,6 +278,7 @@ internal class HeroTrailer(
             val v = web.view ?: return@playing
             if (!webShown) {
                 webShown = true
+                HeroWeb.watch(behindPage = !alone) { if (mine == token && onWeb) web.lighter(alone) }
                 v.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                 show(true)
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -286,7 +292,7 @@ internal class HeroTrailer(
                 if (alt != null) begin(alt) else finish(mine)
             }
         }
-        if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions(), height)) {
+        if (!web.play(id, (resumeAt / 1000L).toInt(), webCaptions(), if (alone) height else 0)) {
             onWeb = false
             finish(mine)
             return
@@ -332,6 +338,14 @@ internal class HeroTrailer(
         player = exo
         exo.volume = 0f
         exo.setVideoTextureView(texture)
+        // A TV that cannot carry it says so: the next ones alone on the screen in 1080p.
+        dropped = 0
+        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                dropped += droppedFrames
+                if (mine == token && alone && height > PAGE_HEIGHT && dropped >= DROPPED_FRAMES) HeroWeb.tired = true
+            }
+        })
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
@@ -424,8 +438,10 @@ internal class HeroTrailer(
             show(false)
             if (webHeard) web.volume(0f, 500)
             w.animate().cancel()
-            w.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1_600)
-                .withEndAction { w.scaleX = 1f; w.scaleY = 1f; if (mine == token) finish(mine) }.start()
+            // From the size it stands at: on a TV that drew late it is drawn small and enlarged.
+            val base = w.scaleX
+            w.animate().alpha(0f).scaleX(base * 1.04f).scaleY(base * 1.04f).setDuration(1_600)
+                .withEndAction { w.scaleX = base; w.scaleY = base; if (mine == token) finish(mine) }.start()
             return
         }
         val v = view ?: return finish(mine)
@@ -517,7 +533,7 @@ internal class HeroTrailer(
         internal fun captionsOn(wanted: Boolean, autoSound: Boolean) = wanted && !autoSound
 
         /**
-         * How sharp a trailer playing by itself is asked for, on every page: "Fragman kalitesi"
+         * How sharp a trailer alone on the screen is asked for: "Fragman kalitesi"
          * ([Prefs.trailerRes]: 1080p, 2K by default, or 4K), on any screen. YouTube has 2K and 4K in
          * VP9/AV1: a TV without their decoder gets 1080p by itself.
          */
@@ -539,6 +555,10 @@ internal class HeroTrailer(
         /** The sound behind a page: softer than on the trailer's own page, and as loud for every trailer. */
         internal fun loud(source: TrailerSource?): Float = SOUND_LEVEL * (source?.level ?: 1f)
 
+        /** Behind a page: as sharp as LeXia's own pages are drawn. */
+        private const val PAGE_HEIGHT = 1080
+
         /** Dropped frames that mean this TV cannot keep up with the bigger picture. */
+        private const val DROPPED_FRAMES = 40
     }
 }

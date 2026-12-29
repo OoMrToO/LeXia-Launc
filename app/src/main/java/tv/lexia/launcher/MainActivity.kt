@@ -4739,6 +4739,7 @@ class MainActivity : Activity(), Leave.Page {
         val mode = prefs.saverSound
         heroTrailer.sound = mode == 2 || saverKeys.heard
         heroTrailer.soundOnKey = mode == 1 && !saverKeys.heard
+        heroTrailer.alone = true
         heroTrailer.start(p.homeTrailer, p)
     }
 
@@ -4828,7 +4829,10 @@ class MainActivity : Activity(), Leave.Page {
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)
         saverPlays = false
-        if (::heroTrailer.isInitialized) heroTrailer.stop()
+        if (::heroTrailer.isInitialized) {
+            heroTrailer.stop()
+            heroTrailer.alone = false
+        }
         saverKeys.reset()
         Housekeeping.stopPrefetch()
         holdScreen()
