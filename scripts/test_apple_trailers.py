@@ -115,6 +115,20 @@ class FillTest(unittest.TestCase):
         # Known already: only that the address still answers is looked at.
         self.assertEqual([ADDRESS], self.asked)
 
+    def test_when_wikidata_does_not_answer_what_is_kept_still_plays(self):
+        # 29 Aralık: "429 Too many requests" ended the whole step; that day no film would have had its trailer from Apple.
+        def busy(_):
+            raise OSError("HTTP Error 429: Too many requests")
+        old = {"tt0092099": {"day": "2026-12-01", "v": at.VERSION, "u": ADDRESS, "w": 1912}}
+        memory, d = {k: dict(v) for k, v in old.items()}, {"films": [film()]}
+        at.fill(d, TODAY, memory, ids=busy, get=lambda u: listing(1912, sound("tr")))
+        self.assertEqual({"u": ADDRESS, "w": 1912}, d["films"][0]["apple"])
+        # Still due: asked again the next day. One never asked about is not taken for one without.
+        self.assertEqual(old, memory)
+        empty = {}
+        at.fill({"films": [film()]}, TODAY, empty, ids=busy, get=lambda u: listing(1912, sound("tr")))
+        self.assertEqual({}, empty)
+
     def test_a_kept_address_that_went_is_not_handed_out(self):
         memory = {"tt0092099": {"day": "2026-12-27", "v": at.VERSION, "u": ADDRESS, "w": 1912}}
         d = {"films": [film(apple={"u": ADDRESS, "w": 1912})]}

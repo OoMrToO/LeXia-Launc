@@ -183,7 +183,12 @@ def fill(d, today, memory, ids=apple_ids, get=fetch):
     for i in [i for i in memory if i not in films]:
         del memory[i]
     due = [i for i in films if memory.get(i, {}).get("day", "") <= old or memory[i].get("v") != VERSION]
-    known = ids(sorted(due)) if due else {}
+    try:
+        known = ids(sorted(due)) if due else {}
+    except (OSError, ValueError) as e:
+        # Wikidata has no time now (429, 29 Aralık): what is kept plays on, and the rest is asked the next day.
+        print("  Wikidata'ya sorulamadı, eldekiler kalır:", str(e)[:60])
+        films, due, known = {i: x for i, x in films.items() if i in memory}, [], {}
 
     def one(i):
         if i in due:
