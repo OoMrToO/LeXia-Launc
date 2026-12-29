@@ -833,6 +833,23 @@ class ResumeSourceTest {
         assertEquals(listOf(false, true), anew.toList())
     }
 
+    /** The only one found would not open while the search still ran: looked for again as well, once it is over. */
+    @Test fun whatWouldNotOpenBeforeTheSearchEndedIsLookedForAgain() {
+        val a = opens()
+        val b = opens()
+        val first = found
+        search(source("SiteA", a))
+        resume {
+            assertEquals(a, started())
+            wouldNotOpen()
+            newSearch()
+            search(source("SiteA", a), source("SiteB", b), over = true)
+            check(first.tryEmit(null))
+            assertEquals(b, started())
+        }
+        assertEquals(listOf(false, true), anew.toList())
+    }
+
     private fun age(minutes: Int) = File(app.cacheDir, "sources").listFiles()!!.maxBy { it.lastModified() }.let { f ->
         val o = JSONObject(f.readText())
         val at = System.currentTimeMillis() - minutes * min
