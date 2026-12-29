@@ -4,6 +4,7 @@ and only reads a small file for it (28 Aralık: "TV'yi yormaz").
 
 Apple's own Turkish subtitles, where it has them, joined into one text; else what a speech model hears, told the film's name
 and its characters beforehand (without that it broke the names, 28 Aralık). One it did not hear well is left without lines.
+The daily job takes only what is written; listening ran at night until 29 Aralık ("yük istemiyorum GitHub'a"), and what it wrote stays.
 trailer_words.json: {Apple's number of the video: {"l": language, "s": the text (srt)}}, with "s" empty for one not to be asked again.
 
 Writes `apple_sub` beside the trailers of a title: {"u", "w", "s": 1, "l": the text's language, "" without a text}. One

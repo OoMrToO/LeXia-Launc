@@ -11,7 +11,10 @@ import java.net.URLEncoder
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -45,6 +48,7 @@ internal object DailyTrailers {
     /** All of them, after two different ones in a row: the line was down more often than Dailymotion. */
     private const val ALL_OFF_MS = 5 * 60_000L
     private const val ADDRESS_MS = 15 * 60_000L
+    private const val WAIT_MS = 10_000L
     private const val KEEP = 2_000
 
     const val DUB = "Türkçe dublaj fragman"
@@ -140,11 +144,17 @@ internal object DailyTrailers {
     fun known(p: Pick): Boolean = !asks || p.id <= 0 || p.year.toIntOrNull() == null ||
         synchronized(known) { known[slot(p)] }?.let { System.currentTimeMillis() < it.until } == true
 
-    /** Asks about [p], unless it is known already; never on the main thread. */
+    /** Asks about [p], unless it is known already; back with the answer. Never on the main thread. */
     fun lookup(p: Pick) {
         if (known(p)) return
         val slot = slot(p)
-        synchronized(asking) { if (!asking.add(slot)) return }
+        val done = CountDownLatch(1)
+        val other = synchronized(asking) { asking[slot].also { if (it == null) asking[slot] = done } }
+        if (other != null) {
+            // Asked already (the film's page, as "Fragman" is pressed): the same answer, not "none".
+            other.await(WAIT_MS, TimeUnit.MILLISECONDS)
+            return
+        }
         try {
             fromDisk(slot)?.let { keep(slot, it); return }
             val videos = try { find(p) } catch (_: Exception) { null }
@@ -156,23 +166,29 @@ internal object DailyTrailers {
             toDisk(slot, videos)
         } finally {
             synchronized(asking) { asking.remove(slot) }
+            done.countDown()
         }
     }
 
     /** [p]'s trailers, asked of both pages; null (or a broken line): not answered. */
     private fun find(p: Pick): List<Video>? {
         val all = LinkedHashMap<String, JSONObject>()
-        fun ask(page: String, words: String): Boolean {
-            val list = fetch("$API&owners=$page&search=" + URLEncoder.encode(words, "UTF-8"))?.let { JSONObject(it).optJSONArray("list") } ?: return false
+        fun ask(page: String, words: String) = together {
+            fetch("$API&owners=$page&search=" + URLEncoder.encode(words, "UTF-8"))?.let { JSONObject(it).optJSONArray("list") }
+        }
+        fun take(asked: Future<JSONArray?>): Boolean {
+            val list = asked.get() ?: return false
             for (i in 0 until list.length()) list.optJSONObject(i)?.let { all[it.optString("id")] = it }
             return true
         }
-        for (name in listOf(p.title, p.originalTitle).filter { it.isNotBlank() }.distinct()) if (!ask(TURKISH_PAGE, "$name fragman")) return null
+        val here = listOf(p.title, p.originalTitle).filter { it.isNotBlank() }.distinct().map { ask(TURKISH_PAGE, "$it fragman") }
+        if (!here.all { take(it) }) return null
         val got = choose(p, all.values)
         if (got.isNotEmpty() && got[0].label != ORIGINAL || p.countries.firstOrNull().equals("TR", true)) return got
+        val original = p.originalTitle.ifBlank { p.title }
+        val there = ask(FRENCH_PAGE, "$original bande-annonce")
         val called = try { french(p) } catch (_: Exception) { "" }
-        for (name in listOf(p.originalTitle.ifBlank { p.title }, called).filter { it.isNotBlank() }.distinct())
-            if (!ask(FRENCH_PAGE, "$name bande-annonce")) return null
+        if (called.isNotBlank() && called != original && !take(ask(FRENCH_PAGE, "$called bande-annonce")) || !take(there)) return null
         return choose(p, all.values, called, ::heard)
     }
 
@@ -181,14 +197,31 @@ internal object DailyTrailers {
      * gives its picture to no app, or not in 1080p.
      */
     private fun heard(id: String): Boolean? {
-        val o = fetch(VIDEO + id)?.let { JSONObject(it) } ?: return null
+        val about = fetch(VIDEO + id) ?: return null
+        val o = JSONObject(about)
+        val words = text(o)?.let { together { fetch(it) } }
         val list = address(o)?.let { fetch(it) } ?: return null
         if (SIZE.findAll(list).none { it.groupValues[1].toInt() >= 1900 || it.groupValues[2].toInt() >= 1080 }) return null
-        val said = text(o)?.let { fetch(it) } ?: return false
+        // Played in a moment, most likely: not asked for again ([source]).
+        if (told.size > 10) told.clear()
+        told[key(id)] = System.currentTimeMillis() to about
+        val said = words?.get() ?: return false
         return JSONObject(TrailerWords.fromSrt(said)).getJSONArray("events").length() >= 5
     }
 
-    private val asking = HashSet<String>()
+    /** What Dailymotion told of a video while its trailer was looked for. */
+    private val told = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** The titles asked about now, and the word that the answer is here. */
+    private val asking = HashMap<String, CountDownLatch>()
+
+    /** Questions that do not wait for each other (kullanıcı, 29 Aralık: "çok bekliyor bak"): eight in a row took over 3 s. */
+    private val asker by lazy { Workers.cached() }
+    private fun <T> together(what: () -> T): Future<T> {
+        // As quiet as the one that asks: a page's look ahead stays below the screen's work.
+        val level = Thread.currentThread().priority
+        return asker.submit(Callable { Thread.currentThread().priority = level; what() })
+    }
 
     /** [lookup] in the background (a page that shows [p]): one at a time, the newest few waiting. */
     fun prefetch(p: Pick) {
@@ -320,8 +353,10 @@ internal object DailyTrailers {
         }.sortedWith(compareByDescending<Fit> { it.season }.thenBy { RANK.indexOf(it.label) }.thenBy { it.teaser }.thenBy { it.there }.thenByDescending { it.at })
         fits.filter { it.label != ORIGINAL }.take(2).takeIf { it.isNotEmpty() }?.let { all -> return all.map { Video(key(it.id), it.label) } }
         val silent = ArrayList<Fit>()
-        for (f in fits.take(3)) {
-            val said = heard(f.id) ?: continue
+        val first = fits.take(3)
+        val answers = first.map { f -> together { heard(f.id) } }
+        for ((f, answer) in first.zip(answers)) {
+            val said = answer.get() ?: continue
             if (said) return (listOf(f) + silent).map { Video(key(it.id), it.label) }
             if (!turkish) silent.add(f)
         }
@@ -334,7 +369,8 @@ internal object DailyTrailers {
     fun source(key: String): TrailerSource? {
         if (!open(key)) return null
         sources[key]?.let { (at, s) -> if (System.currentTimeMillis() - at < ADDRESS_MS) return s }
-        val found = try { fetch(VIDEO + key.substring(3).trimStart('_'))?.let { read(key, it) } } catch (_: Exception) { null }
+        val about = told.remove(key)?.takeIf { (at, _) -> System.currentTimeMillis() - at < ADDRESS_MS }?.second
+        val found = try { (about ?: fetch(VIDEO + key.substring(3).trimStart('_')))?.let { read(key, it) } } catch (_: Exception) { null }
         if (found == null) failed(key) else {
             if (sources.size > 30) sources.clear()
             sources[key] = System.currentTimeMillis() to found
@@ -373,7 +409,7 @@ internal object DailyTrailers {
     }
 
     /** Its address is asked for again. */
-    fun forget(key: String) { sources.remove(key) }
+    fun forget(key: String) { sources.remove(key); told.remove(key) }
 
     fun failed(key: String) {
         if (!mine(key)) return
@@ -398,7 +434,7 @@ internal object DailyTrailers {
         fetch = { null }
         french = { "" }
         synchronized(known) { known.clear() }
-        names.clear(); ends.clear(); off.clear(); sources.clear()
+        names.clear(); ends.clear(); off.clear(); sources.clear(); told.clear()
         lastFailed = ""
         version++
     }

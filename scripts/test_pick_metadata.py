@@ -656,6 +656,8 @@ class SeriesFactsTest(unittest.TestCase):
             finally:
                 os.chdir(here)
         self.assertEqual(["Dolandırıcılar", "Dizi"], [e["title"] for e in got])
+        # Nothing ahead of it, so no page of its own: what its trailer is known by.
+        self.assertEqual(("tv", 336108, "Dolandırıcılar"), tuple(got[0]["about"][k] for k in ("type", "id", "title")))
 
 
 if __name__ == "__main__":

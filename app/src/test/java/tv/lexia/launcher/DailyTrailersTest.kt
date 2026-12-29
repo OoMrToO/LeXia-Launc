@@ -171,13 +171,13 @@ class DailyTrailersTest {
 
     @Test fun oneOutsideTheListIsAskedForOnce() {
         DailyTrailers.clearForTests(asking = true)
-        val asked = ArrayList<String>()
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
         DailyTrailers.fetch = { asked.add(it); JSONObject().put("list", JSONArray(listOf(video("xaaaaa1", "Saplantı Altyazılı Fragman")))).toString() }
         val p = Pick.from(json(dm = null))
         assertFalse(DailyTrailers.known(p))
         DailyTrailers.lookup(p)
         DailyTrailers.lookup(p)
-        assertEquals("by both its names, once", 2, asked.size)
+        assertEquals("by both its names, once", 2, asked.count { "owners=beyazperde" in it })
         assertEquals(key, p.homeTrailer)
         // No answer: asked again only after a while, and nothing is lost.
         DailyTrailers.fetch = { null }
@@ -200,6 +200,72 @@ class DailyTrailersTest {
         assertEquals(1, DailyTrailers.choose(p, its) { true }.size)
         assertTrue(DailyTrailers.choose(p, its) { false }.isEmpty())
         assertTrue(DailyTrailers.choose(p, its) { null }.isEmpty())
+    }
+
+    /** kullanıcı, 29 Aralık (TV fotoğrafı, MobLand): "çok bekliyor bak". */
+    @Test fun aTitleOutsideTheListIsLookedForAllAtOnce() {
+        DailyTrailers.clearForTests(asking = true)
+        val said = (1..8).joinToString("\n\n") { "$it\n00:00:0$it,000 --> 00:00:0$it,900\nLine number $it here" }
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        DailyTrailers.fetch = { a ->
+            asked.incrementAndGet()
+            Thread.sleep(300)
+            when {
+                "owners=beyazperde" in a -> JSONObject().put("list", JSONArray(listOf(video("xaaaaa1", "Obsession Fragman"), video("xaaaaa2", "Obsession Fragman (2)")))).toString()
+                "owners=" in a -> JSONObject().put("list", JSONArray(listOf(vo("Obsession Teaser VO").put("id", "xaaaaa3")))).toString()
+                ".m3u8" in a -> "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080\nhttps://a/1"
+                ".srt" in a -> said
+                else -> page(1080)
+            }
+        }
+        val p = Pick.from(json(11, dm = null))
+        val from = System.currentTimeMillis()
+        // The film's page asks, and "Fragman" is pressed meanwhile: the same answer is waited for.
+        val page = Thread { DailyTrailers.lookup(p) }.also { it.start() }
+        Thread.sleep(100)
+        DailyTrailers.lookup(p)
+        val took = System.currentTimeMillis() - from
+        assertTrue("pressed too early, it had nothing", OwnTrailers.of(p) != null)
+        assertTrue("one after the other: $took ms for ${asked.get()}", took < 1_800)
+        page.join()
+        assertTrue("${asked.get()}", asked.get() <= 12)
+    }
+
+    /** MobLand: only in the calendar's list, with no page of its own there; the TV asked for it each time. */
+    @Test fun aSeriesOfTheCalendarIsKnownWithoutAsking() {
+        DailyTrailers.clearForTests(asking = true)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        DailyTrailers.fetch = { asked.incrementAndGet(); null }
+        Episodes.load(JSONObject().put("episodes", JSONArray().put(JSONObject().put("id", 247718).put("title", "MobLand").put("next", JSONObject())
+            .put("last", JSONObject().put("date", "2026-11-20").put("season", 2).put("episode", 10))
+            .put("dm", JSONArray().put(JSONObject().put("k", "xaaaaa1").put("n", DailyTrailers.ORIGINAL))))))
+        val p = Pick.from(json(247718, dm = null).put("type", "tv").put("title", "MobLand").put("original_title", "MobLand"))
+        assertTrue(DailyTrailers.known(p))
+        DailyTrailers.lookup(p)
+        assertEquals(0, asked.get())
+        assertEquals(key, TrailerActivity.bestTrailer(p))
+    }
+
+    @Test fun whileATitleOutsideTheListIsLookedForYouTubesIsMadeReadyAtOnce() {
+        DailyTrailers.clearForTests(asking = true)
+        val gate = CountDownLatch(1)
+        val t0 = android.os.SystemClock.uptimeMillis()
+        DailyTrailers.fetch = { gate.await(20, TimeUnit.SECONDS); null }
+        val screen = open(Pick.from(json(12, dm = null)))
+        val a = screen.get()
+        try {
+            fun at(ms: Long) = pass(maxOf(1L, t0 + ms - android.os.SystemClock.uptimeMillis()))
+            at(1_000)
+            val web = a.its("web") as WebView
+            assertEquals("made ready, not playing", true, a.its("webHeld"))
+            at(3_800)
+            assertSame(web, a.its("web"))
+            assertEquals("not waited for any longer", false, a.its("webHeld"))
+            assertTrue("play('" in shadowOf(web).lastEvaluatedJavascript)
+        } finally {
+            gate.countDown()
+            screen.pause().stop().destroy()
+        }
     }
 
     private fun vo(name: String, year: Int = 2026) = video("xaaaaa1", name, year) { put("owner.username", "allocine") }

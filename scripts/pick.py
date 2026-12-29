@@ -620,8 +620,14 @@ def episodes(shows_now, today, names):
         if e["next"] and d.get("backdrop_path"):
             m = dict(d, overview=d.get("overview") or "", genre_ids=[g["id"] for g in d.get("genres") or []])
             cands[e["id"]] = info(m, "tv")
+            for k in ("about", "dm"):
+                e.pop(k, None)
         else:
             e.pop("info", None)
+            # Enough to know its trailer by (dailymotion_trailers.py): one of a series that is not in the list opens at once too.
+            e["about"] = {"type": "tv", "id": e["id"], "title": e["title"], "original_title": d.get("original_name") or "",
+                          "year": (d.get("first_air_date") or "")[:4], "countries": d.get("origin_country") or [], "seasons": seasons_out(d, today)}
+            e["about"]["trailers"] = trailers_of(dict(e["about"], lang=d.get("original_language") or ""))
     for c in cands.values():
         c["imdb_id"] = imdb_id_of(c)
     try:

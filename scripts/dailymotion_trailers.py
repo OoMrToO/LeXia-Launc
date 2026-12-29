@@ -263,6 +263,11 @@ def look(x, ask=ask, heard=heard, french=french):
     return of(x, videos.values(), heard, called)
 
 
+def calendar(d):
+    """The calendar's series the list has no page of, with what is told about each (pick.py, "about")."""
+    return [(e, e["about"]) for e in d.get("episodes") or [] if isinstance(e.get("about"), dict) and e["about"].get("id")]
+
+
 def fill(d, ask=ask, heard=heard, french=french, before=None):
     """Writes `dm` beside the trailers of the titles in [d]; one that was not answered keeps yesterday's ([before]), or gets
     none (the TV asks itself)."""
@@ -271,6 +276,11 @@ def fill(d, ask=ask, heard=heard, french=french, before=None):
         x.pop("dm", None)
         if x.get("type") in ("movie", "tv") and x.get("id"):
             same.setdefault((x["type"], x["id"]), []).append(x)
+    rows = {}
+    for e, about in calendar(d):
+        e.pop("dm", None)
+        rows["tv", about["id"]] = e
+        same.setdefault(("tv", about["id"]), []).append(about)
 
     def one(key):
         try:
@@ -283,7 +293,8 @@ def fill(d, ask=ask, heard=heard, french=french, before=None):
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         for key, got in pool.map(one, list(same)):
             for x in same[key] if got is not None else []:
-                x["dm"] = [dict(t) for t in got]
+                # Beside the row, where the TV reads it.
+                (rows[key] if key in rows and x is rows[key]["about"] else x)["dm"] = [dict(t) for t in got]
                 if got:
                     done[key] = f'{x["title"]}: {got[0]["n"]} {got[0]["k"]}'
     for t in ("movie", "tv"):
@@ -332,7 +343,7 @@ def episode(title, name):
 
 def finish(d):
     """Writes where each of the list's Dailymotion trailers is over, when a page's own card follows it."""
-    all_ = [t for x in ft.titles(d) for t in x.get("dm") or [] if isinstance(t, dict)]
+    all_ = [t for x in [*ft.titles(d), *(e for e, _ in calendar(d))] for t in x.get("dm") or [] if isinstance(t, dict)]
     eps = [t for t in d.get("episode_trailers") or [] if t.get("dm")]
     ends = trailer_ends.ends([t["k"] for t in all_] + [t["dm"] for t in eps])
     for t, id, field in [(t, t["k"], "e") for t in all_] + [(t, t["dm"], "dm_end") for t in eps]:
@@ -345,7 +356,8 @@ def yesterday():
     """The trailers of the list as it was last saved, by title."""
     try:
         old = json.loads(subprocess.run(["git", "show", "HEAD:pick.json"], cwd=os.path.dirname(PICK), capture_output=True, check=True).stdout)
-        return {(x.get("type"), x.get("id")): x["dm"] for x in ft.titles(old) if x.get("dm")}
+        return {**{("tv", e["id"]): e["dm"] for e, _ in calendar(old) if e.get("dm")},
+                **{(x.get("type"), x.get("id")): x["dm"] for x in ft.titles(old) if x.get("dm")}}
     except Exception:
         return {}
 

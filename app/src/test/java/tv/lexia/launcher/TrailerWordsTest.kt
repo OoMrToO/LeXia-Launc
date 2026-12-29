@@ -370,6 +370,17 @@ class TrailerWordsTest {
         assertTrue(!load("BBBBBBBBBBB", text("en", heard = true))!!.high)
     }
 
+    /** 29 Aralık: the first door took the question and said nothing; ten seconds of the trailer went by without a line. */
+    @Test fun aDoorThatSaysNothingIsNotWaitedForLong() {
+        texts["enfalse"] = lines(Triple(1000, 2500, "It is over."), Triple(4000, 6000, "Run."))
+        first = { MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE) }
+        second = MockResponse().setBody(JSONObject().put("sentences", JSONArray().put(JSONObject().put("trans", "Bitti.\n")).put(JSONObject().put("trans", "Kaç."))).toString())
+        val from = System.currentTimeMillis()
+        assertEquals(listOf("Bitti.", "Kaç."), load("AAAAAAAAAAA", text("en"))!!.lines.map { it.text })
+        val took = System.currentTimeMillis() - from
+        assertTrue("$took ms", took < 5_000)
+    }
+
     /** A text that comes empty (YouTube does so at times): the next best one. */
     @Test fun anEmptyTextGivesWayToTheNext() {
         texts["enfalse"] = """{"events":[]}"""

@@ -71,29 +71,10 @@ jobs:
       # Turkish series' trailers from their channels' own pages.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/channel_trailers.py || echo "::warning::Kanalların sayfalarına bakılamadı; YouTube'dakiler oynar."
-      # The words of Apple's trailers in their own language, before the list goes out (kullanıcı, 29 Aralık: "listeyi ben
-      # görmeden halletmesi gerekiyor"): what is written first; what nobody wrote is listened to, each once for good.
-      # Listening is the night's alone ("bunu geceleri yapması lazım"): the midday run leaves it to the next night.
+      # Apple's own written subtitles of its trailers in their own language; nothing is listened to or translated here
+      # (kullanıcı, 29 Aralık: "O an çevirsin, yük istemiyorum GitHub'a"): the TV puts it into Turkish as it plays.
       - if: steps.day.outputs.needed == 'true'
-        id: words
         run: python3 scripts/trailer_words.py || echo "::warning::Fragman yazılarına bakılamadı; eskileri kalır."
-      - if: steps.day.outputs.needed == 'true' && github.event.schedule != '47 9 * * *' && steps.words.outputs.left != '' && steps.words.outputs.left != '0'
-        uses: actions/cache@v4
-        continue-on-error: true
-        with:
-          path: ~/speech
-          key: speech-turbo-0a363e91
-      - if: steps.day.outputs.needed == 'true' && github.event.schedule != '47 9 * * *' && steps.words.outputs.left != '' && steps.words.outputs.left != '0'
-        timeout-minutes: 30
-        continue-on-error: true
-        run: |
-          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
-          mkdir -p ~/speech
-          for f in config.json preprocessor_config.json tokenizer.json vocabulary.json model.bin; do
-            [ -s ~/speech/$f ] || { curl -sSfL --retry 2 -o ~/speech/$f.part "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/$f" && mv ~/speech/$f.part ~/speech/$f; }
-          done
-          python3 -m venv ~/hear && ~/hear/bin/pip install -q faster-whisper==1.2.1 ctranslate2==4.9.5
-          ~/hear/bin/python scripts/trailer_words.py 18 ~/speech
       # How loud each trailer is, listened to once (kullanıcı, 29 Aralık: "Eşit ses"): the TV is told a number and evens them out.
       - if: steps.day.outputs.needed == 'true'
         run: |

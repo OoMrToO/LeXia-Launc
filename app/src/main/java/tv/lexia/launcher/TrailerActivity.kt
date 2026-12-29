@@ -479,7 +479,7 @@ class TrailerActivity : Activity() {
             return@Runnable
         } else if (webHeld) {
             // YouTube's own page stands ready with it.
-            nativeFailed()
+            if (nativeAllowed()) nativeFailed()
             playInWeb(pendingStart)
             return@Runnable
         } else if (!slowOnce) {
@@ -972,13 +972,19 @@ class TrailerActivity : Activity() {
         var wanted = id
         val mine = ++findGeneration
         pendingStart = startSec
+        // Only YouTube's page is left if nothing is found: it is made ready meanwhile, and waited for less.
+        val pageNext = askDaily && !nativeAllowed()
+        if (pageNext) {
+            handler.removeCallbacks(readySpare)
+            handler.postDelayed(readySpare, 800)
+        }
         ReadyTrailer.sound(this)
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
         val f = film()
         val askAddon = startSec == 0 && f != null && !OwnTrailers.mine(id) && f.key !in switchedFor && id == bestTrailer(f) &&
             !StreailerTrailers.known(f)
-        handler.postDelayed(nativeTooSlow, if (OwnTrailers.mine(id) || !nativeAllowed()) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
+        handler.postDelayed(nativeTooSlow, if (pageNext) 3_500 else if (OwnTrailers.mine(id)) 5_000 else if (askAddon) 8_000 + StreailerTrailers.WAIT_MS else 8_000)
         finder.execute {
             if (askDaily && f != null) DailyTrailers.lookup(f)
             if (askAddon && f != null || askDaily) {

@@ -92,6 +92,21 @@ class DailymotionTrailersTest(unittest.TestCase):
         dt.fill(d, away, french=lambda x: "")
         self.assertNotIn("dm", d["picks"][0])
 
+    def test_a_series_of_the_calendar_only(self):
+        # kullanıcı, 29 Aralık (MobLand): "çok bekliyor bak".
+        about = {"type": "tv", "id": 247718, "title": "MobLand", "original_title": "MobLand", "year": "2025", "countries": ["US"], "seasons": 2}
+        d = {"picks": [film()], "episodes": [{"id": 247718, "title": "MobLand", "next": {}, "about": about}, {"id": 5, "title": "X", "next": {}}]}
+        dt.fill(d, lambda **q: {"list": [video("xaxmbu1", "MobLand - Sezon 2 Fragman")]}, heard=lambda id: True, french=lambda x: "")
+        self.assertEqual([{"k": "xaxmbu1", "n": dt.ORIGINAL}], d["episodes"][0]["dm"])
+        self.assertNotIn("dm", about)
+        self.assertNotIn("dm", d["episodes"][1])
+        # Nothing to put into Turkish in it: only where YouTube has nothing Turkish either, as with the others.
+        dt.fill(d, lambda **q: {"list": [video("xaxmbu1", "MobLand - Sezon 2 Fragman")]}, heard=lambda id: False, french=lambda x: "")
+        self.assertEqual(1, len(d["episodes"][0]["dm"]))
+        about["trailers"] = [{"k": "abcdefghijk", "n": "Türkçe altyazılı fragman"}]
+        dt.fill(d, lambda **q: {"list": [video("xaxmbu1", "MobLand - Sezon 2 Fragman")]}, heard=lambda id: False, french=lambda x: "")
+        self.assertEqual([], d["episodes"][0]["dm"])
+
     def test_an_episodes_trailer(self):
         t = {"id": 5, "title": "Eşref Tek", "video": "Ty1l7N_ChpI", "episode": 3, "part": 1}
         its = video("xc9del6", "Eşref Tek - Sezon 1 - Bölüm 3 - Fragman")
