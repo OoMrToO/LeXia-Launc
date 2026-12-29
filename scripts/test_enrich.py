@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import enrich  # noqa: E402
@@ -12,6 +13,20 @@ GEMINI = enrich.gemini
 
 
 class EnrichTest(unittest.TestCase):
+    def test_a_series_does_not_open_with_another_countrys_trailer(self):
+        """29 Aralık: "Sonra Gözler Görür" stood with an Italian film page's trailer of it."""
+        v = lambda k, lang, name, t="Trailer": {"key": k, "iso_639_1": lang, "name": name, "type": t, "site": "YouTube"}
+        x = {"id": 320759, "title": "Sonra Gözler Görür"}
+
+        def of(own, *res):
+            with unittest.mock.patch.object(enrich.pick, "tmdb", return_value={"results": list(res)}):
+                return [(t["k"], t["n"]) for t in enrich.any_trailer(x, "tv", own)]
+        italian = v("ZmMReYyT66k", "it", "HIDE AND SEE! (2026) | Trailer italiano del crime drama turco | NETFLIX")
+        self.assertEqual([], of("tr", italian))
+        self.assertEqual([], of("tr", {**italian, "iso_639_1": "en"}))
+        self.assertEqual([("a", "Orijinal fragman"), ("b", "Orijinal kısa tanıtım")], of("ko", v("b", "ko", "티저", "Teaser"), v("a", "en", "Official Trailer"), italian))
+        self.assertEqual([("c", "Türkçe fragman")], of("tr", v("c", "tr", "Sonra Gözler Görür | Fragman")))
+
     def test_morning_check_takes_off_what_does_not_belong(self):
         films = [{"type": "movie", "id": i, "title": f"Film {i}", "release": "2026-01-01", "cert": "Genel"} for i in range(1, 10)]
         films.append({"type": "movie", "id": 99, "title": "Gelecek", "release": "2026-12-18"})

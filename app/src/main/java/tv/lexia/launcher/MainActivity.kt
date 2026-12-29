@@ -3723,8 +3723,7 @@ class MainActivity : Activity(), Leave.Page {
 
     /** Films whose title holds what was said (any of the speech guesses); one opens, several are listed. */
     private fun showFound(queries: List<String>) {
-        fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(tr), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "").replace('ı', 'i').replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
+        fun norm(s: String) = Typo.norm(s)
         val pool = (allPicks + top10 + top10tv + cinema + soon + genrePools.flatMap { it.second } + history + platformList)
             .filter { it.title.isNotEmpty() }.distinctBy { it.key }
         val wanted = queries.map { norm(it) }.filter { it.length >= 2 }

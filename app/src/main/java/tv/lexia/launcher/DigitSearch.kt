@@ -27,10 +27,12 @@ internal class DigitSearch(private val entries: List<Entry>) {
 
         private fun digitsOf(word: String) = word.map { if (it in 'a'..'z') KEYS[it - 'a'] else it }.joinToString("")
 
+        private val BETWEEN = Regex("[^a-z0-9]+")
+
         /** "Kış Uykusu" → 547, 895878. */
         fun words(title: String): List<String> = java.text.Normalizer.normalize(title.lowercase(Locale("tr", "TR")), java.text.Normalizer.Form.NFD)
             .replace('ı', 'i').filter { it in 'a'..'z' || it in '0'..'9' || it.isWhitespace() || it in "-:/&." }
-            .split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.map(::digitsOf)
+            .split(BETWEEN).filter { it.isNotEmpty() }.map(::digitsOf)
 
         /** 4 the whole name, 3 its beginning, 2 one of its later words' (three digits up), 0 no. */
         internal fun rank(words: List<String>, digits: String): Int {

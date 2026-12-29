@@ -1,5 +1,13 @@
 // Local builds only (not CI): Maven Central through Google's mirror, which this cloud environment can reach.
 // Usage: gradle -I scripts/mirror.init.gradle <task>
+beforeSettings { s ->
+    // The build's own plugins too: Central answers here with 429 (29 Aralık: nothing compiled).
+    s.pluginManagement.repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        google()
+        gradlePluginPortal()
+    }
+}
 allprojects {
     buildscript {
         repositories {

@@ -41,6 +41,49 @@ class FilmTrailersTest(unittest.TestCase):
         d = {"picks": [film("Tek", ("closedaaaaa", "Orijinal fragman"))]}
         self.assertEqual({}, ft.order(d, self.look))
 
+    def test_what_is_gone_from_youtube_is_offered_no_more(self):
+        """29 Aralık: Tarot's list had two deleted ones behind its trailer."""
+        looks = {"GGN26Q0MVVI": ft.GONE, "e-SIA7_YGCA": ft.GONE, "ZEtW1VQW9Vc": ft.GONE, "c393k8z45cw": ft.CLOSED}
+        look = lambda v: looks.get(v, ft.GOOD)
+        d = {"picks": [film("Tarot", ("tarot1aaaaa", "Türkçe altyazılı fragman (1)"), ("GGN26Q0MVVI", "Türkçe altyazılı fragman (2)"),
+                            ("e-SIA7_YGCA", "Türkçe altyazılı fragman (3)")),
+                       film("Seksenler", ("ZEtW1VQW9Vc", "Türkçe fragman")), film("Kapalı", ("c393k8z45cw", "Türkçe fragman"), ("kapali2aaaa", "Türkçe fragman"))]
+             + [film(f"Film {i}", (f"film{i:07}", "Orijinal fragman")) for i in range(60)]}
+        self.assertEqual(3, ft.sweep(d, look))
+        self.assertEqual([{"k": "tarot1aaaaa", "n": "Türkçe altyazılı fragman"}], d["picks"][0]["trailers"])
+        # Its only one: the TV looks for another by itself. One closed to other apps may play in LeXia's own player.
+        self.assertEqual(("ZEtW1VQW9Vc", 1, 2), (d["picks"][1]["trailer"], len(d["picks"][1]["trailers"]), len(d["picks"][2]["trailers"])))
+
+    def test_a_refusal_of_everything_takes_nothing_off(self):
+        d = {"picks": [film(f"Film {i}", (f"a{i:010}", "Fragman"), (f"b{i:010}", "Fragman")) for i in range(60)]}
+        self.assertEqual(0, ft.sweep(d, lambda v: ft.GONE))
+        self.assertTrue(all(len(x["trailers"]) == 2 for x in d["picks"]))
+
+    def test_another_countrys_trailer_is_not_the_films(self):
+        """29 Aralık: "Sonra Gözler Görür" opened with an Italian page's trailer, "Gabby'nin Hayal Evi" with a Spanish one."""
+        def of(own, *names, title=""):
+            res = [{"key": f"k{i}", "name": n, "type": "Trailer", "site": "YouTube"} for i, n in enumerate(names)]
+            with patch.object(pick, "tmdb", side_effect=lambda path, language: {"results": res if language == "en-US" else []}):
+                return [t["k"] for t in pick.trailers_of({"type": "tv", "id": 1, "lang": own, "title": title})]
+        self.assertEqual([], of("tr", "HIDE AND SEE! (2026) | Trailer italiano del crime drama turco | NETFLIX"))
+        self.assertEqual(["k1"], of("en", "La Casa De Muñecas De Gabby | Trailer español", "Gabby's Dollhouse | Official Trailer"))
+        self.assertEqual(["k0"], of("it", "Campioni | Trailer ufficiale | Netflix Italia"))
+        self.assertEqual(["k0"], of("fr", "Father & Soldier - Trailer VOST"))
+        self.assertEqual(["k0"], of("en", "The German Doctor | Official Trailer", title="The German Doctor"))
+
+    def test_a_trailer_is_called_what_its_name_says(self):
+        """29 Aralık, the day's own list: TMDB files some under the wrong language."""
+        for name, lang, kind, want in (
+                ("The Pitt | Season 1 Official Trailer", "tr", "Trailer", "Orijinal fragman"),
+                ("Nine To Six: Official Teaser Trailer", "tr", "Trailer", "Orijinal fragman"),
+                ("Labirent Fragman", "en", "Trailer", "Türkçe fragman"),
+                ("Dune | Altyazılı Fragman", "en", "Trailer", "Türkçe altyazılı fragman"),
+                ("Metruk Adam | Tarih Duyurusu", "tr", "Teaser", "Türkçe kısa tanıtım"),
+                ("Tuzlu Kahve |  Teaser", "tr", "Teaser", "Türkçe kısa tanıtım"),
+                ("Vahşi Orman | Official Trailer", "tr", "Trailer", "Türkçe fragman"),
+                ("Dune | Official Trailer", "en", "Trailer", "Orijinal fragman")):
+            self.assertEqual(want, pick.video_label({"name": name, "type": kind}, lang), name)
+
     def test_the_full_size_one_of_the_same_kind(self):
         v = lambda k, size, name, t="Trailer": {"key": k, "size": size, "name": name, "type": t, "site": "YouTube", "official": True}
         tr = [v("small", 720, "Fragman"), v("large", 1080, "Fragman"), v("dub", 720, "Türkçe Dublaj")]

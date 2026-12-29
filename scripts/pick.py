@@ -76,10 +76,20 @@ def meta_of(c):
     return "  ·  ".join(p for p in parts if p)
 
 
+IN_TURKISH = re.compile(r"fragman|t[üu]rk[çc]e|dublaj|alt\s?yaz[ıi]")
+IN_ENGLISH = re.compile(r"\bofficial (?:teaser|trailer)|\bseason \d")
+
+
 def video_label(v, lang):
-    """What a trailer is, in the TV's words: dubbed or subtitled Turkish, the original, or a teaser."""
+    """What a trailer is, in the TV's words: dubbed or subtitled Turkish, the original, or a teaser. Its own name goes
+    before the language TMDB files it under (29 Aralık: "The Pitt | Season 1 Official Trailer" stood as Turkish, "Labirent
+    Fragman" as original)."""
     name = (v.get("name") or "").lower()
     short = v.get("type") == "Teaser"
+    if IN_TURKISH.search(name):
+        lang = "tr"
+    elif IN_ENGLISH.search(name) and not re.search("[çğışöüı]", name):
+        lang = "en"
     if lang == "tr":
         if "dubla" in name:
             kind = "Türkçe dublaj"
@@ -92,6 +102,24 @@ def video_label(v, lang):
     return kind + (" kısa tanıtım" if short else " fragman")
 
 
+# A trailer dubbed or subtitled for another country, as its own name says ("Trailer italiano", "Tráiler español").
+SPOKEN = {
+    "it": r"italian[oa]?|ufficiale", "es": r"español[a]?|castellano|latino|doblad[oa]|subtitulad[oa]|tráiler",
+    "pt": r"dublado|legendado|português", "de": r"deutsch(?:er)?|german", "fr": r"vf|vostfr|vost|français(?:e)?|bande[- ]annonce",
+    "pl": r"zwiastun|napisy|lektor|polski", "ru": r"трейлер|русский", "hi": r"hindi",
+}
+
+
+def other_tongue(v, own="", names=()):
+    """Whether the video [v] is for another country's viewers: not in the title's own language ([own]), Turkish or
+    English. A word of the title's own [names] says nothing ("Latino"). 29 Aralık: a Turkish series opened with a
+    film page's Italian trailer."""
+    said = (v.get("name") or "").lower()
+    for n in names:
+        said = said.replace((n or "").lower() or "\0", " ")
+    return any(lang != own and re.search(rf"(?<!\w)(?:{words})(?!\w)", said) for lang, words in SPOKEN.items())
+
+
 def trailers_of(c):
     """Every YouTube trailer and teaser, Turkish first then English, at most four; the first is the main one."""
     out, seen = [], set()
@@ -102,6 +130,7 @@ def trailers_of(c):
             res = tmdb(f'{c["type"]}/{c["id"]}/videos', language=lang)["results"]
         except Exception:
             continue
+        res = [v for v in res if not other_tongue(v, orig, (c.get("title"), c.get("original_title")))]
         # Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
         official = [v for v in res if v.get("official")]
         # Of the same kind the full-size ones first (kullanıcı, 28 Aralık: some films' trailers opened small).
@@ -114,7 +143,7 @@ def trailers_of(c):
                 seen.add(key)
                 out.append({"k": key, "n": video_label(v, lang[:2])})
     # A Turkish-dubbed trailer, when there is one, is the main one (the user's wish, 23 Nov 2026).
-    out.sort(key=lambda t: 0 if t["n"].startswith("Türkçe dublaj") else 1)
+    out.sort(key=lambda t: 0 if t["n"].startswith("Türkçe dublaj") else 1 if t["n"].startswith("Türkçe") else 2)
     return numbered(out[:4])
 
 

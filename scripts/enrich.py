@@ -104,8 +104,8 @@ def other_cert(d, kind):
     return ""
 
 
-def any_trailer(x, kind):
-    """A YouTube trailer in the film's own language (pick.py looked only at Turkish and English)."""
+def any_trailer(x, kind, own=""):
+    """A YouTube trailer in the film's own language, [own] (pick.py looked only at Turkish and English)."""
     try:
         # Not only English: an Italian or Korean film often has only its own (17 Aralık).
         res = pick.tmdb(f'{kind}/{x["id"]}/videos',
@@ -113,12 +113,16 @@ def any_trailer(x, kind):
     except Exception:
         return []
     out = []
+    # Another country's is not the film's own (29 Aralık: an Italian page's one of a Turkish series).
+    if own:
+        res = [v for v in res if (v.get("iso_639_1") or "en") in ("en", "tr", own, "xx")]
+    res = [v for v in res if not pick.other_tongue(v, own, (x.get("title"), x.get("original_title")))]
     res = [v for v in res if v.get("official")] or res
     for t in ("Trailer", "Teaser"):
         for v in res:
             if v.get("site") == "YouTube" and v.get("type") == t and v.get("key"):
-                out.append({"k": v["key"], "n": "Orijinal fragman" if t == "Trailer" else "Tanıtım"})
-    return out[:2]
+                out.append({"k": v["key"], "n": pick.video_label(v, "tr" if v.get("iso_639_1") == "tr" else "en")})
+    return pick.numbered(out[:2])
 
 
 def free_fixes(d):
@@ -146,7 +150,7 @@ def free_fixes(d):
                 x["cert"] = c
                 fixed += 1
         if not x.get("trailer"):
-            t = any_trailer(x, kind)
+            t = any_trailer(x, kind, dd.get("original_language") or "")
             if t:
                 x["trailer"], x["trailers"] = t[0]["k"], t
                 fixed += 1

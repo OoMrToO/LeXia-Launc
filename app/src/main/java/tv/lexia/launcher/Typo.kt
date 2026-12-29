@@ -11,17 +11,22 @@ import java.util.Locale
 object Typo {
     private val tr = Locale("tr", "TR")
 
+    // Made once: a search asks a few thousand names (29 Aralık: made again for each of them).
+    private val MARKS = Regex("\\p{M}+")
+    private val OTHERS = Regex("[^a-z0-9 ]")
+    private val SPACES = Regex("\\s+")
+
     fun norm(s: String): String = Normalizer.normalize(s.lowercase(tr), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace('ı', 'i')
-        .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        .replace(MARKS, "").replace('ı', 'i')
+        .replace(OTHERS, " ").replace(SPACES, " ").trim()
 
     /**
      * How far [query] is from [name] (lower is closer); null when too far to be a typo. The query
      * may be the start of the name ("yüzüklerin efen" for the whole title).
      */
-    fun distance(query: String, name: String): Int? {
-        val q = norm(query)
-        val n = norm(name)
+    fun distance(query: String, name: String): Int? = between(norm(query), norm(name))
+
+    private fun between(q: String, n: String): Int? {
         if (q.length < 3 || n.isEmpty()) return null
         if (n.startsWith(q)) return 0
         // The name cut to the query's length (one letter either way), so a beginning matches too.
@@ -35,11 +40,13 @@ object Typo {
     }
 
     /** The closest names to [query] among [items] (by [names]: title, original title), best first. */
-    fun <T> closest(query: String, items: List<T>, max: Int = 20, names: (T) -> List<String>): List<T> =
-        items.mapNotNull { item -> names(item).mapNotNull { distance(query, it) }.minOrNull()?.let { item to it } }
+    fun <T> closest(query: String, items: List<T>, max: Int = 20, names: (T) -> List<String>): List<T> {
+        val q = norm(query)
+        return items.mapNotNull { item -> names(item).distinct().mapNotNull { between(q, norm(it)) }.minOrNull()?.let { item to it } }
             .sortedBy { it.second }
             .map { it.first }
             .take(max)
+    }
 
     /** Damerau–Levenshtein (with swapped neighbours): the edits that turn [a] into [b]. */
     fun edits(a: String, b: String): Int {

@@ -795,27 +795,15 @@ internal object TmdbDiscover {
         val kind = if (p.isSeries) "tv" else "movie"
         val out = p.toJson()
         // Trailers on YouTube: Turkish first, then the original; trailers before teasers.
-        val videos = o.optJSONObject("videos")?.optJSONArray("results")
-        val list = (0 until (videos?.length() ?: 0)).mapNotNull { videos!!.optJSONObject(it) }
-            .filter { it.optString("site") == "YouTube" && it.optString("key").isNotBlank() && it.optString("type") in setOf("Trailer", "Teaser") }
-            // Official ones only when there are any (TV, 17 Aralık: fan uploads showed).
-            .let { all -> all.filter { it.optBoolean("official") }.ifEmpty { all } }
-            .sortedWith(compareBy({ when (it.optString("iso_639_1")) { "tr" -> 0; "en", "" -> 1; else -> 2 } }, { if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 },
-                // Of the same kind the full-size ones first (28 Aralık).
-                { if (it.optInt("size", 1080) < 1080) 1 else 0 }))
-            .take(6)
-        if (list.isNotEmpty() && p.trailer.isEmpty()) {
-            out.put("trailer", list[0].optString("key"))
-            out.put("trailers", org.json.JSONArray(list.map {
-                val turkish = it.optString("iso_639_1") == "tr"
-                val teaser = it.optString("type") == "Teaser"
-                org.json.JSONObject().put("k", it.optString("key")).put("n", when {
-                    turkish && teaser -> "Türkçe tanıtım"
-                    turkish -> "Türkçe fragman"
-                    teaser -> "Tanıtım"
-                    else -> "Orijinal fragman"
-                })
-            }))
+        if (p.trailer.isEmpty()) {
+            val list = TmdbTrailers.of(
+                o.optJSONObject("videos")?.optJSONArray("results"), o.optString("original_language"),
+                listOf(p.title, p.originalTitle, o.optString("title"), o.optString("name"), o.optString("original_title"), o.optString("original_name"))
+            )
+            if (list.isNotEmpty()) {
+                out.put("trailer", list[0].key)
+                out.put("trailers", org.json.JSONArray(list.map { org.json.JSONObject().put("k", it.key).put("n", it.label) }))
+            }
         }
         if (p.logo.isEmpty()) {
             // Turkish first, never a name the viewer does not see on the card: the daily list's own rule.

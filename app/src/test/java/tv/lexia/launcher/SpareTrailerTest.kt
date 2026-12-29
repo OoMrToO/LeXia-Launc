@@ -72,6 +72,23 @@ class SpareTrailerTest {
         assertTrue(t.active)
     }
 
+    /** 29 Aralık: only the first trailer listened for the headphones; the one in its place stayed aloud. */
+    @Test fun theOneInItsPlaceGoesSilentWithoutTheHeadphonesToo() {
+        val t = trailer().apply { sound = true }
+        val p = film("KAPALI00001", "OYNAR000002")
+        t.start(p.trailer, film = p)
+        settle()
+        t.says("e:150")
+        assertEquals("OYNAR000002", t.now())
+        t.says("p|Kanal|Ad")
+        t.setHeard(true)
+        assertTrue(t.heard)
+        Unplugged.gone()
+        assertFalse(t.heard)
+        Unplugged.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+        t.stop()
+    }
+
     @Test fun whenNoneOfThemPlaysThePictureStays() {
         val t = trailer()
         val p = film("KAPALI00001", "KAPALI00002")

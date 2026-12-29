@@ -48,8 +48,12 @@ internal class Wish(
             "Sürükleyici" to "sürükleyici"
         )
 
+        private val MARKS = Regex("\\p{Mn}+")
+        private val OTHERS = Regex("[^a-z0-9 ]")
+        private val SPACES = Regex("\\s+")
+
         fun norm(s: String): String = Normalizer.normalize(s.lowercase(tr), Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "").replace('ı', 'i').replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            .replace(MARKS, "").replace('ı', 'i').replace(OTHERS, " ").replace(SPACES, " ").trim()
 
         private class Rule(val words: List<String>, val said: String, val want: Set<String> = emptySet(), val avoid: Set<String> = emptySet())
 

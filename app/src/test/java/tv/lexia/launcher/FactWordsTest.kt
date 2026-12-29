@@ -32,10 +32,18 @@ class FactWordsTest {
             "Self - Host" to "Sunucu", "Self - Judge" to "Jüri", "Self - Warm-Up Host" to "Kendisi", "Narrator (voice)" to "Anlatıcı (seslendirme)",
             "Man in Bar (uncredited)" to "Man in Bar", "Self (archive footage)" to "Kendisi (arşiv görüntüsü)",
             "Self / Elizabeth Holmes" to "Kendisi / Elizabeth Holmes", "Paul Atreides" to "Paul Atreides", "Yönetmen" to "Yönetmen",
-            "Kendisi (arşiv görüntüsü)" to "Kendisi (arşiv görüntüsü)", "" to ""
+            "Kendisi (arşiv görüntüsü)" to "Kendisi (arşiv görüntüsü)", "" to "",
+            " Presenter " to "Sunucu", "Themselves" to "Kendileri", "Himself" to "Kendisi", "The Narrator" to "The Narrator", "Selfless Man" to "Selfless Man"
         )) assertEquals(said, roleWords(raw))
         val p = show { put("cast", JSONArray().put(JSONObject().put("name", "James Ortiz").put("role", "Rocky (voice)"))) }
         assertEquals("Rocky (seslendirme)", p.cast.single().role)
+    }
+
+    /** Asked letter by letter for speed (29 Aralık): the same paths as before, nothing else into an address. */
+    @Test fun onlyAPicturesPathIsAPicture() {
+        val before = Regex("^/[A-Za-z0-9_-]+\\.(jpg|jpeg|png)$")
+        for (v in listOf("/a.jpg", "/aB_9-x.jpeg", "/x.png", "", "/", "/.jpg", "a.jpg", "/a.svg", "/a.JPG", "/a/b.jpg", "/a b.png", "/ş.jpg", "/a.b.jpg", ".jpg", "/a.jpg?x=1", "/..jpg", "//a.jpg", ".jpeg"))
+            assertEquals(v, before.matches(v), Pick.isImagePath(v))
     }
 
     @Test fun anotherCountrysAgeIsTheNearestOfTurkeys() {
