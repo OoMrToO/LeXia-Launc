@@ -136,6 +136,26 @@ class TrailerActivity : Activity() {
             }.apply { isDaemon = true }.start()
         }
 
+        /** Opens [video], a new trailer the bell told of ([TrailerWatch.film]): one that does not play gives way to [p]'s others. */
+        internal fun openNew(a: Activity, p: Pick, video: String, name: String) {
+            val mine = ++finding
+            Thread {
+                val film = try { TrailerWatch.film(Preload.better(p), video, name) } catch (_: Exception) { p }
+                a.runOnUiThread {
+                    if (mine != finding || left(a)) return@runOnUiThread
+                    val inside = Prefs(a).trailerInApp
+                    if (inside) {
+                        pendingFilms = listOf(film)
+                        carriedFrom = 0
+                        pendingChosen = true
+                    }
+                    open(a, video, p.title)
+                }
+                // Is there a sharp one of the film? Known by the time it is needed.
+                try { DailyTrailers.lookup(film) } catch (_: Exception) {}
+            }.apply { isDaemon = true }.start()
+        }
+
         /** The last film asked for with [find]: an older answer opens nothing. */
         private var finding = 0
 
