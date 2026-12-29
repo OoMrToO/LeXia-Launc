@@ -42,6 +42,7 @@ class AppleTrailersTest {
     @After fun restore() {
         blocked.setLong(YouTubeStreams, 0L)
         AppleTrailers.clearForTests()
+        silent.close()
     }
 
     private fun json(id: Int = 744, u: String? = address, country: String = "US") = JSONObject()
@@ -104,6 +105,22 @@ class AppleTrailersTest {
         assertEquals("lmnopqrstuv", c.homeTrailer)
     }
 
+    /** Takes every call and never answers. */
+    private val silent = java.net.ServerSocket(0)
+
+    /**
+     * The film, its trailer at [silent] instead of Apple's own server: on a fast line Apple answered before the test
+     * was done and the trailer really began, and one that broke off half way is rightly gone on with, not left
+     * (29 Aralık: the PR check went red by chance).
+     */
+    private fun unanswered(): Pick {
+        val p = Pick.from(json())
+        @Suppress("UNCHECKED_CAST")
+        val known = AppleTrailers::class.java.getDeclaredField("known").apply { isAccessible = true }.get(AppleTrailers) as MutableMap<String, Pair<String, Int>>
+        known["LXA00000744"] = "http://127.0.0.1:${silent.localPort}/playlist.m3u8" to 1912
+        return p
+    }
+
     private fun settle() = repeat(20) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)) }
 
     @Test fun behindThePagesItPlaysInLeXiasPlayerAndYouTubesTakesOverWhenItFails() {
@@ -112,7 +129,7 @@ class AppleTrailersTest {
         activity.setContentView(stage)
         val t = HeroTrailer(activity, stage)
         fun <T> HeroTrailer.its(name: String): T = HeroTrailer::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this) as T
-        val p = Pick.from(json())
+        val p = unanswered()
         t.start(p.homeTrailer, p)
         settle()
         assertEquals("LXA00000744", t.its<String>("current"))
@@ -128,7 +145,7 @@ class AppleTrailersTest {
     }
 
     @Test fun theTrailerPageOpensWithItAndGoesOnWithYouTubes() {
-        val p = Pick.from(json())
+        val p = unanswered()
         TrailerActivity::class.java.getDeclaredField("pendingFilms").apply { isAccessible = true }.set(null, listOf(p))
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val intent = android.content.Intent(app, TrailerActivity::class.java).putExtra("id", p.trailer).putExtra("title", p.title)
@@ -138,6 +155,7 @@ class AppleTrailersTest {
         settle()
         assertEquals("LXA00000744", its("id"))
         assertEquals("in LeXia's player though YouTube refuses", true, its("nativeMode"))
+        assertEquals("nothing came yet", false, its("nativeStarted"))
         // It would not open: the film's dubbed YouTube trailer, in YouTube's player as ever; this one is not asked again.
         TrailerActivity::class.java.getDeclaredMethod("giveUpOnNative").apply { isAccessible = true }.invoke(page)
         settle()

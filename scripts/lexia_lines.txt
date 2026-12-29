@@ -72,6 +72,8 @@ com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
 
 [ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+if (LeXiaMp4Depth.tooDeep(depth)) return null
+parseMp4Container(bytes, position, childEnd, child, depth + 1)
 
 [core/plugin/PluginRuntime.kt]
 com.nuvio.tv.LeXiaPluginGuard.limit(this, scraperSettings)
