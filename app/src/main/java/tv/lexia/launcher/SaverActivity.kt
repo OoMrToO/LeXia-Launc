@@ -93,6 +93,7 @@ class SaverActivity : Activity() {
         val noTrailers = prefs.lite || Guard.fragile(this, "SaverActivity") || intent.getBooleanExtra(STILL, false)
         turn = if (prefs.saverStyle == "mix") SaverTurn() else null
         trailer = if (!noTrailers && SaverTurn.plays(prefs.saverStyle)) HeroTrailer(this, film).also { t ->
+            t.alone = true
             t.sound = prefs.saverSound == 2
             // "Ses tuşuyla": the sound track is ready, the volume key brings it in (as on the home screen).
             t.soundOnKey = prefs.saverSound == 1

@@ -187,3 +187,18 @@ test("the picture is as sharp as Ayarlar says, else the best the trailer has bel
   f.wants("hd2160", {});
   assert.strictEqual(f.asked.length, 4, "only the page around it is listened to");
 });
+
+test("behind a page the picture is let go again after the screensaver held it at 2K", () => {
+  const f = frame();
+  f.has(["hd1440", "hd1080", "hd720"]);
+  f.wants("auto");
+  f.plays("AAAAAAAAAAA");
+  assert.deepStrictEqual(f.asked, [], "never held: nothing to let go");
+  f.wants("hd1440");
+  f.wants("auto");
+  f.plays("BBBBBBBBBBB");
+  assert.deepStrictEqual(f.asked.at(-1), ["auto", "auto"]);
+  assert.strictEqual(f.asked.length, 2, "said once");
+  f.wants("hd1440");
+  assert.deepStrictEqual(f.asked.at(-1), ["hd1440", "hd1440"]);
+});

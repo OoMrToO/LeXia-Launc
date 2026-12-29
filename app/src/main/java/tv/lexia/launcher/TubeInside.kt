@@ -127,7 +127,9 @@ internal class TubeInside private constructor() {
             // "Fragman kalitesi": left alone, YouTube picks the picture by itself, often a small one.
             // The one asked for, else the best below it; told once for each trailer.
             var SHARP=['highres','hd2880','hd2160','hd1440','hd1080','hd720','large','medium','small','tiny'];
-            function sharp(){try{var p=player(),l=most&&p.getAvailableQualityLevels()||[],v=(p.getVideoData()||{}).video_id||'';
+            // 'auto': YouTube's own choice, by the size it is drawn at; one held before is let go.
+            function sharp(){try{if(most==='auto'){if(told&&told!=='auto'){player().setPlaybackQualityRange('auto','auto');told='auto';}return;}
+              var p=player(),l=most&&p.getAvailableQualityLevels()||[],v=(p.getVideoData()||{}).video_id||'';
               for(var i=SHARP.indexOf(most);i>=0&&i<SHARP.length;i++)if(l.indexOf(SHARP[i])>=0){
                 if(told!==v+SHARP[i]){told=v+SHARP[i];p.setPlaybackQualityRange(SHARP[i],SHARP[i]);}return;}}catch(x){}}
             window.addEventListener('message',function(e){if(e.source!==parent||String(e.data).indexOf('lexia-q|')!==0)return;

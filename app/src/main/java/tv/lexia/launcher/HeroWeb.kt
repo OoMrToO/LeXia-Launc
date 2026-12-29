@@ -172,7 +172,8 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
 
     /**
      * Starts [id] from [startSec], silent; [subtitles]: Turkish captions when the video has them; [height]: how
-     * sharp ([TubeInside.sharpness]). False without a web view.
+     * sharp ([TubeInside.sharpness]), 0 behind a page: as YouTube chooses for the size it is drawn at, smaller on a
+     * TV that drew late ([shrink]). False without a web view.
      */
     fun play(id: String, startSec: Int, subtitles: Boolean, height: Int): Boolean {
         stage.removeCallbacks(idleRelease)
@@ -187,16 +188,23 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         coming = false
         w.animate().cancel()
         w.alpha = 0f
-        w.scaleX = 1f; w.scaleY = 1f
+        fit(w, stage, if (height > 0) 1f else shrink)
+        val sharpness = if (height > 0) asked(height) else "auto"
         w.visibility = View.VISIBLE
         if (loaded) {
-            w.evaluateJavascript("subsOn=$subtitles;sharp('${TubeInside.sharpness(height)}');go('$key',$startSec)", null)
+            w.evaluateJavascript("subsOn=$subtitles;sharp('$sharpness');go('$key',$startSec)", null)
             // The same trailer again in the same player: YouTube does not tell it twice.
             tube?.told(key)?.let { facts -> stage.post { onTrailer?.invoke(key, facts) } }
             return true
         }
-        load(w, "{v:'$key',s:$startSec}", subtitles, TubeInside.sharpness(height))
+        load(w, "{v:'$key',s:$startSec}", subtitles, sharpness)
         return true
+    }
+
+    /** The TV cannot carry the trailer playing ([watch]): lighter where it is, without starting again. */
+    fun lighter(alone: Boolean) {
+        val w = view ?: return
+        if (alone) w.evaluateJavascript("sharp('auto')", null) else fit(w, stage, shrink)
     }
 
     /** YouTube's page made ready with nothing to play, for a trailer that is about to be asked for ([play]). */
@@ -251,6 +259,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         onWait = null
         onTrailer = null
         onLine = null
+        unwatch()
         w.evaluateJavascript("halt()", null)
         w.animate().cancel()
         if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { w.visibility = View.INVISIBLE }.start()
@@ -425,6 +434,98 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
             // The viewer's own pause while it waits: it stands where it stuck.
             function lexiaPause(p){flFree(p);flHeld=true;try{p.pauseVideo();lexiaJump(p,flAt);}catch(x){}flLoudAgain(p);flSay('pause');}
             function lexiaReset(p){flFree(p);flOn=false;flMine=false;flGo=null;flWant=null;flHeld=false;calm=false;clearTimeout(flCalm);if(flQuiet){flQuiet=false;try{if(flLoud)p.unMute();}catch(x){}}}"""
+
+        /** Late frames in a trailer's first 20 seconds, or the time they took together, that mean the TV cannot carry it. */
+        private const val LATE_FRAMES = 30
+        private const val LATE_NS = 3_000_000_000L
+
+        /**
+         * How much smaller than its place a trailer behind a page is drawn, then enlarged (1 = full size): YouTube
+         * picks the picture by that size, so a TV that draws late gets a lighter one (720p, then 540p) and the page
+         * over it goes on moving. For the run. Taken away in 326, with every page held at 2K: the whole of LeXia
+         * froze and stuttered (kullanıcı, 29 Aralık).
+         */
+        @Volatile var shrink = 1f
+            private set
+
+        /** The TV could not carry a trailer alone on the screen: the lighter way for the rest of the run. */
+        @Volatile var tired = false
+            internal set
+
+        /** [height] as this TV carries it in LeXia's own player, which asks the TV's chip first ([TrailerDecoders.fits]). */
+        fun carried(height: Int): Int = if (tired) minOf(height, 1080) else height
+
+        /**
+         * What YouTube's embedded player is held at for a trailer alone on the screen, in its own words. Never over
+         * 1080p: it is drawn into LeXia's own 1080p page, so more is not seen, and YouTube has more only in VP9 and
+         * AV1, which the web engine may work out without the TV's chip; held at 2K the whole TV froze (kullanıcı,
+         * 29 Aralık). On a TV that came late even so, YouTube chooses again.
+         */
+        fun asked(height: Int): String = if (tired) "auto" else TubeInside.sharpness(minOf(height, 1080))
+
+        /** [w] drawn [by] times smaller than [parent] and enlarged back to fill it. */
+        private fun fit(w: View, parent: View, by: Float) {
+            val small = by > 1f && parent.width > 0 && parent.height > 0
+            val wide = if (small) (parent.width / by).toInt() else -1
+            if (w.layoutParams?.width != wide) w.layoutParams = FrameLayout.LayoutParams(wide, if (small) (parent.height / by).toInt() else -1)
+            if (small) { w.pivotX = 0f; w.pivotY = 0f }
+            w.scaleX = if (small) by else 1f
+            w.scaleY = w.scaleX
+        }
+
+        private var late = 0
+        private var lost = 0L
+        private var lastFrame = 0L
+        private var onHeavy: (() -> Unit)? = null
+        private var watching = false
+        private var behind = false
+        private val frames = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                if (!watching) return
+                if (lastFrame > 0 && now - lastFrame > 50_000_000L) { late++; lost += now - lastFrame }
+                lastFrame = now
+                if (tooLate(late, lost)) heavy(behind) else android.view.Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        private val calm = Runnable { unwatch() }
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        internal fun tooLate(frames: Int, ns: Long): Boolean = frames >= LATE_FRAMES || ns >= LATE_NS
+
+        /** The TV cannot carry the trailer playing: it goes on lighter at once, and so do the next ones. */
+        internal fun heavy(behindPage: Boolean) {
+            val told = onHeavy
+            unwatch()
+            if (behindPage) shrink = if (shrink < 1.5f) 1.5f else 2f else tired = true
+            told?.invoke()
+        }
+
+        /** Counts the frames drawn late during a trailer's first 20 seconds (main thread); [behindPage]: a page moves over it; [lighter]: what the one playing does then. */
+        fun watch(behindPage: Boolean, lighter: () -> Unit) {
+            unwatch()
+            late = 0
+            lost = 0L
+            onHeavy = lighter
+            lastFrame = 0L
+            behind = behindPage
+            watching = true
+            android.view.Choreographer.getInstance().postFrameCallback(frames)
+            main.postDelayed(calm, 20_000)
+        }
+
+        /** The trailer is over: what comes late from now on is a page, and no reason for a smaller picture. */
+        fun unwatch() {
+            watching = false
+            onHeavy = null
+            main.removeCallbacks(calm)
+            android.view.Choreographer.getInstance().removeFrameCallback(frames)
+        }
+
+        internal fun restedForTests() {
+            unwatch()
+            shrink = 1f
+            tired = false
+        }
 
         @Volatile private var warmed = false
 
