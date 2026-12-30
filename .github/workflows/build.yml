@@ -8,6 +8,8 @@ on:
       - "**.md"
       - ".gitignore"
       - "pick.json"
+      - "trailer_words.json"
+      - "apple_trailers.json"
       - "trailer_loudness.json"
       - "docs/**"
       - "scripts/pick.py"

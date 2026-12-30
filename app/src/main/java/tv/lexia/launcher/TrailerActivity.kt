@@ -495,6 +495,7 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
+                    OwnTrailers.played(id)
                     handler.removeCallbacks(readySpare)
                     handler.postDelayed(dropSpare, 3_000)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
@@ -949,7 +950,8 @@ class TrailerActivity : Activity() {
         }
         if (!playing) showStill()
         handler.removeCallbacks(readySpare)
-        handler.postDelayed(readySpare, 2_500)
+        // One of LeXia's own has YouTube's behind it, ready by the time it would take its place.
+        handler.postDelayed(readySpare, if (AppleTrailers.mine(id)) 700 else 2_500)
         // Made ready on the film's page: it comes at once.
         if (exo == null) ReadyTrailer.take(id, maxHeight, hdr)?.let { r ->
             findGeneration++
@@ -1233,7 +1235,7 @@ class TrailerActivity : Activity() {
         player.playWhenReady = true
         handler.removeCallbacks(giveUp)
         // LeXia's own have another behind them: not waited for that long.
-        handler.postDelayed(giveUp, if (OwnTrailers.mine(id)) 7_000 else 15_000)
+        handler.postDelayed(giveUp, if (OwnTrailers.mine(id)) OwnTrailers.patience(id) else 15_000L)
     }
 
     private fun stopNative() {

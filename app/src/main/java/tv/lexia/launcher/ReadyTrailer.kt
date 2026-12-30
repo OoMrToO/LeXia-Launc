@@ -107,7 +107,7 @@ internal object ReadyTrailer {
                     if (mine != turn || away || on == null || on.isFinishing || on.isDestroyed) return@post
                     try {
                         if (source != null) held = hold(app, p, key, source, height, hdr)
-                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, height)
+                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, p.trailers.firstOrNull { it.key == key }?.label.orEmpty(), height)
                     } catch (_: Throwable) {
                         letGo()
                     }
@@ -262,7 +262,7 @@ internal object ReadyTrailer {
 
     // ---------- YouTube's page ----------
 
-    private fun holdWeb(app: Context, key: String, height: Int): HeldWeb {
+    private fun holdWeb(app: Context, key: String, label: String, height: Int): HeldWeb {
         val context = MutableContextWrapper(app)
         val w = WebView(context)
         w.setBackgroundColor(Color.BLACK)
@@ -277,6 +277,8 @@ internal object ReadyTrailer {
         w.webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onReceivedTitle(view: WebView, title: String?) { if (title == "l") h.hears = true }
         }
+        // Its Turkish lines too, as soon as YouTube tells what it carries: the first one is there when it is said.
+        h.tube?.onTrailer = { of, facts -> if (of == key) TrailerWords.get(key, facts.copy(label = label), w.settings.userAgentString.orEmpty()) {} }
         TrailerWebPage.load(w, key, 0, dubbed = false, sharp = HeroWeb.asked(height), held = true)
         return h
     }
