@@ -1,5 +1,5 @@
 """How loud each trailer LeXia's own player opens is (kullanıcı, 29 Aralık: "Eşit ses"). YouTube tells it itself; the Turkish
-channels' own and Apple's (some 7 dB quieter) are listened to here, once each, their first two minutes. pick.json gets "loud": {video: LUFS}; trailer_loudness.json remembers. The TV does the rest
+channels' own are listened to here, once each, their first two minutes. pick.json gets "loud": {video: LUFS}; trailer_loudness.json remembers. The TV does the rest
 (TrailerLoudness): it is only told a number.
 """
 import concurrent.futures
@@ -23,7 +23,7 @@ UA = {"User-Agent": "LeXia"}
 def titles(d):
     """Every title in the list with a trailer of LeXia's own, YouTube has one or not."""
     if isinstance(d, dict):
-        if isinstance(d.get("own"), list) or isinstance(d.get("atv"), dict):
+        if isinstance(d.get("own"), list):
             yield d
         for v in d.values():
             yield from titles(v)
@@ -34,7 +34,7 @@ def titles(d):
 
 def wanted(d):
     """The address of every trailer of LeXia's own in the list."""
-    return list(dict.fromkeys([t["u"] for x in titles(d) for t in (x.get("own") or []) + ([x["atv"]] if x.get("atv") else [])] + [e["own"] for e in d.get("episode_trailers") or [] if e.get("own")]))
+    return list(dict.fromkeys([t["u"] for x in titles(d) for t in x["own"]] + [e["own"] for e in d.get("episode_trailers") or [] if e.get("own")]))
 
 
 def fetch(url):
@@ -49,14 +49,6 @@ def smallest(address, listing):
     return urllib.parse.urljoin(address, min(sizes)[1]) if sizes else address
 
 
-def apple_sound(listing):
-    """The two-channel sound the TV plays: the Turkish one, else the one it was made in."""
-    tracks = [s for s in re.findall(r"#EXT-X-MEDIA:TYPE=AUDIO[^\n]*", listing) if 'CHANNELS="2"' in s and "describes-video" not in s and 'URI="' in s]
-    good = [s for s in tracks if re.search(r'LANGUAGE="tr\b', s)] or [s for s in tracks if "DEFAULT=YES" in s]
-    good.sort(key=lambda s: "audio-stereo" not in s)
-    return re.search(r'URI="([^"]+)"', good[0]).group(1) if good else None
-
-
 def said(report):
     """ffmpeg's own measure; None when it heard nothing."""
     m = re.findall(r"^\s*I:\s+(-?[\d.]+) LUFS", report, re.M)
@@ -64,12 +56,7 @@ def said(report):
 
 
 def measure(what, get=fetch):
-    if "play-edge.itunes.apple.com" in what:
-        url = apple_sound(get(what))
-        if not url:
-            return None
-    else:
-        url = smallest(what, get(what)) if what.split("?")[0].endswith(".m3u8") else what
+    url = smallest(what, get(what)) if what.split("?")[0].endswith(".m3u8") else what
     return said(subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-user_agent", "LeXia", "-t", str(LISTENED), "-i", url, "-map", "0:a:0", "-af", "ebur128",
                                 "-f", "null", "-"], capture_output=True, text=True, errors="replace", timeout=90).stderr)
 

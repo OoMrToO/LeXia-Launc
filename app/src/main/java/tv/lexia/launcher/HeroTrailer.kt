@@ -410,8 +410,8 @@ internal class HeroTrailer(
         if (from > 0L) exo.seekTo(from)
         exo.prepare()
         exo.playWhenReady = true
-        // Apple's that does not come gives way to the film's YouTube trailer; the picture stands meanwhile.
-        if (AppleTrailers.mine(current)) stage.postDelayed({
+        // An open file that does not come gives way to the film's YouTube trailer; the picture stands meanwhile.
+        if (SharpTrailers.mine(current)) stage.postDelayed({
             if (mine == token && player === exo && texture.alpha == 0f) {
                 OwnTrailers.failed(current)
                 nextOne(current)?.let { begin(it) } ?: finish(mine)

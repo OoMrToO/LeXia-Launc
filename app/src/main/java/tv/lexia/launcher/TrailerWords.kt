@@ -15,7 +15,7 @@ import java.util.Locale
 internal data class TrailerText(val language: String, val heard: Boolean, val address: String) {
     val turkish get() = language.startsWith("tr", ignoreCase = true)
     val english get() = language.startsWith("en", ignoreCase = true)
-    /** Apple's own subtitles, on the TV already ([OwnWords]). */
+    /** Lines written beforehand, on the TV already ([OwnWords]). */
     val own get() = address.startsWith(OwnWords.ADDRESS)
 }
 
@@ -166,14 +166,17 @@ internal object TrailerWords {
     }
 
     /** [get], here and now; not on the main thread. */
-    internal fun load(trailer: String, facts: TrailerFacts, agent: String): TrailerLines? {
-        // A title's own trailer may be another video tomorrow: its lines are kept by the video.
-        val id = facts.texts.firstOrNull { it.own }?.let { "LXA" + it.address.removePrefix(OwnWords.ADDRESS) } ?: trailer
+    internal fun load(id: String, facts: TrailerFacts, agent: String): TrailerLines? {
+        // On the TV already, and put right there when one was wrong: not kept a second time.
+        facts.texts.firstOrNull { it.own }?.let { own ->
+            val (said, high) = OwnWords.of(own.address) ?: return null
+            return TrailerLines(settle(said.flatMap { spread(evenly(it), it.text) }), facts.spoken, high)
+        }
         remembered(id)?.let { return it }
         var left = facts
         while (true) {
             val text = pick(left) ?: break
-            val json = (if (text.own) OwnWords.of(text.address) else fetch(json3(text.address), agent)) ?: return null
+            val json = fetch(json3(text.address), agent) ?: return null
             val lines = when {
                 text.turkish && text.heard -> heardTurkish(json)
                 text.turkish -> written(json)
@@ -461,6 +464,15 @@ internal object TrailerWords {
         if (t.length <= ROW) return t
         val i = breakAt(t, t.length / 2, maxOf(1, t.length - ROW), ROW).takeIf { it > 0 } ?: breakAt(t, t.length / 2, 1, t.length)
         return if (i > 0) t.substring(0, i) + "\n" + t.substring(i + 1) else t
+    }
+
+    /** Only its beginning and end are known: each word as long as it is written. */
+    private fun evenly(l: TrailerLine): Sentence {
+        val words = l.text.split(' ')
+        val all = words.sumOf { it.length + 1 }
+        var at = 0
+        fun time() = l.from + (l.to - l.from) * at / all
+        return Sentence(words.map { w -> val from = time(); at += w.length + 1; Word(w, from, time(), false) })
     }
 
     /** [turkish], in pieces of at most two rows, each where [said] has come as far. */

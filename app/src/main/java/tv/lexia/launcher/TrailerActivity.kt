@@ -951,7 +951,7 @@ class TrailerActivity : Activity() {
         if (!playing) showStill()
         handler.removeCallbacks(readySpare)
         // One of LeXia's own has YouTube's behind it, ready by the time it would take its place.
-        handler.postDelayed(readySpare, if (AppleTrailers.mine(id)) 700 else 2_500)
+        handler.postDelayed(readySpare, if (SharpTrailers.mine(id)) 700 else 2_500)
         // Made ready on the film's page: it comes at once.
         if (exo == null) ReadyTrailer.take(id, maxHeight, hdr)?.let { r ->
             findGeneration++
