@@ -211,6 +211,51 @@ class TurkishTrailerTest(unittest.TestCase):
         self.assertEqual(2 * ft.A_DAY, len(set(asked)))
         self.assertEqual("film3aaaaaa", d["picks"][3]["trailer"])
 
+    def test_a_turkish_title_without_any_is_looked_for(self):
+        """30 Aralık: "Devrim Arabaları" and its like stood without a trailer; their directors have them on their own pages."""
+        of = lambda f, *videos: [t["k"] for t in ft.ours(f, answer(*videos), 2026)]
+        car = {"type": "movie", "id": 52668, "title": "Devrim Arabaları", "year": "2008", "director": "Tolga Örnek", "countries": ["TR"], "trailer": ""}
+        self.assertEqual(["PN4mZ2mlNEk"], of(
+            car, ("niko can", "Devrim Arabaları Fragman", "18 yıl önce", "fanaaaaaaaa"),
+            ("Tolga Örnek", "Devrim Arabaları I Full HD", "10 yıl önce", "l9zp_xRkiLA"),
+            ("Tolga Örnek", "Devrim Arabaları I Fragman", "3 yıl önce", "PN4mZ2mlNEk")))
+        hill = {**car, "title": "Tepenin Ardı", "year": "2012", "director": "Emin Alper"}
+        self.assertEqual(["FWMksOC_e44"], of(hill, ("Emin Alper Official", "Tepenin Ardı (Beyond The Hill) Fragman - Trailer", "7 yıl önce", "FWMksOC_e44"),
+                                             ("TRT 2", "Tepenin Ardı | Fragman", "6 yıl önce", "Dx4SFRf4UP8")))
+        club = {**car, "title": "Kaybedenler Kulübü", "year": "2011"}
+        self.assertEqual([], of(club, ("TMC FİLM", "Kaybedenler Kulübü Yolda Fragman I 16 Mart'ta Sinemalarda...", "8 yıl önce", "LNJjJQgP3CU")))
+        # An episode's is the channels' affair (episode_trailers.py), and stays as it is.
+        self.assertEqual([], of({**car, "type": "tv", "title": "Menekşe", "year": "2026"}, ("Menekşe", "Menekşe 16. Bölüm 1. Fragman | \\", "2 gün önce", "K2nnGSc1m_Y")))
+        # The film of the same name, not the series.
+        cinema = ("Biletinial", "Nemlizade Fragman | Biletinial", "2 yıl önce", "qiNMU9gwo6c")
+        self.assertEqual([], of({**car, "type": "tv", "title": "Nemlizade", "year": "2023", "director": ""}, cinema))
+        self.assertEqual(["qiNMU9gwo6c"], of({**car, "title": "Nemlizade", "year": "2023"}, cinema))
+
+    def test_what_was_found_for_a_turkish_title_goes_into_the_list(self):
+        import copy
+        car = {"type": "movie", "id": 52668, "title": "Devrim Arabaları", "year": "2008", "director": "Tolga Örnek", "countries": ["TR"], "trailer": ""}
+        elif_ = {"type": "tv", "id": 49347, "title": "Elif", "countries": ["TR"], "trailer": ""}
+        d = {"picks": [copy.deepcopy(car), elif_, {**car, "id": 2, "title": "Zemsta", "countries": ["PL"]}, {**car, "id": 3, "title": "Kanalda", "own": [{}]}],
+             "local": [copy.deepcopy(car)]}
+        asked, memory = [], {}
+
+        def search(q):
+            asked.append(q)
+            return answer(("Tolga Örnek", "Devrim Arabaları I Fragman", "3 yıl önce", "PN4mZ2mlNEk"))
+        ft.fill_ours(d, TODAY, memory, search, lambda v: ft.GOOD)
+        self.assertEqual(["Devrim Arabaları Tolga Örnek fragman"], asked)
+        for x in (d["picks"][0], d["local"][0]):
+            self.assertEqual(("PN4mZ2mlNEk", [{"k": "PN4mZ2mlNEk", "n": "Türkçe fragman"}]), (x["trailer"], x["trailers"]))
+        self.assertEqual("puhDN2H9rbc", elif_["trailer"])
+        self.assertEqual(["", ""], [x["trailer"] for x in d["picks"][2:]])
+        # The next day's list is made anew: what is remembered is put there without a search, unless it is gone.
+        again = {"picks": [copy.deepcopy(car)]}
+        ft.fill_ours(again, TODAY, memory, None, lambda v: ft.GOOD)
+        self.assertEqual("PN4mZ2mlNEk", again["picks"][0]["trailer"])
+        gone = {"picks": [copy.deepcopy(car)]}
+        ft.fill_ours(gone, TODAY, memory, None, lambda v: ft.GONE)
+        self.assertEqual("", gone["picks"][0]["trailer"])
+
     def test_after_a_refusal_no_more_is_asked(self):
         asked, memory = [], {}
 
