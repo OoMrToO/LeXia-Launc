@@ -283,7 +283,7 @@ internal class HeroTrailer(
             val v = web.view ?: return@playing
             if (!webShown) {
                 webShown = true
-                HeroWeb.watch(behindPage = !alone) { if (mine == token && onWeb) web.lighter(alone) }
+                if (!alone) HeroWeb.watch { if (mine == token && onWeb) web.lighter() }
                 v.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                 show(true)
                 if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -354,7 +354,6 @@ internal class HeroTrailer(
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
-                    OwnTrailers.played(current)
                     texture.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                     show(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -410,13 +409,6 @@ internal class HeroTrailer(
         if (from > 0L) exo.seekTo(from)
         exo.prepare()
         exo.playWhenReady = true
-        // An open file that does not come gives way to the film's YouTube trailer; the picture stands meanwhile.
-        if (SharpTrailers.mine(current)) stage.postDelayed({
-            if (mine == token && player === exo && texture.alpha == 0f) {
-                OwnTrailers.failed(current)
-                nextOne(current)?.let { begin(it) } ?: finish(mine)
-            }
-        }, OwnTrailers.patience(current) + 1_000L)
     }
 
     /**

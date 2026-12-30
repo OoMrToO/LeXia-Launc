@@ -32,9 +32,10 @@ class BellSaysOnceTest {
         year = "2026", genres = emptyList(), runtime = 120, id = 990_000 + n, imdbId = "tt9900$n", release = release)
 
     private var onPlatforms: List<Pick> = emptyList()
+    private var inCinemas: List<Pick> = emptyList()
     private fun home(): MainActivity = Robolectric.buildActivity(MainActivity::class.java).get().also { a ->
         fun set(name: String, value: Any) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(a, value)
-        set("ui", Ui(a)); set("prefs", Prefs(a)); set("platformList", onPlatforms)
+        set("ui", Ui(a)); set("prefs", Prefs(a)); set("platformList", onPlatforms); set("soon", inCinemas)
     }
     @Suppress("UNCHECKED_CAST")
     private fun bell(): List<Notice> = MainActivity::class.java.getDeclaredMethod("notices").apply { isAccessible = true }.invoke(home()) as List<Notice>
@@ -45,15 +46,15 @@ class BellSaysOnceTest {
         .apply { isAccessible = true }.invoke(home(), listOf(n), whole)
 
     @After fun tearDown() {
-        prefs.watchlist = emptyList(); prefs.noticeSeenAt = ""; prefs.noticeHidden = ""; prefs.noticeToldAt = ""; prefs.platforms = emptySet()
+        prefs.watchlist = emptyList(); prefs.noticeSeenAt = ""; prefs.noticeHidden = ""; prefs.noticeToldAt = ""; prefs.platforms = emptySet(); prefs.noticeOnlyMine = true
     }
 
-    @Test fun aCountdownReadYesterdayIsNotNewToday() {
+    @Test fun aCountdownThatWasReadIsNotNew() {
         val p = film(1, "Beklenen", date(2))
         prefs.watchlist = listOf(p)
         assertTrue(isNew(of("Beklenen").single()))
-        // Read yesterday, when it said "3 gün sonra".
-        seen("rel:${p.key}:${p.release}:3" to now - day)
+        // Read when it said "3 gün sonra", a moment ago: it stays for the rest of the day, without the mark.
+        seen("rel:${p.key}:${p.release}:3" to now - 60_000)
         val today = of("Beklenen").single()
         assertEquals("2 gün sonra vizyonda: Beklenen", today.title)
         assertFalse(isNew(today))
@@ -133,6 +134,49 @@ class BellSaysOnceTest {
         val said = MainActivity::class.java.getDeclaredMethod("justCame", List::class.java).apply { isAccessible = true }
             .invoke(home(), listOf(arrival(25, "Dün", "Netflix" to "", "TV+" to date(-1)), arrival(26, "Geçen Hafta", "TV+" to date(-7)), arrival(27, "Günü Yok", "TV+" to "")))
         assertEquals(mapOf("TV+" to listOf("Dün")), (said as Map<*, *>).mapValues { (_, films) -> (films as List<*>).map { (it as Pick).title } })
+    }
+
+    // ---------- Read once, for good (kullanıcı, 30 Aralık: "okuduğum halde her gün aynı şekilde bildiri veriyor") ----------
+
+    /** What the bell's page does once it is shown: all of it is read ([at]). */
+    private fun read(list: List<Notice>, at: Long) { prefs.noticeSeenAt = NoticeLog.write(NoticeLog.read(prefs.noticeSeenAt) + list.flatMap { it.about }.associateWith { at }) }
+
+    /** The catalogue shows another picture of a film on nine to twelve titles a day: it was a new film to the bell. */
+    @Test fun aFilmWithAnotherPictureIsNotNewsAgain() {
+        prefs.platforms = setOf("Netflix")
+        prefs.noticeOnlyMine = false
+        fun platform(picture: String) = listOf(Pick.from(film(30, "Resmi Değişen").toJson().put("backdrop", picture).put("poster", "/afis.jpg").put("provider", "Netflix").put("added", date(-1))))
+        onPlatforms = platform("/eski.jpg")
+        inCinemas = listOf(Pick.from(film(31, "Vizyona Giren", date(2)).toJson().put("backdrop", "/once.jpg")))
+        assertEquals(1, of("Netflix").size)
+        assertTrue(isNew(of("Vizyona Giren").single()))
+        read(bell(), now - day - 60_000)
+        onPlatforms = platform("/yeni.jpg")
+        inCinemas = listOf(Pick.from(film(31, "Vizyona Giren", date(2)).toJson().put("backdrop", "/sonra.jpg")))
+        assertEquals("told again under its new picture", emptyList<String>(), bell().map { it.title })
+    }
+
+    /** A countdown stood in the bell every day until its film was out, read or not. */
+    @Test fun aCountdownThatWasReadComesBackOnItsDayOnly() {
+        val p = film(32, "Sayılan", date(2))
+        prefs.watchlist = listOf(p)
+        read(of("Sayılan"), now - day - 60_000)
+        assertEquals("read yesterday", emptyList<String>(), of("Sayılan").map { it.title })
+        // Its day: once more, and that day only.
+        val out = film(33, "Günü Gelen", date(0))
+        prefs.watchlist = listOf(out)
+        seen("rel:${out.key}:${out.release}:1" to now - day - 60_000)
+        assertTrue(isNew(of("Günü Gelen").single()))
+    }
+
+    /** What was read before 342 was written under the picture: it stays read. */
+    @Test fun whatWasReadBeforeTheUpdateStaysRead() {
+        val p = Pick.from(film(34, "Eskiden Okunan").toJson().put("provider", "Netflix").put("added", date(-1)).put("poster", "/afis.jpg"))
+        val q = film(35, "Yakında", date(3))
+        val old = JSONObject().put("plat:Netflix:${p.key}", now - 60_000).put("soon:${q.key}:${q.release}", now - 60_000).put("home", now - 60_000).toString()
+        val told = NoticeLog.renamed(old, listOf(p, q))
+        assertEquals(setOf("plat:Netflix:${NoticeLog.name(p)}", "soon:${NoticeLog.name(q)}:${q.release}", "home"), NoticeLog.read(told!!).keys)
+        assertEquals("nothing left to rename", null, NoticeLog.renamed(told, listOf(p, q)))
     }
 
     @Test fun whatTheStripAtTheTopSays() {

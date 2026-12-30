@@ -95,7 +95,7 @@ class OwnTrailerPageTest {
         val held = held()!!
         assertFalse("it waits, silent", held.exo.playWhenReady)
         // Asked for again by the same page: not made twice.
-        ReadyTrailer.ready(from, p, web = true)
+        ReadyTrailer.ready(from, p)
         settle()
         assertSame(held, held())
         val screen = open(p)

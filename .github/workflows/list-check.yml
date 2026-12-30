@@ -10,7 +10,6 @@ on:
       - "scripts/facts.py"
       - "scripts/episode_trailers.py"
       - "scripts/film_trailers.py"
-      - "scripts/sharp_trailers.py"
       - "scripts/channel_trailers.py"
       - "scripts/trailer_loudness.py"
       - ".github/workflows/list-check.yml"
@@ -32,7 +31,6 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       - run: python3 scripts/film_trailers.py
-      - run: python3 scripts/sharp_trailers.py
       - run: |
           command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; } || true
           python3 scripts/channel_trailers.py
