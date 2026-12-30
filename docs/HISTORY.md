@@ -221,6 +221,7 @@ Son güncelleme: 23 Kasım 2026 (#81: sinema akıcılığı, jenerik sahnesi not
 3. Commit → push → PR → `pr-build` yeşil → birleştir (`expectedHeadSha` 40 karakter) → `build.yml` bitince sürüm numarasını kullanıcıya yaz.
 4. **Ayar anahtarları:** yeni `SharedPreferences` anahtarı `scripts/prefs_keys.txt`'ye türüyle eklenir; `scripts/check_prefs.py` her derlemede eski adların başka türle kullanılmasını yakalar (eski projede #119 çökmesi).
 5. Bu ortamda `git push` sonrası "This repository moved" mesajı zararsız (depo adı büyük/küçük harf).
+- Eklentiler (30 Aralık, kullanıcı istedi): LeXia'da kullanılmayan Databricks, Snowflake, Unity, Codacy ve Superdesign `.claude/settings.json` ile her oturumda kapalı (oturum başına tahminen 9.800 token). Hafıza eklentisi claude-mem denendi, kaldırıldı: kurallar ve geçmiş zaten depoda, tekrar önerilmez.
 
 ## 7. Özellikler (eski projeden gelen, çalışan)
 

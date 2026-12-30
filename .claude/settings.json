@@ -1,0 +1,9 @@
+{
+  "enabledPlugins": {
+    "databricks@synced": false,
+    "snowflake-cortex-code@synced": false,
+    "unity@synced": false,
+    "codacy-skills@synced": false,
+    "superdesign@synced": false
+  }
+}
