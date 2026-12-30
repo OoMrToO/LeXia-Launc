@@ -186,6 +186,22 @@ class TrailerLookTest {
         assertTrue("barely read: " + weak.joinToString { "${it.first.take(24)} %.1f".format(it.second) }, weak.isEmpty())
     }
 
+    /** The shade under the words comes softly: it began two thirds dark at once, a line across a white sky (TV, 30 Aralık: "The Dark Knight Rises"). */
+    @Test fun noLineAcrossAWhiteSky() = page(film(logo = logo(1.6f))) { page ->
+        page.call("showInfo")
+        page.options()
+        val info = page.field<FrameLayout>("info")
+        val seen = Bitmap.createBitmap(page.frame.width, page.frame.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        info.draw(Canvas(seen))
+        val top = page.field<View>("tray").place(page.frame).top
+        // Beside the words all the way down, and right across above them.
+        val hard = (listOf(8, 50, 95).map { it to seen.height } + (120 until seen.width step 150).map { it to top }).mapNotNull { (x, end) ->
+            (1 until end).map { y -> y to kotlin.math.abs(Color.green(seen.getPixel(x, y)) - Color.green(seen.getPixel(x, y - 1))) }
+                .maxByOrNull { it.second }?.takeIf { it.second > 3 }?.let { "x $x, y ${it.first}: ${it.second}" }
+        }
+        assertEquals("the words begin at $top", emptyList<String>(), hard)
+    }
+
     private val shapes = listOf(1f, 2f, 3.7f, 6f, 9f)
     /** The logo's picture itself, wherever its view has room to spare. */
     private fun ImageView.drawn(): RectF = RectF(drawable.bounds).also { imageMatrix.mapRect(it) }
@@ -387,6 +403,7 @@ class TrailerLookTest {
         assertFalse("a fade needs a layer of its own", info.hasOverlappingRendering || page.field<View>("tray").hasOverlappingRendering)
         val shades = (0 until info.childCount).map { info.getChildAt(it) }.filter { it !is ViewGroup }
         val painted = shades.sumOf { it.width.toLong() * it.height } / (page.frame.width.toFloat() * page.frame.height)
-        assertTrue("$painted of the screen; it was 0.71", painted <= 0.72f && shades.size == 1)
+        // 0.71 until 30 Aralık: it needs the room above the words to come in softly.
+        assertTrue("$painted of the screen; it was 0.84", painted <= 0.84f && shades.size == 1)
     }
 }

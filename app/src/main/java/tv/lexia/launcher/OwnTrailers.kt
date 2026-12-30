@@ -36,6 +36,20 @@ internal object OwnTrailers {
     /** [key] may be played now: a YouTube video that opens here, or one of these that did not just fail. */
     fun open(key: String): Boolean = (shut[key] ?: 0L) < System.currentTimeMillis() && ChannelTrailers.open(key)
 
+    /** The day's list's "better" (film_trailers.py): a trailer small on YouTube or with nothing to read, and the same film's in 1080p with words. */
+    private val better = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun load(list: org.json.JSONObject) {
+        val o = list.optJSONObject("better") ?: return
+        val now = o.keys().asSequence().associateWith { o.optString(it) }.filterValues { ID.matches(it) }
+        better.putAll(now)
+        better.keys.retainAll(now.keys)
+    }
+    private val ID = Regex("^[A-Za-z0-9_-]{11}$")
+
+    /** What plays where [key] would: [key] itself, unless the list knows a better one that opens here ([bad]: not wanted). */
+    fun best(key: String, bad: Set<String> = emptySet()): String = better[key]?.takeIf { it !in bad && open(it) } ?: key
+
     /** [p]'s own one, to be played before any other; null when it has none, or none that opens ([bad]: not wanted). */
     fun of(p: Pick, bad: Set<String> = emptySet()): String? = p.trailers.firstOrNull { mine(it.key) && it.key !in bad && open(it.key) }?.key
 
@@ -64,7 +78,10 @@ internal object OwnTrailers {
     /** It did not open. */
     fun failed(key: String) = ChannelTrailers.failed(key)
 
-    internal fun clearForTests() = shut.clear()
+    internal fun clearForTests() {
+        shut.clear()
+        better.clear()
+    }
 
     /** What the player is given: the one size wanted out of a list of them ([TrailerSizes.trim]), or the one file there is. */
     @UnstableApi

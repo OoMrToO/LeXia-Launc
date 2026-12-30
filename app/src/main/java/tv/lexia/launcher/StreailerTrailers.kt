@@ -350,7 +350,7 @@ internal object StreailerTrailers {
         "taffpictures", "avsarfilm", "pollproduction", "nulookproduction", "sugarworkz", "bocekfilms", "ayyapim", "medyapim",
         "ogmpictures", "mfyapim", "surecfilm", "timsbiproductions", "tmcfilm", "bozdagfilm",
         // No studios, but they carry the distributors' own trailers: the user asked for them (22 Aralık).
-        "boxofficeturkiye", "biletinialfragman", "biletinial", "avsarsinemalari"
+        "boxofficeturkiye", "biletinialfragman", "biletinial", "avsarsinemalari", "beyazperde"
     )
 
     /** [key] would not play: it is forgotten for [p] and not offered again for a while. */
@@ -533,6 +533,6 @@ internal object StreailerTrailers {
             while (handedOut.size > 200) handedOut.remove(handedOut.keys.first())
         }
         if (f != null && key == f.key && f.origin == Origin.YOUTUBE_SEARCH) noteSearch(key, p)
-        return key
+        return OwnTrailers.best(key, bad)
     }
 }

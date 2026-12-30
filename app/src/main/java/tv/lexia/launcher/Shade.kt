@@ -55,7 +55,7 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
     }
 
     /** The cinema screen's edge: from [x], [y] (0..1) outward over [reach] screen widths, [tall] screen heights up and down, and on past it. */
-    class Round(x: Float, y: Float, reach: Float, vararg steps: Int, tall: Float = reach * ACROSS / DOWN) : Part(Color.BLACK, 1f) {
+    class Round(x: Float, y: Float, reach: Float, vararg steps: Int, tall: Float = reach * ACROSS / DOWN, first: Float = 1f) : Part(Color.BLACK, first) {
         override val whole by lazy(LazyThreadSafetyMode.NONE) {
             table { px, py ->
                 val dx = (px - x) / reach
@@ -318,14 +318,15 @@ internal object Shades {
     /**
      * Under the trailer page's controls, over the lower [TRAILER_HIGH] of the screen: a foot for the bar and
      * the times, and with the options up ([TRAILER_WORDS]) as far as their words reach, deepest on the left
-     * where they stand. The name and the facts stood on the bare picture (24 Aralık).
+     * where they stand. The name and the facts stood on the bare picture (24 Aralık). None of it is there yet
+     * where it begins: two thirds dark at its corner, it drew a line across a white sky (30 Aralık).
      */
-    const val TRAILER_HIGH = 760
+    const val TRAILER_HIGH = 900
     val TRAILER_WORDS = 1..2
     val TRAILER: List<Shade.Part> = listOf(
         Shade.Side(Shade.From.BOTTOM, 520f / TRAILER_HIGH, 232, 205, 140, 55, 0),
-        Shade.Side(Shade.From.BOTTOM, 1f, 150, 150, 135, 80, 0, first = 0f),
-        Shade.Slant(true, 205, 150, 45, 0)
+        Shade.Side(Shade.From.BOTTOM, 760f / TRAILER_HIGH, 150, 150, 135, 80, 0, first = 0f),
+        Shade.Round(0f, 0.8f, 0.78f, 205, 200, 185, 130, 0, tall = 0.8f, first = 0f)
     )
 
     /** The screen's edge alone. */
