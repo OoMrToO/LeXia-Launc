@@ -379,18 +379,19 @@ def hear(d, memory, heard, minutes, listen, part=(0, 1), save=lambda: None):
 
 # ---------- Into Turkish ----------
 
-PROMPT = """Sen film ve dizi fragmanlarına Türkçe altyazı yazan usta bir çevirmensin. Sana JSON listesi halinde fragmanlar veriliyor: her birinin adı, konusu ve konuşma satırları ("lines").
+PROMPT = """Sen film ve dizi fragmanlarına Türkçe altyazı yazan usta bir çevirmensin. Sana JSON listesi halinde fragmanlar veriliyor: her birinin adı, konusu ve numaralı konuşma satırları ("lines": n numarası, t sözü).
 Satırlar kulaktan yazıldı; birkaç sözcük yanlış duyulmuş olabilir.
-Her fragman için aynı "id" ile "lines" döndür: her satırın Türkçesi, AYNI SAYIDA ve AYNI SIRADA.
+Her fragman için aynı "id" ile "lines" döndür: her satır için aynı "n" ve "t" olarak Türkçesi. Hiçbir numarayı atlama.
 Kurallar:
 - Doğal, akıcı, sinemadaki gibi Türkçe; sözcük sözcük çeviri değil. Kısa tut: satır ekranda okunacak.
 - Cümle birkaç satıra bölünmüşse her satıra kendi parçasını yaz, satırları birleştirme.
 - Aynı kişilere aynı hitap: "sen" ya da "siz", fragman boyunca tutarlı.
 - Kişi, yer ve film adlarını çevirme. Filmin adı geçerse Türkiye'deki adını ("title") yaz.
-- Yanlış duyulduğu belli olan yeri konudan ve çevresindeki satırlardan düzelt. Hiç anlam çıkmıyorsa o satırı boş bırak; uydurma.
+- Yanlış duyulduğu belli olan yeri konudan ve çevresindeki satırlardan düzelt. Hiç anlam çıkmıyorsa o satırın "t"si boş olsun; uydurma.
 - Bütün satır BÜYÜK HARF olmasın. Tırnak, not, açıklama ekleme."""
 SCHEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-    "id": {"type": "STRING"}, "lines": {"type": "ARRAY", "items": {"type": "STRING"}}}, "required": ["id", "lines"]}}
+    "id": {"type": "STRING"}, "lines": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"n": {"type": "INTEGER"}, "t": {"type": "STRING"}},
+                                                                   "required": ["n", "t"]}}}, "required": ["id", "lines"]}}
 
 
 class Enough(Exception):
@@ -424,10 +425,11 @@ def gemini(rows):
 
 
 def good(said, turkish):
-    """[turkish] is [said], line for line, as it may stand on the screen; None when it is not."""
-    if not isinstance(turkish, list) or len(turkish) != len(said):
+    """[turkish] [{"n", "t"}] of [said], line for line, as it may stand on the screen; None when it is not."""
+    if not isinstance(turkish, list):
         return None
-    out = [re.sub(r"\s+", " ", t).strip() if isinstance(t, str) else "" for t in turkish]
+    by = {o["n"]: o["t"] for o in turkish if isinstance(o, dict) and isinstance(o.get("n"), int) and isinstance(o.get("t"), str)}
+    out = [re.sub(r"\s+", " ", by.get(n, "")).strip() for n in range(1, len(said) + 1)]
     for n, (a, t) in enumerate(zip(said, out)):
         if not any(c.isalpha() for c in t) or len(t) > 60 + 3 * len(a):
             out[n] = ""
@@ -449,34 +451,57 @@ def say(d, memory, heard, minutes=20, ask=gemini, pause=4.5, save=lambda: None):
         if h and h.get("v") == EAR and h["t"] and h["l"] != "tr" and h.get("hv") != HAND and h.get("no", 0) < TRIES:
             due.setdefault(m["k"], (xs[0], h))
     row = lambda k: {"id": k, "title": due[k][0]["title"], "original_title": due[k][0].get("original_title") or "",
-                     "story": (due[k][0].get("overview") or "")[:400], "language": due[k][1]["l"], "lines": [t for _, _, t in due[k][1]["t"]]}
-    left, calls, n, alone, end = list(due), 0, 0, set(), time.time() + minutes * 60
-    while left and calls < MAX_CALLS and time.time() < end:
-        some = [k for k in left if k not in alone][:AT_ONCE] or left[:1]
-        if calls:
-            time.sleep(pause)
-        calls += 1
+                     "story": (due[k][0].get("overview") or "")[:400], "language": due[k][1]["l"],
+                     "lines": [{"n": n, "t": t} for n, (_, _, t) in enumerate(due[k][1]["t"], 1)]}
+    end, calls, n, over = time.time() + minutes * 60, 0, 0, False
+
+    def one(some):
+        """What came for [some] and how long it took; None when nothing may be asked any more."""
+        nonlocal over
+        if over or time.time() > end:
+            return some, None, 0
+        t = time.time()
         try:
-            answer = {o.get("id"): o.get("lines") for o in ask([row(k) for k in some]) if isinstance(o, dict)}
+            return some, {o.get("id"): o.get("lines") for o in ask([row(k) for k in some]) if isinstance(o, dict)}, time.time() - t
         except Enough as e:
-            print("Çeviri durdu:", e)
-            break
+            over = True
+            print("Çeviri durdu:", e, flush=True)
+            return some, None, 0
         except Exception as e:
-            print("Çeviri cevabı okunamadı:", str(e)[:80])
-            answer = {}
-        for k in some:
-            tr = good([t for _, _, t in due[k][1]["t"]], answer.get(k))
-            if tr:
-                due[k][1].update(tr=tr, hv=HAND)
-                due[k][1].pop("no", None)
-                n += 1
-            elif len(some) == 1 and k in answer:
-                due[k][1]["no"] = due[k][1].get("no", 0) + 1
-            if tr or len(some) == 1:
-                left.remove(k)
-            else:
-                alone.add(k)
-        save()
+            print("Çeviri cevabı okunamadı:", str(e)[:80], flush=True)
+            return some, {}, time.time() - t
+
+    def paced(all_):
+        # The free key's own pace: one question every few seconds, three on their way at most.
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            waiting = []
+            for some in all_:
+                waiting.append(pool.submit(one, some))
+                time.sleep(pause)
+                while waiting and (waiting[0].done() or len(waiting) >= 3):
+                    yield waiting.pop(0).result()
+            for w in waiting:
+                yield w.result()
+    left = list(due)
+    for size in (AT_ONCE, 1):
+        rows = [left[a:a + size] for a in range(0, len(left), size)][:MAX_CALLS - calls]
+        for some, answer, took in paced(rows):
+            if answer is None:
+                continue
+            calls += 1
+            whole = 0
+            for k in some:
+                tr = good([t for _, _, t in due[k][1]["t"]], answer.get(k))
+                if tr:
+                    due[k][1].update(tr=tr, hv=HAND)
+                    due[k][1].pop("no", None)
+                    left.remove(k)
+                    whole += 1
+                elif size == 1 and k in answer:
+                    due[k][1]["no"] = due[k][1].get("no", 0) + 1
+            n += whole
+            print(f"  {whole}/{len(some)} çevrildi, {took:.0f} sn", flush=True)
+            save()
     print(f"{n} fragmanın Türkçesi yazıldı ({calls} soru), {len(due) - n} tanesi yazılamadı")
 
 

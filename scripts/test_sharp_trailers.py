@@ -57,6 +57,10 @@ TALK = [[0, 900, "Who are you?"], [2000, 2900, "I am your father."], [4000, 4900
 TURKISH = ["Sen kimsin?", "Ben senin babanım.", "Bu doğru değil.", "Duygularını yokla."]
 
 
+def numbered(lines):
+    return [{"n": n, "t": t} for n, t in enumerate(lines, 1)]
+
+
 def sleepy(folder, line):
     """Never comes back from the first one."""
     while True:
@@ -198,17 +202,21 @@ class Turkish(unittest.TestCase):
 
     def test_line_for_line(self):
         lines = [t for _, _, t in TALK]
-        self.assertEqual(TURKISH, st.good(lines, TURKISH))
-        self.assertIsNone(st.good(lines, TURKISH[:3]))
-        self.assertIsNone(st.good(lines, lines), "came back as it went")
-        self.assertIsNone(st.good(lines, ["Sen kimsin?", "", "", ""]))
+        self.assertEqual(TURKISH, st.good(lines, numbered(TURKISH)))
+        self.assertEqual(TURKISH, st.good(lines, numbered(TURKISH)[::-1]), "each by its number")
+        self.assertIsNone(st.good(lines, numbered(TURKISH[:3])))
+        self.assertIsNone(st.good(lines, numbered(lines)), "came back as it went")
+        self.assertIsNone(st.good(lines, numbered(["Sen kimsin?", "", "", ""])))
         self.assertIsNone(st.good(lines, None))
+        self.assertIsNone(st.good(lines, TURKISH))
+        # One of many that was not understood is passed over, and moves no other.
+        self.assertEqual(TURKISH + [""] + TURKISH, st.good(lines + ["Mumble."] + lines, [o for o in numbered(TURKISH + ["x"] + TURKISH) if o["n"] != 5]))
 
     def test_nothing_reaches_the_tv_before_its_lines(self):
         words = {}
         st.settle(self.d, self.memory, self.heard, words)
         self.assertNotIn("net", self.d["picks"][0])
-        st.say(self.d, self.memory, self.heard, ask=lambda rows: [{"id": rows[0]["id"], "lines": TURKISH}], pause=0)
+        st.say(self.d, self.memory, self.heard, ask=lambda rows: [{"id": rows[0]["id"], "lines": numbered(TURKISH)}], pause=0)
         st.settle(self.d, self.memory, self.heard, words)
         for row in ("picks", "top10"):
             self.assertEqual({"u": RT, "k": self.k, "l": "tr", "lu": -23.0}, self.d[row][0]["net"])
@@ -235,7 +243,7 @@ class Turkish(unittest.TestCase):
 
         def ask(rows):
             asked.append(len(rows))
-            return [{"id": r["id"], "lines": TURKISH[:2]} for r in rows]
+            return [{"id": r["id"], "lines": numbered(TURKISH[:2])} for r in rows]
         other = film(id=2, imdb_id="tt0000002")
         self.d["picks"].append(other)
         self.memory["tt0000002"] = {"day": "2026-12-30", "u": RT2, "k": st.named(RT2), "s": 120}

@@ -11,6 +11,10 @@ on:
     # Always runs: what the platforms added during the morning.
     - cron: "47 9 * * *"
   workflow_dispatch:
+    inputs:
+      heard:
+        description: "Dalda: dinlenmişleri bu çalıştırmadan al, yalnızca çevir (numarası)"
+        required: false
 
 permissions:
   contents: write
@@ -119,7 +123,7 @@ jobs:
   # Started by hand on a branch: only the trailers are listened to (ten machines share them) and put into Turkish, onto that
   # branch, to be read before they go out. For a new ear or hand (EAR, HAND in sharp_trailers.py), when all are to be done anew.
   hear:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.heard == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -143,12 +147,17 @@ jobs:
     if: always() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: parts
           merge-multiple: true
+          run-id: ${{ inputs.heard || github.run_id }}
+          github-token: ${{ github.token }}
       - run: python3 scripts/sharp_trailers.py && python3 scripts/sharp_trailers.py join parts/*.json
       - run: python3 scripts/sharp_trailers.py say 45
         env:
