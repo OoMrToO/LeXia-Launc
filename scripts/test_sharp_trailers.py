@@ -4,6 +4,7 @@ import json
 import os
 import struct
 import sys
+import time
 import unittest
 import urllib.error
 from types import SimpleNamespace as O
@@ -54,6 +55,13 @@ def said(*lines, sure=0.9):
 
 TALK = [[0, 900, "Who are you?"], [2000, 2900, "I am your father."], [4000, 4900, "That is not true."], [6000, 6900, "Search your feelings."]]
 TURKISH = ["Sen kimsin?", "Ben senin babanım.", "Bu doğru değil.", "Duygularını yokla."]
+
+
+def sleepy(folder, line):
+    """Never comes back from the first one."""
+    while True:
+        x, u = line.recv()
+        time.sleep(60) if u == "a0" else line.send({"v": st.EAR, "l": "en", "t": TALK})
 
 
 class Finding(unittest.TestCase):
@@ -150,8 +158,21 @@ class Hearing(unittest.TestCase):
         memory = {f"tt000000{n}": {"u": f"a{n}", "k": f"k{n}"} for n in range(5)}
         done = []
         for n in range(2):
-            st.hear(d, memory, {}, 1, None, (n, 2), lambda model, x, u: done.append(u) or {"v": st.EAR, "l": "en", "t": []})
+            st.hear(d, memory, {}, 1, lambda x, u: done.append(u) or {"v": st.EAR, "l": "en", "t": []}, (n, 2))
         self.assertEqual(["a0", "a2", "a4", "a1", "a3"], done)
+
+    def test_one_that_never_ends_is_cut_off_and_given_up_the_second_time(self):
+        d = {"picks": [film(id=n, imdb_id=f"tt000000{n}") for n in range(2)]}
+        memory = {f"tt000000{n}": {"u": f"a{n}", "k": f"k{n}"} for n in range(2)}
+        listen = st.Ear("", limit=1.5, work=sleepy)
+        heard = {}
+        st.hear(d, memory, heard, 1, listen)
+        self.assertEqual({"k0": {"late": 1}, "k1": {"v": st.EAR, "l": "en", "t": TALK}}, heard)
+        self.assertEqual(["k0"], [k for _, _, k in st.to_hear(d, memory, heard)])
+        st.hear(d, memory, heard, 1, listen)
+        self.assertEqual([], st.to_hear(d, memory, heard))
+        self.assertTrue(st.useless(heard["k0"]), "the title's other trailer may do")
+        self.assertEqual("", st.ready(film(), heard["k0"]))
 
     def test_what_is_doubted_or_made_up_is_not_shown(self):
         self.assertEqual([], st.chosen([said(*[t for _, _, t in TALK], sure=0.6)], "en")["t"])

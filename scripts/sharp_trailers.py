@@ -19,6 +19,7 @@ import concurrent.futures
 import datetime
 import hashlib
 import json
+import multiprocessing
 import os
 import re
 import struct
@@ -52,6 +53,8 @@ KEPT = 45
 TRIES = 3
 # How sure the model must be: of the whole, of one line. Fewer lines than this are not a talk.
 SURE, UNSURE, LEAST = 0.75, 0.5, 4
+# Seconds one trailer may take to be listened to (a minute as a rule), and times it may take longer before it is given up.
+LIMIT, LATE = 300, 2
 # Goes up when what was heard, or translated, is to be done anew.
 EAR, HAND = 1, 1
 # What a speech model writes where there is only music.
@@ -158,7 +161,7 @@ def films(d):
 
 def useless(h):
     """It was listened to, and nothing said in it could be written down: another of the title's may do."""
-    return bool(h) and h.get("v") == EAR and h["l"] != "tr" and not h["t"]
+    return bool(h) and (h.get("late", 0) >= LATE or h.get("v") == EAR and h["l"] != "tr" and not h["t"])
 
 
 def find(d, memory, heard, today, get=fetch):
@@ -311,27 +314,64 @@ def settle(d, memory, heard, words):
 
 
 def to_hear(d, memory, heard):
-    """[(title, address, video)] nobody listened to yet, the list's own order."""
+    """[(title, address, video)] nobody listened to yet, the list's own order; those that took too long once at the end."""
     out = {}
     for i, xs in films(d).items():
         m = memory.get(i) or {}
-        if "u" in m and (heard.get(m["k"]) or {}).get("v") != EAR:
+        h = heard.get(m.get("k")) or {}
+        if "u" in m and h.get("v") != EAR and h.get("late", 0) < LATE:
             out.setdefault(m["k"], (xs[0], m["u"], m["k"]))
-    return list(out.values())
+    return sorted(out.values(), key=lambda t: (heard.get(t[2]) or {}).get("late", 0))
 
 
-def hear(d, memory, heard, minutes, model, part=(0, 1), listen=listen, save=lambda: None):
+def ear(folder, line):
+    """The listener's own process: the model, and whatever [line] asks it."""
+    from faster_whisper import WhisperModel
+    model = WhisperModel(folder, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2)
+    while True:
+        x, u = line.recv()
+        try:
+            line.send(listen(model, x, u))
+        except Exception as e:
+            line.send(str(e)[:80] or type(e).__name__)
+
+
+class Ear:
+    """Listens in a process of its own: one trailer that never ends (30 Aralık: it kept nine others waiting) is cut off."""
+
+    def __init__(self, folder, limit=LIMIT, work=ear):
+        self.folder, self.limit, self.work, self.process = folder, limit, work, None
+
+    def __call__(self, x, u):
+        if not self.process:
+            self.line, there = multiprocessing.Pipe()
+            self.process = multiprocessing.Process(target=self.work, args=(self.folder, there), daemon=True)
+            self.process.start()
+        self.line.send((x, u))
+        if not self.line.poll(self.limit):
+            self.process.kill()
+            self.process = None
+            raise TimeoutError("çok uzun sürdü")
+        out = self.line.recv()
+        if isinstance(out, str):
+            raise ValueError(out)
+        return out
+
+
+def hear(d, memory, heard, minutes, listen, part=(0, 1), save=lambda: None):
     """[part]: (2, 10): the third of ten that share the work."""
     end, n = time.time() + minutes * 60, 0
     for x, u, k in to_hear(d, memory, heard)[part[0]::part[1]]:
         if time.time() > end:
             break
         try:
-            heard[k] = listen(model, x, u)
+            heard[k] = listen(x, u)
             n += 1
             print(f'  {x["title"]}: {heard[k]["l"]}, {len(heard[k]["t"])} satır', flush=True)
         except Exception as e:
             print("  dinlenemedi:", x["title"], str(e)[:80], flush=True)
+            if isinstance(e, TimeoutError):
+                heard[k] = {"late": (heard.get(k) or {}).get("late", 0) + 1}
         if n % 5 == 0:
             save()
     print(f"{n} fragman dinlendi, {len(to_hear(d, memory, heard))} kaldı")
@@ -466,12 +506,11 @@ def main(what="", *more):
     if what == "":
         find(d, memory, heard, datetime.date.today())
     elif what == "hear":
-        from faster_whisper import WhisperModel
         n, of = map(int, (more[2] if len(more) > 2 else "0/1").split("/"))
-        hear(d, memory, heard, float(more[0]), WhisperModel(more[1], device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 2), (n, of), save=keep)
+        hear(d, memory, heard, float(more[0]), Ear(more[1]), (n, of), save=keep)
     elif what == "join":
         for f in more:
-            heard.update({k: h for k, h in load(f).items() if h.get("v") == EAR and (heard.get(k) or {}).get("v") != EAR})
+            heard.update({k: h for k, h in load(f).items() if (heard.get(k) or {}).get("v") != EAR})
     elif what == "say":
         say(d, memory, heard, save=keep)
     settle(d, memory, heard, words)
