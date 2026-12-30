@@ -71,6 +71,11 @@ SEEN = {
 }
 
 
+# Another work's of the same name and time, found by the search and taken off by hand.
+WRONG = {
+    "K72h7PgLNeY",  # "Düşüş" of MUBI Türkiye is "The Fall" (2006), not "Fall" (2022)
+    "hhJAglO2Z2k",  # "Sahil Güvenlik" of UIP is the 2017 film, not the series
+}
 # Pages of what is shown in cinemas: a series' trailer is not there, but a film's of the same name ("Nemlizade").
 CINEMA = et.DISTRIBUTORS | {"biletinial", "boxoffice", "sinemalari"}
 # What each video [look] was told of is called on YouTube.
@@ -259,7 +264,11 @@ def turkish(film, answer, year_now):
     for v in et.every(answer, "videoRenderer"):
         video, kind = v.get("videoId") or "", says(film, et.text(v, "title"))
         ago = years_ago((v.get("publishedTimeText") or {}).get("simpleText"))
-        if not kind or not et.ID.match(video) or ago is None or not et.all_official("", et.text(v, "ownerText")):
+        page = et.text(v, "ownerText")
+        if not kind or not et.ID.match(video) or video in WRONG or ago is None or not et.all_official("", page):
+            continue
+        # A cinema's page shows the film of that name, unless it tells of a season ("From 4. Sezon").
+        if film.get("type") == "tv" and any(c in et.plain(page) for c in CINEMA) and "sezon" not in et.text(v, "title").lower():
             continue
         year = int(film.get("year") or 0)
         # A series goes on: a later season's is its own too.
@@ -285,6 +294,8 @@ def fill(d, today, memory, search=ask, look=look):
     for x in titles(d):
         if "TR" not in (x.get("countries") or []) and not any(t["n"].startswith("Türkçe") for t in x["trailers"]):
             films.setdefault(("tv:" if x.get("type") == "tv" else "") + str(x.get("id")), []).append(x)
+    for i in [i for i, t in memory.items() if t.get("k") in WRONG]:
+        del memory[i]
     old = (today - datetime.timedelta(days=AGAIN)).isoformat()
     due = sorted((i for i in films if not memory.get(i, {}).get("k") and memory.get(i, {}).get("day", "") < old),
                  key=lambda i: memory.get(i, {}).get("day", ""))
