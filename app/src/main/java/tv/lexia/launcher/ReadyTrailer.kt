@@ -98,16 +98,25 @@ internal object ReadyTrailer {
                 if (episode == null) {
                     if (OwnTrailers.of(p) == null) StreailerTrailers.lookup(p)
                 }
-                val key = episode?.play ?: TrailerActivity.bestTrailer(p)
-                if (key.isEmpty()) return@execute
-                val source = if (OwnTrailers.mine(key) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(key, height, TrailerDecoders::canDecode, hdr) else null
+                fun find(k: String) = if (OwnTrailers.mine(k) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(k, height, TrailerDecoders::canDecode, hdr) else null
+                var best = episode?.play ?: TrailerActivity.bestTrailer(p)
+                if (best.isEmpty()) return@execute
+                var found = find(best)
+                // LeXia's own has no address now: the one that plays in its place is made ready.
+                if (found == null && episode == null && SharpTrailers.mine(best)) {
+                    best = TrailerActivity.bestTrailer(p)
+                    if (best.isEmpty() || SharpTrailers.mine(best)) return@execute
+                    found = find(best)
+                }
+                val key = best
+                val source = found
                 if (source != null && episode == null && StreailerTrailers.unofficial(key, source.channel, p)) return@execute
                 main.post {
                     val on = page.get()
                     if (mine != turn || away || on == null || on.isFinishing || on.isDestroyed) return@post
                     try {
                         if (source != null) held = hold(app, p, key, source, height, hdr)
-                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, height)
+                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, p.trailers.firstOrNull { it.key == key }?.label.orEmpty(), height)
                     } catch (_: Throwable) {
                         letGo()
                     }
@@ -262,7 +271,7 @@ internal object ReadyTrailer {
 
     // ---------- YouTube's page ----------
 
-    private fun holdWeb(app: Context, key: String, height: Int): HeldWeb {
+    private fun holdWeb(app: Context, key: String, label: String, height: Int): HeldWeb {
         val context = MutableContextWrapper(app)
         val w = WebView(context)
         w.setBackgroundColor(Color.BLACK)
@@ -277,6 +286,8 @@ internal object ReadyTrailer {
         w.webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onReceivedTitle(view: WebView, title: String?) { if (title == "l") h.hears = true }
         }
+        // Its Turkish lines too, as soon as YouTube tells what it carries: the first one is there when it is said.
+        h.tube?.onTrailer = { of, facts -> if (of == key) TrailerWords.get(key, facts.copy(label = label), w.settings.userAgentString.orEmpty()) {} }
         TrailerWebPage.load(w, key, 0, dubbed = false, sharp = HeroWeb.asked(height), held = true)
         return h
     }

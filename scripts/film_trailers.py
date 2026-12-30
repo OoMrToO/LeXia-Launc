@@ -8,6 +8,9 @@ It says nothing of a video that is closed to a country ("The Apothecary Diaries"
 
 Films with no Turkish trailer on TMDB (162 of those 291; kullanıcı, 28 Aralık: "olur, ekle") are searched for on YouTube:
 only the distributors' and platforms' own Turkish pages, only when the video's name is this very film's.
+
+Turkish films and series with no trailer at all (kullanıcı, 30 Aralık: "ekle") are searched for too ([fill_ours]): there the
+title's own page and its director's count as well.
 """
 import concurrent.futures
 import datetime
@@ -35,7 +38,19 @@ A_DAY, PAUSE, AGAIN, OPEN = 20, 3, 14, 30
 # 29 Aralık (23 of the day's 198 had none, these four had such another); it tells that to no server, so they stand here.
 READ = {"iFN9DouWuYY": "lmojk6mH6yw", "nufP15iN4GE": "HVCAewLf6e8", "MXmGxRfC014": "ymTlXvI9AEU", "9KEDnfuXOVA": "FG0H1JJLBeo"}
 
+# Turkish titles without a trailer: searches a day, days until one is asked about again.
+OURS_A_DAY, OURS_AGAIN = 10, 4
+# Theirs that the search's rules cannot tell by the name; each from its own, its maker's or its channel's page, looked at on 30 Aralık.
+SEEN = {
+    "tv:49347": ("puhDN2H9rbc", "Türkçe kısa tanıtım"),      # Elif: "Elif Dizisi Tanıtım" (Elif Dizisi)
+    "tv:337982": ("SZHOvqJxn2M", "Türkçe fragman"),          # Hamal: "Hamal 1 Ocak Cuma 20.00'de atv'de başlıyor!" (atv)
+    "tv:86725": ("PqS4i00_dFA", "Türkçe kısa tanıtım"),      # Çok Güzel Hareketler 2: "9.Sezon Teaser" (Çok Güzel Hareketler)
+    "movie:1320408": ("TYk_QJc0slg", "Türkçe fragman"),      # Gecenin Kıyısı: "14 Mart'ta Sinemalarda!" (Liman Film)
+}
 
+
+# Pages of what is shown in cinemas: a series' trailer is not there, but a film's of the same name ("Nemlizade").
+CINEMA = et.DISTRIBUTORS | {"biletinial", "boxoffice", "sinemalari"}
 # What each video [look] was told of is called on YouTube.
 CALLED = {}
 
@@ -248,6 +263,73 @@ def fill(d, today, memory, search=ask, look=look):
     return done
 
 
+def bare(d):
+    """Every Turkish film and series in the list with no trailer from anywhere: {"movie:1": [it, wherever it stands]}."""
+    out = {}
+
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("title") and o.get("id") and o.get("type") in ("movie", "tv") and "trailer" in o:
+                if "TR" in (o.get("countries") or []) and not o["trailer"] and not o.get("own"):
+                    out.setdefault(f'{o["type"]}:{o["id"]}', []).append(o)
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(d)
+    return out
+
+
+def ours(film, answer, year_now):
+    """The trailer of a Turkish [film] in a search [answer]: from an official page, the title's own or its director's."""
+    of = {et.plain(n) + more for n in (film.get("director") or "").split(",") if et.plain(n) for more in ("", "official", "resmi")}
+    out = []
+    for v in et.every(answer, "videoRenderer"):
+        video, page = v.get("videoId") or "", et.text(v, "ownerText")
+        # "Devrim Arabaları I Fragman": a capital I for the bar.
+        kind = says(film, re.sub(r"\s[Iı]\s", " | ", et.text(v, "title")))
+        ago = years_ago((v.get("publishedTimeText") or {}).get("simpleText"))
+        own = et.plain(page) in of | {et.plain(film["title"])}
+        if film["type"] == "tv" and any(c in et.plain(page) for c in CINEMA):
+            continue
+        if not kind or not et.ID.match(video) or ago is None or not (own or et.all_official(film["title"], page)):
+            continue
+        # Before the film was made it is another of the name; long after it too, but on its own people's page.
+        year = int(film.get("year") or 0)
+        if year and (year_now - ago < year - 2 or not own and year_now - ago > year + 2):
+            continue
+        out.append({"k": video, "n": kind})
+    return sorted(out, key=lambda t: "kısa" in t["n"])
+
+
+def fill_ours(d, today, memory, search=ask, look=look):
+    """A trailer for the Turkish titles that have none; {title: its video}. [memory] as in [fill], under "movie:1"."""
+    films = bare(d)
+    old = (today - datetime.timedelta(days=OURS_AGAIN)).isoformat()
+    due = sorted((i for i in films if i not in SEEN and not memory.get(i, {}).get("k") and memory.get(i, {}).get("day", "") < old),
+                 key=lambda i: memory.get(i, {}).get("day", ""))
+    for i in due[:OURS_A_DAY]:
+        x = films[i][0]
+        by = (x.get("director") or "").split(",")[0] if x["type"] == "movie" else ""
+        try:
+            found = ours(x, search(re.sub(r"\s+", " ", f'{x["title"]} {by} fragman')), today.year)
+        except Exception as e:
+            print("  arama durdu:", x["title"], str(e)[:60])
+            break
+        memory[i] = {"day": today.isoformat(), **next((t for t in found if look(t["k"]) == GOOD), {})}
+    done = {}
+    for i, same in films.items():
+        k, n = SEEN.get(i) or (memory.get(i, {}).get("k"), memory.get(i, {}).get("n"))
+        if not k or look(k) != GOOD:
+            continue
+        for x in same:
+            x["trailer"], x["trailers"] = k, [{"k": k, "n": n}]
+            done[x["title"]] = k
+    print(f"{len(films)} yerli yapımın fragmanı yok; {len(done)} tanesine kondu", *(f"  {a}: {b}" for a, b in done.items()), sep="\n")
+    return done
+
+
 def main():
     with open(PICK, encoding="utf-8") as f:
         d = json.load(f)
@@ -257,6 +339,7 @@ def main():
     except (OSError, ValueError):
         memory = {}
     filled = fill(d, datetime.date.today(), memory)
+    filled = {**filled, **fill_ours(d, datetime.date.today(), memory)}
     changed = order(d, memory=memory)
     with open(MEMORY, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, separators=(",", ":"))

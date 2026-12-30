@@ -7,10 +7,10 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - Önce ne yapılacağını söyle, onay al; "yap/düzelt" derse doğrudan yap. Silici işler ve istenmemiş fikirler önce sorulur.
 - Öneri yapmadan önce: `grep -n "Reddedilenler" docs/HISTORY.md`; aynı fikir tekrarlanmaz. Kullanıcının cevap vermediği öneri reddedilmiş sayılır: Reddedilenler'e yazılır, "bekleyen" listesi tutulmaz, bir daha önerilmez. Ücretli yapay zekâ yok.
 - **Her fikir önce kullanım açısından düşünülür** (29 Aralık): kullanıcı tıkladığında her şey hazırdır, arkadaki işi görmez, beklemez, fark etmez. Hazırlık sunucuda ve liste TV'ye gelmeden biter; TV'ye ağır iş verilmez.
-- **Yeni özellik bağlamadan önce var olan özelliklere bakılır** (29 Aralık): aynı işi yapan sistem varsa o kullanılır ya da geliştirilir, yanına ikincisi kurulmaz. Fragman altyazısı TV'de o an çevrilir (`TrailerWords`); GitHub'da fragman dinlenmez, altyazı/çeviri hazırlanmaz.
+- **Yeni özellik bağlamadan önce var olan özelliklere bakılır** (29 Aralık): aynı işi yapan sistem varsa o kullanılır ya da geliştirilir, yanına ikincisi kurulmaz. Net fragmanların altyazısı günlük işte bir kez yazılır (`scripts/sharp_trailers.py`; 30 Aralık, kullanıcı onayladı); YouTube'dakilerin altyazısı TV'de o an çevrilir (`TrailerWords`).
 - Premium/Apple TV hissi; yazım ve görsel kusur kabul edilmez. **Sinematik evren:** her ekran, her kart, her geçiş etkileyici ve sinema gibi olmalı (14 Aralık kuralı); ama TV yorulmaz, hız önce gelir.
 - TV burada yok: denenmeyene "TV'de henüz denenmedi" yazılır. Ekran resmi (yerel çizim) kullanıcı istemedikçe çıkarılmaz. Mesaj sonu: sürüm numarası + "Güncelleme geldi" düğmesi.
-- **Fragman:** film ve dizi fragmanları yalnızca YouTube'dan (30 Aralık). Apple ve Dailymotion geri gelmez; kanalların kendi bölüm fragmanlarına dokunulmaz.
+- **Fragman:** önce açık 1080p dosya, LeXia'nın oynatıcısında (Trailerio: Rotten Tomatoes, IMDb; o gün açıldığı denenmiş, Türkçe altyazısı TV'ye inmiş), 3 sn'de gelmezse arkada hazır bekleyen YouTube (30 Aralık, kullanıcı onayladı). Türkçe dublajlısı olan yapımda dublaj önde. 720p istenmez. Apple ve Dailymotion geri gelmez; kanalların kendi bölüm fragmanlarına dokunulmaz. Açılamayan ya da altyazısız kalan fragman istenmez.
 - APK'ya kullanıcı adı, e-posta, depo adresi yazılmaz.
 - Saat hep Türkiye saatiyle (UTC+3) yazılır; sunucu saati UTC'dir, 3 saat eklenir.
 

@@ -22,8 +22,9 @@ internal object TrailerLoudness {
     }
 
     /** [source] told how much to turn it down ([TrailerSource.level]) or to lift it ([TrailerSource.lift]). */
-    fun told(source: TrailerSource): TrailerSource {
-        val by = WANTED - (known[source.video] ?: return source)
+    fun told(source: TrailerSource, loud: Double = known[source.video] ?: 0.0): TrailerSource {
+        if (loud !in -60.0..-0.1) return source
+        val by = WANTED - loud
         return if (by < 0) source.copy(level = Math.pow(10.0, by / 20).toFloat())
         else source.copy(lift = Math.round(by).toInt().coerceAtMost(MOST))
     }

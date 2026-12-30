@@ -11,6 +11,10 @@ on:
     # Always runs: what the platforms added during the morning.
     - cron: "47 9 * * *"
   workflow_dispatch:
+    inputs:
+      heard:
+        description: "Dalda: dinlenmişleri bu çalıştırmadan al, yalnızca çevir (numarası)"
+        required: false
 
 permissions:
   contents: write
@@ -22,6 +26,7 @@ concurrency:
 
 jobs:
   pick:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       needed: ${{ steps.day.outputs.needed }}
@@ -52,6 +57,27 @@ jobs:
       # A film's main trailer plays on the TV and fills its screen; else its next one goes first.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/film_trailers.py || echo "::warning::Fragmanlara bakılamadı; sıraları olduğu gibi."
+      # The open 1080p trailers for LeXia's own player (kullanıcı, 30 Aralık): each opened now, listened to once for good,
+      # its Turkish lines written, all before the list goes out. Listening is the night's: the midday run leaves it to the next.
+      - if: steps.day.outputs.needed == 'true'
+        id: sharp
+        run: python3 scripts/sharp_trailers.py || echo "::warning::Net fragmanlara bakılamadı; YouTube'dakiler oynar."
+      - if: steps.day.outputs.needed == 'true' && github.event.schedule != '47 9 * * *' && steps.sharp.outputs.left != '' && steps.sharp.outputs.left != '0'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ~/speech
+          key: speech-turbo-0a363e91
+      - if: steps.day.outputs.needed == 'true' && github.event.schedule != '47 9 * * *' && steps.sharp.outputs.left != '' && steps.sharp.outputs.left != '0'
+        timeout-minutes: 40
+        continue-on-error: true
+        run: |
+          bash scripts/speech.sh ~/speech ~/hear
+          ~/hear/bin/python scripts/sharp_trailers.py hear 28 ~/speech
+      - if: steps.day.outputs.needed == 'true'
+        run: python3 scripts/sharp_trailers.py say || echo "::warning::Fragman altyazıları yazılamadı; onlarda YouTube oynar."
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       # The newest episode trailer of each series (Turkish: official YouTube pages; foreign: "TV Promos"): the TV asks nothing.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
@@ -81,6 +107,7 @@ jobs:
           git add ai.json ai_cache.json 2>/dev/null || true
           git add names.json 2>/dev/null || true
           git add film_trailers.json 2>/dev/null || true
+          git add sharp_trailers.json trailer_heard.json trailer_words.json 2>/dev/null || true
           git add trailer_loudness.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
@@ -92,6 +119,58 @@ jobs:
           done
           echo "::error::Günün listesi kaydedilemedi; TV eski listeyle kalır."
           exit 1
+
+  # Started by hand on a branch: only the trailers are listened to (ten machines share them) and put into Turkish, onto that
+  # branch, to be read before they go out. For a new ear or hand (EAR, HAND in sharp_trailers.py), when all are to be done anew.
+  hear:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && inputs.heard == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 scripts/sharp_trailers.py
+          bash scripts/speech.sh ~/speech ~/hear
+          ~/hear/bin/python scripts/sharp_trailers.py hear 45 ~/speech ${{ matrix.part }}/10
+          mv trailer_heard.json heard-${{ matrix.part }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heard-${{ matrix.part }}
+          path: heard-${{ matrix.part }}.json
+          retention-days: 3
+  words:
+    needs: hear
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          merge-multiple: true
+          run-id: ${{ inputs.heard || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: python3 scripts/sharp_trailers.py && python3 scripts/sharp_trailers.py join parts/*.json
+      - run: python3 scripts/sharp_trailers.py say 45
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          GEMINI_TRAILER_CALLS: "90"
+      - env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add pick.json sharp_trailers.json trailer_heard.json trailer_words.json
+          git commit -m "Fragmanların Türkçesi" || exit 0
+          git pull -q --rebase -X theirs origin "$BRANCH" && git push origin "HEAD:$BRANCH"
 
   publish:
     needs: pick
