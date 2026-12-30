@@ -36,6 +36,8 @@ class OwnTrailerPageTest {
 
     /** As on the TV: YouTube gives no direct streams. */
     @Before fun ready() {
+        // A page tested before may have left the light looks on: nothing is made ready then.
+        Fx.lite = false; Fx.slowOnly = false
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         ChannelTrailers.clearForTests()
         OwnTrailers.clearForTests()
