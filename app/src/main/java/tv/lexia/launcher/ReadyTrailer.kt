@@ -53,6 +53,8 @@ internal object ReadyTrailer {
     /** YouTube's page with [key] in it, not playing. */
     class HeldWeb(val key: String, val view: WebView, val tube: TubeInside?, val context: MutableContextWrapper) {
         val at = System.currentTimeMillis()
+        /** Its page is there and hears what it is told ([TrailerWebPage]: "l"). */
+        @Volatile var hears = false
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -129,8 +131,20 @@ internal object ReadyTrailer {
         return h
     }
 
-    /** YouTube's page made ready, with [key] in it or not: it plays any. */
-    fun takeWeb(): HeldWeb? = heldWeb?.also { heldWeb = null; wanted = "" }
+    /**
+     * YouTube's page made ready, with its key in it or not: it plays any. One still on its way does not hear "play", and
+     * "Fragman" waited for nothing (30 Aralık): it goes, and the trailer's page loads its own.
+     */
+    fun takeWeb(): HeldWeb? {
+        val h = heldWeb ?: return null
+        if (!h.hears) {
+            letGo()
+            return null
+        }
+        heldWeb = null
+        wanted = ""
+        return h
+    }
 
     /** The page is left: what it made ready goes, unless the trailer's page takes it in a moment. */
     fun leaving() {
@@ -260,8 +274,11 @@ internal object ReadyTrailer {
                 return true
             }
         }
-        val tube = TubeInside.into(w)
+        val h = HeldWeb(key, w, TubeInside.into(w), context)
+        w.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) { if (title == "l") h.hears = true }
+        }
         TrailerWebPage.load(w, key, 0, dubbed = false, sharp = HeroWeb.asked(height), held = true)
-        return HeldWeb(key, w, tube, context)
+        return h
     }
 }

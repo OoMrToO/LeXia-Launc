@@ -37,10 +37,17 @@ internal object TrailerWebPage {
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}.f{position:fixed;left:0;top:-20vh;width:100vw;height:140vh;pointer-events:none}.f iframe{width:100%;height:100%;border:0}</style>
             </head><body><div class="f" id="w0"><div id="p0"></div></div><div class="f" id="w1" style="visibility:hidden"><div id="p1"></div></div>
+            <script>
+            // YouTube's script holds back all that stands after it: what the TV says meanwhile is kept, not lost (30 Aralık).
+            var told=null;function sharp(){}function play(v,s){told=[v,s,window.noSubs===true];}
+            if($held)document.title='l';
+            </script>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
             // held: made ready, not to be played until it is asked for (play).
             var held=$held,wantAt=0;
+            // bad: the error it had while it was made ready; nobody listened then (30 Aralık).
+            var bad=0;
             // want: a trailer asked for while YouTube's player was still loading; it plays, not the first (it was lost, 22 Aralık).
             var P=[null,null],cur=0,cued=['',''],ready=[false,false],player=null,fading=null,faded=false,cut=0,want='';
             // What the channel puts around the trailer (TrailerTrim): from, to = the film's own part of the video.
@@ -81,7 +88,7 @@ internal object TrailerWebPage {
                           setTimeout(function(){try{if(n===turn&&!faded&&!flow&&e.target.getPlayerState()===1)first(e,a,d);}catch(x){}},900);return;}}
                       if(faded)shown(e,a,d);else first(e,a,d);}
                     else if(e.data===0)document.title='end';else if(e.data===2&&!ending&&(faded||!begun))document.title='pause';},
-                  onError:function(e){if(i===cur)document.title='e:'+e.data;}
+                  onError:function(e){if(i!==cur)return;if(held)bad=e.data;else document.title='e:'+e.data;}
                 }});
             }
             // Shown once its first seconds are in (HeroWeb.FLOW_JS).
@@ -128,12 +135,15 @@ internal object TrailerWebPage {
             // Where it is, its end, its state, where the film starts: "72.4|140|1|2".
             function place(){return (player&&player.getDuration)?(lexiaAt(player)+'|'+(to>0?to:player.getDuration())+'|'+player.getPlayerState()+'|'+from):'';}
             function lexiaLoad(v,s){if(s>0)player.loadVideoById(v,s);else player.loadVideoById(v);}
-            function play(v,s){s=s||0;var first=held&&v==='$first'&&s===$start;held=false;hushed();lexiaReset(player);tubeSubs=false;document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur;
+            function play(v,s){s=s||0;var first=held&&v==='$first'&&s===$start;held=false;hushed();lexiaReset(player);tubeSubs=false;document.title='';faded=false;low=false;cut=0;ending=false;begun=false;from=0;to=0;turn++;clearTimeout(soon);subTries=0;fit(false);lastQ='';clearInterval(fading);var o=1-cur,b=bad;bad=0;
+              // Gone or closed: said at once. Anything else may have passed: loaded anew.
+              if(b){if(v==='$first'&&b>=100){document.title='e:'+b;return;}first=false;}
               if(P[o]&&ready[o]&&cued[o]===v){try{player.stopVideo();}catch(x){}
                 document.getElementById('w'+cur).style.visibility='hidden';document.getElementById('w'+o).style.visibility='visible';
                 cur=o;player=P[o];cued[o]='';player.setVolume(0);player.playVideo();subs(player);}
               else{if(!player){want=v;wantAt=s;return;}player.setVolume(0);if(first){player.playVideo();subs(player);}else lexiaLoad(v,s);}}
             function prep(v){var o=1-cur;if(cued[o]===v)return;cued[o]=v;if(!P[o]){mk(o,v,0);}else if(ready[o]){P[o].cueVideoById(v);}}
+            if(typeof told!=='undefined'&&told){noSubs=told[2];play(told[0],told[1]);}
             </script></body></html>
         """.trimIndent()
     }

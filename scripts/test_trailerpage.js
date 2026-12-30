@@ -39,7 +39,14 @@ function pageScript(first, start, held = false) {
   return script;
 }
 
-/** The page as the TV loads it with [first] at [start], and a fake YouTube that is ready when told. */
+/** What the page has before YouTube's script came: that one holds back all that stands after it. */
+const EARLY = cut(page, '<div id="p1"></div></div>', '<script src="https://www.youtube.com/iframe_api">')
+  .replaceAll("<script>", "").replaceAll("</script>", "");
+
+/**
+ * The page as the TV loads it with [first] at [start], and a fake YouTube that is ready when told. [video].early: what
+ * the TV says to it while YouTube's script is still on its way.
+ */
 function open(first, start = 0, video = {}) {
   const v = { author: "Netflix", title: "Fragman", length: 120, now: start, state: -1, ...video };
   const timers = [];
@@ -83,9 +90,14 @@ function open(first, start = 0, video = {}) {
   ctx.window = ctx;
   const ears = [];
   vm.createContext(ctx);
+  vm.runInContext(EARLY.replaceAll("$held", String(!!video.held)), ctx);
+  const born = ctx.document.title;
+  if (video.early) vm.runInContext(video.early, ctx);
   vm.runInContext(script, ctx);
   return {
     calls,
+    born,
+    fail: (code, id = "p0") => players[id].opts.events.onError({ target: players[id], data: code }),
     run: (js) => vm.runInContext(js, ctx),
     apiReady: () => vm.runInContext("onYouTubeIframeAPIReady()", ctx),
     ready: (id = "p0") => players[id].opts.events.onReady({ target: players[id] }),
@@ -151,6 +163,48 @@ test("made ready, another trailer or another second is loaded; asked before it i
   q.run("play('AAAAAAAAAAA',0)");
   q.ready();
   assert.deepStrictEqual(q.calls.at(-1), ["play", "p0"]);
+});
+
+// 30 Aralık (336: "Fragman yükleniyor da kalıyor filmlerde"): "Fragman" pressed while the page made ready was still
+// loading. What it was told was lost, and it stood there for good.
+test("told to play before YouTube's script came, it plays as soon as it can", () => {
+  const told = "noSubs=true;sharp('hd1080');play('AAAAAAAAAAA',0)";
+  const p = open("AAAAAAAAAAA", 0, { held: true, early: told });
+  assert.strictEqual(p.run("noSubs"), true, "a dubbed one stays without subtitles");
+  p.apiReady();
+  p.ready();
+  assert.deepStrictEqual(p.calls, [["new", "p0", "AAAAAAAAAAA", 0], ["play", "p0"]]);
+  const q = open("AAAAAAAAAAA", 0, { held: true, early: "noSubs=false;sharp('hd1080');play('BBBBBBBBBBB',7)" });
+  q.apiReady();
+  q.ready();
+  assert.deepStrictEqual(q.calls, [["new", "p0", "BBBBBBBBBBB", 7], ["play", "p0"]]);
+});
+
+test("the page made ready says when it can be told anything; one that plays by itself does not", () => {
+  assert.strictEqual(open("AAAAAAAAAAA", 0, { held: true }).born, "l");
+  assert.strictEqual(open("AAAAAAAAAAA").born, "");
+});
+
+test("closed or gone, found out while it was made ready: told when it is asked for, not waited for", () => {
+  const p = open("AAAAAAAAAAA", 0, { held: true });
+  p.apiReady();
+  p.ready();
+  p.fail(150);
+  assert.ok(!p.title().startsWith("e:"), "nobody listens yet");
+  p.run("play('AAAAAAAAAAA',0)");
+  assert.strictEqual(p.title(), "e:150");
+  p.run("play('BBBBBBBBBBB')");
+  assert.deepStrictEqual(p.calls.at(-1), ["load", "p0", "BBBBBBBBBBB"]);
+  assert.strictEqual(p.title(), "");
+});
+
+test("a bad moment while it was made ready: the same one is loaded anew", () => {
+  const p = open("AAAAAAAAAAA", 0, { held: true });
+  p.apiReady();
+  p.ready();
+  p.fail(5);
+  p.run("play('AAAAAAAAAAA',0)");
+  assert.deepStrictEqual(p.calls.at(-1), ["load", "p0", "AAAAAAAAAAA"]);
 });
 
 test("a marathon's next trailer, ready in the hidden player, still starts there", () => {

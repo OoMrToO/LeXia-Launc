@@ -11,6 +11,12 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
  * that does not open gives way to the next by itself.
  */
 internal object OwnTrailers {
+    /**
+     * Films' and series' trailers come from YouTube only (kullanıcı, 30 Aralık: "sadece youtubedeyken herşey açıyodu"): what
+     * is still written of Apple's and Dailymotion's is passed over, and nobody asks them. The channels' own stay.
+     */
+    @Volatile internal var youTubeOnly = true
+
     fun mine(key: String): Boolean = AppleTrailers.mine(key) || DailyTrailers.mine(key) || ChannelTrailers.mine(key)
 
     /** Goes up when a title got one more ([Pick.trailers]). */
