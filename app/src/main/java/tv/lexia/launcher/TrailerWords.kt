@@ -15,10 +15,6 @@ import java.util.Locale
 internal data class TrailerText(val language: String, val heard: Boolean, val address: String) {
     val turkish get() = language.startsWith("tr", ignoreCase = true)
     val english get() = language.startsWith("en", ignoreCase = true)
-    /** A plain subtitle file (Dailymotion's), not YouTube's. */
-    val srt get() = own || address.substringBefore('?').endsWith(".srt")
-    /** Written down for LeXia ([OwnWords]). */
-    val own get() = address.startsWith(OwnWords.ADDRESS)
 }
 
 /** A line on the screen, in ms from the video's start; at most two rows. */
@@ -65,8 +61,6 @@ internal data class TrailerFacts(
     val spoken: Boolean
         get() = when {
             turkishSound || heard.any { it.turkish } -> true
-            // Nothing is written down of one that speaks Turkish.
-            texts.any { it.own } -> false
             SUBTITLED.containsMatchIn(name) || "orijinal" in name -> false
             "dubla" in name -> true
             // Another language was heard in it.
@@ -78,7 +72,7 @@ internal data class TrailerFacts(
 
     /** Turkish subtitles are in its picture: every foreign trailer put on YouTube for Turkey, unless it brings them as a text. */
     val subtitled: Boolean
-        get() = !spoken && "orijinal" !in name && texts.none { it.own } && texts.none { it.turkish } && (turkishPage || SUBTITLED.containsMatchIn(name))
+        get() = !spoken && "orijinal" !in name && texts.none { it.turkish } && (turkishPage || SUBTITLED.containsMatchIn(name))
 
     /** English subtitles are in its picture: a third language is spoken, on an English page. */
     val foreignWords: Boolean
@@ -165,14 +159,12 @@ internal object TrailerWords {
     }
 
     /** [get], here and now; not on the main thread. */
-    internal fun load(trailer: String, facts: TrailerFacts, agent: String): TrailerLines? {
-        // A title's own trailer may be another video tomorrow: its lines are kept by the video.
-        val id = facts.texts.firstOrNull { it.own }?.let { "LXA" + it.address.substringAfter('#') } ?: trailer
+    internal fun load(id: String, facts: TrailerFacts, agent: String): TrailerLines? {
         remembered(id)?.let { return it }
         var left = facts
         while (true) {
             val text = pick(left) ?: break
-            val json = (if (text.srt) (if (text.own) OwnWords.of(text.address) else fetch(text.address, agent))?.let { fromSrt(it) } else fetch(json3(text.address), agent)) ?: return null
+            val json = fetch(json3(text.address), agent) ?: return null
             val lines = when {
                 text.turkish && text.heard -> heardTurkish(json)
                 text.turkish -> written(json)
@@ -205,7 +197,7 @@ internal object TrailerWords {
         if (said.isEmpty()) return emptyList()
         val turkish = translate(said.map { it.text }, text.language)
             // Both doors shut: YouTube's own translation, when it gives it.
-            ?: return if (text.srt) null else fetch(json3(text.address) + "&tlang=tr", agent)?.let { written(it) }?.takeIf { it.isNotEmpty() }
+            ?: return fetch(json3(text.address) + "&tlang=tr", agent)?.let { written(it) }?.takeIf { it.isNotEmpty() }
         return settle(said.indices.flatMap { i -> spread(said[i], calm(said[i].text, turkish[i].trim())) })
     }
 
@@ -518,27 +510,6 @@ internal object TrailerWords {
     }
 
     // ---------- Fetched and kept ----------
-
-    private val SRT_TIME = Regex("(\\d+):(\\d+):(\\d+)[,.](\\d+)\\s*-->\\s*(\\d+):(\\d+):(\\d+)[,.](\\d+)")
-    /** What the machine writes where nobody speaks. */
-    private val NOTHING_SAID = Regex("izlediğiniz için teşekkür|altyazı m\\.?k|sous-titr|radio-canada|amara\\.org|abone ol|thanks? (?:you )?for watching|subtitles by", RegexOption.IGNORE_CASE)
-
-    /** A subtitle file in YouTube's shape, without the lines nobody said. */
-    internal fun fromSrt(srt: String): String {
-        val events = JSONArray()
-        for (block in srt.replace("\r", "").split(Regex("\n\\s*\n"))) {
-            val m = SRT_TIME.find(block) ?: continue
-            val (h1, m1, s1, f1) = m.destructured
-            val t = m.groupValues.drop(5)
-            fun ms(h: String, min: String, s: String, f: String) = ((h.toLong() * 60 + min.toLong()) * 60 + s.toLong()) * 1000 + f.padEnd(3, '0').take(3).toLong()
-            val from = ms(h1, m1, s1, f1)
-            val to = ms(t[0], t[1], t[2], t[3])
-            val said = block.substring(m.range.last + 1).trim()
-            if (to <= from || said.none { it.isLetterOrDigit() } || NOTHING_SAID.containsMatchIn(said)) continue
-            events.put(JSONObject().put("tStartMs", from).put("dDurationMs", to - from).put("segs", JSONArray().put(JSONObject().put("utf8", said))))
-        }
-        return JSONObject().put("events", events).toString()
-    }
 
     private fun json3(address: String): String {
         val clean = address.replace(Regex("[&?](?:fmt|tlang)=[^&]*"), "")

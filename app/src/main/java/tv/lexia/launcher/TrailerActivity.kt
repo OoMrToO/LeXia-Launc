@@ -151,8 +151,6 @@ class TrailerActivity : Activity() {
                     }
                     open(a, video, p.title)
                 }
-                // Is there a sharp one of the film? Known by the time it is needed.
-                try { DailyTrailers.lookup(film) } catch (_: Exception) {}
             }.apply { isDaemon = true }.start()
         }
 
@@ -174,7 +172,6 @@ class TrailerActivity : Activity() {
             Glass.toast(a, "Fragman aranıyor…")
             Thread {
                 val full = StreailerTrailers.official(known)?.also { Preload.keep(it) } ?: known
-                if (!full.hasTrailer) DailyTrailers.lookup(full)
                 if (!full.hasTrailer) try { StreailerTrailers.lookup(full) } catch (_: Exception) {}
                 a.runOnUiThread {
                     // Another page is open by now, or another film was asked for: nothing comes over it.
@@ -497,7 +494,6 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
-                    OwnTrailers.played(id)
                     handler.removeCallbacks(readySpare)
                     handler.postDelayed(dropSpare, 3_000)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
@@ -960,9 +956,6 @@ class TrailerActivity : Activity() {
             playNative(r.source, startSec, ready = true)
             return
         }
-        // The day's list does not say whether a sharp one is there: asked in the background, for the next time. This one
-        // starts at once (kullanıcı, 29 Aralık).
-        film()?.let { DailyTrailers.prefetch(it) }
         if (!nativeAllowed()) {
             handler.removeCallbacks(readySpare)
             playInWeb(startSec)
@@ -1024,7 +1017,6 @@ class TrailerActivity : Activity() {
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
-        DailyTrailers.forget(id)
         if (!nativeStarted) OwnTrailers.failed(id)
         // It broke off half way (its address went stale, the line dropped): asked for once more, on from there.
         // Another trailer began from its start in its place.

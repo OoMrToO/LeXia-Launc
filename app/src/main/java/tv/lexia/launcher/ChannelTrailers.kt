@@ -15,6 +15,8 @@ internal object ChannelTrailers {
         "^https://(?:kanaldvod\\.duhnet\\.tv/hls/[\\w./=-]+/playlist\\.m3u8|vmcdn\\.ciner\\.com\\.tr/ht/[\\w/]+_1920x1080\\.mp4" +
             "|\\w+\\.erbvr\\.com/vms/[\\w/-]+_1080p_\\w+\\.mp4)$"
     )
+    /** LeXia says who it is. */
+    private const val NAME = "LeXia"
     private const val OFF_MS = 30 * 60_000L
 
     private val known = ConcurrentHashMap<String, String>()
@@ -50,7 +52,7 @@ internal object ChannelTrailers {
 
     /** Nothing is asked of anyone for it. */
     fun source(key: String): TrailerSource? =
-        if (!open(key)) null else known[key]?.let { TrailerSource(it, null, it.endsWith(".m3u8"), DailyTrailers.NAME, emptyList(), 0, turkishAudio = true) }
+        if (!open(key)) null else known[key]?.let { TrailerSource(it, null, it.endsWith(".m3u8"), NAME, emptyList(), 0, turkishAudio = true) }
 
     fun failed(key: String) { if (mine(key)) off[key] = System.currentTimeMillis() + OFF_MS }
 

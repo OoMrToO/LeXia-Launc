@@ -2672,11 +2672,6 @@ class DetailActivity : Activity(), Leave.Page {
                 if (full !== before) completed(before, full)
                 else if (!isFinishing && !isDestroyed && film === before) storyAnswered()
             }
-            // YouTube has none of it: Dailymotion may.
-            if (!originsOnly && !full.hasTrailer) {
-                DailyTrailers.lookup(full)
-                if (full.hasTrailer) runOnUiThread { if (!isFinishing && !isDestroyed && film === full) trailerCame() }
-            }
         }.start()
     }
 
