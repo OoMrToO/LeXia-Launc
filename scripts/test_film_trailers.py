@@ -248,6 +248,10 @@ class TurkishTrailerTest(unittest.TestCase):
             self.assertEqual(("PN4mZ2mlNEk", [{"k": "PN4mZ2mlNEk", "n": "Türkçe fragman"}]), (x["trailer"], x["trailers"]))
         self.assertEqual("puhDN2H9rbc", elif_["trailer"])
         self.assertEqual(["", ""], [x["trailer"] for x in d["picks"][2:]])
+        # One from abroad that was looked for by hand goes in too; the others from abroad are not this search's.
+        rauls = {"type": "tv", "id": 336108, "title": "Dolandırıcılar", "countries": ["BR"], "trailer": ""}
+        ft.fill_ours({"picks": [rauls]}, TODAY, {}, None, lambda v: ft.GOOD)
+        self.assertEqual([{"k": "kMaQ2kSb64s", "n": "Orijinal fragman"}], rauls["trailers"])
         # The next day's list is made anew: what is remembered is put there without a search, unless it is gone.
         again = {"picks": [copy.deepcopy(car)]}
         ft.fill_ours(again, TODAY, memory, None, lambda v: ft.GOOD)
