@@ -99,6 +99,11 @@ class Finding(unittest.TestCase):
         got = self.found(film(), memory, {}, web([("Rotten Tomatoes 1080p", RT), ("IMDb 1080p", new)], {RT: head(), new: head()}))
         self.assertEqual(new, got["u"])
 
+    def test_a_newer_trailer_takes_the_olds_place_the_same_day(self):
+        memory = {"tt0092099": {"day": "2026-12-30", "u": RT, "k": st.named(RT), "s": 120}}
+        got = self.found(film(), memory, {}, web([("Rotten Tomatoes 1080p", RT2)], {RT: head(), RT2: head()}))
+        self.assertEqual(RT2, got["u"])
+
     def test_one_that_is_gone_leaves(self):
         memory = {"tt0092099": {"day": "2026-12-29", "u": RT, "k": st.named(RT), "s": 120}}
         self.assertNotIn("u", self.found(film(), memory, {}, web([], {})))

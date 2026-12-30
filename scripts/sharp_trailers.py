@@ -46,8 +46,8 @@ SITES = (
 )
 # Least width; the seconds of a whole trailer, and what is taken when there is no longer one; megabits a second at most.
 WIDE, WHOLE, SHORTEST, LONGEST, HEAVY = 1800, 75, 45, 240, 26
-# Days until a title whose address stays is asked about again (any other: daily), and what was heard is kept without it.
-AGAIN, KEPT = 7, 45
+# Days what was heard is kept when nobody has the video.
+KEPT = 45
 # Times a trailer that does not come back whole is sent to be translated, on different days.
 TRIES = 3
 # How sure the model must be: of the whole, of one line. Fewer lines than this are not a talk.
@@ -166,7 +166,6 @@ def find(d, memory, heard, today, get=fetch):
     all_ = films(d)
     for i in [i for i in memory if i not in all_]:
         del memory[i]
-    week = (today - datetime.timedelta(days=AGAIN)).isoformat()
 
     def one(i):
         if any(dubbed(x) for x in all_[i]):
@@ -174,14 +173,12 @@ def find(d, memory, heard, today, get=fetch):
         kept = memory.get(i) or {}
         # IMDb's address is good for a day, the others' stay.
         stays = bool(kept.get("u")) and not kept["k"].startswith("vi") and not useless(heard.get(kept["k"]))
-        if stays and kept["day"] > week and best([kept["u"]], get):
-            return i, kept
         try:
             now = [u for u in offered(all_[i][0], get) if not useless(heard.get(named(u)))]
         except Exception as e:
             print("  sorulamadı:", all_[i][0]["title"], str(e)[:60])
             return i, kept if stays and best([kept["u"]], get) else None
-        # The one that was listened to stays, as long as it is there.
+        # The one that was listened to stays, as long as it is offered: a title's newer trailer takes its place there.
         same = [u for u in now if named(u) == kept.get("k")]
         return i, {"day": today.isoformat(), **(best(same, get) or best(now, get) or {})}
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
