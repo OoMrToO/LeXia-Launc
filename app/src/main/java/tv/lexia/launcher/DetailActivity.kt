@@ -2725,8 +2725,8 @@ class DetailActivity : Activity(), Leave.Page {
     private fun readyTrailer(atHand: Boolean) {
         if (isFinishing || !front || (!film.hasTrailer && episodeTrailer() == null)) return
         trailerReadied = true
-        // YouTube's page is heavy: not beside the one playing silently behind this page.
-        ReadyTrailer.ready(this, film, episodeTrailer(), web = atHand && pageTrailer?.active != true)
+        // YouTube's page is heavy: not beside the one playing silently behind this page, nor just before that one comes.
+        ReadyTrailer.ready(this, film, episodeTrailer(), web = (atHand || !prefs.heroTrailer) && pageTrailer?.active != true)
     }
 
     private var trailerReadied = false
@@ -2797,7 +2797,7 @@ class DetailActivity : Activity(), Leave.Page {
         front = true
         sceneMove?.resume()
         queuePageTrailer()
-        if (::frame.isInitialized && !Fx.lite) { frame.removeCallbacks(trailerReady); frame.postDelayed(trailerReady, 2_500) }
+        if (::frame.isInitialized && !Fx.lite) { frame.removeCallbacks(trailerReady); frame.postDelayed(trailerReady, 1_500) }
         if (::frame.isInitialized) { frame.removeCallbacks(everyMinute); everyMinute.run() }
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         if (looksSeen != Looks.version) {

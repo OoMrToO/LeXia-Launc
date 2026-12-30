@@ -301,6 +301,7 @@ class Pick(
             val shown = Looks.choose(own, looks, Taste.known())
             Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
             ChannelTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("own"))
+            AppleTrailers.tell(kind, x.optInt("id", 0), x.optJSONObject("atv"), x.optJSONArray("countries")?.let { it.length() == 1 && it.optString(0).equals("TR", true) } == true)
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),

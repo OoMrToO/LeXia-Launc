@@ -128,6 +128,29 @@ class TrailerAskingTest {
         assertEquals(2, asked.size)
     }
 
+    // ---------- The block's time is over ----------
+
+    /** 30 Aralık ("fragmanlar hızlı açılsın"): every twenty minutes one trailer waited to be refused anew. */
+    @Test fun afterABlockNoTrailerWaitsToSeeWhetherItIsOver() {
+        says = { """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Bot olmadığınızı doğrulamak için oturum açın"}}""" }
+        fun over() = youTube("blockedUntil").setLong(YouTubeStreams, System.currentTimeMillis() - 1)
+        fun until(ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 8_000
+            while (!ok()) { assertTrue(System.currentTimeMillis() < end); Thread.sleep(20) }
+        }
+        over()
+        assertTrue("YouTube's own player, at once", YouTubeStreams.blocked())
+        until { left() > 60_000L }
+        assertTrue("not asked about the viewer's trailer", "AAAAAAAAAA1" !in asked)
+        // YouTube gives again: known in the background, LeXia's own player from the next one on.
+        says = { PLAYS }
+        over()
+        assertNull("this one does not wait", find("AAAAAAAAAA1"))
+        until { youTube("blockedUntil").getLong(YouTubeStreams) == 0L }
+        assertFalse(YouTubeStreams.blocked())
+        assertNotNull(find("AAAAAAAAAA1"))
+    }
+
     // ---------- A video that is not there ----------
 
     @Test fun aVideoThatIsGoneIsAskedAboutOnce() {

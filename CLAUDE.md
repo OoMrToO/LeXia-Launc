@@ -10,7 +10,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 - **Yeni özellik bağlamadan önce var olan özelliklere bakılır** (29 Aralık): aynı işi yapan sistem varsa o kullanılır ya da geliştirilir, yanına ikincisi kurulmaz. Fragman altyazısı TV'de o an çevrilir (`TrailerWords`); GitHub'da fragman dinlenmez, altyazı/çeviri hazırlanmaz.
 - Premium/Apple TV hissi; yazım ve görsel kusur kabul edilmez. **Sinematik evren:** her ekran, her kart, her geçiş etkileyici ve sinema gibi olmalı (14 Aralık kuralı); ama TV yorulmaz, hız önce gelir.
 - TV burada yok: denenmeyene "TV'de henüz denenmedi" yazılır. Ekran resmi (yerel çizim) kullanıcı istemedikçe çıkarılmaz. Mesaj sonu: sürüm numarası + "Güncelleme geldi" düğmesi.
-- **Fragman:** film ve dizi fragmanları yalnızca YouTube'dan (30 Aralık). Apple ve Dailymotion geri gelmez; kanalların kendi bölüm fragmanlarına dokunulmaz.
+- **Fragman:** önce Apple'ın Türkçesi (o gün açıldığı denenmiş; altyazılıysa yazısı TV'ye inmiş), 3 sn'de gelmezse arkada hazır bekleyen YouTube (30 Aralık, kullanıcı onayladı). Dailymotion geri gelmez; kanalların kendi bölüm fragmanlarına dokunulmaz. Açılamayan ya da altyazısız kalan fragman istenmez.
 - APK'ya kullanıcı adı, e-posta, depo adresi yazılmaz.
 - Saat hep Türkiye saatiyle (UTC+3) yazılır; sunucu saati UTC'dir, 3 saat eklenir.
 

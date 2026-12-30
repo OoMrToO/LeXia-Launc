@@ -122,7 +122,8 @@ internal object YouTubeStreams {
      * YouTube asked every app to "sign in to confirm you're not a bot" (since 19 Aralık 2026 it does
      * so widely; yt-dlp has no way round it either). Until then nobody here asks again: callers go
      * straight to YouTube's embedded player, which a browser still gets, instead of waiting seconds
-     * for each trailer.
+     * for each trailer. 0: YouTube gives its streams. Once its time is over it is not forgotten: [look] asks in the
+     * background, and no trailer waits for the answer.
      */
     @Volatile private var blockedUntil = 0L
     private const val BLOCKED_MS = 20 * 60 * 1000L
@@ -132,8 +133,51 @@ internal object YouTubeStreams {
     /** YouTube was asked too often (429): nobody here asks again for [forMs], as with the bot check ([blocked]). */
     private class TooOften(val forMs: Long) : java.io.IOException("asked too often")
 
-    /** YouTube is refusing direct streams now: use its embedded player. */
-    fun blocked(): Boolean = System.currentTimeMillis() < blockedUntil
+    /**
+     * YouTube is refusing direct streams: use its embedded player. So it stays until YouTube was seen to give them again
+     * (30 Aralık: every twenty minutes one trailer waited up to eight seconds to be refused anew).
+     */
+    fun blocked(): Boolean {
+        val until = blockedUntil
+        if (until == 0L) return false
+        if (System.currentTimeMillis() >= until) Perf.fetch("youtube-look") { look() }
+        return true
+    }
+
+    /** A video that is always there, only to see whether YouTube answers LeXia. */
+    private const val ANY = "dQw4w9WgXcQ"
+    /** No answer either way (no internet): looked at again after this. */
+    private const val LOOK_AGAIN_MS = 2 * 60 * 1000L
+
+    /** Whether YouTube gives its streams again; not on the main thread, and nobody waits for it. */
+    internal fun look() {
+        val was = blockedUntil
+        if (was == 0L || System.currentTimeMillis() < was) return
+        var refused = false
+        val source = try {
+            refreshVisitor(force = false)
+            askTwice(
+                ask = { count -> askClients(ANY, 1080, { true }, false, { _, _, _ -> true }, count) },
+                refresh = { refreshVisitor(force = true) },
+                haveVisitor = { visitor.isNotEmpty() },
+                block = { refused = true; markBlocked() }
+            )
+        } catch (e: TooOften) {
+            refused = true
+            markBlocked(e.forMs)
+            null
+        } catch (_: Exception) {
+            null
+        }
+        // Told "too many" meanwhile, for the texts alone.
+        if (refused || blockedUntil != was) return
+        if (source == null) {
+            blockedUntil = System.currentTimeMillis() + LOOK_AGAIN_MS
+            return
+        }
+        blockedUntil = 0L
+        try { disk?.edit()?.putLong("blocked_until", 0L)?.apply() } catch (_: Exception) {}
+    }
 
     @Volatile private var disk: android.content.SharedPreferences? = null
 

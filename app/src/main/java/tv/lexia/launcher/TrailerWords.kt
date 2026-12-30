@@ -15,6 +15,8 @@ import java.util.Locale
 internal data class TrailerText(val language: String, val heard: Boolean, val address: String) {
     val turkish get() = language.startsWith("tr", ignoreCase = true)
     val english get() = language.startsWith("en", ignoreCase = true)
+    /** Apple's own subtitles, on the TV already ([OwnWords]). */
+    val own get() = address.startsWith(OwnWords.ADDRESS)
 }
 
 /** A line on the screen, in ms from the video's start; at most two rows. */
@@ -61,6 +63,8 @@ internal data class TrailerFacts(
     val spoken: Boolean
         get() = when {
             turkishSound || heard.any { it.turkish } -> true
+            // Subtitles of its own: another language is spoken.
+            texts.any { it.own } -> false
             SUBTITLED.containsMatchIn(name) || "orijinal" in name -> false
             "dubla" in name -> true
             // Another language was heard in it.
@@ -141,7 +145,7 @@ internal object TrailerWords {
      * its picture carries the Turkish words already.
      */
     fun pick(f: TrailerFacts): TrailerText? {
-        val texts = f.texts.filter { it.address.startsWith("http") }
+        val texts = f.texts.filter { it.own || it.address.startsWith("http") }
         texts.firstOrNull { it.turkish && !it.heard }?.let { return it }
         if (f.spoken) return texts.firstOrNull { it.turkish }
         if (f.subtitled) return null
@@ -162,12 +166,14 @@ internal object TrailerWords {
     }
 
     /** [get], here and now; not on the main thread. */
-    internal fun load(id: String, facts: TrailerFacts, agent: String): TrailerLines? {
+    internal fun load(trailer: String, facts: TrailerFacts, agent: String): TrailerLines? {
+        // A title's own trailer may be another video tomorrow: its lines are kept by the video.
+        val id = facts.texts.firstOrNull { it.own }?.let { "LXA" + it.address.removePrefix(OwnWords.ADDRESS) } ?: trailer
         remembered(id)?.let { return it }
         var left = facts
         while (true) {
             val text = pick(left) ?: break
-            val json = fetch(json3(text.address), agent) ?: return null
+            val json = (if (text.own) OwnWords.of(text.address) else fetch(json3(text.address), agent)) ?: return null
             val lines = when {
                 text.turkish && text.heard -> heardTurkish(json)
                 text.turkish -> written(json)

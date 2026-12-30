@@ -38,6 +38,14 @@ class TrailerLoudnessTest(unittest.TestCase):
         tl.fill(d, {}, minutes=0, measure=lambda *a: self.fail("late"))
         self.assertEqual({}, d["loud"])
 
+    def test_apples_are_listened_to_in_turkish(self):
+        u = "https://play-edge.itunes.apple.com/x/playlist.m3u8?a=1"
+        self.assertEqual([u], tl.wanted({"picks": [{"title": "A", "atv": {"u": u, "w": 1912, "d": 1}}]}))
+        track = lambda l, n, more="": f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo",LANGUAGE="{l}",DEFAULT={"YES" if l == "en" else "NO"},CHANNELS="{n}"{more},URI="https://x/{l}{n}.m3u8"'
+        blind = track("tr", 2, ',CHARACTERISTICS="public.accessibility.describes-video"')
+        self.assertEqual("https://x/tr2.m3u8", tl.apple_sound("\n".join([track("en", 2), track("tr", 6), track("tr", 2)])))
+        self.assertEqual("https://x/en2.m3u8", tl.apple_sound("\n".join([track("en", 2), blind])))
+
     def test_what_ffmpeg_says(self):
         self.assertEqual(-23.1, tl.said("t: 1 I: -70.0 LUFS\nSummary:\n  Integrated loudness:\n    I:         -23.1 LUFS\n    Threshold: -33 LUFS"))
         self.assertIsNone(tl.said("    I:         -70.0 LUFS"))
