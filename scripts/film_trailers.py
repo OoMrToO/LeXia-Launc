@@ -46,6 +46,13 @@ SEEN = {
     "tv:337982": ("SZHOvqJxn2M", "Türkçe fragman"),          # Hamal: "Hamal 1 Ocak Cuma 20.00'de atv'de başlıyor!" (atv)
     "tv:86725": ("PqS4i00_dFA", "Türkçe kısa tanıtım"),      # Çok Güzel Hareketler 2: "9.Sezon Teaser" (Çok Güzel Hareketler)
     "movie:1320408": ("TYk_QJc0slg", "Türkçe fragman"),      # Gecenin Kıyısı: "14 Mart'ta Sinemalarda!" (Liman Film)
+    "movie:1552317": ("JsVLY3GELNs", "Türkçe fragman"),      # İnziva: "İnziva Fragman | Biletinial"; MUBI's own is upright
+    # Not Turkish, and whether they have words to read could not be seen from here: put in all the same (kullanıcı: "Koy").
+    "movie:3536": ("aFdmp8ZIDGM", "Orijinal fragman"),       # U-571 (Rotten Tomatoes Classic Trailers)
+    "movie:1620334": ("YE2uj75-3bs", "Orijinal fragman"),    # İntikam Planı: "Zemsta" (Netflix Polska)
+    "movie:1619544": ("zswZM-P9oms", "Orijinal fragman"),    # Berbat Bir Doğum Günü: "Felicidades" (Netflix Latinoamérica)
+    "tv:336108": ("kMaQ2kSb64s", "Orijinal fragman"),        # Dolandırıcılar: "Rauls" (Netflix Brasil)
+    "tv:314006": ("fvBY77vJ6AA", "Orijinal fragman"),        # DOC (Netflix Latinoamérica)
 }
 
 
@@ -264,14 +271,15 @@ def fill(d, today, memory, search=ask, look=look):
 
 
 def bare(d):
-    """Every Turkish film and series in the list with no trailer from anywhere: {"movie:1": [it, wherever it stands]}."""
+    """Every Turkish film and series in the list with no trailer from anywhere, and those in [SEEN]: {"movie:1": [it, wherever it stands]}."""
     out = {}
 
     def walk(o):
         if isinstance(o, dict):
             if o.get("title") and o.get("id") and o.get("type") in ("movie", "tv") and "trailer" in o:
-                if "TR" in (o.get("countries") or []) and not o["trailer"] and not o.get("own"):
-                    out.setdefault(f'{o["type"]}:{o["id"]}', []).append(o)
+                i = f'{o["type"]}:{o["id"]}'
+                if ("TR" in (o.get("countries") or []) or i in SEEN) and not o["trailer"] and not o.get("own"):
+                    out.setdefault(i, []).append(o)
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
@@ -326,7 +334,7 @@ def fill_ours(d, today, memory, search=ask, look=look):
         for x in same:
             x["trailer"], x["trailers"] = k, [{"k": k, "n": n}]
             done[x["title"]] = k
-    print(f"{len(films)} yerli yapımın fragmanı yok; {len(done)} tanesine kondu", *(f"  {a}: {b}" for a, b in done.items()), sep="\n")
+    print(f"{len(films)} yapımın (yerli ya da elle bakılmış) fragmanı yok; {len(done)} tanesine kondu", *(f"  {a}: {b}" for a, b in done.items()), sep="\n")
     return done
 
 
