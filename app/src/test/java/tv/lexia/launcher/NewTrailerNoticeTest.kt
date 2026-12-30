@@ -37,6 +37,7 @@ class NewTrailerNoticeTest {
         val p = TrailerWatch.film(film(), "5HK3wimDxBI", "Official Trailer")
         assertEquals(listOf("Orijinal fragman"), p.trailers.filter { it.key == "5HK3wimDxBI" }.map { it.label })
         assertEquals("Yeni fragman", TrailerWatch.film(film(), "yeniVideo01", "Final Trailer").trailers.first { it.key == "yeniVideo01" }.label)
+        assertTrue(TrailerWatch.film(film(), "yeniVideo01", "Türkçe Alt Yazılı Fragman").trailers.first { it.key == "yeniVideo01" }.label.startsWith("Türkçe altyazılı"))
     }
 
     @Test fun theBellTellsTheTrailersPageWhichFilmItIs() {

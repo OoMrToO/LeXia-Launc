@@ -460,7 +460,8 @@ class TrailerActivity : Activity() {
     private val skipEnd = Runnable { skipSum = 0 }
     /** Nothing played after this long: another trailer takes over, or the page says so ([fallBack]). */
     private val giveUp = Runnable {
-        if (!playing) {
+        // Behind another app nothing comes, and nothing is to blame for it.
+        if (!playing && beginOnReturn < 0 && !later(pendingStart)) {
             if (nativeMode) giveUpOnNative() else if (!tryOtherTrailer()) { if (list.size > 1) nextTrailer() else fallBack() }
         }
     }
@@ -541,7 +542,7 @@ class TrailerActivity : Activity() {
      * once (kullanıcı, 29 Aralık: no empty wait).
      */
     private val readySpare = Runnable {
-        if (playing || done || isFinishing || isDestroyed || web != null) return@Runnable
+        if (playing || done || isFinishing || isDestroyed || away || web != null) return@Runnable
         val next = if (!OwnTrailers.mine(id)) id else if (id == episodeVideo) episodeSpare else {
             val bad = triedBad + addonBad + id
             film()?.let { p -> StreailerTrailers.choose(p, StreailerTrailers.cached(p), bad).takeIf { it !in bad } }.orEmpty()
@@ -933,7 +934,8 @@ class TrailerActivity : Activity() {
 
     /** Starts the trailer on screen ([id]) at [startSec]: LeXia's own player first, the embedded one otherwise. */
     private fun startTrailer(startSec: Int) {
-        if (done || isFinishing) return
+        if (done || isFinishing || later(startSec)) return
+        pendingStart = startSec
         keepAwake(true)
         waiting = false
         prompter.stop()
@@ -963,7 +965,6 @@ class TrailerActivity : Activity() {
         }
         var wanted = id
         val mine = ++findGeneration
-        pendingStart = startSec
         ReadyTrailer.sound(this)
         // The film's trailer chosen by LeXia (not by hand, not carried on from a preview): the
         // trailer add-on is asked first, for a few seconds at most, unless it already answered.
@@ -990,6 +991,7 @@ class TrailerActivity : Activity() {
             runOnUiThread {
                 if (mine != findGeneration || done || isFinishing || wanted != id) return@runOnUiThread
                 handler.removeCallbacks(nativeTooSlow)
+                if (later(startSec)) return@runOnUiThread
                 if (source == null && !nativeAllowed()) {
                     // YouTube asks every app to prove it is not a bot (20 Aralık 2026): no other
                     // trailer would open here either; YouTube's embedded player at once.
@@ -1014,6 +1016,11 @@ class TrailerActivity : Activity() {
     /** LeXia's own player could not play this trailer: the embedded one carries on from the same place. */
     private fun giveUpOnNative() {
         val at = ((exo?.currentPosition ?: 0L) / 1000L).toInt()
+        // The TV gave the picture chip to the app in front: no fault of this trailer's. Asked for anew on return.
+        if (later(if (nativeStarted) at else pendingStart)) {
+            YouTubeStreams.forget(id)
+            return
+        }
         // The add-on's trailer failed before it really played: the film's own trailer instead.
         if (!nativeStarted && leaveAddonTrailer(film())) return
         YouTubeStreams.forget(id)
@@ -1066,7 +1073,7 @@ class TrailerActivity : Activity() {
         // In YouTube's embedded player the video's own title comes from the page once it plays.
         val title = (source?.title ?: webTitle.takeIf { webTitleFor == id })?.lowercase(tr).orEmpty()
         if ("dubla" in title) return "dub"
-        if ("altyaz" in title || "subtitle" in title) return "sub"
+        if (TrailerFacts.subtitled(title)) return "sub"
         val f = film()
         val label = f?.trailers?.firstOrNull { it.key == id }?.label?.lowercase(tr)
             ?: return f?.let { StreailerTrailers.cached(it) }?.takeIf { it.key == id }?.language ?: ""
@@ -1279,6 +1286,8 @@ class TrailerActivity : Activity() {
         // anyone's upload is left then (17 Aralık: no fan videos).
         // An answer of the stream search still on its way is no longer wanted.
         findGeneration++
+        if (later(startSec)) return
+        pendingStart = startSec
         handler.removeCallbacks(nativeTooSlow)
         stopNative()
         if (OwnTrailers.mine(id)) {
@@ -1313,6 +1322,21 @@ class TrailerActivity : Activity() {
     private var away = false
     private var webOnReturn = false
     private var webReturnAt = 0
+    /** The trailer that was to begin meanwhile starts then, from this second; -1: none. */
+    private var beginOnReturn = -1
+
+    /**
+     * Another app is in front (true): a trailer begun now would play unseen, be heard over the film watched there and stop it
+     * (30 Aralık). It begins from [startSec] on return, and nothing is given up meanwhile.
+     */
+    private fun later(startSec: Int): Boolean {
+        if (!away || done || isFinishing) return false
+        beginOnReturn = startSec
+        handler.removeCallbacks(giveUp)
+        handler.removeCallbacks(nativeTooSlow)
+        handler.removeCallbacks(readySpare)
+        return true
+    }
 
     private fun webGone(w: WebView) {
         val current = web === w
@@ -2234,8 +2258,9 @@ class TrailerActivity : Activity() {
         if (p == null || !fromAddon(p) || done) return false
         addonBad.add(id)
         StreailerTrailers.markBad(p, id)
-        val next = StreailerTrailers.choose(p, null, addonBad)
-        if (next == id || !ID.matches(next)) return false
+        val bad = triedBad + addonBad
+        val next = StreailerTrailers.choose(p, null, bad)
+        if (next in bad || !ID.matches(next)) return false
         id = next
         shownSource = null
         playing = false
@@ -3114,8 +3139,14 @@ class TrailerActivity : Activity() {
         }
         // The embedded player stops too (it would keep playing unseen behind Home and tire the TV).
         if (!nativeMode && !done && endCard == null) {
-            resumeOnReturn = true
-            web?.evaluateJavascript("window.lexiaAway=rest();", null)
+            if (webLoaded && !webHeld && !playing && later(pendingStart)) {
+                // Its page is still loading: it would begin by itself behind the other app, and is not there yet to be told.
+                webLoaded = false
+                web?.loadUrl("about:blank")
+            } else {
+                resumeOnReturn = true
+                web?.evaluateJavascript("window.lexiaAway=rest();", null)
+            }
         }
         web?.onPause()
         if (isFinishing) web?.loadUrl("about:blank")
@@ -3131,15 +3162,20 @@ class TrailerActivity : Activity() {
             curtainOpen = false
             openCurtain()
         }
-        if (nativeMode && resumeOnReturn && !done && endCard == null) exo?.playWhenReady = true
+        val begin = beginOnReturn
+        beginOnReturn = -1
+        if (begin < 0 && nativeMode && resumeOnReturn && !done && endCard == null) exo?.playWhenReady = true
         web?.onResume()
-        if (!nativeMode && resumeOnReturn && !done && endCard == null)
+        if (begin < 0 && !nativeMode && resumeOnReturn && !done && endCard == null)
             web?.evaluateJavascript("if(window.lexiaAway){lexiaAway=false;goOn();}", null)
         resumeOnReturn = false
         // Put on Listem (or taken off) on the film's page meanwhile: the button says so.
         if (away) handler.post { listLabel?.invoke() }
         away = false
-        if (webOnReturn) {
+        if (begin >= 0) {
+            webOnReturn = false
+            if (endCard == null) startTrailer(begin)
+        } else if (webOnReturn) {
             webOnReturn = false
             if (!done && !isFinishing && !nativeMode && endCard == null) playInWeb(webReturnAt)
         }

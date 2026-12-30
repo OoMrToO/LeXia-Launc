@@ -97,7 +97,7 @@ class StreailerTrailersTest {
     }
 
     @Test fun theFilmsOwnListedTrailerIsNeverAFansUpload() {
-        answer = stream("🎬▶️ Trailer", "Ray Gunn | Official Trailer", "AAAAAAAAAA1")
+        answer = stream("🎬▶️ Trailer", "Başlangıç | Official Trailer", "AAAAAAAAAA1")
         val p = film(Video("CCCCCCCCCC3", "Orijinal fragman (1)"), Video("AAAAAAAAAA1", "Orijinal fragman (2)"))
         // Found by the search in the background, after the page chose the film's own trailer.
         StreailerTrailers.lookup(p)
@@ -127,6 +127,7 @@ class StreailerTrailersTest {
         assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", ""))
         // Not for foreign ones: there a page of the same name was a fan's ("Living The Dream").
         StreailerTrailers.clearForTests()
+        answer = stream("🎬▶️ Trailer", "Living The Dream Official Trailer", "AAAAAAAAAA1")
         StreailerTrailers.lookup(title("Living the Dream", "GB"))
         assertTrue(StreailerTrailers.unofficial("AAAAAAAAAA1", "Living The Dream"))
     }
@@ -294,5 +295,64 @@ class StreailerTrailersTest {
     @Test fun seriesAreAskedAsSeries() {
         val p = Pick("Breaking Bad", "", "", "", "", "", "", 9.5, "", emptyList(), 0, kind = "tv", imdbId = "tt0903747")
         assertTrue(StreailerTrailers.address(p)!!.endsWith("/stream/series/tt0903747.json"))
+    }
+
+    // 30 Aralık (fragman denetimi): the search brought another film's trailer from an official page, and it opened.
+    @Test fun aSearchAnswerIsTheFilmsOwnOnlyWhenItSaysSo() {
+        fun of(title: String, original: String = "", year: String = "2026", kind: String = "movie") = Pick(
+            title = title, meta = "", overview = "", backdrop = "/$title.jpg", reason = "", trailer = "", logo = "", imdb = 0.0, year = year,
+            genres = emptyList(), runtime = 0, id = 91, kind = kind, imdbId = "tt9100091", originalTitle = original
+        )
+        val dune = of("Dune: Çöl Gezegeni", "Dune", "2021")
+        val hour = of("Uzak Şehir", kind = "tv", year = "2024")
+        for ((p, name) in listOf(
+            dune to "DUNE: ÇÖL GEZEGENİ | Türkçe Alt Yazılı Fragman", dune to "Dune - Official Trailer", dune to "DUNE OFFICIAL TRAILER", dune to "Dune (2021) Türkçe Dublajlı Fragman",
+            of("Horizon: An American Saga - Chapter 1") to "HORIZON: AN AMERICAN SAGA - CHAPTER 1 (Türkçe Altyazılı Fragman-3) - 5 Temmuz'da Sinemalarda",
+            of("Örümcek-Adam: Yepyeni Bir Gün") to "ÖRÜMCEK ADAM: YEPYENİ BİR GÜN - Türkçe Alt Yazılı Son Fragman",
+            of("Ters Yüz 2") to "Disney ve Pixar'dan Ters Yüz 2 | Türkçe Dublajlı Fragman", of("Arıcı 2") to "Arıcı 2 Yeni Fragman",
+            of("1917", year = "2019") to "1917 | Türkçe Altyazılı 2. Fragman", of("Gladyatör II") to "GLADYATÖR II | Alt Yazılı Yeni Fragman - Paul Mescal",
+            hour to "Uzak Şehir 79. Bölüm Fragmanı", hour to "Uzak Şehir 2. Sezon Fragmanı", hour to "Uzak Şehir İlk Fragman | YAKINDA", hour to "Uzak Şehir Final Sezonu Fragmanı",
+            // As they stand on YouTube (30 Aralık, of the day's list).
+            of("İlgi Alanı", "The Zone of Interest", "2023") to "The Zone Of Interest I İlgi Alanı I Türkçe Altyazılı Fragman",
+            of("Stajyer", "The Intern", "2015") to "Intern/ Stajyer Filminin Türkçe Altyazılı Yeni Fragmanı",
+            of("Gelecek Günler", "L'Avenir", "2016") to "Things to Come / Gelecek Günler - Fragman",
+            of("Kuruluş: Osman", kind = "tv", year = "2019") to "Kuruluş Osman 4.Sezon 1.Fragmanı",
+            of("Açlık Oyunları: Hasatta Gündoğumu") to "Açlık Oyunları: Hasatta Gündoğumu Yeni Fragman Yayında!",
+            of("Hope") to "HOPE Official English Trailer (2026) | Sci-fi Action Thriller Movie"
+        )) assertTrue("${p.title}: $name", StreailerTrailers.names(p, name))
+        for ((p, name) in listOf(
+            of("Ray Gunn") to "Superman | Türkçe Altyazılı Resmi Fragman", dune to "Dune: Çöl Gezegeni Bölüm İki | Altyazılı Fragman",
+            dune to "Dune: Part Two | Official Trailer", dune to "Dune (1984) Trailer", of("Arıcı") to "Arıcı 2 | Türkçe Dublajlı Fragman",
+            of("Aşk") to "Aşk Tesadüfleri Sever Fragman", of("Her") to "Herkül Fragman", of("Gladyatör", year = "2000") to "GLADYATÖR II | Alt Yazılı Fragman"
+        )) assertFalse("${p.title}: $name", StreailerTrailers.names(p, name))
+
+        val p = of("Ray Gunn")
+        answer = stream("🎬▶️ Trailer", "Superman | Türkçe Altyazılı Resmi Fragman", "SSSSSSSSSS1")
+        assertNull(StreailerTrailers.lookup(p))
+        assertEquals("", TrailerActivity.bestTrailer(p))
+    }
+
+    @Test fun anotherFilmsTrailerKeptFromBeforeIsLetGo() {
+        val p = film(Video("BBBBBBBBBB2", "Orijinal fragman"))
+        answer = stream("🎬▶️ Trailer", "Başlangıç Türkçe Dublajlı Fragman", "AAAAAAAAAA1")
+        StreailerTrailers.lookup(p)
+        val disk = StreailerTrailers::class.java.getDeclaredField("disk").apply { isAccessible = true }.get(StreailerTrailers) as android.content.SharedPreferences
+        val (slot, saved) = disk.all.entries.single()
+        disk.edit().putString(slot, saved.toString().replace("Başlangıç", "Superman |")).commit()
+        // LeXia opened anew: only what was written down is left.
+        @Suppress("UNCHECKED_CAST")
+        val memory = StreailerTrailers::class.java.getDeclaredField("memory").apply { isAccessible = true }.get(StreailerTrailers) as MutableMap<String, *>
+        synchronized(memory) { memory.clear() }
+        assertNull(StreailerTrailers.cached(p))
+        assertEquals("BBBBBBBBBB2", TrailerActivity.bestTrailer(p))
+    }
+
+    // 30 Aralık: 39 of the day's 171 "Türkçe" trailers were subtitled ones; the distributors write it in two words.
+    @Test fun altYaziliInTwoWordsIsSubtitledToo() {
+        for (name in listOf("BAŞLANGIÇ | TÜRKÇE ALT YAZILI FRAGMAN", "Başlangıç | Türkçe Altyazılı Fragman")) {
+            StreailerTrailers.clearForTests()
+            answer = stream("🎬▶️ Trailer", name, "AAAAAAAAAA1")
+            assertEquals(name, "sub", StreailerTrailers.lookup(film())!!.language)
+        }
     }
 }

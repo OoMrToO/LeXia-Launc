@@ -30,7 +30,8 @@ internal class HeroTrailer(
     private val finder = Workers.single()
     private var player: ExoPlayer? = null
     private var view: TextureView? = null
-    private var token = 0
+    /** Of the trailer wanted now; read by [finder] too. */
+    @Volatile private var token = 0
 
     /** Playing (or about to): the hero keeps this film until it ends. */
     var active = false
@@ -220,6 +221,8 @@ internal class HeroTrailer(
         Unplugged.follow(unplugged)
         val sharp = height
         finder.execute {
+            // Another film was moved to while this one waited its turn: YouTube is not asked about it.
+            if (mine != token) return@execute
             val source = try {
                 YouTubeStreams.find(youtubeId, sharp, TrailerDecoders::canDecode)
             } catch (_: Exception) {
@@ -365,6 +368,8 @@ internal class HeroTrailer(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (mine != token) return
+                // The address did not play (gone stale, refused): asked for again, not taken from memory for half an hour.
+                YouTubeStreams.forget(current)
                 // Broke off mid-way (the connection dropped): picked up where it was, twice at most,
                 // instead of the next film coming before it ended (TV, 17 Aralık).
                 if (texture.alpha > 0f && resumed < 2 && current.isNotBlank()) {

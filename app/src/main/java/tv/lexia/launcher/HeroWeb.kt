@@ -578,7 +578,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               var l=p.getOption('captions','tracklist')||[];
               if(!l.length){if(subTries<8){subTries++;try{p.loadModule('captions');}catch(x){}setTimeout(function(){lexiaSubs(p,on);},1500);}return;}
               var title='';try{title=String((p.getVideoData()||{}).title||'').toLowerCase();}catch(x){}
-              if(title.indexOf('dubla')>=0||title.indexOf('altyaz')>=0){subsOff(p);return;}
+              if(/dubla|alt ?yaz/.test(title)){subsOff(p);return;}
               function asr(t){return t.kind==='asr'||String(t.vss_id||'').indexOf('a.')===0;}
               function lang(t){return String(t.languageCode||'').toLowerCase();}
               var own=null,spoken=false,en=null,other=null,enAsr=null,anyAsr=null;

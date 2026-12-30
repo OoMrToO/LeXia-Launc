@@ -111,6 +111,9 @@ internal object YouTubeStreams {
         .callTimeout(10, TimeUnit.SECONDS)
         .build()
 
+    /** The player service's answer; another one in tests. */
+    @Volatile internal var send: (Request) -> okhttp3.Response = { http.newCall(it).execute() }
+
     @Volatile private var apiKey = PUBLIC_KEY
     @Volatile private var visitor = ""
     @Volatile private var visitorAt = 0L
@@ -123,6 +126,11 @@ internal object YouTubeStreams {
      */
     @Volatile private var blockedUntil = 0L
     private const val BLOCKED_MS = 20 * 60 * 1000L
+    /** Asked too often (429), and it does not say for how long to stay away. */
+    private const val BUSY_MS = 5 * 60 * 1000L
+
+    /** YouTube was asked too often (429): nobody here asks again for [forMs], as with the bot check ([blocked]). */
+    private class TooOften(val forMs: Long) : java.io.IOException("asked too often")
 
     /** YouTube is refusing direct streams now: use its embedded player. */
     fun blocked(): Boolean = System.currentTimeMillis() < blockedUntil
@@ -147,14 +155,17 @@ internal object YouTubeStreams {
         }
     }
 
-    private fun markBlocked() {
-        blockedUntil = System.currentTimeMillis() + BLOCKED_MS
+    private fun markBlocked(forMs: Long = BLOCKED_MS) {
+        blockedUntil = System.currentTimeMillis() + forMs
         try { disk?.edit()?.putLong("blocked_until", blockedUntil)?.apply() } catch (_: Exception) {}
     }
 
     /** Found sources, kept a while: a trailer watched again (or readied ahead in a marathon) starts at once. */
     private val cache = LinkedHashMap<String, Pair<Long, TrailerSource>>()
     private const val SOURCE_LIFE_MS = 30 * 60 * 1000L
+
+    /** Videos every app said are not there, and until when they are not asked about again (nine questions each time before). */
+    private val gone = LinkedHashMap<String, Long>()
 
     /**
      * The best source for this video on this TV, or null. Blocks; call it off the main thread.
@@ -175,6 +186,7 @@ internal object YouTubeStreams {
         val slot = "$id|$maxHeight|$hdr"
         synchronized(cache) {
             cache[slot]?.let { (at, source) -> if (System.currentTimeMillis() - at < SOURCE_LIFE_MS) return source }
+            if ((gone[id] ?: 0L) > System.currentTimeMillis()) return null
         }
         if (blocked()) return null
         return try {
@@ -183,13 +195,22 @@ internal object YouTubeStreams {
                 ask = { count -> askClients(id, maxHeight, canDecode, hdr, fits, count) },
                 refresh = { refreshVisitor(force = true) },
                 haveVisitor = { visitor.isNotEmpty() },
-                block = { markBlocked() }
+                block = { markBlocked() },
+                gone = {
+                    synchronized(cache) {
+                        gone[id] = System.currentTimeMillis() + SOURCE_LIFE_MS
+                        while (gone.size > 100) gone.remove(gone.keys.first())
+                    }
+                }
             )
             if (source != null) synchronized(cache) {
                 cache[slot] = System.currentTimeMillis() to source
                 while (cache.size > 12) cache.remove(cache.keys.first())
             }
             source
+        } catch (e: TooOften) {
+            markBlocked(e.forMs)
+            null
         } catch (_: Exception) {
             null
         }
@@ -219,19 +240,25 @@ internal object YouTubeStreams {
      * often only means the visitor id went stale, so the bot check is believed (and remembered for
      * [BLOCKED_MS], [block]) only when the second round, after the refresh, refuses too
      * (20 Aralık: the first refusal was taken as a block and the refresh never ran).
+     * A video every one of them says is not there ([2] of the count) stays so with a new id too: [gone], and not asked again.
      */
     internal fun askTwice(
         ask: (IntArray) -> TrailerSource?,
         refresh: () -> Unit,
         haveVisitor: () -> Boolean,
-        block: () -> Unit
+        block: () -> Unit,
+        gone: () -> Unit = {}
     ): TrailerSource? {
-        val first = IntArray(2)
+        val first = IntArray(3)
         ask(first)?.let { return it }
+        if (first[2] == clients.size) {
+            gone()
+            return null
+        }
         val refused = allRefused(first)
         if (!refused && !haveVisitor()) return null
         refresh()
-        val second = IntArray(2)
+        val second = IntArray(3)
         ask(second)?.let { return it }
         if (refused && allRefused(second)) block()
         return null
@@ -242,22 +269,39 @@ internal object YouTubeStreams {
         synchronized(cache) { cache.keys.filter { it.startsWith("$id|") }.forEach { cache.remove(it) } }
     }
 
+    internal fun clearForTests() = synchronized(cache) {
+        cache.clear()
+        gone.clear()
+    }
+
     private fun askClients(id: String, maxHeight: Int, canDecode: (String) -> Boolean, hdr: Boolean, fits: (String, Int, Int) -> Boolean, count: IntArray): TrailerSource? {
         for (client in clients) {
             if (Thread.currentThread().isInterrupted) return null
             val answer = try {
                 player(id, client)
+            } catch (e: TooOften) {
+                throw e
             } catch (_: Exception) {
                 continue
             }
             count[0]++
-            if (botCheck(answer.optJSONObject("playabilityStatus"))) count[1]++
+            val status = answer.optJSONObject("playabilityStatus")
+            if (botCheck(status)) count[1]++
+            if (status != null && text(status, "status") == "ERROR") count[2]++
             val found = pick(answer, client.userAgent, maxHeight, canDecode, hdr, fits) ?: continue
             if (found.texts.isNotEmpty()) return found
             // This app of YouTube's lists no texts: the next ones are asked for them only.
             for (other in clients) {
                 if (other === client || Thread.currentThread().isInterrupted) continue
-                val texts = try { texts(player(id, other)) } catch (_: Exception) { continue }
+                val texts = try {
+                    texts(player(id, other))
+                } catch (e: TooOften) {
+                    // This one is here and plays; the next ones wait.
+                    markBlocked(e.forMs)
+                    return found
+                } catch (_: Exception) {
+                    continue
+                }
                 if (texts.isNotEmpty()) return found.copy(texts = texts)
             }
             return found
@@ -311,7 +355,10 @@ internal object YouTubeStreams {
             .apply { if (visitor.isNotEmpty()) header("X-Goog-Visitor-Id", visitor) }
             .post(body.toString().toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
+        send(request).use { response ->
+            if (response.code == 429) throw TooOften(
+                response.header("Retry-After")?.trim()?.toLongOrNull()?.let { (it.coerceIn(0L, 86_400L) * 1000).coerceIn(60_000L, BLOCKED_MS) } ?: BUSY_MS
+            )
             check(response.isSuccessful) { "player service answered ${response.code}" }
             // Capped while reading, not after: a runaway answer cannot fill a weak TV's memory.
             val text = response.body?.byteStream()?.let { Net.readCapped(it, 3_000_000).toString(Charsets.UTF_8) }.orEmpty()

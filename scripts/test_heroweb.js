@@ -701,3 +701,12 @@ test("each of YouTube's frames is told how sharp the trailers are to be, one tha
   vm.runInContext("sharp('hd720')", p.ctx);
   assert.strictEqual(told.at(-1)[0], "lexia-q|hd720");
 });
+
+// 30 Aralık: the distributors write it in two words; YouTube's translated words came over those in the picture.
+test("a trailer with Turkish words in its picture gets no others over them, however it is written", () => {
+  for (const title of ["Odyssey | Türkçe Altyazılı Fragman", "ODYSSEY | TÜRKÇE ALT YAZILI FRAGMAN", "Odyssey | Türkçe Dublajlı Fragman"]) {
+    const c = captions(0, title);
+    c.subs(true);
+    assert.strictEqual(JSON.stringify(c.set.at(-1)), "{}", title);
+  }
+});

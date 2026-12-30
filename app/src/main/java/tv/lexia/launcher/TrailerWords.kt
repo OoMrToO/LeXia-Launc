@@ -78,13 +78,16 @@ internal data class TrailerFacts(
     val foreignWords: Boolean
         get() = !spoken && !subtitled && heard.isNotEmpty() && texts.none { it.english } && ENGLISH_WORDS.containsMatchIn(name)
 
-    private companion object {
-        val TR = Locale("tr", "TR")
-        val TURKISH_LETTERS = Regex("[ğĞşŞıİ]")
-        val TURKISH_WORDS = Regex("fragman|tanıtım|sinemalarda|vizyonda|yakında|yayında|duyuru|bölüm|türkçe|altyaz|alt yaz|dubla")
-        val TURKISH_PAGES = Regex("t[uü]rk(?:iye|ey|ish)")
-        val SUBTITLED = Regex("alt ?yaz|subtitle")
-        val ENGLISH_WORDS = Regex("official|offıcıal|trailer|traıler|theaters|cinemas|cınemas|streaming|streamıng|coming|comıng")
+    companion object {
+        /** A video's own [name] says there are subtitles in it: "Altyazılı", or in two words as the distributors write it. */
+        fun subtitled(name: String): Boolean = SUBTITLED.containsMatchIn(name.lowercase(TR))
+
+        private val TR = Locale("tr", "TR")
+        private val TURKISH_LETTERS = Regex("[ğĞşŞıİ]")
+        private val TURKISH_WORDS = Regex("fragman|tanıtım|sinemalarda|vizyonda|yakında|yayında|duyuru|bölüm|türkçe|altyaz|alt yaz|dubla")
+        private val TURKISH_PAGES = Regex("t[uü]rk(?:iye|ey|ish)")
+        private val SUBTITLED = Regex("alt ?yaz|subtitle")
+        private val ENGLISH_WORDS = Regex("official|offıcıal|trailer|traıler|theaters|cinemas|cınemas|streaming|streamıng|coming|comıng")
     }
 }
 
