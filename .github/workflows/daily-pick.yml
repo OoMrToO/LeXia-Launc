@@ -52,27 +52,14 @@ jobs:
       # A film's main trailer plays on the TV and fills its screen; else its next one goes first.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/film_trailers.py || echo "::warning::Fragmanlara bakılamadı; sıraları olduğu gibi."
-      # Films and series whose trailer is on Apple TV, in 1080p or 4K: those that speak Turkish are written beside YouTube's.
-      - if: steps.day.outputs.needed == 'true'
-        run: python3 scripts/apple_trailers.py || echo "::warning::Apple fragmanlarına bakılamadı; YouTube'dakiler oynar."
       # The newest episode trailer of each series (Turkish: official YouTube pages; foreign: "TV Promos"): the TV asks nothing.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
-      # Trailers in 1080p or more on Dailymotion, by the same names (films, series, coming episodes): played before YouTube's.
-      - if: steps.day.outputs.needed == 'true'
-        # ffmpeg: the last seconds of each are looked at once, for the card its studio put there (trailer_ends.py).
-        run: |
-          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; } || true
-          python3 scripts/dailymotion_trailers.py || echo "::warning::Dailymotion fragmanlarına bakılamadı; YouTube'dakiler oynar."
       # Turkish series' trailers from their channels' own pages.
       - if: steps.day.outputs.needed == 'true'
         run: python3 scripts/channel_trailers.py || echo "::warning::Kanalların sayfalarına bakılamadı; YouTube'dakiler oynar."
-      # Apple's own Turkish subtitles of its trailers. Nothing is listened to or translated here (kullanıcı, 29 Aralık: "O an
-      # çevirsin, yük istemiyorum GitHub'a"): the TV puts the other texts into Turkish as they play.
-      - if: steps.day.outputs.needed == 'true'
-        run: python3 scripts/trailer_words.py || echo "::warning::Fragman yazılarına bakılamadı; eskileri kalır."
       # How loud each trailer is, listened to once (kullanıcı, 29 Aralık: "Eşit ses"): the TV is told a number and evens them out.
       - if: steps.day.outputs.needed == 'true'
         run: |
