@@ -301,7 +301,6 @@ class Pick(
             val shown = Looks.choose(own, looks, Taste.known())
             Logos.tell(picture(x.optString("logo")), x.optInt("lw"))
             ChannelTrailers.tell(kind, x.optInt("id", 0), x.optJSONArray("own"))
-            SharpTrailers.tell(kind, x.optInt("id", 0), x.optJSONObject("net"), x.optString("imdb_id"))
             return Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),

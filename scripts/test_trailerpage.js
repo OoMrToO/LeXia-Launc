@@ -757,28 +757,36 @@ test("with its words hidden inside, both boxes fit the screen from the start and
   p.go(10);
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  assert.ok(p.until(p.covered, 5));
+  assert.ok(p.until(p.covered, 12));
   p.run("play('BBBBBBBBBBB')");
   assert.deepStrictEqual([p.boxes.w0.style.height, p.boxes.w1.style.height], ["100vh", "100vh"]);
 });
 
-test("with its words hidden inside, a blink just stands for a moment, and a longer wait is back at once", () => {
+test("with its words hidden inside, a short stop just stands for a moment, and a long one is back at once", () => {
   const p = inside();
   p.go(20);
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  p.go(0.8);
+  p.go(5);
   p.yt.rate = 40;
   p.go(8);
-  assert.ok(!p.said().includes("w"), "a blink is not covered");
+  assert.ok(!p.said().includes("w"), "a short one is not covered");
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  assert.ok(p.until(p.covered, 5));
+  assert.ok(p.until(p.covered, 12));
   p.go(4);
   p.yt.rate = 40;
   assert.ok(p.until(() => !p.covered(), 2));
   p.go(3);
   assert.strictEqual(whole(p.seen), "");
+});
+
+// 30 Aralık (kullanıcı, TV fotoğrafı: "yüklemeyi bekliyor, açıldı, kasıyor, sürekli bu ekranı gösteriyor").
+test("with its words hidden inside, a slow line shows the trailer as soon as YouTube plays it, and its stops stand on its own picture", () => {
+  const p = inside({ rate: 0.4 });
+  assert.ok(p.until(() => !p.covered(), 4), "it waited for five seconds of the trailer to come");
+  p.go(60);
+  assert.ok(!p.said().includes("w"), "the film's picture came over it");
 });
 
 test("LeXia writes the subtitles itself: YouTube's stay off, unless LeXia could not have them", () => {

@@ -1927,10 +1927,10 @@ class MainActivity : Activity(), Leave.Page {
         val streaming = nowStreaming()
         val named = streaming.map { it.first.key }.toSet()
         for ((name, all) in platformNews()) {
-            fun about(p: Pick) = "plat:$name:${p.key}"
+            fun about(p: Pick) = "plat:$name:${NoticeLog.name(p)}"
             val films = all.filter { it.key !in named && about(it) !in hidden && !NoticeLog.over(listOf(about(it)), seen) }
             if (films.isEmpty()) continue
-            out.add(Notice("plat:$name:" + films.map { it.key }.sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
+            out.add(Notice("plat:$name:" + films.map(NoticeLog::name).sorted().joinToString(",").hashCode(), R.drawable.ic_tv,
                 "${TrailerActivity.locative(name)} ${films.size} yeni yapım", films.take(3).joinToString(", ") { it.title }, films = films,
                 about = films.map(::about)) { showPlatformNews(name, films) })
         }
@@ -1951,7 +1951,7 @@ class MainActivity : Activity(), Leave.Page {
         val remindedPlat = platRemind.map { it.key }.toSet()
         for (p in PlatformMonthActivity.soon(this).filter { Episodes.daysUntil(it.added) == 1 && it.key !in remindedPlat }.distinctBy { it.key + myPlatform(it.provider) }) {
             if (!myPlatform(p.provider) || p.provider in prefs.noticePlatOff) continue
-            out.add(Notice("platsoon:${p.key}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
+            out.add(Notice("platsoon:${NoticeLog.name(p)}:${p.added}", R.drawable.ic_tv, "Yarın ${TrailerActivity.locative(p.provider)}: ${p.title}",
                 if (p.newSeason) "Yeni sezon başlıyor" else "Yeni dizi", pick = p, tag = capitals(p.provider)) { openDetail(p, null, null) })
         }
         // A saved title newly observed in a supported platform's current catalog.
@@ -2008,18 +2008,18 @@ class MainActivity : Activity(), Leave.Page {
             val d = daysUntil(p.release) ?: continue
             if (d !in 0..3) continue
             val t = when (d) { 0 -> "Bugün vizyonda: "; 1 -> "Yarın vizyonda: "; else -> "$d gün sonra vizyonda: " }
-            out.add(Notice("soon:${p.key}:${p.release}", R.drawable.ic_film, t + p.title,
+            out.add(Notice("soon:${NoticeLog.name(p)}:${p.release}", R.drawable.ic_film, t + p.title,
                 p.genreWords(2), pick = p) { openDetail(p, null, null) })
         }
         // Kinds turned off in Ayarlar › Bildirimler; films you did not ask about when only yours are
-        // wanted; what was put away in the bell; and what was read before today (a countdown, an
-        // update or a plan stays while it is true, an episode to watch three days).
+        // wanted; what was put away in the bell; and what was read before today (an update or a plan
+        // stays while it is true).
         val off = prefs.noticeOff
         val onlyMine = prefs.noticeOnlyMine
         return out.filter {
             val kind = it.id.substringBefore(':')
             kind !in off && !(onlyMine && kind == "soon") && !it.about.all { what -> what in hidden } &&
-                (it.days != null || kind in setOf("msg", "home", "upd", "night") || !NoticeLog.over(it.about, seen, toWatch = it.toWatch))
+                (kind in setOf("msg", "home", "upd", "night") || !NoticeLog.over(it.about, seen))
         }
     }
 
@@ -2041,7 +2041,7 @@ class MainActivity : Activity(), Leave.Page {
                 val p = today[series.key]?.takeIf { it.imdbId.isNotBlank() || series.imdbId.isBlank() } ?: series
                 // Turned off, or read before: the next thing about it.
                 memory.news(p, series.key in listed, trailers[series.key]?.second)
-                    .firstOrNull { it.kind !in off && (it.days != null || !NoticeLog.over(listOf(NoticeLog.about(it.id)), seen, toWatch = it.episode.isNotEmpty())) }
+                    .firstOrNull { it.kind !in off && !NoticeLog.over(listOf(NoticeLog.about(it.id)), seen) }
             }
             .sortedWith(compareBy(
                 { if (SeriesMemory.habit(plays, it.pick.key) >= 2) 0 else 1 },
@@ -2459,7 +2459,22 @@ class MainActivity : Activity(), Leave.Page {
 
     private val bellAgain = Runnable { if (!isFinishing) updateBell() }
 
+    /** The bell's marks go by the titles' names from 342 on; the ones made before it are read under them once ([NoticeLog.renamed]). */
+    private var noticesNamed = false
+
+    private fun nameNotices(): Boolean {
+        if (noticesNamed || platformList.isEmpty()) return false
+        noticesNamed = true
+        val picks = platformList + soon
+        val seen = NoticeLog.renamed(prefs.noticeSeenAt, picks)?.also { prefs.noticeSeenAt = it }
+        val hidden = NoticeLog.renamed(prefs.noticeHidden, picks)?.also { prefs.noticeHidden = it }
+        val told = NoticeLog.renamed(prefs.noticeToldAt, picks)?.also { prefs.noticeToldAt = it }
+        return seen != null || hidden != null || told != null
+    }
+
     private fun showBell(list: List<Notice>) {
+        // Gathered under the old marks: once more.
+        if (nameNotices()) return updateBell()
         bellList = list
         val open = bellPanel?.takeIf { it.layer === menu }
         if (open == null) bellPanel = null else open.take(list)

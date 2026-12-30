@@ -54,14 +54,13 @@ class NoticeLogTest {
         assertEquals(0, NoticeLog.read("bozuk", now).size)
     }
 
-    /** Read today, still there today; tomorrow it is gone; an episode to watch waits three days. */
+    /** Read today, still there today; tomorrow it is gone, an episode to watch too (kullanıcı, 30 Aralık). */
     @Test fun whatWasReadLeavesTheNextDay() {
         val seen = mapOf("a" to now)
         assertFalse(NoticeLog.over(listOf("a"), seen, now + 2 * 60 * 60_000L))
         assertTrue(NoticeLog.over(listOf("a"), seen, now + 12 * 60 * 60_000L))
         assertFalse("just after midnight", NoticeLog.over(listOf("a"), seen, now + 4 * 60 * 60_000L))
-        assertFalse(NoticeLog.over(listOf("a"), seen, now + 2 * day, toWatch = true))
-        assertTrue(NoticeLog.over(listOf("a"), seen, now + 4 * day, toWatch = true))
+        assertTrue(NoticeLog.over(listOf("a"), seen, now + 2 * day))
         assertFalse("one of them not read", NoticeLog.over(listOf("a", "b"), seen, now + 9 * day))
     }
 }

@@ -1478,7 +1478,7 @@ class SettingsActivity : Activity() {
             Header("TAM EKRAN FRAGMAN"),
             choice(
                 "Fragman kalitesi",
-                "Fragmanların çoğu 1080p'dir; 2K ve 4K yalnızca daha yükseği olan fragmanda geçerli. TV zorlanırsa kendiliğinden hafifler.",
+                "YouTube'un oynatıcısındaki fragmanlar en çok 1080p açılır; 2K ve 4K ötekilerde geçerli. TV zorlanırsa kendiliğinden hafifler.",
                 listOf(1080, 1440, 2160), listOf("1080p", "2K", "4K"),
                 { prefs.trailerRes.coerceIn(1080, 2160).let { if (it in 1081..1440) 1440 else it } }, { prefs.trailerRes = it }
             ),

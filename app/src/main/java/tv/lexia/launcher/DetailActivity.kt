@@ -529,7 +529,7 @@ class DetailActivity : Activity(), Leave.Page {
         val style = trailer.onFocusChangeListener
         trailer.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
-            if (f) readyTrailer(true)
+            if (f) readyTrailer()
         }
         trailerBtn = trailer
         // A title from TMDB (Keşfet's "Daha fazla", a person's films) comes without its trailer.
@@ -913,7 +913,7 @@ class DetailActivity : Activity(), Leave.Page {
         val trailerStyle = introTrailer.onFocusChangeListener
         introTrailer.setOnFocusChangeListener { v, f ->
             trailerStyle?.onFocusChange(v, f)
-            if (f) readyTrailer(true)
+            if (f) readyTrailer()
         }
         // LeXia's pick for tonight: another one is a press away here too.
         if (intent.getBooleanExtra(SURPRISE, false)) {
@@ -2720,17 +2720,16 @@ class DetailActivity : Activity(), Leave.Page {
 
     /**
      * "Fragman" opens at once (kullanıcı, 29 Aralık): the page's trailer is made ready a moment after the page stands,
-     * once, and when the remote comes to the button ([atHand]).
+     * once, and when the remote comes to the button.
      */
-    private fun readyTrailer(atHand: Boolean) {
+    private fun readyTrailer() {
         if (isFinishing || !front || (!film.hasTrailer && episodeTrailer() == null)) return
         trailerReadied = true
-        // YouTube's page is heavy: not beside the one playing silently behind this page, nor just before that one comes.
-        ReadyTrailer.ready(this, film, episodeTrailer(), web = (atHand || !prefs.heroTrailer) && pageTrailer?.active != true)
+        ReadyTrailer.ready(this, film, episodeTrailer())
     }
 
     private var trailerReadied = false
-    private val trailerReady = Runnable { if (!trailerReadied) readyTrailer(false) }
+    private val trailerReady = Runnable { if (!trailerReadied) readyTrailer() }
 
     /** After five quiet seconds on the page, the silent trailer (Ayarlar › Görünüm › sessiz fragman). */
     private fun queuePageTrailer() {
@@ -2797,7 +2796,7 @@ class DetailActivity : Activity(), Leave.Page {
         front = true
         sceneMove?.resume()
         queuePageTrailer()
-        if (::frame.isInitialized && !Fx.lite) { frame.removeCallbacks(trailerReady); frame.postDelayed(trailerReady, 1_500) }
+        if (::frame.isInitialized && !Fx.lite) { frame.removeCallbacks(trailerReady); frame.postDelayed(trailerReady, 2_500) }
         if (::frame.isInitialized) { frame.removeCallbacks(everyMinute); everyMinute.run() }
         if (scenes.isNotEmpty()) { back.removeCallbacks(sceneTurn); back.postDelayed(sceneTurn, SCENE_MS) }
         if (looksSeen != Looks.version) {

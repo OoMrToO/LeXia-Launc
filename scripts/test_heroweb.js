@@ -644,24 +644,24 @@ test("with its words hidden inside, the player fits the screen from the start an
   p.go(10);
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  assert.ok(p.until(p.covered, 5));
+  assert.ok(p.until(p.covered, 12));
   assert.strictEqual(p.boxes.w.style.height, "100vh");
   p.run("go('BBBBBBBBBBB',0)");
   assert.strictEqual(p.boxes.w.style.height, "100vh");
 });
 
-test("with its words hidden inside, a blink just stands for a moment, and a longer wait is back at once", () => {
+test("with its words hidden inside, a short stop just stands for a moment, and a long one is back at once", () => {
   const p = inside();
   p.go(20);
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  p.go(0.8);
+  p.go(5);
   p.yt.rate = 40;
   p.go(8);
-  assert.deepStrictEqual(p.said(), ["p"], "a blink is not covered");
+  assert.deepStrictEqual(p.said(), ["p"], "a short one is not covered");
   p.yt.rate = 0;
   p.yt.end = p.yt.pos + 0.2;
-  assert.ok(p.until(p.covered, 5), "a longer one is");
+  assert.ok(p.until(p.covered, 12), "a long one is");
   const at = p.at();
   p.go(4);
   p.yt.rate = 40;
@@ -669,6 +669,14 @@ test("with its words hidden inside, a blink just stands for a moment, and a long
   p.go(3);
   assert.strictEqual(whole(p.seen), "");
   assert.ok(p.at() > at + 2);
+});
+
+// 30 Aralık (kullanıcı, TV fotoğrafı: "yüklemeyi bekliyor, açıldı, kasıyor, sürekli bu ekranı gösteriyor").
+test("with its words hidden inside, a slow line shows the trailer as soon as YouTube plays it, and its stops stand on its own picture", () => {
+  const p = inside({ rate: 0.4 });
+  assert.ok(p.until(() => !p.covered(), 4), "it waited for five seconds of the trailer to come");
+  p.go(60);
+  assert.deepStrictEqual(p.said(), ["p"], "the film's picture came over it");
 });
 
 test("YouTube's own end does not show inside: the last frame melts away, nothing black over it", () => {

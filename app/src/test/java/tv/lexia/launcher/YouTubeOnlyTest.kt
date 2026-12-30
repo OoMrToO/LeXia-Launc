@@ -9,8 +9,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,7 +21,7 @@ import java.time.Duration
 
 /**
  * 30 Aralık (336; kullanıcı: "Fragman yükleniyor da kalıyor filmlerde", "sadece youtubedeyken herşey açıyodu"): films' and
- * series' trailers come from YouTube again, and its page made ready is never spoken to before it can hear.
+ * series' trailers come from YouTube again, in its page, which the trailer's own page alone makes.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "tr-w960dp-h540dp-land-television-xhdpi", application = Application::class)
@@ -99,39 +97,27 @@ class YouTubeOnlyTest {
         assertEquals("lmnopqrstuv", p.homeTrailer)
     }
 
-    // ---------- YouTube's page made ready ----------
-
-    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-
-    private fun held(): ReadyTrailer.HeldWeb? =
-        ReadyTrailer::class.java.getDeclaredField("heldWeb").apply { isAccessible = true }.get(ReadyTrailer) as ReadyTrailer.HeldWeb?
+    // ---------- YouTube's page ----------
 
     private fun TrailerActivity.its(name: String): Any? = TrailerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this)
 
-    /** The film's page made it ready; "Fragman" is pressed once [first] was done with it. */
-    private fun pressed(first: (WebView) -> Unit, then: (WebView, TrailerActivity) -> Unit) {
+    /** kullanıcı, 30 Aralık: "Uygulama donuyor film sayfalarına dönüşlerde": it was made behind the film's page and thrown away. */
+    @Test fun theFilmsPageMakesNoneOfYouTubesAndFragmanLoadsItsOwn() {
         val p = Pick.from(json())
-        ReadyTrailer.ready(Robolectric.buildActivity(Activity::class.java).setup().get(), p, web = true)
+        ReadyTrailer.ready(Robolectric.buildActivity(Activity::class.java).setup().get(), p)
+        val worker = ReadyTrailer::class.java.getDeclaredField("worker").apply { isAccessible = true }.get(ReadyTrailer) as java.util.concurrent.ThreadPoolExecutor
         val end = System.currentTimeMillis() + 8_000
-        while (held() == null) { assertTrue("made ready", System.currentTimeMillis() < end); Thread.sleep(20); pass(20) }
-        val made = held()!!.view
-        first(made)
+        while (worker.completedTaskCount == 0L || worker.activeCount > 0) { assertTrue(System.currentTimeMillis() < end); Thread.sleep(20) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertEquals("", ReadyTrailer.heldKey())
         TrailerActivity::class.java.getDeclaredField("pendingFilms").apply { isAccessible = true }.set(null, listOf(p))
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val screen = Robolectric.buildActivity(TrailerActivity::class.java,
             android.content.Intent(app, TrailerActivity::class.java).putExtra("id", p.trailer).putExtra("title", p.title)).setup()
-        try { then(made, screen.get()) } finally { screen.pause().stop().destroy() }
-    }
-
-    @Test fun pressedBeforeThePageCanHearItLoadsAsItAlwaysDid() = pressed({}) { made, a ->
-        val web = a.its("web") as WebView
-        assertNotSame("what it was told would be lost", made, web)
-        assertTrue("it begins by itself", "held=false" in shadowOf(web).lastLoadDataWithBaseURL.data)
-        assertEquals(false, a.its("webHeld"))
-    }
-
-    @Test fun pressedOnceItCanHearItPlaysAtOnce() = pressed({ shadowOf(it).webChromeClient.onReceivedTitle(it, "l") }) { made, a ->
-        assertSame(made, a.its("web"))
-        assertTrue("play('abcdefghijk'" in shadowOf(made).lastEvaluatedJavascript)
+        try {
+            val page = shadowOf(screen.get().its("web") as WebView).lastLoadDataWithBaseURL.data
+            assertTrue("it begins by itself", "held=false" in page)
+            assertTrue("at 1080p", "sharp('hd1080')" in page)
+        } finally { screen.pause().stop().destroy() }
     }
 }

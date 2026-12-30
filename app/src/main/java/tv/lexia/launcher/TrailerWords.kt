@@ -15,8 +15,6 @@ import java.util.Locale
 internal data class TrailerText(val language: String, val heard: Boolean, val address: String) {
     val turkish get() = language.startsWith("tr", ignoreCase = true)
     val english get() = language.startsWith("en", ignoreCase = true)
-    /** Lines written beforehand, on the TV already ([OwnWords]). */
-    val own get() = address.startsWith(OwnWords.ADDRESS)
 }
 
 /** A line on the screen, in ms from the video's start; at most two rows. */
@@ -63,8 +61,6 @@ internal data class TrailerFacts(
     val spoken: Boolean
         get() = when {
             turkishSound || heard.any { it.turkish } -> true
-            // Subtitles of its own: another language is spoken.
-            texts.any { it.own } -> false
             SUBTITLED.containsMatchIn(name) || "orijinal" in name -> false
             "dubla" in name -> true
             // Another language was heard in it.
@@ -145,7 +141,7 @@ internal object TrailerWords {
      * its picture carries the Turkish words already.
      */
     fun pick(f: TrailerFacts): TrailerText? {
-        val texts = f.texts.filter { it.own || it.address.startsWith("http") }
+        val texts = f.texts.filter { it.address.startsWith("http") }
         texts.firstOrNull { it.turkish && !it.heard }?.let { return it }
         if (f.spoken) return texts.firstOrNull { it.turkish }
         if (f.subtitled) return null
@@ -167,11 +163,6 @@ internal object TrailerWords {
 
     /** [get], here and now; not on the main thread. */
     internal fun load(id: String, facts: TrailerFacts, agent: String): TrailerLines? {
-        // On the TV already, and put right there when one was wrong: not kept a second time.
-        facts.texts.firstOrNull { it.own }?.let { own ->
-            val (said, high) = OwnWords.of(own.address) ?: return null
-            return TrailerLines(settle(said.flatMap { spread(evenly(it), it.text) }), facts.spoken, high)
-        }
         remembered(id)?.let { return it }
         var left = facts
         while (true) {
@@ -464,15 +455,6 @@ internal object TrailerWords {
         if (t.length <= ROW) return t
         val i = breakAt(t, t.length / 2, maxOf(1, t.length - ROW), ROW).takeIf { it > 0 } ?: breakAt(t, t.length / 2, 1, t.length)
         return if (i > 0) t.substring(0, i) + "\n" + t.substring(i + 1) else t
-    }
-
-    /** Only its beginning and end are known: each word as long as it is written. */
-    private fun evenly(l: TrailerLine): Sentence {
-        val words = l.text.split(' ')
-        val all = words.sumOf { it.length + 1 }
-        var at = 0
-        fun time() = l.from + (l.to - l.from) * at / all
-        return Sentence(words.map { w -> val from = time(); at += w.length + 1; Word(w, from, time(), false) })
     }
 
     /** [turkish], in pieces of at most two rows, each where [said] has come as far. */

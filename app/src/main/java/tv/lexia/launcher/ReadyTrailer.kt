@@ -2,12 +2,8 @@ package tv.lexia.launcher
 
 import android.app.Activity
 import android.content.Context
-import android.content.MutableContextWrapper
-import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -35,8 +31,9 @@ import com.nuvio.tv.LeXiaTrailerSound
 /**
  * The trailer of the film whose page is open, made ready behind it (kullanıcı, 29 Aralık: "ben bişey anlamayayım
  * açarken"): its address is found and its first seconds are in, so "Fragman" shows it at once. One at a time; the TV's
- * picture chip is not touched until it is shown, and it is let go when the page is left. A trailer only YouTube has, on
- * a TV YouTube gives no streams to, has its page readied instead, once the remote stands on "Fragman".
+ * picture chip is not touched until it is shown, and it is let go when the page is left. YouTube's own page is not made
+ * ready here: made and thrown away behind the film's page it froze the TV as the page opened and as it was come back
+ * to (kullanıcı, 30 Aralık). For its trailer only the add-on is asked.
  */
 @UnstableApi
 internal object ReadyTrailer {
@@ -50,13 +47,6 @@ internal object ReadyTrailer {
         fun open() { hold.open = true }
     }
 
-    /** YouTube's page with [key] in it, not playing. */
-    class HeldWeb(val key: String, val view: WebView, val tube: TubeInside?, val context: MutableContextWrapper) {
-        val at = System.currentTimeMillis()
-        /** Its page is there and hears what it is told ([TrailerWebPage]: "l"). */
-        @Volatile var hears = false
-    }
-
     private val main = Handler(Looper.getMainLooper())
     private val worker = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(1),
@@ -68,24 +58,23 @@ internal object ReadyTrailer {
     /** What is being made ready, or is ready: film and trailer. */
     private var wanted = ""
     private var held: Held? = null
-    private var heldWeb: HeldWeb? = null
 
     private val leave = Runnable { letGo() }
     /** The page is behind another one: a film may be opening there, whose sound is not to be touched. */
     private var away = false
 
     /**
-     * Makes the trailer "Fragman" would open ready: [p]'s first one, or its coming [episode]'s. [web]: YouTube's page
-     * too, when it is that one's turn. On the main thread; everything slow is off it.
+     * Makes the trailer "Fragman" would open ready: [p]'s first one, or its coming [episode]'s. On the main thread;
+     * everything slow is off it.
      */
-    fun ready(a: Activity, p: Pick, episode: EpisodeTrailers.Found? = null, web: Boolean = false) {
+    fun ready(a: Activity, p: Pick, episode: EpisodeTrailers.Found? = null) {
         val prefs = Prefs(a)
         if (Fx.lite || !prefs.trailerInApp) return
         main.removeCallbacks(leave)
         away = false
-        val what = "${p.key}|${episode?.video.orEmpty()}|$web"
-        val fresh = held?.let { System.currentTimeMillis() - it.at < GOOD_MS } == true || heldWeb != null
-        if (what == wanted || (fresh && wanted.substringBeforeLast('|') == what.substringBeforeLast('|'))) return
+        val what = "${p.key}|${episode?.video.orEmpty()}"
+        val fresh = held?.let { System.currentTimeMillis() - it.at < GOOD_MS } != false
+        if (what == wanted && fresh) return
         letGo()
         wanted = what
         val mine = ++turn
@@ -98,25 +87,15 @@ internal object ReadyTrailer {
                 if (episode == null) {
                     if (OwnTrailers.of(p) == null) StreailerTrailers.lookup(p)
                 }
-                fun find(k: String) = if (OwnTrailers.mine(k) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(k, height, TrailerDecoders::canDecode, hdr) else null
-                var best = episode?.play ?: TrailerActivity.bestTrailer(p)
-                if (best.isEmpty()) return@execute
-                var found = find(best)
-                // LeXia's own has no address now: the one that plays in its place is made ready.
-                if (found == null && episode == null && SharpTrailers.mine(best)) {
-                    best = TrailerActivity.bestTrailer(p)
-                    if (best.isEmpty() || SharpTrailers.mine(best)) return@execute
-                    found = find(best)
-                }
-                val key = best
-                val source = found
+                val key = episode?.play ?: TrailerActivity.bestTrailer(p)
+                if (key.isEmpty()) return@execute
+                val source = if (OwnTrailers.mine(key) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(key, height, TrailerDecoders::canDecode, hdr) else null
                 if (source != null && episode == null && StreailerTrailers.unofficial(key, source.channel, p)) return@execute
-                main.post {
+                if (source != null) main.post {
                     val on = page.get()
                     if (mine != turn || away || on == null || on.isFinishing || on.isDestroyed) return@post
                     try {
-                        if (source != null) held = hold(app, p, key, source, height, hdr)
-                        else if (web && !OwnTrailers.mine(key) && !TrailerActivity.nativeOk(prefs)) heldWeb = holdWeb(app, key, p.trailers.firstOrNull { it.key == key }?.label.orEmpty(), height)
+                        held = hold(app, p, key, source, height, hdr)
                     } catch (_: Throwable) {
                         letGo()
                     }
@@ -139,21 +118,6 @@ internal object ReadyTrailer {
         return h
     }
 
-    /**
-     * YouTube's page made ready, with its key in it or not: it plays any. One still on its way does not hear "play", and
-     * "Fragman" waited for nothing (30 Aralık): it goes, and the trailer's page loads its own.
-     */
-    fun takeWeb(): HeldWeb? {
-        val h = heldWeb ?: return null
-        if (!h.hears) {
-            letGo()
-            return null
-        }
-        heldWeb = null
-        wanted = ""
-        return h
-    }
-
     /** The page is left: what it made ready goes, unless the trailer's page takes it in a moment. */
     fun leaving() {
         away = true
@@ -167,11 +131,9 @@ internal object ReadyTrailer {
         wanted = ""
         held?.exo?.release()
         held = null
-        heldWeb?.view?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} }
-        heldWeb = null
     }
 
-    internal fun heldKey(): String = held?.key ?: heldWeb?.key ?: ""
+    internal fun heldKey(): String = held?.key ?: ""
 
     // ---------- The player ----------
 
@@ -267,28 +229,5 @@ internal object ReadyTrailer {
                 override fun shouldInitCodec(codecInfo: MediaCodecInfo): Boolean = placed && super.shouldInitCodec(codecInfo)
             })
         }
-    }
-
-    // ---------- YouTube's page ----------
-
-    private fun holdWeb(app: Context, key: String, label: String, height: Int): HeldWeb {
-        val context = MutableContextWrapper(app)
-        val w = WebView(context)
-        w.setBackgroundColor(Color.BLACK)
-        TrailerWebPage.dress(w)
-        w.webViewClient = object : WebViewClient() {
-            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
-                if (heldWeb?.view === view) letGo() else try { view.destroy() } catch (_: Throwable) {}
-                return true
-            }
-        }
-        val h = HeldWeb(key, w, TubeInside.into(w), context)
-        w.webChromeClient = object : android.webkit.WebChromeClient() {
-            override fun onReceivedTitle(view: WebView, title: String?) { if (title == "l") h.hears = true }
-        }
-        // Its Turkish lines too, as soon as YouTube tells what it carries: the first one is there when it is said.
-        h.tube?.onTrailer = { of, facts -> if (of == key) TrailerWords.get(key, facts.copy(label = label), w.settings.userAgentString.orEmpty()) {} }
-        TrailerWebPage.load(w, key, 0, dubbed = false, sharp = HeroWeb.asked(height), held = true)
-        return h
     }
 }

@@ -207,10 +207,9 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         return true
     }
 
-    /** The TV cannot carry the trailer playing ([watch]): lighter where it is, without starting again. */
-    fun lighter(alone: Boolean) {
-        val w = view ?: return
-        if (alone) w.evaluateJavascript("sharp('auto')", null) else fit(w, stage, shrink)
+    /** The TV cannot carry the trailer playing behind a page ([watch]): lighter where it is, without starting again. */
+    fun lighter() {
+        fit(view ?: return, stage, shrink)
     }
 
     /** YouTube's page made ready with nothing to play, for a trailer that is about to be asked for ([play]). */
@@ -385,6 +384,10 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
          *   twice, and YouTube's words have gone.
          * Slowly, not paused: paused, YouTube stops telling how much is loaded (measured: it waited
          * for nothing), and starting again brings its words back.
+         * All this only where YouTube's words cannot be hidden. Where they are ([TubeInside], `inside`) it starts as soon
+         * as YouTube plays it, and a stop stands on its own picture: waiting for five seconds of it kept the screen on
+         * "Fragman yükleniyor…" for up to ten, and each short stop drew the film's picture over it (kullanıcı, 30 Aralık:
+         * "sürekli bu ekranı gösteriyor"). Only one that stays away for eight seconds is covered.
          * The picture's quality is not touched. The page around it gives `flSay` (tells the app) and
          * `flUp` (its sound up again). `flow`: 0 plays, 1 stuck, 2 looks whether it can start, 3
          * gathers before it starts. Tested in scripts/ with youtube_sim.js.
@@ -413,11 +416,11 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               var my=++flSeq;
               // The viewer's own skip or start may take a moment; the trailer's own stop may not. With
               // YouTube's words hidden inside ([TubeInside]) a short stop just stands on its picture.
-              if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},inside?(flMine?4000:1200):flMine?1000:300);
+              if(s===3&&flOn)setTimeout(function(){if(my===flSeq)flStuck(p);},inside?8000:flMine?1000:300);
               if(s===1)flMine=false;
               return false;}
             function flStart(p){flow=0;flOn=true;flPace(p,1);flTrue(p);flBase=flNow(p);var f=flGo;flGo=null;if(f)f();}
-            function lexiaReady(p,f){flGo=f;if(flAhead(p,flNow(p))>=5){flStart(p);return;}
+            function lexiaReady(p,f){flGo=f;if(inside||flAhead(p,flNow(p))>=5){flStart(p);return;}
               // YouTube tells what is loaded a little late: looked at once more before it is slowed.
               flow=2;var my=++flSeq;setTimeout(function(){if(my!==flSeq)return;var a=flAhead(p,flNow(p));if(a>=5||(a<=0&&flState(p)===1))flStart(p);else flHold(p);},250);}
             function flHold(p){flow=3;var my=++flSeq,n=0;flSay('h');flPace(p,0.25);try{p.playVideo();}catch(x){}
@@ -432,7 +435,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
               (function look(){if(my!==flSeq)return;var plays=flState(p)===1,t=flNow(p),a=flAhead(p,flAt);
                 // Its clock may still tell the old place just after the jump back.
                 if(t<flAt-0.5)back=true;
-                if(!run&&(a>=8||(n>=48&&a>=2)||(n>=120&&plays))){run=true;if(t>flAt+0.05)again();flPace(p,1);}
+                if(!run&&(a>=(inside?2:8)||(n>=48&&a>=2)||(n>=120&&plays))){run=true;if(t>flAt+0.05)again();flPace(p,1);}
                 else if(run&&plays&&back&&t>=flAt-0.05){flow=0;flSay('c');flLoudAgain(p);return;}
                 n++;setTimeout(look,run?100:250);})();}
             function flLoudAgain(p){if(!flQuiet)return;flQuiet=false;if(flLoud){try{p.setVolume(0);p.unMute();}catch(x){}flUp();}}
@@ -454,7 +457,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         @Volatile var shrink = 1f
             private set
 
-        /** The TV could not carry a trailer alone on the screen: the lighter way for the rest of the run. */
+        /** The TV's picture chip did not keep up with 2K in LeXia's own player: 1080p there for the rest of the run ([carried]). */
         @Volatile var tired = false
             internal set
 
@@ -465,9 +468,10 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
          * What YouTube's embedded player is held at for a trailer alone on the screen, in its own words. Never over
          * 1080p: it is drawn into LeXia's own 1080p page, so more is not seen, and YouTube has more only in VP9 and
          * AV1, which the web engine may work out without the TV's chip; held at 2K the whole TV froze (kullanıcı,
-         * 29 Aralık). On a TV that came late even so, YouTube chooses again.
+         * 29 Aralık). Never less either: a few late frames as a page opened left every trailer of the run at 720p
+         * (kullanıcı, 30 Aralık: "fragmanlar 720p'ye düşüyor").
          */
-        fun asked(height: Int): String = if (tired) "auto" else TubeInside.sharpness(minOf(height, 1080))
+        fun asked(height: Int): String = TubeInside.sharpness(minOf(height, 1080))
 
         /** [w] drawn [by] times smaller than [parent] and enlarged back to fill it. */
         private fun fit(w: View, parent: View, by: Float) {
@@ -484,13 +488,12 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         private var lastFrame = 0L
         private var onHeavy: (() -> Unit)? = null
         private var watching = false
-        private var behind = false
         private val frames = object : android.view.Choreographer.FrameCallback {
             override fun doFrame(now: Long) {
                 if (!watching) return
                 if (lastFrame > 0 && now - lastFrame > 50_000_000L) { late++; lost += now - lastFrame }
                 lastFrame = now
-                if (tooLate(late, lost)) heavy(behind) else android.view.Choreographer.getInstance().postFrameCallback(this)
+                if (tooLate(late, lost)) heavy() else android.view.Choreographer.getInstance().postFrameCallback(this)
             }
         }
         private val calm = Runnable { unwatch() }
@@ -498,22 +501,21 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
 
         internal fun tooLate(frames: Int, ns: Long): Boolean = frames >= LATE_FRAMES || ns >= LATE_NS
 
-        /** The TV cannot carry the trailer playing: it goes on lighter at once, and so do the next ones. */
-        internal fun heavy(behindPage: Boolean) {
+        /** The TV cannot carry the trailer playing behind a page: it goes on lighter at once, and so do the next ones there. */
+        internal fun heavy() {
             val told = onHeavy
             unwatch()
-            if (behindPage) shrink = if (shrink < 1.5f) 1.5f else 2f else tired = true
+            shrink = if (shrink < 1.5f) 1.5f else 2f
             told?.invoke()
         }
 
-        /** Counts the frames drawn late during a trailer's first 20 seconds (main thread); [behindPage]: a page moves over it; [lighter]: what the one playing does then. */
-        fun watch(behindPage: Boolean, lighter: () -> Unit) {
+        /** Counts the frames drawn late during the first 20 seconds of a trailer behind a page (main thread); [lighter]: what the one playing does then. */
+        fun watch(lighter: () -> Unit) {
             unwatch()
             late = 0
             lost = 0L
             onHeavy = lighter
             lastFrame = 0L
-            behind = behindPage
             watching = true
             android.view.Choreographer.getInstance().postFrameCallback(frames)
             main.postDelayed(calm, 20_000)

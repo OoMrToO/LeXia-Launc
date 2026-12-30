@@ -66,19 +66,19 @@ class PageTrailerWeightTest {
         assertEquals(2160, HeroWeb.carried(2160))
     }
 
-    /** The TV could not carry it alone on the screen: YouTube chooses from then on; what is behind a page is not touched by it. */
-    @Test fun aTvThatDrawsLateGetsLighterOnes() {
-        HeroWeb.heavy(behindPage = false)
-        assertEquals("auto", told { it.alone = true })
-        assertEquals(1080, HeroWeb.carried(1440))
-        assertEquals(1f, HeroWeb.shrink)
-        assertEquals("auto", told())
-        // Behind a page: drawn smaller and enlarged, so YouTube sends less.
-        HeroWeb.heavy(behindPage = true)
-        assertEquals(1.5f, HeroWeb.shrink)
-        HeroWeb.heavy(behindPage = true)
-        HeroWeb.heavy(behindPage = true)
+    /** kullanıcı, 30 Aralık: "fragmanlar 720p'ye düşüyor": late frames left YouTube to choose for the rest of the run. */
+    @Test fun aTvThatDrawsLateGetsLighterOnesBehindAPageOnly() {
+        HeroWeb.heavy()
+        assertEquals("behind a page: drawn smaller and enlarged, so YouTube sends less", 1.5f, HeroWeb.shrink)
+        HeroWeb.heavy()
+        HeroWeb.heavy()
         assertEquals(2f, HeroWeb.shrink)
+        assertEquals("auto", told())
+        assertEquals("hd1080", told { it.alone = true })
+        // 2K was too much for its picture chip in LeXia's own player: YouTube's page goes on at 1080p.
+        HeroWeb.tired = true
+        assertEquals(1080, HeroWeb.carried(1440))
+        assertEquals("hd1080", told { it.alone = true })
     }
 
     @Test fun theSmallerPictureStillFillsItsPlaceAndComesBackWhole() {
@@ -93,7 +93,7 @@ class PageTrailerWeightTest {
             listOf(Math.round(of(p.width, stage.width) * w.scaleX / 10), Math.round(of(p.height, stage.height) * w.scaleY / 10), of(p.width, stage.width))
         }
         assertTrue(stage.width > 0)
-        HeroWeb.heavy(behindPage = true)
+        HeroWeb.heavy()
         web.play("AAAAAAAAAA1", 0, false, 0)
         assertEquals(listOf(Math.round(stage.width / 10f), Math.round(stage.height / 10f), (stage.width / 1.5f).toInt()), size())
         // The screensaver after it: whole again.
@@ -109,15 +109,15 @@ class PageTrailerWeightTest {
         assertTrue(HeroWeb.tooLate(30, 1_600_000_000L))
         assertTrue("a few long freezes", HeroWeb.tooLate(4, 3_000_000_000L))
         var said = 0
-        HeroWeb.watch(behindPage = false) { said++ }
-        HeroWeb.heavy(behindPage = false)
-        HeroWeb.heavy(behindPage = false)
+        HeroWeb.watch { said++ }
+        HeroWeb.heavy()
+        HeroWeb.heavy()
         assertEquals("told once", 1, said)
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val web = HeroWeb(activity, FrameLayout(activity).also { activity.setContentView(it) })
-        web.play("AAAAAAAAAA1", 0, false, 1080)
-        web.lighter(alone = true)
-        assertEquals("sharp('auto')", shadowOf(web.view).lastEvaluatedJavascript)
+        web.play("AAAAAAAAAA1", 0, false, 0)
+        web.lighter()
+        assertEquals("drawn smaller where it is", 1.5f, web.view!!.scaleX)
         web.release()
     }
 }

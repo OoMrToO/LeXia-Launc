@@ -495,7 +495,6 @@ class TrailerActivity : Activity() {
                 if (!nativeStarted) {
                     nativeStarted = true
                     nativeFailures = 0
-                    OwnTrailers.played(id)
                     handler.removeCallbacks(readySpare)
                     handler.postDelayed(dropSpare, 3_000)
                     // Açılış süreleri: the page's first trailer, from opening to its picture.
@@ -950,8 +949,7 @@ class TrailerActivity : Activity() {
         }
         if (!playing) showStill()
         handler.removeCallbacks(readySpare)
-        // One of LeXia's own has YouTube's behind it, ready by the time it would take its place.
-        handler.postDelayed(readySpare, if (SharpTrailers.mine(id)) 700 else 2_500)
+        handler.postDelayed(readySpare, 2_500)
         // Made ready on the film's page: it comes at once.
         if (exo == null) ReadyTrailer.take(id, maxHeight, hdr)?.let { r ->
             findGeneration++
@@ -1235,7 +1233,7 @@ class TrailerActivity : Activity() {
         player.playWhenReady = true
         handler.removeCallbacks(giveUp)
         // LeXia's own have another behind them: not waited for that long.
-        handler.postDelayed(giveUp, if (OwnTrailers.mine(id)) OwnTrailers.patience(id) else 15_000L)
+        handler.postDelayed(giveUp, if (OwnTrailers.mine(id)) 7_000 else 15_000)
     }
 
     private fun stopNative() {
@@ -1390,20 +1388,17 @@ class TrailerActivity : Activity() {
     private fun ensureWeb(): WebView? {
         web?.let { return it }
         // Some TVs have no working web view.
-        // The one the film's page made ready, else a new one.
-        val ready = ReadyTrailer.takeWeb()
-        val w = ready?.view ?: try {
+        val w = try {
             WebView(this)
         } catch (e: Throwable) {
             null
         }
         if (w == null) return null
-        ready?.context?.baseContext = this
         web = w
-        webLoaded = ready != null
-        webHeld = ready != null
+        webLoaded = false
+        webHeld = false
         w.setBackgroundColor(Color.BLACK)
-        if (ready == null) TrailerWebPage.dress(w)
+        TrailerWebPage.dress(w)
         w.webViewClient = object : WebViewClient() {
             // Links inside the player (YouTube logo, "watch on YouTube") lead nowhere: the trailer stays.
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
@@ -1432,7 +1427,6 @@ class TrailerActivity : Activity() {
                             leaveUnofficial()
                         } else {
                             onPlaying()
-                            HeroWeb.watch(behindPage = false) { if (web === view) view.evaluateJavascript("sharp('auto')", null) }
                         }
                     }
                     t?.startsWith("q:") == true -> showWebQuality(t.substring(2))
@@ -1452,7 +1446,7 @@ class TrailerActivity : Activity() {
                 }
             }
         }
-        tube = (if (ready != null) ready.tube else TubeInside.into(w))?.also { t ->
+        tube = TubeInside.into(w)?.also { t ->
             t.onTrailer = { of, facts -> if (web === w) told(of, facts) }
             t.onLine = { of, line -> if (web === w && !nativeMode) prompter.due(of, line) }
         }
