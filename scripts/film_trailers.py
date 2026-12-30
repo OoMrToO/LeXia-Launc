@@ -36,6 +36,10 @@ A_DAY, PAUSE, AGAIN, OPEN = 20, 3, 14, 30
 READ = {"iFN9DouWuYY": "lmojk6mH6yw", "nufP15iN4GE": "HVCAewLf6e8", "MXmGxRfC014": "ymTlXvI9AEU", "9KEDnfuXOVA": "FG0H1JJLBeo"}
 
 
+# What each video [look] was told of is called on YouTube.
+CALLED = {}
+
+
 def look(video):
     """GOOD, UPRIGHT, CLOSED (to other apps) or GONE (deleted, or its owner's alone); not answered: taken as good. (Asked as a "short": only so is the true shape told.)"""
     page = urllib.parse.quote(f"https://www.youtube.com/shorts/{video}", safe="")
@@ -43,6 +47,7 @@ def look(video):
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             o = json.loads(r.read())
+            CALLED[video] = o.get("title") or ""
             return UPRIGHT if 0 < (o.get("width") or 0) < (o.get("height") or 0) else GOOD
     except urllib.error.HTTPError as e:
         return CLOSED if e.code == 401 else GONE if e.code in (403, 404) else GOOD
@@ -139,6 +144,23 @@ def sweep(d, look=look):
             if x["trailer"] in gone:
                 x["trailer"] = left[0]["k"]
     return len(gone)
+
+
+def rename(d, called=None):
+    """Calls the "Türkçe fragman"s that say "Altyazılı" or "Dublajlı" on YouTube ([called]) so: TMDB's names leave it out at times
+    ("Dexter: Resurrection", 30 Aralık), and the TV offers a "Türkçe" one as dubbed. A Turkish film's stay. How many."""
+    called, n = CALLED if called is None else called, 0
+    for x in titles(d):
+        if "TR" in (x.get("countries") or []):
+            continue
+        new = [dict(t) for t in x["trailers"]]
+        for t in new:
+            if re.match(r"Türkçe (?:fragman|kısa)", t["n"]):
+                kind = pick.video_label({"name": called.get(t["k"], ""), "type": "Teaser" if "kısa" in t["n"] else "Trailer"}, "tr")
+                if re.match("Türkçe (?:altyazılı|dublaj)", kind):
+                    t["n"], n = kind, n + 1
+        x["trailers"] = pick.numbered(new)
+    return n
 
 
 # "Türkçe Altyazılı Fragman", "Resmi Dublajlı Teaser", "2. Fragman", "18 Aralık'ta Sinemalarda": all but the film's name.
@@ -241,7 +263,9 @@ def main():
     print(f"{len(changed)} yapımın ana fragmanı değişti", *(f"  {t}: {k}" for t, k in changed.items()), sep="\n")
     swept = sweep(d)
     print(f"{swept} fragman artık YouTube'da yok")
-    if changed or filled or swept:
+    renamed = rename(d)
+    print(f"{renamed} Türkçe fragmanın altyazılı ya da dublajlı olduğu yazıldı")
+    if changed or filled or swept or renamed:
         with open(PICK, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
 

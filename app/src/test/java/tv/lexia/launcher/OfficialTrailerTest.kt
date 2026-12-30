@@ -51,7 +51,7 @@ class OfficialTrailerTest {
         StreailerTrailers.clearForTests()
         // The add-on's answer for this film: a YouTube search result.
         StreailerTrailers.fetch = {
-            """{"streams":[{"name":"🎬▶️ Trailer","title":"Ray Gunn | Official Trailer","ytId":"AAAAAAAAAA1"}]}"""
+            """{"streams":[{"name":"🎬▶️ Trailer","title":"Ray Gunn $number | Official Trailer","ytId":"AAAAAAAAAA1"}]}"""
         }
         StreailerTrailers.complete = { completed++; null }
     }

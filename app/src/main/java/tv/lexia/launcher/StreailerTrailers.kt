@@ -47,7 +47,7 @@ internal object StreailerTrailers {
             val t = title.lowercase(TR)
             return when {
                 origin == Origin.TMDB_ENGLISH -> "orig"
-                "altyaz" in t || "subtitle" in t -> "sub"
+                TrailerFacts.subtitled(title) -> "sub"
                 "dubla" in t -> "dub"
                 origin == Origin.TMDB_TURKISH -> "tr"
                 "türkçe" in t || "turkish" in t -> "tr"
@@ -122,7 +122,8 @@ internal object StreailerTrailers {
         }
         val saved = try { disk?.getString(s, null) } catch (_: Exception) { null } ?: return null
         val found = fromSaved(saved)
-        if (found == null || now() - found.at >= FOUND_LIFE_MS) {
+        // Kept from before 30 Aralık, another film's may be among them ([names]).
+        if (found == null || now() - found.at >= FOUND_LIFE_MS || found.origin == Origin.YOUTUBE_SEARCH && !names(p, found.title)) {
             try { disk?.edit()?.remove(s)?.apply() } catch (_: Exception) {}
             return null
         }
@@ -152,7 +153,7 @@ internal object StreailerTrailers {
                 remember(s, null, FAILED_LIFE_MS)
                 return null
             }
-            val found = parse(text, now())
+            val found = parse(text, now(), p)
             if (found == null) {
                 remember(s, null, EMPTY_LIFE_MS)
             } else {
@@ -349,8 +350,8 @@ internal object StreailerTrailers {
         }
     }
 
-    /** The add-on's answer read defensively: the first stream with a well-formed YouTube key. */
-    internal fun parse(text: String, at: Long): Found? = try {
+    /** The add-on's answer read defensively: the first stream with a well-formed YouTube key; one the search found only when it is [film]'s. */
+    internal fun parse(text: String, at: Long, film: Pick? = null): Found? = try {
         val streams = JSONObject(text).optJSONArray("streams")
         var result: Found? = null
         if (streams != null) for (i in 0 until minOf(streams.length(), 10)) {
@@ -372,6 +373,7 @@ internal object StreailerTrailers {
             if (origin == Origin.YOUTUBE_SEARCH) {
                 val t = title.lowercase(TR)
                 if (listOf("fragman", "trailer", "teaser").none { it in t }) continue
+                if (film != null && !names(film, title)) continue
             }
             result = Found(key, origin, title, at)
             break
@@ -379,6 +381,43 @@ internal object StreailerTrailers {
         result
     } catch (_: Exception) {
         null
+    }
+
+    /** Where a video's name goes on to something else: a bar (a capital I at times), a slash, a bracket, a dash of its own. */
+    private val BAR = Regex("[|/()\\[\\]•]|\\s(?:[-–—]|i)\\s")
+    /** All that may stand right beside the film's name in its trailer's. */
+    private val KIND = Regex(
+        "(?<![\\p{L}\\d])(?:t[üu]rk[çc]e|dublaj(?:li)?|alt\\s?yazi(?:li)?|resm[iî]|official|english|yeni|new|ilk|ana|main|final|son|kisa|hd|4k|imax" +
+            "|film(?:i(?:nin)?)?|\\d{1,3}\\s*\\.(?:\\s*(?:bölüm|sezon))?|season\\s*\\d+|sezonu?(?:\\s*\\d+)?|bölüm|fragmani?|trailer|teaser|tanitimi?|yayinda|yakinda" +
+            "|(?:19|20)\\d\\d|(?:disney|pixar|marvel|netflix)(?:['’]\\p{L}+)?|ve)(?:(?<=[.])|(?![\\p{L}\\d]))"
+    )
+    private val YEAR = Regex("\\(((?:19|20)\\d\\d)\\)")
+
+    /**
+     * [name], a video the search found, is [p]'s own trailer: the film's whole name stands in it, and right beside it only
+     * what trailers are called. Official pages have other films' too, and the next one of the same name ("Arıcı 2", "Dune:
+     * Bölüm İki"): another film's trailer opened (30 Aralık). The list's side has the same rule (film_trailers.py `says`).
+     */
+    internal fun names(p: Pick, name: String): Boolean {
+        // Without the Turkish ı: "OFFICIAL TRAILER" in capitals reads "offıcıal traıler".
+        val n = name.lowercase(TR).replace('ı', 'i')
+        val year = p.year.toIntOrNull()
+        if (!p.isSeries && year != null && YEAR.findAll(n).any { it.groupValues[1].toInt() !in year - 1..year + 1 }) return false
+        val letters = n.indices.filter { n[it].isLetterOrDigit() }
+        val said = plain(n)
+        if (said.length != letters.size) return false
+        fun nothingElse(beside: String) = plain(KIND.replace(beside, " ")).isEmpty()
+        for (title in listOf(p.title, p.originalTitle).map { plain(it) }.filter { it.isNotEmpty() }.distinct()) {
+            var at = said.indexOf(title)
+            while (at >= 0) {
+                val from = letters[at]
+                val to = letters[at + title.length - 1] + 1
+                val whole = (from == 0 || !n[from - 1].isLetterOrDigit()) && (to == n.length || !n[to].isLetterOrDigit())
+                if (whole && nothingElse(n.substring(0, from).split(BAR).last()) && nothingElse(n.substring(to).split(BAR).first())) return true
+                at = said.indexOf(title, at + 1)
+            }
+        }
+        return false
     }
 
     private fun toSaved(f: Found): String = JSONObject()

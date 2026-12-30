@@ -91,6 +91,22 @@ class FilmTrailersTest(unittest.TestCase):
         # Its only one: the TV looks for another by itself. One closed to other apps may play in LeXia's own player.
         self.assertEqual(("ZEtW1VQW9Vc", 1, 2), (d["picks"][1]["trailer"], len(d["picks"][1]["trailers"]), len(d["picks"][2]["trailers"])))
 
+    def test_youtubes_own_name_says_what_tmdbs_leaves_out(self):
+        """30 Aralık: "Dexter: Resurrection" stood as "Türkçe fragman", which the TV offers as dubbed; its name on YouTube says "Türkçe Altyazılı"."""
+        d = {"picks": [film("Dexter", ("dexter1aaaa", "Türkçe fragman (1)"), ("dexter2aaaa", "Türkçe fragman (2)"), ("dexter3aaaa", "Türkçe altyazılı fragman")),
+                       film("Godzilla", ("godzillaaaa", "Türkçe kısa tanıtım")), film("Yok", ("sessizaaaaa", "Türkçe fragman"), ("orijinalaaa", "Orijinal fragman"))],
+             "local": [{**film("Arap Kadri", ("arapaaaaaaa", "Türkçe fragman")), "countries": ["TR"]}]}
+        called = {"dexter1aaaa": "Dexter: Resurrection | Resmi Fragman | Türkçe Altyazılı | HD", "dexter2aaaa": "Dexter: Resurrection | Fragman",
+                  "godzillaaaa": "Godzilla Minus Zero | Alt Yazılı Teaser Fragman", "orijinalaaa": "Yok | Türkçe Altyazılı Fragman",
+                  "arapaaaaaaa": "Arap Kadri | İngilizce Altyazılı Fragman"}
+        self.assertEqual(2, ft.rename(d, called))
+        self.assertEqual(["Türkçe altyazılı fragman (1)", "Türkçe fragman", "Türkçe altyazılı fragman (2)"], [t["n"] for t in d["picks"][0]["trailers"]])
+        self.assertEqual("dexter1aaaa", d["picks"][0]["trailer"])
+        self.assertEqual("Türkçe altyazılı kısa tanıtım", d["picks"][1]["trailers"][0]["n"])
+        self.assertEqual(["Türkçe fragman", "Orijinal fragman"], [t["n"] for t in d["picks"][2]["trailers"]])
+        self.assertEqual("Türkçe fragman", d["local"][0]["trailers"][0]["n"])
+        self.assertEqual(0, ft.rename(d, called), "done once")
+
     def test_a_refusal_of_everything_takes_nothing_off(self):
         d = {"picks": [film(f"Film {i}", (f"a{i:010}", "Fragman"), (f"b{i:010}", "Fragman")) for i in range(60)]}
         self.assertEqual(0, ft.sweep(d, lambda v: ft.GONE))
@@ -115,6 +131,7 @@ class FilmTrailersTest(unittest.TestCase):
                 ("Nine To Six: Official Teaser Trailer", "tr", "Trailer", "Orijinal fragman"),
                 ("Labirent Fragman", "en", "Trailer", "Türkçe fragman"),
                 ("Dune | Altyazılı Fragman", "en", "Trailer", "Türkçe altyazılı fragman"),
+                ("ODYSSEY | Türkçe Alt Yazılı Fragman", "tr", "Trailer", "Türkçe altyazılı fragman"),
                 ("Metruk Adam | Tarih Duyurusu", "tr", "Teaser", "Türkçe kısa tanıtım"),
                 ("Tuzlu Kahve |  Teaser", "tr", "Teaser", "Türkçe kısa tanıtım"),
                 ("Vahşi Orman | Official Trailer", "tr", "Trailer", "Türkçe fragman"),

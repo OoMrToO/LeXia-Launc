@@ -78,6 +78,8 @@ def meta_of(c):
 
 IN_TURKISH = re.compile(r"fragman|t[üu]rk[çc]e|dublaj|alt\s?yaz[ıi]")
 IN_ENGLISH = re.compile(r"\bofficial (?:teaser|trailer)|\bseason \d")
+# The distributors write it in two words (30 Aralık).
+SUBTITLED = re.compile(r"alt\s?yaz")
 
 
 def video_label(v, lang):
@@ -93,7 +95,7 @@ def video_label(v, lang):
     if lang == "tr":
         if "dubla" in name:
             kind = "Türkçe dublaj"
-        elif "altyaz" in name:
+        elif SUBTITLED.search(name):
             kind = "Türkçe altyazılı"
         else:
             kind = "Türkçe"

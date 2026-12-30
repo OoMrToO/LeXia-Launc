@@ -38,6 +38,10 @@ class OwnTrailerPageTest {
     @Before fun ready() {
         // A page tested before may have left the light looks on: nothing is made ready then.
         Fx.lite = false; Fx.slowOnly = false
+        // Nor may what an earlier page was having looked for still be on its way: one thing is made ready at a time.
+        val worker = ReadyTrailer::class.java.getDeclaredField("worker").apply { isAccessible = true }.get(ReadyTrailer) as java.util.concurrent.ThreadPoolExecutor
+        val end = System.currentTimeMillis() + 60_000
+        while (worker.activeCount > 0 && System.currentTimeMillis() < end) Thread.sleep(20)
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         ChannelTrailers.clearForTests()
         OwnTrailers.clearForTests()
@@ -87,7 +91,7 @@ class OwnTrailerPageTest {
         val p = series()
         val from = Robolectric.buildActivity(Activity::class.java).setup().get()
         ReadyTrailer.ready(from, p)
-        until("made ready") { ReadyTrailer.heldKey() == key }
+        until("made ready (light looks: ${Fx.lite})") { ReadyTrailer.heldKey() == key }
         val held = held()!!
         assertFalse("it waits, silent", held.exo.playWhenReady)
         // Asked for again by the same page: not made twice.
@@ -104,7 +108,7 @@ class OwnTrailerPageTest {
     @Test fun leavingTheTitlesPageLetsItGo() {
         val p = series()
         ReadyTrailer.ready(Robolectric.buildActivity(Activity::class.java).setup().get(), p)
-        until("made ready") { ReadyTrailer.heldKey() == key }
+        until("made ready (light looks: ${Fx.lite})") { ReadyTrailer.heldKey() == key }
         ReadyTrailer.leaving()
         pass(3_100)
         assertEquals("", ReadyTrailer.heldKey())
