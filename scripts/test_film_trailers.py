@@ -231,6 +231,21 @@ class TurkishTrailerTest(unittest.TestCase):
         self.assertEqual({"tv:1", "1"}, set(memory))
         self.assertIn("Worth türkçe fragman", asked)
 
+    def test_another_works_trailer_of_the_same_name(self):
+        """31 Aralık: "Baywatch" (1989) got the 2017 film's from its distributor, "Fall" (2022) that of "The Fall" (2006),
+        "Düşüş" too, which MUBI put out in 2024."""
+        baywatch = {"type": "tv", "id": 4386, "title": "Sahil Güvenlik", "year": 1989, "countries": ["US"], "trailer": "originalaaa", "trailers": [{"k": "originalaaa", "n": "Orijinal fragman"}]}
+        self.assertEqual([], self.of(("United International Pictures", "SAHİL GÜVENLİK | Türkçe Altyazılı İkinci Fragman", "9 yıl önce", "filminaaaaa"), film=baywatch))
+        # A cinema page that tells of a season tells of the series.
+        self.assertEqual(["sezon4aaaaa"], [k for k, _ in self.of(("Box Office Türkiye", "From 4. Sezon | Altyazılı Fragman", "8 ay önce", "sezon4aaaaa"),
+                                                                 film={**baywatch, "title": "FROM", "year": 2022})])
+        fall = {"type": "movie", "id": 985939, "title": "Düşüş", "year": 2022, "countries": ["GB"], "trailer": "originalaaa", "trailers": [{"k": "originalaaa", "n": "Orijinal fragman"}]}
+        mubi = answer(("MUBI Türkiye", "DÜŞÜŞ | Resmi Fragman | Bir MUBI Sunumu", "2 yıl önce", "K72h7PgLNeY"))
+        d, memory = {"picks": [fall]}, {"985939": {"day": "2026-12-29", "k": "K72h7PgLNeY", "n": "Türkçe fragman"}, "open": {"K72h7PgLNeY": ["2026-12-29", 1]}}
+        ft.fill(d, TODAY, memory, lambda q: mubi, lambda v: ft.GOOD)
+        self.assertEqual("originalaaa", d["picks"][0]["trailer"], "one kept from an earlier day goes too")
+        self.assertNotIn("k", memory["985939"])
+
     def test_beyazperdes_page_is_official(self):
         for page in ("Beyazperde", "Box Office Türkiye", "Biletinial Fragman", "UIP Türkiye"):
             self.assertTrue(ft.et.all_official("", page), page)
