@@ -10,7 +10,7 @@ Turkish is spoken in it, "l": "tr" when its Turkish lines are in trailer_words.j
 none: the dub goes first (29 Aralık).
 
 Its steps, each writes the list anew:  (none) finds and opens;  hear MINUTES FOLDER [2/10]  listens with the speech model in FOLDER (the
-third of ten that share it);  join FILES  puts together what those heard;  say  has the new ones translated (Gemini, free key).
+third of ten that share it);  join FILES  puts together what those heard;  say [MINUTES]  has the new ones translated (Gemini, free key).
 sharp_trailers.json: {IMDb id: what was chosen}; trailer_heard.json: {video: what is said in it, in its own language and in
 Turkish}, once for each video; trailer_words.json (the TV reads it): {video: {"e": [[from, to, line]], "h": 1 when its picture
 has English lines at its foot}}.
@@ -440,7 +440,7 @@ def good(said, turkish):
     return out
 
 
-def say(d, memory, heard, ask=gemini, pause=4.5, save=lambda: None):
+def say(d, memory, heard, minutes=20, ask=gemini, pause=4.5, save=lambda: None):
     """The Turkish lines of what was heard; one that does not come back whole is asked once more, by itself."""
     due = {}
     for i, xs in films(d).items():
@@ -450,8 +450,8 @@ def say(d, memory, heard, ask=gemini, pause=4.5, save=lambda: None):
             due.setdefault(m["k"], (xs[0], h))
     row = lambda k: {"id": k, "title": due[k][0]["title"], "original_title": due[k][0].get("original_title") or "",
                      "story": (due[k][0].get("overview") or "")[:400], "language": due[k][1]["l"], "lines": [t for _, _, t in due[k][1]["t"]]}
-    left, calls, n, alone = list(due), 0, 0, set()
-    while left and calls < MAX_CALLS:
+    left, calls, n, alone, end = list(due), 0, 0, set(), time.time() + minutes * 60
+    while left and calls < MAX_CALLS and time.time() < end:
         some = [k for k in left if k not in alone][:AT_ONCE] or left[:1]
         if calls:
             time.sleep(pause)
@@ -512,7 +512,7 @@ def main(what="", *more):
         for f in more:
             heard.update({k: h for k, h in load(f).items() if (heard.get(k) or {}).get("v") != EAR})
     elif what == "say":
-        say(d, memory, heard, save=keep)
+        say(d, memory, heard, float(more[0]) if more else 20, save=keep)
     settle(d, memory, heard, words)
     for path, o in ((MEMORY, memory), (HEARD, heard), (WORDS, words), (PICK, d)):
         write(path, o)
