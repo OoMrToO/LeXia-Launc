@@ -216,20 +216,5 @@ class PolishTest(unittest.TestCase):
         self.assertEqual([], facts.mend(d, TODAY))
 
 
-class TrailersTest(unittest.TestCase):
-    def test_only_what_is_in_turkish_and_sharp_plays_in_lexias_own_player(self):
-        # 29 Aralık: an original one with nothing to read, or with a machine's broken words, stood before the film's YouTube trailer.
-        d = {"picks": [{"title": "Yapay", "dm": [{"k": "xb5h3dy", "n": "Orijinal fragman"}], "apple_sub": {"u": "a", "w": 1920, "s": 1, "l": ""},
-                        "similar": [{"title": "Dune", "dm": [{"k": "xaaaaa1", "n": "Türkçe dublaj fragman"}, {"k": "xaaaaa2", "n": "Orijinal fragman"}]}]}],
-             "soon": [{"title": "Küçük", "apple": {"u": "a", "w": 1280}}, {"title": "Tamam", "apple": {"u": "a", "w": 1912}, "apple_sub": {"u": "b", "w": 3840, "s": 1, "l": "en"}}]}
-        self.assertEqual(4, facts.trailers(d))
-        self.assertEqual([], d["picks"][0]["dm"])
-        self.assertNotIn("apple_sub", d["picks"][0])
-        self.assertEqual(["xaaaaa1"], [t["k"] for t in d["picks"][0]["similar"][0]["dm"]])
-        self.assertNotIn("apple", d["soon"][0])
-        self.assertEqual({"title", "apple", "apple_sub"}, set(d["soon"][1]))
-        self.assertEqual(0, facts.trailers(d))
-
-
 if __name__ == "__main__":
     unittest.main()

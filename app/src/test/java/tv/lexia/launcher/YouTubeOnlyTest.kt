@@ -32,32 +32,30 @@ class YouTubeOnlyTest {
 
     /** As on the TV: YouTube gives no direct streams. */
     @Before fun ready() {
+        // A page tested before may have left the light looks on: nothing is made ready then.
+        Fx.lite = false; Fx.slowOnly = false
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
-        AppleTrailers.clearForTests()
-        DailyTrailers.clearForTests(asking = true)
         OwnTrailers.clearForTests()
         StreailerTrailers.clearForTests()
         StreailerTrailers.fetch = { null }
         EpisodeTrailers.load(JSONObject())
         ReadyTrailer.letGo()
-        OwnTrailers.youTubeOnly = true
     }
 
     @After fun restore() {
         blocked.setLong(YouTubeStreams, 0L)
         ReadyTrailer.letGo()
         EpisodeTrailers.load(JSONObject())
-        DailyTrailers.clearForTests()
-        AppleTrailers.clearForTests()
+        OwnTrailers.clearForTests()
     }
 
     /** As a film kept in Listem, or the list of the day before, still has them. */
-    private fun json(dm: Boolean = true) = JSONObject()
+    private fun json() = JSONObject()
         .put("title", "Saplantı").put("original_title", "Obsession").put("year", "2026").put("id", 744).put("type", "movie").put("trailer", "abcdefghijk")
         .put("countries", JSONArray(listOf("US")))
         .put("trailers", JSONArray().put(JSONObject().put("k", "abcdefghijk").put("n", "Orijinal fragman")))
         .put("apple", JSONObject().put("u", "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=TR&a=1&id=2").put("w", 1912))
-        .also { if (dm) it.put("dm", JSONArray().put(JSONObject().put("k", "xaaaaa1").put("n", DailyTrailers.SUB))) }
+        .put("dm", JSONArray().put(JSONObject().put("k", "xaaaaa1").put("n", OwnTrailers.SUB)))
 
     @Test fun whatIsStillWrittenOfTheOthersIsPassedOver() {
         val p = Pick.from(json())
@@ -65,15 +63,6 @@ class YouTubeOnlyTest {
         assertEquals("abcdefghijk", p.homeTrailer)
         assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
         assertFalse("not kept with the film any more", p.toJson().has("apple"))
-    }
-
-    @Test fun nobodyElseIsAskedForAFilmOutsideTheList() {
-        val asked = ArrayList<String>()
-        DailyTrailers.fetch = { asked.add(it); null }
-        val p = Pick.from(json(dm = false))
-        assertTrue(DailyTrailers.known(p))
-        DailyTrailers.lookup(p)
-        assertEquals(emptyList<String>(), asked)
     }
 
     @Test fun aComingEpisodesComesFromYouTubeOrItsChannel() {
@@ -85,6 +74,25 @@ class YouTubeOnlyTest {
             return all.getValue(9).play
         }
         assertEquals("abcdefghijk", play(""))
+    }
+
+    /** 29 Aralık ("FROM", "Lioness"): closed to Türkiye, tried again at every opening before the film's other one came. */
+    @Test fun aYouTubeVideoThatIsClosedHereIsPassedOverTheNextTime() {
+        val p = Pick.from(json().put("trailers", JSONArray().put(JSONObject().put("k", "abcdefghijk").put("n", "Orijinal fragman")).put(JSONObject().put("k", "lmnopqrstuv").put("n", OwnTrailers.SUB))))
+        assertEquals("lmnopqrstuv", TrailerActivity.bestTrailer(p))
+        assertEquals("abcdefghijk", p.homeTrailer)
+        // Its player had a bad moment: nothing is held against it.
+        OwnTrailers.refused("lmnopqrstuv", "5")
+        assertEquals("lmnopqrstuv", TrailerActivity.bestTrailer(p))
+        OwnTrailers.refused("lmnopqrstuv", "150")
+        assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
+        // With nothing better it is tried all the same.
+        OwnTrailers.refused("abcdefghijk", "100")
+        assertEquals("abcdefghijk", TrailerActivity.bestTrailer(p))
+        assertEquals("lmnopqrstuv", StreailerTrailers.spare(p, setOf("abcdefghijk")))
+        OwnTrailers.clearForTests()
+        OwnTrailers.refused("abcdefghijk", "101")
+        assertEquals("lmnopqrstuv", p.homeTrailer)
     }
 
     // ---------- YouTube's page made ready ----------

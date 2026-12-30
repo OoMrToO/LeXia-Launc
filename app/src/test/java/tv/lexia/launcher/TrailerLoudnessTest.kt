@@ -56,25 +56,23 @@ class TrailerLoudnessTest {
         assertEquals(HeroTrailer.loud(null) * 0.5f, HeroTrailer.loud(loud), 0.001f)
     }
 
-    /** 29 Aralık ("Eşit ses"): Apple's came 7 dB quieter than the others. */
-    @Test fun lexiasOwnAreEvenedOutByWhatTheListSays() {
-        val apple = "https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/playlist.m3u8?cc=TR&a=77&id=1"
-        fun one(address: String) = TrailerSource(address, null, true, "ua", emptyList(), 0)
-        TrailerLoudness.load(JSONObject().put("loud", JSONObject().put("77", -24.2).put("xaaaaa1", -10.0).put("https://kanal/a.mp4", -16.0)
-            .put("88", -45.0).put("99", "x").put("66", 3)))
+    /** 29 Aralık ("Eşit ses"). */
+    @Test fun theChannelsOwnAreEvenedOutByWhatTheListSays() {
+        fun one(name: String) = TrailerSource("https://kanal/$name.mp4", null, false, "ua", emptyList(), 0)
+        TrailerLoudness.load(JSONObject().put("loud", JSONObject().put("https://kanal/low.mp4", -24.2).put("https://kanal/loud.mp4", -10.0).put("https://kanal/a.mp4", -16.0)
+            .put("https://kanal/still.mp4", -45.0).put("https://kanal/x.mp4", "x").put("https://kanal/3.mp4", 3)))
         try {
-            assertEquals(8, TrailerLoudness.told("LXA00000744", one(apple)).lift)
-            assertEquals(1f, TrailerLoudness.told("LXA00000744", one(apple)).level, 0f)
-            val loud = TrailerLoudness.told("LXD_xaaaaa1", one("https://cdn/1.m3u8"))
-            assertEquals(0, loud.lift)
-            assertEquals(0.501f, loud.level, 0.005f)
-            assertEquals(one("https://kanal/a.mp4"), TrailerLoudness.told("LXC00000000", one("https://kanal/a.mp4")))
+            assertEquals(8, TrailerLoudness.told(one("low")).lift)
+            assertEquals(1f, TrailerLoudness.told(one("low")).level, 0f)
+            assertEquals(0, TrailerLoudness.told(one("loud")).lift)
+            assertEquals(0.501f, TrailerLoudness.told(one("loud")).level, 0.005f)
+            assertEquals(one("a"), TrailerLoudness.told(one("a")))
             // Hardly to be heard at all: no more than this.
-            assertEquals(10, TrailerLoudness.told("LXA00000744", one(apple.replace("a=77", "a=88"))).lift)
-            for (n in listOf("99", "66", "55")) assertEquals(one(apple.replace("a=77", "a=$n")), TrailerLoudness.told("LXA00000744", one(apple.replace("a=77", "a=$n"))))
+            assertEquals(10, TrailerLoudness.told(one("still")).lift)
+            for (n in listOf("x", "3", "unknown")) assertEquals(one(n), TrailerLoudness.told(one(n)))
             // The next list says nothing of it: nothing is kept.
             TrailerLoudness.load(JSONObject().put("loud", JSONObject().put("1", -16)))
-            assertEquals(0, TrailerLoudness.told("LXA00000744", one(apple)).lift)
+            assertEquals(0, TrailerLoudness.told(one("low")).lift)
         } finally {
             TrailerLoudness.clearForTests()
         }

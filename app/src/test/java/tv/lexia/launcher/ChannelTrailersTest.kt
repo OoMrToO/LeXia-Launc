@@ -22,8 +22,6 @@ class ChannelTrailersTest {
 
     @Before fun ready() {
         ChannelTrailers.clearForTests()
-        DailyTrailers.clearForTests()
-        AppleTrailers.clearForTests()
     }
 
     @After fun restore() {

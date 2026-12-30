@@ -80,9 +80,8 @@ jobs:
           git add pick.json platform_seen.json
           git add ai.json ai_cache.json 2>/dev/null || true
           git add names.json 2>/dev/null || true
-          git add film_trailers.json apple_trailers.json 2>/dev/null || true
-          git add trailer_ends.json 2>/dev/null || true
-          git add trailer_words.json trailer_loudness.json 2>/dev/null || true
+          git add film_trailers.json 2>/dev/null || true
+          git add trailer_loudness.json 2>/dev/null || true
           git commit -m "Günlük öneri" || echo "değişiklik yok"
           # Another job (a build) may have pushed meanwhile.
           # Where it wrote the same file (a trailer that came meanwhile, trailers.yml) the day's list goes ahead.

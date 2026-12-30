@@ -213,29 +213,6 @@ def mend(d, today):
     return told
 
 
-# What a trailer of LeXia's own player may be called: it is sure to be in Turkish (kullanıcı, 29 Aralık).
-SURE = {"Türkçe dublaj fragman", "Türkçe altyazılı fragman", "Fragman"}
-
-
-def trailers(o):
-    """Takes off every title in [o] a trailer of LeXia's own player that is not in Turkish and has nothing to read, or is under
-    1080p: the title's YouTube one plays then. How many."""
-    if isinstance(o, list):
-        return sum(trailers(v) for v in o)
-    if not isinstance(o, dict):
-        return 0
-    n = 0
-    if isinstance(o.get("dm"), list):
-        good = [t for t in o["dm"] if isinstance(t, dict) and t.get("n") in SURE]
-        n, o["dm"] = len(o["dm"]) - len(good), good
-    for field in ("apple", "apple_sub"):
-        t = o.get(field)
-        if isinstance(t, dict) and ((t.get("w") or 0) < 1800 or field == "apple_sub" and not t.get("l")):
-            del o[field]
-            n += 1
-    return n + sum(trailers(v) for v in o.values())
-
-
 def broken(new, old, told):
     """Why the day's list is not fit to go out, or "": a main row lost half of itself against [old] (a source did
     not answer), or one title in ten was wrong (something changed under the rules)."""
@@ -265,9 +242,6 @@ def main(before):
     if new:
         polish(new, new["date"])
         told = mend(new, new["date"])
-        off = trailers(new)
-        if off:
-            print(f"{off} fragman listeden çıktı: Türkçesi kesin değil ya da net değil")
     for line in told:
         print("Düzeltildi:", line)
     why = broken(new, old, told) if new else "liste okunamadı"

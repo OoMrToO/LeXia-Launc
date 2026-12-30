@@ -351,7 +351,6 @@ internal class HeroTrailer(
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (mine == token) {
-                    OwnTrailers.played(current)
                     texture.animate().alpha(1f).setDuration(1400).withEndAction { if (mine == token) cover(true) }.start()
                     show(true)
                     if (sound && withSound && !soundOnKey) stage.postDelayed(soundUp, SOUND_AFTER_MS)
@@ -370,7 +369,6 @@ internal class HeroTrailer(
                 // instead of the next film coming before it ended (TV, 17 Aralık).
                 if (texture.alpha > 0f && resumed < 2 && current.isNotBlank()) {
                     resumed++
-                    DailyTrailers.forget(current)
                     val at = exo.currentPosition.coerceAtLeast(1L)
                     begin(current, at)
                     return

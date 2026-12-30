@@ -46,8 +46,8 @@ internal object TrailerWatch {
     fun film(p: Pick, video: String, name: String): Pick {
         val low = name.lowercase(java.util.Locale("tr", "TR"))
         val label = p.trailers.firstOrNull { it.key == video }?.label ?: when {
-            "altyaz" in low -> DailyTrailers.SUB
-            "dublaj" in low -> DailyTrailers.DUB
+            "altyaz" in low -> OwnTrailers.SUB
+            "dublaj" in low -> OwnTrailers.DUB
             else -> "Yeni fragman"
         }
         val all = ArrayList<Video>()
