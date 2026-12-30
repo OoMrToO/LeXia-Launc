@@ -34,9 +34,18 @@ GOOD, UPRIGHT, CLOSED, GONE = 0, 1, 2, 3
 # Searches a day, seconds between them, and days until a film without one is asked about again; days it holds whether a video
 # is open in Türkiye.
 A_DAY, PAUSE, AGAIN, OPEN = 20, 3, 14, 30
-# Trailers with nothing to read, and the same film's with words LeXia can put into Turkish. Seen in YouTube's own player on
-# 29 Aralık (23 of the day's 198 had none, these four had such another); it tells that to no server, so they stand here.
-READ = {"iFN9DouWuYY": "lmojk6mH6yw", "nufP15iN4GE": "HVCAewLf6e8", "MXmGxRfC014": "ymTlXvI9AEU", "9KEDnfuXOVA": "FG0H1JJLBeo"}
+# Trailers with nothing to read or small on YouTube, and the same film's in 1080p with words LeXia can put into Turkish, from
+# an official page. Seen in YouTube's own player on 29 and 30 Aralık; it tells that to no server, so they stand here.
+BETTER = {
+    "iFN9DouWuYY": "lmojk6mH6yw", "nufP15iN4GE": "HVCAewLf6e8", "MXmGxRfC014": "ymTlXvI9AEU", "9KEDnfuXOVA": "FG0H1JJLBeo",
+    "Wb9um_4j2tM": "jEDaVHmw7r4", "dzdpqRGA1qc": "jEDaVHmw7r4",  # Evde Tek Başına: a deleted one, one without words
+    "i_vrlpWB4Vo": "_JIXxo8qUn0",  # Ida
+    "oWJJGXvL7PM": "3F0XwZex1jQ",  # Bu Kız Beni Aşar
+    "IuvjuVv30rI": "dVJxMUqCUxs",  # Just Mercy
+    "WQkHA3fHk_0": "ndt_ggpwReE",  # Anomalisa
+    "GJ1jrCnm-t8": "EPaoHkV0dYw",  # Chainsaw Man: Reze Arc
+    "YWlCCVnZ4bo": "WvAy9C-bipY",  # Nürnberg
+}
 
 # Turkish titles without a trailer: searches a day, days until one is asked about again.
 OURS_A_DAY, OURS_AGAIN = 10, 4
@@ -47,6 +56,12 @@ SEEN = {
     "tv:86725": ("PqS4i00_dFA", "Türkçe kısa tanıtım"),      # Çok Güzel Hareketler 2: "9.Sezon Teaser" (Çok Güzel Hareketler)
     "movie:1320408": ("TYk_QJc0slg", "Türkçe fragman"),      # Gecenin Kıyısı: "14 Mart'ta Sinemalarda!" (Liman Film)
     "movie:1552317": ("JsVLY3GELNs", "Türkçe fragman"),      # İnziva: "İnziva Fragman | Biletinial"; MUBI's own is upright
+    # Their only trailer was deleted or closed to other apps (30 Aralık gecesi).
+    "tv:50666": ("Ds3WUraKaVA", "Türkçe kısa tanıtım"),      # Seksenler: "Seksenler yakında TRT1'de." (TRT 1)
+    "tv:306118": ("4Z3EAQV5-HQ", "Türkçe fragman"),          # Arafta: "1. Bölüm 1. Fragmanı" (its own page; Kanal 7's are closed)
+    "tv:309328": ("0_wGcmuP8yE", "Türkçe kısa tanıtım"),     # Yeraltı: "İlk Bölümüyle Çok Yakında NOW'da!" (NOW)
+    "tv:292710": ("QMNMXbLWZ7k", "Türkçe fragman"),          # Arda ile Omuz Omuza: "Yeni Sezon Fragmanı" (Kanal D)
+    "tv:116799": ("fmlFnI68h_4", "Türkçe fragman"),          # Güneşin Karanlığında: "4. Sezon | Resmi Fragman" (Netflix Türkiye)
     # Not Turkish, and whether they have words to read could not be seen from here: put in all the same (kullanıcı: "Koy").
     "movie:3536": ("aFdmp8ZIDGM", "Orijinal fragman"),       # U-571 (Rotten Tomatoes Classic Trailers)
     "movie:1620334": ("YE2uj75-3bs", "Orijinal fragman"),    # İntikam Planı: "Zemsta" (Netflix Polska)
@@ -136,10 +151,6 @@ def order(d, look=look, here=here, memory=None, today=None):
     changed = {}
     for x in all_of:
         if known[x["trailer"]] == GOOD:
-            other = READ.get(x["trailer"])
-            if any(t["k"] == other for t in x["trailers"]):
-                x["trailers"] = pick.numbered(sorted((dict(t) for t in x["trailers"]), key=lambda t: t["k"] != other))
-                x["trailer"] = changed[x["title"]] = other
             continue
         best = sorted(x["trailers"], key=lambda t: known[t["k"]])
         if known[best[0]["k"]] < known[x["trailer"]]:
@@ -147,6 +158,37 @@ def order(d, look=look, here=here, memory=None, today=None):
             x["trailer"] = best[0]["k"]
             changed[x["title"]] = best[0]["k"]
     return changed
+
+
+def better(d, look=look):
+    """Puts the [BETTER] one first where the list opens with the other; {title: its video}. "better" tells the TV of all of
+    them that still play: a film found by searching is in no list ("Evde Tek Başına")."""
+    d["better"] = {k: v for k, v in BETTER.items() if look(v) == GOOD}
+    changed = {}
+    for x in titles(d):
+        other = d["better"].get(x["trailer"])
+        if other:
+            own = next((dict(t) for t in x["trailers"] if t["k"] == other), {"k": other, "n": "Orijinal fragman"})
+            x["trailers"] = pick.numbered([own] + [dict(t) for t in x["trailers"] if t["k"] != other][:3])
+            x["trailer"] = changed[x["title"]] = other
+    return changed
+
+
+def dead(d, look=look):
+    """Takes the trailers off the titles whose every one is deleted or closed to other apps; their names. They are looked
+    for then like the ones that never had any ([fill_ours]), and the TV asks by itself for what is not found."""
+    all_of = list(titles(d))
+    keys = sorted({t["k"] for x in all_of for t in x["trailers"]} | {x["trailer"] for x in all_of})
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        shut = {k for k, how in zip(keys, pool.map(look, keys)) if how in (CLOSED, GONE)}
+    if len(shut) * 10 > max(len(keys), 60):
+        return []
+    names = set()
+    for x in all_of:
+        if x["trailer"] in shut and all(t["k"] in shut for t in x["trailers"]):
+            x["trailer"], x["trailers"] = "", []
+            names.add(x["title"])
+    return sorted(names)
 
 
 def sweep(d, look=look):
@@ -187,7 +229,7 @@ def rename(d, called=None):
 
 # "Türkçe Altyazılı Fragman", "Resmi Dublajlı Teaser", "2. Fragman", "18 Aralık'ta Sinemalarda": all but the film's name.
 KIND = re.compile(r"\b(?:t[üu]rk[çc]e|dublaj(?:l[ıi])?|alt\s?yaz[ıi](?:l[ıi])?|resm[iî]|official|yeni|ilk|ana|final|son|k[ıi]sa|[1-9]\s*\."
-                  r"|fragman[ıi]?|trailer|teaser|tan[ıi]t[ıi]m[ıi]?|hd|4k|tr|imax|filmi)(?!\w)|[\"“”.,!]")
+                  r"|fragman[ıi]?|trailer|teaser|tan[ıi]t[ıi]m[ıi]?|hd|4k|tr|imax|filmi|[1-9]\d?\s*\.\s*sezon|sezon)(?!\w)|[\"“”.,!]")
 YEARS = re.compile(r"(\d+)\s*(saniye|dakika|saat|gün|hafta|ay|yıl)\s+önce")
 TURKISH = re.compile(r"fragman|dublaj|alt\s?yaz[ıi]")
 
@@ -220,7 +262,8 @@ def turkish(film, answer, year_now):
         if not kind or not et.ID.match(video) or ago is None or not et.all_official("", et.text(v, "ownerText")):
             continue
         year = int(film.get("year") or 0)
-        if year and not year - 2 <= year_now - ago <= year + 2:
+        # A series goes on: a later season's is its own too.
+        if year and (year_now - ago < year - 2 or film.get("type") != "tv" and year_now - ago > year + 2):
             continue
         out.append({"k": video, "n": kind})
     rank = ("Türkçe dublaj fragman", "Türkçe altyazılı fragman", "Türkçe fragman")
@@ -233,15 +276,15 @@ def ask(q):
 
 
 def fill(d, today, memory, search=ask, look=look):
-    """Puts a Turkish trailer first for the films TMDB has none of; {title: its kind}. The others stay behind it.
+    """Puts a Turkish trailer first for the films and series TMDB has none of; {title: its kind}. The others stay behind it.
 
-    [memory] ({film id: {"day", "k", "n"}}, film_trailers.json) keeps what was found, and when nothing was: YouTube
+    [memory] ({film id, or "tv:" and the series': {"day", "k", "n"}}, film_trailers.json) keeps what was found, and when nothing was: YouTube
     shuts out who asks a hundred at once (28 Aralık), so only [A_DAY] films a day, one by one, the never asked first,
     and none after a refusal."""
     films = {}
     for x in titles(d):
-        if x.get("type") == "movie" and "TR" not in (x.get("countries") or []) and not any(t["n"].startswith("Türkçe") for t in x["trailers"]):
-            films.setdefault(str(x.get("id")), []).append(x)
+        if "TR" not in (x.get("countries") or []) and not any(t["n"].startswith("Türkçe") for t in x["trailers"]):
+            films.setdefault(("tv:" if x.get("type") == "tv" else "") + str(x.get("id")), []).append(x)
     old = (today - datetime.timedelta(days=AGAIN)).isoformat()
     due = sorted((i for i in films if not memory.get(i, {}).get("k") and memory.get(i, {}).get("day", "") < old),
                  key=lambda i: memory.get(i, {}).get("day", ""))
@@ -249,7 +292,8 @@ def fill(d, today, memory, search=ask, look=look):
     for i in due[:A_DAY]:
         x = films[i][0]
         try:
-            found = turkish(x, search(f'{x["title"]} {x.get("year") or ""} türkçe fragman'), today.year)
+            when = "" if x.get("type") == "tv" else f'{x.get("year") or ""} '
+            found = turkish(x, search(f'{x["title"]} {when}türkçe fragman'), today.year)
         except Exception as e:
             print("  arama durdu:", x["title"], str(e)[:60])
             break
@@ -346,9 +390,11 @@ def main():
             memory = json.load(f)
     except (OSError, ValueError):
         memory = {}
+    print("Fragmanı ölü olan:", ", ".join(dead(d)) or "yok")
     filled = fill(d, datetime.date.today(), memory)
     filled = {**filled, **fill_ours(d, datetime.date.today(), memory)}
     changed = order(d, memory=memory)
+    changed.update(better(d))
     with open(MEMORY, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{len(changed)} yapımın ana fragmanı değişti", *(f"  {t}: {k}" for t, k in changed.items()), sep="\n")
@@ -356,9 +402,8 @@ def main():
     print(f"{swept} fragman artık YouTube'da yok")
     renamed = rename(d)
     print(f"{renamed} Türkçe fragmanın altyazılı ya da dublajlı olduğu yazıldı")
-    if changed or filled or swept or renamed:
-        with open(PICK, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+    with open(PICK, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
 
 
 if __name__ == "__main__":

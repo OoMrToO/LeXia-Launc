@@ -2,6 +2,7 @@ package tv.lexia.launcher
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,7 +91,7 @@ class StreailerTrailersTest {
             // Turkish distributors, platforms and channels as YouTube writes them, and the two the user asked for.
             "WarnerBrosTurkey", "Sony Filmleri Türkiye", "Özen Film", "CGV MARS DAĞITIM", "Beşiktaş Kültür Merkezi (BKM)",
             "tabii resmi", "EXXEN", "GAİN", "TODTR", "TRT 1", "atv", "KanalD", "Show TV", "STAR TV", "NOW", "TV8",
-            "Box Office Türkiye", "Biletinial Fragman", "CJ ENM Turkiye", "Fabula Films", "CalinosFilms", "TAFF Pictures",
+            "Box Office Türkiye", "Biletinial Fragman", "Beyazperde", "CJ ENM Turkiye", "Fabula Films", "CalinosFilms", "TAFF Pictures",
             "Avşar Film", "Poll Production", "NuLook Production", "Sugarworkz", "Böcek Films", "Ay Yapım", "Medyapım",
             "OGM Pictures", "MF Yapım", "Süreç Film", "TİMSBİ Productions", "TRT Sinema", "TRT 2", "TRT Belgesel", "TRT Çocuk",
             "Kanal 7", "FX Türkiye", "SinemaTV", "puhutv", "Digiturk", "tivibu", "United International Pictures",
@@ -175,6 +176,27 @@ class StreailerTrailersTest {
         answer = stream("🎬 Trailer", "Başlangıç", "AAAAAAAAAA1")
         val p = film(Video("CCCCCCCCCC3", "Orijinal fragman"))
         assertEquals("AAAAAAAAAA1", StreailerTrailers.choose(p, StreailerTrailers.lookup(p)))
+    }
+
+    /**
+     * "Evde Tek Başına" (30 Aralık): the add-on's Turkish one is deleted and the film's other says nothing that could be
+     * translated; the day's list knows one with words for both. When that does not play, the film's own do as before.
+     */
+    @Test fun oneWithWordsPlaysInPlaceOfOneWithout() {
+        val p = film(Video("dzdpqRGA1qc", "Orijinal fragman"))
+        try {
+            OwnTrailers.load(JSONObject("""{"better":{"dzdpqRGA1qc":"jEDaVHmw7r4","Wb9um_4j2tM":"jEDaVHmw7r4","kisa":"x"}}"""))
+            assertEquals("jEDaVHmw7r4", StreailerTrailers.choose(p, null))
+            answer = stream("🎬 Trailer", "Evde Tek Başına", "Wb9um_4j2tM")
+            assertEquals("jEDaVHmw7r4", StreailerTrailers.choose(p, StreailerTrailers.lookup(p)))
+            assertEquals("jEDaVHmw7r4", p.homeTrailer)
+            assertEquals("dzdpqRGA1qc", StreailerTrailers.choose(p, null, setOf("jEDaVHmw7r4")))
+            // A day's list that knows none any more.
+            OwnTrailers.load(JSONObject("""{"better":{}}"""))
+            assertEquals("Wb9um_4j2tM", StreailerTrailers.choose(p, StreailerTrailers.lookup(p)))
+        } finally {
+            OwnTrailers.clearForTests()
+        }
     }
 
     @Test fun englishFromTheAddonOnlyWhenTheFilmHasNone() {

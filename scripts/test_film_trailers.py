@@ -73,10 +73,19 @@ class FilmTrailersTest(unittest.TestCase):
 
     def test_one_with_nothing_to_read_gives_way_to_the_same_films_with_words(self):
         d = {"picks": [film("In the Grey", ("nufP15iN4GE", "Orijinal fragman"), ("HVCAewLf6e8", "Orijinal kısa tanıtım")),
-                       film("Başka", ("9KEDnfuXOVA", "Orijinal fragman"))]}
-        self.assertEqual({"In the Grey": "HVCAewLf6e8"}, ft.order(d, self.look, lambda v: True))
-        self.assertEqual(["HVCAewLf6e8", "nufP15iN4GE"], [t["k"] for t in d["picks"][0]["trailers"]])
-        self.assertEqual("9KEDnfuXOVA", d["picks"][1]["trailer"])
+                       film("Başka", ("baskaaaaaaa", "Orijinal fragman"))]}
+        self.assertEqual({"In the Grey": "HVCAewLf6e8"}, ft.better(d, self.look))
+        self.assertEqual([("HVCAewLf6e8", "Orijinal kısa tanıtım"), ("nufP15iN4GE", "Orijinal fragman")], [(t["k"], t["n"]) for t in d["picks"][0]["trailers"]])
+        self.assertEqual("baskaaaaaaa", d["picks"][1]["trailer"])
+        self.assertEqual("jEDaVHmw7r4", d["better"]["Wb9um_4j2tM"], "Evde Tek Başına is in no list: the TV is told")
+
+    def test_a_small_one_gives_way_to_one_tmdb_does_not_have(self):
+        """30 Aralık ("kalite düşmesin"): the list's only one of this film is 720p on YouTube."""
+        self.LOOKS = {**self.LOOKS, "jEDaVHmw7r4": ft.GONE}
+        d = {"picks": [film("Bu Kız Beni Aşar", ("oWJJGXvL7PM", "Orijinal fragman"))]}
+        self.assertEqual({"Bu Kız Beni Aşar": "3F0XwZex1jQ"}, ft.better(d, self.look))
+        self.assertEqual([("3F0XwZex1jQ", "Orijinal fragman (1)"), ("oWJJGXvL7PM", "Orijinal fragman (2)")], [(t["k"], t["n"]) for t in d["picks"][0]["trailers"]])
+        self.assertFalse(set(d["better"]) & {"dzdpqRGA1qc", "Wb9um_4j2tM"}, "one that is gone is not told of")
 
     def test_what_is_gone_from_youtube_is_offered_no_more(self):
         """29 Aralık: Tarot's list had two deleted ones behind its trailer."""
@@ -90,6 +99,21 @@ class FilmTrailersTest(unittest.TestCase):
         self.assertEqual([{"k": "tarot1aaaaa", "n": "Türkçe altyazılı fragman"}], d["picks"][0]["trailers"])
         # Its only one: the TV looks for another by itself. One closed to other apps may play in LeXia's own player.
         self.assertEqual(("ZEtW1VQW9Vc", 1, 2), (d["picks"][1]["trailer"], len(d["picks"][1]["trailers"]), len(d["picks"][2]["trailers"])))
+
+    def test_a_title_whose_every_trailer_is_dead_is_one_without(self):
+        """30 Aralık (kullanıcı: "bir sorun eksik kalmasın"): "Seksenler" and four more had one trailer, deleted or closed to
+        other apps. It counted as theirs, so none was looked for, and "Fragman" opened nothing."""
+        looks = {"ZEtW1VQW9Vc": ft.GONE, "wx_jIrlEKjY": ft.CLOSED, "tarot2aaaaa": ft.GONE}
+        look = lambda v: looks.get(v, ft.GOOD)
+        d = {"picks": [film("Seksenler", ("ZEtW1VQW9Vc", "Türkçe fragman")), film("Arda", ("wx_jIrlEKjY", "Türkçe fragman")),
+                       film("Tarot", ("tarot1aaaaa", "Türkçe fragman (1)"), ("tarot2aaaaa", "Türkçe fragman (2)"))]
+             + [film(f"Film {i}", (f"film{i:07}", "Orijinal fragman")) for i in range(60)]}
+        self.assertEqual(["Arda", "Seksenler"], ft.dead(d, look))
+        self.assertEqual([("", []), ("", [])], [(x["trailer"], x["trailers"]) for x in d["picks"][:2]])
+        self.assertEqual("tarot1aaaaa", d["picks"][2]["trailer"])
+        refused = {"picks": [film(f"Film {i}", (f"film{i:07}", "Fragman")) for i in range(60)]}
+        self.assertEqual([], ft.dead(refused, lambda v: ft.GONE), "YouTube shutting this job out is not films' trailers going")
+        self.assertEqual("film0000000", refused["picks"][0]["trailer"])
 
     def test_youtubes_own_name_says_what_tmdbs_leaves_out(self):
         """30 Aralık: "Dexter: Resurrection" stood as "Türkçe fragman", which the TV offers as dubbed; its name on YouTube says "Türkçe Altyazılı"."""
@@ -189,6 +213,29 @@ class TurkishTrailerTest(unittest.TestCase):
         closed = {"picks": [copy.deepcopy(self.DUNE)]}
         ft.fill(closed, TODAY, {}, lambda q: a, lambda v: ft.CLOSED)
         self.assertEqual("originalaaa", closed["picks"][0]["trailer"])
+
+    def test_a_foreign_series_is_looked_for_too(self):
+        """30 Aralık ("o listeyi yine kullanalım"): only films were, and 59 series stood without a Turkish one. A later season's is new."""
+        import copy
+        asked = []
+        loot = {"type": "tv", "id": 1, "title": "Worth", "year": 2022, "countries": ["US"], "trailer": "originalaaa", "trailers": [{"k": "originalaaa", "n": "Orijinal fragman"}]}
+
+        def search(q):
+            asked.append(q)
+            return answer(("Fragman Dünyası", "Worth | Altyazılı Fragman", "1 yıl önce", "fanaaaaaaaa"), ("Apple TV Türkiye", "Worth: 3. Sezon | Resmi Fragman", "1 yıl önce", "seasonaaaaa"),
+                          ("Apple TV Türkiye", "Worth | Resmi Fragman", "8 yıl önce", "anotheraaaa"))
+        d, memory = {"picks": [copy.deepcopy(loot), copy.deepcopy(self.DUNE)]}, {}
+        ft.fill(d, TODAY, memory, search, lambda v: ft.GOOD)
+        self.assertEqual("seasonaaaaa", d["picks"][0]["trailer"])
+        self.assertEqual("originalaaa", d["picks"][1]["trailer"], "the film has the same number, not the same memory")
+        self.assertEqual({"tv:1", "1"}, set(memory))
+        self.assertIn("Worth türkçe fragman", asked)
+
+    def test_beyazperdes_page_is_official(self):
+        for page in ("Beyazperde", "Box Office Türkiye", "Biletinial Fragman", "UIP Türkiye"):
+            self.assertTrue(ft.et.all_official("", page), page)
+        for page in ("Eski Fragman Evreni", "Rotten Tomatoes Trailers"):
+            self.assertFalse(ft.et.all_official("", page), page)
 
     def test_one_that_has_a_turkish_one_is_not_searched(self):
         def search(q):
