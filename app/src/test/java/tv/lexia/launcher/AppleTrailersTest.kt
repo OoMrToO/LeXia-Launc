@@ -141,20 +141,23 @@ class AppleTrailersTest {
     @Test fun onTheTrailersPageYouTubesIsReadyBehindItAndTakesOverAfterThreeSeconds() {
         val p = unanswered()
         TrailerActivity::class.java.getDeclaredField("pendingFilms").apply { isAccessible = true }.set(null, listOf(p))
+        val t0 = android.os.SystemClock.uptimeMillis()
+        // Opening the page moves the test's clock already.
+        fun at(ms: Long) = pass(maxOf(1L, t0 + ms - android.os.SystemClock.uptimeMillis()))
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val screen = Robolectric.buildActivity(TrailerActivity::class.java, android.content.Intent(app, TrailerActivity::class.java).putExtra("id", p.trailer).putExtra("title", p.title)).setup()
         val page = screen.get()
         fun its(name: String): Any? = TrailerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(page)
-        settle()
         assertEquals("LXA00000744", its("id"))
-        assertEquals(true, its("nativeMode"))
-        pass(1_000)
+        at(1_200)
         val web = its("web") as WebView
-        assertEquals(true, its("webHeld"))
-        pass(3_000)
+        assertEquals("made ready, not playing", true, its("webHeld"))
+        assertEquals("LXA00000744", its("id"))
+        at(4_000)
         settle()
         assertEquals("lmnopqrstuv", its("id"))
         assertEquals(false, its("nativeMode"))
+        assertEquals(web, its("web"))
         assertTrue("play('lmnopqrstuv'" in shadowOf(web).lastEvaluatedJavascript)
         screen.pause().stop().destroy()
     }
