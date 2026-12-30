@@ -42,7 +42,7 @@ internal object EpisodeTrailers {
             val e = a.optJSONObject(i) ?: continue
             val of = e.optJSONObject("of")?.let { Episodes.Next(it.optString("date"), it.optInt("season"), it.optInt("episode")) }
             val t = Found(e.optString("video"), e.optInt("episode"), e.optInt("part", 1), e.optLong("at"), e.optInt("season"), of,
-                e.optString("dm").takeIf { it.isNotEmpty() }?.let { DailyTrailers.key(it) }?.takeIf { DailyTrailers.mine(it) }.orEmpty(),
+                e.optString("dm").takeIf { it.isNotEmpty() && !OwnTrailers.youTubeOnly }?.let { DailyTrailers.key(it) }?.takeIf { DailyTrailers.mine(it) }.orEmpty(),
                 ChannelTrailers.key(e.optString("own")))
             if (t.sharp.isNotEmpty()) DailyTrailers.over(t.sharp, e.optDouble("dm_end", 0.0))
             if (e.optInt("id") > 0 && t.episode > 0 && ID.matches(t.video)) out[e.optInt("id")] = t

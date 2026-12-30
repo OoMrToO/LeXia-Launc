@@ -337,7 +337,7 @@ class Pick(
                         if (k.isEmpty() || !videoLabel.matches(n)) null else Video(k, n)
                     }.distinctBy { it.key }.take(5)
                 }.let { v ->
-                    AppleTrailers.with(kind, x.optInt("id", 0), x.optJSONObject("apple") ?: x.optJSONObject("apple_sub"), v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
+                    AppleTrailers.with(kind, x.optInt("id", 0), (x.optJSONObject("apple") ?: x.optJSONObject("apple_sub")).takeUnless { OwnTrailers.youTubeOnly }, v, strings(x.optJSONArray("countries")).let { c -> c.isNotEmpty() && c.all { it.equals("TR", true) } })
                 },
                 strings(x.optJSONArray("free")).map { it.take(40) }.filter { providerName.matches(it) }.take(3),
                 safe(x.optString("imdb_id"), imdbIdPattern),

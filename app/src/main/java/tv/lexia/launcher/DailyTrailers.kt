@@ -105,7 +105,7 @@ internal object DailyTrailers {
 
     /** What the day's list says of a title ("dm"); null: it does not say. */
     fun tell(kind: String, id: Int, dm: JSONArray?) {
-        if (dm == null || id <= 0) return
+        if (dm == null || id <= 0 || OwnTrailers.youTubeOnly) return
         val videos = (0 until dm.length()).mapNotNull { i ->
             val o = dm.optJSONObject(i) ?: return@mapNotNull null
             val n = o.optString("n")
@@ -130,7 +130,7 @@ internal object DailyTrailers {
     }
 
     /** Nothing more is to be asked about [p] now. */
-    fun known(p: Pick): Boolean = !asks || p.id <= 0 || p.year.toIntOrNull() == null ||
+    fun known(p: Pick): Boolean = !asks || OwnTrailers.youTubeOnly || p.id <= 0 || p.year.toIntOrNull() == null ||
         synchronized(known) { known[slot(p)] }?.let { System.currentTimeMillis() < it.until } == true
 
     /** Asks about [p], unless it is known already; never on the main thread. */
@@ -328,6 +328,7 @@ internal object DailyTrailers {
         }
 
     internal fun clearForTests(asking: Boolean = false) {
+        OwnTrailers.youTubeOnly = false
         asks = asking
         fetch = { null }
         synchronized(known) { known.clear() }
