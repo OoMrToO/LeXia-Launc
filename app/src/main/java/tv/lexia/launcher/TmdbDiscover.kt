@@ -771,6 +771,10 @@ internal object TmdbDiscover {
         return try { Pick.from(p.toJson()) } catch (e: Exception) { p }
     }
 
+    /** What [p] is called in English; null when nobody answers. Slow. */
+    fun englishName(p: Pick): String? =
+        if (p.id <= 0) null else get("${if (p.isSeries) "tv" else "movie"}/${p.id}", emptyMap(), "en-US")?.optString(if (p.isSeries) "name" else "title")
+
     /** The marks of titles kept from before, looked over once ([Logos.putRight]). Slow. */
     internal fun putLogosRight(prefs: Prefs, titles: List<Pick>, going: () -> Boolean) = Logos.putRight(prefs, titles, going = going, ask = ::get)
 

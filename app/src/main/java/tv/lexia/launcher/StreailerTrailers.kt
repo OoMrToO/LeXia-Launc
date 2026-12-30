@@ -41,8 +41,11 @@ internal object StreailerTrailers {
 
     enum class Origin { TMDB_TURKISH, YOUTUBE_SEARCH, TMDB_ENGLISH }
 
-    /** The add-on's trailer for one film. [language] as TrailerActivity reads it: "dub", "sub", "tr", "orig", "". */
-    class Found(val key: String, val origin: Origin, val title: String, val at: Long) {
+    /**
+     * The add-on's trailer for one film. [language] as TrailerActivity reads it: "dub", "sub", "tr", "orig", "".
+     * [english]: the film's name in English, when only by that one it was known ([names]).
+     */
+    class Found(val key: String, val origin: Origin, val title: String, val at: Long, val english: String = "") {
         val language: String get() {
             val t = title.lowercase(TR)
             return when {
@@ -80,6 +83,8 @@ internal object StreailerTrailers {
     @Volatile internal var now: () -> Long = System::currentTimeMillis
     /** A film with TMDB's own trailers (network); replaced in tests. */
     @Volatile internal var complete: (Pick) -> Pick? = { TmdbDiscover.complete(it) }
+    /** What a title is called in English (network), null when nobody answers; replaced in tests. */
+    @Volatile internal var english: (Pick) -> String? = { TmdbDiscover.englishName(it) }
 
     private val http by lazy {
         OkHttpClient.Builder()
@@ -123,7 +128,7 @@ internal object StreailerTrailers {
         val saved = try { disk?.getString(s, null) } catch (_: Exception) { null } ?: return null
         val found = fromSaved(saved)
         // Kept from before 30 Aralık, another film's may be among them ([names]).
-        if (found == null || now() - found.at >= FOUND_LIFE_MS || found.origin == Origin.YOUTUBE_SEARCH && !names(p, found.title)) {
+        if (found == null || now() - found.at >= FOUND_LIFE_MS || found.origin == Origin.YOUTUBE_SEARCH && !names(p, found.title, found.english)) {
             try { disk?.edit()?.remove(s)?.apply() } catch (_: Exception) {}
             return null
         }
@@ -153,9 +158,10 @@ internal object StreailerTrailers {
                 remember(s, null, FAILED_LIFE_MS)
                 return null
             }
-            val found = parse(text, now(), p)
+            var unanswered = false
+            val found = parse(text, now(), p) { englishName(p).also { if (it == null) unanswered = true }.orEmpty() }
             if (found == null) {
-                remember(s, null, EMPTY_LIFE_MS)
+                remember(s, null, if (unanswered) FAILED_LIFE_MS else EMPTY_LIFE_MS)
             } else {
                 remember(s, found, FOUND_LIFE_MS)
                 if (found.origin == Origin.YOUTUBE_SEARCH) noteSearch(found.key, p)
@@ -165,6 +171,13 @@ internal object StreailerTrailers {
         } finally {
             synchronized(asking) { asking.remove(s) }
         }
+    }
+
+    /** [english], waited for no longer than the add-on is: "Fragman" may be waiting for it. */
+    private fun englishName(p: Pick): String? {
+        val asked = java.util.concurrent.FutureTask { english(p) }
+        if (!Perf.fetch("english-${p.key}") { asked.run() }) return null
+        return try { asked.get(WAIT_MS, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
     }
 
     /** Asks for [p] in the background (a film page or the home screen's film), so a trailer opens at once. */
@@ -295,10 +308,16 @@ internal object StreailerTrailers {
         return "turkiye" in n && BRANDS.any { it in n }
     }
 
-    /** A name as it is compared: small letters and digits only, Turkish letters as plain ones. */
-    private fun plain(name: String): String =
-        name.lowercase(TR).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
-            .replace('ç', 'c').replace('ö', 'o').filter { it.isLetterOrDigit() }
+    /** A name as it is compared: small letters and digits only, each without its mark ("Günahkârlar", "Culpa mía"). */
+    private fun plain(name: String): String = buildString {
+        for (c in name.lowercase(TR)) if (c.isLetterOrDigit()) append(if (c == 'ı') 'i' else if (c.code < 128) c else bare(c))
+    }
+
+    /** [c] without the marks on it; a letter made of others (Korean) stays as it is. */
+    private fun bare(c: Char): Char {
+        val parts = java.text.Normalizer.normalize(c.toString(), java.text.Normalizer.Form.NFD)
+        return if (parts.drop(1).all { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }) parts[0] else c
+    }
 
     private val DISTRIBUTORS = listOf(
         "uipturkiye", "tmefilms", "cgvmars", "marsdagitim", "paribucineverse", "birfilm", "chantierfilms",
@@ -350,9 +369,10 @@ internal object StreailerTrailers {
         }
     }
 
-    /** The add-on's answer read defensively: the first stream with a well-formed YouTube key; one the search found only when it is [film]'s. */
-    internal fun parse(text: String, at: Long, film: Pick? = null): Found? = try {
+    /** The add-on's answer read defensively: the first stream with a well-formed YouTube key; one the search found only when it is [film]'s. [english]: its name in English, asked only when it is needed. */
+    internal fun parse(text: String, at: Long, film: Pick? = null, english: () -> String = { "" }): Found? = try {
         val streams = JSONObject(text).optJSONArray("streams")
+        val inEnglish by lazy(LazyThreadSafetyMode.NONE, english)
         var result: Found? = null
         if (streams != null) for (i in 0 until minOf(streams.length(), 10)) {
             val s = streams.optJSONObject(i) ?: continue
@@ -367,15 +387,19 @@ internal object StreailerTrailers {
                 else -> Origin.TMDB_TURKISH
             }
             val title = s.optString("title").take(200)
+            var by = ""
             // A YouTube search answer whose title does not say it is a trailer may be anything
             // (a review, a scene): not used. One that does is played only from an official channel
             // ([officialChannel], checked when it opens).
             if (origin == Origin.YOUTUBE_SEARCH) {
                 val t = title.lowercase(TR)
                 if (listOf("fragman", "trailer", "teaser").none { it in t }) continue
-                if (film != null && !names(film, title)) continue
+                if (film != null && !names(film, title)) {
+                    if (!englishCounts(film, title) || !names(film, title, inEnglish)) continue
+                    by = inEnglish
+                }
             }
-            result = Found(key, origin, title, at)
+            result = Found(key, origin, title, at, by)
             break
         }
         result
@@ -384,30 +408,33 @@ internal object StreailerTrailers {
     }
 
     /** Where a video's name goes on to something else: a bar (a capital I at times), a slash, a bracket, a dash of its own. */
-    private val BAR = Regex("[|/()\\[\\]•]|\\s(?:[-–—]|i)\\s")
+    private val BAR = Regex("[|/()\\[\\]•]|\\s(?:[-–—]|i)\\s|[-–—]\\s")
     /** All that may stand right beside the film's name in its trailer's. */
     private val KIND = Regex(
-        "(?<![\\p{L}\\d])(?:t[üu]rk[çc]e|dublaj(?:li)?|alt\\s?yazi(?:li)?|resm[iî]|official|english|yeni|new|ilk|ana|main|final|son|kisa|hd|4k|imax" +
-            "|film(?:i(?:nin)?)?|\\d{1,3}\\s*\\.(?:\\s*(?:bölüm|sezon))?|season\\s*\\d+|sezonu?(?:\\s*\\d+)?|bölüm|fragmani?|trailer|teaser|tanitimi?|yayinda|yakinda" +
+        "(?<![\\p{L}\\d])(?:t[üu]rk[çc]e|dublaj(?:li)?|alt\\s?yazi(?:li)?|resm[iî]|offici?al|english|international|yeni|new|ilk|ana|main|final|son|kisa|hd|4k|imax" +
+            "|film(?:i(?:nin)?)?|\\d{1,3}\\s*\\.(?:\\s*(?:bölüm|sezon))?|season\\s*\\d+|sezonu?(?:\\s*\\d+)?|bölüm|(?:fragmani?|trailer|teaser)(?:\\s*\\d{1,2})?|#\\d{1,2}|tanitimi?|yayinda|yakinda" +
             "|(?:19|20)\\d\\d|(?:disney|pixar|marvel|netflix)(?:['’]\\p{L}+)?|ve)(?:(?<=[.])|(?![\\p{L}\\d]))"
     )
     private val YEAR = Regex("\\(((?:19|20)\\d\\d)\\)")
+    /** A film made again is not looked for among this many years ([englishCounts]). */
+    private const val NEW_YEARS = 5
 
     /**
      * [name], a video the search found, is [p]'s own trailer: the film's whole name stands in it, and right beside it only
      * what trailers are called. Official pages have other films' too, and the next one of the same name ("Arıcı 2", "Dune:
      * Bölüm İki"): another film's trailer opened (30 Aralık). The list's side has the same rule (film_trailers.py `says`).
+     * [english]: what the film is called there, when that counts ([englishCounts]).
      */
-    internal fun names(p: Pick, name: String): Boolean {
+    internal fun names(p: Pick, name: String, english: String = ""): Boolean {
         // Without the Turkish ı: "OFFICIAL TRAILER" in capitals reads "offıcıal traıler".
         val n = name.lowercase(TR).replace('ı', 'i')
         val year = p.year.toIntOrNull()
-        if (!p.isSeries && year != null && YEAR.findAll(n).any { it.groupValues[1].toInt() !in year - 1..year + 1 }) return false
+        if (!p.isSeries && year != null && YEAR.findAll(n).any { it.groupValues[1].toInt() !in year - 1..year + 2 }) return false
         val letters = n.indices.filter { n[it].isLetterOrDigit() }
         val said = plain(n)
         if (said.length != letters.size) return false
         fun nothingElse(beside: String) = plain(KIND.replace(beside, " ")).isEmpty()
-        for (title in listOf(p.title, p.originalTitle).map { plain(it) }.filter { it.isNotEmpty() }.distinct()) {
+        for (title in listOf(p.title, p.originalTitle, english).map { plain(it) }.filter { it.isNotEmpty() }.distinct()) {
             var at = said.indexOf(title)
             while (at >= 0) {
                 val from = letters[at]
@@ -420,14 +447,25 @@ internal object StreailerTrailers {
         return false
     }
 
+    /**
+     * [p]'s name in English may tell that [name] is its trailer ("Ashes": "Kül"): a new title's, or one whose own year
+     * stands there. An old one's is often its remake's too ("Resident Evil": "Ölümcül Deney" of 2002).
+     */
+    private fun englishCounts(p: Pick, name: String): Boolean {
+        val year = p.year.toIntOrNull() ?: return false
+        val today = java.util.Calendar.getInstance().apply { timeInMillis = now() }.get(java.util.Calendar.YEAR)
+        return p.id > 0 && (year >= today - NEW_YEARS || YEAR.findAll(name).any { it.groupValues[1].toInt() == year })
+    }
+
     private fun toSaved(f: Found): String = JSONObject()
-        .put("k", f.key).put("o", f.origin.name).put("t", f.title).put("at", f.at).toString()
+        .put("k", f.key).put("o", f.origin.name).put("t", f.title).put("at", f.at)
+        .apply { if (f.english.isNotEmpty()) put("e", f.english) }.toString()
 
     private fun fromSaved(text: String): Found? = try {
         val o = JSONObject(text)
         val key = o.optString("k")
         val origin = Origin.entries.firstOrNull { it.name == o.optString("o") }
-        if (!YT.matches(key) || origin == null) null else Found(key, origin, o.optString("t"), o.optLong("at"))
+        if (!YT.matches(key) || origin == null) null else Found(key, origin, o.optString("t"), o.optLong("at"), o.optString("e"))
     } catch (_: Exception) {
         null
     }

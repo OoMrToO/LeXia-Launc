@@ -173,6 +173,17 @@ class PictureRaceTest {
         return all.filter { it.isFocusable && it is FrameLayout && it.width in 1 until it.height }
     }
 
+    /**
+     * The page is up and asks for its first film's picture [url]. Its list is read on a thread of its own, in real time:
+     * on GitHub's busy machine it had not come by the time the test's clock had gone on (30 Aralık).
+     */
+    private fun opened(url: String) {
+        val end = System.currentTimeMillis() + 20_000
+        while (held.none { it.first == url } && System.currentTimeMillis() < end) { Thread.sleep(10); idle(20) }
+        assertNotNull("the page's list and its first picture", held.lastOrNull { it.first == url })
+        idle(140)
+    }
+
     @Test
     fun aLatePictureNeverColoursTheFilmChosenSince() {
         val urlA = "https://image.tmdb.org/t/p/${Img.backdropSize(1920)}/pa.jpg"
@@ -183,8 +194,7 @@ class PictureRaceTest {
         platforms(film("Geç gelen", "/pa.jpg", 301), film("Seçilen", "/pb.jpg", 302))
         ActivityScenario.launch(PlatformMonthActivity::class.java).use { scenario ->
             scenario.onActivity { s ->
-                idle(400)
-                assertNotNull(held.lastOrNull { it.first == urlA })
+                opened(urlA)
                 // A's picture is held; the remote moves on to B, whose picture comes.
                 posters(s)[1].requestFocus()
                 assertEquals(0, s.tone)
@@ -210,8 +220,7 @@ class PictureRaceTest {
         platforms(film("Geç gelen", "/pa.jpg", 311), film("Resimsiz", "", 312))
         ActivityScenario.launch(PlatformMonthActivity::class.java).use { scenario ->
             scenario.onActivity { s ->
-                idle(400)
-                assertNotNull(held.lastOrNull { it.first == urlA })
+                opened(urlA)
                 posters(s)[1].requestFocus()
                 idle(400)
                 job(urlA).run()
