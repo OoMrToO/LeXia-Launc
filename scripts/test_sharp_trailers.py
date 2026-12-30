@@ -175,7 +175,7 @@ class Hearing(unittest.TestCase):
         self.assertEqual(["k0"], [k for _, _, k in st.to_hear(d, memory, heard)])
         st.hear(d, memory, heard, 1, listen)
         self.assertEqual([], st.to_hear(d, memory, heard))
-        self.assertTrue(st.useless(heard["k0"]), "the title's other trailer may do")
+        self.assertTrue(st.useless(heard["k0"], film()), "the title's other trailer may do")
         self.assertEqual("", st.ready(film(), heard["k0"]))
 
     def test_what_is_doubted_or_made_up_is_not_shown(self):
@@ -221,6 +221,26 @@ class Turkish(unittest.TestCase):
         for row in ("picks", "top10"):
             self.assertEqual({"u": RT, "k": self.k, "l": "tr", "lu": -23.0}, self.d[row][0]["net"])
         self.assertEqual({self.k: {"e": [[a, b, t] for (a, b, _), t in zip(TALK, TURKISH)]}}, words)
+
+    def test_a_title_of_ours_dubbed_for_abroad_is_not_shown(self):
+        hindi = {"v": st.EAR, "l": "hi", "t": TALK, "tr": TURKISH, "hv": st.HAND}
+        self.assertEqual("", st.ready(film(countries=["TR"]), hindi))
+        self.assertTrue(st.useless(hindi, film(countries=["TR"])), "its other trailer may speak Turkish")
+        self.assertEqual("l", st.ready(film(countries=["IN"]), hindi))
+        self.assertFalse(st.useless(hindi, film(countries=["IN"])))
+
+    def test_what_nobody_said_is_not_shown(self):
+        x = film(title="The Batman", cast=[{"role": "Carmine Falcone"}, {"role": "The Riddler (voice)"}, {"role": "Bruce Wayne / Batman"}])
+        for no in ("Carmine Falcone, The Riddler, Carmine Falcone,", "The Riddler, Carmine Falcone, The Ridd", "Gracias por ver el video.", "한글자막 by 한효주",
+                   "Sous-titrage Société Radio-Canada", "Субтитры делал DimaTorzok", "Thanks for watching!"):
+            self.assertFalse(st.real(x, 0, 3000, no), no)
+        for yes in ("Carmine Falcone.", "Batman, Batman!", "The Batman, Carmine Falcone.", "I am the Batman.", "Bruce Wayne, you are the Riddler's friend.", "No, no, no!", "Thank you."):
+            self.assertTrue(st.real(x, 0, 3000, yes), yes)
+        self.assertFalse(st.real(x, 0, 300, "We'll be right back."), "in no time")
+        self.heard[self.k].update(t=TALK + [[8000, 9000, "Amara.org"]], tr=TURKISH + ["Amara.org"], hv=st.HAND)
+        words = {}
+        st.settle(self.d, self.memory, self.heard, words)
+        self.assertEqual(TURKISH, [t for _, _, t in words[self.k]["e"]])
 
     def test_another_language_may_have_lines_in_its_picture(self):
         self.heard[self.k].update(l="ja", tr=TURKISH, hv=st.HAND)

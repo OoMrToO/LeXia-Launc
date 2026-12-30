@@ -58,7 +58,9 @@ LIMIT, LATE = 300, 2
 # Goes up when what was heard, or translated, is to be done anew.
 EAR, HAND = 1, 1
 # What a speech model writes where there is only music.
-MADE_UP = re.compile(r"thank(s| you)( so much| very much)? for watching|subtitles? by|amara\.org|subscribe|transcri(bed|ption) by|captioned by|please like", re.I)
+MADE_UP = re.compile(r"thank(s| you)( so much| very much)? for watching|(sub|cap)tit?(les?|ion(s|ed)?) by|amara\.org|subscribe|transcri(bed|ption) by|please like"
+                     r"|sous-titr|untertitel|sottotitol|subt[ií]tul|legendas? |napisy|undertekst|undertext|субтитр|titlovi|altyaz[ıi]|izledi[ğg]iniz i[çc]in"
+                     r"|(gracias|obrigad[oa]) por (ver|assistir)|merci d'avoir regard|字幕|자막|시청해|ご視聴|谢谢观看|感謝觀看|订阅|訂閱|구독", re.I)
 THANKS = re.compile(r"(thank you|thanks|bye|okay|you|oh)[.!]*", re.I)
 MODELS = ("gemini-3.1-flash-lite", "gemini-flash-lite-latest")
 MAX_CALLS, AT_ONCE = int(os.environ.get("GEMINI_TRAILER_CALLS", "60")), 4
@@ -159,9 +161,9 @@ def films(d):
     return out
 
 
-def useless(h):
-    """It was listened to, and nothing said in it could be written down: another of the title's may do."""
-    return bool(h) and (h.get("late", 0) >= LATE or h.get("v") == EAR and h["l"] != "tr" and not h["t"])
+def useless(h, x):
+    """It was listened to, and nothing said in it could be written down, or a title of ours speaks another language there: another of its trailers may do."""
+    return bool(h) and (h.get("late", 0) >= LATE or h.get("v") == EAR and h["l"] != "tr" and (not h["t"] or turkish_made(x)))
 
 
 def find(d, memory, heard, today, get=fetch):
@@ -175,9 +177,9 @@ def find(d, memory, heard, today, get=fetch):
             return i, None
         kept = memory.get(i) or {}
         # IMDb's address is good for a day, the others' stay.
-        stays = bool(kept.get("u")) and not kept["k"].startswith("vi") and not useless(heard.get(kept["k"]))
+        stays = bool(kept.get("u")) and not kept["k"].startswith("vi") and not useless(heard.get(kept["k"]), all_[i][0])
         try:
-            now = [u for u in offered(all_[i][0], get) if not useless(heard.get(named(u)))]
+            now = [u for u in offered(all_[i][0], get) if not useless(heard.get(named(u)), all_[i][0])]
         except Exception as e:
             print("  sorulamadı:", all_[i][0]["title"], str(e)[:60])
             return i, kept if stays and best([kept["u"]], get) else None
@@ -282,13 +284,27 @@ def turkish_made(x):
     return (x.get("countries") or []) == ["TR"]
 
 
+def real(x, a, b, said):
+    """Someone may have said this: not what is written under others' films, nor the names it was told ([names]) over and over, nor in no time."""
+    roles = [r for r in re.split(r"[.,] ?", names(x).lower()) if r]
+    parts = [p for p in re.split(r"[.,] ?", said.lower()) if p]
+    told = len(parts) > 2 and len(set(parts)) > 1 and all(any(r.startswith(p) for r in roles) for p in parts)
+    return not MADE_UP.search(said) and not told and len(said) * 1000 <= 45 * (b - a)
+
+
+def shown(x, h):
+    """The lines of [h] for the TV: [[from, to, Turkish]]."""
+    return [[a, b, t] for (a, b, said), t in zip(h["t"], h["tr"]) if t and real(x, a, b, said)]
+
+
 def ready(x, h):
     """"d": it speaks Turkish; "l": its lines are there in Turkish; "" for neither."""
     if not h or h.get("v") != EAR:
         return ""
     if h["l"] == "tr":
         return "d" if turkish_made(x) else ""
-    return "l" if h.get("tr") and h.get("hv") == HAND else ""
+    # A title of ours dubbed for abroad (Hindi, on IMDb) is not what is watched here.
+    return "l" if not turkish_made(x) and h.get("tr") and h.get("hv") == HAND and len(shown(x, h)) >= LEAST else ""
 
 
 def settle(d, memory, heard, words):
@@ -307,7 +323,7 @@ def settle(d, memory, heard, words):
         if how:
             count[how] += 1
         if how == "l":
-            used[m["k"]] = {"e": [[a, b, t] for (a, b, _), t in zip(h["t"], h["tr"]) if t], **({} if h["l"] == "en" else {"h": 1})}
+            used[m["k"]] = {"e": shown(xs[0], h), **({} if h["l"] == "en" else {"h": 1})}
     words.clear()
     words.update(used)
     print(f"LeXia'nın oynatıcısında: {count['l']} altyazılı, {count['d']} Türkçe konuşan; {len(all_)} yapım")
