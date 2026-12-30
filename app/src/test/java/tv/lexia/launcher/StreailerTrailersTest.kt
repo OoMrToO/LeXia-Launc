@@ -31,12 +31,19 @@ class StreailerTrailersTest {
     private fun stream(name: String, title: String, key: String) =
         """{"streams":[{"name":"$name","title":"$title","behaviorHints":{"notWebReady":true,"bingeGroup":"trailer"},"ytId":"$key"}]}"""
 
+    /** TMDB's answer for a title's English name (null: none came), and how often it was asked. */
+    private var english: String? = null
+    private var englishAsked = 0
+    /** The day the rule came: what is a new film goes by the year. */
+    private val day = 1_798_600_000_000L
+
     @Before fun setUp() {
         StreailerTrailers.init(ApplicationProvider.getApplicationContext())
         StreailerTrailers.clearForTests()
         StreailerTrailers.now = { clock }
         StreailerTrailers.fetch = { asked++; answer }
         StreailerTrailers.complete = { null }
+        StreailerTrailers.english = { englishAsked++; english }
     }
 
     @After fun tearDown() {
@@ -45,6 +52,7 @@ class StreailerTrailersTest {
         StreailerTrailers.fetch = { null }
         StreailerTrailers.now = System::currentTimeMillis
         StreailerTrailers.complete = { TmdbDiscover.complete(it) }
+        StreailerTrailers.english = { TmdbDiscover.englishName(it) }
     }
 
     // 1. A Turkish trailer is found and opens first.
@@ -330,6 +338,93 @@ class StreailerTrailersTest {
         answer = stream("🎬▶️ Trailer", "Superman | Türkçe Altyazılı Resmi Fragman", "SSSSSSSSSS1")
         assertNull(StreailerTrailers.lookup(p))
         assertEquals("", TrailerActivity.bestTrailer(p))
+    }
+
+    private fun named(title: String, original: String = "", year: String = "2026", kind: String = "movie") = Pick(
+        title = title, meta = "", overview = "", backdrop = "/$title.jpg", reason = "", trailer = "", logo = "", imdb = 0.0, year = year,
+        genres = emptyList(), runtime = 0, id = 92, kind = kind, imdbId = "tt9200092", originalTitle = original
+    )
+
+    /** LeXia opened anew: only what was written down is left. */
+    private fun forget() {
+        @Suppress("UNCHECKED_CAST")
+        val memory = StreailerTrailers::class.java.getDeclaredField("memory").apply { isAccessible = true }.get(StreailerTrailers) as MutableMap<String, *>
+        synchronized(memory) { memory.clear() }
+    }
+
+    // 30 Aralık (kullanıcı: "O kuralı biraz gevşet"): of 622 real names 107 of the title's own were turned down.
+    @Test fun theFilmsNameIsKnownHoweverItIsWritten() {
+        for ((p, name) in listOf(
+            named("Günahkârlar", "Sinners", "2025") to "Günahkarlar | Türkçe Alt Yazılı Fragman | 7 Mart 2025",
+            named("Rüzgârlı Pazar", kind = "tv") to "Rüzgarlı Pazar | Resmi Fragman #tabiiYeniSezon",
+            named("Benim Hatam", "Culpa mía", "2023") to "Culpa Mia | Resmi Fragman | Prime Video Türkiye",
+            named("The Batman", year = "2022") to "THE BATMAN- 'The Bat&The Cat'  Türkçe Altyazılı Fragman",
+            named("Eddington", year = "2025") to "EDDINGTON Trailer 4K #2 (2025) | Joaquin Phoenix, Pedro Pascal",
+            named("Americana", year = "2023") to "Americana (2025) Official Trailer - Sydney Sweeney, Paul Walter Hauser, Halsey",
+            named("Arıcı", year = "2024") to "Arıcı Fragman 2", named("Arıcı", year = "2024") to "Arıcı International Trailer"
+        )) assertTrue("${p.title}: $name", StreailerTrailers.names(p, name))
+        for ((p, name) in listOf(
+            named("Arıcı", year = "2024") to "Arıcı 2 Fragman 2", named("Arıcı", year = "2024") to "Arıcı 2 International Trailer",
+            named("Americana", year = "2023") to "Americana (2020) Official Trailer", named("Dune", year = "2021") to "Dune (2024) Trailer"
+        )) assertFalse("${p.title}: $name", StreailerTrailers.names(p, name))
+    }
+
+    /** "Kül" is "Ashes" on Netflix's own page: TMDB is asked what the film is called there. */
+    @Test fun aTrailerWithOnlyTheFilmsEnglishNameIsItsOwn() {
+        clock = day
+        val p = named("Kül", year = "2024")
+        answer = stream("🎬▶️ Trailer", "Ashes | Official Trailer | Netflix", "AAAAAAAAAA1")
+        english = "Ashes"
+        assertEquals("AAAAAAAAAA1", StreailerTrailers.lookup(p)?.key)
+        assertEquals(1, englishAsked)
+        forget()
+        assertEquals("kept with the name it goes by", "AAAAAAAAAA1", StreailerTrailers.cached(p)?.key)
+        assertEquals(1, englishAsked)
+    }
+
+    @Test fun theEnglishNameIsNotAskedForNothing() {
+        clock = day
+        answer = stream("🎬▶️ Trailer", "Kül | Resmi Fragman | Netflix", "AAAAAAAAAA1")
+        assertEquals("AAAAAAAAAA1", StreailerTrailers.lookup(named("Kül", year = "2024"))?.key)
+        assertEquals(0, englishAsked)
+    }
+
+    @Test fun anotherFilmsTrailerDoesNotComeByTheEnglishName() {
+        clock = day
+        val p = named("Kül", year = "2024")
+        answer = stream("🎬▶️ Trailer", "Superman | Official Trailer", "SSSSSSSSSS1")
+        english = "Ashes"
+        assertNull(StreailerTrailers.lookup(p))
+        // "Resident Evil" of 2026 is not "Ölümcül Deney" of 2002, whose English name is the same.
+        StreailerTrailers.clearForTests()
+        answer = stream("🎬▶️ Trailer", "Resident Evil - Resmi Fragman | 18 Eylül'de Sinemalarda", "RRRRRRRRRR1")
+        english = "Resident Evil"
+        assertNull(StreailerTrailers.lookup(named("Ölümcül Deney", year = "2002")))
+        // With its own year beside it, it is.
+        StreailerTrailers.clearForTests()
+        answer = stream("🎬▶️ Trailer", "Resident Evil (2002) Official Trailer", "RRRRRRRRRR2")
+        assertEquals("RRRRRRRRRR2", StreailerTrailers.lookup(named("Ölümcül Deney", year = "2002"))?.key)
+    }
+
+    @Test fun anEnglishNameThatDidNotComeIsAskedAgainSoon() {
+        clock = day
+        val p = named("Kül", year = "2024")
+        answer = stream("🎬▶️ Trailer", "Ashes | Official Trailer | Netflix", "AAAAAAAAAA1")
+        assertNull(StreailerTrailers.lookup(p))
+        english = "Ashes"
+        clock += 11 * 60_000L
+        assertEquals("AAAAAAAAAA1", StreailerTrailers.lookup(p)?.key)
+    }
+
+    /** "Fragman" may be waiting for this answer. */
+    @Test fun aLateEnglishNameIsNotWaitedFor() {
+        clock = day
+        val gate = java.util.concurrent.CountDownLatch(1)
+        StreailerTrailers.english = { gate.await(20, java.util.concurrent.TimeUnit.SECONDS); "Ashes" }
+        answer = stream("🎬▶️ Trailer", "Ashes | Official Trailer | Netflix", "AAAAAAAAAA1")
+        val t0 = System.nanoTime()
+        try { assertNull(StreailerTrailers.lookup(named("Kül", year = "2024"))) } finally { gate.countDown() }
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < StreailerTrailers.WAIT_MS + 1_500)
     }
 
     @Test fun anotherFilmsTrailerKeptFromBeforeIsLetGo() {
