@@ -162,7 +162,10 @@ class SharpTrailersTest {
         says(address, imdb(inHours(20), "vi1111111111"))
         Pick.from(json(net = turkish(imdb(inHours(-1)), "vi3890792985")))
         assertNull(SharpTrailers.source("LXS00000744"))
+        assertFalse("YouTube's meanwhile, with no waiting", SharpTrailers.open("LXS00000744"))
+        SharpTrailers.clearForTests()
         SharpTrailers.fetch = { throw java.io.IOException("no line") }
+        Pick.from(json(net = turkish(imdb(inHours(-1)), "vi3890792985")))
         assertNull(SharpTrailers.source("LXS00000744"))
     }
 

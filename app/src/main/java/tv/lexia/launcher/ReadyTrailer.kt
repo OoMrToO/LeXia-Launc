@@ -98,9 +98,18 @@ internal object ReadyTrailer {
                 if (episode == null) {
                     if (OwnTrailers.of(p) == null) StreailerTrailers.lookup(p)
                 }
-                val key = episode?.play ?: TrailerActivity.bestTrailer(p)
-                if (key.isEmpty()) return@execute
-                val source = if (OwnTrailers.mine(key) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(key, height, TrailerDecoders::canDecode, hdr) else null
+                fun find(k: String) = if (OwnTrailers.mine(k) || TrailerActivity.nativeOk(prefs)) YouTubeStreams.find(k, height, TrailerDecoders::canDecode, hdr) else null
+                var best = episode?.play ?: TrailerActivity.bestTrailer(p)
+                if (best.isEmpty()) return@execute
+                var found = find(best)
+                // LeXia's own has no address now: the one that plays in its place is made ready.
+                if (found == null && episode == null && SharpTrailers.mine(best)) {
+                    best = TrailerActivity.bestTrailer(p)
+                    if (best.isEmpty() || SharpTrailers.mine(best)) return@execute
+                    found = find(best)
+                }
+                val key = best
+                val source = found
                 if (source != null && episode == null && StreailerTrailers.unofficial(key, source.channel, p)) return@execute
                 main.post {
                     val on = page.get()

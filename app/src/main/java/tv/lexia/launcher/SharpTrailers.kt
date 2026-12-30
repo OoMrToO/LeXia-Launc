@@ -84,7 +84,12 @@ internal object SharpTrailers {
     fun source(key: String): TrailerSource? {
         if (!open(key)) return null
         val t = known[key] ?: return null
-        val address = listOfNotNull(newer[t.name], t.address).firstOrNull(::lasts) ?: renewed(t) ?: return null
+        val address = listOfNotNull(newer[t.name], t.address).firstOrNull(::lasts) ?: renewed(t)
+        // Not to be asked for again at once: the film's YouTube trailer meanwhile.
+        if (address == null) {
+            off[key] = System.currentTimeMillis() + OFF_MS
+            return null
+        }
         return TrailerLoudness.told(
             TrailerSource(address, null, false, "LeXia", if (t.words) OwnWords.text(t.name) else emptyList(), 1080, turkishAudio = t.spoken), t.loud
         )
