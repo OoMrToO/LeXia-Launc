@@ -34,6 +34,10 @@ class YouTubeOnlyTest {
     @Before fun ready() {
         // A page tested before may have left the light looks on: nothing is made ready then.
         Fx.lite = false; Fx.slowOnly = false
+        // Nor may what an earlier page was having looked for still be on its way: one thing is made ready at a time.
+        val worker = ReadyTrailer::class.java.getDeclaredField("worker").apply { isAccessible = true }.get(ReadyTrailer) as java.util.concurrent.ThreadPoolExecutor
+        val end = System.currentTimeMillis() + 60_000
+        while (worker.activeCount > 0 && System.currentTimeMillis() < end) Thread.sleep(20)
         blocked.setLong(YouTubeStreams, System.currentTimeMillis() + 3_600_000L)
         OwnTrailers.clearForTests()
         StreailerTrailers.clearForTests()
