@@ -17,7 +17,13 @@ concurrency:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kip: [islemci, ekran]
+    env:
+      KIP: ${{ matrix.kip }}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
@@ -52,16 +58,17 @@ jobs:
         run: |
           pip install -q pillow || true
           python3 scripts/olcum/iz.py || true
-          mkdir -p olcum-sonuc && rm -rf olcum-sonuc/*
-          cp out/*.txt out/*.mem olcum-sonuc/ || true
-          python3 -c "
+          git pull -q --rebase origin "$GITHUB_REF_NAME" || true
+          S=olcum-sonuc/$KIP; rm -rf $S; mkdir -p $S
+          cp out/*.txt $S/ || true; for f in out/*.agac; do gzip -c $f > $S/$(basename $f).gz || true; done
+          S=$S python3 -c "
           import glob,os
           from PIL import Image
           for f in glob.glob('out/*.png'):
-              try: Image.open(f).convert('RGB').resize((640,360)).save('olcum-sonuc/'+os.path.basename(f)[:-4]+'.jpg',quality=55)
+              try: Image.open(f).convert('RGB').resize((960,540)).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
               except Exception as e: print(f,e)
           "
-          cp out/*.xml olcum-sonuc/ || true
-          git config user.name "github-actions[bot]"
+                    git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f olcum-sonuc && git commit -qm "Geçici: ölçüm sonucu" && git pull -q --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
+          git add -f $S && git commit -qm "Geçici: ölçüm sonucu ($KIP)"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; sleep 3; done

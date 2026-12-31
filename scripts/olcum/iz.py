@@ -84,9 +84,20 @@ def main(path, out):
     w(f"## {os.path.basename(path)}: süre {total:.0f} ms, ana iş parçacığı meşgul {busy:.0f} ms ({100*busy/max(total,1):.0f}%)\n")
     w("İş parçacıklarının işlemci süresi (ms): " + ", ".join(f"{threads.get(t,t)}={(c[1]-c[0])/1000:.0f}" for t, c in sorted(cputhreads.items(), key=lambda x: x[1][0]-x[1][1])[:22]) + "\n")
     w("En uzun işler:\n")
-    for dur, cpu, at, tree in sorted(segs, key=lambda s: -s[0])[:14]:
-        w(f"- {dur/1000:.0f} ms (işlemci {cpu/1000:.0f}) @ {at/1000:.0f}\n")
+    def gpu(tree): return sum(v[0] if k.endswith((".nSyncAndDrawFrame", ".nSetStopped", ".nPause")) else gpu(v[1]) for k, v in tree.items())
+    net = sorted(((dur - gpu(tree), dur, at, tree) for dur, cpu, at, tree in segs), key=lambda s: -s[0])
+    w(f"Ekran kartını beklemeden: toplam {sum(n[0] for n in net)/1000:.0f} ms; 8 ms üstü {sum(n[0]>8000 for n in net)}, 30 ms üstü {sum(n[0]>30000 for n in net)}\n")
+    for own, dur, at, tree in net[:16]:
+        w(f"- {own/1000:.0f} ms (bekleyişle {dur/1000:.0f}) @ {at/1000:.0f}\n")
         dump(tree, dur, w, 1, dur)
+    WATCH = ("android.app.QueuedWork.waitToFinish", "android.view.ViewRootImpl.performMeasure", "android.view.ViewRootImpl.performLayout",
+        "android.view.ViewRootImpl.performDraw", "android.view.ThreadedRenderer.updateRootDisplayList", "android.graphics.HardwareRenderer.nSyncAndDrawFrame",
+        "android.view.Choreographer.doFrame", "android.view.Choreographer.doCallbacks", "android.view.LayoutInflater.inflate", "android.media.SoundPool.play",
+        "android.view.ViewRootImpl.relayoutWindow", "android.view.ViewRootImpl.dispatchApplyInsets", "android.app.SharedPreferencesImpl.awaitLoadedLocked",
+        "android.app.SharedPreferencesImpl$EditorImpl.commit", "android.app.ActivityThread.handleStopActivity", "android.app.ActivityThread.performStopActivityInner", "android.os.BinderProxy.transact",
+        "android.app.ActivityThread.handleLaunchActivity", "android.app.ActivityThread.handleResumeActivity", "android.widget.TextView.onMeasure", "org.json.JSONTokener.nextValue",
+        "java.util.regex.Pattern.compile", "android.graphics.BitmapFactory.nativeDecodeStream", "android.view.ViewGroup.addView", "android.content.res.Resources.loadDrawable")
+    w("Bakılan işler (toplam ms): " + ", ".join(f"{n.split('.')[-2]}.{n.split('.')[-1]}={incl[n]/1000:.0f}" for n in WATCH if incl[n]) + "\n")
     def app(n): return n.startswith(("tv.lexia", "com.nuvio"))
     w("Uygulamanın kendi yöntemleri (toplam ms):\n")
     for n, v in [x for x in incl.most_common(4000) if app(x[0])][:45]: w(f"  {v/1000:7.0f}  {n}\n")
@@ -123,7 +134,7 @@ def looper(path, out):
     out.write(f"## {os.path.basename(path)}\n")
     for k, v in slow.most_common(25): out.write(f"  toplam {v} ms, en uzun {worst[k]} ms: {k}\n")
     for l in lines:
-        if re.search(r"Skipped \d+ frames|Davey|ANR|FATAL|AndroidRuntime|Background.*GC freed|Explicit|Alloc.*GC|Displayed", l): out.write("  " + l[:230] + "\n")
+        if re.search(r"QueuedWork|Skipped \d+ frames|Davey|ANR|FATAL|AndroidRuntime|Background.*GC freed|Explicit|Alloc.*GC|Displayed", l): out.write("  " + l[:230] + "\n")
     out.write("\n")
 
 def gfx(path, out):
