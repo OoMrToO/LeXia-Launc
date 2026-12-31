@@ -98,7 +98,8 @@ class SceneActivity : Activity() {
         logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(ui.wrap, ui.wrap))
-        title = ui.text("", 30, C.TEXT, 700)
+        title = ui.text("", 34, C.TEXT, 800)
+        title.letterSpacing = -0.03f
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         col.addView(title, ui.ll(ui.u(900), ui.wrap))
@@ -109,18 +110,17 @@ class SceneActivity : Activity() {
         words = col
         val band = (resources.displayMetrics.heightPixels - picH) / 2
         frame.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = ui.u(110)
+            leftMargin = ui.u(TopMenu.SIDE)
             bottomMargin = maxOf(ui.u(18), (band - ui.u(96)) / 2)
         })
-        count = ui.label("")
-        count.letterSpacing = 0.2f
+        count = HomeLook.eyebrow(ui, "")
         frame.addView(count, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            leftMargin = ui.u(110)
+            leftMargin = ui.u(TopMenu.SIDE)
             topMargin = maxOf(ui.u(18), (band - ui.u(24)) / 2)
         })
         val hint = ui.text("◀ ▶  Sahne     ▲ ▼  Film     OK  Detaylar", 16, Color.argb(150, 255, 255, 255), 500)
         frame.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = ui.u(110)
+            rightMargin = ui.u(TopMenu.SIDE)
             topMargin = maxOf(ui.u(18), (band - ui.u(24)) / 2)
         })
         setContentView(frame)

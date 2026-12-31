@@ -48,8 +48,8 @@ object AppSwitcher {
         panel.clipChildren = false
         panel.clipToPadding = false
         panel.setPadding(ui.u(48), ui.u(30), ui.u(48), ui.u(40))
-        panel.background = ui.glass(Color.argb(ui.panelAlpha(), 24, 24, 30), D.PANEL)
-        panel.addView(ui.label("SON KULLANDIKLARIN"), ui.ll(ui.wrap, ui.wrap, left = 6, bottom = 22))
+        panel.background = ui.round(C.SURFACE, D.PANEL, 1, C.LINE)
+        panel.addView(HomeLook.eyebrow(ui, "SON KULLANDIKLARIN"), ui.ll(ui.wrap, ui.wrap, left = 6, bottom = 22))
 
         val row = ui.hbox()
         row.clipChildren = false

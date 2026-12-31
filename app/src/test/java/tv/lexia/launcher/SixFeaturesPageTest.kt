@@ -129,7 +129,7 @@ class SixFeaturesPageTest {
                 assertTrue("a neighbour stayed aside", (0 until line.childCount).all { line.getChildAt(it).translationX == 0f })
                 val card = OpenPoster::class.java.getDeclaredField("card").apply { isAccessible = true }.get(opener) as View
                 assertEquals(View.GONE, card.visibility)
-                assertNull("the scene is still held", views(card).filterIsInstance<ImageView>().firstOrNull { it.drawable != null })
+                assertNull("the scene is still held", listOf("scene", "cover").map { OpenPoster::class.java.getDeclaredField(it).apply { isAccessible = true }.get(opener) as ImageView }.firstOrNull { it.drawable != null })
                 poster.requestFocus()
             }
             settle(600)

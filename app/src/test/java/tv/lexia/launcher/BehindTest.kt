@@ -220,47 +220,6 @@ class BehindTest {
 
     private val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
-    @Test fun kutuphanem() {
-        val a = Robolectric.buildActivity(WatchHistoryActivity::class.java).setup().get()
-        val back = listOf(a.get("back") as ImageView)
-        val load = WatchHistoryActivity::class.java.getDeclaredMethod("loadBack", Pick::class.java).apply { isAccessible = true }
-        onDisk("/fon1.png")
-        onDisk("/fon2.png")
-        load.invoke(a, film(1))
-        darkest(back) { light(back) > 250 }
-        val first = Img.bitmapOf(back[0])
-        load.invoke(a, film(2))
-        val least = darkest(back) { Img.bitmapOf(back[0]) !== first }
-        assertTrue("half way as light as before: $least of 255", least >= 250)
-        // One without a picture: the last film's goes.
-        load.invoke(a, film(3, backdrop = ""))
-        darkest(back) { light(back) == 0 }
-        // Along the list: the name comes with its picture, and is not kept away by one that does not come.
-        val show = WatchHistoryActivity::class.java.getDeclaredMethod("showHero", WatchHistory.Entry::class.java, View::class.java).apply { isAccessible = true }
-        fun go(n: Int) = show.invoke(a, WatchHistory.Entry(film(n), 0L, 0L), null)
-        fun name() = said(a.get("heroTitle"))
-        go(1)
-        darkest(back) { light(back) > 250 }
-        assertEquals("Film 1", name())
-        val last = Img.bitmapOf(back[0])
-        Img.clear()
-        go(2)
-        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 2", last, { come(back[0], 500) }) { a.get("heroTitle") as View })
-        // One that takes long: the last film's picture goes, the name comes, then the picture.
-        val second = Img.bitmapOf(back[0])
-        Img.clear()
-        (a.get("pictures") as java.util.concurrent.ExecutorService).execute { Thread.sleep(1_500) }
-        go(1)
-        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 1", second, { 1f }) { a.get("heroTitle") as View })
-        assertEquals("the last film's picture under the new name", 0, light(back))
-        darkest(back) { light(back) > 250 }
-        assertTrue(light(back) > 250)
-        go(4)
-        darkest(back) { light(back) == 0 }
-        assertEquals("Film 4", name())
-        a.finish()
-    }
-
     @Test fun platformlar() {
         val films = listOf(1, 2, 4).map { film(it, release = today, provider = "Netflix", poster = "/afis.png") }
         onDisk("/fon1.png")
@@ -306,7 +265,7 @@ class BehindTest {
 
     /** [show] film 1, then film 2, then one whose picture does not come. */
     private fun change(a: Activity, item: (Pick) -> Any, show: (Any) -> Unit, whole: Int) {
-        fun title() = (a.get(if (a is CalendarActivity) "headTitle" else "title")) as View
+        fun title() = a.get("title") as View
         fun name() = said(title())
         val both = listOf(a.get("backA") as ImageView, a.get("backB") as ImageView)
         onDisk("/fon1.png")
@@ -333,14 +292,6 @@ class BehindTest {
         show(item(film(2)))
         assertEquals("the last film's picture under the new name, frames", 0, early(both, "Film 2", before, { come(a) }, ::title))
     }
-
-    @Test fun takvim() {
-        val a = Robolectric.buildActivity(CalendarActivity::class.java).setup().get()
-        val c = CalendarActivity::class.java
-        change(a, { make(c, "Item", it, "2026-12-26", "Vizyonda", false, "cinema", emptyList<String>()) }, { show(a, "showHead", it) }, 140)
-        a.finish()
-    }
-
     /** "Başka film": the next film's picture over the last one's. */
     @Test fun sinemaGecesi() {
         onDisk("/fon1.png")
@@ -372,12 +323,12 @@ class BehindTest {
         val backs = a.backs.map { it!! }
         SearchActivity.backPicture = { u, _, _ -> Bitmap.createBitmap(780, 439, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE); setHasAlpha(false) }.takeIf { "/yok" !in u } }
         a.backdrop(film(1))
-        darkest(backs) { light(backs) > 185 }
+        darkest(backs) { light(backs) > 45 }
         val was = light(backs)
         val first = backs.maxBy { it.alpha }.let(Img::bitmapOf)
         a.backdrop(film(2))
         val least = darkest(backs) { backs.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
-        assertTrue("half way as light as before: $least of $was", least >= was - 5)
+        assertTrue("half way as light as before: $least of $was", least >= was - 2)
         a.backdrop(film(3, backdrop = "/yok.jpg"))
         darkest(backs) { light(backs) == 0 }
         a.finish()

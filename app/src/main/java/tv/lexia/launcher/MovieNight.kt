@@ -93,49 +93,51 @@ object MovieNight {
         val film = plan.film
         val d = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         val root = FrameLayout(a)
-        root.setBackgroundColor(Color.BLACK)
+        root.setBackgroundColor(C.BG)
         val img = ImageView(a)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         img.alpha = 0f
-        root.addView(img, ui.fl(ui.match, ui.match))
-        // As the home screen's film (HomeLook): dark from the right, the words centred there.
-        val shade = Shade(a, Shades.ALONE)
+        // As the home screen's film: at the top right, melting into the page where the words are.
+        val scene = FrameLayout(a)
+        HomeLook.scene(scene)
+        scene.addView(img, ui.fl(ui.match, ui.match))
+        root.addView(scene, ui.fl(ui.match, ui.match))
+        val shade = Shade(a, Shades.HOME)
         root.addView(shade, ui.fl(ui.match, ui.match))
 
         var tone = 0
         val col = ui.vbox()
-        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.gravity = Gravity.START
         col.clipChildren = false
         col.clipToPadding = false
-        val label = ui.label("AKŞAM PLANI  ·  ${time(plan.at)}", Color.parseColor("#FFD9A8"))
+        val label = HomeLook.eyebrow(ui, "AKŞAM PLANI  ·  ${time(plan.at)}")
         col.addView(label, ui.ll(ui.wrap, ui.wrap))
         val title = ui.text(film.title, 84, C.TEXT, 800)
-        title.letterSpacing = -0.02f
+        title.letterSpacing = -0.045f
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
-        title.gravity = Gravity.CENTER
         val logo = ImageView(a)
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 20))
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 14))
         LogoName.of(a, ui, film, title, logo, LogoName.Place.PAGE)
-        col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400).also { it.gravity = Gravity.CENTER; it.alpha = 0.9f }, ui.ll(ui.wrap, ui.wrap, top = 16))
+        col.addView(ui.text("Işıkları kıs, keyifli seyirler.", 28, C.TEXT, 400).also { it.alpha = 0.9f }, ui.ll(ui.wrap, ui.wrap, top = 16))
         val meta = ui.hbox()
         meta.gravity = Gravity.CENTER_VERTICAL
         if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(ui.wrap, ui.wrap, right = 18))
         meta.addView(ui.text(film.details(), 22, C.TEXT2, 500))
         col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 20))
 
-        // The ticket waits at the bottom left; "İzle" tears its stub off and starts the film.
+        // The ticket waits at the bottom right; "İzle" tears its stub off and starts the film.
         val ticket = Ticket.build(a, ui, film, plan.at)
-        val tlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        tlp.leftMargin = ui.u(30)
+        val tlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END)
+        tlp.rightMargin = ui.u(30)
         tlp.bottomMargin = ui.u(70)
         ticket.view.scaleX = 0.78f
         ticket.view.scaleY = 0.78f
 
         val buttons = ui.hbox()
-        buttons.gravity = Gravity.TOP
+        buttons.gravity = Gravity.CENTER_VERTICAL
         buttons.clipChildren = false
         buttons.clipToPadding = false
         val start = HomeLook.play(ui, a, "İzle") { tone }
@@ -146,11 +148,11 @@ object MovieNight {
                 MediaSourcePickerActivity.open(a, film)
             }
         }
-        buttons.addView(start, ui.ll(ui.wrap, ui.u(76), right = 14))
+        buttons.addView(start, ui.ll(ui.wrap, ui.u(HomeLook.CAPSULE), right = 14))
         fun round(name: String, icon: Int, go: () -> Unit) {
             val b = HomeLook.round(ui, a, name, icon) { tone }
             b.setOnClickListener { go() }
-            buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+            buttons.addView(b, ui.ll(ui.wrap, ui.wrap, right = 14))
         }
         if (film.hasTrailer) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(a, film) }
         round("Detaylar", R.drawable.ic_info) {
@@ -163,8 +165,8 @@ object MovieNight {
         }
         col.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 40))
 
-        val clp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
-        clp.rightMargin = ui.u(120)
+        val clp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.START)
+        clp.leftMargin = ui.u(TopMenu.SIDE)
         root.addView(col, clp)
         root.addView(ticket.view, tlp)
         d.setContentView(root)
@@ -182,12 +184,11 @@ object MovieNight {
                 a.runOnUiThread {
                     if (b != null && d.isShowing) {
                         shade.suit(need, 2_400)
-                        // The film's own colour: its name, İzle and the label.
+                        // The film's own colour: its name and İzle.
                         if (c != 0) {
                             tone = c
                             HomeLook.tintTitle(title, c)
                             HomeLook.stylePlay(ui, start, c)
-                            label.setTextColor(Fx.blend(c, Color.WHITE, 0.35f))
                         }
                         img.setImageBitmap(b)
                         img.scaleX = 1.06f

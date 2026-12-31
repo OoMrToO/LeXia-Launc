@@ -227,7 +227,7 @@ class ExploreActivity : Activity() {
         private const val SCENE_W = 520
         private const val SCENE_H = 236
         /** Room under the last row, for it to stand at the list's top as the others do ([RowPage]). */
-        private const val ROOM = 320
+        private const val ROOM = 360
     }
 
     override fun onDestroy() {
@@ -1493,38 +1493,9 @@ class ExploreActivity : Activity() {
         wanted = ""
     }
 
-    /** A platform's chip: its logo in its own colours, dark on lime while chosen or on white under the remote. */
     private fun platformChip(name: String): View {
-        val on = quick == name
-        val b = FrameLayout(this)
-        b.isFocusable = true
-        b.isClickable = true
-        b.contentDescription = name
+        val b = HomeLook.platformChip(ui, this, name, quick == name).first
         b.tag = "quick:$name"
-        val word = ui.text(name, 19, C.TEXT, 700)
-        word.maxLines = 1
-        b.addView(word, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
-        val logo = ImageView(this)
-        logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        logo.adjustViewBounds = true
-        logo.maxHeight = ui.u(24)
-        logo.maxWidth = ui.u(104)
-        logo.visibility = View.GONE
-        b.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
-        b.setPadding(ui.u(21), 0, ui.u(21), 0)
-        val white = ui.round(Color.WHITE, HomeLook.CHIP / 2)
-        val rest = if (on) ui.round(C.LIME, HomeLook.CHIP / 2) else ui.round(C.BUTTON, HomeLook.CHIP / 2, 1, C.LINE)
-        fun style(f: Boolean) {
-            b.background = if (f) white else rest
-            word.setTextColor(if (f) C.INK else if (on) C.ON_LIME else C.TEXT)
-            if (f || on) logo.setColorFilter(if (f) C.INK else C.ON_LIME, android.graphics.PorterDuff.Mode.SRC_IN) else logo.clearColorFilter()
-        }
-        style(false)
-        PlatformMark.into(this, name, logo) { word.visibility = View.GONE }
-        b.setOnFocusChangeListener { v, f ->
-            style(f)
-            ui.lift(v, f, D.GROW_ROW, 12)
-        }
         b.setOnClickListener {
             if (quick == name) return@setOnClickListener
             quick = name

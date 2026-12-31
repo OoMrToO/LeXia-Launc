@@ -167,36 +167,8 @@ class HeroLabelsTest {
                 assertEquals("Hafta sonu $i", emptyList<String>(), cut(a, round))
             }
             w.pause().stop().destroy()
-            val (c, b) = open(WatchHistoryActivity::class.java)
-            for (card in views(b.window.decorView).filter { it.isFocusable && it.getTag(R.id.lexia_pick) != null }) {
-                card.requestFocus()
-                settle(12)
-                assertEquals("Kütüphanem", emptyList<String>(), cut(b, round))
-            }
-            c.pause().stop().destroy()
         } finally {
             Prefs(app).textSize = 1
         }
-    }
-
-    @Test fun kutuphanemsButtonsKeepTheirWords() {
-        Prefs(app).watchlist = names.indices.map { film(it) }
-        File(app.filesDir, "pick.json").writeText(JSONObject().toString())
-        val (c, a) = open(WatchHistoryActivity::class.java)
-        val title = WatchHistoryActivity::class.java.getDeclaredField("heroTitle").apply { isAccessible = true }.get(a) as TextView
-        val cards = views(a.window.decorView).filter { it.isFocusable && it.getTag(R.id.lexia_pick) != null }
-        val seen = HashSet<String>()
-        for (card in cards) {
-            card.requestFocus()
-            settle(12)
-            seen.add(title.text.toString())
-            assertEquals(title.text.toString(), emptyList<String>(), cut(a, round))
-            // The film's colour comes a little later and spreads the name's letters.
-            WatchHistoryActivity::class.java.getDeclaredMethod("applyTint", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(a, 0xFFCC8844.toInt())
-            settle(6)
-            assertEquals("${title.text} in colour", emptyList<String>(), cut(a, round))
-        }
-        assertEquals(names.toSet(), seen)
-        c.pause().stop().destroy()
     }
 }

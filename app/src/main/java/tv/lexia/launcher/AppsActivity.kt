@@ -42,11 +42,10 @@ class AppsActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        // As the home screen: its film melted behind, dark at the top and the bottom.
-        PageLook.back(ui, this, frame)
+        PageLook.back(ui, frame)
 
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(56), ui.u(TopMenu.SIDE), 0)
         page.clipChildren = false
         page.clipToPadding = false
 
@@ -58,14 +57,14 @@ class AppsActivity : Activity() {
         grid.clipChildren = false
         grid.clipToPadding = false
         // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
-        grid.setPadding(ui.u(110), ui.u(24), ui.u(110), ui.u(80))
+        grid.setPadding(ui.u(TopMenu.SIDE), ui.u(24), ui.u(TopMenu.SIDE - 20), ui.u(80))
         val scroll = GlidePage(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
-        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -110, right = -110, weight = 1f))
+        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -TopMenu.SIDE, right = -TopMenu.SIDE, weight = 1f))
 
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
@@ -112,7 +111,7 @@ class AppsActivity : Activity() {
 
     /** A card with the app's banner (or icon) and its name under it; returns the column and the card. */
     private fun tile(app: AppEntry, onHome: Boolean): Pair<View, View> {
-        val cw = 250
+        val cw = 275
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.clipChildren = false
@@ -143,7 +142,7 @@ class AppsActivity : Activity() {
             mark.background = ui.round(Color.argb(200, 0, 0, 0), 15)
             val heart = ImageView(this)
             heart.setImageResource(R.drawable.ic_heart)
-            heart.setColorFilter(Color.parseColor("#FF4D8D"), PorterDuff.Mode.SRC_IN)
+            heart.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
             mark.addView(heart, ui.fl(ui.u(18), ui.u(18), Gravity.CENTER))
             val lp = ui.fl(ui.u(30), ui.u(30), Gravity.TOP or Gravity.END)
             lp.topMargin = ui.u(8)
@@ -158,7 +157,7 @@ class AppsActivity : Activity() {
         label.ellipsize = TextUtils.TruncateAt.END
 
         card.setOnFocusChangeListener { _, f ->
-            ui.lift(card, f, 1.1f, 30)
+            ui.lift(card, f, 1.06f, 30)
             fx(f)
             label.setTextColor(if (f) C.TEXT else C.TEXT2)
             label.animate().translationY(if (f) ui.uf(10) else 0f).setDuration(D.FAST).start()
@@ -185,7 +184,7 @@ class AppsActivity : Activity() {
 
         col.addView(card, ui.ll(ui.u(cw), ui.u(cw * 9 / 16)))
         col.addView(label, ui.ll(ui.u(cw), ui.wrap, top = 14))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         return col to card
     }
 

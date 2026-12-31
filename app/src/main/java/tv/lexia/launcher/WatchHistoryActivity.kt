@@ -3,7 +3,6 @@ package tv.lexia.launcher
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -21,7 +20,8 @@ import java.util.Locale
  * Kütüphanem (as Netflix's "My Netflix"): Listem and Hatırlattıkların beside what was watched.
  * İzlediklerim: everything watched in LeXia in three tabs. Yarım kalanlar (a press goes on where
  * it stopped), Diziler (where each series is, the next episode), Bitirdiklerim (with the day).
- * Above them, the month in one line: "Bu ay 6 film, 14 bölüm izledin".
+ * What is under way stands on wide cards with its bar, everything else on posters that open (OpenPoster); over them
+ * the month in figures ("6 film izledin, bu ay"). The page is Ayarlar's and Takvim's: menu, name, chips (31 Aralık).
  */
 class WatchHistoryActivity : Activity(), Leave.Page {
 
@@ -33,6 +33,10 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         }
 
         private const val EXTRA_TAB = "tab"
+        /** Four wide cards or six posters to a row, 20 apart, across the page. */
+        private const val WIDE = 423
+        private const val POSTER = 275
+        private const val GAP = 20
         private val EPISODE = Regex(":(\\d{1,9}):(\\d{1,9})$")
     }
 
@@ -50,21 +54,11 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     private var tab = ""
     private var entries: List<WatchHistory.Entry> = emptyList()
     private var seenChanges = -1
-    /** Above the grid (HomeLook): the chosen title's picture behind, its name in its light, İzle and round buttons. */
-    private lateinit var back: ImageView
-    private lateinit var shade: Shade
-    private lateinit var heroLabel: TextView
-    private lateinit var heroTitle: TextView
-    private lateinit var heroLogo: ImageView
-    private lateinit var heroMeta: LinearLayout
-    private lateinit var heroPlay: TextView
-    private lateinit var heroInfo: LinearLayout
-    private lateinit var heroMore: LinearLayout
-    private var heroFor: WatchHistory.Entry? = null
-    private var heroPoster: View? = null
-    private var tint = 0
-    @Volatile private var backFor = ""
-    private lateinit var heroBox: LinearLayout
+    private lateinit var opener: OpenPoster
+    /** The figures and Listem's buttons over the cards: they go up with the page. */
+    private lateinit var top: LinearLayout
+    private lateinit var stats: LinearLayout
+    private var month = Month(0, 0, "")
     /** Listem's sift and order (film/dizi, tür, kısa, sıra), as they were left. */
     private lateinit var sifts: LinearLayout
     private var sift = ListSift()
@@ -78,115 +72,70 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         tab = intent.getStringExtra(EXTRA_TAB).orEmpty()
         val m = ui.match
         val w = ui.wrap
-        val frame = Layers(this)
-        val blur = Fx.backdrop
-        frame.ground = if (blur != null) {
-            android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.BitmapDrawable(resources, blur),
-                android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))
-            ))
-        } else {
-            ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
-        }
-        // The chosen title's picture, dark from the right where its words stand and from below.
-        back = ImageView(this)
-        back.scaleType = ImageView.ScaleType.CENTER_CROP
-        back.alpha = 0f
-        Fx.grade(back)
-        frame.addView(back, ui.fl(m, m))
-        // With the cinema screen's edge (sinematik evren).
-        shade = Shade(this, Shades.LIBRARY)
-        frame.addView(shade, ui.fl(m, m))
+        val frame = Layers(this, C.BG)
+        frame.clipChildren = false
+        frame.ground = ui.ground()
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
         page.clipChildren = false
         page.clipToPadding = false
-        // The name and the parts in one glass capsule, as Keşfet's top bar.
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34), ui.u(TopMenu.SIDE), 0)
+        frame.addView(page, ui.fl(m, m))
+        val menu = TopMenu.of(this, ui, TopMenu.LIBRARY)
+        frame.addView(menu.view, menu.place())
+
         val head = ui.hbox()
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.clipChildren = false
-        head.clipToPadding = false
-        head.addView(ui.text("Kütüphanem", 44, C.TEXT, 800))
+        head.addView(ui.heading("Kütüphanem", 50))
+        summary = ui.text("", 22, C.TEXT2, 600)
+        summary.maxLines = 1
+        summary.ellipsize = TextUtils.TruncateAt.END
+        head.addView(summary, ui.ll(0, w, left = 20, weight = 1f))
+        page.addView(head, ui.ll(m, w))
         tabBar = ui.hbox()
         tabBar.clipChildren = false
         tabBar.clipToPadding = false
-        tabBar.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        tabBar.background = ui.glass(Color.argb(30, 255, 255, 255), 36, 2, 0.9f)
-        head.addView(tabBar, ui.ll(w, w, left = 32))
-        page.addView(head, ui.ll(m, w))
-        summary = ui.text("", 22, C.TEXT2, 500)
-        page.addView(summary, ui.ll(w, w, top = 10))
+        page.addView(tabBar, ui.ll(m, w, top = 20))
 
-        val hero = ui.vbox()
-        // The words stand on the buttons, which stay where they are from film to film (25 Aralık).
-        hero.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        hero.clipChildren = false
-        hero.clipToPadding = false
-        heroLabel = ui.label("")
-        hero.addView(heroLabel, ui.ll(w, w))
-        heroTitle = ui.text("", 72, C.TEXT, 800)
-        heroTitle.letterSpacing = -0.02f
-        heroTitle.gravity = Gravity.CENTER
-        heroTitle.maxWidth = ui.u(900)
-        heroTitle.maxLines = 2
-        heroTitle.ellipsize = TextUtils.TruncateAt.END
-        heroLogo = ImageView(this)
-        heroLogo.visibility = View.GONE
-        hero.addView(heroLogo, ui.ll(w, w, top = 16))
-        hero.addView(heroTitle, ui.ll(w, w, top = 10))
-        heroMeta = ui.hbox()
-        heroMeta.gravity = Gravity.CENTER_VERTICAL
-        hero.addView(heroMeta, ui.ll(w, w, top = 16))
-        val buttons = ui.hbox()
-        buttons.gravity = Gravity.TOP
-        buttons.clipChildren = false
-        buttons.clipToPadding = false
-        heroPlay = HomeLook.play(ui, this, "İzle") { tint }
-        heroPlay.setOnClickListener { heroFor?.let { heroWatch(it) } }
-        heroInfo = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tint }
-        heroInfo.setOnClickListener { heroFor?.let { Passage.open(this, it.pick) } }
-        heroMore = HomeLook.round(ui, this, "Seçenekler", R.drawable.ic_list) { tint }
-        heroMore.setOnClickListener { heroPoster?.performLongClick() }
-        buttons.addView(heroPlay, ui.ll(w, ui.u(76), right = 14))
-        buttons.addView(heroInfo, ui.ll(w, w, left = 8, right = 8))
-        buttons.addView(heroMore, ui.ll(w, w, left = 8, right = 8))
-        hero.addView(buttons, ui.ll(w, w, top = 30))
-        hero.visibility = View.INVISIBLE
-        // Listem's glass buttons stand on the free left side, just over the cards (no room taken from them).
-        val zone = FrameLayout(this)
-        zone.clipChildren = false
-        zone.clipToPadding = false
-        sifts = ui.hbox()
-        sifts.clipChildren = false
-        sifts.clipToPadding = false
-        sifts.visibility = View.GONE
-        zone.addView(sifts, ui.fl(w, w, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(16) })
-        zone.addView(hero, ui.fl(ui.u(900), m, Gravity.END))
-        page.addView(zone, ui.ll(m, ui.u(400), top = 6))
-        heroBox = hero
-        hero.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) hero.post { fitHero() } }
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
         // The room under it lets the last row stand at the top as the others do (RowPage).
-        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
-        grid.setPadding(ui.u(110), ui.u(10), ui.u(110), ui.u(260))
-        val scroll = RowPage(this, ui.u(10))
+        grid.setPadding(ui.u(TopMenu.SIDE), ui.u(24), ui.u(TopMenu.SIDE), ui.u(330))
+        top = ui.vbox()
+        top.clipChildren = false
+        top.clipToPadding = false
+        stats = ui.hbox()
+        top.addView(stats, ui.ll(m, ui.u(124), bottom = 38))
+        sifts = ui.hbox()
+        sifts.clipChildren = false
+        sifts.clipToPadding = false
+        sifts.visibility = View.GONE
+        top.addView(sifts, ui.ll(w, w, bottom = 36))
+        grid.addView(top, ui.ll(m, w))
+        val scroll = RowPage(this, ui.u(24))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false
         scroll.clipToPadding = false
         scroll.addView(grid, FrameLayout.LayoutParams(m, w))
-        page.addView(ui.clipBox(scroll), ui.ll(m, 0, left = -110, right = -110, weight = 1f))
+        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
+        val below = FrameLayout(this)
+        below.addView(scroll, ui.fl(m, m))
+        page.addView(below, ui.ll(m, 0, top = 8, left = -TopMenu.SIDE, right = -TopMenu.SIDE, weight = 1f))
         Hall(page, grid)
-        frame.addView(page, ui.fl(m, m))
+        opener = OpenPoster(this, ui, below, prefs, HeroWeb(this, FrameLayout(this)))
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
         later = LaterCards(frame)
+        later.busy = { opener.moving }
         Sound.attach(this)
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.MED).start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        opener.shut()
     }
 
     override fun onResume() {
@@ -218,13 +167,13 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             }
             val list = history.entries()
             // The taste behind it is worked out here, not while the page comes.
-            val line = monthLine(list)
+            val counted = monthOf(list)
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 entries = list
                 // The first tab with something in it: what was left half way, else Listem.
                 if (tab.isEmpty()) tab = if (leftOff().isNotEmpty()) "left" else if (prefs.watchlist.isNotEmpty()) "list" else "left"
-                summary.text = line
+                tell(counted)
                 val spot = FocusKeep.save(this)
                 buildTabs()
                 show()
@@ -236,20 +185,50 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         Pointer.handle(this, ev) || super.dispatchGenericMotionEvent(ev)
 
-    /** "Bu ay 6 film, 14 bölüm izledin." */
-    private fun monthLine(entries: List<WatchHistory.Entry>): String {
+    /** What this month brought ("6 film, 14 bölüm") and [line], the journey in a few words. */
+    private class Month(val films: Int, val episodes: Int, val line: String)
+
+    private fun monthOf(entries: List<WatchHistory.Entry>): Month {
         val start = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
         }.timeInMillis
         val month = history.finishes().filter { it.at >= start }
         val episodes = month.count { EPISODE.containsMatchIn(it.mediaKey) }
-        val films = month.size - episodes
-        val name = java.text.SimpleDateFormat("MMMM", tr).format(java.util.Date())
-        val parts = listOfNotNull("$films film".takeIf { films > 0 }, "$episodes bölüm".takeIf { episodes > 0 })
-        val line = if (parts.isEmpty()) "${name.replaceFirstChar { it.titlecase(tr) }} ayında henüz bir şey bitirmedin."
-        else "Bu ay ${parts.joinToString(", ")} izledin."
-        return journey(entries).let { if (it.isEmpty()) line else "$line   $it" }
+        return Month(month.size - episodes, episodes, journey(entries))
     }
+
+    private fun tell(m: Month) {
+        month = m
+        summary.text = m.line
+    }
+
+    /** The four figures over the cards; none while the library is empty, nor over Listem's own buttons. */
+    private fun buildStats() {
+        stats.removeAllViews()
+        val list = prefs.watchlist.size
+        if (tab == "list" || entries.isEmpty() && list == 0) {
+            stats.visibility = View.GONE
+            return
+        }
+        stats.visibility = View.VISIBLE
+        for ((i, one) in listOf(
+            month.films to "film izledin, bu ay", month.episodes to "bölüm izledin, bu ay",
+            leftOff().size to "yarım kalan", list to "yapım Listemde"
+        ).withIndex()) {
+            val box = ui.vbox()
+            box.gravity = Gravity.CENTER_VERTICAL
+            box.setPadding(ui.u(30), 0, ui.u(20), 0)
+            box.background = ui.round(C.SURFACE, 26, 1, C.LINE)
+            val n = ui.text(many(one.first), 44, C.LIME, 800)
+            n.letterSpacing = -0.04f
+            n.includeFontPadding = false
+            box.addView(n)
+            box.addView(ui.text(one.second, 20, C.TEXT2, 600).apply { maxLines = 1 }, ui.ll(ui.wrap, ui.wrap, top = 2))
+            stats.addView(box, ui.ll(0, ui.match, left = if (i == 0) 0 else GAP, weight = 1f))
+        }
+    }
+
+    private fun many(n: Int) = String.format(tr, "%,d", n)
 
     /**
      * The viewing journey in a few words, only what is true and worth saying: a genre clearly on the
@@ -272,8 +251,8 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     private fun tellMonth() {
         val list = entries
         looks.execute {
-            val line = monthLine(list)
-            runOnUiThread { if (!isFinishing && entries === list) summary.text = line }
+            val m = monthOf(list)
+            runOnUiThread { if (!isFinishing && entries === list) { tell(m); buildStats() } }
         }
     }
 
@@ -296,7 +275,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         listOfNotNull(until(p.release), until(p.digital), until(p.added), Episodes.of(p)?.let { until(it.date) }).filter { it >= 0 }.minOrNull()
 
     /**
-     * Beklediklerim: what was asked to be reminded of, and Listem's titles not out yet (not in
+     * Hatırlatılacaklar: what was asked to be reminded of, and Listem's titles not out yet (not in
      * cinemas, or in cinemas but not at home yet), the nearest first; the ones already out last.
      */
     private fun reminded(): List<WatchHistory.Entry> {
@@ -310,22 +289,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     private fun buildTabs() {
         tabBar.removeAllViews()
         fun add(label: String, value: String, count: Int) {
-            val b = ui.text(if (count > 0) "$label  ·  $count" else label, 21, C.TEXT2, 600)
-            b.gravity = Gravity.CENTER
-            b.isFocusable = true
-            b.isClickable = true
-            b.setPadding(ui.u(26), 0, ui.u(26), 0)
-            val current = tab == value
-            fun style(f: Boolean) {
-                b.background = when {
-                    f -> ui.round(Color.WHITE, 30)
-                    current -> ui.round(Color.argb(46, 255, 255, 255), 30)
-                    else -> null
-                }
-                b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
-            }
-            style(false)
-            b.setOnFocusChangeListener { _, f -> style(f) }
+            val b = HomeLook.chip(ui, if (count > 0) "$label  ·  $count" else label, tab == value)
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (tab == value) return@setOnClickListener
@@ -333,16 +297,16 @@ class WatchHistoryActivity : Activity(), Leave.Page {
                 val way = place(value).compareTo(place(tab))
                 tab = value
                 buildTabs()
-                TabFlow.turn(grid, way) { show() }
+                TabFlow.turn(grid, way, keep = 1) { show() }
                 tabBar.findViewWithTag<View>("tab:$value")?.requestFocus()
             }
-            tabBar.addView(b, ui.ll(ui.wrap, ui.u(56), right = 4))
+            tabBar.addView(b, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10))
         }
         add("Listem", "list", prefs.watchlist.size)
         add("Yarım kalanlar", "left", leftOff().size)
         add("Diziler", "series", series().size)
         add("Bitirdiklerim", "done", finished().size)
-        add("Beklediklerim", "remind", reminded().size)
+        add("Hatırlatılacaklar", "remind", reminded().size)
         add("Son baktıkların", "recent", prefs.recent.size)
     }
 
@@ -362,12 +326,12 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             sift = ListSift.from(prefs.listSift).fitting(all)
         }
         sifts.visibility = View.VISIBLE
-        fun chip(id: String, label: String, on: Boolean, press: () -> Unit) {
-            val b = ui.pill(label, 52, 19, primary = on, onPicture = true)
+        fun chip(id: String, label: String, on: Boolean, opens: Boolean = false, press: () -> Unit) {
+            val b = HomeLook.chip(ui, label, on, opens = opens)
             b.tag = "sift:$id"
             b.id = View.generateViewId()
             b.setOnClickListener { press() }
-            sifts.addView(b, ui.ll(ui.wrap, ui.u(52), right = 12))
+            sifts.addView(b, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10))
         }
         fun set(id: String, s: ListSift) {
             sift = s
@@ -375,12 +339,12 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             show()
             (sifts.findViewWithTag<View>("sift:$id") ?: sifts.getChildAt(0))?.requestFocus()
         }
-        chip("kind", when (sift.kind) { "movie" -> "Film"; "tv" -> "Dizi"; else -> "Film ve dizi  ▾" }, sift.kind.isNotEmpty()) {
+        chip("kind", when (sift.kind) { "movie" -> "Film"; "tv" -> "Dizi"; else -> "Film ve dizi" }, sift.kind.isNotEmpty(), opens = true) {
             Dialogs.chooseOne(this, "Ne gösterilsin?", ListSift.KINDS.map { it.second }, ListSift.KINDS.indexOfFirst { it.first == sift.kind }) { i ->
                 set("kind", sift.copy(kind = ListSift.KINDS[i].first))
             }
         }
-        chip("genre", genreWord(sift.genre).ifEmpty { "Tür  ▾" }, sift.genre.isNotEmpty()) {
+        chip("genre", genreWord(sift.genre).ifEmpty { "Tür" }, sift.genre.isNotEmpty(), opens = true) {
             val genres = sift.genres(all)
             Dialogs.list(this, "Tür", listOf("Hepsi" to "") + genres.map { (g, n) -> genreWord(g) to "$n" },
                 current = genres.indexOfFirst { it.first == sift.genre } + 1) { i ->
@@ -388,7 +352,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             }
         }
         chip("short", "90 dk altı", sift.short) { set("short", sift.copy(short = !sift.short)) }
-        chip("order", if (sift.order.isEmpty()) "Sırala  ▾" else ListSift.ORDERS.first { it.first == sift.order }.second, sift.order.isNotEmpty()) {
+        chip("order", if (sift.order.isEmpty()) "Sırala" else ListSift.ORDERS.first { it.first == sift.order }.second, sift.order.isNotEmpty(), opens = true) {
             Dialogs.chooseOne(this, "Sırala", ListSift.ORDERS.map { it.second }, ListSift.ORDERS.indexOfFirst { it.first == sift.order }) { i ->
                 set("order", sift.copy(order = ListSift.ORDERS[i].first))
             }
@@ -398,7 +362,9 @@ class WatchHistoryActivity : Activity(), Leave.Page {
 
     private fun show() {
         later.clear()
-        grid.removeAllViews()
+        opener.shut()
+        grid.removeViews(1, grid.childCount - 1)
+        buildStats()
         buildSifts()
         val list = when (tab) {
             "list" -> listed()
@@ -418,45 +384,45 @@ class WatchHistoryActivity : Activity(), Leave.Page {
                 "done" -> Triple(R.drawable.ic_check, "Henüz biten film yok", "Sonuna kadar izlediğin filmler burada, izlediğin günle birlikte görünür.")
                 else -> Triple(R.drawable.ic_history, "Yarım kalan yok", "Yarıda bıraktığın filmler burada görünür; birine bas, kaldığın yerden sürsün.")
             }
-            grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 10))
-            words.drop()
-            heroBox.visibility = View.INVISIBLE
-            heroFor = null
+            grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 40))
             return
         }
-        // Wide cards with the film's picture, four to a row (as the approved drawing): the watched
-        // part under each in the film's own colour.
-        val cols = 4
+        val cols = rows(list, tab, first = 2)
+        // From half watched films on to what waits in Listem, on the same page.
+        val listed = if (tab == "left") prefs.watchlist else emptyList()
+        // (Behind the rows of the first ones still to come.)
+        if (listed.isNotEmpty()) later.last(grid) {
+            grid.addView(ui.headed("Listem", "${many(listed.size)} yapım", 50), ui.ll(ui.match, ui.wrap, top = 22, bottom = 22))
+            rows(listed.map { WatchHistory.Entry(it, 0L, 0L) }, "list", first = 1)
+        }
+        // ▼ from Listem's buttons comes to the first card, ▲ from the first row's left ones back to them.
+        (grid.getChildAt(1) as? LinearLayout)?.let { row0 ->
+            for (i in 0 until minOf(cols, row0.childCount)) (row0.getChildAt(i) as? LinearLayout)?.getChildAt(0)?.let { card ->
+                if (card.id == View.NO_ID) card.id = View.generateViewId()
+                if (sifts.childCount > 0) card.nextFocusUpId = sifts.getChildAt(0).id
+                if (i == 0) for (k in 0 until sifts.childCount) sifts.getChildAt(k).nextFocusDownId = card.id
+            }
+        }
+    }
+
+    /** [list] as rows of [kind]'s cards, the [first] ones now, the rest as the remote comes. Returns how many a row holds. */
+    private fun rows(list: List<WatchHistory.Entry>, kind: String, first: Int): Int {
+        val cols = if (isWide(kind)) 4 else 6
         var row: LinearLayout? = null
         fun add(i: Int, e: WatchHistory.Entry) {
             if (i % cols == 0) row = ui.posterRow().also {
                 it.clipChildren = false
                 it.clipToPadding = false
-                grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
+                grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 34))
             }
-            row!!.addView(card(e))
+            row!!.addView(card(e, kind, last = i % cols == cols - 1))
         }
-        // The rows the screen shows at once; a whole row always stands under the chosen one (24 Aralık).
-        list.forEachIndexed { i, e -> if (i < 2 * cols) add(i, e) else later.rows(grid, ahead = 2, resting = Int.MAX_VALUE) { add(i, e) } }
-        // The first title above the grid until the remote chooses another.
-        val firstPoster = ((grid.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(0)
-        heroFor = null
-        showHero(list.first(), firstPoster)
-        // ▲ from the first row goes to the chosen title's buttons above (straight up, the left cards
-        // would reach the tabs and pass them by); ▼ from those buttons comes back to the first card.
-        val heroIds = listOf(heroPlay, heroInfo, heroMore).onEach { if (it.id == View.NO_ID) it.id = View.generateViewId() }
-        val top = heroIds.firstOrNull { it.visibility == View.VISIBLE && it.isFocusable }
-        (grid.getChildAt(0) as? LinearLayout)?.let { row0 ->
-            for (i in 0 until row0.childCount) ((row0.getChildAt(i) as? LinearLayout)?.getChildAt(0))?.let { poster ->
-                if (poster.id == View.NO_ID) poster.id = View.generateViewId()
-                if (top != null) poster.nextFocusUpId = top.id
-                // Listem: its buttons stand right over the two cards on the left.
-                if (i < 2 && sifts.childCount > 0) poster.nextFocusUpId = sifts.getChildAt(0).id
-                if (i == 0) for (k in 0 until sifts.childCount) sifts.getChildAt(k).nextFocusDownId = poster.id
-                if (i == 0) heroIds.forEach { it.nextFocusDownId = poster.id }
-            }
-        }
+        list.forEachIndexed { i, e -> if (i < first * cols) add(i, e) else later.rows(grid, ahead = 2, resting = Int.MAX_VALUE) { add(i, e) } }
+        return cols
     }
+
+    /** What is under way stands wide, with its bar. */
+    private fun isWide(kind: String) = kind == "left" || kind == "series"
 
     /** "42 dk kaldı", "2. Sezon 5. Bölüm · 20 dk kaldı", "Sırada: 2. Sezon 6. Bölüm", "12 Kasım'da izledin". */
     private fun about(p: Pick) = listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else p.genres.firstOrNull()?.let(::genreWord)).joinToString("  ·  ")
@@ -469,7 +435,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         return day + (if (old) PersonActivity.yearIn("$year") else suffix(at)) + " izledin"
     }
 
-    private fun lineOf(e: WatchHistory.Entry): String {
+    private fun lineOf(e: WatchHistory.Entry, kind: String): String {
         val last = store.last(e.pick.key)
         fun left(key: String): String? {
             val pos = store.resumePositionMs(key)
@@ -478,7 +444,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             val minutes = ((dur - pos) / 60_000L).coerceAtLeast(1)
             return "${lengthText(minutes.toInt())} kaldı"
         }
-        return when (tab) {
+        return when (kind) {
             "list", "recent" -> Episodes.of(e.pick)?.let { Episodes.badge(it) }
                 ?: left(last)
                 ?: about(e.pick)
@@ -534,10 +500,10 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     }
 
     /** Where a press goes: the film on (it opens where it stopped), a series on its next episode. */
-    private fun play(e: WatchHistory.Entry, card: View? = null) {
+    private fun play(e: WatchHistory.Entry, kind: String, card: View) {
         val p = e.pick
-        if (tab == "done" || tab == "remind" || tab == "recent" || tab == "list" && store.last(p.key).isBlank()) {
-            if (card != null) DetailActivity.grow(this, p, card) else Passage.open(this, p)
+        if (kind == "done" || kind == "remind" || kind == "recent" || kind == "list" && store.last(p.key).isBlank()) {
+            DetailActivity.grow(this, p, opener.open ?: card)
             return
         }
         resume(p)
@@ -553,9 +519,11 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         MediaSourcePickerActivity.open(this, p, resumeEpisode = resume)
     }
 
-    private fun card(e: WatchHistory.Entry): View {
+    private fun card(e: WatchHistory.Entry, kind: String, last: Boolean): View {
         val p = e.pick
-        val cw = 396
+        val wide = isWide(kind)
+        val cw = if (wide) WIDE else POSTER
+        val high = if (wide) WIDE * 9 / 16 else POSTER * 3 / 2
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -570,48 +538,40 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         val foot = View(this)
         foot.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(170, 0, 0, 0), Color.TRANSPARENT)
         poster.addView(foot, ui.fl(ui.match, ui.u(90), Gravity.BOTTOM))
-        val marks = if (tab != "done" && tab != "remind") stateOf(e) else null
-        val bar = if (tab != "done" && tab != "remind") WatchMarks.add(ui, poster, marks) else null
-        Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(cw), img) { ok ->
-            if (!ok || bar == null) return@load
-            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
-            if (c != 0) bar.background = ui.round(Fx.blend(c, Color.WHITE, 0.2f), 3)
-        }
+        val marks = if (kind != "done" && kind != "remind") stateOf(e) else null
+        val bar = if (kind != "done" && kind != "remind") WatchMarks.add(ui, poster, marks) else null
+        if (wide || p.poster.isEmpty()) Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(cw), img)
+        else Img.poster(this, ui, p, ui.u(cw), img)
+        if (!wide) Badges.score(ui, poster, p)
+        if (kind == "list" && prefs.listNext == p.key) Badges.tag(ui, poster, "Sıradaki")
         // A series with a new episode out this week, not started yet.
-        if (tab == "series") Episodes.recent(p)?.let { r ->
+        if (kind == "series") Episodes.recent(p)?.let { r ->
             if (!store.isLeft(p.key) && !SeriesMemory(store).opened(p, r)) {
-                val b = ui.text("Yeni bölüm çıktı", 13, C.INK, 800)
-                b.background = ui.round(Color.argb(240, 255, 255, 255), D.BADGE)
-                b.setPadding(ui.u(9), ui.u(4), ui.u(9), ui.u(4))
-                val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
-                lp.setMargins(ui.u(10), ui.u(10), 0, 0)
-                poster.addView(b, lp)
+                Badges.tag(ui, poster, "Yeni bölüm çıktı", top = true)
             }
         }
         // "4K UHD" top right, "TR Dublaj" bottom right, as on the other posters (17 Aralık); not beside
         // an episode label ("2. Sezon 5. Bölüm"), where the two ran into each other, as on Keşfet.
         if (marks?.episode == null) TrMarks.addBadge(ui, poster, p, aboveLine = bar != null)
         val fx = Fx.decorate(ui, poster, D.CARD)
-        // The whole name on two lines, not sliding (TV, 16 Aralık).
-        val title = ui.text(p.title, 21, C.TEXT2, 600)
-        title.maxLines = 2
+        val title = ui.text(p.title, 21, C.TEXT, 800)
+        title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        val sub = ui.text(lineOf(e), 16, C.TEXT3, 500)
+        val sub = ui.text(lineOf(e, kind), 17, C.TEXT2, 500)
         sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         // Where the owner is in it, as the bell sees it ("2 bölüm geridesin", "… haber vermiyorum").
-        val status = if (tab == "series") SeriesMemory(store).status(p, p.key in batching) else null
+        val status = if (kind == "series") SeriesMemory(store).status(p, p.key in batching) else null
         poster.setOnFocusChangeListener { _, f ->
-            ui.lift(poster, f, 1.08f, 30)
+            ui.lift(poster, f, 1.05f, 30)
             fx(f)
-            title.setTextColor(if (f) C.TEXT else C.TEXT2)
-            if (f) showHero(e, poster)
+            if (!f) opener.leave(poster) else if (!wide) opener.rest(poster, p)
         }
         poster.setTag(R.id.lexia_pick, p)
-        poster.setOnClickListener { play(e, poster) }
+        poster.setOnClickListener { play(e, kind, poster) }
         poster.isLongClickable = true
         poster.setOnLongClickListener {
-            if (tab == "recent") {
+            if (kind == "recent") {
                 Dialogs.list(this, p.title, listOf("Film sayfasını aç" to "", "Son baktıklarından çıkar" to "")) { i ->
                     if (i == 0) DetailActivity.open(this, p)
                     else {
@@ -623,9 +583,9 @@ class WatchHistoryActivity : Activity(), Leave.Page {
                 }
                 return@setOnLongClickListener true
             }
-            if (tab == "list" || tab == "remind") {
-                // In Beklediklerim a title may be there as a reminder or from Listem.
-                val mine = tab == "list" || !prefs.isReminded(p)
+            if (kind == "list" || kind == "remind") {
+                // In Hatırlatılacaklar a title may be there as a reminder or from Listem.
+                val mine = kind == "list" || !prefs.isReminded(p)
                 val first = prefs.listNext == p.key
                 val rows = listOf("Film sayfasını aç" to "", (if (mine) "Listemden çıkar" else "Hatırlatmayı kaldır") to "") +
                     (if (mine) listOf((if (first) "Sıradakinden çıkar" else "Sıradaki yap") to "Listemin başında, ana ekranda büyük kartla durur") else emptyList())
@@ -712,9 +672,8 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             }
             true
         }
-        col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 9 / 16)))
-        col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
-        col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
+        col.addView(poster, ui.ll(ui.u(cw), ui.u(high)))
+        Badges.caption(ui, col, cw, title, sub)
         if (status != null) {
             val line = ui.text(status, 16, C.TEXT2, 600)
             line.maxLines = 1
@@ -725,9 +684,9 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         val seen = FrameLayout(this)
         seen.visibility = View.GONE
         col.addView(seen, ui.ll(ui.u(cw), ui.wrap, top = 8))
-        val last = store.last(p.key)
-        if (last.isNotBlank()) looks.execute {
-            val s = try { sourceMemory.lastPlayed(last, Long.MAX_VALUE) } catch (_: Exception) { null } ?: return@execute
+        val played = store.last(p.key)
+        if (played.isNotBlank()) looks.execute {
+            val s = try { sourceMemory.lastPlayed(played, Long.MAX_VALUE) } catch (_: Exception) { null } ?: return@execute
             val marks = listOfNotNull(QualityBadges.picture(s.tags), QualityBadges.turkish(s.tags.turkish == "Dublaj" && !p.turkishMade, s.tags.turkish == "Altyazılı"))
             if (marks.isEmpty()) return@execute
             runOnUiThread {
@@ -736,7 +695,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
                 seen.visibility = View.VISIBLE
             }
         }
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = if (last) 0 else GAP)
         return col
     }
 
@@ -758,141 +717,8 @@ class WatchHistoryActivity : Activity(), Leave.Page {
     private val looks = Workers.single()
     private val sourceMemory by lazy { SourceMemory(applicationContext) }
 
-    /** The chosen title above the grid: its picture behind, its name in its light, what a press does. */
-    private fun showHero(e: WatchHistory.Entry, poster: View?) {
-        heroPoster = poster
-        if (heroFor?.pick?.key == e.pick.key) return
-        heroFor = e
-        val p = e.pick
-        heroPlay.visibility = if (tab == "remind") View.GONE else View.VISIBLE
-        // Only a title of the grid has the long-press list ("Seçenekler").
-        heroMore.visibility = if (heroPoster != null) View.VISIBLE else View.GONE
-        val turns = p.backdrop != backFor
-        words.put(wait = turns && p.backdrop.isNotBlank() && back.drawable != null && back.alpha > 0f) { waited -> heroWords(e, waited, turns) }
-        if (turns) loadBack(p)
-    }
-
-    private val words = Words(::leaveBack) { listOf(heroLabel, heroTitle, heroLogo, heroMeta) }
-
-    /** What the page says about [e], together with its picture. [fresh]: that picture's colour is still to come. */
-    private fun heroWords(e: WatchHistory.Entry, waited: Boolean, fresh: Boolean) {
-        val p = e.pick
-        heroBox.visibility = View.VISIBLE
-        // Its year and kind stand under the name: over it where it can be watched, then.
-        heroLabel.text = capitals(lineOf(e).takeIf { it != about(p) } ?: when {
-            p.provider.isNotBlank() -> TrailerActivity.locative(p.provider)
-            tab == "list" -> "Listende"
-            else -> "Son baktıkların"
-        })
-        heroTitle.text = p.title
-        heroMeta.removeAllViews()
-        if (p.imdb > 0) heroMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-        val facts = listOfNotNull(p.year.takeIf { it.isNotBlank() }, p.genreWords(2).takeIf { it.isNotBlank() }).joinToString("  ·  ")
-        heroMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
-        val played = store.last(p.key).isNotBlank()
-        val watch = when {
-            tab == "done" -> "Tekrar izle"
-            tab == "left" || tab == "series" || played -> "Devam et"
-            else -> "İzle"
-        }
-        // On the list, but only in cinemas or not out yet: that is said (Cinemas).
-        HomeLook.forFilm(ui, heroPlay, p, tint, watch)
-        // A new title never wears the last one's colour, not even until its picture's comes; the name is fitted with it.
-        if (fresh) applyTint(0) else fitHero()
-        LogoName.of(this, ui, p, heroTitle, heroLogo, LogoName.Place.LIST, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && heroFor?.pick?.key == p.key }) { fitHero() }
-    }
-
-    /** "Detaylar" and "Seçenekler" always stand whole: a long name over them gets smaller (24 Aralık). */
-    private fun fitHero() {
-        fun gaps(meta: Int, buttons: Int) {
-            for ((v, top) in listOf(heroMeta to meta, heroPlay.parent as View to buttons))
-                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top)
-        }
-        gaps(16, 30)
-        // The largest letters ("Yazı boyu") need the lines closer too.
-        HomeLook.fit(heroBox, heroTitle, tint, heroLogo, listOf({ gaps(6, 12) }), first = listOf({ gaps(12, 24) }))
-    }
-
-    /** "İzle" above the grid: on where it stopped, or from the sources (a finished film again from the start). */
-    private fun heroWatch(e: WatchHistory.Entry) {
-        val p = e.pick
-        if (tab == "done" || (tab == "list" || tab == "recent") && store.last(p.key).isBlank()) Cinemas.play(this, p)
-        else if (tab == "recent") resume(p) else play(e)
-    }
-
-    private fun applyTint(c: Int) {
-        tint = c
-        fitHero()
-        HomeLook.stylePlay(ui, heroPlay, c)
-        heroLabel.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
-    }
-
-    /** One picture at a time, a moment after the remote stops (passing cards download nothing). */
-    private val pictures = Workers.single()
-    private val pictureSoon = android.os.Handler(android.os.Looper.getMainLooper())
-
-    private fun loadBack(p: Pick) {
-        val path = p.backdrop
-        if (path == backFor) return
-        backFor = path
-        pictureSoon.removeCallbacksAndMessages(null)
-        if (path.isBlank()) return leaveBack()
-        val width = resources.displayMetrics.widthPixels
-        val size = Img.backdropSize(width)
-        val sharp = "https://image.tmdb.org/t/p/$size$path"
-        var here = false
-        // While the sharp picture is not on disk yet, the card's own (w780, already in memory) stands
-        // in behind the page at once; the sharp one then fades in over it (bulanıktan nete).
-        if (!Fx.lite && !Net.onDisk(sharp)) Img.anyCached("https://image.tmdb.org/t/p/w780$path")?.let { card ->
-            val c = Fx.accent(card)
-            words.now { applyTint(c) }
-            showBack(card, shade.need(card))
-            here = true
-        }
-        // The page's picture in full (as the other pages' own): downloaded only once the
-        // remote has stayed on the title 220 ms, and not at all for a title passed meanwhile.
-        pictureSoon.postDelayed({ if (!isFinishing && !isDestroyed && backFor == path) pictures.execute {
-            if (backFor != path) return@execute
-            val b = Net.bitmap(sharp, width, true) { backFor == path }
-                ?: if (size != "w1280" && backFor == path) Net.bitmap("https://image.tmdb.org/t/p/w1280$path", width, true) { backFor == path } else null
-            val c = b?.let { Fx.accent(it) } ?: 0
-            val need = b?.let { shade.need(it) }
-            runOnUiThread {
-                if (isFinishing || backFor != path) return@runOnUiThread
-                // Not come (no internet): the stand-in and its colour stay; the last title's picture does not.
-                if (b == null) {
-                    words.now()
-                    if (!here) leaveBack()
-                    return@runOnUiThread
-                }
-                words.now { applyTint(c) }
-                showBack(b, need)
-            }
-        } }, 220)
-    }
-
-    /** The last title's picture goes: this one has none, or it takes long. */
-    private fun leaveBack() {
-        back.animate().alpha(0f).setDuration(D.MED).withEndAction { back.setImageDrawable(null) }.start()
-        shade.suit(null, D.MED)
-    }
-
-    /** [b] behind the page: over the picture there, with no dark moment between; without one, coming up from the dark. */
-    private fun showBack(b: Bitmap, need: FloatArray?) {
-        shade.suit(need, 500)
-        back.animate().cancel()
-        if (back.drawable != null && back.alpha > 0f) Fx.fadeIn(back, b, 500)
-        else {
-            back.alpha = 0f
-            back.setImageBitmap(b)
-        }
-        back.animate().alpha(1f).setDuration(D.SLOW).start()
-    }
-
     override fun onDestroy() {
-        words.drop()
-        pictureSoon.removeCallbacksAndMessages(null)
-        pictures.shutdownNow()
+        opener.release()
         looks.shutdownNow()
         super.onDestroy()
     }

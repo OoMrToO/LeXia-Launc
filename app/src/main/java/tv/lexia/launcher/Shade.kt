@@ -294,21 +294,8 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
 internal object Shades {
     private const val HIGH = 1080f
     private val edge = Shade.Round(0.5f, 0.42f, 0.8f, 0, 0, 120)
-    /** Dark from the right, where the words stand (HomeLook); the picture whole on the left. */
-    private val words = Shade.Side(Shade.From.RIGHT, 1f, 205, 150, 55, 0, 0)
-    /** Dark from the left, where the film page's words stand, gone by two thirds of the width. */
-    private val left = Shade.Side(Shade.From.LEFT, 1f, 242, 212, 150, 60, 0)
-    /** A long, soft fall to black under the first screen, where the rows begin. */
-    private val fall = Shade.Side(Shade.From.BOTTOM, 0.6f, 255, 235, 175, 70, 0)
-
     // Bright pictures (snow, sky, a white room) get a deeper shade behind the words, and only those (Shade.suit;
-    // measured on 315 real ones, 25 Aralık): on the right, where a film's words stand, reaching a little further in…
-    private fun wordsBright() = Shade.Side(Shade.From.RIGHT, 1f, 200, 180, 125, 25, 0).over(0.45f, 0.2f, 1f, 0.8f)
-    /**
-     * …and at the top left, where the page's name and its tabs are: wide and low, so that the picture under them keeps
-     * its light (as deep down as across, it took half of it from every other film).
-     */
-    private fun nameBright() = Shade.Round(0.15f, 0f, 0.85f, 200, 170, 90, 0, tall = 0.42f).over(0f, 0f, 0.6f, 0.2f)
+    // measured on 315 real ones, 25 Aralık).
 
     const val EDGE = 0
     const val SIDE = 1
@@ -333,7 +320,7 @@ internal object Shades {
         Shade.Side(Shade.From.LEFT, 0.62f, 0, 0, 120, 95, 25, 0, tone = ground).over(0f, 0.3f, 0.25f, 0.8f),
         Shade.Slant(true, 89, 26, 0),
         // (Behind the menu's words on a bright sky.)
-        Shade.Side(Shade.From.TOP, 170 / HIGH, 175, 150, 70, 0, tone = ground).over(0.3f, 0f, 1f, 0.09f)
+        Shade.Side(Shade.From.TOP, 230 / HIGH, 175, 150, 95, 40, 10, 0, tone = ground).over(0.3f, 0f, 1f, 0.09f)
     )
 
     /** The screensaver over a page: the screen's edge and the foot its words stand on, as the home screen's. */
@@ -357,23 +344,6 @@ internal object Shades {
 
     /** The screen's edge alone. */
     val PLAIN: List<Shade.Part> = listOf(edge)
-    val NIGHT: List<Shade.Part> = listOf(edge, left, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 255, 200, 70, 0))
-    val LIBRARY: List<Shade.Part> = listOf(
-        edge, words, Shade.Side(Shade.From.BOTTOM, 640 / HIGH, 245, 170, 0), Shade.Side(Shade.From.TOP, 300 / HIGH, 190, 0),
-        wordsBright(), nameBright()
-    )
-    val WEEKEND: List<Shade.Part> = listOf(edge, words, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 235, 0), wordsBright(), nameBright())
-    /** Its picture ends at 72% of the height: all black there (a bright one left a line, 25 Aralık). */
-    val CALENDAR: List<Shade.Part> = listOf(
-        words, Shade.Side(Shade.From.BOTTOM, 0.72f, 255, 255, 255, 255, 222, 160, 95, 35, 0), wordsBright(), nameBright()
-    )
-    private val ink = Color.rgb(8, 9, 13)
-    val PLATFORMS: List<Shade.Part> = listOf(
-        words, Shade.Side(Shade.From.BOTTOM, 520 / HIGH, 240, 150, 0, tone = ink), Shade.Side(Shade.From.TOP, 260 / HIGH, 170, 0, tone = ink),
-        wordsBright(), nameBright()
-    )
-    /** One film alone on the screen, its words centred on the right: a duel won, the evening's plan. */
-    val ALONE: List<Shade.Part> = listOf(words, Shade.Side(Shade.From.BOTTOM, 420 / HIGH, 170, 0), wordsBright())
     val LOOK: List<Shade.Part> = listOf(edge, Shade.Side(Shade.From.BOTTOM, 0.55f, 235, 150, 0))
     /** A film or a season watched to its end: the words on the left, over its picture. */
     const val DONE_BRIGHT = 3

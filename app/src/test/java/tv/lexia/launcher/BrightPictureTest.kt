@@ -158,7 +158,6 @@ class BrightPictureTest {
 
     @Test fun filmGirisi() { val f = films(255)[0]; read(page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", f.toJson().toString()))) }
     @Test fun haftaSonu() { films(255); val a = page(WeekendActivity::class.java); views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600); read(a) }
-    @Test fun takvim() { films(255); read(page(CalendarActivity::class.java), least = 3) }
     @Test fun platformlar() { films(255); read(page(PlatformMonthActivity::class.java).also(::card)) }
     /** The platforms' own chips: their names and how many films each has. */
     @Test fun platformDugmeleri() {
@@ -169,7 +168,6 @@ class BrightPictureTest {
         assertTrue("hard to read: ${all.filter { it.contrast < 4.5 }.map { "${it.text} %.1f".format(it.contrast) }}", all.all { it.contrast >= 4.5 })
         a.finish()
     }
-    @Test fun kutuphanem() { films(255); read(page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also(::card)) }
     @Test fun duellonunKazanani() {
         DuelActivity.pending = films(255).take(2)
         val a = page(DuelActivity::class.java)
@@ -187,25 +185,9 @@ class BrightPictureTest {
     @Test fun anaEkran() { films(255); read(home()) }
     @Test fun anaEkranSatirlari() { films(255); val a = home(); views(a.window.decorView).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus(); settle(2_400); System.getenv("LEXIA_SHOTS")?.let { d -> val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); a.window.decorView.draw(Canvas(b)); File(d, "parlak.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }; read(a) }
 
-    /** Dark behind the words only: the left of a bright picture, under the page's name, keeps its light. */
-    @Test fun aBrightPictureKeepsItsLightOnTheLeft() {
-        val white = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-        for ((name, parts) in listOf("Kütüphanem" to Shades.LIBRARY, "Hafta sonu" to Shades.WEEKEND, "platformlar" to Shades.PLATFORMS)) {
-            val shade = Shade(app, parts).apply { layout(0, 0, 1920, 1080) }
-            fun light(need: FloatArray?): Double {
-                shade.suit(need, 0)
-                val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                Canvas(b).apply { scale(0.25f, 0.25f) }.let { shade.draw(it) }
-                return (24..168 step 4).flatMap { x -> (113..167 step 4).map { y -> Color.red(b.getPixel(x, y)) } }.average()
-            }
-            val share = light(shade.need(white)) / light(null)
-            assertTrue("$name: only $share of its light", share > 0.85)
-        }
-    }
-
     /** Left and middle of a dark film's picture: as light as before this shade came. */
     @Test fun aDarkPictureStaysAsItWas() {
-        for ((cls, was) in listOf(WeekendActivity::class.java to 0, WatchHistoryActivity::class.java to 0)) {
+        for ((cls, was) in listOf(WeekendActivity::class.java to 0)) {
             films(40)
             val a = page(cls)
             card(a)

@@ -120,6 +120,19 @@ class HomeShotsTest {
         }
     }
 
+    /** Kütüphanem: half watched films over Listem, then Listem alone. */
+    @Test fun library() {
+        ready()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        for (tab in listOf("left", "list")) ActivityScenario.launch<WatchHistoryActivity>(android.content.Intent(app, WatchHistoryActivity::class.java).putExtra("tab", tab)).use { s ->
+            settle(4500)
+            s.onActivity { a -> views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                views(a.window.decorView).first { it.getTag(R.id.lexia_pick) is Pick }.requestFocus() }
+            settle(3000)
+            s.shot("kutuphanem-$tab")
+        }
+    }
+
     @Test fun films() = section("movie")
     @Test fun series() = section("tv")
     @Test fun platforms() = section("plat")

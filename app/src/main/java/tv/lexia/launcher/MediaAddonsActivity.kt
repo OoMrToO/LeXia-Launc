@@ -73,11 +73,10 @@ class MediaAddonsActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
+            setPadding(ui.u(TopMenu.SIDE), ui.u(56), ui.u(TopMenu.SIDE), 0)
         }
 
-        // As the other pages (HomeLook): the name large on the left, the choices on the right,
-        // "Eklenti ekle" filled with the film's colour, the others round glass.
+        // As the other pages (HomeLook): the name large on the left, the choices on the right.
         val top = ui.hbox()
         top.gravity = Gravity.BOTTOM
         top.clipChildren = false
@@ -123,9 +122,8 @@ class MediaAddonsActivity : Activity() {
         scroll.addView(list)
         root.addView(ui.clipBox(scroll), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // The melted home screen with the same shades as the other pages.
         val frame = FrameLayout(this)
-        PageLook.back(ui, this, frame)
+        PageLook.back(ui, frame)
         frame.addView(root, ui.fl(ui.match, ui.match))
         setContentView(frame)
         Sound.attach(this)
@@ -193,7 +191,7 @@ class MediaAddonsActivity : Activity() {
             // Nuvio's "Enable plugin providers globally" switch.
             val row = card(horizontal = true)
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(ui.text("Sağlayıcılar", 30, C.TEXT, 600))
+            texts.addView(ui.text("Sağlayıcılar", 28, C.TEXT, 800))
             texts.addView(ui.text(
                 if (on) "Kaynak aranırken depolardaki sağlayıcılar da sorulur." else "Kapalı: kaynak aranırken depolar sorulmaz.",
                 21, C.TEXT2, 400
@@ -230,7 +228,7 @@ class MediaAddonsActivity : Activity() {
     private fun repoCard(repo: NuvioRepositoryInfo): View {
         val card = card()
         card.addView(ui.label("SAĞLAYICI DEPOSU", C.TEXT3))
-        card.addView(ui.text(Names.shown(repo.name), 36, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
+        card.addView(ui.text(Names.shown(repo.name), 32, C.TEXT, 800), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
         val on = repo.scrapers.count { it.enabled }
         card.addView(ui.text(
             listOfNotNull(
@@ -319,11 +317,11 @@ class MediaAddonsActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(4) })
         }
-        // What "Dene" found: green when it gave sources, red-ish when it did not.
+        // What "Dene" found: lime when it gave sources, red-ish when it did not.
         val result = synchronized(tested) { tested[scraper.id] }
         val note = when {
             scraper.id in testing -> "Deneniyor…" to C.TEXT2
-            result != null -> result.second to if (result.first) Color.parseColor("#5BD98A") else Color.parseColor("#FF8A80")
+            result != null -> result.second to if (result.first) C.LIME else Color.parseColor("#FF8A80")
             else -> null
         }
         if (note != null) details.addView(ui.text(note.first, 20, note.second, 600).apply {
@@ -384,7 +382,7 @@ class MediaAddonsActivity : Activity() {
         val card = card()
         val kind = when (groupOf(addon)) { SOURCE -> "KAYNAK"; SUBTITLE -> "ALTYAZI"; else -> "BİLGİ" }
         card.addView(ui.label("$kind  ·  SÜRÜM ${addon.version}".uppercase(java.util.Locale.forLanguageTag("tr-TR")), C.TEXT3))
-        card.addView(ui.text(addon.name, 36, C.TEXT, 700), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
+        card.addView(ui.text(addon.name, 32, C.TEXT, 800), LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(6) })
         val gives = listOfNotNull(
             "Kaynak".takeIf { "stream" in addon.resources },
             "Bölüm listesi".takeIf { "meta" in addon.resources },
@@ -769,13 +767,12 @@ class MediaAddonsActivity : Activity() {
         return box
     }
 
-    /** A pane of dark glass. */
+    /** A dark plate, as Ayarlar's cards. */
     private fun card(horizontal: Boolean = false) = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         gravity = if (horizontal) Gravity.CENTER_VERTICAL else Gravity.NO_GRAVITY
         setPadding(ui.u(36), ui.u(30), ui.u(36), ui.u(30))
-        // Liquid Glass, as Ayarlar and the film page: the rim light glides with the remote.
-        background = ui.glass(Color.argb(ui.panelAlpha() - 60, 0x16, 0x16, 0x1B), 30, 2)
+        background = ui.round(C.SURFACE, 22, 1, C.LINE)
         tag = CARD
         clipChildren = false
         clipToPadding = false
@@ -783,7 +780,7 @@ class MediaAddonsActivity : Activity() {
 
     private val CARD = "lexia-glass-card"
 
-    /** The pane the remote is in: a little lighter, its rim light gliding the way the remote went. */
+    /** The plate the remote is in: a little nearer. */
     private var litCard: View? = null
 
     private fun lightCard(focus: View?) {
@@ -803,31 +800,28 @@ class MediaAddonsActivity : Activity() {
         LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = ui.u(20) }
 
-    /** An on/off switch as a small pill: a green light and "Açık", or a dim "Kapalı". */
+    /** An on/off switch as a small pill: a lime light and "Açık", or a dim "Kapalı". */
     private fun toggle(on: Boolean, key: String, small: Boolean = false, click: () -> Unit): TextView =
         action(if (on) "●  Açık" else "○  Kapalı", small = small).apply {
             tag = key
-            if (on) setTextColor(Color.parseColor("#5BD98A"))
+            if (on) setTextColor(C.LIME)
             idleInk = currentTextColor
             setOnClickListener { click() }
         }
 
     /** Text colour a button returns to when the remote leaves it. */
     private var TextView.idleInk: Int
-        get() = (getTag(R.id.lexia_idle_ink) as? Int) ?: Color.WHITE
+        get() = (getTag(R.id.lexia_idle_ink) as? Int) ?: C.TEXT
         set(v) = setTag(R.id.lexia_idle_ink, v)
 
-    private fun action(label: String, primary: Boolean = false, small: Boolean = false): TextView =
-        ui.text(label, if (small) 21 else 24, Color.WHITE, 600).apply {
+    private fun action(label: String, small: Boolean = false): TextView =
+        ui.text(label, if (small) 19 else 21, C.TEXT, 700).apply {
             gravity = Gravity.CENTER
             isFocusable = true
             isClickable = true
             if (small) setPadding(ui.u(22), ui.u(11), ui.u(22), ui.u(11))
-            else setPadding(ui.u(30), ui.u(16), ui.u(30), ui.u(16))
-            val idle = ui.round(
-                Color.argb(if (primary) 64 else 30, 255, 255, 255), 40, 1,
-                Color.argb(if (primary) 90 else 34, 255, 255, 255)
-            )
+            else setPadding(ui.u(26), ui.u(14), ui.u(26), ui.u(14))
+            val idle = ui.round(C.BUTTON, 40, 1, C.LINE)
             // Selected: white with dark text, as everywhere in LeXia.
             val focusedLook = ui.round(Color.WHITE, 40)
             background = idle

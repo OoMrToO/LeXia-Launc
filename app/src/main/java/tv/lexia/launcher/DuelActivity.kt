@@ -23,6 +23,8 @@ class DuelActivity : Activity() {
 
     companion object {
         private const val ROUNDS = 5
+        /** A card's width. */
+        private const val WIDE = 740
         internal var pending: List<Pick> = emptyList()
 
         fun open(a: Activity, films: List<Pick>) {
@@ -53,7 +55,7 @@ class DuelActivity : Activity() {
             return
         }
         frame = FrameLayout(this)
-        frame.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1020"), Color.parseColor("#08090E"), Color.parseColor("#0A1220"))
+        frame.background = ui.ground()
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
@@ -82,36 +84,15 @@ class DuelActivity : Activity() {
         next()
     }
 
-    /** Behind the duel: the chosen film's picture, melted into colour, changing with the remote. */
-    private var ambient: ImageView? = null
-
-    private fun glowOf(img: ImageView) {
-        val a = ambient ?: return
-        val bmp = (img.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
-        val soft = Fx.blurred(bmp, scale = 10, passes = 3) ?: return
-        a.animate().cancel()
-        a.animate().alpha(0f).setDuration(160).withEndAction {
-            a.setImageBitmap(soft)
-            a.animate().alpha(0.55f).setDuration(420).start()
-        }.start()
-    }
-
     private fun build() {
         frame.removeAllViews()
-        val amb = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0f
-        }
-        frame.addView(amb, ui.fl(ui.match, ui.match))
-        ambient = amb
-        frame.addView(View(this).apply { setBackgroundColor(Color.argb(120, 0, 0, 0)) }, ui.fl(ui.match, ui.match))
         val head = ui.vbox()
         head.gravity = Gravity.CENTER_HORIZONTAL
-        roundText = ui.label("")
+        roundText = HomeLook.eyebrow(ui, "")
         head.addView(roundText, ui.ll(ui.wrap, ui.wrap))
-        head.addView(ui.text("Hangisini izlemek istersin?", 60, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 12))
+        head.addView(ui.text("Hangisini izlemek istersin?", 60, C.TEXT, 800).also { it.letterSpacing = -0.045f }, ui.ll(ui.wrap, ui.wrap, top = 12))
         val hl = ui.fl(ui.match, ui.wrap, Gravity.TOP)
-        hl.topMargin = ui.u(80)
+        hl.topMargin = ui.u(64)
         frame.addView(head, hl)
         stage = ui.hbox()
         stage.gravity = Gravity.CENTER
@@ -124,7 +105,7 @@ class DuelActivity : Activity() {
         foot.addView(dots, ui.ll(ui.wrap, ui.wrap))
         foot.addView(ui.text("◀ ▶  seç   ·   OK  kazansın   ·   Kazanan bir sonraki filmle karşılaşır", 21, C.TEXT3, 500), ui.ll(ui.wrap, ui.wrap, top = 28))
         val fl = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
-        fl.bottomMargin = ui.u(80)
+        fl.bottomMargin = ui.u(56)
         frame.addView(foot, fl)
     }
 
@@ -142,7 +123,7 @@ class DuelActivity : Activity() {
             d.background = ui.round(
                 when {
                     i < round -> Color.WHITE
-                    i == round -> Color.argb(150, 255, 255, 255)
+                    i == round -> C.LIME
                     else -> Color.argb(50, 255, 255, 255)
                 }, 3
             )
@@ -151,12 +132,13 @@ class DuelActivity : Activity() {
         stage.removeAllViews()
         val left = card(a)
         stage.addView(left)
-        // "VS" on a round glass between the two (HomeLook's round buttons).
+        // "VS" on a dark disc between the two.
         val vs = ui.text("VS", 34, C.TEXT, 800)
         vs.gravity = Gravity.CENTER
         vs.letterSpacing = 0.05f
-        vs.background = ui.glass(Color.argb(60, 255, 255, 255), 55, 2, 1f)
-        stage.addView(vs, ui.ll(ui.u(110), ui.u(110), left = 30, right = 30, bottom = 110))
+        vs.setTextColor(C.LIME)
+        vs.background = ui.round(C.SURFACE, 48, 1, C.LINE)
+        stage.addView(vs, ui.ll(ui.u(96), ui.u(96), left = 38, right = 38, bottom = 150))
         val right = card(b)
         stage.addView(right)
         (left.tag as View).setOnClickListener { pick(a) }
@@ -186,13 +168,8 @@ class DuelActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        val t = ui.text(p.title, 36, C.TEXT, 800)
-        Img.load(this, "w780", p.backdrop, ui.u(620), img) { ok ->
-            if (!ok) return@load
-            if (box.isFocused) glowOf(img)
-            // The name in the film's own light, as on the home screen.
-            Img.bitmapOf(img)?.let { HomeLook.tintTitle(t, Fx.accent(it)) }
-        }
+        val t = ui.text(p.title, 38, C.TEXT, 800).also { it.letterSpacing = -0.03f }
+        Img.load(this, "w780", p.backdrop, ui.u(WIDE), img)
         // The light sweep and coloured glow every chosen LeXia card has.
         val shine = Fx.decorate(ui, box, 22)
         val ring = View(this)
@@ -201,16 +178,16 @@ class DuelActivity : Activity() {
         box.addView(ring, ui.fl(ui.match, ui.match))
         // Which of the two plays better, at a glance: the corner badges of Keşfet (17 Aralık).
         TrMarks.addBadge(ui, box, p)
-        col.addView(box, ui.ll(ui.u(620), ui.u(350)))
+        col.addView(box, ui.ll(ui.u(WIDE), ui.u(WIDE * 9 / 16)))
         // A long name gets a little smaller before it ends in "…" (as under the posters).
-        Fx.fitName(t, ui.u(620), 0.72f)
+        Fx.fitName(t, ui.u(WIDE), 0.72f)
         // Its logo or its name, on a line of one height: the two cards stand level.
         val name = FrameLayout(this)
         val logo = ImageView(this)
         logo.visibility = View.GONE
         name.addView(t, ui.fl(ui.match, ui.wrap, Gravity.CENTER_VERTICAL))
         name.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER_VERTICAL or Gravity.START))
-        col.addView(name, ui.ll(ui.u(620), ui.u(LogoName.Place.SLIM.tall), top = 24))
+        col.addView(name, ui.ll(ui.u(WIDE), ui.u(LogoName.Place.SLIM.tall), top = 24))
         LogoName.of(this, ui, p, t, logo, LogoName.Place.SLIM)
         val bits = ArrayList<String>()
         if (p.runtime > 0) bits.add(lengthText(p.runtime))
@@ -223,11 +200,10 @@ class DuelActivity : Activity() {
         col.alpha = 0.6f
         box.setOnFocusChangeListener { _, f ->
             // The chosen one comes forward, the other steps back a little.
-            ui.lift(col, f, 1.06f, 24, rest = 0.96f)
+            ui.lift(col, f, 1.03f, 24, rest = 0.96f)
             ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
             col.animate().alpha(if (f) 1f else 0.6f).setDuration(D.FAST).start()
             shine(f)
-            if (f) glowOf(img)
         }
         // The picture takes focus and the press; the column only carries it.
         col.tag = box
@@ -240,26 +216,28 @@ class DuelActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         img.alpha = 0f
-        frame.addView(img, ui.fl(ui.match, ui.match))
+        val scene = FrameLayout(this)
+        HomeLook.scene(scene)
+        scene.addView(img, ui.fl(ui.match, ui.match))
+        frame.addView(scene, ui.fl(ui.match, ui.match))
         val w = resources.displayMetrics.widthPixels
         // Like a cinema screen opening: the picture grows from the middle, then drifts slowly closer.
         img.scaleX = 0.82f
         img.scaleY = 0.82f
-        // As the home screen's film (HomeLook): the words centred on the right, the name in its light.
-        val shade = Shade(this, Shades.ALONE)
+        // As the home screen's film: at the top right, melting into the page where the words are.
+        val shade = Shade(this, Shades.HOME)
         frame.addView(shade, ui.fl(ui.match, ui.match))
         var tone = 0
         val col = ui.vbox()
-        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.gravity = Gravity.START
         col.clipChildren = false
         col.clipToPadding = false
-        val label = ui.label("BU AKŞAMIN FİLMİ  ·  DÜELLONUN KAZANANI", Color.parseColor("#FFD9A8"))
+        val label = HomeLook.eyebrow(ui, "BU AKŞAMIN FİLMİ  ·  DÜELLONUN KAZANANI")
         col.addView(label, ui.ll(ui.wrap, ui.wrap))
         val t = ui.text(p.title, 88, C.TEXT, 800)
-        t.letterSpacing = -0.02f
+        t.letterSpacing = -0.045f
         t.maxLines = 2
         t.ellipsize = android.text.TextUtils.TruncateAt.END
-        t.gravity = Gravity.CENTER
         val logo = ImageView(this)
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 20))
@@ -267,7 +245,6 @@ class DuelActivity : Activity() {
         LogoName.of(this, ui, p, t, logo, LogoName.Place.PAGE) { if (logo.visibility == View.VISIBLE) logo.postDelayed({ Fx.shine(logo) }, 700) }
         if (p.tagline.isNotBlank()) {
             val tag = ui.text(p.tagline, 28, C.TEXT, 400)
-            tag.gravity = Gravity.CENTER
             tag.maxLines = 2
             tag.ellipsize = android.text.TextUtils.TruncateAt.END
             tag.alpha = 0.9f
@@ -279,24 +256,24 @@ class DuelActivity : Activity() {
         meta.addView(ui.text(p.details(), 22, C.TEXT2, 500))
         col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 18))
         val row = ui.hbox()
-        row.gravity = Gravity.TOP
+        row.gravity = Gravity.CENTER_VERTICAL
         row.clipChildren = false
         row.clipToPadding = false
         val play = HomeLook.play(ui, this, "İzle") { tone }
         HomeLook.forFilm(ui, play, p, tone)
         play.setOnClickListener { Cinemas.play(this, p) }
-        if (p.id > 0) row.addView(play, ui.ll(ui.wrap, ui.u(76), right = 14))
+        if (p.id > 0) row.addView(play, ui.ll(ui.wrap, ui.u(HomeLook.CAPSULE), right = 14))
         fun round(name: String, icon: Int, go: () -> Unit) {
             val b = HomeLook.round(ui, this, name, icon) { tone }
             b.setOnClickListener { go() }
-            row.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+            row.addView(b, ui.ll(ui.wrap, ui.wrap, right = 14))
         }
         if (p.hasTrailer) round("Fragman", R.drawable.ic_film) { TrailerActivity.open(this, p) }
         round("Detaylar", R.drawable.ic_info) { Passage.open(this, p) }
         round("Yeniden oyna", R.drawable.ic_replay) { start() }
         col.addView(row, ui.ll(ui.wrap, ui.wrap, top = 40))
-        val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
-        lp.rightMargin = ui.u(120)
+        val lp = ui.fl(ui.u(900), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.START)
+        lp.leftMargin = ui.u(TopMenu.SIDE)
         frame.addView(col, lp)
         Img.load(this, Img.backdropSize(w), p.backdrop, w, img) {
             // The film's colour from the picture itself (nothing else downloaded).
@@ -305,7 +282,6 @@ class DuelActivity : Activity() {
                 tone = c
                 HomeLook.tintTitle(t, c)
                 HomeLook.stylePlay(ui, play, c)
-                label.setTextColor(Fx.blend(c, Color.WHITE, 0.35f))
             }
             img.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(900)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(2f))

@@ -71,11 +71,11 @@ class HomeGuideActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        PageLook.back(ui, this, frame)
+        PageLook.back(ui, frame)
 
         val page = ui.vbox()
         page.gravity = Gravity.CENTER_VERTICAL
-        page.setPadding(ui.u(130), ui.u(70), ui.u(130), ui.u(70))
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(60), ui.u(TopMenu.SIDE), ui.u(60))
         page.clipChildren = false
         page.clipToPadding = false
 
@@ -111,7 +111,7 @@ class HomeGuideActivity : Activity() {
         status = ui.text("", 24, C.TEXT2, 600)
         page.addView(status, ui.ll(m, w, top = 40))
 
-        // As the film page: the main step filled with the film's colour, the others round glass.
+        // As the film page: the main step in lime, the others glass.
         val buttons = PageLook.buttons(ui)
         val settings = PageLook.main(ui, this, "Ayarları aç", R.drawable.ic_gear)
         settings.setOnClickListener { SystemSettings.openAccessibility(this) }
@@ -144,14 +144,14 @@ class HomeGuideActivity : Activity() {
         frame.animate().alpha(1f).setDuration(D.MED).start()
     }
 
-    /** A numbered glass card; the number turns into a check when the guide is done. */
+    /** A numbered card; the number turns into a check when the guide is done. */
     private fun step(n: Int, title: String, text: String): View {
         val card = ui.vbox()
-        card.background = ui.glass(C.GLASS, D.PANEL, 2)
+        card.background = ui.round(C.SURFACE, 22, 1, C.LINE)
         card.setPadding(ui.u(34), ui.u(32), ui.u(34), ui.u(36))
         val dot = FrameLayout(this)
-        dot.background = ui.round(Color.parseColor("#E6FFFFFF"), 26)
-        val num = ui.text(n.toString(), 24, C.INK, 700)
+        dot.background = ui.round(Color.argb(36, 0xD2, 0xFC, 0x58), 26)
+        val num = ui.text(n.toString(), 24, C.LIME, 800)
         num.gravity = Gravity.CENTER
         dot.addView(num, ui.fl(ui.match, ui.match))
         card.addView(dot, ui.ll(ui.u(52), ui.u(52)))
@@ -173,11 +173,11 @@ class HomeGuideActivity : Activity() {
         if (done) return
         done = true
         for ((dot, num) in marks) {
-            dot.background = ui.round(Color.parseColor("#34C759"), 26)
+            dot.background = ui.round(C.LIME, 26)
             num.text = ""
             val check = ImageView(this)
             check.setImageResource(R.drawable.ic_check)
-            check.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+            check.setColorFilter(C.ON_LIME, PorterDuff.Mode.SRC_IN)
             dot.addView(check, ui.fl(ui.u(28), ui.u(28), Gravity.CENTER))
         }
         status.setTextColor(C.TEXT)

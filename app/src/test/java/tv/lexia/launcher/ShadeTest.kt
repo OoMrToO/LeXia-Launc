@@ -240,20 +240,7 @@ class ShadeTest {
 
     @Test fun theOtherPagesShadesLookAsBefore() {
         val edge = Old(round(0.5f, 0.42f, 0.8f, 0, 0, 120), 0, 0, w, h)
-        val right = Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 205, 150, 55, 0, 0), 0, 0, w, h)
-        val left = Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 242, 212, 150, 60, 0), 0, 0, w, h)
-        val fall = Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 235, 175, 70, 0), 0, h - (h * 0.6f).toInt(), w, h)
-        val ink = Color.rgb(8, 9, 13)
         val pages: Map<String, Pair<List<Old>, List<Shade.Part>>> = mapOf(
-            "Kütüphanem" to (listOf(edge, right,
-                Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 245, 170, 0), 0, h - 640, w, h),
-                Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 190, 0), 0, 0, w, 300)) to Shades.LIBRARY),
-            "Hafta sonu" to (listOf(edge, right, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 0), 0, h - 560, w, h)) to Shades.WEEKEND),
-            "Takvim" to (listOf(right, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 255, 255, 255, 222, 160, 95, 35, 0), 0, h - (h * 0.72f).toInt(), w, h)) to Shades.CALENDAR),
-            "Platformlar" to (listOf(right,
-                Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 240, 150, 0, rgb = ink), 0, h - 520, w, h),
-                Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 170, 0, rgb = ink), 0, 0, w, 260)) to Shades.PLATFORMS),
-            "Sinema gecesi" to (listOf(edge, left, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 200, 70, 0), 0, h - 560, w, h)) to Shades.NIGHT),
             "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 150, 0), 0, h - (h * 0.55f).toInt(), w, h)) to Shades.LOOK),
         )
         for ((name, p) in pages) same(name, p.first, Shade(app, p.second))

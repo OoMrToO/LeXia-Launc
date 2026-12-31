@@ -87,8 +87,6 @@ class WholeStoryTest {
         a.finish()
     }
 
-    @Test fun takvim() = open(CalendarActivity::class.java).let { a -> assertEquals(first, told(a)); a.finish() }
-
     @Test fun haftaSonu() = open(WeekendActivity::class.java).let { a ->
         views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick()
         settle(1_200)

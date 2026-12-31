@@ -574,7 +574,22 @@ internal class RowPage(ctx: Context, private val gap: Int, private val pair: Boo
 
     init { isFocusable = false }
 
-    override fun place(rect: Rect): Int {
+    override fun place(rect: Rect): Int = stand(rect).also { wanted = it }
+
+    /** Where the chosen row was to stand; the page may still have been too short for it. */
+    private var wanted = 0
+    private var tall = 0
+
+    /** Rows that come later make the page long enough: the chosen one goes up to its place. */
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val now = getChildAt(0)?.height ?: 0
+        val grown = now > tall
+        tall = now
+        if (grown && wanted > goal) post { if (wanted > goal) settle() }
+    }
+
+    private fun stand(rect: Rect): Int {
         val list = getChildAt(0) as? ViewGroup ?: return super.place(rect)
         tops.clear()
         ends.clear()
@@ -587,7 +602,8 @@ internal class RowPage(ctx: Context, private val gap: Int, private val pair: Boo
         return when {
             // On a high page the row's words end at the screen's edge: room for the growing poster to move them down.
             i == 0 -> (ends[0] + (if (pair) gap / 2 else 0) - view).coerceIn(0, maxOf(0, tops[0] - gap))
-            pair && i == tops.lastIndex && ends[i] - (tops[i - 1] - gap) <= view -> tops[i - 1] - gap
+            // (So does a low last row, a line of buttons, on every page.)
+            i == tops.lastIndex && (pair || (ends[i] - tops[i]) * 4 < view) && ends[i] - (tops[i - 1] - gap) <= view -> tops[i - 1] - gap
             else -> tops[i] - gap
         }
     }
@@ -617,7 +633,9 @@ internal class RowPage(ctx: Context, private val gap: Int, private val pair: Boo
                     ends += at + v.bottom
                     words = -1
                 }
-                v is android.widget.TextView -> if (words < 0) words = top
+                // Its name alone, or with a few words beside it (Ui.headed).
+                v is android.widget.TextView || v is android.widget.LinearLayout && v.orientation == android.widget.LinearLayout.HORIZONTAL && !v.hasFocusable() && v.getChildAt(0) is android.widget.TextView ->
+                    if (words < 0) words = top
                 v is android.widget.LinearLayout && v.orientation == android.widget.LinearLayout.VERTICAL -> gather(v, top)
                 else -> words = -1
             }

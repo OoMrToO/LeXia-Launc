@@ -101,7 +101,7 @@ class SettingsActivity : Activity() {
     private lateinit var previewBox: FrameLayout
     private lateinit var preview: Preview
 
-    private var updateState = ""
+    private val updates = UpdateLine(this) { refreshValues() }
     private val stack = ArrayList<Page>()
     private val returnFocus = ArrayList<Int>()
     private val rows = ArrayList<View>()
@@ -992,22 +992,11 @@ class SettingsActivity : Activity() {
             sub("Açılış ve kumanda", "TV açılınca ne gelsin; Ana Sayfa tuşu ve renkli tuşlar ne açsın.", { startPage() },
                 value = { if (HomeButtonService.isOn(this)) "" else "Ana Sayfa tuşu ayarlanmadı" }),
             sub("Güncelleme ve sürüm", "Yeni sürümü kur; bu TV'nin hangi görüntü ve sesleri oynatabildiğini gör.", { versionPage() },
-                value = { updateValue() }),
+                value = { updates.text }),
             pinRow(),
             sub("Sorun giderme", "TV yavaşladıysa, bir film açılmıyorsa ya da LeXia'yı sıfırlamak istersen.", { fixPage() },
                 value = { if (prefs.lite) "Hafif mod açık" else lightPages().let { if (it.isEmpty()) "" else "Hafif mod: $it" } })
         )
-    }
-
-    /** Where the update stands, beside its row and on the first page alike. */
-    private fun updateValue(): String = when {
-        Updater.readyForHome && updateState != "Kuruluyor…" -> "${Updater.READY_TEXT}  ·  Şimdi kur"
-        // While downloading/installing (or after a failure) show the progress here too.
-        Updater.busy && updateState.isEmpty() -> Updater.status.ifEmpty { "İndiriliyor…" }
-        updateState.isNotEmpty() && !updateState.startsWith("Yeni sürüm") -> updateState
-        Updater.available -> "Yeni sürüm #${Updater.latest}  ·  Kur"
-        Updater.latest > 0 -> "Güncel"
-        else -> "Sürüm ${Updater.current}"
     }
 
     /** The Nuvio providers that are switched on, to pick the one asked first. */
@@ -2321,8 +2310,8 @@ class SettingsActivity : Activity() {
             Row(
                 "Güncellemeleri denetle",
                 "Yeni sürüm var mı bakar; varsa indirip buradan kurar.",
-                value = { updateValue() },
-                action = { update() }
+                value = { updates.text },
+                action = { updates.press() }
             ),
             toggle(
                 "Otomatik güncelleme",
@@ -2541,40 +2530,13 @@ class SettingsActivity : Activity() {
         super.onResume()
         readSources()
         if (stack.isNotEmpty()) refreshValues()
-        if (Updater.waitingForPermission && Updater.canInstall(this)) update()
+        if (Updater.waitingForPermission && Updater.canInstall(this)) updates.press()
     }
 
     override fun onPause() {
         super.onPause()
         // It changed on, and fetched its next pictures, under the app in front; [refreshValues] draws it again (29 Aralık).
         preview.stop()
-    }
-
-    private fun setUpdate(s: String) {
-        updateState = s
-        refreshValues()
-    }
-
-    private fun update() {
-        if (Updater.busy) {
-            // A self-started update waits for the home screen: OK here installs it now. While it
-            // downloads, its progress is shown instead of nothing happening (20 Aralık denetimi).
-            if (Updater.installWaiting()) setUpdate("Kuruluyor…")
-            else setUpdate(Updater.status.ifEmpty { "İndiriliyor…" })
-            return
-        }
-        if (Updater.available) {
-            Updater.install(this) { setUpdate(it) }
-            return
-        }
-        setUpdate("Denetleniyor…")
-        Updater.check(this) { newer ->
-            when (newer) {
-                null -> setUpdate("Bağlantı yok")
-                true -> setUpdate("Yeni sürüm #${Updater.latest}  ·  Kur")
-                false -> setUpdate("Güncel")
-            }
-        }
     }
 
     private fun openAccessibility() = SystemSettings.openAccessibility(this)
@@ -2645,7 +2607,7 @@ class SettingsActivity : Activity() {
         private val CYAN = Color.parseColor("#00A8E1")
         private val NIGHT = Color.parseColor("#3B5BDB")
         private val VIOLET = Color.parseColor("#8A6CFF")
-        private val PINK = Color.parseColor("#FF4D8D")
+        private val PINK = Color.parseColor("#FF6B9A")
 
         /** What the bell can tell: its kind, its name (as the bell's own menu says it) and when it comes. */
         private val NOTICES = listOf(

@@ -40,6 +40,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         /** Something changed here: count again, away from the screen, and tell [take]. */
         fun changed()
         fun open(p: Pick)
+        /** OK held down on one of a platform's new titles. */
+        fun hold(p: Pick)
         fun app(platform: String): AppEntry?
         fun launch(app: AppEntry)
     }
@@ -482,8 +484,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             group++
         }
         if (list.isNotEmpty()) {
-            val tip = ui.text(if (list.any { it.waiting.isNotEmpty() }) "Gizlemek ya da izledim demek için OK'e basılı tut"
-                else "Gizlemek için OK'e basılı tut", 16, C.TEXT3, 500)
+            val tip = ui.text("Listeme ekle, fragman ve gizle için OK'e basılı tut", 16, C.TEXT3, 500)
             box.addView(tip, ui.ll(ui.wrap, ui.wrap, left = SIDE + 4, top = 14))
         }
         start = items.firstOrNull { it.fresh }?.view ?: items.firstOrNull()?.view ?: tiles.firstOrNull()?.view
@@ -822,7 +823,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         Fx.softEdges(hs, ui)
         val w = ui.u(118)
         val h = ui.u(177)
-        fun cell(label: String, picture: FrameLayout.() -> ImageView, press: () -> Unit) {
+        fun cell(label: String, picture: FrameLayout.() -> ImageView, hold: (() -> Unit)? = null, press: () -> Unit) {
             val col = ui.vbox()
             col.clipChildren = false
             val tile = FrameLayout(a)
@@ -832,6 +833,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             tile.isFocusable = true
             tile.isClickable = true
             tile.setOnClickListener { press() }
+            if (hold != null) tile.setOnLongClickListener { hold(); true }
             tile.setOnFocusChangeListener { _, f ->
                 tile.foreground = if (f) HomeLook.Ring(ui, D.CARD) else null
                 ui.lift(tile, f, D.GROW_CARD, 14)
@@ -857,7 +859,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
                 addView(it, ui.fl(ui.match, ui.match))
                 Img.load(a, "w342", f.poster.ifEmpty { f.backdrop }, w, it)
             }
-        }) { host.leave { host.open(f) } }
+        }, hold = { host.hold(f) }) { host.leave { host.open(f) } }
         box.addView(hs, box.indexOfChild(row.view) + 1, ui.ll(ui.match, ui.wrap, bottom = 6))
         expanded = row to hs
         if (!Fx.lite) {

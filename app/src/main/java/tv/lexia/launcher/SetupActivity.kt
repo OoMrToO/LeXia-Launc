@@ -3,7 +3,6 @@ package tv.lexia.launcher
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.PorterDuff
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -42,55 +41,31 @@ class SetupActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER
-        // As the other pages: the home screen's picture, blurred and dim, when there is one already.
-        val blur = Fx.backdrop
-        root.background = if (blur != null) {
-            android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.BitmapDrawable(resources, blur),
-                android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))
-            ))
-        } else ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#1D2633"), Color.parseColor("#0B0D12"), Color.BLACK
-        )
+        root.background = ui.ground()
         page = ui.vbox()
-        page.gravity = Gravity.CENTER_HORIZONTAL
+        page.gravity = Gravity.START
         page.clipChildren = false
         page.clipToPadding = false
-        // One glass card a step, like the home guide's cards.
-        page.background = ui.glass(C.GLASS, D.PANEL, 2)
-        page.setPadding(ui.u(90), ui.u(56), ui.u(90), ui.u(64))
+        // One card a step.
+        page.background = ui.round(C.SURFACE, D.PANEL, 1, C.LINE)
+        page.setPadding(ui.u(76), ui.u(60), ui.u(76), ui.u(64))
         dots = ui.hbox()
-        page.addView(dots, ui.ll(ui.wrap, ui.wrap, bottom = 50))
+        page.addView(dots, ui.ll(ui.wrap, ui.wrap, bottom = 44))
         icon = ImageView(this)
-        // The step's mark on a round pane of glass with a soft light behind it, as in Ayarlar.
         val disc = FrameLayout(this)
-        disc.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            colors = intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(14, 255, 255, 255))
-            gradientRadius = ui.uf(120)
-            setStroke(maxOf(1, ui.u(1.5f)), Color.argb(40, 255, 255, 255))
-        }
-        disc.foreground = LiquidGlass(0, ui.uf(240), maxOf(1f, ui.uf(2)), strength = 0.9f)
-        disc.addView(icon, FrameLayout.LayoutParams(ui.u(110), ui.u(110), Gravity.CENTER))
-        page.addView(disc, ui.ll(ui.u(200), ui.u(200)))
+        disc.background = ui.round(C.BUTTON, 36, 1, C.LINE)
+        disc.addView(icon, FrameLayout.LayoutParams(ui.u(72), ui.u(72), Gravity.CENTER))
+        page.addView(disc, ui.ll(ui.u(128), ui.u(128)))
         title = ui.text("", 52, C.TEXT, 800)
-        title.letterSpacing = -0.02f
-        title.gravity = Gravity.CENTER
+        title.letterSpacing = -0.045f
         page.addView(title, ui.ll(ui.wrap, ui.wrap, top = 36))
         body = ui.text("", 25, C.TEXT2, 400)
-        body.gravity = Gravity.CENTER
         body.maxWidth = ui.u(1150)
         body.setLineSpacing(0f, 1.35f)
         page.addView(body, ui.ll(ui.wrap, ui.wrap, top = 22))
         status = ui.text("", 23, C.TEXT2, 600)
-        status.gravity = Gravity.CENTER
         page.addView(status, ui.ll(ui.wrap, ui.wrap, top = 22))
         buttons = PageLook.buttons(ui)
-        buttons.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-        // PageLook.add leaves room after each button; the same before the first keeps the row centred.
-        buttons.setPadding(ui.u(32), 0, 0, 0)
         page.addView(buttons, ui.ll(ui.wrap, ui.wrap, top = 46))
         page.minimumWidth = ui.u(1300)
         root.addView(page, ui.ll(ui.wrap, ui.wrap))
@@ -140,14 +115,14 @@ class SetupActivity : Activity() {
         }
     }
 
-    /** The step's main choice, filled with the film's colour as "İzle" (HomeLook). */
+    /** The step's main choice, in lime as "İzle" (HomeLook). */
     private fun main(label: String, iconRes: Int, action: () -> Unit): View {
         val b = PageLook.main(ui, this, label, iconRes)
         b.setOnClickListener { action() }
         return b
     }
 
-    /** Any other choice: round glass, named below. */
+    /** Any other choice: glass. */
     private fun round(label: String, iconRes: Int, action: () -> Unit): View {
         val b = PageLook.round(ui, this, label, iconRes)
         b.setOnClickListener { action() }
@@ -162,8 +137,8 @@ class SetupActivity : Activity() {
         dots.removeAllViews()
         for (i in steps.indices) {
             val d = View(this)
-            d.background = ui.round(if (i == index) Color.WHITE else Color.argb(70, 255, 255, 255), 5)
-            dots.addView(d, ui.ll(ui.u(if (i == index) 34 else 10), ui.u(10), left = 6, right = 6))
+            d.background = ui.round(if (i == index) C.LIME else Color.argb(70, 255, 255, 255), 5)
+            dots.addView(d, ui.ll(ui.u(if (i == index) 34 else 10), ui.u(10), right = 10))
         }
         status.text = ""
         buttons.removeAllViews()
@@ -256,7 +231,7 @@ class SetupActivity : Activity() {
     /** Every genre as a button that turns on and off, and "Devam" at the end. */
     private fun genreGrid(): View {
         val grid = ui.vbox()
-        grid.gravity = Gravity.CENTER_HORIZONTAL
+        grid.gravity = Gravity.START
         grid.clipChildren = false
         val chosen = prefs.genres.toMutableSet()
         var line: LinearLayout? = null
@@ -264,7 +239,6 @@ class SetupActivity : Activity() {
         for ((i, g) in all.withIndex()) {
             if (i % 6 == 0) {
                 line = ui.hbox()
-                line.gravity = Gravity.CENTER
                 line.clipChildren = false
                 grid.addView(line, ui.ll(ui.wrap, ui.wrap, bottom = 14))
             }
@@ -275,10 +249,10 @@ class SetupActivity : Activity() {
                 b.text = (if (g in chosen) "✓  " else "") + genreWord(g)
                 status.text = if (chosen.isEmpty()) "" else "${chosen.size} tür seçildi"
             }
-            line!!.addView(b, ui.ll(ui.wrap, ui.wrap, left = 7, right = 7))
+            line!!.addView(b, ui.ll(ui.wrap, ui.wrap, right = 14))
         }
         val go = main("Devam", R.drawable.ic_next) { next() }
-        grid.addView(go, ui.ll(ui.wrap, ui.u(76), top = 22))
+        grid.addView(go, ui.ll(ui.wrap, ui.u(HomeLook.CAPSULE), top = 22))
         return grid
     }
 
@@ -286,7 +260,7 @@ class SetupActivity : Activity() {
         icon.setImageResource(iconRes)
         // Line icons are drawn white; the colour emblem stays as it is.
         if (iconRes == R.drawable.ic_launcher) icon.clearColorFilter()
-        else icon.setColorFilter(Color.argb(235, 255, 255, 255), PorterDuff.Mode.SRC_IN)
+        else icon.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
         title.text = t
         HomeLook.tintTitle(title, PageLook.tint())
         body.text = b

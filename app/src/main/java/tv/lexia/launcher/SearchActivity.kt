@@ -41,8 +41,8 @@ class SearchActivity : Activity() {
         private const val KEYS_WIDE = 532
         private const val KEY_GAP = 11
         /** Where the results begin, and how far to the left of it they are cut as they slide. */
-        private const val RESULTS_X = 676
-        private const val EDGE = 30
+        private const val RESULTS_X = 690
+        private const val EDGE = 74
         /** The Turkish letters with q, w and x (names are full of them), then the digits: six rows of seven. */
         internal const val LETTERS = "ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZ0123456789"
 
@@ -273,6 +273,8 @@ class SearchActivity : Activity() {
         } else {
             showPopular()
             firstKey.requestFocus()
+            // (Asked before the page is on the screen it can go unheard.)
+            firstKey.post { if (currentFocus == null) firstKey.requestFocus() }
         }
     }
 

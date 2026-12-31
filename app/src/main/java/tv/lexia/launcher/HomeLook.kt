@@ -490,6 +490,49 @@ internal object HomeLook {
 
     const val CHIP = 52
 
+    /**
+     * A platform's [chip]: its logo in its own colours, dark on lime while chosen or on white under the remote, with
+     * how many titles it has ([count]); and what lights it or puts it out.
+     */
+    fun platformChip(ui: Ui, a: android.app.Activity, name: String, on: Boolean, count: Int = 0): Pair<View, (Boolean) -> Unit> {
+        val b = ui.hbox()
+        b.gravity = Gravity.CENTER
+        b.isFocusable = true
+        b.isClickable = true
+        b.contentDescription = name
+        val word = ui.text(name, 19, C.TEXT, 700)
+        word.maxLines = 1
+        b.addView(word, ui.ll(ui.wrap, ui.wrap))
+        val logo = ImageView(a)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.adjustViewBounds = true
+        logo.maxHeight = ui.u(24)
+        logo.maxWidth = ui.u(104)
+        logo.visibility = View.GONE
+        b.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        val n = if (count > 0) ui.text("$count", 17, C.TEXT2, 700).also { b.addView(it, ui.ll(ui.wrap, ui.wrap, left = 11)) } else null
+        b.minimumHeight = ui.u(CHIP)
+        b.setPadding(ui.u(21), 0, ui.u(21), 0)
+        val white = ui.round(Color.WHITE, CHIP / 2)
+        val chosen = ui.round(C.LIME, CHIP / 2)
+        val rest = ui.round(C.BUTTON, CHIP / 2, 1, C.LINE)
+        var lit = on
+        fun style(f: Boolean) {
+            b.background = if (f) white else if (lit) chosen else rest
+            val ink = if (f) C.INK else C.ON_LIME
+            word.setTextColor(if (f || lit) ink else C.TEXT)
+            n?.setTextColor(if (f || lit) ink else C.TEXT2)
+            if (f || lit) logo.setColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_IN) else logo.clearColorFilter()
+        }
+        style(false)
+        PlatformMark.into(a, name, logo) { word.visibility = View.GONE }
+        b.setOnFocusChangeListener { v, f ->
+            style(f)
+            ui.lift(v, f, D.GROW_ROW, 12)
+        }
+        return b to { now -> lit = now; style(b.isFocused) }
+    }
+
     /** The glass capsule a row of [segment]s sits in (Keşfet's top bar, the screens' tabs). */
     fun capsule(ui: Ui, row: LinearLayout) {
         row.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))

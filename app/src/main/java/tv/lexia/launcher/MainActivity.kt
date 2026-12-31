@@ -2231,17 +2231,17 @@ class MainActivity : Activity(), Leave.Page {
 
         val card = ui.vbox()
         card.setPadding(ui.u(48), ui.u(40), ui.u(56), ui.u(40))
-        card.background = ui.glass(Color.argb(ui.panelAlpha(), 0x18, 0x18, 0x1E), D.PANEL, 2)
+        card.background = ui.round(C.SURFACE, D.PANEL, 1, C.LINE)
         card.elevation = ui.uf(40)
         val name = prefs.name.trim()
-        card.addView(ui.text(if (name.isEmpty()) "Günaydın" else "Günaydın, $name", 46, C.TEXT, 700))
+        card.addView(ui.heading(if (name.isEmpty()) "Günaydın" else "Günaydın, $name", 46))
         val date = java.text.SimpleDateFormat("d MMMM EEEE", tr).format(java.util.Date())
         card.addView(ui.text(date, 21, C.TEXT2, 500), ui.ll(ui.wrap, ui.wrap, top = 6))
         for ((icon, text) in lines.take(5)) {
             val row = ui.hbox()
             val i = ImageView(this)
             i.setImageResource(icon)
-            i.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            i.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
             row.addView(i, ui.ll(ui.u(30), ui.u(30)))
             val t = ui.text(text, 23, C.TEXT, 500)
             t.maxLines = 1
@@ -2307,7 +2307,7 @@ class MainActivity : Activity(), Leave.Page {
         if (updateWall != null) return
         idleOff()
         val wall = FrameLayout(this)
-        PageLook.back(ui, this, wall)
+        PageLook.back(ui, wall)
         wall.isClickable = true
         wall.clipChildren = false // the button grows past its column
         val col = ui.vbox()
@@ -2435,6 +2435,7 @@ class MainActivity : Activity(), Leave.Page {
             override fun hide(which: List<Notice>) = hideNotices(which)
             override fun changed() = updateBell()
             override fun open(p: Pick) = openDetail(p, null, null)
+            override fun hold(p: Pick) = filmWays(p).let { ways -> Dialogs.list(this@MainActivity, p.title, ways.map { it.first to "" }) { ways[it].second() } }
             override fun app(platform: String) = platformApps[platform]
             override fun launch(app: AppEntry) = this@MainActivity.launch(app)
         })
@@ -2454,6 +2455,9 @@ class MainActivity : Activity(), Leave.Page {
         val kind = n.id.substringBefore(':')
         val acts = ArrayList<Triple<String, String, () -> Unit>>()
         if (n.pick != null) for ((title, line, eps) in elsewhere(n.waiting)) acts.add(Triple(title, line) { watchedElsewhere(n.pick, eps) })
+        // The one film (or series) it is about; a platform's several each have their own (OK held on its poster).
+        val ways = (n.pick ?: n.films.singleOrNull())?.let(::filmWays).orEmpty()
+        for ((title, act) in ways) acts.add(Triple(title, "", act))
         acts.add(Triple("Bunu gizle", "") { hideNotices(listOf(n), whole = true) })
         if (n.pick?.isSeries == true && playback.last(n.pick.key).isNotEmpty())
             acts.add(Triple(SeriesMemory.LET_GO, "Haber vermem; izlediğin yer silinmez") { letGo(n.pick) })
@@ -2467,8 +2471,25 @@ class MainActivity : Activity(), Leave.Page {
         }
         Dialogs.list(this, n.title, acts.map { it.first to it.second }) { i ->
             acts[i].third()
-            done()
+            // (Nothing of the list has changed by those.)
+            if (ways.none { it.first == acts[i].first }) done()
         }
+    }
+
+    /** What the bell offers for a film beside its page: into Listem (or out of it), and its trailer. */
+    private fun filmWays(p: Pick): List<Pair<String, () -> Unit>> {
+        val listed = prefs.watchlist.any { it.key == p.key }
+        return listOf(
+            (if (listed) "Listemden çıkar" else "Listeme ekle") to {
+                val back = prefs.keepList()
+                prefs.watchlist = if (listed) prefs.watchlist.filter { it.key != p.key } else listOf(p) + prefs.watchlist
+                if (!listed) Sound.event(Sound.ADD)
+                fun redraw() { updateListBtn(); refreshShelf() }
+                redraw()
+                Glass.undo(this, "“${p.title}” " + if (listed) "Listem'den çıkarıldı" else "Listene eklendi") { back(); redraw() }
+            },
+            "Fragman" to { closeMenu(false); idleOff(); TrailerActivity.open(this, p) }
+        )
     }
 
     /** Platform apps on this TV, by platform name, found for the bell (null: not installed). */
@@ -3052,10 +3073,10 @@ class MainActivity : Activity(), Leave.Page {
         // New today on this app's platform: a small "3 yeni" in the corner until opened once.
         val news = appNews[app.key]
         if (news != null) {
-            val b = ui.text("${news.second.size} yeni", 15, Color.WHITE, 800)
+            val b = ui.text("${news.second.size} yeni", 15, C.ON_LIME, 800)
             b.includeFontPadding = false
             b.setPadding(ui.u(10), ui.u(5), ui.u(10), ui.u(5))
-            b.background = ui.round(Color.parseColor("#FF4D8D"), 12)
+            b.background = ui.round(C.LIME, 12)
             b.elevation = ui.uf(4)
             val blp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
             blp.setMargins(0, ui.u(8), ui.u(8), 0)
@@ -4162,34 +4183,57 @@ class MainActivity : Activity(), Leave.Page {
         panel.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 4))
         panel.addView(ui.text(dateText.text, 20, C.TEXT2, 600), ui.ll(ui.wrap, ui.wrap, left = 6, top = 6, bottom = 34))
 
-        panel.addView(HomeLook.eyebrow(ui, "TELEVİZYON"), ui.ll(ui.wrap, ui.wrap, left = 4, bottom = 14))
-        class Way(val label: String, val icon: Int, val tone: String, val screen: SystemSettings.Screen)
-        val items = listOf(
-            Way("Wi-Fi ve internet", R.drawable.ic_wifi, "#00A8E1", SystemSettings.Screen.NETWORK),
-            Way("Bluetooth ve kumandalar", R.drawable.ic_tune, "#5B6CFF", SystemSettings.Screen.BLUETOOTH),
-            Way("Ekran ve ses", R.drawable.ic_tv, "#F5A524", SystemSettings.Screen.DISPLAY_SOUND),
-            Way("Tüm Android ayarları", R.drawable.ic_apps, "#2FB344", SystemSettings.Screen.ALL)
-        )
-        var first: View? = null
-        for (way in items) {
-            val item = panelCard(way.label, way.icon, Color.parseColor(way.tone))
-            item.setOnClickListener {
-                closeMenu()
-                SystemSettings.open(this, way.screen)
-            }
-            panel.addView(item, ui.ll(ui.match, ui.u(92), bottom = 12))
-            if (first == null) first = item
+        panel.addView(HomeLook.eyebrow(ui, "LEXIA"), ui.ll(ui.wrap, ui.wrap, left = 4, bottom = 14))
+        fun card(label: String, icon: Int, tone: String, goes: Boolean = false, press: (PanelCard) -> Unit): PanelCard {
+            val c = PanelCard(label, icon, Color.parseColor(tone), goes)
+            c.view.setOnClickListener { press(c) }
+            panel.addView(c.view, ui.ll(ui.match, ui.u(88), bottom = 10))
+            return c
         }
-        panel.addView(HomeLook.eyebrow(ui, "LEXIA"), ui.ll(ui.wrap, ui.wrap, left = 4, top = 20, bottom = 14))
-        val own = panelCard("LeXia ayarları", R.drawable.ic_gear, C.LIME)
-        own.setOnClickListener {
+        val own = card("LeXia ayarları", R.drawable.ic_gear, "#D2FC58", goes = true) {
             closeMenu()
             idleOff()
             Fx.backdrop = pageBackdrop()
             startActivity(Intent(this, SettingsActivity::class.java))
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
-        panel.addView(own, ui.ll(ui.match, ui.u(92)))
+        // OK goes to the next step in its place; no page opens (kullanıcı onayı, 31 Aralık).
+        card("Uyku zamanlayıcı", R.drawable.ic_clock, "#5B6CFF") { c ->
+            Sleep.next(this)
+            c.say(Sleep.text(prefs.clock24))
+        }.say(Sleep.text(prefs.clock24))
+        card("Ekran koruyucuyu başlat", R.drawable.ic_moon, "#8B5CF6") {
+            closeMenu()
+            if (picks.isEmpty() || !prefs.showPicks) Glass.toast(this, "Ekran koruyucu için ana ekranda film olmalı")
+            // (The panel has left the screen first.)
+            else handler.postDelayed({ if (hasWindowFocus()) enterIdle(force = true) }, D.MED)
+        }
+        var line: UpdateLine? = null
+        val update = card("Güncelleme", R.drawable.ic_update, "#F5A524") { line?.press() }
+        line = UpdateLine(this) { update.say(line?.text.orEmpty()) }
+        update.say(line.text)
+        val first = own.view
+
+        panel.addView(HomeLook.eyebrow(ui, "TELEVİZYON"), ui.ll(ui.wrap, ui.wrap, left = 4, top = 18, bottom = 14))
+        val ways = listOf(
+            Triple("Wi-Fi ve internet", R.drawable.ic_wifi to "#00A8E1", SystemSettings.Screen.NETWORK),
+            Triple("Bluetooth ve kumanda", R.drawable.ic_bluetooth to "#5B6CFF", SystemSettings.Screen.BLUETOOTH),
+            Triple("Ekran ve ses", R.drawable.ic_tv to "#F5A524", SystemSettings.Screen.DISPLAY_SOUND),
+            Triple("Android ayarları", R.drawable.ic_apps to "#2FB344", SystemSettings.Screen.ALL)
+        )
+        for (pair in ways.chunked(2)) {
+            val row = ui.hbox()
+            row.clipChildren = false
+            pair.forEachIndexed { i, (label, look, screen) ->
+                val box = panelBox(label, look.first, Color.parseColor(look.second))
+                box.setOnClickListener {
+                    closeMenu()
+                    SystemSettings.open(this, screen)
+                }
+                row.addView(box, ui.ll(0, ui.match, left = if (i == 0) 0 else 12, weight = 1f))
+            }
+            panel.addView(row, ui.ll(ui.match, ui.u(118), bottom = 12))
+        }
 
         layer.addView(panel, ui.fl(ui.u(560), ui.match, Gravity.END))
         showOverlay(layer, first, gear)
@@ -4197,26 +4241,65 @@ class MainActivity : Activity(), Leave.Page {
         panel.animate().translationX(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2.2f)).start()
     }
 
-    /** A choice of the side panel, as Ayarlar's own cards: its sign on its colour, its name, a white ring under the remote. */
-    private fun panelCard(label: String, icon: Int, tone: Int): View {
-        val v = ui.hbox()
+    private fun panelPlate(tone: Int): GradientDrawable =
+        ui.gradient(GradientDrawable.Orientation.TL_BR, Fx.blend(C.SURFACE, tone, 0.12f), C.SURFACE, C.SURFACE, radius = 22).apply { setStroke(maxOf(1, ui.u(1)), C.LINE) }
+
+    private fun panelRing(v: View) = v.setOnFocusChangeListener { _, f ->
+        v.foreground = if (f) HomeLook.Ring(ui, 22) else null
+        ui.lift(v, f, 1.02f, 10)
+    }
+
+    /** A choice of the side panel, as Ayarlar's own cards: its sign on its colour, its name and how it stands ([say]); [goes]: it opens a page. */
+    private inner class PanelCard(label: String, icon: Int, tone: Int, goes: Boolean) {
+        val view = ui.hbox()
+        private val name = ui.text(label, 23, C.TEXT, 700)
+        private val state = ui.text("", 17, C.TEXT2, 500)
+
+        init {
+            view.isFocusable = true
+            view.isClickable = true
+            view.contentDescription = label
+            view.gravity = Gravity.CENTER_VERTICAL
+            view.setPadding(ui.u(18), 0, ui.u(20), 0)
+            view.background = panelPlate(tone)
+            view.addView(ui.sign(icon, tone, 54), ui.ll(ui.u(54), ui.u(54), right = 20))
+            val words = ui.vbox()
+            name.maxLines = 1
+            words.addView(name)
+            state.maxLines = 1
+            state.ellipsize = TextUtils.TruncateAt.END
+            state.visibility = View.GONE
+            words.addView(state, ui.ll(ui.match, ui.wrap, top = 1))
+            view.addView(words, ui.ll(0, ui.wrap, weight = 1f))
+            if (goes) {
+                val go = ImageView(this@MainActivity)
+                go.setImageResource(R.drawable.ic_chevron_right)
+                go.setColorFilter(C.TEXT3, PorterDuff.Mode.SRC_IN)
+                view.addView(go, ui.ll(ui.u(26), ui.u(26)))
+            }
+            panelRing(view)
+        }
+
+        fun say(s: String) {
+            state.text = s
+            state.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** One of the TV's own pages, a small box: its sign over its name. */
+    private fun panelBox(label: String, icon: Int, tone: Int): View {
+        val v = ui.vbox()
         v.isFocusable = true
         v.isClickable = true
         v.contentDescription = label
-        v.setPadding(ui.u(18), 0, ui.u(20), 0)
-        v.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Fx.blend(C.SURFACE, tone, 0.12f), C.SURFACE, C.SURFACE, radius = 22).apply { setStroke(maxOf(1, ui.u(1)), C.LINE) }
-        v.addView(ui.sign(icon, tone, 56), ui.ll(ui.u(56), ui.u(56), right = 20))
-        val name = ui.text(label, 23, C.TEXT, 700)
-        name.maxLines = 1
-        v.addView(name, ui.ll(0, ui.wrap, weight = 1f))
-        val go = ImageView(this)
-        go.setImageResource(R.drawable.ic_chevron_right)
-        go.setColorFilter(C.TEXT3, PorterDuff.Mode.SRC_IN)
-        v.addView(go, ui.ll(ui.u(26), ui.u(26)))
-        v.setOnFocusChangeListener { _, f ->
-            v.foreground = if (f) HomeLook.Ring(ui, 22) else null
-            ui.lift(v, f, 1.02f, 10)
-        }
+        v.gravity = Gravity.CENTER_VERTICAL
+        v.setPadding(ui.u(16), 0, ui.u(10), 0)
+        v.background = panelPlate(tone)
+        v.addView(ui.sign(icon, tone, 44), ui.ll(ui.u(44), ui.u(44)))
+        val name = ui.text(label, 18, C.TEXT, 700)
+        Fx.fitName(name, ui.u(206))
+        v.addView(name, ui.ll(ui.wrap, ui.wrap, top = 10))
+        panelRing(v)
         return v
     }
 

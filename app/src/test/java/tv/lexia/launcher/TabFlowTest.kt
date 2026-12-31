@@ -295,7 +295,7 @@ class TabFlowTest {
         val store = MediaPlaybackStore(app)
         for (p in (1..6).map { film("Yarım", 100 + it) }) { store.save("tt${p.id}", 40 * 60_000L, 120 * 60_000L); store.saveLast(p.key, "tt${p.id}"); WatchHistory(app).played(p) }
         Prefs(app).watchlist = (1..8).map { film("Liste", 500 + it) }
-        flows(WatchHistoryActivity::class.java, "grid",
+        flows(WatchHistoryActivity::class.java, "grid", keep = 1,
             there = { tab(it, "tab:left").let { b -> if (field(it, "tab") == "left") tab(it, "tab:recent") else b } },
             again = { tab(it, "tab:list") })
     }

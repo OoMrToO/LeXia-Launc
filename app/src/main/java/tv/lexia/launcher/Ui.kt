@@ -413,7 +413,7 @@ class Ui(private val ctx: Context) {
         val n = name.lowercase()
         // Each platform's own colour; text dark on light colours.
         val (bg, ink) = when {
-            name.isEmpty() -> Color.parseColor("#FF4D8D") to Color.WHITE
+            name.isEmpty() -> C.LIME to C.ON_LIME
             "netflix" in n -> Color.parseColor("#E50914") to Color.WHITE
             "disney" in n -> Color.parseColor("#113CCF") to Color.WHITE
             "prime" in n || "amazon" in n -> Color.parseColor("#00A8E1") to Color.WHITE
