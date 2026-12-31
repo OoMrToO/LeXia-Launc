@@ -67,8 +67,8 @@ class TrailerActivity : Activity() {
         /** How bright the film's picture stays while its trailer loads: the hall is dark already, and its logo stands out. */
         private const val STILL_ALPHA = 0.5f
         /** The options stand this much lower than they are laid out (design points): over the bar with no hole between. */
-        private const val TRAY_REST = 50
-        private const val STORY_WIDE = 1050
+        private const val TRAY_REST = 62
+        private const val STORY_WIDE = 820
         /** The end card's words. */
         private const val END_WIDE = 900
         /** The film's logo is loaded this wide: its largest place, in the middle of the screen. */
@@ -350,6 +350,10 @@ class TrailerActivity : Activity() {
     /** Everything shown on a key press or while paused; fades after four seconds of playing. */
     private lateinit var info: FrameLayout
     private lateinit var infoLabel: TextView
+    /** The same over the bar, beside the film's small logo. */
+    private lateinit var miniLabel: TextView
+    private lateinit var miniRow: LinearLayout
+    private lateinit var qualityBox: LinearLayout
     private lateinit var infoTitle: TextView
     /** The film's title artwork, instead of its name when there is one. */
     private lateinit var infoLogo: ImageView
@@ -358,6 +362,7 @@ class TrailerActivity : Activity() {
     /** The trailer has Turkish lines: "Altyazı" turns them on and off. */
     private var hasSubtitles = false
     private lateinit var infoMeta: LinearLayout
+    private lateinit var filmQuality: FrameLayout
     private lateinit var buttons: LinearLayout
     private lateinit var nextCard: LinearLayout
     private lateinit var nextThumb: ImageView
@@ -389,7 +394,7 @@ class TrailerActivity : Activity() {
     /** The cast on the right, from "Oyuncular"; the trailer keeps playing. */
     private var castPanel: View? = null
     /** The film's own colour on the bar and knob. */
-    private var barColor = Color.WHITE
+    private val barColor = C.LIME
     /** Top left as a trailer starts: age, genre, language, content warnings. */
     private lateinit var guide: TrailerAmbience.Guide
     /** The green card before the first trailer. */
@@ -453,7 +458,7 @@ class TrailerActivity : Activity() {
     private val scrubDone = Runnable {
         knob.animate().alpha(0f).setDuration(D.MED).start()
         // The film's small name, away while the time stood in its place, comes back.
-        tip.animate().alpha(0f).setDuration(D.MED).withEndAction { if (!trayOpen) mini.animate().alpha(1f).setDuration(D.MED).start() }.start()
+        tip.animate().alpha(0f).setDuration(D.MED).withEndAction { if (!trayOpen) miniRow.animate().alpha(1f).setDuration(D.MED).start() }.start()
     }
     private var countdown: Runnable? = null
 
@@ -761,7 +766,6 @@ class TrailerActivity : Activity() {
         name.text = film()?.title ?: currentTitle
         // Its logo is still on its way: the name keeps the place, unseen.
         name.visibility = if (name.text.isBlank()) View.GONE else infoTitle.visibility
-        HomeLook.tintTitle(name, filmTint)
     }
 
     /** The film's logo, when it has one and it is here. */
@@ -1479,22 +1483,26 @@ class TrailerActivity : Activity() {
 
         // Bottom left, over the buttons: the film's logo (or name), facts and story, as on Apple TV.
         val head = ui.vbox()
-        infoLabel = ui.label("")
+        infoLabel = HomeLook.eyebrow(ui, "")
         head.addView(infoLabel)
         infoLogo = ImageView(this)
         infoLogo.visibility = View.GONE
         head.addView(infoLogo, ui.ll(ui.wrap, ui.wrap, top = 14))
-        infoTitle = ui.text("", 58, C.TEXT, 800)
-        infoTitle.letterSpacing = -0.02f
+        infoTitle = ui.text("", 62, C.TEXT, 800)
+        infoTitle.letterSpacing = -0.045f
         infoTitle.maxLines = 2
         infoTitle.ellipsize = TextUtils.TruncateAt.END
         head.addView(infoTitle, ui.ll(ui.u(1300), ui.wrap, top = 10))
         infoMeta = ui.hbox()
         head.addView(infoMeta, ui.ll(ui.wrap, ui.wrap, top = 16))
-        infoStory = ui.text("", 22, Color.argb(215, 255, 255, 255), 400)
+        // How well the film itself can be watched, as on its page.
+        filmQuality = FrameLayout(this)
+        filmQuality.visibility = View.GONE
+        head.addView(filmQuality, ui.ll(ui.wrap, ui.wrap, top = 20))
+        infoStory = ui.text("", 22, C.TEXT, 500)
         infoStory.maxLines = 3
         infoStory.ellipsize = TextUtils.TruncateAt.END
-        infoStory.setLineSpacing(0f, 1.2f)
+        infoStory.setLineSpacing(0f, 1.26f)
         head.addView(infoStory, ui.ll(ui.u(STORY_WIDE), ui.wrap, top = 14))
 
         // Bottom, two floors (as on Apple TV): above, the story and the buttons, which slide up with
@@ -1514,19 +1522,19 @@ class TrailerActivity : Activity() {
         buttons = ui.hbox()
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        // As the home screen (HomeLook): İzle in the film's colour, round glass buttons named below.
-        buttons.gravity = Gravity.TOP
+        // As the home screen (HomeLook): İzle in lime, glass capsules with their names beside it.
+        buttons.gravity = Gravity.CENTER_VERTICAL
         row.addView(buttons, ui.ll(0, ui.wrap, weight = 1f))
         nextCard = ui.hbox()
         nextCard.setPadding(ui.u(10), ui.u(10), ui.u(24), ui.u(10))
-        nextCard.background = ui.glass(Color.argb(140, 20, 20, 26), D.PLATE, 2, 0.8f)
+        nextCard.background = ui.round(Color.argb(205, 14, 15, 17), 26, 1, Color.argb(26, 255, 255, 255))
         nextThumb = ImageView(this)
         nextThumb.scaleType = ImageView.ScaleType.CENTER_CROP
-        nextThumb.background = ui.round(Color.parseColor("#1C2A3A"), D.CARD)
+        nextThumb.background = ui.round(C.CARD, 17)
         nextThumb.clipToOutline = true
         nextCard.addView(nextThumb, ui.ll(ui.u(150), ui.u(84)))
         val nextText = ui.vbox()
-        nextText.addView(ui.text("SIRADAKİ  ·  ▼", 15, Color.argb(160, 255, 255, 255), 600).also { it.letterSpacing = 0.2f })
+        nextText.addView(ui.text("Sıradaki  ▼", 16, C.LIME, 800))
         nextTitle = ui.text("", 22, C.TEXT, 700)
         nextTitle.maxLines = 1
         nextTitle.ellipsize = TextUtils.TruncateAt.END
@@ -1547,58 +1555,76 @@ class TrailerActivity : Activity() {
         miniTitle = ui.text("", 28, C.TEXT, 700)
         miniTitle.maxLines = 1
         miniTitle.ellipsize = TextUtils.TruncateAt.END
-        miniTitle.maxWidth = ui.u(1300)
+        miniTitle.maxWidth = ui.u(1000)
         mini.addView(miniTitle, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
-        floor.addView(mini, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
+        // Which trailer it is, beside the film's small logo.
+        miniLabel = HomeLook.eyebrow(ui, "")
+        miniLabel.maxLines = 1
+        val named = ui.hbox()
+        named.gravity = Gravity.BOTTOM
+        named.addView(mini)
+        named.addView(miniLabel, ui.ll(ui.wrap, ui.wrap, left = 28, bottom = 5))
+        miniRow = named
+        floor.addView(named, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START))
         // As in the film player: where the options are, a quiet word on the right.
-        val up = ui.text("▲  Seçenekler", 28, Color.argb(215, 255, 255, 255), 500)
-        up.letterSpacing = 0.02f
+        val up = ui.hbox()
+        up.gravity = Gravity.CENTER_VERTICAL
+        // The size of the picture on the screen stands before it.
+        qualityBox = up
+        up.addView(ui.text("▲  Seçenekler", 23, C.TEXT, 700))
         chevron = up
         floor.addView(up, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END))
-        foot.addView(floor, ui.ll(ui.match, ui.u(64)))
+        foot.addView(floor, ui.ll(ui.match, ui.u(70)))
 
         // The bar, as the film player's: a track 4 (dp) thick in the film's colour, a round knob,
         // and over it where the trailer goes and by how much ("1:12  ·  +10 sn").
         val barBox = FrameLayout(this)
         barBox.clipChildren = false
         track = FrameLayout(this)
-        track.background = ui.round(Color.argb(46, 255, 255, 255), 2)
+        track.background = ui.round(Color.argb(64, 255, 255, 255), 4)
         barFill = View(this)
-        barFill.background = ui.round(Color.WHITE, 4)
+        barFill.background = ui.round(C.LIME, 4)
         barFill.pivotX = 0f
         barFill.scaleX = 0f
         track.addView(barFill, ui.fl(ui.match, ui.match))
         val tlp = ui.fl(ui.match, ui.u(8), Gravity.CENTER_VERTICAL)
         barBox.addView(track, tlp)
         knob = View(this)
-        knob.background = ui.round(Color.WHITE, 13, 6, Color.argb(50, 255, 255, 255))
+        knob.background = ui.round(C.LIME, 16)
         // The knob and the time over it show only while skipping.
         knob.alpha = 0f
         barBox.addView(knob, ui.fl(ui.u(32), ui.u(32), Gravity.CENTER_VERTICAL))
-        tip = ui.text("0:00", 32, C.TEXT, 600)
+        tip = ui.text("0:00", 27, C.TEXT, 700)
         tip.fontFeatureSettings = "tnum"
         tip.setPadding(ui.u(24), ui.u(10), ui.u(24), ui.u(10))
-        tip.background = ui.round(Color.argb(140, 0, 0, 0), 20)
+        tip.background = ui.round(Color.argb(215, 14, 15, 17), 28)
         tip.alpha = 0f
         val tipLp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP)
         tipLp.topMargin = -ui.u(72)
         barBox.addView(tip, tipLp)
-        foot.addView(barBox, ui.ll(ui.match, ui.u(30), top = 14))
-        val times = ui.hbox()
-        // Readable from the sofa, as under the film player's bar.
-        timeNow = ui.text("0:00", 32, Color.argb(210, 255, 255, 255), 500)
-        timeNow.fontFeatureSettings = "tnum"
-        times.addView(timeNow, ui.ll(0, ui.wrap, weight = 1f))
-        timeLeft = ui.text("", 32, Color.argb(210, 255, 255, 255), 500)
-        timeLeft.fontFeatureSettings = "tnum"
-        times.addView(timeLeft)
-        foot.addView(times, ui.ll(ui.match, ui.wrap, top = 8))
+        // The times on either side of the bar, readable from the sofa.
+        val line = ui.hbox()
+        line.gravity = Gravity.CENTER_VERTICAL
+        line.clipChildren = false
+        timeNow = ui.text("0:00", 25, C.TEXT, 700)
+        timeLeft = ui.text("", 25, C.TEXT, 700)
+        timeLeft.gravity = Gravity.END
+        for (t in listOf(timeNow, timeLeft)) {
+            t.fontFeatureSettings = "tnum"
+            t.includeFontPadding = false
+            // (Its letters do not move the bar as they change.)
+            t.minWidth = ui.u(72)
+        }
+        line.addView(timeNow)
+        line.addView(barBox, ui.ll(0, ui.u(32), weight = 1f))
+        line.addView(timeLeft)
+        foot.addView(line, ui.ll(ui.match, ui.wrap, top = 18))
         // The keys line is gone: "︿" says there is more above.
         hint = ui.text("", 18, Color.argb(130, 255, 255, 255), 500)
         hint.visibility = View.GONE
         foot.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 16))
         val flp = ui.fl(ui.match, ui.wrap, Gravity.BOTTOM)
-        flp.setMargins(ui.u(110), 0, ui.u(110), ui.u(52))
+        flp.setMargins(ui.u(TopMenu.SIDE), 0, ui.u(TopMenu.SIDE), ui.u(62))
         info.addView(foot, flp)
         infoFoot = foot
         frame.addView(info, ui.fl(ui.match, ui.match))
@@ -1633,7 +1659,21 @@ class TrailerActivity : Activity() {
             handler.postDelayed({ if (id == want) fillWait() }, LogoName.WAIT_MS + 50)
         }
         infoMeta.removeAllViews()
+        filmQuality.removeAllViews()
+        filmQuality.visibility = View.GONE
         if (p != null) {
+            val want = id
+            val tv = TvAbility.of(this)
+            Thread {
+                Perf.belowScreen()
+                val known = DetailActivity.qualityOf(applicationContext, p, tv)
+                if (known.isNotEmpty()) runOnUiThread {
+                    if (isFinishing || isDestroyed || id != want) return@runOnUiThread
+                    filmQuality.removeAllViews()
+                    filmQuality.addView(QualityBadges(this, ui, known, ui.uf(1), 20f, gap = 28f))
+                    filmQuality.visibility = View.VISIBLE
+                }
+            }.start()
             fillFacts(infoMeta, p)
             filmColor(p)
             loadGuideFacts(p)
@@ -1648,22 +1688,22 @@ class TrailerActivity : Activity() {
                 val watch = HomeLook.play(ui, this, "İzle") { filmTint }
                 watch.setOnClickListener { toFilm(p) }
                 trayPlay = watch
-                buttons.addView(watch, ui.ll(ui.wrap, ui.u(76), right = 14))
+                buttons.addView(watch, ui.ll(ui.wrap, ui.u(HomeLook.CAPSULE), right = 7))
             }
-            fun round(b: View) = buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+            fun round(b: View) = buttons.addView(b, ui.ll(ui.wrap, ui.wrap, left = if (buttons.childCount == 0) 0 else 7, right = 7))
             round(listButton(p))
             round(roundButton("Detaylar", R.drawable.ic_info) { details(p) })
             if (p.trailers.size > 1) round(roundButton("Fragmanlar", R.drawable.ic_film) { chooseTrailer(p) })
             // Sound and subtitles in one window, as in the film player (the language, and subtitles on or off).
             if (p.trailers.isNotEmpty() || StreailerTrailers.cached(p) != null || hasSubtitles) {
                 val now = when (trailerLanguage()) { "dub", "tr" -> "Dublaj"; "sub" -> "Altyazılı"; else -> "Orijinal" }
-                round(roundButton("Ses ve Altyazı · $now", R.drawable.ic_cc) { chooseSound(p) })
+                round(roundButton(now, R.drawable.ic_cc) { chooseSound(p) })
             }
             if (p.cast.isNotEmpty()) round(roundButton("Oyuncular", R.drawable.ic_people) { toggleCast(p) })
         }
         setButtonsFocusable(false)
         fillMini()
-        if (!trayOpen) chevron.alpha = if (buttons.childCount > 0) 0.7f else 0f
+        if (!trayOpen) chevron.alpha = if (buttons.childCount > 0) 1f else 0f
         // The next trailer, in a marathon.
         val next = at + 1
         if (list.size > 1 && next < list.size) {
@@ -1725,7 +1765,9 @@ class TrailerActivity : Activity() {
             "official" in called || "resmi" in called || "resmî" in called -> "RESMÎ FRAGMAN"
             else -> "FRAGMAN"
         }
-        infoLabel.text = if (episode) called.uppercase(TR) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        val said = if (episode) called.uppercase(TR) else listOf(kind, language).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        infoLabel.text = said
+        miniLabel.text = said
     }
 
     /** The keys, and the picture's real size as it plays ("4K", "2K", "1080p"), not the one asked for. */
@@ -1742,7 +1784,7 @@ class TrailerActivity : Activity() {
         ).joinToString("     ")
     }
 
-    /** The real picture of the trailer as icon badges beside the title's facts ("4K UHD", "HDR"; 17 Aralık). */
+    /** The real picture of the trailer as icon badges over its bar, before "Seçenekler" ("4K UHD", "HDR"; 17 Aralık). */
     private var qualityView: View? = null
     /** What the badges show now ("1080p/6"): the same picture again is not drawn again. */
     private var qualityShown: String? = null
@@ -1785,11 +1827,11 @@ class TrailerActivity : Activity() {
     }
 
     private fun showQualityName(name: String, transfer: Int?, shownKey: String?) {
-        if (shownKey == qualityShown && qualityView != null && qualityView?.parent === infoMeta) return
+        if (shownKey == qualityShown && qualityView != null && qualityView?.parent === qualityBox) return
         qualityShown = shownKey
         (qualityView?.parent as? android.view.ViewGroup)?.removeView(qualityView)
         qualityView = null
-        if (!::infoMeta.isInitialized) return
+        if (!::qualityBox.isInitialized) return
         val picture = QualityBadges.screen(name)
         val hdr = when (transfer) {
             androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> QualityBadges.Badge(R.drawable.ic_q_sun, "HDR", "", QualityBadges.Tint.SUN)
@@ -1799,7 +1841,7 @@ class TrailerActivity : Activity() {
         val badges = listOfNotNull(picture, hdr)
         if (badges.isEmpty()) return
         val v = QualityBadges(this, ui, badges, ui.uf(1), 22f, gap = 20f)
-        infoMeta.addView(v, ui.ll(ui.wrap, ui.wrap, left = if (infoMeta.childCount > 0) 22 else 0))
+        qualityBox.addView(v, 0, ui.ll(ui.wrap, ui.wrap, right = 34))
         qualityView = v
     }
 
@@ -1967,8 +2009,7 @@ class TrailerActivity : Activity() {
         // While skipping, the tip keeps where it goes and by how much ("1:12  ·  +10 sn").
         if (tip.alpha == 0f) tip.text = clock(now)
         timeNow.text = clock(now)
-        // As under the film player's bar: what is left, in the film's colour.
-        timeLeft.text = clock(all - now) + " kaldı"
+        timeLeft.text = clock(all)
         placeKnob()
     }
 
@@ -2120,15 +2161,15 @@ class TrailerActivity : Activity() {
             tray.translationY = ui.uf(TRAY_REST + 46)
             tray.animate().alpha(1f).translationY(ui.uf(TRAY_REST)).setDuration(if (Fx.lite) 0L else 380L).setInterpolator(ease).start()
             veil.to(Shades.TRAILER_WORDS, 1f, if (Fx.lite) 0L else 380L)
-            mini.animate().alpha(0f).setDuration(D.FAST).start()
+            miniRow.animate().alpha(0f).setDuration(D.FAST).start()
             chevron.animate().alpha(0f).setDuration(D.FAST).start()
         } else {
             tray.animate().alpha(0f).translationY(ui.uf(TRAY_REST + 34)).setDuration(if (Fx.lite) 0L else 260L)
                 .withEndAction { if (!trayOpen) tray.visibility = View.GONE }.start()
             veil.to(Shades.TRAILER_WORDS, 0f, if (Fx.lite) 0L else 260L)
             fillMini()
-            mini.animate().alpha(1f).setDuration(D.MED).start()
-            chevron.animate().alpha(if (buttons.childCount > 0) 0.7f else 0f).setDuration(D.MED).start()
+            miniRow.animate().alpha(1f).setDuration(D.MED).start()
+            chevron.animate().alpha(if (buttons.childCount > 0) 1f else 0f).setDuration(D.MED).start()
         }
     }
 
@@ -2172,8 +2213,8 @@ class TrailerActivity : Activity() {
         tip.animate().cancel()
         tip.alpha = 1f
         // At the bar's start the time stands where the film's small name is: one at a time (25 Aralık).
-        mini.animate().cancel()
-        mini.alpha = 0f
+        miniRow.animate().cancel()
+        miniRow.alpha = 0f
         knob.animate().cancel()
         knob.alpha = 1f
         handler.removeCallbacks(scrubDone)
@@ -2478,21 +2519,17 @@ class TrailerActivity : Activity() {
                 runOnUiThread {
                     if (b != null && !isFinishing) {
                         img.setImageBitmap(b)
-                        img.animate().alpha(0.42f).setDuration(D.SLOW).start()
+                        img.animate().alpha(0.8f).setDuration(D.SLOW).start()
                     }
                 }
             }.start()
         }
-        val shade = View(this)
-        shade.background = HomeLook.rightShade(ui)
-        box.addView(shade, ui.fl(ui.match, ui.match))
-
-        // As the home screen's film (HomeLook): the words centred on the right, the name in the film's light.
+        // As a film watched to its end: the words on the left, over its picture.
+        box.addView(Shade(this, Shades.DONE), ui.fl(ui.match, ui.match))
         val card = ui.vbox()
-        card.gravity = Gravity.CENTER_HORIZONTAL
         card.clipChildren = false
         card.clipToPadding = false
-        val head = ui.label(if (flow != null) "FRAGMAN AKIŞI  ·  BU FRAGMAN SONA ERDİ" else if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ", barColor)
+        val head = HomeLook.eyebrow(ui, if (flow != null) "FRAGMAN AKIŞI  ·  BU FRAGMAN SONA ERDİ" else if (list.size > 1 && at + 1 < list.size) "MARATON  ·  ${at + 1} / ${list.size}  ·  BU FRAGMAN SONA ERDİ" else "FRAGMAN SONA ERDİ")
         card.addView(head, ui.ll(ui.wrap, ui.wrap))
         // The film's own logo, as large as on the home screen; its name when it has none.
         val logo = filmLogo()
@@ -2503,17 +2540,14 @@ class TrailerActivity : Activity() {
         endLogo = image
         val t = ui.text(p?.title ?: currentTitle, 84, C.TEXT, 800)
         t.visibility = if (logo != null) View.GONE else View.VISIBLE
-        t.letterSpacing = -0.02f
+        t.letterSpacing = -0.045f
         t.maxWidth = ui.u(END_WIDE)
         t.maxLines = 2
         t.ellipsize = TextUtils.TruncateAt.END
-        t.gravity = Gravity.CENTER
-        HomeLook.tintTitle(t, filmTint)
         endTitle = t
         card.addView(t, ui.ll(ui.wrap, ui.wrap, top = 10))
         p?.tagline?.takeIf { it.isNotBlank() }?.let { line ->
-            val tag = ui.text(line, 28, C.TEXT, 400)
-            tag.gravity = Gravity.CENTER
+            val tag = ui.text(line, 28, C.TEXT, 600)
             tag.maxLines = 2
             tag.ellipsize = TextUtils.TruncateAt.END
             tag.alpha = 0.9f
@@ -2538,7 +2572,6 @@ class TrailerActivity : Activity() {
         // Ready to watch, or gold LeXia Referans: what the quiet search behind the trailer found.
         val status = ui.label("")
         status.letterSpacing = 0.12f
-        status.gravity = Gravity.CENTER
         status.visibility = View.GONE
         card.addView(status, ui.ll(ui.wrap, ui.wrap, top = 22))
         endStatus = status
@@ -2548,7 +2581,7 @@ class TrailerActivity : Activity() {
         row.clipChildren = false
         row.clipToPadding = false
         row.gravity = Gravity.TOP
-        fun round(b: View) = row.addView(b, ui.ll(ui.wrap, ui.wrap, left = 8, right = 8))
+        fun round(b: View) = row.addView(b, ui.ll(ui.wrap, ui.wrap, left = if (row.childCount == 0) 0 else 7, right = 7))
         endPlay = null
         if (p != null) {
             // Streaming/source discovery stays inside LeXia; no external platform is shown.
@@ -2556,7 +2589,7 @@ class TrailerActivity : Activity() {
                 val watch = HomeLook.play(ui, this, "İzle") { filmTint }
                 watch.setOnClickListener { toFilm(p) }
                 endPlay = watch
-                row.addView(watch, ui.ll(ui.wrap, ui.u(76), right = 14))
+                row.addView(watch, ui.ll(ui.wrap, ui.u(HomeLook.CAPSULE), right = 7))
             }
             // Not watching now: it goes on the list (or, before its release, a reminder) from here.
             round(listButton(p))
@@ -2565,17 +2598,17 @@ class TrailerActivity : Activity() {
         if (p != null) round(roundButton("Detaylar", R.drawable.ic_info) { details(p) })
         round(roundButton("Kapat", R.drawable.ic_close) { close() })
         card.addView(row, ui.ll(ui.wrap, ui.wrap, top = 44))
-        val lp = ui.fl(ui.u(END_WIDE), ui.wrap, Gravity.CENTER_VERTICAL or Gravity.END)
-        lp.rightMargin = ui.u(120)
+        val lp = ui.fl(ui.wrap, ui.wrap, Gravity.CENTER_VERTICAL or Gravity.START)
+        lp.leftMargin = ui.u(TopMenu.SIDE)
         box.addView(card, lp)
 
         // Marathon's five-second up-next countdown remains independent of the end-card actions.
         val next = at + 1
         if (list.size > 1 && next < list.size) {
             box.addView(upNext(next), run {
-            val l = ui.fl(ui.u(480), ui.wrap, Gravity.BOTTOM or Gravity.START)
-            l.leftMargin = ui.u(110)
-            l.bottomMargin = ui.u(120)
+            val l = ui.fl(ui.u(423), ui.wrap, Gravity.BOTTOM or Gravity.END)
+            l.rightMargin = ui.u(TopMenu.SIDE)
+            l.bottomMargin = ui.u(84)
             l
             })
         }
@@ -2598,31 +2631,30 @@ class TrailerActivity : Activity() {
         val box = ui.vbox()
         box.isFocusable = true
         box.isClickable = true
-        val glass = ui.glass(Color.argb(160, 20, 20, 26), 24, 2)
-        box.background = glass
-        box.clipToOutline = true
+        box.background = ui.round(C.CARD, 26, 1, C.LINE)
         val pic = FrameLayout(this)
+        // The picture itself is cut round, not the card: its white ring stands outside.
+        pic.background = ui.round(C.CARD, 26)
+        pic.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
-        img.setBackgroundColor(Color.parseColor("#1C2A3A"))
         pic.addView(img, ui.fl(ui.match, ui.match))
         val ring = Ring(this, barColor)
         val rlp = ui.fl(ui.u(64), ui.u(64), Gravity.BOTTOM or Gravity.END)
         rlp.setMargins(0, 0, ui.u(18), ui.u(18))
         pic.addView(ring, rlp)
-        box.addView(pic, ui.ll(ui.match, ui.u(270)))
+        box.addView(pic, ui.ll(ui.match, ui.u(238)))
         val txt = ui.vbox()
         txt.setPadding(ui.u(24), ui.u(20), ui.u(24), ui.u(24))
-        val kind = ui.label("SIRADAKİ FRAGMAN")
+        val kind = ui.text("Sıradaki fragman", 17, C.LIME, 800)
         txt.addView(kind)
-        val nt = ui.text(titles.getOrElse(next) { "" }, 28, C.TEXT, 700)
+        val nt = ui.text(titles.getOrElse(next) { "" }, 26, C.TEXT, 800)
         nt.maxLines = 1
         nt.ellipsize = TextUtils.TruncateAt.END
         txt.addView(nt, ui.ll(ui.match, ui.wrap, top = 6))
         val left = ui.text("5 saniye içinde başlıyor", 18, C.TEXT2, 500)
         txt.addView(left, ui.ll(ui.wrap, ui.wrap, top = 6))
-        val action = ui.text("OK  ·  HEMEN GEÇ", 16, C.TEXT, 700)
-        action.letterSpacing = 0.08f
+        val action = ui.text("OK: hemen geç", 18, C.TEXT, 700)
         txt.addView(action, ui.ll(ui.wrap, ui.wrap, top = 12))
         box.addView(txt)
         films.firstOrNull { it.trailer == list[next] || it.trailers.any { v -> v.key == list[next] } }?.backdrop?.takeIf { it.isNotEmpty() }?.let { path ->
@@ -2633,9 +2665,7 @@ class TrailerActivity : Activity() {
         }
         box.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.04f, 20)
-            box.background = if (f) ui.round(Color.argb(230, 255, 255, 255), 24, 1, Color.argb(40, 255, 255, 255)) else glass
-            for (tv in listOf(nt, action)) tv.setTextColor(if (f) C.INK else C.TEXT)
-            for (tv in listOf(kind, left)) tv.setTextColor(if (f) C.INK2 else C.TEXT2)
+            box.foreground = if (f) HomeLook.Ring(ui, 26) else null
         }
         box.setOnClickListener { stopCountdown(); nextTrailer() }
         if (flow != null) {
@@ -3075,7 +3105,6 @@ class TrailerActivity : Activity() {
 
     /** The bar and its knob take the film's own colour, softened toward white. */
     private fun filmColor(p: Pick) {
-        barColor = Color.WHITE
         filmTint = 0
         applyAccent()
         if (p.backdrop.isEmpty()) return
@@ -3086,7 +3115,6 @@ class TrailerActivity : Activity() {
             val soft = if (Fx.lite) null else b?.let { TrailerAmbience.glow(it) }
             runOnUiThread {
                 if (isFinishing || key != id) return@runOnUiThread
-                barColor = if (c == 0) Color.WHITE else Fx.blend(c, Color.WHITE, 0.3f)
                 filmTint = c
                 applyAccent()
                 soft?.let { glow.setImageBitmap(it) }
@@ -3095,16 +3123,8 @@ class TrailerActivity : Activity() {
     }
 
     private fun applyAccent() {
-        barFill.background = ui.round(barColor, 4)
-        knob.background = ui.round(barColor, 13, 6, Color.argb(50, 255, 255, 255))
-        infoLabel.setTextColor(barColor)
-        // The film player's "kaldı" line: the film's colour, softened toward white.
-        fun soft(c: Int) = (c + (255 - c) * 0.6f).toInt()
-        timeLeft.setTextColor(Color.rgb(soft(Color.red(barColor)), soft(Color.green(barColor)), soft(Color.blue(barColor))))
         trayPlay?.let { HomeLook.stylePlay(ui, it, filmTint) }
         endPlay?.let { HomeLook.stylePlay(ui, it, filmTint) }
-        HomeLook.tintTitle(infoTitle, filmTint)
-        endTitle?.let { HomeLook.tintTitle(it, filmTint) }
     }
 
     override fun finish() {

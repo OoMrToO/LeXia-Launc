@@ -57,8 +57,8 @@ object Dialogs {
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         e.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-        val idle = ui.round(Color.argb(26, 255, 255, 255), 18, 1, Color.argb(40, 255, 255, 255))
-        val on = ui.round(Color.argb(40, 255, 255, 255), 18, 2, Color.WHITE)
+        val idle = ui.round(Color.argb(20, 255, 255, 255), 22, 1, Color.argb(32, 255, 255, 255))
+        val on = ui.round(Color.argb(30, 255, 255, 255), 22, 3, Color.WHITE)
         e.background = idle
         e.setOnFocusChangeListener { _, f -> e.background = if (f) on else idle }
         return e
@@ -198,7 +198,7 @@ object Dialogs {
             }
             row.isClickable = true
             row.setPadding(ui.u(26), 0, ui.u(26), 0)
-            val t = ui.text(r.first, 27, C.TEXT, 500)
+            val t = ui.text(r.first, 26, C.TEXT, 600)
             t.maxLines = 1
             t.ellipsize = TextUtils.TruncateAt.END
             val marks = badges?.invoke(i)?.takeIf { it.isNotEmpty() }?.let { QualityBadges(a, ui, it, ui.uf(1), 22f, gap = 22f) }
@@ -212,22 +212,22 @@ object Dialogs {
             v.ellipsize = TextUtils.TruncateAt.END
             if (r.second.isNotEmpty()) {
                 // A long value gives way, never the row's name (as wide as it stands under the remote).
-                t.typeface = ui.font(600)
+                t.typeface = ui.font(700)
                 val room = ui.u(if (i == current) 540 else 588) - t.paint.measureText(r.first).toInt() - ui.u(8)
-                t.typeface = ui.font(500)
+                t.typeface = ui.font(600)
                 v.maxWidth = maxOf(room, ui.u(200))
                 row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 20))
             }
             val check = ImageView(a)
             check.setImageResource(R.drawable.ic_check)
-            check.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            check.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
             if (i == current) row.addView(check, ui.ll(ui.u(28), ui.u(28), left = 20))
             row.setOnFocusChangeListener { _, f ->
                 row.background = if (f) ui.round(Color.WHITE, D.PLATE) else null
                 t.setTextColor(if (f) C.INK else C.TEXT)
-                t.typeface = ui.font(if (f) 600 else 500)
+                t.typeface = ui.font(if (f) 700 else 600)
                 v.setTextColor(if (f) Color.argb(153, 11, 11, 13) else C.TEXT3)
-                check.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
+                check.setColorFilter(if (f) C.INK else C.LIME, PorterDuff.Mode.SRC_IN)
                 marks?.chosen(f)
                 ui.lift(row, f, 1.025f, 10)
             }
@@ -281,7 +281,7 @@ object Dialogs {
                 row.isFocusable = true
                 row.isClickable = true
                 row.setPadding(ui.u(26), 0, ui.u(26), 0)
-                val t = ui.text(r.first, 27, C.TEXT, 500)
+                val t = ui.text(r.first, 26, C.TEXT, 600)
                 t.maxLines = 1
                 t.ellipsize = TextUtils.TruncateAt.END
                 row.addView(t, ui.ll(0, ui.wrap, weight = 1f))
@@ -290,14 +290,14 @@ object Dialogs {
                 if (r.second.isNotEmpty()) row.addView(v, ui.ll(ui.wrap, ui.wrap, left = 16))
                 val check = ImageView(a)
                 check.setImageResource(R.drawable.ic_check)
-                check.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+                check.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
                 if (i == col.current) row.addView(check, ui.ll(ui.u(28), ui.u(28), left = 16))
                 row.setOnFocusChangeListener { _, f ->
                     row.background = if (f) ui.round(Color.WHITE, D.PLATE) else null
                     t.setTextColor(if (f) C.INK else C.TEXT)
-                    t.typeface = ui.font(if (f) 600 else 500)
+                    t.typeface = ui.font(if (f) 700 else 600)
                     v.setTextColor(if (f) Color.argb(153, 11, 11, 13) else C.TEXT3)
-                    check.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
+                    check.setColorFilter(if (f) C.INK else C.LIME, PorterDuff.Mode.SRC_IN)
                     ui.lift(row, f, 1.025f, 10)
                 }
                 row.setOnClickListener {
@@ -321,9 +321,9 @@ object Dialogs {
 
     /**
      * Frosted glass behind a window, as on Apple TV: the page blurred, then dimmed. Dim at once; the blurred page
-     * comes a frame later (copied by the graphics chip, no freeze) and gives [glass] its own light.
+     * comes a frame later (copied by the graphics chip, no freeze).
      */
-    internal fun frost(a: Activity, root: View, glass: LiquidGlass? = null) {
+    internal fun frost(a: Activity, root: View) {
         root.background = ColorDrawable(Color.argb(150, 0, 0, 0))
         Fx.blurWindow(a, 16, 3) { blur ->
             if (blur == null) return@blurWindow
@@ -333,7 +333,6 @@ object Dialogs {
                     ColorDrawable(Color.argb(125, 0, 0, 0))
                 )
             )
-            glass?.film = Fx.accent(blur)
         }
     }
 
@@ -347,20 +346,18 @@ object Dialogs {
         card.isClickable = true
         card.clipChildren = false
         card.clipToPadding = false
-        // Liquid Glass: the light on its rim glides as the remote moves.
-        val glass = ui.glass(Color.parseColor("#F21C1C21"), D.PANEL, 2)
-        card.background = glass
-        frost(a, root, glass)
+        card.background = ui.glass(Color.parseColor("#F6151619"), D.PANEL, 1)
+        frost(a, root)
         card.elevation = ui.uf(40)
         card.setPadding(ui.u(50), ui.u(56), ui.u(50), ui.u(46))
         val head = ui.hbox()
         if (icon != 0) {
             val i = ImageView(a)
             i.setImageResource(icon)
-            i.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            i.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
             head.addView(i, ui.ll(ui.u(40), ui.u(40), right = 18))
         }
-        head.addView(ui.text(title, 42, C.TEXT, 700))
+        head.addView(ui.text(title, 42, C.TEXT, 800).apply { letterSpacing = -0.04f })
         card.addView(head, ui.ll(ui.wrap, ui.wrap, left = 24))
         if (subtitle.isNotEmpty()) {
             val st = ui.text(subtitle, 21, C.TEXT3, 400)
@@ -375,7 +372,6 @@ object Dialogs {
         val sound = Prefs(a).navSound
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             if (sound && old != null && new != null) Sound.play()
-            if (old != null && new != null) glass.sweep(Fx.lastDir)
         }
         return Triple(d, ui, card)
     }

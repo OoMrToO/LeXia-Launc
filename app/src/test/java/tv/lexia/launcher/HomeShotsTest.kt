@@ -102,6 +102,24 @@ class HomeShotsTest {
         }
     }
 
+    /** What the gear and the bell open over the home screen. */
+    @Test fun gearPanel() = panel("ayar-paneli", "openPanel")
+    @Test fun bellPanel() = panel("bildirimler", "openNotices")
+
+    private fun panel(name: String, open: String) {
+        ready()
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            settle(5000)
+            s.onActivity { a -> views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                MainActivity::class.java.getDeclaredMethod(open).apply { isAccessible = true }.invoke(a) }
+            settle(2500)
+            s.onActivity { a -> views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true } }
+            s.shot(name)
+        }
+    }
+
     @Test fun films() = section("movie")
     @Test fun series() = section("tv")
     @Test fun platforms() = section("plat")

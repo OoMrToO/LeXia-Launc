@@ -72,15 +72,12 @@ object Glass {
         val ui = Ui(a)
         val strip = ui.hbox()
         strip.setPadding(ui.u(20), ui.u(14), ui.u(30), ui.u(14))
-        strip.background = ui.round(Color.argb(222, 30, 30, 38), 40, 1, Color.argb(46, 255, 255, 255))
+        strip.background = ui.round(Color.argb(240, 21, 22, 25), 40, 1, Color.argb(31, 255, 255, 255))
         strip.elevation = ui.uf(30)
         val dot = View(a)
-        dot.background = ui.gradient(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#FFB36B"), Color.parseColor("#FF4D8D"), Color.parseColor("#8A6CFF"), radius = 9
-        )
-        strip.addView(dot, ui.ll(ui.u(18), ui.u(18), right = 16))
-        val t = ui.text(text, 23, C.TEXT, 600)
+        dot.background = ui.round(C.LIME, 6)
+        strip.addView(dot, ui.ll(ui.u(12), ui.u(12), left = 6, right = 16))
+        val t = ui.text(text, 22, C.TEXT, 700)
         t.maxWidth = ui.u(1300)
         t.maxLines = 2
         t.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -116,14 +113,14 @@ object Glass {
         strip.gravity = Gravity.CENTER_VERTICAL
         strip.clipChildren = false
         strip.setPadding(ui.u(32), ui.u(12), ui.u(14), ui.u(12))
-        strip.background = ui.round(Color.argb(232, 24, 24, 31), 46, 1, Color.argb(56, 255, 255, 255))
+        strip.background = ui.round(Color.argb(244, 21, 22, 25), 46, 1, Color.argb(31, 255, 255, 255))
         strip.elevation = ui.uf(30)
-        val t = ui.text(text, 23, C.TEXT, 600)
+        val t = ui.text(text, 22, C.TEXT, 700)
         t.maxWidth = ui.u(1050)
         t.maxLines = 2
         t.ellipsize = android.text.TextUtils.TruncateAt.END
         strip.addView(t, ui.ll(ui.wrap, ui.wrap, right = 28))
-        val button = ui.text("Geri al", 23, C.TEXT, 700)
+        val button = ui.text("Geri al", 22, C.TEXT, 800)
         button.gravity = Gravity.CENTER
         button.setPadding(ui.u(32), 0, ui.u(32), 0)
         button.isFocusable = true

@@ -135,7 +135,7 @@ class SaverLooksTest {
             assertTrue("$name: $areas", areas.min() > areas.max() * 0.65f)
         }
         // (620 wide, of a file of 500.)
-        check("Sıradaki", 500f, 170f) { ui, p -> SaverNextCard(a, ui).also { it.show(p, null, false) } }
+        check("Sıradaki", 500f, 170f) { ui, p -> SaverNextCard(a, ui).also { it.show(p, false) } }
         check("over the trailer", 230f, 46f) { ui, p -> SaverNowTag(a, ui).also { it.prepare(p); it.up(0) } }
     }
 
@@ -384,7 +384,7 @@ class SaverLooksTest {
         for (v in listOf(SaverNextCard(a, ui), SaverNowTag(a, ui))) {
             a.setContentView(v)
             pass(100)
-            if (v is SaverNextCard) v.show(film(""), null, false)
+            if (v is SaverNextCard) v.show(film(""), false)
             else (v as SaverNowTag).apply { prepare(film(""), "PLATFORMA GELİYOR · 20 ARALIK"); up(0) }
             repeat(40) { pass(50) }
             val hint = words(v).firstOrNull { it.text.toString() == SaverMemory.SKIP_HINT } ?: throw AssertionError("${v.javaClass.simpleName}: ${said(v)}")

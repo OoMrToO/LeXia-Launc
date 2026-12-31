@@ -290,19 +290,24 @@ class Ui(private val ctx: Context) {
 
     /** Rounded text button. Primary is a light plate, the rest glass; focus turns both white. */
     fun pill(label: String, height: Int = 72, size: Int = 26, primary: Boolean = false, onPicture: Boolean = false): TextView {
-        val t = text(label, size, C.TEXT, 600)
+        val t = text(label, size, C.TEXT, 800)
         t.gravity = Gravity.CENTER
         t.setPadding(u(height * 0.6f), 0, u(height * 0.6f), 0)
         t.isFocusable = true
         t.isClickable = true
         // Made once per button and swapped on focus (not built anew at every move of the remote).
         val on = round(Color.WHITE, height / 2)
-        val clear = if (primary) glass(Color.argb(64, 255, 255, 255), height / 2, 2, 1.25f) else glass(C.GLASS, height / 2, 2, 0.8f)
+        // The main one is LeXia's lime at all times and wears the white ring under the remote, as "İzle" does.
+        val clear = if (primary) round(C.LIME, height / 2) else round(Color.argb(23, 255, 255, 255), height / 2, 1, Color.argb(36, 255, 255, 255))
         // Right on a bright picture the words need a darker ground under the glass.
-        val off = if (onPicture) android.graphics.drawable.LayerDrawable(arrayOf(round(Color.argb(if (primary) 70 else 120, 0, 0, 0), height / 2), clear)) else clear
+        val off = if (onPicture && !primary) android.graphics.drawable.LayerDrawable(arrayOf(round(Color.argb(120, 0, 0, 0), height / 2), clear)) else clear
         fun style(f: Boolean) {
-            // Only the selected button is white: a "main" one is a brighter glass with a white rim
-            // (a near-white plate looked selected, and the remote's place was lost; TV, 24 Kasım).
+            if (primary) {
+                t.background = off
+                t.foreground = if (f) HomeLook.Ring(this, height / 2) else null
+                t.setTextColor(C.ON_LIME)
+                return
+            }
             t.background = if (f) on else off
             t.setTextColor(if (f) C.INK else C.TEXT)
         }
@@ -356,6 +361,24 @@ class Ui(private val ctx: Context) {
         t.maxWidth = u(900)
         if (beside.isNotEmpty()) row.addView(t, ll(wrap, wrap, left = 18))
         return row
+    }
+
+    /** A mark on a plate of its own colour, [size] wide (Ayarlar's cards, the side panel). On LeXia's lime the mark is dark. */
+    fun sign(icon: Int, tone: Int, size: Int): android.widget.ImageView = android.widget.ImageView(ctx).also {
+        it.setImageResource(icon)
+        it.setColorFilter(if (tone == C.LIME) C.ON_LIME else Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+        u(size * 0.24f).let { p -> it.setPadding(p, p, p, p) }
+        it.background = gradient(
+            GradientDrawable.Orientation.TL_BR, Fx.blend(tone, Color.WHITE, 0.08f), Fx.blend(tone, Color.BLACK, if (tone == C.LIME) 0.2f else 0.52f), radius = size * 0.3f
+        ).apply { setStroke(maxOf(1, u(1.5f)), Color.argb(54, 255, 255, 255)) }
+    }
+
+    /** The ground of a page without a film behind it: the warm black with a little cold light from above, as the home screen's rows stand on. */
+    fun ground(): GradientDrawable = gradient(GradientDrawable.Orientation.TOP_BOTTOM, C.BG, C.BG).apply {
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(Color.parseColor("#1D2029"), Color.parseColor("#12141A"), C.BG)
+        setGradientCenter(0.6f, 0f)
+        gradientRadius = uf(1150)
     }
 
     /** Small spaced capitals over a row or section: "BU HAFTANIN TOP 10 FİLMİ". */
@@ -510,7 +533,7 @@ class Ui(private val ctx: Context) {
         img.setPadding(pad, pad, pad, pad)
         box.addView(img, fl(match, match))
         val on = round(Color.WHITE, size / 2)
-        val off = glass(C.GLASS, size / 2, 2, 0.8f)
+        val off = round(Color.argb(23, 255, 255, 255), size / 2, 1, Color.argb(36, 255, 255, 255))
         fun style(f: Boolean) {
             box.background = if (f) on else off
             img.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)

@@ -136,6 +136,17 @@ internal class TopMenu(private val a: Activity, private val ui: Ui, here: String
 
     companion object {
         const val TAG = "menu"
+
+        /** The bar as a page that is not one of its sections has it (Ayarlar, Arama, Takvim): the way to the sections, the search and the clock. */
+        fun of(a: Activity, ui: Ui, here: String = "", search: Boolean = true): TopMenu {
+            val menu = TopMenu(a, ui, here) { id -> if (id != here) leave(a, id) }
+            if (search) menu.tool(R.drawable.ic_search, "Ara") { SearchAll.ask(a, emptyList()) }
+            val clock = RollingClock(a, ui, 27, 700, C.TEXT)
+            clock.use24 = Prefs(a).clock24
+            menu.tools.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 18))
+            return menu
+        }
+
         /** From a page other than the home screen to the section [id]: that page gives way, ◀ and Back lead home. */
         fun leave(a: Activity, id: String) {
             when (id) {

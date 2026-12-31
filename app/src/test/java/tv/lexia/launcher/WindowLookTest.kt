@@ -44,20 +44,17 @@ class WindowLookTest {
     }
     private val window: View get() { idle(600); return ShadowDialog.getLatestDialog().window!!.decorView }
     private fun words(root: View, s: String) = views(root).filterIsInstance<TextView>().first { it.text.toString() == s }
-    private fun card() = views(window).first { it.background is LiquidGlass && (it.background as LiquidGlass).film != 0 || it.background is LiquidGlass && it.width >= 760 }
+    private fun card() = views(window).first { it.background is LiquidGlass && it.width >= 760 }
     private fun shot(g: LiquidGlass, w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { g.setBounds(0, 0, w, h); g.draw(Canvas(it)) }
     private fun warmth(c: Int) = Color.red(c) - Color.blue(c)
 
-    /** As the player's lists and the bell's panel: the film's light falls in from the upper left, in the plate's own paint. */
-    @Test fun theGlassTakesTheFilmsLight() {
-        val plain = LiquidGlass(Color.parseColor("#F21C1C21"), 28f, 2f)
-        val lit = LiquidGlass(Color.parseColor("#F21C1C21"), 28f, 2f).apply { film = warm }
-        val a = shot(plain, 760, 600); val b = shot(lit, 760, 600)
-        assertTrue("${warmth(b.getPixel(90, 40))}", warmth(b.getPixel(90, 40)) > warmth(a.getPixel(90, 40)) + 14)
-        assertTrue("gone at the foot", abs(warmth(b.getPixel(740, 580)) - warmth(a.getPixel(740, 580))) <= 3)
-        assertEquals("as solid as before", Color.alpha(a.getPixel(380, 500)), Color.alpha(b.getPixel(380, 500)))
-        lit.alpha = 0
-        assertEquals(0, Color.alpha(shot(lit, 760, 600).getPixel(90, 300)))
+    /** The plate is one dark ground with an even line around it (31 Aralık): no light of a film's, no shine at one corner. */
+    @Test fun thePlateIsEven() {
+        val b = shot(LiquidGlass(Color.parseColor("#F6151619"), 28f, 2f), 760, 600)
+        assertEquals(b.getPixel(90, 60), b.getPixel(670, 540))
+        assertEquals("the line", b.getPixel(380, 0), b.getPixel(380, 599))
+        val p = LiquidGlass(Color.parseColor("#F6151619"), 28f, 2f).apply { alpha = 0 }
+        assertEquals(0, Color.alpha(shot(p, 760, 600).getPixel(90, 300)))
     }
 
     @Test fun everyWindowHasIt() {
@@ -69,10 +66,9 @@ class WindowLookTest {
         )
         for ((name, show) in open) {
             show()
-            var tries = 0
-            while (tries++ < 100 && (card().background as LiquidGlass).film == 0) Thread.sleep(20)
-            val f = (card().background as LiquidGlass).film
-            assertTrue("$name: $f", f != 0 && Color.red(f) > Color.blue(f) + 40)
+            val card = card()
+            val c = shot(card.background as LiquidGlass, 760, 600).getPixel(380, 300)
+            assertTrue("$name: ${Integer.toHexString(c)}", Color.alpha(c) > 235 && Color.red(c) < 40 && abs(warmth(c)) < 10)
             ShadowDialog.getLatestDialog().dismiss()
         }
     }

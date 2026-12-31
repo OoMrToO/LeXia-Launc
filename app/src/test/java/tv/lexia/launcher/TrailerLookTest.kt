@@ -195,7 +195,7 @@ class TrailerLookTest {
         info.draw(Canvas(seen))
         val top = page.field<View>("tray").place(page.frame).top
         // Beside the words all the way down, and right across above them.
-        val hard = (listOf(8, 50, 95).map { it to seen.height } + (120 until seen.width step 150).map { it to top }).mapNotNull { (x, end) ->
+        val hard = (listOf(8, 40, 72).map { it to seen.height } + (120 until seen.width step 150).map { it to top }).mapNotNull { (x, end) ->
             (1 until end).map { y -> y to kotlin.math.abs(Color.green(seen.getPixel(x, y)) - Color.green(seen.getPixel(x, y - 1))) }
                 .maxByOrNull { it.second }?.takeIf { it.second > 3 }?.let { "x $x, y ${it.first}: ${it.second}" }
         }
@@ -303,16 +303,17 @@ class TrailerLookTest {
             val right = (0 until buttons.childCount).maxOf { buttons.getChildAt(it).place(page.frame).right }
             val card = page.field<View>("nextCard").place(page.frame)
             assertTrue("$right, ${card.left}", right + 20 <= card.left)
-            assertTrue("inside the screen", card.right <= page.frame.width - 100)
+            assertTrue("inside the screen", card.right <= page.frame.width - 84)
         }
     }
 
     /** The badge says what plays now, no more (TV photo, 28 Aralık: "720p" was YouTube's own choice). */
     @Test fun theBadgeSaysWhatPlays() = page(film()) { page ->
-        page.options()
+        page.call("showInfo")
+        until(400) { false }
         for ((told, shown) in listOf("hd720" to listOf("720p", "HD"), "hd1440" to listOf("2K", "QHD"), "hd1080" to listOf("1080p", "FULL HD"), "large" to listOf("480p"))) {
             page.call("showWebQuality", told)
-            val said = words(page.field("infoMeta")).map { it.text.toString() }
+            val said = words(page.field("qualityBox")).map { it.text.toString() }
             assertEquals(told, shown, said.filter { it in setOf("4K", "UHD", "2K", "QHD", "1080p", "FULL HD", "720p", "HD", "480p") })
         }
     }
@@ -331,7 +332,7 @@ class TrailerLookTest {
             for (t in words(card)) {
                 assertTrue("cut: ${t.text}", t.whole())
                 val at = t.place(page.frame)
-                assertTrue("${t.text}: $at", at.left >= page.frame.width - 120 - 900 && at.right <= page.frame.width - 119)
+                assertTrue("${t.text}: $at", at.left >= 84 && at.right <= page.frame.width - 423 - 84)
             }
             assertTrue("its score", words(card).any { it.text.toString() == "8,5" })
             assertFalse("the trailer's own picture size is over with it", words(card).any { "UHD" in it.text })
@@ -372,7 +373,7 @@ class TrailerLookTest {
         fun look(film: Pick) = page(film) { page ->
             page.call("showInfo")
             until(600) { false }
-            val mini = page.field<View>("mini")
+            val mini = page.field<View>("miniRow")
             val tip = page.field<TextView>("tip")
             assertTrue("its name stands over the bar", mini.on() && mini.alpha == 1f)
             // (The embedded player answers where it went; here nobody does, so its answer is said for it.)
@@ -405,5 +406,36 @@ class TrailerLookTest {
         val painted = shades.sumOf { it.width.toLong() * it.height } / (page.frame.width.toFloat() * page.frame.height)
         // 0.71 until 30 Aralık: it needs the room above the words to come in softly.
         assertTrue("$painted of the screen; it was 0.84", painted <= 0.84f && shades.size == 1)
+    }
+
+    /** The page as it stands over a film, drawn for the eye (only where the drawings are asked for). */
+    @Test fun drawings() {
+        val list = System.getenv("LEXIA_LIST")?.let { File(it) }?.takeIf { it.exists() } ?: return
+        val picks = org.json.JSONObject(list.readText()).getJSONArray("picks").let { a -> (0 until a.length()).map { Pick.from(a.getJSONObject(it)) } }
+        val seen = picks.filter { it.logo.isNotEmpty() && it.backdrop.isNotEmpty() && it.trailer.isNotEmpty() && it.cast.isNotEmpty() && !it.isSeries }
+        fun save(page: TrailerActivity, name: String) {
+            val back = Net.bitmap("https://image.tmdb.org/t/p/w1280" + seen[0].backdrop, 1920, true)
+            val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            if (back != null) c.drawBitmap(back, null, Rect(0, 0, 1920, 1080), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            (if (name.endsWith("bitti")) page.field<View>("endCard") else page.field<View>("info")).draw(c)
+            File("build/shots").mkdirs()
+            File("build/shots/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        SourceMemory(app)
+        page(seen[0], seen.subList(1, 2)) { page ->
+            page.call("showWebQuality", "hd1080")
+            page.call("showInfo")
+            page.call("showTime", 48.0, 146.0)
+            until(900) { false }
+            save(page, "fragman-oynarken")
+            page.options()
+            until(2_500) { false }
+            save(page, "fragman-secenekler")
+            page.call("leaveButtons")
+            page.call("showEnd")
+            until(1_800) { false }
+            save(page, "fragman-bitti")
+        }
     }
 }

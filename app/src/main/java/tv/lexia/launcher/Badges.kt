@@ -11,6 +11,8 @@ import java.util.Locale
 
 /** What stands on a poster on every page (31 Aralık): the score at its top left, a mark at its top right, a lime word at its foot. */
 internal object Badges {
+    /** What the round mark carries, to be found and taken off again. */
+    const val CORNER = "corner"
     private val tr = Locale("tr", "TR")
 
     /** "★ 7,3"; nothing for a film without a score. */
@@ -72,6 +74,7 @@ internal object Badges {
         i.setColorFilter(tone, PorterDuff.Mode.SRC_IN)
         ui.u(9).let { i.setPadding(it, it, it, it) }
         i.background = ui.round(Color.argb(190, 19, 21, 25), 19)
+        i.setTag(R.id.lexia_mark, CORNER)
         card.addView(i, ui.fl(ui.u(38), ui.u(38), Gravity.TOP or Gravity.END).apply { setMargins(0, ui.u(11), ui.u(11), 0) })
     }
 

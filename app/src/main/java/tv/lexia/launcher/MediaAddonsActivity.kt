@@ -790,13 +790,11 @@ class MediaAddonsActivity : Activity() {
         var v: View? = focus
         while (v != null && v.tag != CARD) v = v.parent as? View
         if (v === litCard) {
-            (v?.background as? LiquidGlass)?.sweep(Fx.lastDir)
             return
         }
         litCard?.let { Motion.to(it, Motion.GROW, 1f) }
         litCard = v
         v ?: return
-        (v.background as? LiquidGlass)?.sweep(Fx.lastDir)
         Motion.to(v, Motion.GROW, 1.01f)
     }
 

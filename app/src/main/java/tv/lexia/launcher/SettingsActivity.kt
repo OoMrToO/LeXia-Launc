@@ -25,7 +25,10 @@ import android.widget.Toast
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-/** tvOS style settings: big icon and description on the left, list on the right. */
+/**
+ * Ayarlar (31 Aralık): the first page is a board of dark cards, each with its own colour; a page opened from it has its
+ * sign and what it is on the left, its list on the right.
+ */
 class SettingsActivity : Activity() {
 
     private abstract class Item
@@ -87,7 +90,13 @@ class SettingsActivity : Activity() {
     /** The list with the white plate behind it, which glides from row to row. */
     private lateinit var listBox: FrameLayout
     private lateinit var plate: View
-    private lateinit var rootView: LinearLayout
+    private lateinit var rootView: FrameLayout
+    /** The two panes of a page opened from the board. */
+    private lateinit var panes: LinearLayout
+    /** The first page. */
+    private lateinit var board: FrameLayout
+    private lateinit var cards: LinearLayout
+    private lateinit var boardScroll: GlidePage
     private var baseBackground: android.graphics.drawable.Drawable? = null
     private lateinit var previewBox: FrameLayout
     private lateinit var preview: Preview
@@ -106,35 +115,22 @@ class SettingsActivity : Activity() {
         SpeedHints.look()
 
         val root = ui.hbox()
-        root.background = ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#22262E"), Color.parseColor("#0E1014"), Color.BLACK
-        )
 
         val left = ui.vbox()
         left.gravity = Gravity.CENTER
         left.setPadding(ui.u(80), 0, ui.u(40), 0)
         bigIcon = ImageView(this)
         bigIcon.setColorFilter(Color.argb(235, 255, 255, 255), PorterDuff.Mode.SRC_IN)
-        // The icon sits on a round pane of glass with a soft light behind it, like tvOS.
+        // The icon sits on a plate of the page's own colour, as on the board.
         disc = FrameLayout(this)
-        disc.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            colors = intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(14, 255, 255, 255))
-            gradientRadius = ui.uf(200)
-            setStroke(maxOf(1, ui.u(1.5f)), Color.argb(40, 255, 255, 255))
-        }
-        disc.foreground = LiquidGlass(0, ui.uf(400), maxOf(1f, ui.uf(2)), strength = 0.9f)
-        disc.elevation = ui.uf(18)
-        disc.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        disc.addView(bigIcon, FrameLayout.LayoutParams(ui.u(190), ui.u(190), Gravity.CENTER))
-        left.addView(disc, ui.ll(ui.u(330), ui.u(330)))
+        disc.background = ui.gradient(GradientDrawable.Orientation.TL_BR, C.CARD, C.CARD, radius = 72)
+        disc.addView(bigIcon, FrameLayout.LayoutParams(ui.u(130), ui.u(130), Gravity.CENTER))
+        left.addView(disc, ui.ll(ui.u(240), ui.u(240)))
         previewBox = FrameLayout(this)
         previewBox.visibility = View.GONE
         left.addView(previewBox, ui.ll(ui.u(Preview.W), ui.u(Preview.H)))
         preview = Preview(this, ui, prefs)
-        pageTitle = ui.text("", 52, C.TEXT, 800)
+        pageTitle = ui.heading("", 54)
         pageTitle.gravity = Gravity.CENTER
         left.addView(pageTitle, ui.ll(ui.wrap, ui.wrap, top = 44))
         subTitle = ui.text("", 21, C.TEXT3, 500)
@@ -173,23 +169,116 @@ class SettingsActivity : Activity() {
         scroll.addView(listBox)
         root.addView(ui.clipBox(scroll), ui.ll(0, ui.match, weight = 0.58f))
 
-        // Frosted glass: the blurred home screen behind the settings.
-        Fx.backdrop?.let {
-            root.background = android.graphics.drawable.LayerDrawable(
-                arrayOf(
-                    android.graphics.drawable.BitmapDrawable(resources, it),
-                    ui.gradient(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        Color.argb(205, 10, 11, 14), Color.argb(230, 6, 7, 9), Color.argb(242, 0, 0, 0)
-                    )
-                )
-            )
-        }
-        rootView = root
-        baseBackground = root.background
-        setContentView(root)
+        panes = root
+        panes.visibility = View.GONE
+        rootView = FrameLayout(this)
+        rootView.background = ui.ground()
+        baseBackground = rootView.background
+        rootView.addView(board(), ui.fl(ui.match, ui.match))
+        rootView.addView(root, ui.fl(ui.match, ui.match))
+        setContentView(rootView)
         Sound.attach(this)
         Dialogs.pin(this, { push(mainPage()) }, { finish() })
+    }
+
+    // ---------- The board (first page) ----------
+
+    private fun board(): View {
+        board = FrameLayout(this)
+        board.clipChildren = false
+        boardScroll = GlidePage(this)
+        boardScroll.isVerticalScrollBarEnabled = false
+        boardScroll.overScrollMode = View.OVER_SCROLL_NEVER
+        cards = ui.vbox()
+        cards.clipChildren = false
+        cards.clipToPadding = false
+        cards.setPadding(ui.u(TopMenu.SIDE), ui.u(22), ui.u(TopMenu.SIDE), ui.u(90))
+        boardScroll.addView(cards)
+        // What scrolls up goes under the menu's foot, never over it.
+        board.addView(ui.clipBox(boardScroll), ui.fl(ui.match, ui.match).apply { topMargin = ui.u(TopMenu.TOP + TopMenu.HIGH + 16) })
+        val menu = TopMenu.of(this, ui)
+        board.addView(menu.view, menu.place())
+        return board
+    }
+
+    private fun fillBoard(items: List<Item>) {
+        cards.removeAllViews()
+        cards.addView(ui.headed("Ayarlar", "Sürüm ${Updater.current}", 50), ui.ll(ui.wrap, ui.wrap, top = 14, bottom = 4))
+        var line: LinearLayout? = null
+        for (item in items) when (item) {
+            is Header -> {
+                line = null
+                cards.addView(HomeLook.eyebrow(ui, item.text), ui.ll(ui.wrap, ui.wrap, top = 28, bottom = 18))
+            }
+            is Row -> {
+                val open = line
+                if (open == null) {
+                    line = ui.hbox().also {
+                        it.clipChildren = false
+                        cards.addView(it, ui.ll(ui.match, ui.u(CARD_HIGH), bottom = 18))
+                        it.addView(card(item), ui.ll(0, ui.match, weight = 1f))
+                        // Its neighbour's place, until there is one.
+                        it.addView(View(this), ui.ll(0, ui.match, left = 20, weight = 1f))
+                    }
+                } else {
+                    open.removeViewAt(1)
+                    open.addView(card(item), ui.ll(0, ui.match, left = 20, weight = 1f))
+                    line = null
+                }
+            }
+            else -> {}
+        }
+    }
+
+    /** One section on the board: its sign on its own colour, its name, and how it stands now (or what is in it). */
+    private fun card(r: Row): View {
+        val tone = if (r.tone != 0) r.tone else C.LIME
+        val v = ui.hbox()
+        v.tag = r
+        v.isFocusable = true
+        v.isClickable = true
+        v.contentDescription = r.title
+        v.setPadding(ui.u(28), 0, ui.u(26), 0)
+        v.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Fx.blend(C.SURFACE, tone, 0.13f), C.SURFACE, C.SURFACE, radius = 24).apply { setStroke(maxOf(1, ui.u(1)), C.LINE) }
+        val sign = ui.sign(r.pageIcon, tone, 70)
+        v.addView(sign, ui.ll(ui.u(70), ui.u(70), right = 24))
+        val words = ui.vbox()
+        val name = ui.text(r.title, 26, C.TEXT, 800)
+        name.letterSpacing = -0.035f
+        name.maxLines = 1
+        words.addView(name)
+        val now = ui.text("", 19, C.TEXT2, 600)
+        now.maxLines = 1
+        now.ellipsize = android.text.TextUtils.TruncateAt.END
+        words.addView(now, ui.ll(ui.match, ui.wrap, top = 5))
+        v.addView(words, ui.ll(0, ui.wrap, weight = 1f))
+        val go = ImageView(this)
+        go.setImageResource(R.drawable.ic_chevron_right)
+        go.setColorFilter(C.TEXT3, PorterDuff.Mode.SRC_IN)
+        v.addView(go, ui.ll(ui.u(28), ui.u(28), left = 14))
+        v.setOnHoverListener { h, e ->
+            if (e.action == android.view.MotionEvent.ACTION_HOVER_ENTER && !h.isFocused) h.requestFocusFromTouch()
+            false
+        }
+        v.setOnFocusChangeListener { _, f ->
+            v.foreground = if (f) HomeLook.Ring(ui, 24) else null
+            ui.lift(v, f, 1.012f, 10)
+            Motion.to(sign, Motion.GROW, if (f) 1.07f else 1f)
+        }
+        v.setOnClickListener {
+            r.action?.invoke()
+            afterChange()
+            refreshValues()
+        }
+        val show = {
+            val s = why(r).ifEmpty { try { r.value() } catch (_: Throwable) { "" } }
+            // With nothing to say of how it stands: what is in it, its first words.
+            now.text = s.ifEmpty { r.desc.substringBefore(';').substringBefore(':').trimEnd('.') }
+        }
+        show()
+        refreshers.add(show)
+        rows.add(v)
+        return v
     }
 
     // ---------- Navigation ----------
@@ -256,7 +345,11 @@ class SettingsActivity : Activity() {
             )
         }
         group = null
-        for (item in items) {
+        val first = stack.size == 1
+        board.visibility = if (first) View.VISIBLE else View.GONE
+        panes.visibility = if (first) View.GONE else View.VISIBLE
+        if (first) fillBoard(items)
+        else for (item in items) {
             when (item) {
                 // One glass pane for the whole page (as the other screens' panels); the headings inside it.
                 is Header -> {
@@ -277,10 +370,10 @@ class SettingsActivity : Activity() {
             if (!row.requestFocus()) row.post { if (rows.none { it.hasFocus() }) row.requestFocus() }
         }
         if (animate) {
-            if (focus == 0) scroll.scrollTo(0, 0)
+            if (focus == 0) (if (first) boardScroll else scroll).scrollTo(0, 0)
             // Going deeper the new page comes in from the right; going back, from the left.
             val dist = if (Fx.lite) 30f else 160f
-            for (v in listOf<View>(listBox, pageTitle)) {
+            for (v in moving()) {
                 v.alpha = 0f
                 v.translationX = ui.uf(dist) * slideDir
                 v.animate().alpha(1f).translationX(0f).setDuration(D.MED + 60)
@@ -300,8 +393,7 @@ class SettingsActivity : Activity() {
         g.clipChildren = false
         g.clipToPadding = false
         g.setPadding(ui.u(8), ui.u(8), ui.u(8), ui.u(8))
-        // Liquid Glass: the light on the pane's rim glides as the remote moves through it.
-        g.background = ui.glass(Color.argb(22, 255, 255, 255), 30, 2, 0.7f)
+        g.background = ui.round(C.SURFACE, 26, 1, C.LINE)
         list.addView(g, ui.ll(ui.match, ui.wrap, bottom = 6))
         group = g
         return g
@@ -342,14 +434,17 @@ class SettingsActivity : Activity() {
     /** The page on screen is on its way out; the next one is not there yet. */
     private var sliding = false
 
+    /** What slides as one page gives way to another. */
+    private fun moving(): List<View> = if (board.visibility == View.VISIBLE) listOf(cards) else listOf(listBox, pageTitle)
+
     /** The page on screen slides out the other way first, then [then] builds the next one. */
     private fun slideOut(dir: Int, then: () -> Unit) {
-        if (Fx.lite || list.childCount == 0) {
+        if (Fx.lite || rows.isEmpty()) {
             slideDir = dir
             then()
             return
         }
-        for (v in listOf<View>(listBox, pageTitle)) v.animate().alpha(0f).translationX(-ui.uf(120) * dir).setDuration(140).start()
+        for (v in moving()) v.animate().alpha(0f).translationX(-ui.uf(120) * dir).setDuration(140).start()
         sliding = true
         list.postDelayed({
             sliding = false
@@ -417,19 +512,12 @@ class SettingsActivity : Activity() {
                 }
             }
         }
-        // The first page's rows carry their page's sign, on a small round glass.
-        val sign = if (stack.size == 1 && r.pageIcon != 0) ImageView(this) else null
-        if (sign != null) {
-            sign.setImageResource(r.pageIcon)
-            sign.setPadding(ui.u(13), ui.u(13), ui.u(13), ui.u(13))
-            line.addView(sign, ui.ll(ui.u(54), ui.u(54), right = 24))
-        }
-        val title = ui.text(r.title, 28, C.TEXT, 500)
+        val title = ui.text(r.title, 26, C.TEXT, 700)
         v.tag = r
         title.maxLines = 1
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         line.addView(title, ui.ll(0, ui.wrap, weight = 1f))
-        val value = ui.text("", 26, C.TEXT2, 400)
+        val value = ui.text("", 23, C.TEXT2, 600)
         value.maxLines = 1
         line.addView(value, ui.ll(ui.wrap, ui.wrap, left = 20))
         // Three or four short choices show side by side while selected: "Yumuşak · Klasik · Kapalı".
@@ -447,8 +535,8 @@ class SettingsActivity : Activity() {
         desc.setLineSpacing(0f, 1.25f)
         desc.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED // no single word left on the second line
         desc.visibility = View.GONE
-        // Under the title, not under the sign before it.
-        v.addView(desc, ui.ll(ui.match, ui.wrap, left = if (sign != null) 78 else if (r.icon != null) 70 else 0, bottom = 24, top = -6))
+        // Under the title, not under the app's icon before it.
+        v.addView(desc, ui.ll(ui.match, ui.wrap, left = if (r.icon != null) 70 else 0, bottom = 24, top = -6))
 
         val segFits = r.choices?.let { c -> c.size in 3..4 && c.sumOf { it.length } <= 34 } == true
         // Chosen, as it looks: from the plate's coming over it to its leaving, not from the key.
@@ -494,14 +582,10 @@ class SettingsActivity : Activity() {
         fun style() {
             v.background = null
             title.setTextColor(if (focused) C.INK else C.TEXT)
-            title.typeface = ui.font(if (focused) 700 else 500)
+            title.typeface = ui.font(if (focused) 800 else 700)
             value.setTextColor(if (focused) C.INK else C.TEXT2)
-            value.typeface = ui.font(if (focused) 600 else 400)
+            value.typeface = ui.font(if (focused) 700 else 600)
             chev.setTextColor(if (focused) inkSoft else C.TEXT3)
-            sign?.let {
-                it.setColorFilter(if (focused) C.INK else Color.argb(225, 255, 255, 255), PorterDuff.Mode.SRC_IN)
-                it.background = ui.round(if (focused) Color.argb(18, 11, 11, 13) else Color.argb(26, 255, 255, 255), 27)
-            }
             marks.forEach { it.chosen(focused) }
             show()
         }
@@ -510,7 +594,6 @@ class SettingsActivity : Activity() {
         v.setOnFocusChangeListener { _, f ->
             desc.visibility = if (f && r.desc.isNotEmpty()) View.VISIBLE else View.GONE
             if (f) {
-                ((v.parent as? View)?.background as? LiquidGlass)?.sweep(Fx.lastDir)
                 glideTo(v)
                 val d = picture
                 when {
@@ -759,25 +842,25 @@ class SettingsActivity : Activity() {
         }
         val g = GradientDrawable()
         g.gradientType = GradientDrawable.RADIAL_GRADIENT
-        g.colors = intArrayOf(Color.argb(70, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)))
+        g.colors = intArrayOf(Color.argb(52, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c)))
         g.gradientRadius = resources.displayMetrics.widthPixels * 0.55f
         g.setGradientCenter(0.18f, 0.5f)
         rootView.background = android.graphics.drawable.LayerDrawable(arrayOf(base, g))
     }
 
-    /** The light in the big round glass: the chosen page's own, before it is opened. Only the glass is drawn again. */
+    /** The colour of the big sign's plate: the chosen page's own, before it is opened. Only the plate is drawn again. */
     private var lit = 0
     private var litNow = 0
     private var lighting: android.animation.ValueAnimator? = null
 
     private fun light(tone: Int) {
-        val to = if (tone == 0) Color.argb(46, 255, 255, 255) else Color.argb(150, Color.red(tone), Color.green(tone), Color.blue(tone))
+        val to = if (tone == 0) Fx.blend(C.CARD, Color.WHITE, 0.2f) else Fx.blend(tone, Color.BLACK, 0.06f)
         if (to == lit) return
         lit = to
         lighting?.cancel()
         fun set(c: Int) {
             litNow = c
-            (disc.background as? GradientDrawable)?.colors = intArrayOf(c, Color.argb(Color.alpha(c) / 4, Color.red(c), Color.green(c), Color.blue(c)))
+            (disc.background as? GradientDrawable)?.colors = intArrayOf(c, Fx.blend(c, Color.BLACK, 0.52f))
         }
         if (Fx.lite || litNow == 0) return set(to)
         val mix = android.animation.ArgbEvaluator()
@@ -2555,6 +2638,8 @@ class SettingsActivity : Activity() {
         // A page's faint light.
         private val RED = Color.parseColor("#E5484D")
         private val ORANGE = Color.parseColor("#C2410C")
+        /** A card of the board. */
+        private const val CARD_HIGH = 118
         private val AMBER = Color.parseColor("#F5A524")
         private val GREEN = Color.parseColor("#34C759")
         private val CYAN = Color.parseColor("#00A8E1")

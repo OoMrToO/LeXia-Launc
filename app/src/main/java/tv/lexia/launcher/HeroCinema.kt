@@ -260,7 +260,7 @@ internal class HeroCinema(
         private const val AFTER_MS = 4_000L
         /** Cinema bands: 2.39:1 on a 16:9 screen. Both rows of a subtitle fit in one ([FOOT]). */
         const val BAND = 138
-        const val FOOT = 19
+        const val FOOT = 18
         private const val ZOOM = 1.05f
     }
 }

@@ -324,9 +324,7 @@ class MainActivity : Activity(), Leave.Page {
     private lateinit var ambientClock: RollingClock
     /** The clock in the top bar, where the screensaver's clock flies back to. */
     private var barClock: RollingClock? = null
-    private lateinit var ambientWeather: LinearLayout
-    private lateinit var ambientWeatherIcon: ImageView
-    private lateinit var ambientTemp: TextView
+    private lateinit var ambientCorner: SaverCorner
     private lateinit var certView: TextView
     /** "▶ NETFLIX" in red, "SİNEMADA": where the film on screen can be watched. */
     private lateinit var whereView: TextView
@@ -510,15 +508,7 @@ class MainActivity : Activity(), Leave.Page {
         frame = Layers(this, Color.BLACK)
 
         val base = View(this)
-        base.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM, C.BG, C.BG
-        ).apply {
-            // A little cold light from above, over the warm black: seen in the rows, where no film stands behind.
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            colors = intArrayOf(Color.parseColor("#1D2029"), Color.parseColor("#12141A"), C.BG)
-            setGradientCenter(0.6f, 0f)
-            gradientRadius = ui.uf(1150)
-        }
+        base.background = ui.ground()
         frame.addView(base, ui.fl(m, m))
 
         stage = Layers(this)
@@ -743,13 +733,49 @@ class MainActivity : Activity(), Leave.Page {
         Fx.lite = saverLite || Smooth.slow(this, "MainActivity")
         Sound.attach(this)
         watchNetwork()
-        openStartApp()
+        val leaves = openStartApp()
+        val starts = Opening.due && savedInstanceState == null && !leaves && prefs.setupDone
+        Opening.due = false
+        if (starts) return open()
 
         content.alpha = 0f
         // Quick: the home screen is there at once (it took 0,9 s to show in full).
         content.animate().alpha(1f).setDuration(300)
             .setInterpolator(DecelerateInterpolator(2f)).start()
     }
+
+    private var opening: Opening? = null
+
+    /** LeXia's mark in the middle, then the home screen around it ([Opening]). */
+    private fun open() {
+        handler.removeCallbacks(greetingAway)
+        greetingBox.animate().cancel()
+        greetingBox.visibility = View.INVISIBLE
+        topMenu.brand.animate().cancel()
+        val up = ui.uf(26)
+        val fixed = ArrayList<Opening.Part>()
+        for (i in 0 until topMenu.tabs.childCount) fixed.add(Opening.Part(topMenu.tabs.getChildAt(i), 0.98f + i * 0.035f, -ui.uf(14)))
+        for (i in 0 until topMenu.tools.childCount) fixed.add(Opening.Part(topMenu.tools.getChildAt(i), 1.1f + i * 0.035f, -ui.uf(14)))
+        (topBarView as ViewGroup).let { b -> for (i in 0 until b.childCount) if (b.getChildAt(i) !== topMenu.view) fixed.add(Opening.Part(b.getChildAt(i), 1.2f, 0f)) }
+        fixed.add(Opening.Part(hero, 1.24f, up))
+        if (prefs.showPicks) fixed.add(Opening.Part(strip.view, 1.3f, up))
+        for (i in 0 until quick.childCount) fixed.add(Opening.Part(quick.getChildAt(i), 1.28f + i * 0.035f, ui.uf(34)))
+        fixed.add(Opening.Part(edgeTab, 1.2f, 0f))
+        val o = Opening(this, ui, topMenu.brand, ready = { front != null }, picture = stage, parts = {
+            // The first row's heading and its cards (the row itself is the level's to fade).
+            val row = (0 until root.childCount).map { root.getChildAt(it) }.firstOrNull { it is ViewGroup && it !== quick && it.visibility == View.VISIBLE && it.top >= quick.top + quick.height && it.top < screenH } as? ViewGroup
+            if (row == null) fixed else fixed + (0 until row.childCount).map { Opening.Part(row.getChildAt(it), 1.32f, ui.uf(34)) }
+        }) {
+            opening = null
+            // The greeting takes the mark's place a while later.
+            handler.postDelayed(hello, 1_400L)
+        }
+        opening = o
+        frame.addView(o, ui.fl(ui.match, ui.match))
+        o.start()
+    }
+
+    private val hello = Runnable { if (!idle) sayHello() }
 
     /** Shows the first-run guide on a TV that isn't set up yet; a set-up TV is marked done quietly. */
     private fun maybeStartSetup() {
@@ -763,16 +789,17 @@ class MainActivity : Activity(), Leave.Page {
         overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
     }
 
-    /** First start after the TV boots: open the chosen app, if any. */
-    private fun openStartApp() {
+    /** First start after the TV boots: open the chosen app, if any (true: it opens). */
+    private fun openStartApp(): Boolean {
         val boot = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
         val fresh = Math.abs(boot - prefs.lastBoot) > 60000L
         prefs.lastBoot = boot
         val key = prefs.startApp
-        if (!fresh || key.isEmpty()) return
-        val app = Apps.all(this).firstOrNull { it.key == key } ?: return
+        if (!fresh || key.isEmpty()) return false
+        val app = Apps.all(this).firstOrNull { it.key == key } ?: return false
         HomeButtonService.opened(app.pkg)
         handler.postDelayed({ open(Apps.launchIntent(app)) }, 800)
+        return true
     }
 
     override fun onDestroy() {
@@ -2906,30 +2933,16 @@ class MainActivity : Activity(), Leave.Page {
         box.visibility = View.GONE
         saverWords = SaverWords(this, ui)
         val clp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        clp.leftMargin = ui.u(110)
-        clp.bottomMargin = ui.u(90)
+        clp.leftMargin = ui.u(SaverCorner.SIDE)
+        clp.bottomMargin = ui.u(SaverCorner.FOOT)
         box.addView(saverWords, clp)
-        val right = ui.hbox()
-        ambientWeather = ui.hbox()
-        ambientWeatherIcon = ImageView(this)
-        ambientWeatherIcon.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
-        ambientWeather.addView(ambientWeatherIcon, ui.ll(ui.u(44), ui.u(44)))
-        ambientTemp = ui.text("", 40, C.TEXT, 400)
-        ambientTemp.setShadowLayer(ui.uf(20), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-        ambientWeather.addView(ambientTemp, ui.ll(ui.wrap, ui.wrap, left = 12))
-        ambientWeather.visibility = View.GONE
-        right.addView(ambientWeather, ui.ll(ui.wrap, ui.wrap, right = 40))
-        ambientClock = rollingClock(72, 400)
-        ambientClock.setShadow(ui.uf(24), ui.uf(3), Color.argb(150, 0, 0, 0))
-        // The large clock grows from its bottom-right corner, so it stays inside the screen.
-        ambientClock.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            v.pivotX = v.width.toFloat()
-            v.pivotY = v.height.toFloat()
-        }
-        right.addView(ambientClock)
+        val right = SaverCorner(this, ui, prefs)
+        ambientCorner = right
+        ambientClock = right.clock
+        rolling.add(ambientClock)
         val tlp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END)
-        tlp.rightMargin = ui.u(110)
-        tlp.bottomMargin = ui.u(80)
+        tlp.rightMargin = ui.u(SaverCorner.SIDE)
+        tlp.bottomMargin = ui.u(SaverCorner.FOOT)
         box.addView(right, tlp)
         return box
     }
@@ -4097,11 +4110,12 @@ class MainActivity : Activity(), Leave.Page {
         layer.isClickable = true
 
         val card = ui.vbox()
-        card.background = ui.glass(Color.argb(ui.panelAlpha() - 23, 0x1E, 0x1E, 0x22), 36, 2)
-        card.setPadding(ui.u(28), ui.u(32), ui.u(28), ui.u(24))
+        card.background = ui.round(Color.parseColor("#F6151619"), 32, 1, C.LINE)
+        card.setPadding(ui.u(28), ui.u(34), ui.u(28), ui.u(24))
         card.elevation = ui.uf(40)
         card.clipChildren = false
-        val name = ui.text(title, 26, C.TEXT2, 600)
+        val name = ui.text(title, 28, C.TEXT, 800)
+        name.letterSpacing = -0.03f
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
         card.addView(name, ui.ll(ui.match, ui.wrap, left = 28, bottom = 18))
@@ -4127,47 +4141,47 @@ class MainActivity : Activity(), Leave.Page {
         layer.isClickable = true
 
         val panel = ui.vbox()
-        val bg = GradientDrawable()
-        bg.setColor(Color.argb(ui.panelAlpha(), 0x1B, 0x1B, 0x20))
         val r = ui.uf(36)
-        bg.cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        panel.background = bg
-        panel.foreground = LiquidGlass(0, 0f, maxOf(1f, ui.uf(2)), floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r))
+        panel.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F6121317"))
+            cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+            setStroke(maxOf(1, ui.u(1)), C.LINE)
+        }
         panel.elevation = ui.uf(40)
         panel.clipChildren = false
         // The chosen row grows into the room at the sides.
         panel.clipToPadding = false
-        panel.setPadding(ui.u(44), ui.u(70), ui.u(40), ui.u(40))
+        panel.setPadding(ui.u(40), ui.u(62), ui.u(40), ui.u(40))
 
         val clock = newClock()
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, ui.uf(66))
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, ui.uf(76))
         clock.setTextColor(C.TEXT)
-        clock.typeface = ui.font(500)
-        panel.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 26))
-        val date = ui.text(dateText.text, 17, C.TEXT3, 600)
-        date.letterSpacing = 0.18f
-        panel.addView(date, ui.ll(ui.wrap, ui.wrap, left = 28, top = 4, bottom = 40))
+        clock.typeface = ui.font(800)
+        clock.letterSpacing = -0.05f
+        clock.includeFontPadding = false
+        panel.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 4))
+        panel.addView(ui.text(dateText.text, 20, C.TEXT2, 600), ui.ll(ui.wrap, ui.wrap, left = 6, top = 6, bottom = 34))
 
+        panel.addView(HomeLook.eyebrow(ui, "TELEVİZYON"), ui.ll(ui.wrap, ui.wrap, left = 4, bottom = 14))
+        class Way(val label: String, val icon: Int, val tone: String, val screen: SystemSettings.Screen)
         val items = listOf(
-            "Wi-Fi ve internet" to SystemSettings.Screen.NETWORK,
-            "Bluetooth ve kumandalar" to SystemSettings.Screen.BLUETOOTH,
-            "Ekran ve ses" to SystemSettings.Screen.DISPLAY_SOUND,
-            "Tüm Android ayarları" to SystemSettings.Screen.ALL
+            Way("Wi-Fi ve internet", R.drawable.ic_wifi, "#00A8E1", SystemSettings.Screen.NETWORK),
+            Way("Bluetooth ve kumandalar", R.drawable.ic_tune, "#5B6CFF", SystemSettings.Screen.BLUETOOTH),
+            Way("Ekran ve ses", R.drawable.ic_tv, "#F5A524", SystemSettings.Screen.DISPLAY_SOUND),
+            Way("Tüm Android ayarları", R.drawable.ic_apps, "#2FB344", SystemSettings.Screen.ALL)
         )
         var first: View? = null
-        for ((label, screen) in items) {
-            val item = menuRow(label)
+        for (way in items) {
+            val item = panelCard(way.label, way.icon, Color.parseColor(way.tone))
             item.setOnClickListener {
                 closeMenu()
-                SystemSettings.open(this, screen)
+                SystemSettings.open(this, way.screen)
             }
-            panel.addView(item, ui.ll(ui.match, ui.u(74), bottom = 4))
+            panel.addView(item, ui.ll(ui.match, ui.u(92), bottom = 12))
             if (first == null) first = item
         }
-        val div = View(this)
-        div.setBackgroundColor(C.STROKE)
-        panel.addView(div, ui.ll(ui.match, maxOf(1, ui.u(1)), left = 26, right = 26, top = 16, bottom = 16))
-        val own = menuRow("LeXia ayarları")
+        panel.addView(HomeLook.eyebrow(ui, "LEXIA"), ui.ll(ui.wrap, ui.wrap, left = 4, top = 20, bottom = 14))
+        val own = panelCard("LeXia ayarları", R.drawable.ic_gear, C.LIME)
         own.setOnClickListener {
             closeMenu()
             idleOff()
@@ -4175,12 +4189,35 @@ class MainActivity : Activity(), Leave.Page {
             startActivity(Intent(this, SettingsActivity::class.java))
             overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
-        panel.addView(own, ui.ll(ui.match, ui.u(74)))
+        panel.addView(own, ui.ll(ui.match, ui.u(92)))
 
         layer.addView(panel, ui.fl(ui.u(560), ui.match, Gravity.END))
         showOverlay(layer, first, gear)
         panel.translationX = ui.uf(560)
         panel.animate().translationX(0f).setDuration(D.MED).setInterpolator(DecelerateInterpolator(2.2f)).start()
+    }
+
+    /** A choice of the side panel, as Ayarlar's own cards: its sign on its colour, its name, a white ring under the remote. */
+    private fun panelCard(label: String, icon: Int, tone: Int): View {
+        val v = ui.hbox()
+        v.isFocusable = true
+        v.isClickable = true
+        v.contentDescription = label
+        v.setPadding(ui.u(18), 0, ui.u(20), 0)
+        v.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Fx.blend(C.SURFACE, tone, 0.12f), C.SURFACE, C.SURFACE, radius = 22).apply { setStroke(maxOf(1, ui.u(1)), C.LINE) }
+        v.addView(ui.sign(icon, tone, 56), ui.ll(ui.u(56), ui.u(56), right = 20))
+        val name = ui.text(label, 23, C.TEXT, 700)
+        name.maxLines = 1
+        v.addView(name, ui.ll(0, ui.wrap, weight = 1f))
+        val go = ImageView(this)
+        go.setImageResource(R.drawable.ic_chevron_right)
+        go.setColorFilter(C.TEXT3, PorterDuff.Mode.SRC_IN)
+        v.addView(go, ui.ll(ui.u(26), ui.u(26)))
+        v.setOnFocusChangeListener { _, f ->
+            v.foreground = if (f) HomeLook.Ring(ui, 22) else null
+            ui.lift(v, f, 1.02f, 10)
+        }
+        return v
     }
 
     private fun showOverlay(layer: FrameLayout, first: View?, owner: View) {
@@ -4206,7 +4243,7 @@ class MainActivity : Activity(), Leave.Page {
     }
 
     private fun menuRow(label: String): TextView {
-        val t = ui.text(label, 25, C.TEXT, 500)
+        val t = ui.text(label, 24, C.TEXT, 700)
         t.gravity = Gravity.CENTER_VERTICAL
         t.setPadding(ui.u(26), 0, ui.u(26), 0)
         t.isFocusable = true
@@ -4275,6 +4312,13 @@ class MainActivity : Activity(), Leave.Page {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A key ends the opening; while nothing of the home screen could be seen it does no more than that.
+        opening?.let { o ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@let
+            val unseen = o.covering
+            o.finish()
+            if (unseen && (event.keyCode in DRIFT_KEYS || Glass.isOk(event))) return true
+        }
         // The screensaver stays on for the volume keys: the trailer's sound, or the TV's volume as always.
         if (idle && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE)) {
             return if (saverVolumeKey(event)) true else super.dispatchKeyEvent(event)
@@ -4627,7 +4671,7 @@ class MainActivity : Activity(), Leave.Page {
                 frame.addView(c, FrameLayout.LayoutParams(-1, -1))
                 saverCard = c
             }
-            card.show(p, front?.let(Img::bitmapOf), inList(p), saverWords.heading)
+            card.show(p, inList(p), saverWords.heading)
             ambient.animate().cancel()
             ambient.animate().alpha(0f).setStartDelay(0).setDuration(450).start()
         }
@@ -4669,21 +4713,8 @@ class MainActivity : Activity(), Leave.Page {
 
     /** Screensaver clock size and weather, as chosen in the settings. */
     private fun styleAmbient() {
-        ambientClock.visibility = if (prefs.saverClock == 0) View.GONE else View.VISIBLE
-        val big = prefs.saverClock == 2
-        ambientClock.scaleX = if (big) 1.6f else 1f
-        ambientClock.scaleY = ambientClock.scaleX
-        val w = prefs.saverWeather && prefs.weather && tempView.text.isNotEmpty()
-        ambientWeather.visibility = if (w) View.VISIBLE else View.GONE
-        if (w) {
-            ambientTemp.text = tempView.text
-            if (Fx.weatherIcon != 0) {
-                ambientWeatherIcon.setImageResource(Fx.weatherIcon)
-                liveIcon(ambientWeatherIcon, Fx.weatherIcon)
-            }
-        }
-        // A big clock needs room so the weather moves left of it.
-        (ambientWeather.layoutParams as LinearLayout.LayoutParams).rightMargin = ui.u(if (big) 110 else 40)
+        ambientCorner.style(prefs, tempView.text.toString(), Fx.weatherIcon)
+        if (Fx.weatherIcon != 0) liveIcon(ambientCorner.weatherIcon, Fx.weatherIcon)
     }
 
     /** The screensaver's trailer on screen goes into [SaverMemory]: seen to the end, or cut short. */
@@ -6264,7 +6295,7 @@ class MainActivity : Activity(), Leave.Page {
     private fun liveIcons(run: Boolean) {
         for (v in listOfNotNull(
             if (::weatherIcon.isInitialized) weatherIcon else null,
-            if (::ambientWeatherIcon.isInitialized) ambientWeatherIcon else null
+            if (::ambientCorner.isInitialized) ambientCorner.weatherIcon else null
         )) {
             val a = v.getTag(R.id.lexia_anim) as? android.animation.Animator ?: continue
             if (run) a.resume() else a.pause()
@@ -6673,6 +6704,7 @@ class MainActivity : Activity(), Leave.Page {
 
     override fun onPause() {
         super.onPause()
+        opening?.finish()
         inFront = false
         heroRest()
         // Nothing moves while another app is on screen (it ran on at 60 fps behind Netflix).

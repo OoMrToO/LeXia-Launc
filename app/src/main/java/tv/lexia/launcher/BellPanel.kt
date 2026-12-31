@@ -50,18 +50,18 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
     private var start: View? = null
 
     private val panel = FrameLayout(a)
-    private val base = Color.argb(ui.panelAlpha(), 0x1B, 0x1B, 0x20)
+    private val base = Color.argb(ui.panelAlpha().coerceAtLeast(246), 0x12, 0x13, 0x17)
     private val round = ui.uf(36)
     private val rim = LiquidGlass(0, 0f, maxOf(1f, ui.uf(2)), floatArrayOf(round, round, 0f, 0f, 0f, 0f, round, round))
     private val lights = List(2) { ImageView(a) }
     private val summary = ui.text("", 20, C.TEXT2, 500)
-    private val clear = ui.pill("Temizle", 56, 21)
+    private val clear = HomeLook.chip(ui, "Temizle", false)
     private val boxes = ui.hbox()
     private val preview = FrameLayout(a)
     private val clip = FrameLayout(a)
     private val box = ui.vbox()
     private val page = Page()
-    /** What had been read when it was opened: the rest carries the pink mark. */
+    /** What had been read when it was opened: the rest carries the lime mark. */
     private val before = NoticeLog.read(prefs.noticeSeenAt)
     private val opened: Boolean get() = layer.parent != null
 
@@ -106,8 +106,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         head.gravity = Gravity.CENTER_VERTICAL
         head.clipChildren = false
         head.clipToPadding = false
-        head.addView(ui.text("Bildirimler", 44, C.TEXT, 700), ui.ll(0, ui.wrap, weight = 1f))
-        head.addView(clear, ui.ll(ui.wrap, ui.u(56)))
+        head.addView(ui.heading("Bildirimler", 48), ui.ll(0, ui.wrap, weight = 1f))
+        head.addView(clear, ui.ll(ui.wrap, ui.u(HomeLook.CHIP)))
         clear.setOnClickListener { wipe() }
         col.addView(head, ui.ll(ui.match, ui.wrap, left = SIDE, right = SIDE))
         summary.maxLines = 2
@@ -172,7 +172,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
 
     /** The panel takes the light of [b], a small melted picture; none: it goes back to plain. */
     private fun shine(b: Bitmap?) {
-        rim.sweep(Fx.lastDir)
         if (Fx.lite || b === lit) return
         lit = b
         val shade = (lights[0].parent as View).tag as View
@@ -254,7 +253,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         v.setOnClickListener { tile.open() }
         v.setOnLongClickListener { put(tile, name); true }
         v.setOnFocusChangeListener { _, f ->
-            v.foreground = if (f) ui.round(Color.TRANSPARENT, 22, 4, Color.WHITE) else null
+            v.foreground = if (f) HomeLook.Ring(ui, 22) else null
             ui.lift(v, f, D.GROW_CARD, 14)
             if (f) {
                 last = tile
@@ -278,11 +277,11 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         val v = ui.vbox()
         v.background = ui.round(Color.WHITE, 12)
         v.clipToOutline = true
-        val day = ui.text(shortDay(c), 16, Color.WHITE, 800)
+        val day = ui.text(shortDay(c), 16, C.ON_LIME, 800)
         day.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(12))
         day.gravity = Gravity.CENTER
         day.includeFontPadding = false
-        day.setBackgroundColor(PINK)
+        day.setBackgroundColor(C.LIME)
         v.addView(day, ui.ll(ui.match, ui.u(18)))
         val n = ui.text("${c.get(Calendar.DAY_OF_MONTH)}", 24, C.INK, 800)
         n.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(26))
@@ -378,8 +377,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         d.week.forEachIndexed { i, day ->
             val cell = ui.vbox()
             cell.gravity = Gravity.CENTER_HORIZONTAL
-            cell.addView(ui.text(shortDay(c), 16, if (i == 0) PINK else C.TEXT2, 700), ui.ll(ui.wrap, ui.wrap))
-            cell.addView(ui.text("${c.get(Calendar.DAY_OF_MONTH)}", 24, if (i == 0) PINK else C.TEXT, 700), ui.ll(ui.wrap, ui.wrap, top = -2))
+            cell.addView(ui.text(shortDay(c), 16, if (i == 0) C.LIME else C.TEXT2, 700), ui.ll(ui.wrap, ui.wrap))
+            cell.addView(ui.text("${c.get(Calendar.DAY_OF_MONTH)}", 24, if (i == 0) C.LIME else C.TEXT, 700), ui.ll(ui.wrap, ui.wrap, top = -2))
             val face = ImageView(a)
             face.scaleType = ImageView.ScaleType.CENTER_CROP
             face.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(24, 255, 255, 255)) }
@@ -387,7 +386,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             val p = day.items.firstOrNull { it.pick.backdrop.isNotEmpty() }?.pick
             if (p != null) {
                 Img.load(a, "w300", p.backdrop, ui.u(60), face)
-                if (i == 0) face.foreground = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(ui.u(3), PINK) }
+                if (i == 0) face.foreground = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(ui.u(3), C.LIME) }
             }
             cell.addView(face, ui.ll(ui.u(60), ui.u(60), top = 6))
             row.addView(cell, ui.ll(0, ui.wrap, weight = 1f))
@@ -471,8 +470,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         for (name in GROUPS) {
             val of = list.filter { groupOf(it) == name }.let { g -> if (name == "YAKLAŞANLAR") g.sortedBy { it.days } else g }
             if (of.isEmpty()) continue
-            val heading = ui.text(name, 16, C.TEXT2, 700)
-            heading.letterSpacing = 0.12f
+            val heading = HomeLook.eyebrow(ui, name)
             heading.tag = HEAD
             box.addView(heading, ui.ll(ui.wrap, ui.wrap, left = SIDE + 4, top = if (group == 0) 6 else 22, bottom = 10))
             if (name == "YAKLAŞANLAR" || name == "DİZİLERİN") strip(of, group)
@@ -521,14 +519,14 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         box.addView(hs, ui.ll(ui.match, ui.wrap))
     }
 
-    /** Small and pink while it is new; the remote rests on it: a tick, and it is gone. */
+    /** Small and lime while it is new; the remote rests on it: a tick, and it is gone. */
     private inner class Mark(on: Boolean) {
         val view = ImageView(a)
         private var left = on
         init {
-            view.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PINK) }
+            view.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.LIME) }
             view.setImageResource(R.drawable.ic_check)
-            view.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+            view.setColorFilter(C.ON_LIME, PorterDuff.Mode.SRC_IN)
             view.setPadding(ui.u(4), ui.u(4), ui.u(4), ui.u(4))
             view.imageAlpha = 0
             view.scaleX = DOT
@@ -560,7 +558,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         private val pic = ImageView(a)
         private val info = ui.vbox()
         private val note = ui.text(n.note, 20, Color.argb(225, 255, 255, 255), 500)
-        private val play = if (n.act.isEmpty()) null else ui.text(n.act, 22, Color.WHITE, 700)
+        private val play = if (n.act.isEmpty()) null else ui.text(n.act, 21, C.ON_LIME, 800)
         private val mark = Mark(fresh)
         private val glow = Glow { view.isFocused }
         private val small get() = if (alone) 1f else REST
@@ -590,7 +588,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             view.addView(mark.view, mp)
 
             val room = ui.u(CARD_W - 2 * 26)
-            val kicker = ui.text(listOf(n.tag, n.sub).filter { it.isNotBlank() }.joinToString("  ·  "), 22, if (fresh) PINK_LIGHT else Color.argb(235, 255, 255, 255), 700)
+            val kicker = ui.text(listOf(n.tag, n.sub).filter { it.isNotBlank() }.joinToString("  ·  "), 22, if (fresh) C.LIME else Color.argb(235, 255, 255, 255), 700)
             kicker.letterSpacing = 0.03f
             kicker.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
             // Too long for the card: what the corner already says goes, nothing is cut.
@@ -618,7 +616,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
                 play.gravity = Gravity.CENTER
                 play.setPadding(ui.u(24), 0, ui.u(28), 0)
                 a.getDrawable(R.drawable.ic_play)?.mutate()?.let { d ->
-                    d.setTint(Color.WHITE)
+                    d.setTint(C.ON_LIME)
                     d.setBounds(0, 0, ui.u(24), ui.u(24))
                     play.setCompoundDrawables(d, null, null, null)
                     play.compoundDrawablePadding = ui.u(10)
@@ -647,7 +645,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             }
             view.contentDescription = n.title
             view.setOnFocusChangeListener { _, f ->
-                view.foreground = if (f) ui.round(Color.TRANSPARENT, 24, 4, Color.WHITE) else null
+                view.foreground = if (f) HomeLook.Ring(ui, 24) else null
                 choose(f)
                 if (f) {
                     glow.chosen()
@@ -657,7 +655,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             ready()
         }
 
-        /** "3 GÜN", "BUGÜN", "YENİ": what is near or out in pink. */
+        /** "3 GÜN", "BUGÜN", "YENİ": what is near or out in lime. */
         private fun corner() {
             val d = n.days ?: 0
             val cd = ui.vbox()
@@ -665,9 +663,11 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             cd.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(11))
             val badge = n.badge.ifEmpty { when (d) { 0 -> "BUGÜN"; 1 -> "YARIN"; else -> "$d" } }
             val unit = if (n.series) n.unit else if (d > 1) "GÜN" else ""
-            cd.background = ui.round(if (if (n.series) n.hot else d <= 1) PINK else Color.argb(150, 0, 0, 0), 16)
-            cd.addView(ui.text(badge, if (unit.isNotEmpty()) 44 else 24, C.TEXT, 800))
-            if (unit.isNotEmpty()) cd.addView(ui.text(unit, 16, C.TEXT, 700).apply { letterSpacing = 0.16f }, ui.ll(ui.wrap, ui.wrap, top = -6))
+            val near = if (n.series) n.hot else d <= 1
+            val ink = if (near) C.ON_LIME else C.TEXT
+            cd.background = ui.round(if (near) C.LIME else Color.argb(170, 11, 12, 14), 16)
+            cd.addView(ui.text(badge, if (unit.isNotEmpty()) 44 else 24, ink, 800))
+            if (unit.isNotEmpty()) cd.addView(ui.text(unit, 16, ink, 700).apply { letterSpacing = 0.16f }, ui.ll(ui.wrap, ui.wrap, top = -6))
             val at = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
             at.setMargins(0, ui.u(18), ui.u(18), 0)
             view.addView(cd, at)
@@ -736,7 +736,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
     /** A platform's new titles, a film, an update: a small picture (two, one behind the other), what it is, a mark. */
     private inner class Row(n: Notice, group: Int) : Item(n, group) {
         override val view = ui.hbox()
-        private val plate = ui.round(Color.argb(24, 255, 255, 255), 22)
+        private val plate = ui.round(Color.argb(16, 255, 255, 255), 22, 1, C.LINE)
         private val white = ui.round(Color.WHITE, 22)
         private val mark = Mark(fresh)
         private val glow = Glow { view.isFocused }
@@ -833,7 +833,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             tile.isClickable = true
             tile.setOnClickListener { press() }
             tile.setOnFocusChangeListener { _, f ->
-                tile.foreground = if (f) ui.round(Color.TRANSPARENT, D.CARD, 3, Color.WHITE) else null
+                tile.foreground = if (f) HomeLook.Ring(ui, D.CARD) else null
                 ui.lift(tile, f, D.GROW_CARD, 14)
             }
             col.addView(tile, ui.ll(w, h))
@@ -960,8 +960,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         private const val DOT = 0.42f
         private const val LIGHT_MS = 520L
         private const val HEAD = "baslik"
-        private val PINK = Color.parseColor("#FF4D8D")
-        private val PINK_LIGHT = Color.parseColor("#FF86B2")
         private val GROUPS = listOf("DİZİLERİN", "YAKLAŞANLAR", "FİLMLER", "PLATFORMLAR", "DİĞER")
         private val DAYS = listOf("PAZ", "PZT", "SAL", "ÇAR", "PER", "CUM", "CMT")
     }

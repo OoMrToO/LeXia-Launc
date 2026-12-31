@@ -59,10 +59,11 @@ class PictureBarsTest {
 
     private fun near(a: Pair<Int, Int>, b: Pair<Int, Int>) = Math.abs(a.first - b.first) <= 24 && Math.abs(a.second - b.second) <= 14
 
-    /** "Diğer", "Görüntü"; what the list has. */
+    /** "Görüntü" under the bar; what the list has. */
     private fun list(): List<AspectMode> {
         assertTrue("the controls stayed", drawUntil { stage.now.isPlaying && !stage.now.showControls })
-        for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_DOWN)) { stage.key(key); stage.step(400) }
+        for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) { stage.key(key); stage.step(400) }
+        for (i in 0 until 6) { if (stage.chosen().startsWith("Görüntü")) break; stage.key(KeyEvent.KEYCODE_DPAD_RIGHT); stage.step(200) }
         assertTrue(stage.chosen(), stage.chosen().startsWith("Görüntü"))
         draw(2_500)
         val lines = LeXiaPictureFit.fits(stage.now.aspectMode)

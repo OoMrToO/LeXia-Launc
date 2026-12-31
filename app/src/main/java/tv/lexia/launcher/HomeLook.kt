@@ -230,6 +230,7 @@ internal object HomeLook {
         t.gravity = Gravity.CENTER_VERTICAL
         val bars = t.context.getDrawable(R.drawable.ic_bars)?.mutate()
         bars?.setBounds(0, 0, ui.u(27), ui.u(18))
+        bars?.setTint(C.LIME)
         t.setCompoundDrawables(bars, null, null, null)
         t.compoundDrawablePadding = ui.u(14)
         t.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
@@ -492,12 +493,12 @@ internal object HomeLook {
     /** The glass capsule a row of [segment]s sits in (Keşfet's top bar, the screens' tabs). */
     fun capsule(ui: Ui, row: LinearLayout) {
         row.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        row.background = ui.glass(Color.argb(30, 255, 255, 255), 32, 2, 0.9f)
+        row.background = ui.round(C.BUTTON, 32, 1, C.LINE)
     }
 
     /** One part of a [capsule]: the current one lime, white with dark words while chosen. */
     fun segment(ui: Ui, label: String, current: Boolean, size: Int = 20): TextView {
-        val b = ui.text(label, size, C.TEXT2, 600)
+        val b = ui.text(label, size, C.TEXT, 700)
         b.gravity = Gravity.CENTER
         b.isFocusable = true
         b.isClickable = true
@@ -508,7 +509,7 @@ internal object HomeLook {
                 current -> ui.round(C.LIME, 26)
                 else -> null
             }
-            b.setTextColor(if (f) C.INK else if (current) C.ON_LIME else C.TEXT2)
+            b.setTextColor(if (f) C.INK else if (current) C.ON_LIME else C.TEXT)
         }
         style(false)
         b.setOnFocusChangeListener { _, f -> style(f) }

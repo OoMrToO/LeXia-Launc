@@ -20,10 +20,10 @@ import java.util.Locale
 
 /**
  * The next sixty days in one place: films coming to Turkish cinemas, coming out digitally and new
- * episodes of series, day by day, with the last seven days' "Kaçırdıkların" first. On top the
- * chosen card's logo, facts, "Hatırlat" and "Fragman", its silent trailer behind; under it a strip
- * of the fourteen days and chips to narrow the list (Seninkiler, Sinema, Dijital, a platform). The
- * month view lays the same dates out as a calendar.
+ * episodes of series (31 Aralık): the fourteen days as tiles, chips to narrow the list (Seninkiler, Sinema, Dijital, a
+ * platform), then shelves of posters by when they come, each with its day in lime; the last seven days' "Kaçırdıkların"
+ * after the nearest ones. A poster the remote rests on opens and plays its trailer ([OpenPoster]); OK held on it:
+ * "Hatırlat", "Fragman". The month view lays the same dates out as a calendar.
  */
 class CalendarActivity : Activity() {
 
@@ -34,6 +34,11 @@ class CalendarActivity : Activity() {
     )
 
     internal companion object {
+        private const val DAY_HIGH = 104
+        /** Six posters from edge to edge. */
+        private const val CARD = 275
+        private const val MISSED = "Kaçırdıkların"
+
         fun open(a: Activity) {
             a.startActivity(android.content.Intent(a, CalendarActivity::class.java))
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
@@ -108,24 +113,10 @@ class CalendarActivity : Activity() {
     private lateinit var prefs: Prefs
     private val tr = Locale("tr", "TR")
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var backA: ImageView
-    private lateinit var backB: ImageView
-    private lateinit var behind: Behind
-    private lateinit var trailerStage: FrameLayout
-    private lateinit var trailer: HeroTrailer
-    private val trailerSoon = Runnable { startTrailer() }
-    private lateinit var head: LinearLayout
-    private lateinit var headTag: TextView
-    private lateinit var headLogo: ImageView
-    private lateinit var headTitle: TextView
-    private lateinit var headLine: TextView
-    private lateinit var remindBtn: TextView
-    private lateinit var trailerBtn: LinearLayout
-    private lateinit var infoBtn: LinearLayout
-    /** The chosen card's colour (0 until its picture is here): its name and the main button. */
-    private var tone = 0
+    private lateinit var opener: OpenPoster
     private lateinit var strip: LinearLayout
     private lateinit var chips: LinearLayout
+    private lateinit var monthBtn: FrameLayout
     private lateinit var scroll: GlidePage
     private lateinit var col: LinearLayout
     private lateinit var month: GlidePage
@@ -138,7 +129,7 @@ class CalendarActivity : Activity() {
     private var monthOn = false
     /** The filter changed in the month: the list is still the last one's. */
     private var listStale = false
-    /** Each day's title in the list, to scroll to it from the strip or the month. */
+    /** Each day's first card in the list, to go to it from the strip or the month. */
     private val dayRows = HashMap<String, View>()
     private val dayChips = HashMap<String, TextView>()
     private var chosenDay = ""
@@ -152,102 +143,45 @@ class CalendarActivity : Activity() {
         prefs = Prefs(this)
         val m = ui.match
         val w = ui.wrap
-        val screenW = resources.displayMetrics.widthPixels
-        val screenH = resources.displayMetrics.heightPixels
 
-        val frame = FrameLayout(this)
-        frame.background = ui.gradient(
-            GradientDrawable.Orientation.TL_BR,
-            Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
-        )
-        backA = ImageView(this)
-        backB = ImageView(this)
-        for (b in listOf(backA, backB)) {
-            b.scaleType = ImageView.ScaleType.CENTER_CROP
-            b.alpha = 0f
-            Fx.grade(b)
-            frame.addView(b, ui.fl(m, (screenH * 0.72f).toInt()))
-        }
-        // As the home screen (HomeLook): dark from the right, where the chosen card's words stand.
-        val shade = Shade(this, Shades.CALENDAR)
-        behind = Behind(this, backA, backB, most = 0.55f, shade = shade)
-        // The chosen card's silent trailer, behind the shades like its picture.
-        trailerStage = FrameLayout(this)
-        trailerStage.alpha = 0.7f
-        frame.addView(trailerStage, ui.fl(m, (screenH * 0.72f).toInt()))
-        trailer = HeroTrailer(this, trailerStage)
-        // It ended, or gathers more of itself: the film's picture again, not a dark page.
-        trailer.onShowing = { on -> behind.cover(on, if (on) 900 else D.MED) }
-        frame.addView(shade, ui.fl(m, m))
+        val frame = Layers(this, C.BG)
+        frame.clipChildren = false
+        frame.ground = ui.ground()
 
         val page = ui.vbox()
         page.clipChildren = false
         page.clipToPadding = false
-        page.setPadding(ui.u(110), ui.u(56), ui.u(110), 0)
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34), ui.u(TopMenu.SIDE), 0)
         frame.addView(page, ui.fl(m, m))
+        val menu = TopMenu.of(this, ui)
+        frame.addView(menu.view, menu.place())
 
-        // Top: the page's name on the left; the chosen card centred on the right (HomeLook).
-        page.addView(ui.label("TAKVİM  ·  ÖNÜMÜZDEKİ 60 GÜN"))
-        // The words stand on the buttons; those, the days and the cards stay where they are from film to film (25 Aralık).
-        head = ui.vbox()
-        head.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        head.clipChildren = false
-        head.clipToPadding = false
-        headTag = ui.label("")
-        head.addView(headTag, ui.ll(w, w))
-        headLogo = ImageView(this)
-        headLogo.visibility = View.GONE
-        head.addView(headLogo, ui.ll(w, w, top = 10))
-        headTitle = ui.text("", 64, C.TEXT, 800)
-        headTitle.letterSpacing = -0.025f
-        headTitle.maxLines = 1
-        headTitle.gravity = Gravity.CENTER
-        headTitle.ellipsize = TextUtils.TruncateAt.END
-        headTitle.maxWidth = ui.u(900)
-        head.addView(headTitle, ui.ll(w, w, top = 8))
-        headLine = ui.text("", 21, C.TEXT2, 500)
-        headLine.gravity = Gravity.CENTER
-        headLine.maxWidth = ui.u(820)
-        headLine.maxLines = 2
-        headLine.ellipsize = TextUtils.TruncateAt.END
-        head.addView(headLine, ui.ll(w, w, top = 10))
-        val acts = ui.hbox()
-        acts.gravity = Gravity.TOP
-        acts.clipChildren = false
-        acts.clipToPadding = false
-        remindBtn = HomeLook.play(ui, this, "Hatırlat") { tone }
-        remindBtn.setOnClickListener { toggleRemind() }
-        trailerBtn = HomeLook.round(ui, this, "Fragman", R.drawable.ic_film) { tone }
-        trailerBtn.setOnClickListener { current?.pick?.let { p -> TrailerActivity.open(this, p, if (trailer.active) trailer.where() else null) } }
-        infoBtn = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tone }
-        infoBtn.setOnClickListener { current?.pick?.let { p -> Passage.open(this, p) } }
-        acts.addView(remindBtn, ui.ll(w, ui.u(76), right = 14))
-        acts.addView(trailerBtn, ui.ll(w, w, left = 8, right = 8))
-        acts.addView(infoBtn, ui.ll(w, w, left = 8, right = 8))
-        head.addView(acts, ui.ll(w, w, top = 24))
-        head.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) head.post { fitHead() } }
-        val hlp = ui.ll(ui.u(900), ui.u(376), top = -10)
-        hlp.gravity = Gravity.END
-        page.addView(head, hlp)
+        // The page's name, and the month view at the line's end.
+        val top = ui.hbox()
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.clipChildren = false
+        top.addView(ui.headed("Takvim", "Önümüzdeki 60 gün", 50), ui.ll(0, w, weight = 1f))
+        monthBtn = FrameLayout(this)
+        monthBtn.clipChildren = false
+        top.addView(monthBtn, ui.ll(w, ui.u(HomeLook.CHIP)))
+        page.addView(top, ui.ll(m, w))
 
-        // The fourteen days, and the chips to narrow the list.
         strip = ui.hbox()
         strip.clipChildren = false
         strip.clipToPadding = false
-        page.addView(strip, ui.ll(m, w, top = 22))
+        page.addView(strip, ui.ll(m, ui.u(DAY_HIGH), top = 22))
         chips = ui.hbox()
         chips.clipChildren = false
         chips.clipToPadding = false
-        chips.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        chips.background = ui.glass(Color.argb(30, 255, 255, 255), 34, 2, 0.9f)
         val chipScroll = GlideRow(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.clipChildren = false
         chipScroll.clipToPadding = false
         chipScroll.addView(chips)
-        page.addView(chipScroll, ui.ll(m, w, top = 14))
+        page.addView(chipScroll, ui.ll(m, w, top = 22))
 
-        // Below: one row per day (or the month).
+        // Below: the shelves (or the month), as wide as the screen; what scrolls up is cut at their top.
+        val clip = FrameLayout(this)
         val below = FrameLayout(this)
         scroll = RowPage(this, ui.u(20))
         scroll.isVerticalScrollBarEnabled = false
@@ -257,19 +191,20 @@ class CalendarActivity : Activity() {
         col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
-        // As wide as the screen: at the page's edge the first card's light was cut off (25 Aralık).
-        col.setPadding(ui.u(80), ui.u(20), ui.u(80), ui.u(260))
+        col.setPadding(0, ui.u(24), 0, ui.u(120))
         scroll.addView(col)
         below.addView(scroll, ui.fl(m, m))
         month = GlidePage(this)
         month.isVerticalScrollBarEnabled = false
         month.visibility = View.GONE
         monthGrid = ui.vbox()
-        monthGrid.setPadding(ui.u(80), ui.u(20), ui.u(80), ui.u(120))
+        monthGrid.setPadding(ui.u(TopMenu.SIDE), ui.u(24), ui.u(TopMenu.SIDE - 10), ui.u(80))
         month.addView(monthGrid)
         below.addView(month, ui.fl(m, m))
-        page.addView(below, ui.ll(m, 0, weight = 1f, left = -110, right = -110))
+        clip.addView(below, ui.fl(m, m))
+        page.addView(clip, ui.ll(m, 0, weight = 1f, top = 8, left = -TopMenu.SIDE, right = -TopMenu.SIDE))
         Hall(page, col)
+        opener = OpenPoster(this, ui, below, prefs, HeroWeb(this, FrameLayout(this)))
 
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
@@ -283,28 +218,24 @@ class CalendarActivity : Activity() {
             buildChips()
             val first = buildList()
             first?.requestFocus()
-            if (current == null) firstItem?.let { showHead(it) }
+            if (current == null) firstItem?.let { on(it) }
             frame.animate().alpha(1f).setDuration(D.MED).start()
         }
     }
 
     override fun onPause() {
         super.onPause()
-        handler.removeCallbacks(trailerSoon)
-        trailer.stop()
+        opener.shut()
     }
 
     override fun onResume() {
         super.onResume()
-        updateButtons()
         if (all.isNotEmpty() && MediaPlaybackStore.changes != seenChanges) {
             seenChanges = MediaPlaybackStore.changes
             PickFile.loadAway(this, { items() }) { watchedSince(it) }
         }
-        if (current != null && !Fx.lite && prefs.heroTrailer) {
-            handler.removeCallbacks(trailerSoon)
-            handler.postDelayed(trailerSoon, 3_000L)
-        }
+        // Back on the poster it stood on: it opens again.
+        cards.firstOrNull { it.second.isFocused }?.let { (item, card) -> opener.rest(card, item.pick) }
     }
 
     private var seenChanges = MediaPlaybackStore.changes
@@ -325,12 +256,12 @@ class CalendarActivity : Activity() {
         if (monthOn) buildMonth(focus = inMonth)
         if (monthOn || cards.isEmpty()) return
         val same = cards.firstOrNull { it.first.pick.key == was?.pick?.key && it.first.kind == was.kind } ?: cards[at.coerceIn(0, cards.size - 1)]
-        if (inList) same.second.requestFocus() else showHead(same.first)
+        if (inList) same.second.requestFocus() else on(same.first)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        trailer.release()
+        opener.release()
         super.onDestroy()
     }
 
@@ -340,7 +271,7 @@ class CalendarActivity : Activity() {
         if (monthOn) {
             showMonth(false)
             // On the day it stood on in the month.
-            if (chosenDay in dayRows) jumpTo(chosenDay) else chips.findViewWithTag<View>("chip:month")?.requestFocus()
+            if (chosenDay in dayRows) jumpTo(chosenDay) else monthBtn.getChildAt(0)?.requestFocus()
             return
         }
         super.onBackPressed()
@@ -375,47 +306,40 @@ class CalendarActivity : Activity() {
         for (i in 0 until 14) {
             val date = iso.format(c.time)
             val has = date in dates
-            val box = ui.vbox()
-            box.gravity = Gravity.CENTER_HORIZONTAL
             val name = if (i == 0) "Bugün" else dayName.format(c.time).replace(".", "").replaceFirstChar { it.titlecase(tr) }
-            // The day's name small and spaced, its number large (as the approved drawing).
+            // The day's number large, its name small under it.
             val words = android.text.SpannableStringBuilder()
-            words.append(name.uppercase(tr), android.text.style.RelativeSizeSpan(0.78f), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            words.append(c.get(Calendar.DAY_OF_MONTH).toString(), android.text.style.RelativeSizeSpan(1.72f), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             words.append("\n")
-            words.append(c.get(Calendar.DAY_OF_MONTH).toString(), android.text.style.RelativeSizeSpan(1.75f), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            words.append(name)
             val chip = ui.text(words, 18, if (has) C.TEXT else C.TEXT3, 700)
             chip.gravity = Gravity.CENTER
-            chip.letterSpacing = 0.04f
-            chip.setLineSpacing(0f, 0.95f)
-            chip.setPadding(0, ui.u(12), 0, ui.u(12))
+            chip.setLineSpacing(0f, 0.94f)
+            chip.includeFontPadding = false
             chip.isFocusable = has
             chip.isClickable = has
             chip.setOnFocusChangeListener { _, f ->
                 styleDay(chip, date, f)
-                ui.lift(chip, f, 1.08f, 16)
+                ui.lift(chip, f, 1.05f, 16)
             }
             chip.setOnClickListener {
                 if (monthOn) showMonth(false)
                 jumpTo(date)
             }
             dayChips[date] = chip
-            box.addView(chip, ui.ll(ui.u(96), ui.wrap))
-            // A dot under the days with something coming.
-            val dot = View(this)
-            dot.background = ui.round(if (has) Color.WHITE else Color.TRANSPARENT, 3)
-            box.addView(dot, ui.ll(ui.u(6), ui.u(6), top = 6))
-            strip.addView(box, ui.ll(ui.wrap, ui.wrap, right = 10))
+            strip.addView(chip, ui.ll(0, ui.match, left = if (i == 0) 0 else 12, weight = 1f))
             c.add(Calendar.DAY_OF_YEAR, 1)
         }
         styleDays()
     }
 
     private fun styleDay(chip: TextView, date: String, focused: Boolean) {
-        val on = focused || date == chosenDay
+        val on = date == chosenDay
         val has = chip.isFocusable
-        // Dark glass days (as Keşfet's tiles); the chosen one white.
-        chip.background = if (on) ui.round(Color.WHITE, 20) else ui.glass(Color.argb(if (has) 30 else 10, 255, 255, 255), 20, if (has) 2 else 1, 0.8f)
-        chip.setTextColor(if (on) C.INK else if (has) C.TEXT else C.TEXT3)
+        // Dark tiles; the chosen card's day lime, a white ring under the remote; a day with nothing only stands there.
+        chip.background = if (on) ui.round(C.LIME, 20) else ui.round(if (has) C.SURFACE else Color.argb(6, 255, 255, 255), 20, 1, C.LINE)
+        chip.foreground = if (focused) HomeLook.Ring(ui, 20) else null
+        chip.setTextColor(if (on) C.ON_LIME else if (has) C.TEXT else Color.argb(80, 255, 255, 255))
     }
 
     private fun styleDays() {
@@ -431,7 +355,7 @@ class CalendarActivity : Activity() {
             platforms.map { it to it }
         for ((value, label) in options) {
             if (value.isNotEmpty() && value != "mine" && all.none { it.kind == value || value in it.where }) continue
-            val chip = segment(label, filter == value)
+            val chip = HomeLook.chip(ui, label, filter == value)
             chip.setOnClickListener {
                 if (filter == value) return@setOnClickListener
                 filter = value
@@ -442,84 +366,73 @@ class CalendarActivity : Activity() {
                 chips.findViewWithTag<View>("chip:$value")?.requestFocus()
             }
             chip.tag = "chip:$value"
-            chips.addView(chip, ui.ll(w(), ui.u(52), right = 4))
+            chips.addView(chip, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 12))
         }
-        val monthBtn = segment(if (monthOn) "‹   Gün gün" else "Ay görünümü", false)
-        monthBtn.tag = "chip:month"
-        monthBtn.setOnClickListener {
+        val was = monthBtn.hasFocus()
+        monthBtn.removeAllViews()
+        val b = HomeLook.chip(ui, if (monthOn) "Gün gün" else "Ay görünümü", false)
+        b.tag = "chip:month"
+        b.setOnClickListener {
             showMonth(!monthOn)
-            chips.findViewWithTag<View>("chip:month")?.requestFocus()
+            monthBtn.getChildAt(0)?.requestFocus()
         }
-        chips.addView(monthBtn, ui.ll(w(), ui.u(52)))
-    }
-
-    private fun w() = ui.wrap
-
-    /** One part of the glass capsule: the chosen one faintly lit, white while the remote is on it. */
-    private fun segment(label: String, current: Boolean): TextView {
-        val b = ui.text(label, 19, C.TEXT2, 600)
-        b.gravity = Gravity.CENTER
-        b.isFocusable = true
-        b.isClickable = true
-        b.setPadding(ui.u(24), 0, ui.u(24), 0)
-        fun style(f: Boolean) {
-            b.background = when {
-                f -> ui.round(Color.WHITE, 28)
-                current -> ui.round(Color.argb(46, 255, 255, 255), 28)
-                else -> null
-            }
-            b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
-        }
-        style(false)
-        b.setOnFocusChangeListener { _, f -> style(f) }
-        return b
+        monthBtn.addView(b, ui.fl(ui.wrap, ui.u(HomeLook.CHIP)))
+        if (was) b.requestFocus()
     }
 
     // ---------- The list ----------
 
-    /** Kaçırdıkların first, then one row per day; returns the first card. */
+    /** A shelf for what comes near and one for each time after it, "Kaçırdıkların" second; returns the first card. */
     private fun buildList(): View? {
+        opener.shut()
         firstItem = null
         cards.clear()
         col.removeAllViews()
         dayRows.clear()
         val w = ui.wrap
-        val m = ui.match
         val shown = all.filter { passes(it) }
-        // The remote starts on what is coming (today's row), not on what was missed.
-        var first: View? = null
-        var missedFirst: View? = null
         val missed = shown.filter { (Episodes.daysUntil(it.date) ?: 0) < 0 }.sortedByDescending { it.date }.sortedBy { if (it.kind == "episode") 0 else 1 }
-        if (missed.isNotEmpty()) {
-            col.addView(ui.label("KAÇIRDIKLARIN  ·  SON 7 GÜNDE ÇIKANLAR"), ui.ll(w, w, left = 30))
-            missedFirst = addRow(missed)
-        }
-        val days = shown.filter { (Episodes.daysUntil(it.date) ?: 0) >= 0 }.groupBy { it.date }.toSortedMap()
-        for ((date, list) in days) {
-            val title = ui.label(dayTitle(date))
-            col.addView(title, ui.ll(w, w, left = 30, top = if (col.childCount == 0) 0 else 34))
-            dayRows[date] = title
+        val shelves = ArrayList(shown.filter { (Episodes.daysUntil(it.date) ?: 0) >= 0 }.sortedBy { it.date }.groupBy { shelfOf(it.date) }.toList())
+        // What was missed after the nearest ones, not over them: the page opens on what is coming.
+        if (missed.isNotEmpty()) shelves.add(minOf(1, shelves.size), MISSED to missed)
+        var first: View? = null
+        for ((name, list) in shelves) {
+            val beside = if (name == MISSED) "Son 7 günde çıkanlar" else "${list.size} yapım"
+            col.addView(ui.headed(name, beside, 46), ui.ll(w, w, left = TopMenu.SIDE, top = if (col.childCount == 0) 0 else 26))
             val card = addRow(list)
             if (first == null) first = card
         }
-        if (first == null) first = missedFirst
+        if (cards.isNotEmpty()) col.addView(ui.text("Hatırlatmak ya da fragmanını açmak için OK'e basılı tut", 18, C.TEXT3, 600), ui.ll(w, w, left = TopMenu.SIDE, top = 24))
         if (shown.isEmpty()) {
-            headTag.text = "ÖNÜMÜZDEKİ 60 GÜN"
-            headTitle.text = if (filter.isEmpty()) "Takvim şimdilik boş" else "Bu seçimde bir şey yok"
-            LogoName.name(headTitle, headLogo)
-            headLine.text = ""
-            val e = ui.emptyState(R.drawable.ic_calendar, "Önümüzdeki 60 günde bir şey görünmüyor",
+            val e = ui.emptyState(R.drawable.ic_calendar, if (filter.isEmpty()) "Önümüzdeki 60 günde bir şey görünmüyor" else "Bu seçimde bir şey yok",
                 "Yakında vizyona girecek ve dijitale çıkacak filmler, yeni bölümler burada görünür. " +
                     "İzlediğin ve Listem'e eklediğin dizilerin bölüm günleri buraya gelir.")
-            col.addView(e, ui.ll(m, w, top = 40))
+            col.addView(e, ui.ll(ui.match, w, top = 40))
         }
         scroll.scrollTo(0, 0)
         return first
     }
 
-    /** One horizontal row of cards; returns its first card. */
+    /** "Bugün", "Bu hafta", "Bu hafta sonu", "Gelecek hafta", then the month by name ("Şubat"). */
+    private fun shelfOf(date: String): String {
+        val n = Episodes.daysUntil(date) ?: 0
+        if (n <= 0) return "Bugün"
+        // Monday 0 … Sunday 6.
+        val today = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val at = today + n
+        return when {
+            at in 4..6 -> "Bu hafta sonu"
+            at < 7 -> "Bu hafta"
+            at < 14 -> "Gelecek hafta"
+            else -> try {
+                SimpleDateFormat("LLLL", tr).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!).replaceFirstChar { it.titlecase(tr) }
+            } catch (e: Exception) { "Daha sonra" }
+        }
+    }
+
+    /** One shelf of posters; returns its first card. */
     private fun addRow(list: List<Item>): View? {
-        val row = ui.hbox()
+        val row = ui.posterRow()
         row.clipChildren = false
         row.clipToPadding = false
         var first: View? = null
@@ -533,47 +446,27 @@ class CalendarActivity : Activity() {
         hs.overScrollMode = View.OVER_SCROLL_NEVER
         hs.clipChildren = false
         hs.clipToPadding = false
-        hs.setPadding(ui.u(30), ui.u(22), ui.u(30), ui.u(6))
-        Fx.softEdges(hs, ui)
+        hs.setPadding(ui.u(TopMenu.SIDE), ui.u(22), ui.u(TopMenu.SIDE), ui.u(14))
         hs.addView(row)
         col.addView(hs, ui.ll(ui.match, ui.wrap))
         return first
     }
 
-    /** Scrolls the list to [date]'s row and puts the remote on its first card. */
+    /** The remote on [date]'s first card; its shelf comes with it. */
     private fun jumpTo(date: String) {
-        val title = dayRows[date] ?: return
-        scroll.glideTo(title.top - ui.u(20))
-        val row = col.getChildAt(col.indexOfChild(title) + 1) as? GlideRow
-        val firstCard = ((row?.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? ViewGroupLike)?.focusable
-        firstCard?.post { firstCard.requestFocus() }
-    }
-
-    /** "BUGÜN", "YARIN" or "PERŞEMBE · 13 KASIM". */
-    private fun dayTitle(date: String): String {
-        val n = Episodes.daysUntil(date) ?: 0
-        val day = try {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)
-        } catch (e: Exception) {
-            null
-        } ?: return date
-        val text = SimpleDateFormat("EEEE  ·  d MMMM", tr).format(day).uppercase(tr)
-        return when (n) {
-            0 -> "BUGÜN  ·  " + SimpleDateFormat("d MMMM", tr).format(day).uppercase(tr)
-            1 -> "YARIN  ·  " + SimpleDateFormat("d MMMM", tr).format(day).uppercase(tr)
-            else -> text
-        }
+        val card = dayRows[date] ?: return
+        card.post { card.requestFocus() }
     }
 
     /** The column a card sits in, and the part that takes focus. */
     private class ViewGroupLike(ctx: android.content.Context, val focusable: View) : LinearLayout(ctx)
 
-    /** A card: the picture, its date ("27 KAS") and what it is (Sinema, Dijital, Yeni bölüm) as badges. */
-    /** The first card the list drew: its words stand above before the remote has moved. */
+    /** The first card the list drew. */
     private var firstItem: Item? = null
     /** Every card of the list with what it is, in order. */
     private val cards = ArrayList<Pair<Item, View>>()
 
+    /** A card: the poster, its score, its day in lime ("27 Kasım"), its name and what comes. */
     private fun card(item: Item): View {
         if (firstItem == null) firstItem = item
         val p = item.pick
@@ -581,63 +474,46 @@ class CalendarActivity : Activity() {
         card.isFocusable = true
         card.isClickable = true
         cards.add(item to card)
+        if ((Episodes.daysUntil(item.date) ?: 0) >= 0) dayRows.getOrPut(item.date) { card }
         card.background = ui.round(C.CARD, D.CARD)
         card.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop.ifEmpty { p.poster }, ui.u(320), img)
-        val shade = View(this)
-        shade.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.argb(120, 0, 0, 0), Color.TRANSPARENT)
-        card.addView(shade, ui.fl(ui.match, ui.u(70), Gravity.TOP))
-        val date = ui.text(shortDate(item.date), 15, C.TEXT, 800)
-        date.letterSpacing = 0.06f
-        date.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-        date.background = ui.round(Color.argb(150, 0, 0, 0), D.BADGE)
-        val dlp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
-        dlp.setMargins(ui.u(10), ui.u(10), 0, 0)
-        card.addView(date, dlp)
-        val (kindText, kindColor) = when (item.kind) {
-            "cinema" -> "Sinema" to Color.parseColor("#FF4D8D")
-            "digital" -> "Dijital" to Color.parseColor("#8A6CFF")
-            else -> "Yeni bölüm" to Color.parseColor("#2FB344")
-        }
-        val kind = ui.text(kindText, 14, Color.WHITE, 800)
-        kind.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-        kind.background = ui.round(kindColor, D.BADGE)
-        val klp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END)
-        klp.setMargins(0, ui.u(10), ui.u(10), 0)
-        card.addView(kind, klp)
+        if (p.poster.isNotEmpty()) Img.poster(this, ui, p, ui.u(CARD), img) else Img.load(this, "w780", p.backdrop, ui.u(CARD), img)
+        Badges.score(ui, card, p)
+        Badges.tag(ui, card, shortDate(item.date))
+        if (marked(p)) Badges.corner(ui, card, if (p.isSeries) R.drawable.ic_bookmark_on else R.drawable.ic_bell, C.LIME)
         val fx = Fx.decorate(ui, card, D.CARD)
         val col = ViewGroupLike(this, card)
         col.orientation = LinearLayout.VERTICAL
         col.clipChildren = false
-        val title = ui.text(p.title, 20, C.TEXT, 600)
-        title.maxLines = 2
+        val title = ui.text(p.title, 20, C.TEXT, 800)
+        title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        title.alpha = 0.8f
-        val line = ui.text(item.line, 16, if (item.mine) C.TEXT else C.TEXT3, if (item.mine) 600 else 500)
+        val line = ui.text(item.line, 17, C.TEXT2, if (item.mine) 700 else 500)
         line.maxLines = 1
         line.ellipsize = TextUtils.TruncateAt.END
         card.setOnFocusChangeListener { v, f ->
-            ui.lift(v, f, 1.08f, 30)
+            ui.lift(v, f, 1.05f, 30)
             fx(f)
-            title.animate().alpha(if (f) 1f else 0.8f).setDuration(D.FAST).start()
-            if (f) showHead(item)
+            if (f) {
+                on(item)
+                opener.rest(v, p)
+            } else opener.leave(v)
         }
-        card.setOnClickListener {
-            DetailActivity.grow(this, p, card)
-        }
-        col.addView(card, ui.ll(ui.u(320), ui.u(180)))
-        col.addView(title, ui.ll(ui.u(320), ui.wrap, top = 14))
-        col.addView(line, ui.ll(ui.u(320), ui.wrap, top = 3))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
+        card.setTag(R.id.lexia_pick, p)
+        card.setOnClickListener { DetailActivity.grow(this, p, opener.open ?: card) }
+        card.setOnLongClickListener { hold(item, card); true }
+        col.addView(card, ui.ll(ui.u(CARD), ui.u(CARD * 3 / 2)))
+        Badges.caption(ui, col, CARD, title, line)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         return col
     }
 
-    /** "27 KAS". */
+    /** "27 Kasım". */
     private fun shortDate(date: String): String = try {
-        SimpleDateFormat("d MMM", tr).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!).uppercase(tr).replace(".", "")
+        SimpleDateFormat("d MMMM", tr).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
     } catch (e: Exception) {
         ""
     }
@@ -648,6 +524,7 @@ class CalendarActivity : Activity() {
         monthOn = on
         if (on) buildMonth()
         else if (listStale) { listStale = false; buildList() }
+        if (on) opener.shut()
         month.visibility = if (on) View.VISIBLE else View.GONE
         scroll.visibility = if (on) View.GONE else View.VISIBLE
         buildChips()
@@ -663,15 +540,15 @@ class CalendarActivity : Activity() {
         val byDate = all.filter { passes(it) }.groupBy { it.date }
         val c = Calendar.getInstance()
         c.set(Calendar.DAY_OF_MONTH, 1)
-        val title = ui.label(SimpleDateFormat("MMMM yyyy", tr).format(c.time).uppercase(tr))
-        monthGrid.addView(title, ui.ll(ui.wrap, ui.wrap, left = 30, bottom = 14))
+        val title = ui.headed(SimpleDateFormat("LLLL", tr).format(c.time).replaceFirstChar { it.titlecase(tr) }, c.get(Calendar.YEAR).toString(), 46)
+        monthGrid.addView(title, ui.ll(ui.wrap, ui.wrap, bottom = 16))
         val head = ui.hbox()
         for (d in listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")) {
             val t = ui.text(d, 17, C.TEXT3, 700)
             t.gravity = Gravity.CENTER
             head.addView(t, ui.ll(0, ui.wrap, weight = 1f))
         }
-        monthGrid.addView(head, ui.ll(ui.match, ui.wrap, left = 30, right = 30, bottom = 8))
+        monthGrid.addView(head, ui.ll(ui.match, ui.wrap, bottom = 8))
         // Monday first: blanks before the 1st.
         val lead = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7
         val days = c.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -679,7 +556,7 @@ class CalendarActivity : Activity() {
         var cell = 0
         var row = ui.hbox()
         fun flush() {
-            monthGrid.addView(row, ui.ll(ui.match, ui.u(150), left = 30, right = 30, bottom = 10))
+            monthGrid.addView(row, ui.ll(ui.match, ui.u(150), bottom = 12))
             row = ui.hbox()
         }
         repeat(lead) {
@@ -692,7 +569,7 @@ class CalendarActivity : Activity() {
             val date = iso.format(c.time)
             val list = byDate[date].orEmpty()
             val box = FrameLayout(this)
-            box.background = ui.round(Color.argb(if (date == todayIso) 46 else 18, 255, 255, 255), 16)
+            box.background = ui.round(C.SURFACE, 18, if (date == todayIso) 3 else 1, if (date == todayIso) C.LIME else C.LINE)
             box.clipToOutline = true
             if (list.isNotEmpty()) {
                 val img = ImageView(this)
@@ -711,14 +588,10 @@ class CalendarActivity : Activity() {
                 box.addView(name, nlp)
                 box.isFocusable = true
                 box.isClickable = true
-                val ring = View(this)
-                ring.background = ui.round(Color.TRANSPARENT, 16, 3, Color.WHITE)
-                ring.alpha = 0f
-                box.addView(ring, ui.fl(ui.match, ui.match))
                 box.setOnFocusChangeListener { v, f ->
-                    ring.animate().alpha(if (f) 1f else 0f).setDuration(D.FAST).start()
+                    v.foreground = if (f) HomeLook.Ring(ui, 18) else null
                     ui.lift(v, f, 1.05f, 20)
-                    if (f) showHead(list.first())
+                    if (f) on(list.first())
                 }
                 box.setOnClickListener {
                     showMonth(false)
@@ -742,98 +615,45 @@ class CalendarActivity : Activity() {
         if (focus) firstDay?.post { firstDay?.requestFocus() }
     }
 
-    // ---------- The top ----------
+    // ---------- The chosen one ----------
 
-    private val words = Words { listOf(headTag, headTitle, headLogo, headLine) }
-
-    private fun showHead(item: Item) {
+    /** The remote is on [item]: its day is the lime one. */
+    private fun on(item: Item) {
         current = item
-        val p = item.pick
         if (chosenDay != item.date) {
             chosenDay = item.date
             styleDays()
         }
-        val picture = p.backdrop.ifEmpty { p.poster }
-        words.put(wait = behind.turns(picture)) { waited ->
-            val n = Episodes.daysUntil(item.date) ?: 0
-            val whenText = when {
-                n == 0 -> "Bugün"
-                n == 1 -> "Yarın"
-                n < 0 -> "${-n} gün önce"
-                else -> "$n gün sonra"
-            }
-            headTag.text = (whenText + "  ·  " + item.line.substringBefore("  ·  ")).uppercase(tr)
-            headTitle.text = p.title
-            HomeLook.story(headLine, p.overview.ifEmpty { p.details() }, ui.u(820))
-            LogoName.name(headTitle, headLogo)
-            applyTone(0)
-            LogoName.of(this, ui, p, headTitle, headLogo, LogoName.Place.LINE, after = if (waited) 0L else LogoName.REST_MS, on = { !isFinishing && current?.pick?.key == p.key }) { fitHead() }
-            updateButtons()
-        }
-        // Cross-fade the picture behind; the trailer after a breath.
-        handler.removeCallbacks(trailerSoon)
-        trailer.stop()
-        if (!Fx.lite && prefs.heroTrailer && p.homeTrailer.isNotBlank()) handler.postDelayed(trailerSoon, 3_000L)
-        behind.film(picture) { _, _ ->
-            words.now { applyTone(behind.tone) }
-        }
     }
 
-    /** Two lines about a film under a tall logo: the lines a little closer, then the logo smaller. */
-    private fun fitHead() {
-        fun gaps(part: Float) {
-            for ((v, top) in listOf(headLogo to 10, headTitle to 8, headLine to 10, remindBtn.parent as View to 24))
-                (v.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(top * part)
-        }
-        gaps(1f)
-        HomeLook.fit(head, headTitle, tone, headLogo, first = listOf({ gaps(0.6f) }))
-    }
+    /** To be reminded of (a film), or in Listem (a series: its episode days). */
+    private fun marked(p: Pick) = if (p.isSeries) prefs.watchlist.any { it.key == p.key } else prefs.isReminded(p)
 
-    /** The chosen card's colour reaches its name, the main button and the line above. */
-    private fun applyTone(c: Int) {
-        tone = c
-        fitHead()
-        HomeLook.stylePlay(ui, remindBtn, c)
-        headTag.setTextColor(if (c == 0) C.TEXT2 else Fx.blend(c, Color.WHITE, 0.35f))
-    }
-
-    private fun startTrailer() {
-        val p = current?.pick ?: return
-        if (Fx.lite || !prefs.heroTrailer || !hasWindowFocus()) return
-        trailer.sound = false
-        trailer.start(p.homeTrailer, p)
-    }
-
-    /** "Hatırlat" for a film (the day it comes), "Listeme ekle" for a series (its episode days). */
-    private fun updateButtons() {
-        val item = current
-        remindBtn.visibility = if (item == null) View.GONE else View.VISIBLE
-        trailerBtn.visibility = if (item?.pick?.trailer.isNullOrEmpty()) View.GONE else View.VISIBLE
-        infoBtn.visibility = if (item == null) View.GONE else View.VISIBLE
-        if (item == null) return
+    /** OK held on a card: "Hatırlat" (the day it comes) or "Listeme ekle", and its trailer on the whole screen. */
+    private fun hold(item: Item, card: FrameLayout) {
         val p = item.pick
-        val on = if (p.isSeries) prefs.watchlist.any { it.key == p.key } else prefs.isReminded(p)
-        remindBtn.text = if (p.isSeries) {
-            if (on) "Listemde" else "Listeme ekle"
-        } else {
-            if (on) "Hatırlatılacak" else "Hatırlat"
+        val on = marked(p)
+        val ways = ArrayList<Pair<String, () -> Unit>>()
+        ways.add((if (p.isSeries) (if (on) "Listemden çıkar" else "Listeme ekle") else if (on) "Hatırlatmayı kaldır" else "Hatırlat") to { toggleRemind(p, card) })
+        if (p.trailer.isNotEmpty() || p.homeTrailer.isNotBlank()) {
+            // On from where the card has it.
+            val at = opener.where(card)
+            ways.add("Fragman" to { TrailerActivity.open(this, p, at) })
         }
-        val icon = getDrawable(if (on) R.drawable.ic_check else if (p.isSeries) R.drawable.ic_plus else R.drawable.ic_bell)?.mutate()
-        icon?.setTint(Color.WHITE)
-        icon?.setBounds(0, 0, ui.u(28), ui.u(28))
-        remindBtn.setCompoundDrawables(icon, null, null, null)
+        Dialogs.list(this, p.title, ways.map { it.first to "" }, subtitle = item.line) { ways[it].second() }
     }
 
-    private fun toggleRemind() {
-        val p = current?.pick ?: return
+    private fun toggleRemind(p: Pick, card: FrameLayout) {
+        val on = marked(p)
         if (p.isSeries) {
             val list = prefs.watchlist
-            prefs.watchlist = if (list.any { it.key == p.key }) list.filter { it.key != p.key } else listOf(p) + list
+            prefs.watchlist = if (on) list.filter { it.key != p.key } else listOf(p) + list
+            Glass.toast(this, if (on) "Listenden çıkarıldı" else "Listene eklendi")
         } else {
-            val on = prefs.isReminded(p)
             if (on) prefs.dropReminder(p) else prefs.reminders = prefs.reminders + p
             Glass.toast(this, if (on) "Hatırlatma kapandı" else "Çıktığı gün haber vereceğim")
         }
-        updateButtons()
+        if (on) (0 until card.childCount).map { card.getChildAt(it) }.firstOrNull { it.getTag(R.id.lexia_mark) == Badges.CORNER }?.let(card::removeView)
+        else Badges.corner(ui, card, if (p.isSeries) R.drawable.ic_bookmark_on else R.drawable.ic_bell, C.LIME)
     }
 }

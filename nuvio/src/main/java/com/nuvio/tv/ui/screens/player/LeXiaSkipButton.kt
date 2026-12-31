@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -159,8 +160,8 @@ fun LeXiaSkipButton(
         visible = isVisible,
         enter = fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
         exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
-        // In line with the film's name and the bar, which begin at 56.
-        modifier = modifier.padding(start = 56.dp - com.nuvio.tv.ui.theme.NuvioTheme.spacing.xxl)
+        // In line with the film's name and the bar's time, which begin at 42; with the controls up, over the bar.
+        modifier = modifier.offset(x = 42.dp - com.nuvio.tv.ui.theme.NuvioTheme.spacing.xxl)
     ) {
         Card(
             onClick = {

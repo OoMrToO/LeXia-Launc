@@ -40,6 +40,25 @@ class DetailActivity : Activity(), Leave.Page {
         private const val MOOD_DELAY_MS = 1_600L
         private const val SCENE_FADE = 1_600L
         /** The dark over the frost, so the rows read on it. */
+        /** The best source known of [film] that this TV can play as it is: picture, light, sound, copy; then the languages there are. Reads the disk. */
+        internal fun qualityOf(ctx: Context, film: Pick, tv: TvAbility.Ability): List<QualityBadges.Badge> {
+            // A series shows what its last episode played with (10 Aralık).
+            val key = if (film.isSeries) MediaPlaybackStore(ctx).last(film.key)
+                else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
+            if (key.isEmpty()) return emptyList()
+            val memory = SourceMemory(ctx)
+            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
+            val voices = listOfNotNull(
+                QualityBadges.turkish(dubbed = true, subtitled = false).takeIf { !film.turkishMade && all.any { it.tags.turkish == "Dublaj" } },
+                QualityBadges.turkish(dubbed = false, subtitled = true).takeIf { all.any { it.tags.turkish == "Altyazılı" } },
+                QualityBadges.Badge(R.drawable.ic_q_wave, "ORİJİNAL", "SES", QualityBadges.Tint.PLAIN)
+                    .takeIf { all.any { (it.tags.turkish.isEmpty() && !it.tags.otherDub) || (film.turkishMade && it.tags.turkish == "Dublaj") } }
+            )
+            val best = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
+                .maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
+            return best?.tags?.let { t -> listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t), QualityBadges.disc(t), QualityBadges.codec(t)) }.orEmpty() + voices
+        }
+
         private val FROST_DIM = Color.argb(178, 11, 12, 14)
         /** How much of the film's light the frost keeps, and the most of it on a bright one (snow, sky, a white room). */
         private const val FROST_KEEP = 0.53f
@@ -722,7 +741,8 @@ class DetailActivity : Activity(), Leave.Page {
         // Over the picture the page came with its shades come in softly.
         val on = listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT)
         // (The dark sky is for the menu's words: none here.)
-        shade.set(listOf(Shades.TOP, Shades.SKY), 0f)
+        shade.set(Shades.TOP, 0f)
+        shade.hold(Shades.SKY, 0f, 0L)
         shade.set(on, if (came != null) 0f else 1f)
         shade.to(on, 1f, 480)
         enter(col, top)
@@ -2155,30 +2175,9 @@ class DetailActivity : Activity(), Leave.Page {
      * the best copy this TV shows well and the languages there are, as LeXia's badges. Nothing when none is known.
      */
     private fun showQuality(row: LinearLayout) {
-        // A series shows what its last episode played with (10 Aralık).
-        val key = if (film.isSeries) MediaPlaybackStore(this).last(film.key)
-            else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
-        if (key.isEmpty()) return
         val tv = TvAbility.of(this)
         Thread {
-            val memory = SourceMemory(applicationContext)
-            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
-            val langs = listOfNotNull(
-                "Türkçe dublaj".takeIf { !film.turkishMade && all.any { it.tags.turkish == "Dublaj" } },
-                "Türkçe altyazılı".takeIf { all.any { it.tags.turkish == "Altyazılı" } },
-                "Orijinal".takeIf { all.any { (it.tags.turkish.isEmpty() && !it.tags.otherDub) || (film.turkishMade && it.tags.turkish == "Dublaj") } }
-            )
-            val voices = langs.map { l ->
-                when (l) {
-                    "Türkçe dublaj" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "DUBLAJ", QualityBadges.Tint.PLAIN)
-                    "Türkçe altyazılı" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "ALTYAZI", QualityBadges.Tint.PLAIN)
-                    else -> QualityBadges.Badge(R.drawable.ic_q_wave, "ORİJİNAL", "SES", QualityBadges.Tint.PLAIN)
-                }
-            }
-            val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
-            val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
-            // The best source found that this TV can play as it is: picture, light, sound, copy; then the languages there are.
-            val bits = best?.tags?.let { t -> listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t), QualityBadges.disc(t), QualityBadges.codec(t)) }.orEmpty() + voices
+            val bits = qualityOf(applicationContext, film, tv)
             if (bits.isEmpty()) return@Thread
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread

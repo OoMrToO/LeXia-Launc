@@ -3136,7 +3136,7 @@ class MediaSourcePickerActivity : Activity() {
                 background = ui.round(if (reference) QualityBadges.Tint.GOLD.idle else C.LIME, 19)
             }, ui.ll(ui.wrap, 38, left = 10))
         }
-        tile.addView(top, ui.ll(ui.match, 52))
+        tile.addView(top, ui.ll(ui.match, 66))
         val middle = ui.hbox()
         middle.gravity = Gravity.CENTER_VERTICAL
         middle.addView(ui.text(if (quality.isBlank()) "" else site, 22, C.TEXT, 700).apply {
