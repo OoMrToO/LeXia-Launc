@@ -1,5 +1,0 @@
-  [tv.lexia.launcher]
-    path: /data/app/~~r3tVGI43MkCtlCclP_Lu5A==/tv.lexia.launcher-mpS803-BIft8JU4a1dtRgg==/base.apk
-      x86: [status=run-from-apk] [reason=unknown]
-  [com.android.theme.icon.taperedrect]
-  [com.android.systemui.emulation.pixel_2_xl]

@@ -1,5 +1,0 @@
-  [tv.lexia.launcher]
-    path: /data/app/~~S3wnv4e3brw75cneb0DBxg==/tv.lexia.launcher-olLEx4gOSOr67PdDV7aQ0w==/base.apk
-      x86: [status=speed-profile] [reason=install]
-  [com.android.theme.icon.taperedrect]
-  [com.android.systemui.emulation.pixel_2_xl]

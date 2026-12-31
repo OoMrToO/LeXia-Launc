@@ -1,4 +1,0 @@
-  [tv.lexia.launcher]
-    path: /data/app/~~FMSgT2d81Eu_sIvUygfC6w==/tv.lexia.launcher-_Kgmal-H3y3APuqcpcbgdw==/base.apk
-      x86_64: [status=run-from-apk] [reason=unknown] [primary-abi]
-        [location is error]
