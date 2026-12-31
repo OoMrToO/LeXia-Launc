@@ -17,3 +17,9 @@ Kullanıcı afterlight.stream'in görünümünü beğendi, 13 çizimi onayladı 
 5. [ ] Ayarlar'daki yazı tipi teşekkürü (Inter → Manrope), CLAUDE.md'nin görünüm kuralları, HISTORY.
 
 Çizim: `LEXIA_LIST=pick.json … --tests '*HomeShotsTest'` → `app/build/shots/ana-*.png`.
+
+## Onaylı çizimler: oynatıcı, fragman, logolar (31 Aralık)
+- Logo: 4 numara (yeşil kare, oynat işareti); kondu.
+- Ses/görüntü logoları (`QualityBadges`, `LeXiaQualityBadge`) kalır, kendi çizim ve renkleriyle: film sayfasında ve fragman seçeneklerinde bilgi satırının altında; film oynarken çubuğun üstünde sağda; duraklatınca bilgi satırının altında; kaynak kartının en alt satırında (kalite büyük yazılır).
+- Fragman: altyazı ortada; altta küçük logo, "RESMİ FRAGMAN", fragmanın kendi kalitesi, "▲ Seçenekler", yeşil çubuk (süreler iki ucunda). ▲: solda logo, bilgi, logolar, hikâye; İzle, Listem, Fragmanlar, ses/altyazı, Oyuncular, Detaylar; sağda sıradaki.
+- Film durunca: aynı düzen, bilgi satırında "Bitiş 23:29".
