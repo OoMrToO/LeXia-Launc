@@ -1,0 +1,307 @@
+
+----- pid 4603 at 2026-12-31 05:49:59.137691396+0000 -----
+Cmd line: tv.lexia.launcher
+Build fingerprint: 'google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys'
+ABI: 'x86_64'
+Build type: optimized
+suspend all histogram:	Sum: 5.007ms 99% C.I. 0.215us-1657.600us Avg: 143.057us Max: 1775us
+DALVIK THREADS (53):
+
+"main" prio=5 tid=1 Native
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x72976c58 self=0x723dda9dbf50
+  | sysTid=4603 nice=-10 cgrp=top-app sched=0/0 handle=0x723ffba9e4f8
+  | state=S schedstat=( 6352220036 9604625751 8513 ) utm=563 stm=71 core=1 HZ=100
+  | stack=0x7fff9cbd1000-0x7fff9cbd3000 stackSize=8188KB
+  | held mutexes=
+  native: #00 pc 0005db96  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+22) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 000624a0  /apex/com.android.runtime/lib64/bionic/libc.so (__futex_wait_ex+144) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #02 pc 000cc3a2  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_cond_wait+50) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #03 pc 007cf8cd  /system/lib64/libhwui.so (android::android_view_ThreadedRenderer_syncAndDrawFrame +733) (BuildId: 428825c8c10bbbc19334086c16db5553)
+  native: #04 pc 00391a4b  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+219) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #05 pc 00378826  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+806) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #06 pc 003c538f  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke+255) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #07 pc 0056ddd0  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2080) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #08 pc 0039b0a1  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+17169) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #09 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #10 pc 003fcd3c  /system/framework/framework.jar (android.graphics.HardwareRenderer.syncAndDrawFrame)
+  native: #11 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #12 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #13 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #14 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #15 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #16 pc 001d8ef8  /system/framework/framework.jar (android.view.ThreadedRenderer.draw)
+  native: #17 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #18 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #19 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #20 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #21 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #22 pc 001f42ec  /system/framework/framework.jar (android.view.ViewRootImpl.draw)
+  native: #23 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #24 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #25 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #26 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #27 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #28 pc 001f50c0  /system/framework/framework.jar (android.view.ViewRootImpl.performDraw)
+  native: #29 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #30 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #31 pc 0056ea2d  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1805) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #32 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #33 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #34 pc 001fb47c  /system/framework/framework.jar (android.view.ViewRootImpl.performTraversals)
+  native: #35 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #36 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #37 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #38 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+
+"OkHttp image.tmdb.org" daemon prio=5 tid=2 Native
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x14200020 self=0x723ddaa39d30
+  | sysTid=4896 nice=0 cgrp=top-app sched=0/0 handle=0x723cd5b56cf0
+  | state=S schedstat=( 783268551 2960785473 2672 ) utm=58 stm=19 core=3 HZ=100
+  | stack=0x723cd5a54000-0x723cd5a56000 stackSize=1035KB
+  | held mutexes=
+  native: #00 pc 000b9078  /apex/com.android.runtime/lib64/bionic/libc.so (recvfrom+8) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 0002c902  /apex/com.android.art/lib64/libopenjdk.so (NET_Read+66) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #02 pc 0002d360  /apex/com.android.art/lib64/libopenjdk.so (SocketInputStream_socketRead0+208) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #03 pc 00391a4b  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+219) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #04 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #05 pc 003c535c  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke+204) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #06 pc 0056ea47  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1831) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #07 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #08 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #09 pc 00145c98  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.socketRead)
+  native: #10 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #11 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #12 pc 0056ea2d  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1805) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #13 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #14 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #15 pc 00145b14  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #16 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #17 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #18 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #19 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #20 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #21 pc 00145aec  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #22 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #23 pc 0091f056  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+902) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #24 pc 00391bdc  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #25 pc 0036faed  /apex/com.android.art/lib64/libart.so (nterp_helper+3837) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #26 pc 0001818e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readFromSocket+50)
+  native: #27 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #28 pc 0001800e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.processDataFromSocket+350)
+  native: #29 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #30 pc 000181d2  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readUntilDataAvailable+2)
+  native: #31 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #32 pc 0001812c  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.read+16)
+  native: #33 pc 02006513  /memfd:jit-cache (deleted) (offset 2000000) (okio.InputStreamSource.read+515)
+  native: #34 pc 0202e255  /memfd:jit-cache (deleted) (offset 2000000) (okio.AsyncTimeout$source$1.read+293)
+  native: #35 pc 0201e3e8  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.request+232)
+  native: #36 pc 02030093  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.require+83)
+  native: #37 pc 0201e7fd  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Reader.nextFrame+237)
+  native: #38 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+
+"OkHttp streailer.elfhosted.com" daemon prio=5 tid=24 Native
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x14202fe0 self=0x723ddaa38160
+  | sysTid=4900 nice=0 cgrp=top-app sched=0/0 handle=0x723cd52f4cf0
+  | state=S schedstat=( 10899283 81668889 33 ) utm=1 stm=0 core=3 HZ=100
+  | stack=0x723cd51f2000-0x723cd51f4000 stackSize=1035KB
+  | held mutexes=
+  native: #00 pc 000b9078  /apex/com.android.runtime/lib64/bionic/libc.so (recvfrom+8) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 0002c902  /apex/com.android.art/lib64/libopenjdk.so (NET_Read+66) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #02 pc 0002d360  /apex/com.android.art/lib64/libopenjdk.so (SocketInputStream_socketRead0+208) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #03 pc 00391a4b  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+219) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #04 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #05 pc 003c535c  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke+204) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #06 pc 0056ea47  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1831) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #07 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #08 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #09 pc 00145c98  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.socketRead)
+  native: #10 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #11 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #12 pc 0056ea2d  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1805) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #13 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #14 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #15 pc 00145b14  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #16 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #17 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #18 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #19 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #20 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #21 pc 00145aec  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #22 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #23 pc 0091f056  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+902) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #24 pc 00391bdc  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #25 pc 0036faed  /apex/com.android.art/lib64/libart.so (nterp_helper+3837) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #26 pc 0001818e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readFromSocket+50)
+  native: #27 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #28 pc 0001800e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.processDataFromSocket+350)
+  native: #29 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #30 pc 000181d2  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readUntilDataAvailable+2)
+  native: #31 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #32 pc 0001812c  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.read+16)
+  native: #33 pc 02006513  /memfd:jit-cache (deleted) (offset 2000000) (okio.InputStreamSource.read+515)
+  native: #34 pc 0202e255  /memfd:jit-cache (deleted) (offset 2000000) (okio.AsyncTimeout$source$1.read+293)
+  native: #35 pc 0201e3e8  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.request+232)
+  native: #36 pc 02030093  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.require+83)
+  native: #37 pc 0201e7fd  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Reader.nextFrame+237)
+  native: #38 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+
+"OkHttp m.youtube.com" daemon prio=5 tid=30 Native
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x14205238 self=0x723ddaa3f0a0
+  | sysTid=4901 nice=0 cgrp=top-app sched=0/0 handle=0x723cd51ebcf0
+  | state=S schedstat=( 29771566 201500346 109 ) utm=2 stm=0 core=0 HZ=100
+  | stack=0x723cd50e9000-0x723cd50eb000 stackSize=1035KB
+  | held mutexes=
+  native: #00 pc 000b9078  /apex/com.android.runtime/lib64/bionic/libc.so (recvfrom+8) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 0002c902  /apex/com.android.art/lib64/libopenjdk.so (NET_Read+66) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #02 pc 0002d360  /apex/com.android.art/lib64/libopenjdk.so (SocketInputStream_socketRead0+208) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #03 pc 00391a4b  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+219) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #04 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #05 pc 003c535c  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke+204) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #06 pc 0056ea47  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1831) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #07 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #08 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #09 pc 00145c98  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.socketRead)
+  native: #10 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #11 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #12 pc 0056ea2d  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1805) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #13 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #14 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #15 pc 00145b14  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #16 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #17 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #18 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #19 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #20 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #21 pc 00145aec  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #22 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #23 pc 0091f056  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+902) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #24 pc 00391bdc  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #25 pc 0036faed  /apex/com.android.art/lib64/libart.so (nterp_helper+3837) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #26 pc 0001818e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readFromSocket+50)
+  native: #27 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #28 pc 0001800e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.processDataFromSocket+350)
+  native: #29 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #30 pc 000181d2  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readUntilDataAvailable+2)
+  native: #31 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #32 pc 0001812c  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.read+16)
+  native: #33 pc 02006513  /memfd:jit-cache (deleted) (offset 2000000) (okio.InputStreamSource.read+515)
+  native: #34 pc 0202e255  /memfd:jit-cache (deleted) (offset 2000000) (okio.AsyncTimeout$source$1.read+293)
+  native: #35 pc 0201e3e8  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.request+232)
+  native: #36 pc 02030093  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.require+83)
+  native: #37 pc 0201e7fd  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Reader.nextFrame+237)
+  native: #38 pc 02047521  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Connection$ReaderRunnable.invoke+401)
+
+"OkHttp www.youtube.com" daemon prio=5 tid=47 Native
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x14215058 self=0x723ddaa26b40
+  | sysTid=4970 nice=0 cgrp=top-app sched=0/0 handle=0x723cd363bcf0
+  | state=S schedstat=( 14213740 190972030 90 ) utm=1 stm=0 core=3 HZ=100
+  | stack=0x723cd3539000-0x723cd353b000 stackSize=1035KB
+  | held mutexes=
+  native: #00 pc 000b9078  /apex/com.android.runtime/lib64/bionic/libc.so (recvfrom+8) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 0002c902  /apex/com.android.art/lib64/libopenjdk.so (NET_Read+66) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #02 pc 0002d360  /apex/com.android.art/lib64/libopenjdk.so (SocketInputStream_socketRead0+208) (BuildId: 9d441162da375ba49e0bae444d5cdaac)
+  native: #03 pc 00391a4b  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+219) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #04 pc 003784c4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #05 pc 003c535c  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke+204) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #06 pc 0056ea47  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1831) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #07 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #08 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #09 pc 00145c98  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.socketRead)
+  native: #10 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #11 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #12 pc 0056ea2d  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<true>+1805) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #13 pc 0039ad6f  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16351) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #14 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #15 pc 00145b14  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #16 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #17 pc 0056d13e  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToInterpreterBridge+110) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #18 pc 0056ddb6  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>+2054) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #19 pc 0039ae32  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>+16546) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #20 pc 003937a5  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+5) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #21 pc 00145aec  /apex/com.android.art/javalib/core-oj.jar (java.net.SocketInputStream.read)
+  native: #22 pc 00566017  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute +647) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #23 pc 0091f056  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+902) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #24 pc 00391bdc  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #25 pc 0036faed  /apex/com.android.art/lib64/libart.so (nterp_helper+3837) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #26 pc 0001818e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readFromSocket+50)
+  native: #27 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #28 pc 0001800e  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.processDataFromSocket+350)
+  native: #29 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #30 pc 000181d2  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.readUntilDataAvailable+2)
+  native: #31 pc 0036fa88  /apex/com.android.art/lib64/libart.so (nterp_helper+3736) (BuildId: b6dc79e02101ea00827a35a55ab6597a)
+  native: #32 pc 0001812c  /apex/com.android.conscrypt/javalib/conscrypt.jar (com.android.org.conscrypt.ConscryptEngineSocket$SSLInputStream.read+16)
+  native: #33 pc 02006513  /memfd:jit-cache (deleted) (offset 2000000) (okio.InputStreamSource.read+515)
+  native: #34 pc 0202e255  /memfd:jit-cache (deleted) (offset 2000000) (okio.AsyncTimeout$source$1.read+293)
+  native: #35 pc 0201e3e8  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.request+232)
+  native: #36 pc 02030093  /memfd:jit-cache (deleted) (offset 2000000) (okio.RealBufferedSource.require+83)
+  native: #37 pc 0201e7fd  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Reader.nextFrame+237)
+  native: #38 pc 02047521  /memfd:jit-cache (deleted) (offset 2000000) (okhttp3.internal.http2.Http2Connection$ReaderRunnable.invoke+401)
+
+"lexia-disk-1" daemon prio=5 tid=22 Waiting
+  | group="main" sCount=1 ucsCount=0 flags=1 obj=0x150411e0 self=0x723ddaa36590
+  | sysTid=4659 nice=9 cgrp=top-app sched=0/0 handle=0x723cd0466cf0
+  | state=S schedstat=( 10339484 212231376 48 ) utm=0 stm=0 core=2 HZ=100
+  | stack=0x723cd0364000-0x723cd0366000 stackSize=1035KB
+  | held mutexes=
+  at jdk.internal.misc.Unsafe.park(Native method)
+  - waiting on an unknown object
+  at java.util.concurrent.locks.LockSupport.park(LockSupport.java:341)
+  at java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionNode.block(AbstractQueuedSynchronizer.java:506)
+  at java.util.concurrent.ForkJoinPool.unmanagedBlock(ForkJoinPool.java:3466)
+  at java.util.concurrent.ForkJoinPool.managedBlock(ForkJoinPool.java:3437)
+  at java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.await(AbstractQueuedSynchronizer.java:1623)
+  at java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:1176)
+  at java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:905)
+  at java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1071)
+  at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1131)
+  at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+  at tv.lexia.launcher.Perf.quietThreads$lambda$0$0(Perf.kt:93)
+  at tv.lexia.launcher.Perf.$r8$lambda$-vN4HL7hgn-7XqKxkroRSXNQ-dk(unavailable:0)
+  at tv.lexia.launcher.Perf$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+  at java.lang.Thread.run(Thread.java:1012)
+
+"ThreadPoolForeg" prio=5 (not attached)
+  | sysTid=5473 nice=0 cgrp=top-app
+  | state=S schedstat=( 77104 52204905 6 ) utm=0 stm=0 core=2 HZ=100
+  native: #00 pc 0005db98  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+24) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #01 pc 000624a0  /apex/com.android.runtime/lib64/bionic/libc.so (__futex_wait_ex+144) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #02 pc 000cc42b  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_cond_timedwait+91) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #03 pc 028530ca  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #04 pc 0289c012  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #05 pc 0289bcb5  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #06 pc 028bd853  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #07 pc 02862f2a  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #08 pc 02864905  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #09 pc 0286489b  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #10 pc 0289b689  /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk (offset 89b000) (???) (BuildId: 0808498ff97b3353fd7cdb68725c85232b4ce202)
+  native: #11 pc 000cd06a  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start+58) (BuildId: fa337969c798946280caa45e2d71a2e7)
+  native: #12 pc 00062d88  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+56) (BuildId: fa337969c798946280caa45e2d71a2e7)
+
+Zygote loaded classes=24859 post zygote classes=2455
+Dumping registered class loaders
+#0 dalvik.system.PathClassLoader: [], parent #1
+#1 java.lang.BootClassLoader: [], no parent
+#2 dalvik.system.PathClassLoader: [/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes10.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes17.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes21.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes18.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes19.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes12.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes13.dex:/data/app/~~Q5sumjY0j1VNSV-z9xktow==/tv.lexia.launcher-3TzK4MKIVyy_9XO_oPhNRw==/base.apk!classes20.dex], parent #1
+#3 dalvik.system.PathClassLoader: [/data/app/~~53Ijyo_G0pcaBl-y1mwRxg==/com.google.android.webview-_mPID3PIBnaAxOqEoqhIBA==/WebViewGoogle.apk], parent #1
+Done dumping class loaders
+Classes initialized: 0 in 0
+Intern table: 45910 strong; 1033 weak
+JNI: CheckJNI is on; globals=557 (plus 88 weak)
+Libraries: /data/app/~~x9S4Ydfu4x7_7PuIC47DDQ==/com.google.android.trichromelibrary_567263637-tZ0qwkIgduc3dL2CJl63jg==/TrichromeLibrary.apk!/lib/x86_64/libmonochrome_64.so /system/lib64/libwebviewchromium_plat_support.so libandroid.so libaudioeffect_jni.so libcompiler_rt.so libframework-connectivity-jni.so libframework-connectivity-tiramisu-jni.so libicu_jni.so libjavacore.so libjavacrypto.so libjnigraphics.so libmedia_jni.so libopenjdk.so librs_jni.so librtp_jni.so libsoundpool.so libstats_jni.so libwebviewchromium_loader.so (18)
+Heap: 14% free, 43MB/50MB; 921778 objects
+Image spaces:
+/system/framework/x86_64/boot.art
+/system/framework/x86_64/boot-core-libart.art
+/system/framework/x86_64/boot-okhttp.art
+/system/framework/x86_64/boot-bouncycastle.art
+/system/framework/x86_64/boot-apache-xml.art
+/system/framework/x86_64/boot-framework.art
+/system/framework/x86_64/boot-framework-graphics.art
+/system/framework/x86_64/boot-ext.art
+/system/framework/x86_64/boot-telephony-common.art
+/system/framework/x86_64/boot-voip-common.art
+/system/framework/x86_64/boot-ims-common.art
+/system/framework/x86_64/boot-core-icu4j.art
+/system/framework/x86_64/boot-framework-adservices.art
+Dumping cumulative Gc timings
+Start Dumping Averages for 3 iterations for concurrent copying
