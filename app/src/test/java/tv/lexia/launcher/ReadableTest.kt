@@ -42,11 +42,13 @@ class ReadableTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private val found = LinkedHashSet<String>()
     private var looked = 0
+    /** Every word that was on the screen. */
+    private val read = HashSet<String>()
 
     private fun film(title: String, id: Int, kind: String = "movie", provider: String = "Netflix") = Pick(
         title = title, meta = "", overview = "Uzak bir gezegende geçen, kum ve güç üzerine destansı bir hikâye.", backdrop = "/b$id.jpg",
         reason = "", trailer = "abcdefghijk", logo = "", imdb = 7.8, year = "2026", genres = listOf("Dram", "Macera"), runtime = 130,
-        poster = "/p$id.jpg", kind = kind, id = id, provider = provider, tagline = "Bir slogan.", where = listOf(provider)
+        poster = "/p$id.jpg", kind = kind, id = 2_000_000_000 + id, provider = provider, tagline = "Bir slogan.", where = listOf(provider)
     )
     private val films by lazy { listOf(film("Kum Gezegeni", 1), film("Atom", 2), film("Tetikçi", 3), film("Pembe", 4, provider = "Disney Plus"), film("Örümcek", 5), film("Kimya", 6, "tv"), film("Kasaba", 7, "tv")) }
 
@@ -63,6 +65,8 @@ class ReadableTest {
     }
 
     @After fun back() {
+        DetailActivity.episodeSource = null
+        DetailActivity.factsSource = null
         ShadowChoreographer.setPaused(false)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
         Net.onlyHosts = null
@@ -114,8 +118,11 @@ class ReadableTest {
             val seen = Rect()
             if (!t.getGlobalVisibleRect(seen) || seen.width() < 12 || seen.height() < 12) continue
             if (fading(t)) continue
+            read += t.text.toString()
             // The poster under the remote opens over its own card ([OpenPoster]).
             if (opening != null && generateSequence(t.parent) { it.parent }.any { it === opening }) continue
+            // Going by under the film page's strip with the film's name: gone there on purpose (DetailActivity.stickyTitle).
+            if (under(strip?.invoke(), t, seen)) continue
             // Only half on the screen: scrolled away.
             if (seen.height() < t.height * t.scaleY * 0.6f) continue
             // The words themselves, not the empty rest of their box.
@@ -137,6 +144,14 @@ class ReadableTest {
         System.getenv("READABLE_SHOT")?.takeIf { it.isNotEmpty() && found.size > before }?.let { d -> File(d, "$looked.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }; println("READABLE resim $looked $page [$on]") }
         last?.recycle()
         last = picture
+    }
+
+    /** The film page's strip, while a film page is walked. */
+    private var strip: (() -> View?)? = null
+    private fun under(s: View?, t: View, seen: Rect): Boolean {
+        val r = Rect()
+        if (s == null || alpha(s) < 0.9f || !s.getGlobalVisibleRect(r) || generateSequence(t) { it.parent as? View }.any { it === s }) return false
+        return seen.top < r.bottom - 2
     }
 
     private var last: Bitmap? = null
@@ -203,6 +218,25 @@ class ReadableTest {
         }
     }
 
+    /** A series' page as on the TV, down to its cast: episodes without pictures, an ended series, and what goes by under the strip. */
+    @Test fun seriesPage() {
+        DetailActivity.episodeSource = { (1..13).map { e -> MediaEpisode("tt9:1:$e", "Bölüm adı $e", 1, e, released = "2024-01-%02d".format(e + 9), runtime = 45) } }
+        DetailActivity.factsSource = { SeriesRhythm.Facts(status = "Ended") }
+        DetailActivity::class.java.getDeclaredField("siblings").apply { isAccessible = true }.set(null, emptyList<Pick>())
+        filmPage(Pick.from(films[5].toJson().put("cast", JSONArray(listOf("Johnny Ray", "Emma Taylor", "Jack Dale", "Vera Bell").map { JSONObject().put("name", it).put("role", "").put("photo", "") }))
+            .put("similar", JSONArray(films.take(5).map { it.toJson() })))!!)
+        assertTrue("the episodes' numbers and the note were looked at: $read", listOf("11", "Dizi final yaptı").all { it in read })
+        report(20)
+    }
+
+    private fun filmPage(p: Pick) {
+        page("Film sayfası ${p.title}", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)) { a ->
+            val f = DetailActivity::class.java.getDeclaredField("stuck").apply { isAccessible = true }
+            strip = if (System.getenv("NO_STRIP") == null) ({ f.get(a) as View? }) else null
+        }
+        strip = null
+    }
+
     /** Ayarlar: its board, then each of its pages with the remote on each line. */
     @Test fun settings() {
         ActivityScenario.launch(SettingsActivity::class.java).use { s ->
@@ -243,7 +277,7 @@ class ReadableTest {
         page("Kurulum", SetupActivity::class.java)
         page("Kişi", PersonActivity::class.java, Intent(app, PersonActivity::class.java).putExtra("name", "Zendaya"))
         DetailActivity::class.java.getDeclaredField("siblings").apply { isAccessible = true }.set(null, emptyList<Pick>())
-        for (p in listOf(films[0], films[5])) page("Film sayfası ${p.title}", DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true))
+        for (p in listOf(films[0], films[5])) filmPage(p)
         report(150)
     }
 
