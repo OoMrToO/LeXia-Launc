@@ -3,7 +3,7 @@ package tv.lexia.launcher
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** "Kararsız görünüyorsun" offers three different films: the same one from two lists counts once. */
+/** "Karar veremedin mi?" offers three different films: the same one from two lists counts once. */
 class UndecidedTest {
     private fun film(title: String, back: String, id: Int, year: String = "2026") = Pick(
         title = title, meta = "", overview = "", backdrop = back, reason = "", trailer = "", logo = "",
@@ -18,4 +18,21 @@ class UndecidedTest {
         val remake = film("Odyssey", "/e.jpg", 1003, year = "1997")
         assertEquals(listOf("/a.jpg", "/d.jpg", "/e.jpg"), MainActivity.oneEach(listOf(listem, today, noId, other, remake)).map { it.backdrop })
     }
+
+    private fun many(n: Int, from: Int = 1) = (from until from + n).map { film("Film $it", "/$it.jpg", it) }
+
+    /** No film comes twice in the threes that follow each other, and one that is not of the usual kind says so. */
+    @Test fun theNextThreeAreOthers() {
+        val near = many(8)
+        val far = near[5]
+        val threes = OfferActivity.threes(near, listOf(far), setOf(near[1].key))
+        val all = threes.flatten().map { it.film.key }
+        assertEquals(all.distinct(), all)
+        assertEquals(listOf(3, 3), threes.map { it.size })
+        assertEquals(listOf("Zevkine en yakın", "Listende bekliyor", "Alıştığından farklı"), threes[0].map { it.why })
+        assertEquals(far.key, threes[0][2].film.key)
+    }
+
+    /** Too few films: nothing is offered. */
+    @Test fun twoFilmsAreNoChoice() = assertEquals(0, OfferActivity.threes(many(2), emptyList(), emptySet()).size)
 }

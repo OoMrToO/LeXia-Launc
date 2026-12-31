@@ -533,6 +533,13 @@ private val FOREIGN = listOf("NETFLIX", "DISNEY", "PRIME VIDEO", "MUBI", "DISCOV
 internal class Heading(ctx: Context) : TextView(ctx) {
     private val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = C.LIME }
 
+    override fun setText(words: CharSequence?, type: BufferType?) {
+        if (words == null || !words.endsWith("?")) return super.setText(words, type)
+        val said = android.text.SpannableString(words)
+        said.setSpan(android.text.style.ForegroundColorSpan(C.LIME), words.length - 1, words.length, 0)
+        super.setText(said, type)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val room = Math.round(textSize * 0.24f)
         if (paddingRight != room) setPadding(paddingLeft, paddingTop, room, paddingBottom)
@@ -542,7 +549,8 @@ internal class Heading(ctx: Context) : TextView(ctx) {
     override fun onDraw(canvas: android.graphics.Canvas) {
         super.onDraw(canvas)
         val lines = layout ?: return
-        if (text.isNullOrEmpty()) return
+        // A question has its own mark, in lime ([setText]).
+        if (text.isNullOrEmpty() || text.endsWith("?")) return
         val last = lines.lineCount - 1
         val r = textSize * 0.082f
         canvas.drawCircle(totalPaddingLeft + lines.getLineRight(last) + r * 1.35f, totalPaddingTop + lines.getLineBaseline(last) - r, r, dot)

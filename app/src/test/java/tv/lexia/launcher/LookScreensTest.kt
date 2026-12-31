@@ -149,6 +149,11 @@ class LookScreensTest {
         }
         CinemaNightActivity::class.java.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, films)
         shot(CinemaNightActivity::class.java, "sinema-gecesi-yeni", 1500)
+        OfferActivity.pending = OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim",
+            OfferActivity.threes(films, listOf(films[2]), setOf(films[1].key)), undecided = true, rest = films)
+        shot(OfferActivity::class.java, "karar", 700)
+        OfferActivity.pending = OfferActivity.news("Netflix'te", films, AppEntry("x", "x", "Netflix", android.content.pm.ActivityInfo(), true), "Netflix'i aç", appFirst = true)
+        shot(OfferActivity::class.java, "platform-yeni", 1500)
     }
 
     private fun stream(provider: String, name: String, title: String) = Stream(

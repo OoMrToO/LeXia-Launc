@@ -2151,43 +2151,44 @@ class MainActivity : Activity(), Leave.Page {
     private val undecidedCheck = Runnable { maybeUndecided() }
     private var undecidedShownAt = 0L
 
+    /** Nothing else is on the home screen, and it is in front. */
+    private fun mayAskUndecided() =
+        !isFinishing && inFront && !idle && menu == null && updateWall == null && morning == null && hasWindowFocus() && Taste.undecided()
+
     /**
      * Five minutes of looking at pages and trailers and nothing played: three films to choose from,
-     * two that fit the owner best and one out of the bubble. Once an evening (six hours).
+     * two that fit the owner best and one out of the bubble ([OfferActivity]). Once an evening (six hours).
+     * They are chosen, and their pictures fetched, off the main thread; the page opens when all is there.
      */
     private fun maybeUndecided() {
-        if (!Taste.undecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
-        // Left unanswered, LeXia waits longer before asking again (6 h, 12 h, a day… up to a week).
-        if (!Taste.mayNudge(this, "undecided", 6 * 60 * 60 * 1000L)) return
-        if (idle || menu != null || updateWall != null || morning != null || !hasWindowFocus()) return
-        val taste = Taste.cached(this)
-        val tired = Taste.fatigue(this)
-        // One film once: Listem's copy and the day's list's may carry different pictures (their key),
-        // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
-        val pool = oneEach(prefs.watchlist + allPicks)
-            .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isDone(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
-            .filter { p -> p.genres.none { it in taste.disliked } }
-        if (pool.size < 3) return
-        val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
-        val other = Taste.outside(pool, taste).firstOrNull { o -> oneEach(best.take(2) + o).size == 3 }
-        val three = if (other != null) best.take(2) + other else best.take(3)
-        undecidedShownAt = System.currentTimeMillis()
-        // The taste notes are written off the main thread: this opens on a key press.
+        if (!mayAskUndecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
         val app = applicationContext
-        val keys = three.map { it.key }
-        val exploreKey = other?.key
-        Perf.later("undecided-notes") {
-            Taste.nudged(app, "undecided")
-            keys.forEach { Taste.offered(app, it) }
-            if (exploreKey != null) Taste.exploreShown(app, exploreKey)
-        }
-        val rows = three.map { p ->
-            val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genreWords(1).ifEmpty { null }, p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
-            p.title to (if (p === other) "Alıştığından farklı · " else "") + bits.joinToString(" · ")
-        }
-        Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden birini deneyebilirsin", icon = R.drawable.ic_film) { i ->
-            Taste.nudgeUsed(this, "undecided")
-            three.getOrNull(i)?.let { openDetail(it, null, null) }
+        val listem = prefs.watchlist
+        val films = listem + allPicks
+        val skip = skipNow
+        val wide = resources.displayMetrics.widthPixels
+        Perf.fetch("undecided") {
+            // Left unanswered, LeXia waits longer before asking again (6 h, 12 h, a day… up to a week).
+            if (!Taste.mayNudge(app, "undecided", 6 * 60 * 60 * 1000L)) return@fetch
+            val taste = Taste.cached(app)
+            val tired = Taste.fatigue(app)
+            // One film once: Listem's copy and the day's list's may carry different pictures (their key),
+            // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
+            val pool = oneEach(films)
+                .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skip && !playback.isDone(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
+                .filter { p -> p.genres.none { it in taste.disliked } }
+            val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
+            val threes = OfferActivity.threes(best, Taste.outside(pool, taste), listem.map { it.key }.toSet())
+            val first = threes.firstOrNull() ?: return@fetch
+            OfferActivity.ready(first, wide)
+            runOnUiThread {
+                // Something else was begun meanwhile: not now.
+                if (!mayAskUndecided()) return@runOnUiThread
+                undecidedShownAt = System.currentTimeMillis()
+                Perf.later("undecided-asked") { Taste.nudged(app, "undecided") }
+                idleOff()
+                OfferActivity.open(this, OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim", threes, undecided = true, rest = pool))
+            }
         }
     }
 
@@ -3545,23 +3546,15 @@ class MainActivity : Activity(), Leave.Page {
         val (name, films) = appNews[app.key] ?: return launch(app)
         val today = prefs.pickDate
         prefs.platformSeen = prefs.platformSeen.filterNot { it.endsWith("|$name") }.toSet() + "$today|$name"
-        val rows = listOf(TrailerActivity.accusative(name) + " aç" to "") +
-            films.map { it.title to (if (it.isSeries) "Dizi" else "Film") + (if (it.imdb > 0) String.format(tr, "  ·  IMDb %.1f", it.imdb) else "") }
-        val done = {
-            handler.post {
-                appNews = appNews.filterValues { it.first != name }
-                refreshDock()
-            }
+        handler.post {
+            appNews = appNews.filterValues { it.first != name }
+            refreshDock()
         }
-        Dialogs.list(this, "${TrailerActivity.locative(name)} yeni", rows,
-            subtitle = "Bir yapıma bas, sayfası açılsın; ya da doğrudan uygulamaya geç.", icon = R.drawable.ic_tv,
-            cancel = { done() }) { i ->
-            done()
-            if (i == 0) launch(app) else openDetail(films[i - 1], null, null)
-        }
+        // The remote on the app itself: that is what was pressed.
+        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films, app, TrailerActivity.accusative(name) + " aç", appFirst = true))
     }
 
-    /** From the bell's "Netflix: 4 yeni yapım": all of them in a list; one film opens its page straight away. */
+    /** From the bell's "Netflix: 4 yeni yapım": all of them on their posters; one film opens its page straight away. */
     private fun showPlatformNews(name: String, films: List<Pick>) {
         if (films.size == 1) {
             openDetail(films.first(), null, null)
@@ -3571,14 +3564,7 @@ class MainActivity : Activity(), Leave.Page {
             val app = Apps.forPlatform(this, name)
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                val head = if (app != null) listOf(TrailerActivity.accusative(name) + " aç" to "") else emptyList()
-                val rows = head + films.map {
-                    it.title to (if (it.isSeries) "Dizi" else "Film") + (if (it.imdb > 0) String.format(tr, "  ·  IMDb %.1f", it.imdb) else "")
-                }
-                Dialogs.list(this, "${TrailerActivity.locative(name)} yeni", rows,
-                    subtitle = "Bir yapıma bas, sayfası açılsın.", icon = R.drawable.ic_tv) { i ->
-                    if (app != null && i == 0) launch(app) else openDetail(films[i - head.size], null, null)
-                }
+                OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films, app, TrailerActivity.accusative(name) + " aç", appFirst = false))
             }
         }.start()
     }
