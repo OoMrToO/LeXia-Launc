@@ -8,10 +8,15 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,6 +35,14 @@ import java.time.Duration
 class ExploreFilterTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
+    /** TMDB has nothing: on GitHub, where there is a key, it answered, and its real films came after the test's own. */
+    @Before fun alone() {
+        Net.together = Net.Together { addInterceptor { c ->
+            Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(404).message("").body("".toResponseBody()).build()
+        } }
+    }
+    @After fun restore() { Net.together = Net.Together() }
+
     private fun film(n: Int) = Pick(title = "Film $n", meta = "", overview = "", backdrop = "", reason = "", trailer = "", logo = "",
         imdb = 9.0 - n * 0.05, year = "2020", genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", kind = "movie", id = 5000 + n, where = listOf("Netflix"))
 
@@ -45,7 +58,7 @@ class ExploreFilterTest {
         val a = c.get()
         val until = System.currentTimeMillis() + 20_000
         while (lines(a).isEmpty() && System.currentTimeMillis() < until) { Thread.sleep(5); idle(1) }
-        // TMDB cannot be reached here: its answer (nothing) is waited for, so each look below is at a page that stands.
+        // TMDB is asked where there is a key: its answer (nothing, [alone]) is waited for, so each look below is at a page that stands.
         while (field(a, "tmdbBusy").get(a) == true && System.currentTimeMillis() < until) { Thread.sleep(5); idle(1) }
         return a
     }
