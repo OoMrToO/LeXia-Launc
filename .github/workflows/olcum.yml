@@ -7,7 +7,8 @@ on:
     paths: ["scripts/olcum/**", ".github/workflows/olcum.yml"]
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 concurrency:
   group: olcum
@@ -30,6 +31,8 @@ jobs:
           . scripts/olcum/surum.env
           gh release download latest -p "app-$SURUM.apk" -O app.apk
           ls -la app.apk
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mapping-$SURUM" --jq '.artifacts[0].id' > id
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(cat id)/zip" > m.zip && unzip -qo m.zip && ls -la mapping.txt || true
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -44,9 +47,14 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
           script: bash scripts/olcum/olc.sh
-      - uses: actions/upload-artifact@v4
+      - name: Results
         if: always()
-        with:
-          name: olcum
-          path: out
-          retention-days: 2
+        run: |
+          python3 scripts/olcum/iz.py || true
+          mkdir -p olcum-sonuc && rm -rf olcum-sonuc/*
+          cp out/*.txt out/*.mem olcum-sonuc/ || true
+          for f in out/*.png; do convert "$f" -resize 960x -quality 60 "olcum-sonuc/$(basename "${f%.png}").jpg" || true; done
+          cp out/open.xml olcum-sonuc/ || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f olcum-sonuc && git commit -qm "Geçici: ölçüm sonucu" && git pull -q --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
