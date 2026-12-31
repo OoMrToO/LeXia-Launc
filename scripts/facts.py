@@ -112,7 +112,12 @@ def tidy(text, story=False):
 
 
 # Slips in TMDB's Turkish stories, found by a dictionary over the whole list (31 Aralık). Only words that are never right.
-SLIPS = [(re.compile(r"(?<!\w)" + wrong), right) for wrong, right in (
+def _capital(word):
+    return {"i": "İ", "ı": "I"}.get(word[0], word[0].upper()) + word[1:]
+
+
+# (At a sentence's beginning too: "Herşey bir gecede değişir", 31 Aralık.)
+SLIPS = [(re.compile(rf"(?<!\w)[{wrong[0]}{_capital(wrong)[0]}]{wrong[1:]}"), right) for wrong, right in (
     (r"arağmen\b", "rağmen"), (r"itirafte\b", "itirafta"), (r"istibarat", "istihbarat"), (r"hoşgeldin", "hoş geldin"),
     (r"canayakın", "cana yakın"), (r"birgün\b", "bir gün"), (r"birşey", "bir şey"), (r"herşey", "her şey"), (r"hiçbirşey", "hiçbir şey"),
     (r"yanısıra\b", "yanı sıra"), (r"farkede", "fark ede"), (r"farketti", "fark etti"), (r"farketm", "fark etm"),
@@ -128,7 +133,7 @@ def prose(text, story=False):
     written. A word of three small letters stands before the full stop: "Ph.D" and "S.W.A.T" are left."""
     text = re.sub(r"\s+([,;!?.])(?=\s|$)", r"\1", tidy(text, story))
     for wrong, right in SLIPS:
-        text = wrong.sub(right, text)
+        text = wrong.sub(lambda m: _capital(right) if m[0][0].isupper() else right, text)
     text = APART.sub("", text)
     return re.sub(r"(?<=[a-zçğıöşü]{3})([.!?])(?=[A-ZÇĞİÖŞÜ](?:[a-zçğıöşü]|\.\s))", r"\1 ", text)
 

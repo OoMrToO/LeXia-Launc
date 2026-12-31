@@ -179,6 +179,11 @@ class PolishTest(unittest.TestCase):
         self.assertEqual("Geri dönüyor", facts.tidy("Geri dönüyor"))
         self.assertEqual("", facts.tidy("", story=True))
 
+    def test_slips_at_a_sentences_beginning(self):
+        self.assertEqual(facts.prose("Herşey bir gecede değişir. Birgün, süpriz bir misafir gelir."),
+                         "Her şey bir gecede değişir. Bir gün, sürpriz bir misafir gelir.")
+        self.assertEqual(facts.prose("İtirafte bulunur. Şavaş biter. Ünvanını alır."), "İtirafta bulunur. Savaş biter. Unvanını alır.")
+
     def test_slips_of_the_pen(self):
         """31 Aralık (the user: "yazım hatası var mı"), the day's own stories: Direniş, Just Mercy, Devrim Arabaları."""
         for wrong, right in (
