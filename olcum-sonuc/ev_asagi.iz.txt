@@ -1,0 +1,100 @@
+## ev_asagi.trace: süre 18054 ms, ana iş parçacığı meşgul 17582 ms (97%)
+İş parçacıklarının işlemci süresi (ms): main=519, Thread-45=132, Thread-46=26, OkHttp image.tmdb.org=22, lexia-streailer=12, Thread-43=8, ThreadPoolForeg=5, Chrome_ProcessLauncherThread=5, Thread-48=4, queued-work-looper=3, Thread-52=3, GoogleApiHandler=1, Thread-41=1, PlatformServiceBridgeHandlerThread=0, FinalizerDaemon=0, HeapTaskDaemon=0, FinalizerWatchdogDaemon=0, ReferenceQueueDaemon=0, ConnectivityThread=0, OkHttp ConnectionPool=0, Okio Watchdog=0, Okio Watchdog=0
+En uzun işler:
+- 2070 ms (işlemci 55) @ 4513
+  2064 android.view.Choreographer$CallbackRecord.run
+    1774 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    261 J.N.Mhc_M_H$
+- 1603 ms (işlemci 29) @ 11187
+  1599 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1339 ms (işlemci 21) @ 14624
+  1321 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1291 ms (işlemci 42) @ 2243
+  1194 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1254 ms (işlemci 23) @ 13364
+  1250 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1069 ms (işlemci 30) @ 6833
+  934 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 890 ms (işlemci 15) @ 9309
+  845 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 859 ms (işlemci 40) @ 7906
+  782 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 554 ms (işlemci 9) @ 12794
+  546 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 510 ms (işlemci 14) @ 16139
+  506 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 496 ms (işlemci 10) @ 3946
+  478 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 476 ms (işlemci 23) @ 1365
+  416 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 474 ms (işlemci 7) @ 16840
+  474 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 416 ms (işlemci 5) @ 10770
+  416 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+Uygulamanın kendi yöntemleri (toplam ms):
+      137  tv.lexia.launcher.Shade.onDraw|melt
+       49  tv.lexia.launcher.Sound.play|on
+       49  tv.lexia.launcher.Hall$$ExternalSyntheticLambda0.tv.lexia.launcher.Prefs.getNavSound|tv.lexia.launcher.Sound.attach$lambda$0|r7.Hall$$ExternalSyntheticLambda0.onGlobalFocusChanged
+       18  tv.lexia.launcher.HeroWeb.release
+       18  tv.lexia.launcher.HomePeek$$ExternalSyntheticLambda10.tv.lexia.launcher.HomePeek.filmNow$lambda$0|r7.HomePeek$$ExternalSyntheticLambda10.invoke|tv.lexia.launcher.HomePeek.queueTrailer
+       14  com.nuvio.tv.ui.screens.player.LeXiaPlayerUiKt$$ExternalSyntheticLambda132.invoke
+       14  tv.lexia.launcher.Words$$ExternalSyntheticLambda3.tv.lexia.launcher.Words.write$lambda$0|tv.lexia.launcher.Words.over$lambda$0|tv.lexia.launcher.Words.now$default
+        8  tv.lexia.launcher.Prefs.bool|getShowPicks
+        8  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda0.tv.lexia.launcher.MainActivity.barWake$lambda$0|r7.MainActivity$$ExternalSyntheticLambda0.run|tv.lexia.launcher.MainActivity.topBar$lambda$11
+        8  tv.lexia.launcher.Behind.read
+        8  tv.lexia.launcher.Behind.film|none|put$default
+        8  tv.lexia.launcher.HomePeek.picture
+        5  tv.lexia.launcher.Glass.tv.lexia.launcher.TrailerActivity$Companion.locative|r7.Glass.locative
+        5  tv.lexia.launcher.HomePeek$$ExternalSyntheticLambda15.tv.lexia.launcher.HomePeek.platform$lambda$0$1|r7.HomePeek$$ExternalSyntheticLambda15.invoke|tv.lexia.launcher.LogoName.name
+        4  tv.lexia.launcher.HomeLook.story$rows
+        4  tv.lexia.launcher.HomeLook.story$default|story
+        2  tv.lexia.launcher.Hall$Light$move$1.step
+        2  tv.lexia.launcher.Motion$$ExternalSyntheticLambda0.tv.lexia.launcher.Motion.frame|tv.lexia.launcher.Motion.tick$lambda$0|tv.lexia.launcher.Motion$Moving.getLive
+        1  tv.lexia.launcher.Ui.hbox
+        1  tv.lexia.launcher.HomeLook.imdb
+        1  tv.lexia.launcher.BitmapCache$lru$1.sizeOf
+        1  tv.lexia.launcher.Img.keep$app_fullRelease|biggerThan
+        1  tv.lexia.launcher.Img$$ExternalSyntheticLambda18.tv.lexia.launcher.Img.load$lambda$3|r7.Img$$ExternalSyntheticLambda18.run|tv.lexia.launcher.Img.load$lambda$3$5
+        1  tv.lexia.launcher.Hall$Light.draw|channel
+Yalnız kendisi (ms):
+    16521  android.graphics.HardwareRenderer.nSyncAndDrawFrame
+      821  J.N.Mhc_M_H$
+      149  android.os.MessageQueue.nativePollOnce
+      131  tv.lexia.launcher.Shade.onDraw|melt
+       59  android.util.Log.println_native
+       49  android.media.SoundPool._play
+       47  android.os.Parcel.nativeFreeBuffer
+       41  android.os.BinderProxy.transactNative
+       36  J.N.MQGusfGb
+       16  android.view.DisplayEventReceiver.nativeScheduleVsync
+       16  J.N.MqVX7tnS
+       12  android.view.ViewGroup.isChildrenDrawingOrderEnabled
+       11  android.view.FocusFinder$FocusSorter.sort
+        8  android.os.Trace.traceEnd
+        8  android.app.SharedPreferencesImpl.getBoolean
+        8  java.lang.Thread.nativeCreate
+        7  java.lang.String.getChars
+        7  android.os.ThreadLocalWorkSource.restore
+        6  android.view.View.getRootView
+        6  android.view.View.updateDisplayListIfDirty
+        6  java.util.Arrays.fill
+        5  kotlin.text.StringsKt__StringsJVMKt.endsWith
+        5  android.view.View.isLayoutRequested
+        4  android.widget.TextView.getHyphenationFrequency
+        4  android.content.res.Configuration.compareTo
+        4  android.os.LocaleList.get
+        4  android.view.ViewGroup.addFocusables
+        4  java.lang.ref.Reference.getReferent
+        4  java.lang.ThreadLocal$ThreadLocalMap.getEntryAfterMiss
+        3  android.content.res.TypedArray.getDrawableForDensity
+        3  android.view.ViewRootImpl.performDraw
+        2  java.lang.ThreadLocal.get
+        2  android.view.View.isHardwareAccelerated
+        2  android.view.View.invalidateDrawable
+        2  android.os.Looper.showSlowLog
+        2  android.graphics.RenderNode.setAlpha
+        2  java.lang.StringBuilder.append
+        2  android.animation.AnimationHandler.doAnimationFrame
+        2  org.chromium.ui.base.ViewAndroidDelegate.getContainerView
+        1  java.lang.Integer.getChars
+

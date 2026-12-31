@@ -1,0 +1,148 @@
+## acilis2.trace: süre 13502 ms, ana iş parçacığı meşgul 12835 ms (95%)
+İş parçacıklarının işlemci süresi (ms): main=1247, lexia-fetch-2=514, Thread-5=372, lexia-img-2=322, lexia-img-1=264, lexia-later-2=264, lexia-img-4=263, lexia-img-5=242, lexia-img-3=232, lexia-img-6=221, lexia-pickfile=122, lexia-later-1=106, Thread-11=88, Thread-13=61, Thread-6=59, ThreadPoolForeg=27, Thread-12=27, ThreadPoolForeg=26, OkHttp image.tmdb.org=25, SharedPreferencesImpl-load=18, Chrome_InProcGpuThread=18, lexia-streailer=17
+En uzun işler:
+- 1462 ms (işlemci 27) @ 4201
+  1458 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1226 ms (işlemci 20) @ 11539
+  1183 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 987 ms (işlemci 442) @ 1474
+  979 android.os.Handler.handleCallback
+    451 tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda261.tv.lexia.launcher.MainActivity.usePicks$lambda$0$18|r7.MainActivity$$ExternalSyntheticLambda261.run|tv.lexia.launcher.BitmapCache.putAll
+      184 tv.lexia.launcher.MainActivity.refreshPlatformNew|refreshPlatforms|refreshPlatformNew$lambda$4
+        128 tv.lexia.launcher.MainActivity.fillPosters|fillPosters$lambda$1$0
+          123 tv.lexia.launcher.RowFill.fill|stands
+            123 tv.lexia.launcher.MainActivity.addMoneyTag|posterCard|posterCard$lambda$0
+      148 tv.lexia.launcher.MainActivity.refreshTop|refreshSpecial
+    226 tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda137.tv.lexia.launcher.MainActivity.loadWeather$lambda$0$1|r7.MainActivity$$ExternalSyntheticLambda137.run|tv.lexia.launcher.Prefs.getAmbience
+      222 tv.lexia.launcher.MainActivity.moodPick|moodPick$lambda$1|access$applyGenres
+        203 java.util.TimSort.sort
+          140 tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda224.androidx.compose.foundation.gestures.ScrollingLogic.performScrollForOverscroll$lambda$0|r7.MainActivity$$ExternalSyntheticLambda224.invoke|androidx.compose.ui.geometry.Offset.unbox-impl
+            139 tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda167.tv.lexia.launcher.SearchActivity.search$lambda$0$7|r7.MainActivity$$ExternalSyntheticLambda167.invoke|tv.lexia.launcher.MainActivity.moodPick$lambda$1
+              136 tv.lexia.launcher.Taste$Profile.fit|tooLong
+    158 android.view.ViewRootImpl.performTraversals
+    125 tv.lexia.launcher.MainActivity$nightTick$1.run
+      125 tv.lexia.launcher.MainActivity.applyGenres|heroPool|heroPool$daily
+- 933 ms (işlemci 6) @ 7849
+  793 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 857 ms (işlemci 109) @ 614
+  759 android.view.ViewRootImpl.performTraversals
+    635 android.view.ViewRootImpl.performDraw
+      441 android.graphics.HardwareRenderer.nSetStopped
+      194 android.view.ViewRootImpl.draw
+- 612 ms (işlemci 183) @ 0
+  612 android.app.ActivityThread$H.handleMessage
+    455 android.app.ActivityThread.handleBindApplication
+      287 tv.lexia.launcher.App.onCreate|onCreate$lambda$1|onCreate$lambda$0
+        176 java.lang.Object.wait
+        74 tv.lexia.launcher.Prefs.getOwnLooks
+          74 java.lang.Object.wait
+      92 android.app.LoadedApk.createOrUpdateClassLoaderLocked
+    157 android.app.servertransaction.TransactionExecutor.execute
+      80 android.app.ActivityThread.handleResumeActivity
+      74 android.app.ActivityThread.handleLaunchActivity
+- 540 ms (işlemci 31) @ 2757
+  477 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 516 ms (işlemci 17) @ 10705
+  515 android.os.Handler.handleCallback
+    428 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    67 java.nio.Buffer.checkIndex
+- 471 ms (işlemci 4) @ 6272
+  471 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 468 ms (işlemci 6) @ 6832
+  468 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 455 ms (işlemci 9) @ 3596
+  452 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 395 ms (işlemci 4) @ 8783
+  376 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 277 ms (işlemci 5) @ 10421
+  272 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 270 ms (işlemci 6) @ 5857
+  270 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+Uygulamanın kendi yöntemleri (toplam ms):
+      451  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda261.tv.lexia.launcher.MainActivity.usePicks$lambda$0$18|r7.MainActivity$$ExternalSyntheticLambda261.run|tv.lexia.launcher.BitmapCache.putAll
+      338  tv.lexia.launcher.MainActivity.moodPick|moodPick$lambda$1|access$applyGenres
+      295  tv.lexia.launcher.Taste$Profile.fit|tooLong
+      290  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda224.androidx.compose.foundation.gestures.ScrollingLogic.performScrollForOverscroll$lambda$0|r7.MainActivity$$ExternalSyntheticLambda224.invoke|androidx.compose.ui.geometry.Offset.unbox-impl
+      287  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda167.tv.lexia.launcher.SearchActivity.search$lambda$0$7|r7.MainActivity$$ExternalSyntheticLambda167.invoke|tv.lexia.launcher.MainActivity.moodPick$lambda$1
+      287  tv.lexia.launcher.App.onCreate|onCreate$lambda$1|onCreate$lambda$0
+      247  tv.lexia.launcher.MainActivity.fillPosters|fillPosters$lambda$1$0
+      226  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda137.tv.lexia.launcher.MainActivity.loadWeather$lambda$0$1|r7.MainActivity$$ExternalSyntheticLambda137.run|tv.lexia.launcher.Prefs.getAmbience
+      205  tv.lexia.launcher.RowFill.fill|stands
+      190  tv.lexia.launcher.MainActivity.addMoneyTag|posterCard|posterCard$lambda$0
+      184  tv.lexia.launcher.MainActivity.refreshPlatformNew|refreshPlatforms|refreshPlatformNew$lambda$4
+      174  tv.lexia.launcher.MainActivity.refreshForYou|maybeStartSetup|refreshForYou$lambda$6
+      173  tv.lexia.launcher.MainActivity.applyGenres|heroPool|heroPool$daily
+      159  tv.lexia.launcher.MainActivity$nightTick$1.run
+      148  tv.lexia.launcher.MainActivity.refreshTop|refreshSpecial
+      148  tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda8.tv.lexia.launcher.HeroTrailer.begin$lambda$0$0|tv.lexia.launcher.HeroTrailer.begin$default|tv.lexia.launcher.HeroTrailer.play
+      145  tv.lexia.launcher.HeroWeb$Companion$$ExternalSyntheticLambda1.tv.lexia.launcher.HeroWeb$Companion.warm$lambda$0$0
+      129  tv.lexia.launcher.HeroWeb.ensure
+      100  tv.lexia.launcher.Fx.decorate
+       85  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
+       82  tv.lexia.launcher.DetailActivity$renderSeasons$4$1.invoke
+       78  tv.lexia.launcher.Glass$$ExternalSyntheticLambda1.tv.lexia.launcher.SettingsActivity.readSources$lambda$0|r7.Glass$$ExternalSyntheticLambda1.run|tv.lexia.launcher.NuvioRepositoryInfo.getScrapers
+       74  tv.lexia.launcher.MainActivity.refreshGenreRows|rowOn$default|refreshGenreRows$lambda$11
+       74  tv.lexia.launcher.Prefs.getOwnLooks
+       74  tv.lexia.launcher.Shade.onDraw|melt
+       67  tv.lexia.launcher.MainActivity.onResume|onResume$lambda$1|showLastCrash
+       66  tv.lexia.launcher.MainActivity.onCreate|onCreate$lambda$0$3|onCreate$lambda$6
+       63  tv.lexia.launcher.Ui.text|build$default
+       57  tv.lexia.launcher.MainActivity.episodeBadge
+       53  tv.lexia.launcher.MainActivity.useFilmColor
+       53  tv.lexia.launcher.MainActivity.reveal|reveal$default|remoteChanged
+       53  tv.lexia.launcher.MainActivity.showBackdrop|showBackdrop$lambda$0
+       53  tv.lexia.launcher.MediaPlaybackStore.prefix
+       52  tv.lexia.launcher.Shade$Round.getWhole$app_fullRelease
+       48  tv.lexia.launcher.CinemaNightActivity$$ExternalSyntheticLambda21.tv.lexia.launcher.YerliTv.refresh$lambda$1$0|r7.CinemaNightActivity$$ExternalSyntheticLambda21.run|tv.lexia.launcher.YerliTv.logoOf
+       47  tv.lexia.launcher.MainActivity.faceOf
+       43  tv.lexia.launcher.Glass.tv.lexia.launcher.Shade$Companion.ramp|tv.lexia.launcher.Shade$Companion.access$ramp
+       42  tv.lexia.launcher.MainActivity.emptyListCard|refreshShelf|shelfCardInner
+       40  tv.lexia.launcher.Shade$Round$$ExternalSyntheticLambda0.tv.lexia.launcher.Shade$Round.whole_delegate$lambda$0
+       39  tv.lexia.launcher.MainActivity.fillPlainRows|fillPlainRows$lambda$0|fillPlainRows$of
+       36  tv.lexia.launcher.MainActivity.updateGreeting|smartLine|weatherWord
+       35  tv.lexia.launcher.Ui$Outline.onDraw
+       35  tv.lexia.launcher.Ui.build|getTextScale
+       33  tv.lexia.launcher.Episodes.daysUntil
+       33  tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda157.tv.lexia.launcher.PlatformMonthActivity$Companion.tally$lambda$3|r7.MainActivity$$ExternalSyntheticLambda157.invoke|tv.lexia.launcher.PlatformMonthActivity.platformChip$lambda$0
+Yalnız kendisi (ms):
+     9188  android.graphics.HardwareRenderer.nSyncAndDrawFrame
+      533  android.graphics.HardwareRenderer.nSetStopped
+      405  android.os.MessageQueue.nativePollOnce
+      291  J.N.Mhc_M_H$
+      252  java.lang.Object.wait
+      233  android.graphics.HardwareRenderer.nPause
+      151  android.os.BinderProxy.transactNative
+      102  android.graphics.RenderNode.nCreate
+       90  kotlin.jvm.internal.Intrinsics.checkNotNullParameter
+       78  android.util.Log.println_native
+       67  java.nio.Buffer.checkIndex
+       58  android.provider.Settings$ContentProviderHolder.getProvider
+       55  java.util.ArrayList.iterator
+       54  android.view.ThreadedRenderer.updateRootDisplayList
+       53  com.android.internal.os.ClassLoaderFactory.createClassloaderNamespace
+       49  java.util.ArrayList$Itr.hasNext
+       44  android.graphics.Bitmap.nativeRecycle
+       44  android.view.ViewGroup.dispatchDraw
+       40  java.util.ArrayList.add
+       38  android.graphics.Paint.nGetTextAdvances
+       38  java.lang.Thread.nativeCreate
+       35  android.graphics.Path.nOp
+       32  android.view.View.getParent
+       31  java.lang.String.toCharArray
+       29  dalvik.system.DexFile.openDexFileNative
+       27  android.content.res.AssetManager.nativeOpenXmlAsset
+       27  java.util.LinkedHashMap.afterNodeInsertion
+       27  android.view.ViewGroup.isChildrenDrawingOrderEnabled
+       27  android.content.res.StringBlock.nativeGetString
+       27  J.N.M1Y_XVCN
+       26  android.content.res.AssetManager.nativeApplyStyle
+       24  kotlin.text.StringsKt___StringsKt.take
+       24  java.lang.Double.doubleValue
+       24  kotlin.ranges.RangesKt___RangesKt.coerceIn
+       21  android.view.View.hasUnhandledKeyListener
+       20  java.util.ArrayList$Itr.next
+       19  android.view.View.drawAutofilledHighlight
+       18  java.util.Formatter$Flags.contains
+       18  tv.lexia.launcher.Shade.onDraw|melt
+       18  tv.lexia.launcher.Img.queue
+

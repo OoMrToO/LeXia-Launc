@@ -1,0 +1,97 @@
+## kesfet_sekme.trace: süre 25503 ms, ana iş parçacığı meşgul 24636 ms (97%)
+İş parçacıklarının işlemci süresi (ms): main=939, Thread-316=75, Thread-315=3, Chrome_IOThread=0, ThreadPoolForeg=0, FinalizerDaemon=0, HeapTaskDaemon=0, FinalizerWatchdogDaemon=0, ReferenceQueueDaemon=0, queued-work-looper=0, ConnectivityThread=0, OkHttp ConnectionPool=0, Okio Watchdog=0, Okio Watchdog=0, OkHttp image.tmdb.org=0, OkHttp TaskRunner=0, OkHttp api.themoviedb.org=0, OkHttp streailer.elfhosted.com=0, Chrome_ProcessLauncherThread=0, GoogleApiHandler=0, PlatformServiceBridgeHandlerThread=0, pool-3-thread-1=0
+En uzun işler:
+- 1607 ms (işlemci 50) @ 2834
+  1544 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1552 ms (işlemci 44) @ 23686
+  1493 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1320 ms (işlemci 44) @ 225
+  1277 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1106 ms (işlemci 46) @ 17983
+  1034 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1058 ms (işlemci 29) @ 8744
+  1058 android.view.Choreographer$CallbackRecord.run
+    904 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    152 J.N.Mhc_M_H$
+- 853 ms (işlemci 25) @ 10130
+  809 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 835 ms (işlemci 21) @ 19690
+  733 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 748 ms (işlemci 22) @ 14540
+  688 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 719 ms (işlemci 17) @ 17031
+  661 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 676 ms (işlemci 19) @ 2061
+  652 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 548 ms (işlemci 12) @ 19138
+  481 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 539 ms (işlemci 14) @ 10987
+  478 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 516 ms (işlemci 12) @ 8225
+  494 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 515 ms (işlemci 17) @ 22596
+  451 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+Uygulamanın kendi yöntemleri (toplam ms):
+       38  tv.lexia.launcher.Sound.play|on
+       38  tv.lexia.launcher.Hall$$ExternalSyntheticLambda0.tv.lexia.launcher.Prefs.getNavSound|tv.lexia.launcher.Sound.attach$lambda$0|r7.Hall$$ExternalSyntheticLambda0.onGlobalFocusChanged
+       35  tv.lexia.launcher.Hall.look|access$getPLAIN$cp|place
+       35  tv.lexia.launcher.Hall$$ExternalSyntheticLambda1.tv.lexia.launcher.OpenPoster.track|tv.lexia.launcher.OpenPoster.follow$lambda$0|r7.Hall$$ExternalSyntheticLambda1.onPreDraw
+        8  tv.lexia.launcher.Press$Wrap.dispatchKeyEvent
+        8  tv.lexia.launcher.PageSaver$Heard.dispatchKeyEvent
+        6  tv.lexia.launcher.ExploreActivity.dispatchKeyEvent|onCreate$lambda$5|onCreate
+        5  tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda8.tv.lexia.launcher.HeroTrailer.begin$lambda$0$0|tv.lexia.launcher.HeroTrailer.begin$default|tv.lexia.launcher.HeroTrailer.play
+        4  tv.lexia.launcher.Fx.drift
+        4  tv.lexia.launcher.Press.leaves
+        4  tv.lexia.launcher.Press.rowOf|endsRow
+        3  com.nuvio.tv.ui.screens.player.LeXiaPlayerUiKt$$ExternalSyntheticLambda132.invoke
+        3  tv.lexia.launcher.Words$$ExternalSyntheticLambda3.tv.lexia.launcher.Words.write$lambda$0|tv.lexia.launcher.Words.over$lambda$0|tv.lexia.launcher.Words.now$default
+        2  tv.lexia.launcher.Fx.edgeNudge
+        2  tv.lexia.launcher.Press.atRowsEnd|sideways
+        2  tv.lexia.launcher.HomeLook.story$rows
+        2  tv.lexia.launcher.HomeLook.story$default|story
+        2  tv.lexia.launcher.ExploreStage.tell
+        1  tv.lexia.launcher.Glass.tv.lexia.launcher.HeroWeb$Companion.fit|tv.lexia.launcher.HeroWeb$Companion.access$fit
+        1  tv.lexia.launcher.ExploreStage.showFeatured|markDots
+        1  tv.lexia.launcher.ExploreStage$$ExternalSyntheticLambda2.tv.lexia.launcher.ExploreStage.followFocus$lambda$0|r7.ExploreStage$$ExternalSyntheticLambda2.run|tv.lexia.launcher.ExploreStage.startTrailer
+Yalnız kendisi (ms):
+    22787  android.graphics.HardwareRenderer.nSyncAndDrawFrame
+     1914  J.N.Mhc_M_H$
+      450  android.os.MessageQueue.nativePollOnce
+       72  android.util.Log.println_native
+       35  tv.lexia.launcher.Hall.look|access$getPLAIN$cp|place
+       34  android.media.SoundPool._play
+       30  J.N.MTXp4fn_
+       23  android.os.BinderProxy.transactNative
+       10  android.view.DisplayEventReceiver.nativeScheduleVsync
+        7  java.util.Objects.requireNonNull
+        7  android.view.View.draw
+        7  org.chromium.content.browser.webcontents.WebContentsObserverProxy.titleWasSet
+        6  java.lang.ref.Reference.get
+        6  android.view.InputEventReceiver.nativeFinishInputEvent
+        6  android.graphics.BaseRecordingCanvas.nDrawRoundRect
+        5  android.view.View.setScaleX
+        5  android.view.ViewGroup.isChildrenDrawingOrderEnabled
+        5  android.view.ViewGroup.onDescendantInvalidated
+        5  java.lang.ref.Reference.getReferent
+        4  android.view.ViewRootImpl$TraversalRunnable.run
+        4  java.lang.ThreadLocal$ThreadLocalMap.set
+        4  android.animation.Keyframe.valueWasSetOnStart
+        4  android.view.ViewRootImpl$ImeInputStage.onFinishedInputEvent
+        4  android.util.Pools$SimplePool.release
+        4  android.graphics.BaseRecordingCanvas.nDrawColor
+        4  android.view.ViewRootImpl.doTraversal
+        4  org.chromium.android_webview.AwContents.t
+        3  android.animation.PropertyValuesHolder$FloatPropertyValuesHolder.calculateValue
+        3  android.view.Choreographer$CallbackQueue.addCallbackLocked
+        3  org.chromium.android_webview.AwContents.postInvalidateOnAnimation
+        3  android.graphics.BaseRecordingCanvas.nDrawText
+        2  android.view.Choreographer.doCallbacks
+        2  android.view.InputEventSender.nativeSendKeyEvent
+        2  java.lang.Class.getName
+        2  android.view.View.getDrawingRect
+        2  java.lang.ref.SoftReference.get
+        2  android.util.Pools$SynchronizedPool.acquire
+        2  android.view.View.isLayoutRtl
+        2  android.graphics.FrameInfo.markInputHandlingStart
+        2  java.util.TimSort.countRunAndMakeAscending
+

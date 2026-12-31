@@ -1,0 +1,82 @@
+## ev_bos.trace: süre 9949 ms, ana iş parçacığı meşgul 9175 ms (92%)
+İş parçacıklarının işlemci süresi (ms): main=293, FinalizerDaemon=0, HeapTaskDaemon=0, FinalizerWatchdogDaemon=0, ReferenceQueueDaemon=0, queued-work-looper=0, ConnectivityThread=0, OkHttp ConnectionPool=0, Okio Watchdog=0, Okio Watchdog=0, OkHttp image.tmdb.org=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp api.themoviedb.org=0, OkHttp streailer.elfhosted.com=0, OkHttp TaskRunner=0, Chrome_ProcessLauncherThread=0, GoogleApiHandler=0, PlatformServiceBridgeHandlerThread=0, lexia-fetch-2=0
+En uzun işler:
+- 1159 ms (işlemci 32) @ 1279
+  1158 android.view.Choreographer$CallbackRecord.run
+    992 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    166 J.N.Mhc_M_H$
+- 1059 ms (işlemci 26) @ 8326
+  990 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 1018 ms (işlemci 24) @ 3199
+  1018 android.view.Choreographer$CallbackRecord.run
+    884 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    132 J.N.Mhc_M_H$
+- 866 ms (işlemci 20) @ 5891
+  844 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 758 ms (işlemci 14) @ 4647
+  687 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 504 ms (işlemci 14) @ 16
+  465 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 457 ms (işlemci 15) @ 5433
+  434 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 444 ms (işlemci 12) @ 2692
+  430 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 422 ms (işlemci 10) @ 4224
+  422 android.view.Choreographer$CallbackRecord.run
+    333 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    88 J.N.Mhc_M_H$
+- 411 ms (işlemci 12) @ 7147
+  400 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 379 ms (işlemci 12) @ 6759
+  372 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 329 ms (işlemci 12) @ 948
+  329 android.view.Choreographer$CallbackRecord.run
+    251 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+    77 J.N.Mhc_M_H$
+- 302 ms (işlemci 10) @ 7863
+  287 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+- 193 ms (işlemci 6) @ 7670
+  174 android.graphics.HardwareRenderer.nSyncAndDrawFrame
+Uygulamanın kendi yöntemleri (toplam ms):
+Yalnız kendisi (ms):
+     8819  android.graphics.HardwareRenderer.nSyncAndDrawFrame
+      827  J.N.Mhc_M_H$
+      224  android.os.MessageQueue.nativePollOnce
+       16  android.util.Log.println_native
+       10  java.lang.ref.Reference.get
+        9  android.view.DisplayEventReceiver.nativeScheduleVsync
+        7  java.lang.ThreadLocal$ThreadLocalMap.set
+        6  android.content.res.Resources.getDisplayAdjustments
+        5  android.view.ImeFocusController.onTraversal
+        4  android.graphics.HardwareRenderer.nNotifyFramePending
+        3  java.lang.StringBuilder.append
+        3  android.view.ViewRootImpl.pokeDrawLockIfNeeded
+        2  android.os.Trace.traceEnd
+        2  android.animation.Keyframe.getFraction
+        2  android.view.Display.getDisplayAdjustments
+        1  android.animation.PropertyValuesHolder$FloatPropertyValuesHolder.calculateValue
+        1  android.view.ViewRootImpl.doTraversal
+        1  org.chromium.android_webview.AwContents.postInvalidateOnAnimation
+        1  android.os.LocaleList.size
+        1  android.view.Choreographer$CallbackQueue.extractDueCallbacksLocked
+        1  android.view.ViewGroup.dispatchGetDisplayList
+        1  android.view.View.getAnimation
+        0  android.graphics.HardwareRenderer.syncAndDrawFrame
+        0  android.view.ThreadedRenderer.draw
+        0  android.view.ViewRootImpl.draw
+        0  android.view.ViewRootImpl.performDraw
+        0  android.view.ViewRootImpl.performTraversals
+        0  android.view.ViewRootImpl$TraversalRunnable.run
+        0  android.view.Choreographer$CallbackRecord.run
+        0  android.view.Choreographer.doCallbacks
+        0  android.view.Choreographer.doFrame
+        0  android.view.Choreographer$FrameDisplayEventReceiver.run
+        0  android.os.Handler.handleCallback
+        0  android.os.Handler.dispatchMessage
+        0  android.os.MessageQueue.next
+        0  android.view.DisplayEventReceiver.scheduleVsync
+        0  android.view.Choreographer.scheduleVsyncLocked
+        0  android.view.Choreographer.scheduleFrameLocked
+        0  android.view.Choreographer.postCallbackDelayedInternal
+        0  android.view.Choreographer.postCallbackDelayed
+

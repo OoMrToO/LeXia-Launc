@@ -1,26 +1,687 @@
-## open.log
-  toplam 2668 ms, en uzun 1246 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 1899 ms, en uzun 1099 ms: android.app.ActivityThread$H m=159
-  toplam 1096 ms, en uzun 1096 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda261.tv.lexia.launcher.MainActivity.usePicks$lambda$0$18|r7.MainActivity$$ExternalSyntheticLambda261.run|tv.lexia.launcher.BitmapCache.putAll
-  toplam 292 ms, en uzun 292 ms: android.app.ActivityThread$H m=110
-  toplam 286 ms, en uzun 286 ms: com.android.providers.settings.SettingsProvider$SettingsRegistry$MyHandler m=1
-  toplam 189 ms, en uzun 189 ms: tv.lexia.launcher.CinemaNightActivity$$ExternalSyntheticLambda21.tv.lexia.launcher.YerliTv.refresh$lambda$1$0|r7.CinemaNightActivity$$ExternalSyntheticLambda21.run|tv.lexia.launcher.YerliTv.logoOf
-  toplam 155 ms, en uzun 155 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
-  toplam 147 ms, en uzun 147 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
-  toplam 140 ms, en uzun 140 ms: android.view.accessibility.-$$Lambda$AccessibilityManager$1$o7fCplskH9NlBwJvkl6NoZ0L_BA.run
-  toplam 102 ms, en uzun 102 ms: tv.lexia.launcher.LookActivity$$ExternalSyntheticLambda1.tv.lexia.launcher.WatchHistoryActivity.card$lambda$6$0|r7.LookActivity$$ExternalSyntheticLambda1.run|tv.lexia.launcher.TrailerWatch.refresh$lambda$1
-  toplam 43 ms, en uzun 43 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda262.tv.lexia.launcher.MainActivity.fetchBackdrop$lambda$1$0|tv.lexia.launcher.MainActivity.usePicks$lambda$0$19
-  toplam 28 ms, en uzun 28 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda0.tv.lexia.launcher.MainActivity.barWake$lambda$0|r7.MainActivity$$ExternalSyntheticLambda0.run|tv.lexia.launcher.MainActivity.topBar$lambda$11
-  toplam 24 ms, en uzun 24 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda137.tv.lexia.launcher.MainActivity.loadWeather$lambda$0$1|r7.MainActivity$$ExternalSyntheticLambda137.run|tv.lexia.launcher.Prefs.getAmbience
-  12-31 04:13:22.994  5044  5044 I Choreographer: Skipped 54 frames!  The application may be doing too much work on its main thread.
-  12-31 04:13:24.240  5044  5173 I OpenGLRenderer: Davey! duration=2118ms; Flags=1, IntendedVsync=54701139373, Vsync=55601139337, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=55601848463, AnimationStart
-  12-31 04:13:24.272  5044  5044 I Choreographer: Skipped 75 frames!  The application may be doing too much work on its main thread.
-  12-31 04:13:25.418  5044  5173 I OpenGLRenderer: Davey! duration=2407ms; Flags=1, IntendedVsync=55617607755, Vsync=56867607705, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=56879825367, AnimationStart
-  12-31 04:13:25.457  5044  5044 I Choreographer: Skipped 70 frames!  The application may be doing too much work on its main thread.
-  12-31 04:13:25.553  5044  5173 I OpenGLRenderer: Davey! duration=1275ms; Flags=1, IntendedVsync=56883702165, Vsync=58050368785, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=58064790179, AnimationStart
-  12-31 04:13:25.617   509   556 I ActivityTaskManager: Displayed tv.lexia.launcher/.SetupActivity: +4s458ms
-  12-31 04:13:26.655  5044  5173 I OpenGLRenderer: Davey! duration=1183ms; Flags=0, IntendedVsync=58067096088, Vsync=58167096084, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=58168209581, AnimationStart
-  12-31 04:13:26.656  5044  5044 I Choreographer: Skipped 63 frames!  The application may be doing too much work on its main thread.
-  12-31 04:13:26.895  5044  5173 I OpenGLRenderer: Davey! duration=1204ms; Flags=0, IntendedVsync=58200426972, Vsync=59250426930, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=59264565876, AnimationStart
-  12-31 04:13:27.863  5044  5044 I Choreographer: Skipped 64 frames!  The application may be doing too much work on its main thread.
+## ev_asagi.gfx
+  Total frames rendered: 296
+  Janky frames: 296 (100.00%)
+  50th percentile: 121ms
+  90th percentile: 150ms
+  95th percentile: 200ms
+  99th percentile: 300ms
+  Number Missed Vsync: 265
+  Number High input latency: 1
+  Number Slow UI thread: 189
+  son 120 karede ana iş parçacığı: ortanca 56, %90 76, en çok 120 ms; 16 ms üstü 119
+
+## ev_bos.gfx
+  Total frames rendered: 132
+  Janky frames: 132 (100.00%)
+  50th percentile: 109ms
+  90th percentile: 150ms
+  95th percentile: 150ms
+  99th percentile: 300ms
+  Number Missed Vsync: 126
+  Number High input latency: 0
+  Number Slow UI thread: 89
+  son 120 karede ana iş parçacığı: ortanca 56, %90 79, en çok 275 ms; 16 ms üstü 117
+
+## ev_film.gfx
+  Total frames rendered: 223
+  Janky frames: 223 (100.00%)
+  50th percentile: 85ms
+  90th percentile: 200ms
+  95th percentile: 250ms
+  99th percentile: 300ms
+  Number Missed Vsync: 193
+  Number High input latency: 0
+  Number Slow UI thread: 123
+  son 97 karede ana iş parçacığı: ortanca 77, %90 98, en çok 190 ms; 16 ms üstü 84
+
+## ev_hizli.gfx
+  Total frames rendered: 23
+  Janky frames: 23 (100.00%)
+  50th percentile: 150ms
+  90th percentile: 150ms
+  95th percentile: 150ms
+  99th percentile: 150ms
+  Number Missed Vsync: 21
+  Number High input latency: 0
+  Number Slow UI thread: 13
+  son 23 karede ana iş parçacığı: ortanca 79, %90 91, en çok 98 ms; 16 ms üstü 22
+
+## ev_saga.gfx
+  Total frames rendered: 349
+  Janky frames: 349 (100.00%)
+  50th percentile: 150ms
+  90th percentile: 150ms
+  95th percentile: 200ms
+  99th percentile: 200ms
+  Number Missed Vsync: 338
+  Number High input latency: 1
+  Number Slow UI thread: 189
+  son 120 karede ana iş parçacığı: ortanca 78, %90 94, en çok 112 ms; 16 ms üstü 119
+
+## kesfet.gfx
+  Total frames rendered: 519
+  Janky frames: 519 (100.00%)
+  50th percentile: 121ms
+  90th percentile: 150ms
+  95th percentile: 150ms
+  99th percentile: 300ms
+  Number Missed Vsync: 508
+  Number High input latency: 0
+  Number Slow UI thread: 337
+  son 120 karede ana iş parçacığı: ortanca 52, %90 71, en çok 244 ms; 16 ms üstü 119
+
+## kesfet_sekme.gfx
+  Total frames rendered: 586
+  Janky frames: 586 (100.00%)
+  50th percentile: 89ms
+  90th percentile: 117ms
+  95th percentile: 129ms
+  99th percentile: 150ms
+  Number Missed Vsync: 561
+  Number High input latency: 0
+  Number Slow UI thread: 372
+  son 120 karede ana iş parçacığı: ortanca 47, %90 58, en çok 76 ms; 16 ms üstü 119
+
+## sayfalar.gfx
+  Total frames rendered: 211
+  Janky frames: 210 (99.53%)
+  50th percentile: 93ms
+  90th percentile: 150ms
+  95th percentile: 200ms
+  99th percentile: 300ms
+  Number Missed Vsync: 174
+  Number High input latency: 3
+  Number Slow UI thread: 120
+  son 22 karede ana iş parçacığı: ortanca 63, %90 100, en çok 148 ms; 16 ms üstü 17
+
+## acilis.log
+  toplam 23945 ms, en uzun 1413 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 923 ms, en uzun 923 ms: android.app.ActivityThread$H m=110
+  toplam 764 ms, en uzun 764 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda261.tv.lexia.launcher.MainActivity.usePicks$lambda$0$18|r7.MainActivity$$ExternalSyntheticLambda261.run|tv.lexia.launcher.BitmapCache.putAll
+  toplam 755 ms, en uzun 755 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda8.tv.lexia.launcher.HeroTrailer.begin$lambda$0$0|tv.lexia.launcher.HeroTrailer.begin$default|tv.lexia.launcher.HeroTrailer.play
+  toplam 476 ms, en uzun 74 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda18.tv.lexia.launcher.Img.load$lambda$3|r7.Img$$ExternalSyntheticLambda18.run|tv.lexia.launcher.Img.load$lambda$3$5
+  toplam 398 ms, en uzun 160 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda0.tv.lexia.launcher.MainActivity.barWake$lambda$0|r7.MainActivity$$ExternalSyntheticLambda0.run|tv.lexia.launcher.MainActivity.topBar$lambda$11
+  toplam 298 ms, en uzun 298 ms: android.app.ActivityThread$H m=159
+  toplam 265 ms, en uzun 164 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
+  toplam 208 ms, en uzun 208 ms: tv.lexia.launcher.Glass$$ExternalSyntheticLambda1.tv.lexia.launcher.SettingsActivity.readSources$lambda$0|r7.Glass$$ExternalSyntheticLambda1.run|tv.lexia.launcher.NuvioRepositoryInfo.getScrapers
+  toplam 192 ms, en uzun 192 ms: tv.lexia.launcher.CinemaNightActivity$$ExternalSyntheticLambda21.tv.lexia.launcher.YerliTv.refresh$lambda$1$0|r7.CinemaNightActivity$$ExternalSyntheticLambda21.run|tv.lexia.launcher.YerliTv.logoOf
+  toplam 124 ms, en uzun 124 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda262.tv.lexia.launcher.MainActivity.fetchBackdrop$lambda$1$0|tv.lexia.launcher.MainActivity.usePicks$lambda$0$19
+  toplam 115 ms, en uzun 58 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
+  toplam 107 ms, en uzun 107 ms: tv.lexia.launcher.LookActivity$$ExternalSyntheticLambda1.tv.lexia.launcher.WatchHistoryActivity.card$lambda$6$0|r7.LookActivity$$ExternalSyntheticLambda1.run|tv.lexia.launcher.TrailerWatch.refresh$lambda$1
+  toplam 89 ms, en uzun 89 ms: tv.lexia.launcher.TrailerActivity$$ExternalSyntheticLambda27.tv.lexia.launcher.WatchHistoryActivity.tellMonth$lambda$0|r7.TrailerActivity$$ExternalSyntheticLambda27.run|tv.lexia.launcher.Updater.check$lambda$0$0
+  toplam 80 ms, en uzun 80 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda137.tv.lexia.launcher.MainActivity.loadWeather$lambda$0$1|r7.MainActivity$$ExternalSyntheticLambda137.run|tv.lexia.launcher.Prefs.getAmbience
+  toplam 56 ms, en uzun 23 ms: androidx.media3.common.util.Util$$ExternalSyntheticLambda3.run
+  toplam 48 ms, en uzun 48 ms: android.view.ViewRootImpl$4.run
+  toplam 29 ms, en uzun 29 ms: android.view.ViewRootImpl$ViewRootHandler m=31
+  toplam 26 ms, en uzun 17 ms: Cs m=10
+  toplam 18 ms, en uzun 9 ms: tv.lexia.launcher.Img$look$1.run
+  toplam 16 ms, en uzun 16 ms: androidx.emoji2.text.EmojiCompatInitializer$LoadEmojiCompatRunnable.run
+  toplam 12 ms, en uzun 12 ms: android.app.LoadedApk$ServiceDispatcher$RunConnection.run
+  12-31 04:16:36.788   507   550 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:37.440  4250  4250 I Choreographer: Skipped 53 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:38.850  4250  4411 I OpenGLRenderer: Davey! duration=2294ms; Flags=1, IntendedVsync=37867452776, Vsync=38750786074, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=38753640142, AnimationStart
+  12-31 04:16:38.911  4250  4250 I Choreographer: Skipped 87 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:39.254   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.MainActivity: +3s65ms
+  12-31 04:16:40.018  4250  4411 I OpenGLRenderer: Davey! duration=2560ms; Flags=0, IntendedVsync=38767401062, Vsync=40217401004, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=40224872071, AnimationStart
+  12-31 04:16:40.146  4250  4250 I Choreographer: Skipped 51 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:40.383  4250  4411 I OpenGLRenderer: Davey! duration=940ms; Flags=0, IntendedVsync=40600658235, Vsync=41450658201, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=41459712308, AnimationStart=
+  12-31 04:16:41.097  4250  4250 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:43.485  4250  4250 I Choreographer: Skipped 46 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:44.260  4250  4411 I OpenGLRenderer: Davey! duration=1556ms; Flags=0, IntendedVsync=44017193442, Vsync=44783860078, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=44798671879, AnimationStart
+  12-31 04:16:45.295  4250  4411 I OpenGLRenderer: Davey! duration=821ms; Flags=0, IntendedVsync=45783923073, Vsync=46117256393, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=46130948513, AnimationStart=
+  12-31 04:16:53.986  4250  4250 I Choreographer: Skipped 49 frames!  The application may be doing too much work on its main thread.
+  12-31 04:16:54.102  4250  4411 I OpenGLRenderer: Davey! duration=947ms; Flags=0, IntendedVsync=54467103539, Vsync=55283770173, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=55299146813, AnimationStart=
+
+## ev_asagi.log
+  toplam 24165 ms, en uzun 240 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 28 ms, en uzun 17 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda3.tv.lexia.launcher.Words.write$lambda$0|tv.lexia.launcher.Words.over$lambda$0|tv.lexia.launcher.Words.now$default
+  toplam 15 ms, en uzun 15 ms: android.app.ActivityThread$H m=127
+  toplam 11 ms, en uzun 11 ms: androidx.compose.ui.platform.AndroidComposeView$resendMotionEventRunnable$1.androidx.core.widget.AutoScrollHelper$ScrollAnimationRunnable.run|androidx.core.widget.AutoScrollHelper$ClampedScroller.start|androidx.core.widget.AutoScrollHelper$ClampedScroller.isFinished
+  12-31 04:18:00.070  6461  6461 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:00.130  6461  6461 I AndroidRuntime: Using default boot image
+  12-31 04:18:00.130  6461  6461 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:00.781  6461  6461 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:00.977  6461  6461 D AndroidRuntime: Shutting down VM
+  12-31 04:18:02.006  6478  6478 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:02.009  6478  6478 I AndroidRuntime: Using default boot image
+  12-31 04:18:02.009  6478  6478 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:02.082  6478  6478 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:02.268  6478  6478 D AndroidRuntime: Shutting down VM
+  12-31 04:18:03.255  6498  6498 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:03.256  6498  6498 I AndroidRuntime: Using default boot image
+  12-31 04:18:03.256  6498  6498 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:03.364  6498  6498 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:03.584  6498  6498 D AndroidRuntime: Shutting down VM
+  12-31 04:18:04.560  6513  6513 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:04.561  6513  6513 I AndroidRuntime: Using default boot image
+  12-31 04:18:04.561  6513  6513 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:04.663  6513  6513 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:04.940  6513  6513 D AndroidRuntime: Shutting down VM
+  12-31 04:18:05.880  6534  6534 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:05.881  6534  6534 I AndroidRuntime: Using default boot image
+  12-31 04:18:05.881  6534  6534 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:05.956  6534  6534 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:06.299  6534  6534 D AndroidRuntime: Shutting down VM
+  12-31 04:18:07.227  6553  6553 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:07.228  6553  6553 I AndroidRuntime: Using default boot image
+  12-31 04:18:07.228  6553  6553 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:07.304  6553  6553 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:07.506  6553  6553 D AndroidRuntime: Shutting down VM
+  12-31 04:18:08.478  6570  6570 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:08.486  6570  6570 I AndroidRuntime: Using default boot image
+  12-31 04:18:08.486  6570  6570 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:08.534  6570  6570 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:08.781  6570  6570 D AndroidRuntime: Shutting down VM
+  12-31 04:18:09.869  6587  6587 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:09.871  6587  6587 I AndroidRuntime: Using default boot image
+  12-31 04:18:09.871  6587  6587 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:09.950  6587  6587 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:10.147  6587  6587 D AndroidRuntime: Shutting down VM
+  12-31 04:18:11.248  6604  6604 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:11.251  6604  6604 I AndroidRuntime: Using default boot image
+  12-31 04:18:11.251  6604  6604 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:11.440  6604  6604 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:11.467  6604  6604 D AndroidRuntime: Shutting down VM
+  12-31 04:18:12.520  6620  6620 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:12.525  6620  6620 I AndroidRuntime: Using default boot image
+  12-31 04:18:12.525  6620  6620 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:12.698  6620  6620 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:12.956  6620  6620 D AndroidRuntime: Shutting down VM
+  12-31 04:18:13.980  6639  6639 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:13.986  6639  6639 I AndroidRuntime: Using default boot image
+  12-31 04:18:13.989  6639  6639 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:14.092  6639  6639 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:14.154  6639  6639 D AndroidRuntime: Shutting down VM
+  12-31 04:18:15.110  6655  6655 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:15.114  6655  6655 I AndroidRuntime: Using default boot image
+  12-31 04:18:15.114  6655  6655 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:15.190  6655  6655 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:15.271  6655  6655 D AndroidRuntime: Shutting down VM
+  12-31 04:18:16.467  6671  6671 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:16.468  6671  6671 I AndroidRuntime: Using default boot image
+  12-31 04:18:16.468  6671  6671 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:16.750  6671  6671 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:16.979  6671  6671 D AndroidRuntime: Shutting down VM
+  12-31 04:18:18.012  6686  6686 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:18.016  6686  6686 I AndroidRuntime: Using default boot image
+  12-31 04:18:18.019  6686  6686 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:18.089  6686  6686 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:18.278  6686  6686 D AndroidRuntime: Shutting down VM
+
+## ev_bos.log
+  toplam 11816 ms, en uzun 277 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 56 ms, en uzun 56 ms: Cs m=1
+  toplam 9 ms, en uzun 9 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda262.tv.lexia.launcher.MainActivity.fetchBackdrop$lambda$1$0|tv.lexia.launcher.MainActivity.usePicks$lambda$0$19
+
+## ev_film.log
+  toplam 13042 ms, en uzun 204 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 933 ms, en uzun 238 ms: android.app.ActivityThread$H m=159
+  toplam 150 ms, en uzun 90 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
+  toplam 89 ms, en uzun 89 ms: android.view.ViewRootImpl$4.run
+  toplam 64 ms, en uzun 48 ms: androidx.media3.common.util.Util$$ExternalSyntheticLambda3.run
+  toplam 62 ms, en uzun 62 ms: android.view.ViewRootImpl$ViewRootHandler m=31
+  toplam 38 ms, en uzun 38 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda18.tv.lexia.launcher.Img.load$lambda$3|r7.Img$$ExternalSyntheticLambda18.run|tv.lexia.launcher.Img.load$lambda$3$5
+  12-31 04:20:00.820  7976  7976 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:00.821  7976  7976 I AndroidRuntime: Using default boot image
+  12-31 04:20:00.821  7976  7976 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:00.854  7976  7976 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:00.860  7976  7976 D AndroidRuntime: Shutting down VM
+  12-31 04:20:02.037   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.DetailActivity: +675ms
+  12-31 04:20:04.835  8027  8027 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:04.836  8027  8027 I AndroidRuntime: Using default boot image
+  12-31 04:20:04.836  8027  8027 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:04.885  8027  8027 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:04.961  8027  8027 D AndroidRuntime: Shutting down VM
+  12-31 04:20:08.068  8046  8046 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:08.069  8046  8046 I AndroidRuntime: Using default boot image
+  12-31 04:20:08.069  8046  8046 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:08.105  8046  8046 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:08.113  8046  8046 D AndroidRuntime: Shutting down VM
+  12-31 04:20:09.234  8065  8065 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:09.236  8065  8065 I AndroidRuntime: Using default boot image
+  12-31 04:20:09.236  8065  8065 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:09.298  8065  8065 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:09.646  8065  8065 D AndroidRuntime: Shutting down VM
+  12-31 04:20:10.436   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.DetailActivity: +375ms
+  12-31 04:20:13.615  8097  8097 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:13.616  8097  8097 I AndroidRuntime: Using default boot image
+  12-31 04:20:13.616  8097  8097 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:13.652  8097  8097 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:13.667  8097  8097 D AndroidRuntime: Shutting down VM
+  12-31 04:20:16.670  8114  8114 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:16.671  8114  8114 I AndroidRuntime: Using default boot image
+  12-31 04:20:16.671  8114  8114 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:16.709  8114  8114 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:16.717  8114  8114 D AndroidRuntime: Shutting down VM
+  12-31 04:20:17.789  8131  8131 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:17.791  8131  8131 I AndroidRuntime: Using default boot image
+  12-31 04:20:17.791  8131  8131 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:17.842  8131  8131 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:18.120  8131  8131 D AndroidRuntime: Shutting down VM
+  12-31 04:20:18.929   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.DetailActivity: +365ms
+  12-31 04:20:22.100  8161  8161 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:22.101  8161  8161 I AndroidRuntime: Using default boot image
+  12-31 04:20:22.101  8161  8161 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:22.136  8161  8161 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:22.151  8161  8161 D AndroidRuntime: Shutting down VM
+  12-31 04:20:25.135  8179  8179 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:20:25.136  8179  8179 I AndroidRuntime: Using default boot image
+  12-31 04:20:25.136  8179  8179 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:20:25.170  8179  8179 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:20:25.177  8179  8179 D AndroidRuntime: Shutting down VM
+
+## ev_hizli.log
+  toplam 4486 ms, en uzun 106 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 101 ms, en uzun 101 ms: android.app.ActivityThread$H m=127
+  12-31 04:19:47.314  7814  7814 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:47.315  7814  7814 I AndroidRuntime: Using default boot image
+  12-31 04:19:47.315  7814  7814 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:47.432  7814  7814 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:47.749  7814  7814 D AndroidRuntime: Shutting down VM
+  12-31 04:19:48.610  7830  7830 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:48.611  7830  7830 I AndroidRuntime: Using default boot image
+  12-31 04:19:48.611  7830  7830 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:48.659  7830  7830 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:48.929  7830  7830 D AndroidRuntime: Shutting down VM
+  12-31 04:19:51.807  7861  7861 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:51.808  7861  7861 I AndroidRuntime: Using default boot image
+  12-31 04:19:51.808  7861  7861 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:51.842  7861  7861 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:52.473  7861  7861 D AndroidRuntime: Shutting down VM
+
+## ev_saga.log
+  toplam 32909 ms, en uzun 248 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  12-31 04:18:48.800  7018  7018 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:48.801  7018  7018 I AndroidRuntime: Using default boot image
+  12-31 04:18:48.801  7018  7018 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:48.837  7018  7018 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:48.843  7018  7018 D AndroidRuntime: Shutting down VM
+  12-31 04:18:49.922  7037  7037 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:49.923  7037  7037 I AndroidRuntime: Using default boot image
+  12-31 04:18:49.923  7037  7037 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:49.990  7037  7037 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:50.293  7037  7037 D AndroidRuntime: Shutting down VM
+  12-31 04:18:51.139  7054  7054 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:51.140  7054  7054 I AndroidRuntime: Using default boot image
+  12-31 04:18:51.140  7054  7054 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:51.285  7054  7054 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:51.635  7054  7054 D AndroidRuntime: Shutting down VM
+  12-31 04:18:52.487  7071  7071 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:52.488  7071  7071 I AndroidRuntime: Using default boot image
+  12-31 04:18:52.488  7071  7071 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:52.557  7071  7071 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:52.986  7071  7071 D AndroidRuntime: Shutting down VM
+  12-31 04:18:53.818  7090  7090 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:53.819  7090  7090 I AndroidRuntime: Using default boot image
+  12-31 04:18:53.819  7090  7090 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:53.876  7090  7090 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:54.236  7090  7090 D AndroidRuntime: Shutting down VM
+  12-31 04:18:55.095  7107  7107 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:55.096  7107  7107 I AndroidRuntime: Using default boot image
+  12-31 04:18:55.096  7107  7107 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:55.160  7107  7107 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:55.480  7107  7107 D AndroidRuntime: Shutting down VM
+  12-31 04:18:56.284  7124  7124 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:56.285  7124  7124 I AndroidRuntime: Using default boot image
+  12-31 04:18:56.285  7124  7124 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:56.368  7124  7124 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:56.644  7124  7124 D AndroidRuntime: Shutting down VM
+  12-31 04:18:57.497  7141  7141 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:57.498  7141  7141 I AndroidRuntime: Using default boot image
+  12-31 04:18:57.498  7141  7141 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:57.564  7141  7141 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:57.950  7141  7141 D AndroidRuntime: Shutting down VM
+  12-31 04:18:58.756  7158  7158 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:58.757  7158  7158 I AndroidRuntime: Using default boot image
+  12-31 04:18:58.757  7158  7158 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:58.832  7158  7158 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:18:59.118  7158  7158 D AndroidRuntime: Shutting down VM
+  12-31 04:18:59.933  7175  7175 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:18:59.934  7175  7175 I AndroidRuntime: Using default boot image
+  12-31 04:18:59.934  7175  7175 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:18:59.993  7175  7175 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:00.301  7175  7175 D AndroidRuntime: Shutting down VM
+  12-31 04:19:01.146  7192  7192 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:01.147  7192  7192 I AndroidRuntime: Using default boot image
+  12-31 04:19:01.147  7192  7192 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:01.220  7192  7192 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:01.677  7192  7192 D AndroidRuntime: Shutting down VM
+  12-31 04:19:02.495  7217  7217 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:02.499  7217  7217 I AndroidRuntime: Using default boot image
+  12-31 04:19:02.499  7217  7217 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:02.586  7217  7217 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:02.964  7217  7217 D AndroidRuntime: Shutting down VM
+  12-31 04:19:03.805  7236  7236 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:03.806  7236  7236 I AndroidRuntime: Using default boot image
+  12-31 04:19:03.806  7236  7236 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:03.888  7236  7236 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:04.236  7236  7236 D AndroidRuntime: Shutting down VM
+  12-31 04:19:05.165  7254  7254 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:05.166  7254  7254 I AndroidRuntime: Using default boot image
+  12-31 04:19:05.166  7254  7254 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:05.224  7254  7254 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:05.549  7254  7254 D AndroidRuntime: Shutting down VM
+  12-31 04:19:06.424  7270  7270 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:06.425  7270  7270 I AndroidRuntime: Using default boot image
+  12-31 04:19:06.425  7270  7270 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:06.639  7270  7270 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:06.932  7270  7270 D AndroidRuntime: Shutting down VM
+  12-31 04:19:07.783  7286  7286 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:07.784  7286  7286 I AndroidRuntime: Using default boot image
+  12-31 04:19:07.784  7286  7286 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:07.829  7286  7286 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:08.131  7286  7286 D AndroidRuntime: Shutting down VM
+  12-31 04:19:09.015  7302  7302 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:09.021  7302  7302 I AndroidRuntime: Using default boot image
+  12-31 04:19:09.021  7302  7302 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:09.087  7302  7302 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:09.367  7302  7302 D AndroidRuntime: Shutting down VM
+  12-31 04:19:10.200  7318  7318 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:10.201  7318  7318 I AndroidRuntime: Using default boot image
+  12-31 04:19:10.201  7318  7318 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:10.339  7318  7318 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:10.596  7318  7318 D AndroidRuntime: Shutting down VM
+  12-31 04:19:11.480  7334  7334 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:11.481  7334  7334 I AndroidRuntime: Using default boot image
+  12-31 04:19:11.481  7334  7334 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:11.826  7334  7334 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:11.830  7334  7334 D AndroidRuntime: Shutting down VM
+  12-31 04:19:12.631  7350  7350 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:12.632  7350  7350 I AndroidRuntime: Using default boot image
+  12-31 04:19:12.632  7350  7350 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:12.831  7350  7350 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:13.180  7350  7350 D AndroidRuntime: Shutting down VM
+  12-31 04:19:14.010  7372  7372 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:14.012  7372  7372 I AndroidRuntime: Using default boot image
+  12-31 04:19:14.012  7372  7372 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:14.058  7372  7372 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:14.359  7372  7372 D AndroidRuntime: Shutting down VM
+  12-31 04:19:15.285  7388  7388 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:15.287  7388  7388 I AndroidRuntime: Using default boot image
+  12-31 04:19:15.287  7388  7388 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:15.413  7388  7388 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:15.666  7388  7388 D AndroidRuntime: Shutting down VM
+  12-31 04:19:16.520  7404  7404 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:16.522  7404  7404 I AndroidRuntime: Using default boot image
+  12-31 04:19:16.522  7404  7404 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:16.575  7404  7404 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:16.880  7404  7404 D AndroidRuntime: Shutting down VM
+  12-31 04:19:17.696  7420  7420 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:19:17.698  7420  7420 I AndroidRuntime: Using default boot image
+  12-31 04:19:17.698  7420  7420 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:19:17.751  7420  7420 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:19:18.044  7420  7420 D AndroidRuntime: Shutting down VM
+
+## kesfet.log
+  toplam 37368 ms, en uzun 796 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 92 ms, en uzun 62 ms: android.view.ViewRootImpl$ViewRootHandler m=13
+  toplam 41 ms, en uzun 13 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda3.tv.lexia.launcher.Words.write$lambda$0|tv.lexia.launcher.Words.over$lambda$0|tv.lexia.launcher.Words.now$default
+  toplam 28 ms, en uzun 18 ms: androidx.core.app.ActivityCompat$$ExternalSyntheticLambda0.run
+  toplam 18 ms, en uzun 10 ms: tv.lexia.launcher.ExploreStage$$ExternalSyntheticLambda2.tv.lexia.launcher.ExploreStage.followFocus$lambda$0|r7.ExploreStage$$ExternalSyntheticLambda2.run|tv.lexia.launcher.ExploreStage.startTrailer
+  12-31 04:21:07.921  8523  8523 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:07.934  8523  8523 I AndroidRuntime: Using default boot image
+  12-31 04:21:07.934  8523  8523 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:08.100  8523  8523 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:08.978  5802  5845 I OpenGLRenderer: Davey! duration=840ms; Flags=0, IntendedVsync=309433655226, Vsync=309466988558, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=309470448823, AnimationSta
+  12-31 04:21:08.983  5802  5802 I Choreographer: Skipped 47 frames!  The application may be doing too much work on its main thread.
+  12-31 04:21:08.985  8523  8523 D AndroidRuntime: Shutting down VM
+  12-31 04:21:09.315  5802  5845 I OpenGLRenderer: Davey! duration=1049ms; Flags=0, IntendedVsync=309500347530, Vsync=310283680832, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=310296686672, AnimationSt
+  12-31 04:21:09.939  8547  8547 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:09.941  8547  8547 I AndroidRuntime: Using default boot image
+  12-31 04:21:09.941  8547  8547 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:10.021  8547  8547 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:10.528  8547  8547 D AndroidRuntime: Shutting down VM
+  12-31 04:21:11.565  8564  8564 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:11.568  8564  8564 I AndroidRuntime: Using default boot image
+  12-31 04:21:11.568  8564  8564 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:11.639  8564  8564 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:11.869  8564  8564 D AndroidRuntime: Shutting down VM
+  12-31 04:21:12.929  8582  8582 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:12.933  8582  8582 I AndroidRuntime: Using default boot image
+  12-31 04:21:12.933  8582  8582 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:13.064  8582  8582 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:13.385  8582  8582 D AndroidRuntime: Shutting down VM
+  12-31 04:21:14.386  8602  8602 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:14.388  8602  8602 I AndroidRuntime: Using default boot image
+  12-31 04:21:14.388  8602  8602 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:14.478  8602  8602 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:14.742  8602  8602 D AndroidRuntime: Shutting down VM
+  12-31 04:21:15.739  8620  8620 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:15.743  8620  8620 I AndroidRuntime: Using default boot image
+  12-31 04:21:15.743  8620  8620 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:15.801  8620  8620 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:15.958  8620  8620 D AndroidRuntime: Shutting down VM
+  12-31 04:21:17.045  8636  8636 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:17.047  8636  8636 I AndroidRuntime: Using default boot image
+  12-31 04:21:17.047  8636  8636 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:17.125  8636  8636 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:17.339  8636  8636 D AndroidRuntime: Shutting down VM
+  12-31 04:21:18.338  8654  8654 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:18.340  8654  8654 I AndroidRuntime: Using default boot image
+  12-31 04:21:18.340  8654  8654 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:18.406  8654  8654 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:18.599  8654  8654 D AndroidRuntime: Shutting down VM
+  12-31 04:21:19.635  8675  8675 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:19.636  8675  8675 I AndroidRuntime: Using default boot image
+  12-31 04:21:19.636  8675  8675 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:19.715  8675  8675 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:19.931  8675  8675 D AndroidRuntime: Shutting down VM
+  12-31 04:21:20.858  8694  8694 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:20.859  8694  8694 I AndroidRuntime: Using default boot image
+  12-31 04:21:20.859  8694  8694 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:20.922  8694  8694 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:21.066  8694  8694 D AndroidRuntime: Shutting down VM
+  12-31 04:21:21.992  8712  8712 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:21.994  8712  8712 I AndroidRuntime: Using default boot image
+  12-31 04:21:21.994  8712  8712 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:22.075  8712  8712 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:22.294  8712  8712 D AndroidRuntime: Shutting down VM
+  12-31 04:21:23.175  8730  8730 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:23.178  8730  8730 I AndroidRuntime: Using default boot image
+  12-31 04:21:23.178  8730  8730 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:23.309  8730  8730 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:23.516  8730  8730 D AndroidRuntime: Shutting down VM
+  12-31 04:21:24.453  8748  8748 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:24.455  8748  8748 I AndroidRuntime: Using default boot image
+  12-31 04:21:24.455  8748  8748 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:24.517  8748  8748 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:24.817  8748  8748 D AndroidRuntime: Shutting down VM
+  12-31 04:21:25.795  8766  8766 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:25.796  8766  8766 I AndroidRuntime: Using default boot image
+  12-31 04:21:25.796  8766  8766 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:25.898  8766  8766 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:26.188  8766  8766 D AndroidRuntime: Shutting down VM
+  12-31 04:21:27.128  8784  8784 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:27.129  8784  8784 I AndroidRuntime: Using default boot image
+  12-31 04:21:27.129  8784  8784 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:27.210  8784  8784 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:27.470  8784  8784 D AndroidRuntime: Shutting down VM
+  12-31 04:21:28.368  8802  8802 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:28.371  8802  8802 I AndroidRuntime: Using default boot image
+  12-31 04:21:28.376  8802  8802 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:28.513  8802  8802 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:28.708  8802  8802 D AndroidRuntime: Shutting down VM
+  12-31 04:21:29.630  8820  8820 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:29.632  8820  8820 I AndroidRuntime: Using default boot image
+  12-31 04:21:29.632  8820  8820 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:29.730  8820  8820 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:30.011  8820  8820 D AndroidRuntime: Shutting down VM
+  12-31 04:21:31.056  8836  8836 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:31.098  8836  8836 I AndroidRuntime: Using default boot image
+  12-31 04:21:31.098  8836  8836 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:31.187  8836  8836 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:31.553  8836  8836 D AndroidRuntime: Shutting down VM
+  12-31 04:21:32.535  8853  8853 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:32.536  8853  8853 I AndroidRuntime: Using default boot image
+  12-31 04:21:32.536  8853  8853 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:32.623  8853  8853 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:32.835  8853  8853 D AndroidRuntime: Shutting down VM
+  12-31 04:21:33.852  8873  8873 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:33.853  8873  8873 I AndroidRuntime: Using default boot image
+  12-31 04:21:33.853  8873  8873 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:33.966  8873  8873 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:34.193  8873  8873 D AndroidRuntime: Shutting down VM
+  12-31 04:21:35.169  8891  8891 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:35.170  8891  8891 I AndroidRuntime: Using default boot image
+  12-31 04:21:35.170  8891  8891 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:35.268  8891  8891 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:35.533  8891  8891 D AndroidRuntime: Shutting down VM
+  12-31 04:21:36.572  8909  8909 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:36.575  8909  8909 I AndroidRuntime: Using default boot image
+  12-31 04:21:36.575  8909  8909 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:36.678  8909  8909 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:36.944  8909  8909 D AndroidRuntime: Shutting down VM
+  12-31 04:21:37.975  8927  8927 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:37.976  8927  8927 I AndroidRuntime: Using default boot image
+  12-31 04:21:37.976  8927  8927 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:38.026  8927  8927 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:38.445  8927  8927 D AndroidRuntime: Shutting down VM
+  12-31 04:21:39.463  8945  8945 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:21:39.464  8945  8945 I AndroidRuntime: Using default boot image
+  12-31 04:21:39.466  8945  8945 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:21:39.523  8945  8945 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:21:39.726  8945  8945 D AndroidRuntime: Shutting down VM
+
+## kesfet_sekme.log
+  toplam 31240 ms, en uzun 102 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 37 ms, en uzun 37 ms: android.app.ActivityThread$H m=127
+  toplam 9 ms, en uzun 9 ms: android.view.ViewRootImpl$ViewRootHandler m=13
+  toplam 8 ms, en uzun 8 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda8.tv.lexia.launcher.HeroTrailer.begin$lambda$0$0|tv.lexia.launcher.HeroTrailer.begin$default|tv.lexia.launcher.HeroTrailer.play
+  12-31 04:22:15.492  9403  9403 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:15.494  9403  9403 I AndroidRuntime: Using default boot image
+  12-31 04:22:15.494  9403  9403 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:15.599  9403  9403 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:15.734  9403  9403 D AndroidRuntime: Shutting down VM
+  12-31 04:22:16.510  9420  9420 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:16.512  9420  9420 I AndroidRuntime: Using default boot image
+  12-31 04:22:16.512  9420  9420 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:16.602  9420  9420 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:16.780  9420  9420 D AndroidRuntime: Shutting down VM
+  12-31 04:22:17.693  9435  9435 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:17.694  9435  9435 I AndroidRuntime: Using default boot image
+  12-31 04:22:17.694  9435  9435 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:17.836  9435  9435 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:18.085  9435  9435 D AndroidRuntime: Shutting down VM
+  12-31 04:22:18.794  9452  9452 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:18.796  9452  9452 I AndroidRuntime: Using default boot image
+  12-31 04:22:18.796  9452  9452 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:18.882  9452  9452 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:19.012  9452  9452 D AndroidRuntime: Shutting down VM
+  12-31 04:22:19.775  9467  9467 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:19.780  9467  9467 I AndroidRuntime: Using default boot image
+  12-31 04:22:19.780  9467  9467 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:19.901  9467  9467 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:20.021  9467  9467 D AndroidRuntime: Shutting down VM
+  12-31 04:22:20.792  9485  9485 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:20.797  9485  9485 I AndroidRuntime: Using default boot image
+  12-31 04:22:20.797  9485  9485 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:20.867  9485  9485 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:21.068  9485  9485 D AndroidRuntime: Shutting down VM
+  12-31 04:22:21.878  9501  9501 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:21.879  9501  9501 I AndroidRuntime: Using default boot image
+  12-31 04:22:21.879  9501  9501 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:21.952  9501  9501 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:22.088  9501  9501 D AndroidRuntime: Shutting down VM
+  12-31 04:22:22.811  9516  9516 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:22.812  9516  9516 I AndroidRuntime: Using default boot image
+  12-31 04:22:22.812  9516  9516 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:22.870  9516  9516 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:23.012  9516  9516 D AndroidRuntime: Shutting down VM
+  12-31 04:22:23.816  9531  9531 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:23.817  9531  9531 I AndroidRuntime: Using default boot image
+  12-31 04:22:23.817  9531  9531 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:23.881  9531  9531 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:24.030  9531  9531 D AndroidRuntime: Shutting down VM
+  12-31 04:22:24.828  9546  9546 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:24.829  9546  9546 I AndroidRuntime: Using default boot image
+  12-31 04:22:24.829  9546  9546 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:24.891  9546  9546 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:25.055  9546  9546 D AndroidRuntime: Shutting down VM
+  12-31 04:22:25.817  9562  9562 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:25.820  9562  9562 I AndroidRuntime: Using default boot image
+  12-31 04:22:25.820  9562  9562 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:25.917  9562  9562 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:26.136  9562  9562 D AndroidRuntime: Shutting down VM
+  12-31 04:22:27.875  9580  9580 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:27.876  9580  9580 I AndroidRuntime: Using default boot image
+  12-31 04:22:27.876  9580  9580 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:27.943  9580  9580 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:28.143  9580  9580 D AndroidRuntime: Shutting down VM
+  12-31 04:22:29.883  9596  9596 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:29.885  9596  9596 I AndroidRuntime: Using default boot image
+  12-31 04:22:29.885  9596  9596 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:29.984  9596  9596 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:30.169  9596  9596 D AndroidRuntime: Shutting down VM
+  12-31 04:22:31.931  9611  9611 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:31.936  9611  9611 I AndroidRuntime: Using default boot image
+  12-31 04:22:31.937  9611  9611 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:32.024  9611  9611 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:32.202  9611  9611 D AndroidRuntime: Shutting down VM
+  12-31 04:22:33.922  9626  9626 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:33.924  9626  9626 I AndroidRuntime: Using default boot image
+  12-31 04:22:33.924  9626  9626 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:34.010  9626  9626 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:34.146  9626  9626 D AndroidRuntime: Shutting down VM
+  12-31 04:22:35.892  9641  9641 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:35.894  9641  9641 I AndroidRuntime: Using default boot image
+  12-31 04:22:35.894  9641  9641 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:35.973  9641  9641 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:36.147  9641  9641 D AndroidRuntime: Shutting down VM
+  12-31 04:22:37.873  9657  9657 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:37.875  9657  9657 I AndroidRuntime: Using default boot image
+  12-31 04:22:37.875  9657  9657 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:37.949  9657  9657 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:38.100  9657  9657 D AndroidRuntime: Shutting down VM
+  12-31 04:22:39.796  9712  9712 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:22:39.799  9712  9712 I AndroidRuntime: Using default boot image
+  12-31 04:22:39.799  9712  9712 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:22:39.882  9712  9712 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:22:40.009  9712  9712 D AndroidRuntime: Shutting down VM
+
+## sayfalar.log
+  toplam 14097 ms, en uzun 280 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 945 ms, en uzun 91 ms: android.app.ActivityThread$H m=159
+  toplam 247 ms, en uzun 84 ms: android.view.ViewRootImpl$ViewRootHandler m=31
+  toplam 100 ms, en uzun 100 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
+  toplam 84 ms, en uzun 47 ms: tv.lexia.launcher.LookActivity$$ExternalSyntheticLambda1.tv.lexia.launcher.WatchHistoryActivity.card$lambda$6$0|r7.LookActivity$$ExternalSyntheticLambda1.run|tv.lexia.launcher.TrailerWatch.refresh$lambda$1
+  toplam 33 ms, en uzun 33 ms: androidx.media3.common.SimpleBasePlayer$$ExternalSyntheticLambda37.run
+  toplam 32 ms, en uzun 32 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda18.tv.lexia.launcher.Img.load$lambda$3|r7.Img$$ExternalSyntheticLambda18.run|tv.lexia.launcher.Img.load$lambda$3$5
+  toplam 28 ms, en uzun 17 ms: android.view.ViewRootImpl$ViewRootHandler m=6
+  toplam 28 ms, en uzun 28 ms: tv.lexia.launcher.WatchHistoryActivity$$ExternalSyntheticLambda16.tv.lexia.launcher.WatchHistoryActivity.tellMonth$lambda$0$0|r7.WatchHistoryActivity$$ExternalSyntheticLambda16.run|tv.lexia.launcher.WatchHistoryActivity.onResume$lambda$1$0
+  toplam 18 ms, en uzun 10 ms: androidx.core.app.ActivityCompat$$ExternalSyntheticLambda0.run
+  12-31 04:23:12.063 10034 10034 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:12.064 10034 10034 I AndroidRuntime: Using default boot image
+  12-31 04:23:12.064 10034 10034 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:12.133 10034 10034 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:12.329 10034 10034 D AndroidRuntime: Shutting down VM
+  12-31 04:23:14.904   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.ExploreActivity: +82ms
+  12-31 04:23:17.908 10072 10072 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:17.909 10072 10072 I AndroidRuntime: Using default boot image
+  12-31 04:23:17.909 10072 10072 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:18.018 10072 10072 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:18.171 10072 10072 D AndroidRuntime: Shutting down VM
+  12-31 04:23:20.677   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.WatchHistoryActivity: +46ms
+  12-31 04:23:23.720 10107 10107 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:23.722 10107 10107 I AndroidRuntime: Using default boot image
+  12-31 04:23:23.722 10107 10107 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:23.773 10107 10107 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:23.864 10107 10107 D AndroidRuntime: Shutting down VM
+  12-31 04:23:26.385   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.CalendarActivity: +76ms
+  12-31 04:23:29.349 10137 10137 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:29.350 10137 10137 I AndroidRuntime: Using default boot image
+  12-31 04:23:29.350 10137 10137 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:29.387 10137 10137 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:29.396 10137 10137 D AndroidRuntime: Shutting down VM
+  12-31 04:23:32.004   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.SettingsActivity: +158ms
+  12-31 04:23:34.885 10166 10166 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:34.886 10166 10166 I AndroidRuntime: Using default boot image
+  12-31 04:23:34.886 10166 10166 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:34.921 10166 10166 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:34.939 10166 10166 D AndroidRuntime: Shutting down VM
+  12-31 04:23:37.486   507   554 I ActivityTaskManager: Displayed tv.lexia.launcher/.WeekendActivity: +83ms
+  12-31 04:23:40.454 10195 10195 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+  12-31 04:23:40.455 10195 10195 I AndroidRuntime: Using default boot image
+  12-31 04:23:40.455 10195 10195 I AndroidRuntime: Leaving lock profiling enabled
+  12-31 04:23:40.490 10195 10195 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+  12-31 04:23:40.502 10195 10195 D AndroidRuntime: Shutting down VM
 
