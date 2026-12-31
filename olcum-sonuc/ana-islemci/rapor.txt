@@ -1,104 +1,61 @@
 ## acilis.log
-  toplam 14923 ms, en uzun 1081 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 1819 ms, en uzun 525 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
-  toplam 1617 ms, en uzun 1617 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda120.run
-  toplam 991 ms, en uzun 979 ms: android.app.ActivityThread$H m=159
-  toplam 867 ms, en uzun 867 ms: android.app.ActivityThread$H m=110
-  toplam 752 ms, en uzun 451 ms: com.android.providers.settings.SettingsProvider$SettingsRegistry$MyHandler m=1
-  toplam 439 ms, en uzun 234 ms: android.database.-$$Lambda$ContentObserver$MgqiYb2qvgLhoXTioYXq9MvvpNk.run
-  toplam 374 ms, en uzun 374 ms: android.app.ActivityThread$H m=162
-  toplam 351 ms, en uzun 300 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda73.run
-  toplam 302 ms, en uzun 302 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda22.run
-  toplam 264 ms, en uzun 156 ms: com.android.server.job.JobSchedulerService$JobHandler m=1
-  toplam 121 ms, en uzun 121 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda145.run
-  toplam 103 ms, en uzun 37 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda282.run
-  toplam 80 ms, en uzun 16 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
-  toplam 52 ms, en uzun 52 ms: android.app.ActivityThread$H m=127
-  toplam 43 ms, en uzun 43 ms: tv.lexia.launcher.MainActivity$nightTick$1.run
-  toplam 42 ms, en uzun 28 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda279.run
-  toplam 40 ms, en uzun 40 ms: android.view.ViewRootImpl$ViewRootHandler m=6
-  toplam 37 ms, en uzun 37 ms: tv.lexia.launcher.MainActivity$updateCheck$1.run
-  toplam 19 ms, en uzun 19 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda135.run
-  toplam 18 ms, en uzun 18 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda75.run
-  toplam 17 ms, en uzun 17 ms: tv.lexia.launcher.MainActivity$watchNetwork$cb$1$$ExternalSyntheticLambda1.run
-  toplam 17 ms, en uzun 17 ms: tv.lexia.launcher.UpdateCapsule$$ExternalSyntheticLambda11.run
-  toplam 17 ms, en uzun 17 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda76.run
-  toplam 15 ms, en uzun 15 ms: tv.lexia.launcher.Updater$$ExternalSyntheticLambda2.run
-  12-31 04:59:29.094   747   747 I Choreographer: Skipped 62 frames!  The application may be doing too much work on its main thread.
-  12-31 04:59:30.009   747   747 I Choreographer: Skipped 36 frames!  The application may be doing too much work on its main thread.
-  12-31 04:59:31.809   747   747 I Choreographer: Skipped 36 frames!  The application may be doing too much work on its main thread.
-  12-31 04:59:35.377   954   954 I Choreographer: Skipped 45 frames!  The application may be doing too much work on its main thread.
-  12-31 04:59:36.702  2102  2102 I Choreographer: Skipped 49 frames!  The application may be doing too much work on its main thread.
-  12-31 04:59:40.039  2102  2102 I Choreographer: Skipped 162 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:05.492   747   747 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:05.756   954   954 I Choreographer: Skipped 35 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:06.469   747   747 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:06.502   954   954 I Choreographer: Skipped 44 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:08.993  5807  5807 I Choreographer: Skipped 91 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:10.565  5807  5807 I Choreographer: Skipped 93 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:11.585  5807  5807 I Choreographer: Skipped 37 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:16.215  5807  5807 I Choreographer: Skipped 97 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:16.806  5807  5807 I Choreographer: Skipped 34 frames!  The application may be doing too much work on its main thread.
-  12-31 05:00:17.467  5807  5807 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
+  toplam 16244 ms, en uzun 1249 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 1251 ms, en uzun 1251 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda120.run
+  toplam 735 ms, en uzun 735 ms: android.app.ActivityThread$H m=110
+  toplam 683 ms, en uzun 580 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
+  toplam 605 ms, en uzun 592 ms: android.app.ActivityThread$H m=159
+  toplam 353 ms, en uzun 353 ms: android.app.ActivityThread$H m=162
+  toplam 347 ms, en uzun 347 ms: android.app.ActivityThread$H m=121
+  toplam 275 ms, en uzun 275 ms: com.android.server.notification.NotificationManagerService$PostNotificationRunnable.run
+  toplam 192 ms, en uzun 192 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda22.run
+  toplam 174 ms, en uzun 174 ms: com.android.server.job.JobSchedulerService$JobHandler m=1
+  toplam 148 ms, en uzun 148 ms: tv.lexia.launcher.MainActivity$watchNetwork$cb$1$$ExternalSyntheticLambda1.run
+  toplam 137 ms, en uzun 137 ms: android.os.Handler m=1
+  toplam 135 ms, en uzun 135 ms: android.view.ViewRootImpl$4.run
+  toplam 112 ms, en uzun 59 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda73.run
+  toplam 78 ms, en uzun 78 ms: android.app.ActivityThread$H m=127
+  toplam 42 ms, en uzun 42 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda135.run
+  toplam 20 ms, en uzun 20 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda279.run
+  toplam 19 ms, en uzun 19 ms: android.view.ViewRootImpl$ViewRootHandler m=31
+  toplam 18 ms, en uzun 18 ms: tv.lexia.launcher.MainActivity$updateCheck$1.run
+  toplam 17 ms, en uzun 17 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
+  toplam 15 ms, en uzun 15 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda83.run
+  toplam 11 ms, en uzun 11 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda75.run
+  toplam 10 ms, en uzun 10 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda70.run
+  toplam 9 ms, en uzun 9 ms: tv.lexia.launcher.Updater$$ExternalSyntheticLambda2.run
+  12-31 05:17:50.271   752   752 I Choreographer: Skipped 55 frames!  The application may be doing too much work on its main thread.
+  12-31 05:17:51.355   752   752 I Choreographer: Skipped 64 frames!  The application may be doing too much work on its main thread.
+  12-31 05:17:52.334   752   752 I Choreographer: Skipped 34 frames!  The application may be doing too much work on its main thread.
+  12-31 05:17:56.615   957   957 I Choreographer: Skipped 45 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:01.301  2087  2087 I Choreographer: Skipped 159 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:24.219   752   752 I Choreographer: Skipped 36 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:24.766   957   957 I Choreographer: Skipped 47 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:26.587  5595  5595 I Choreographer: Skipped 55 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:28.077  5595  5595 I Choreographer: Skipped 88 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:29.547  5595  5595 I Choreographer: Skipped 75 frames!  The application may be doing too much work on its main thread.
+  12-31 05:18:31.708  5595  5595 I Choreographer: Skipped 76 frames!  The application may be doing too much work on its main thread.
 
 ## ev_asagi.log
-  toplam 18665 ms, en uzun 225 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 171 ms, en uzun 48 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
-  toplam 62 ms, en uzun 53 ms: android.app.ActivityThread$H m=127
-  toplam 21 ms, en uzun 21 ms: tv.lexia.launcher.Behind$$ExternalSyntheticLambda3.run
-
-## ev_film.log
-  toplam 13953 ms, en uzun 188 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 1030 ms, en uzun 248 ms: android.app.ActivityThread$H m=159
-  toplam 709 ms, en uzun 415 ms: tv.lexia.launcher.ExploreActivity$$ExternalSyntheticLambda141.run
-  toplam 98 ms, en uzun 43 ms: android.view.ViewRootImpl$ViewRootHandler m=6
-  toplam 82 ms, en uzun 35 ms: android.app.ActivityThread$H m=127
-  toplam 54 ms, en uzun 54 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda73.run
-  toplam 48 ms, en uzun 33 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
-  toplam 44 ms, en uzun 30 ms: android.view.ViewRootImpl$4.run
-  toplam 36 ms, en uzun 26 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
-  toplam 24 ms, en uzun 24 ms: tv.lexia.launcher.HomePeek$$ExternalSyntheticLambda8.run
-  toplam 20 ms, en uzun 20 ms: android.view.ViewRootImpl$ViewRootHandler m=31
-  toplam 16 ms, en uzun 16 ms: tv.lexia.launcher.HomeLook$$ExternalSyntheticLambda1.run
-  toplam 9 ms, en uzun 9 ms: android.view.-$$Lambda$ViewRootImpl$DJd0VUYJgsebcnSohO6h8zc_ONI.run
-  toplam 8 ms, en uzun 8 ms: tv.lexia.launcher.MainActivity$updateCheck$1.run
-  toplam 8 ms, en uzun 8 ms: tv.lexia.launcher.Fx$$ExternalSyntheticLambda2.run
-  12-31 05:01:21.048  5807  5807 I Choreographer: Skipped 33 frames!  The application may be doing too much work on its main thread.
+  toplam 17670 ms, en uzun 250 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 126 ms, en uzun 126 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
+  toplam 63 ms, en uzun 29 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
+  toplam 26 ms, en uzun 26 ms: android.app.ActivityThread$H m=127
+  toplam 26 ms, en uzun 26 ms: tv.lexia.launcher.HomePeek$$ExternalSyntheticLambda8.run
 
 ## ev_saga.log
-  toplam 20389 ms, en uzun 97 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 264 ms, en uzun 43 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
-  toplam 69 ms, en uzun 39 ms: android.app.ActivityThread$H m=127
-  toplam 29 ms, en uzun 29 ms: tv.lexia.launcher.HeroWeb$$ExternalSyntheticLambda2.run
-  toplam 11 ms, en uzun 11 ms: android.view.inputmethod.InputMethodManager$H m=7
-  toplam 10 ms, en uzun 10 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
-  toplam 9 ms, en uzun 9 ms: android.view.ViewRootImpl$ViewRootHandler m=13
+  toplam 20357 ms, en uzun 101 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 255 ms, en uzun 44 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
+  toplam 42 ms, en uzun 30 ms: android.app.ActivityThread$H m=127
+  toplam 41 ms, en uzun 24 ms: tv.lexia.launcher.HomePeek$$ExternalSyntheticLambda8.run
 
 ## kesfet.log
-  toplam 23389 ms, en uzun 182 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 350 ms, en uzun 31 ms: tv.lexia.launcher.LaterCards$$ExternalSyntheticLambda2.run
-  toplam 278 ms, en uzun 39 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
-  toplam 98 ms, en uzun 66 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda22.run
-  toplam 79 ms, en uzun 50 ms: android.app.ActivityThread$H m=127
-  toplam 57 ms, en uzun 57 ms: tv.lexia.launcher.OpenPoster$$ExternalSyntheticLambda9.run
-  toplam 36 ms, en uzun 36 ms: tv.lexia.launcher.OpenPoster$$ExternalSyntheticLambda2.run
-  toplam 26 ms, en uzun 26 ms: tv.lexia.launcher.ExploreStage$$ExternalSyntheticLambda6.run
-  toplam 25 ms, en uzun 25 ms: Cs m=1
-  toplam 23 ms, en uzun 14 ms: tv.lexia.launcher.Behind$$ExternalSyntheticLambda3.run
-  toplam 21 ms, en uzun 11 ms: tv.lexia.launcher.OpenPoster$$ExternalSyntheticLambda0.run
-  toplam 16 ms, en uzun 16 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
-  toplam 11 ms, en uzun 11 ms: android.view.ViewRootImpl$ViewRootHandler m=13
-
-## sayfalar.log
-  toplam 7297 ms, en uzun 129 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
-  toplam 514 ms, en uzun 87 ms: android.app.ActivityThread$H m=159
-  toplam 318 ms, en uzun 318 ms: tv.lexia.launcher.ExploreActivity$$ExternalSyntheticLambda141.run
-  toplam 187 ms, en uzun 28 ms: tv.lexia.launcher.LaterCards$$ExternalSyntheticLambda2.run
-  toplam 147 ms, en uzun 39 ms: android.view.ViewRootImpl$ViewRootHandler m=31
-  toplam 70 ms, en uzun 70 ms: tv.lexia.launcher.WatchHistoryActivity$$ExternalSyntheticLambda70.run
-  toplam 59 ms, en uzun 38 ms: android.app.ActivityThread$H m=127
-  toplam 58 ms, en uzun 22 ms: android.view.ViewRootImpl$ViewRootHandler m=6
-  toplam 25 ms, en uzun 25 ms: tv.lexia.launcher.WatchHistoryActivity$$ExternalSyntheticLambda26.run
-  toplam 11 ms, en uzun 11 ms: tv.lexia.launcher.Img$$ExternalSyntheticLambda2.run
-  toplam 8 ms, en uzun 8 ms: android.app.servertransaction.PendingTransactionActions$StopInfo.run
+  toplam 23212 ms, en uzun 394 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 249 ms, en uzun 43 ms: tv.lexia.launcher.Words$$ExternalSyntheticLambda2.run
+  toplam 79 ms, en uzun 23 ms: tv.lexia.launcher.LaterCards$$ExternalSyntheticLambda2.run
+  toplam 79 ms, en uzun 29 ms: tv.lexia.launcher.OpenPoster$$ExternalSyntheticLambda9.run
+  toplam 61 ms, en uzun 37 ms: android.app.ActivityThread$H m=127
+  toplam 57 ms, en uzun 31 ms: tv.lexia.launcher.HeroTrailer$$ExternalSyntheticLambda22.run
+  toplam 24 ms, en uzun 12 ms: android.view.ViewRootImpl$ViewRootHandler m=13
+  toplam 10 ms, en uzun 10 ms: android.net.ConnectivityManager$CallbackHandler m=524290
+  toplam 8 ms, en uzun 8 ms: tv.lexia.launcher.OpenPoster$$ExternalSyntheticLambda0.run
 

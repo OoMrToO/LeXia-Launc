@@ -2,6 +2,6 @@ Starting: Intent { cmp=tv.lexia.launcher/.MainActivity }
 Status: ok
 LaunchState: COLD
 Activity: tv.lexia.launcher/.MainActivity
-TotalTime: 2170
-WaitTime: 2172
+TotalTime: 2617
+WaitTime: 2621
 Complete

@@ -1,0 +1,13 @@
+    versionName=83.0.4103.106
+w1a  çözücü: 0
+w1b  çözücü: 0
+w1c  çözücü: 0
+w2a  çözücü: 0
+w2b  çözücü: 0
+w2c  çözücü: 0
+w3a  çözücü: 0
+w3b  çözücü: 0
+w3c  çözücü: 0
+w4a  çözücü: 0
+w4b  çözücü: 0
+w4c  çözücü: 0
