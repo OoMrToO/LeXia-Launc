@@ -26,7 +26,7 @@ import android.view.animation.LinearInterpolator
 /**
  * The sounds of LeXia, like on Apple TV: a soft tick when focus moves, a whoosh when a film page
  * opens, a lower tone going back and a small "ding" when something goes into Listem.
- * Ayarlar › Görünüm › Gezinme sesi: Yumuşak / Klasik / Kapalı.
+ * Ayarlar › Görünüm › Gezinme sesi: Sinema / Yumuşak / Klasik / Kapalı.
  */
 object Sound {
     const val OPEN = 1
@@ -39,6 +39,11 @@ object Sound {
     private var whoosh = 0
     private var back = 0
     private var ding = 0
+    /** "Sinema": its own tick, open, back and add. */
+    private var deep = 0
+    private var deepOpen = 0
+    private var deepBack = 0
+    private var deepAdd = 0
     private val loaded = HashSet<Int>()
     private var last = 0L
     private var app: Context? = null
@@ -49,7 +54,8 @@ object Sound {
         if (pool != null) return
         app = a.applicationContext
         val p = SoundPool.Builder()
-            .setMaxStreams(3)
+            // The hall after a "Sinema" tick rings on under the next ones: cut off, it clicked.
+            .setMaxStreams(6)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -64,6 +70,10 @@ object Sound {
         whoosh = p.load(c, R.raw.whoosh, 1)
         back = p.load(c, R.raw.back, 1)
         ding = p.load(c, R.raw.ding, 1)
+        deep = p.load(c, R.raw.cinema_tick, 1)
+        deepOpen = p.load(c, R.raw.cinema_open, 1)
+        deepBack = p.load(c, R.raw.cinema_back, 1)
+        deepAdd = p.load(c, R.raw.cinema_add, 1)
         pool = p
     }
 
@@ -96,9 +106,11 @@ object Sound {
         val now = SystemClock.uptimeMillis()
         if (now - last < 45) return
         last = now
-        val classic = Prefs(app!!).soundSet == "classic"
-        val id = if (classic) tick else soft
-        val vol = if (classic) 0.35f else 0.45f
+        val (id, vol) = when (Prefs(app!!).soundTone) {
+            "classic" -> tick to 0.35f
+            "soft" -> soft to 0.45f
+            else -> deep to 0.14f
+        }
         if (id in loaded) player.execute { p.play(id, vol, vol, 1, 0, 1f) }
     }
 
@@ -106,7 +118,12 @@ object Sound {
     fun event(kind: Int) {
         val p = pool ?: return
         if (!on()) return
-        val (id, vol) = when (kind) {
+        val own = Prefs(app!!).soundTone.let { it != "classic" && it != "soft" }
+        val (id, vol) = if (own) when (kind) {
+            OPEN -> deepOpen to 0.2f
+            BACK -> deepBack to 0.18f
+            else -> deepAdd to 0.22f
+        } else when (kind) {
             OPEN -> whoosh to 0.32f
             BACK -> back to 0.3f
             else -> ding to 0.35f

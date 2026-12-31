@@ -32,12 +32,16 @@ internal object SpareStills {
     /** What asks the internet; a test puts its own in. */
     @Volatile internal var get: (String) -> String? = { Net.get(it) }
 
-    /** [then] on the main thread with [e]'s picture, if there is one; it may be at once. Called on the main thread. */
-    fun of(e: MediaEpisode, then: (String) -> Unit) {
+    /**
+     * [then] on the main thread with [e]'s picture, if there is one; it may be at once. Called on the main thread. Where
+     * TVmaze has none, or the episode is still to come, one out of its own trailer ([film]: the series' TMDB id).
+     */
+    fun of(e: MediaEpisode, film: Int = 0, then: (String) -> Unit) {
+        if (e.season < 0 || e.episode <= 0) return
         val series = e.id.substringBefore(':')
-        if (!series.matches(IMDB) || e.season < 0 || e.episode <= 0) return
-        if (e.released.length >= 10 && e.released.take(10) > SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())) return
-        val answer = { pick(known[series]?.stills.orEmpty(), e)?.let(then); Unit }
+        val trailer = { EpisodeTrailers.still(film, e.season, e.episode).ifEmpty { null }?.let(then); Unit }
+        if (!series.matches(IMDB) || e.released.length >= 10 && e.released.take(10) > SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())) return trailer()
+        val answer = { pick(known[series]?.stills.orEmpty(), e)?.let(then) ?: trailer() }
         if ((known[series]?.until ?: 0L) > System.currentTimeMillis()) return answer()
         waiting[series]?.let { it.add(answer); return }
         waiting[series] = mutableListOf(answer)

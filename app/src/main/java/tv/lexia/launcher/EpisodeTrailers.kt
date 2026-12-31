@@ -33,6 +33,8 @@ internal object EpisodeTrailers {
 
     /** By the series' TMDB id. */
     @Volatile private var found: Map<Int, Found> = emptyMap()
+    /** "337372:1:3" (the series, its season and episode) to the trailer of just that episode: the newest ones, and those before them. */
+    @Volatile private var videos: Map<String, String> = emptyMap()
 
     /** Reads the day's list (off the main thread). */
     fun load(o: JSONObject) {
@@ -45,6 +47,10 @@ internal object EpisodeTrailers {
                 ChannelTrailers.key(e.optString("own")))
             if (e.optInt("id") > 0 && t.episode > 0 && ID.matches(t.video)) out[e.optInt("id")] = t
         }
+        val each = HashMap<String, String>()
+        o.optJSONObject("episode_videos")?.let { old -> for (k in old.keys()) old.optString(k).takeIf { ID.matches(it) }?.let { each[k] = it } }
+        for ((id, t) in out) (Ep.of(t.of) ?: Ep.of(Episodes.Next("", t.season, t.episode)))?.let { each["$id:${it.season}:${it.number}"] = t.video }
+        videos = each
         found = out
     }
 
@@ -68,6 +74,14 @@ internal object EpisodeTrailers {
         }
         return if (out != null && out.date > dayOf(t.posted)) null else t
     }
+
+    /**
+     * A picture out of the trailer of just this episode, while nobody has put up its own yet (31 Aralık, TV: Eşref Tek's
+     * third episode was out for two days without one); empty when the trailer is another episode's. The frame YouTube
+     * takes from the middle of the video, not its cover: that one has "3. Bölüm Fragmanı" written over it.
+     */
+    fun still(film: Int, season: Int, episode: Int): String =
+        videos["$film:$season:$episode"]?.let { "https://i.ytimg.com/vi/$it/maxres2.jpg" + Net.MIDDLE }.orEmpty()
 
     /** The day in Türkiye, as TMDB writes an episode's. */
     private fun dayOf(at: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)

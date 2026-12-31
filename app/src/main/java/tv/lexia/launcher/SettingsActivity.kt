@@ -393,7 +393,9 @@ class SettingsActivity : Activity() {
         g.clipChildren = false
         g.clipToPadding = false
         g.setPadding(ui.u(8), ui.u(8), ui.u(8), ui.u(8))
-        g.background = ui.round(C.SURFACE, 26, 1, C.LINE)
+        // Seen through: the white plate of the chosen line stands behind it (31 Aralık, TV: solid, it hid the plate and the
+        // line's dark words could not be read).
+        g.background = ui.round(Color.argb(13, 255, 255, 255), 26, 1, C.LINE)
         list.addView(g, ui.ll(ui.match, ui.wrap, bottom = 6))
         group = g
         return g
@@ -1300,7 +1302,7 @@ class SettingsActivity : Activity() {
 
     private fun lookPage() = Page(
         "Görünüm", R.drawable.ic_brush, VIOLET,
-        keys = listOf("bg", "greet", "clock24", "weather", "ambience", "navSound", "soundSet", "morningCard", "bigText", "textSize", "glass"),
+        keys = listOf("bg", "greet", "clock24", "weather", "ambience", "navSound", "soundTone", "morningCard", "bigText", "textSize", "glass"),
         preview = "home"
     ) {
         listOf(
@@ -1362,12 +1364,12 @@ class SettingsActivity : Activity() {
             Header("GEZİNME SESİ"),
             choice(
                 "Sesler",
-                "Gezinirken hafif bir “tık”, film sayfası açılırken yumuşak bir geçiş, Listem'e eklerken küçük bir zil.",
-                listOf("soft", "classic", "off"), listOf("Yumuşak", "Klasik", "Kapalı"),
-                { if (!prefs.navSound) "off" else prefs.soundSet },
+                "Sinema: derin ve yankılı, film açılışı gibi. Yumuşak ve Klasik: hafif bir “tık”, film sayfası açılırken yumuşak bir geçiş.",
+                listOf("cinema", "soft", "classic", "off"), listOf("Sinema", "Yumuşak", "Klasik", "Kapalı"),
+                { if (!prefs.navSound) "off" else prefs.soundTone },
                 {
                     prefs.navSound = it != "off"
-                    if (it != "off") prefs.soundSet = it
+                    if (it != "off") prefs.soundTone = it
                     Sound.play()
                 }
             )

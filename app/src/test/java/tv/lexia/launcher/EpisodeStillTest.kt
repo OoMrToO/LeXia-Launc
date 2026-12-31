@@ -52,4 +52,23 @@ class EpisodeStillTest {
             assertEquals(listOf("https://api.tvmaze.com/lookup/shows?imdb=tt1234567", "https://api.tvmaze.com/shows/7/episodes"), asked)
         } finally { SpareStills.get = before; SpareStills.forget() }
     }
+
+    /** 31 Aralık, TV: Eşref Tek's third episode was out and nobody had its picture yet. A frame of its own trailer, of no other episode's. */
+    @Test fun withoutAPictureAFrameOfItsOwnTrailer() {
+        val before = SpareStills.get
+        SpareStills.forget()
+        SpareStills.get = { u -> if ("lookup" in u) """{"id":7}""" else list }
+        EpisodeTrailers.load(org.json.JSONObject("""{"episode_trailers":[{"id":337372,"video":"Ty1l7N_ChpI","episode":3,"at":1,"of":{"season":1,"episode":3,"date":"2026-12-29"}}],
+            "episode_videos":{"337372:1:2":"AAAAAAAAAAA","337372:1:1":"BBBBBBBBBBB","337372:1:4":"javascript:x"}}"""))
+        try {
+            val got = LinkedHashMap<Int, String>()
+            for (n in 1..5) SpareStills.of(ep(n), 337372) { got[n] = it }
+            SpareStills.of(ep(3, "2099-01-01"), 337372) { got[99] = it }
+            val end = System.currentTimeMillis() + 5000
+            while (got.size < 4 && System.currentTimeMillis() < end) { Thread.sleep(10); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            fun frame(v: String) = "https://i.ytimg.com/vi/$v/maxres2.jpg#orta"
+            // Its own picture goes before the trailer's.
+            assertEquals(mapOf(1 to "https://o/1.jpg", 2 to frame("AAAAAAAAAAA"), 3 to frame("Ty1l7N_ChpI"), 99 to frame("Ty1l7N_ChpI")), got.toSortedMap())
+        } finally { SpareStills.get = before; SpareStills.forget(); EpisodeTrailers.load(org.json.JSONObject()) }
+    }
 }

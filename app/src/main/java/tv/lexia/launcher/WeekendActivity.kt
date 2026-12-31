@@ -342,6 +342,7 @@ class WeekendActivity : Activity() {
         window.setBackgroundDrawable(null)
         Sound.attach(this)
         go(0)
+        remember()
         frame.alpha = 0f
         frame.animate().alpha(1f).setDuration(D.SLOW).start()
     }
@@ -417,9 +418,13 @@ class WeekendActivity : Activity() {
         fun list(name: String): List<Pick> = list(o, name).filter(::suits)
         val skip = prefs.watched + prefs.disliked.keys
         val out = ArrayList<Section>()
+        // Not the same ones every day ([WeekendTurn]); on every page but those that go by a day of their own.
+        val seen = WeekendTurn.read(prefs.weekendShown)
+        fun turn(films: List<Pick>, fresh: (Pick) -> Boolean = { false }) = WeekendTurn.order(films, seen, fresh = fresh)
+        fun justCame(date: String) = Episodes.daysUntil(date)?.let { it in -2..0 } == true
 
         // In cinemas: out this week, or coming in the next three days.
-        val cinema = cinema(o).filter(::suits)
+        val cinema = turn(cinema(o).filter(::suits)) { justCame(it.release) }
             .map { p ->
                 val d = Episodes.daysUntil(p.release) ?: 0
                 Item(p, if (d > 0) "${dayName(p.release)} vizyonda" else "Bu hafta vizyona girdi")
@@ -427,7 +432,7 @@ class WeekendActivity : Activity() {
         if (cinema.isNotEmpty()) out.add(Section("BU HAFTA VİZYONDA", "Sinemada", cinema.take(8)))
 
         // New on the platforms; the ones chosen in Platformlarım, else all.
-        val streaming = streaming(o, prefs).filter(::suits)
+        val streaming = turn(streaming(o, prefs).filter(::suits)) { justCame(it.added) }
             // (Its platform has a badge of its own.)
             .map { Item(it, if (it.provider.isEmpty() || Episodes.daysUntil(it.added) == null) "Platformlara yeni geldi" else PlatformMonthActivity.came(it).replaceFirstChar { c -> c.titlecase(tr) }) }
         if (streaming.isNotEmpty()) out.add(Section("PLATFORMLARA YENİ GELENLER", "Platformlarda", streaming.take(10)))
@@ -459,8 +464,8 @@ class WeekendActivity : Activity() {
 
         // A series that has finished, short enough for one weekend.
         val all = (list("top10tv") + list("platforms") + list("picks") + list("local")).distinctBy { it.key }
-        val finish = all.filter { it.isSeries && it.whole && it.seasons in 1..2 && it.key !in skip }
-            .sortedByDescending { it.imdb }
+        val above = (cinema.take(8) + streaming.take(10)).mapTo(HashSet()) { it.film.key }
+        val finish = turn(all.filter { it.isSeries && it.whole && it.seasons in 1..2 && it.key !in skip && it.key !in above })
             .map { Item(it, "Tamamı yayında  ·  ${it.seasons} sezon") }
         if (finish.isNotEmpty()) out.add(Section("BU HAFTA SONU BİTİR", "Bitir", finish.take(8)))
 
@@ -482,10 +487,12 @@ class WeekendActivity : Activity() {
             .map { (p, _, l) -> Item(p, l) }
         if (left.isNotEmpty()) out.add(Section("YARIM KALANLAR", "Yarım kalanlar", left.take(8)))
 
-        // LeXia's pick: the best rated of today's films not yet watched.
-        val picks = list("picks").filter { it.key !in skip && !it.isSeries }.sortedByDescending { it.imdb }
-            .map { Item(it, "LeXia'nın hafta sonu önerisi") }
-        if (picks.isNotEmpty()) out.add(Section("HAFTA SONU ÖNERİMİZ", "Önerimiz", picks.take(6)))
+        // LeXia's pick: well rated films and series of all of today's lists, not yet watched and on no page before.
+        above += (finish.take(8) + left.take(8)).map { it.film.key }
+        val picks = turn((list("picks") + all + list("top10")).distinctBy { it.key }
+            .filter { it.key !in skip && it.key !in above && it.imdb >= 7.0 && (Episodes.daysUntil(it.release) ?: 0) <= 0 })
+            .map { Item(it, if (it.isSeries) "LeXia'nın hafta sonu dizisi" else "LeXia'nın hafta sonu filmi") }
+        if (picks.isNotEmpty()) out.add(Section("HAFTA SONU ÖNERİMİZ", "Önerimiz", picks.take(8)))
 
         // The weekend plan, last: Friday evening, Saturday, Sunday.
         val plan = plan(this)
@@ -501,10 +508,18 @@ class WeekendActivity : Activity() {
             "$shows yeni bölüm ve dizi".takeIf { shows > 0 },
             "${finish.size} bitirilecek dizi".takeIf { finish.isNotEmpty() }
         ).joinToString("  ·  ")
-        val star = out.flatMap { it.items }.maxByOrNull { it.film.imdb } ?: return out
+        // The best of those that stand first today, not of all of them: that was the same film for weeks.
+        val star = out.map { it.items.first() }.maxByOrNull { it.film.imdb } ?: return out
         val highlights = out.map { it.items.first() }.distinctBy { it.film.key }
         out.add(0, Section("BU HAFTA SONU", "Kapak", listOf(Item(star.film, summary)) + highlights.filter { it.film.key != star.film.key }, cover = true))
         return out
+    }
+
+    /** What the pages hold today has been shown: it steps back in the days to come. */
+    private fun remember() {
+        val keys = sections.filter { !it.cover }.flatMap { it.items }.map { it.film.key }.distinct()
+        val kept = prefs
+        Perf.later("weekend-shown") { kept.weekendShown = WeekendTurn.add(kept.weekendShown, keys) }
     }
 
     /** "Aileyle" on: nothing frightening or violent, only what suits everyone. */

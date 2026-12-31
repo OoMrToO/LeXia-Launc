@@ -392,6 +392,19 @@ class WhichEpisodeTest(unittest.TestCase):
         self.assertEqual({"season": 3, "episode": 16, "date": "2027-01-04"}, d["episode_trailers"][0]["of"])
         self.assertNotIn("of", d["episode_trailers"][1])
 
+    def test_the_episodes_before_the_newest_keep_their_video(self):
+        """31 Aralık: Eşref Tek's third episode had no picture; a frame of its own trailer stands there on the TV."""
+        t = lambda n, video, **more: {"id": 7, "video": video, "episode": n, "of": {"season": 1, "episode": n, "date": ""}, **more}
+        before = {"episode_videos": {f"7:1:{n}": "AAAAAAAAAA%d" % n for n in range(1, 9)}, "episode_trailers": [t(9, "BBBBBBBBBB9")]}
+        d = {"episode_trailers": [t(10, "CCCCCCCCC10"), {"id": 8, "video": "DDDDDDDDDD1", "episode": 4, "season": 2}, {"id": 9, "video": "EEEEEEEEEE1", "episode": 4}]}
+        et.remember(d, before)
+        # The last eight, in the order of the episodes, not of the letters (10 after 9).
+        self.assertEqual([f"7:1:{n}" for n in range(3, 11)], sorted((k for k in d["episode_videos"] if k.startswith("7:")), key=lambda k: int(k[4:])))
+        self.assertEqual("CCCCCCCCC10", d["episode_videos"]["7:1:10"])
+        self.assertEqual("DDDDDDDDDD1", d["episode_videos"]["8:2:4"])
+        # Which episode it is for is not known: said of none.
+        self.assertFalse([k for k in d["episode_videos"] if k.startswith("9:")])
+
 
 if __name__ == "__main__":
     unittest.main()

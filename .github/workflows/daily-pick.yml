@@ -54,7 +54,7 @@ jobs:
         run: python3 scripts/film_trailers.py || echo "::warning::Fragmanlara bakılamadı; sıraları olduğu gibi."
       # The newest episode trailer of each series (Turkish: official YouTube pages; foreign: "TV Promos"): the TV asks nothing.
       - if: steps.day.outputs.needed == 'true'
-        run: python3 scripts/episode_trailers.py || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
+        run: python3 scripts/episode_trailers.py "$RUNNER_TEMP/before/pick.json" || echo "::warning::Bölüm fragmanları alınamadı; liste olduğu gibi."
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
       # Turkish series' trailers from their channels' own pages.

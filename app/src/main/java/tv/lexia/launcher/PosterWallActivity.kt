@@ -261,7 +261,7 @@ class PosterWallActivity : Activity() {
         box.background = ui.round(C.CARD, D.CARD)
         box.clipToOutline = true
         // Under the picture: the title, quietly, for a poster still on its way or not found.
-        val name = ui.text(p.title, 18, C.TEXT3, 600)
+        val name = ui.text(p.title, 20, C.TEXT, 700)
         name.gravity = Gravity.CENTER
         name.maxLines = 3
         name.ellipsize = TextUtils.TruncateAt.END

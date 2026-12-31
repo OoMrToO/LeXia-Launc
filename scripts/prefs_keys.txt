@@ -111,7 +111,7 @@ searchPeople text
 setupDone bool
 setupStarted bool
 sig text
-soundSet text
+soundTone text
 startApp text
 success:$address long
 tasteAsked bool
@@ -127,6 +127,7 @@ watched set
 weather bool
 weather_code int
 weekendSeen text
+weekendShown text
 group_provider bool
 sort_quality bool
 settings_ text
