@@ -1,0 +1,58 @@
+## ayar_gez.gfx
+  Total frames rendered: 256
+  Janky frames: 256 (100.00%)
+  50th percentile: 61ms
+  90th percentile: 77ms
+  95th percentile: 85ms
+  99th percentile: 101ms
+  Number Missed Vsync: 191
+  Number High input latency: 14
+  Number Slow UI thread: 121
+  son 120 karede ana iş parçacığı: ortanca 33, %90 41, en çok 58 ms; 16 ms üstü 109
+
+## ev_bos.gfx
+  Total frames rendered: 0
+  Janky frames: 0 (0.00%)
+  50th percentile: 4950ms
+  90th percentile: 4950ms
+  95th percentile: 4950ms
+  99th percentile: 4950ms
+  Number Missed Vsync: 0
+  Number High input latency: 0
+  Number Slow UI thread: 0
+
+## ev_saga.gfx
+  Total frames rendered: 486
+  Janky frames: 486 (100.00%)
+  50th percentile: 81ms
+  90th percentile: 121ms
+  95th percentile: 133ms
+  99th percentile: 150ms
+  Number Missed Vsync: 443
+  Number High input latency: 0
+  Number Slow UI thread: 323
+  son 120 karede ana iş parçacığı: ortanca 38, %90 50, en çok 62 ms; 16 ms üstü 118
+
+## film_gez.gfx
+  Total frames rendered: 0
+  Janky frames: 0 (0.00%)
+  50th percentile: 4950ms
+  90th percentile: 4950ms
+  95th percentile: 4950ms
+  99th percentile: 4950ms
+  Number Missed Vsync: 0
+  Number High input latency: 0
+  Number Slow UI thread: 0
+
+## kesfet_gez.gfx
+  Total frames rendered: 359
+  Janky frames: 359 (100.00%)
+  50th percentile: 109ms
+  90th percentile: 150ms
+  95th percentile: 200ms
+  99th percentile: 350ms
+  Number Missed Vsync: 346
+  Number High input latency: 0
+  Number Slow UI thread: 267
+  son 120 karede ana iş parçacığı: ortanca 55, %90 70, en çok 141 ms; 16 ms üstü 120
+
