@@ -201,7 +201,7 @@ class MediaSourcePickerActivity : Activity() {
     private val prefs by lazy { Prefs(this) }
     private val ui by lazy { Ui(this) }
     private val playback by lazy { MediaPlaybackStore(this) }
-    private val sourcePrefs by lazy { getSharedPreferences("media_source_picker", MODE_PRIVATE) }
+    private val sourcePrefs by lazy { applicationContext.getSharedPreferences("media_source_picker", MODE_PRIVATE) }
     private val worker = Workers.cached()
     private val handler = Handler(Looper.getMainLooper())
 

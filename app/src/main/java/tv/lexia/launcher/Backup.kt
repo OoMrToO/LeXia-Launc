@@ -29,7 +29,7 @@ object Backup {
     /** Replaced in tests. */
     @Volatile internal var endpoint = Net.OLD_SITE + "/api/backup"
 
-    private fun store(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** The code, "LX-XXXX-XXXX-XXXX" (older: "LX-XXXX-XXXX"), or null when backups are off. */
     fun code(ctx: Context): String? = store(ctx).getString("code", null)?.takeIf { valid(it) }
@@ -109,7 +109,7 @@ object Backup {
     /** A whole preferences file as JSON, each value with its type. */
     private fun dump(ctx: Context, file: String): JSONObject {
         val o = JSONObject()
-        for ((k, v) in ctx.getSharedPreferences(file, Context.MODE_PRIVATE).all) {
+        for ((k, v) in ctx.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).all) {
             val t = when (v) {
                 is Long -> "l"
                 is Int -> "i"
@@ -131,7 +131,7 @@ object Backup {
      */
     private fun merge(ctx: Context, file: String, o: JSONObject?) {
         if (o == null) return
-        val sp = ctx.getSharedPreferences(file, Context.MODE_PRIVATE)
+        val sp = ctx.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
         val here = sp.all
         fun backupLong(k: String) = o.optJSONObject(k)?.optLong("v") ?: 0L
         val e = sp.edit()
@@ -195,7 +195,7 @@ object Backup {
         .put("play", dump(ctx, MediaPlaybackStore.FILE_NAME))
         .put("hist", if (full) dump(ctx, WatchHistory.FILE) else null)
         .put("fav", JSONObject().put("id", p.favSource).put("name", p.favSourceName))
-        .put("addons", ctx.getSharedPreferences(MediaAddonRepository.PREFS_NAME, Context.MODE_PRIVATE)
+        .put("addons", ctx.applicationContext.getSharedPreferences(MediaAddonRepository.PREFS_NAME, Context.MODE_PRIVATE)
             .getString(MediaAddonRepository.KEY_INSTALLED, null).orEmpty())
         .put("repos", JSONArray(repos(ctx)))
         .put("watch", JSONArray(p.watchlist.map { it.toJson() }))
@@ -318,7 +318,7 @@ object Backup {
                 p.favSourceName = f.optString("name")
             }
         }
-        val store = ctx.getSharedPreferences(MediaAddonRepository.PREFS_NAME, Context.MODE_PRIVATE)
+        val store = ctx.applicationContext.getSharedPreferences(MediaAddonRepository.PREFS_NAME, Context.MODE_PRIVATE)
         val here = store.getString(MediaAddonRepository.KEY_INSTALLED, null)
         val both = unionAddons(here, o.optString("addons"))
         if (both != null) store.edit().putString(MediaAddonRepository.KEY_INSTALLED, both).apply()

@@ -10,6 +10,12 @@ import java.util.Locale
 
 /** Keeps the last crash on the device so it can be read in Settings › Hakkında. */
 class App : Application() {
+    private val kept = Kept { super.getSharedPreferences(it, MODE_PRIVATE) }
+
+    /** LeXia's files, and the player's: written without the screen waiting for the disk ([Kept]). Everybody asks here, never a page. */
+    override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences =
+        if (Kept.ours(name) && mode == MODE_PRIVATE) kept.of(name!!) else super.getSharedPreferences(name, mode)
+
     /**
      * The TV runs short of memory: pictures are given back in steps (Perf.keepFor), the shared
      * cache and the pages' own ones alike, before Android starts closing things.

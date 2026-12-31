@@ -75,7 +75,7 @@ internal object Smooth {
     }
 
     private fun read(ctx: Context): JSONObject = try {
-        JSONObject(ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "{}") ?: "{}")
+        JSONObject(ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "{}") ?: "{}")
     } catch (e: Exception) {
         JSONObject()
     }
@@ -86,12 +86,12 @@ internal object Smooth {
         val row = o.optJSONObject(name) ?: JSONObject()
         val n = (row.optInt("n") + if (slow) 1 else -1).coerceIn(0, 4)
         if (n == 0) o.remove(name) else o.put(name, row.put("n", n).put("at", System.currentTimeMillis()))
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
+        ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
     }
 
     /** Every page's record goes: each is measured again (Ayarlar › Hız ve bakım). */
     fun forget(ctx: Context) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 
     /** The looks of the page coming up: light by the owner's choice, by its crashes, or where this TV draws it slowly. */

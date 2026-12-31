@@ -1007,7 +1007,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
      * in "lexia_live": they are put back here, once, on a TV that still has them.
      */
     private fun restoreLooks() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        val keep = applicationContext.getSharedPreferences("lexia_live", MODE_PRIVATE)
         keep.getString("soundWas", null)?.let { was ->
             LeXiaNuvio.setSoundPath(applicationContext, was)
             keep.edit().remove("soundWas").commit()
@@ -1026,7 +1026,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     private fun restoreFrameRate() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        val keep = applicationContext.getSharedPreferences("lexia_live", MODE_PRIVATE)
         if (keep.getBoolean("afrWasOn", false)) {
             runCatching { LeXiaNuvio.setFrameRateMatching(this, true) }
             keep.edit().remove("afrWasOn").apply()
@@ -1036,7 +1036,7 @@ class LeXiaPlayerActivity : ComponentActivity() {
     }
 
     private fun restoreBuffer() {
-        val keep = getSharedPreferences("lexia_live", MODE_PRIVATE)
+        val keep = applicationContext.getSharedPreferences("lexia_live", MODE_PRIVATE)
         val was = keep.getString("bufWas", null) ?: return
         val p = was.split('|')
         if (p.size == 3) LeXiaNuvio.setStartBuffer(this, p[0].toBoolean(), p[1].toIntOrNull() ?: 5_000, p[2].toIntOrNull() ?: 3_000)
