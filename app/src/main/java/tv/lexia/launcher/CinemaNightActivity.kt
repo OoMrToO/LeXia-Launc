@@ -198,6 +198,8 @@ class CinemaNightActivity : Activity() {
     override fun onPause() {
         super.onPause()
         here = false
+        picking?.drop()
+        picking = null
         if (::statusDot.isInitialized) statusDot.animate().cancel()
         stopTrailer()
     }
@@ -540,6 +542,12 @@ class CinemaNightActivity : Activity() {
             swallowUp = false
             return true
         }
+        // Any key goes on to the film (Back leaves the page, as always).
+        if (event.action == KeyEvent.ACTION_DOWN && picking?.on == true && event.keyCode != KeyEvent.KEYCODE_BACK) {
+            picking?.skip()
+            swallowUp = true
+            return true
+        }
         if (::cinema.isInitialized && event.action == KeyEvent.ACTION_DOWN) {
             val wasOn = cinema.on
             cinema.wake()
@@ -580,6 +588,8 @@ class CinemaNightActivity : Activity() {
     }
 
     private val words = Words { emptyList() }
+    /** The light going over the posters, while it does. */
+    private var picking: CinemaPick? = null
 
     private fun showNext(first: Boolean) {
         words.drop()
@@ -593,6 +603,10 @@ class CinemaNightActivity : Activity() {
         val app = applicationContext
         Perf.later("offered-${p.key}") { Taste.offered(app, p.key) }
         film = p
+        // The light chooses it before the owner's eyes; the page is made ready underneath.
+        picking?.drop()
+        picking = null
+        if (!Fx.lite) CinemaPick.line(pool, p).takeIf { it.size >= 3 }?.let { picking = CinemaPick(this, ui, frame, it, p) }
         stopTrailer()
         queueTrailer()
         val fade = if (Fx.lite || first) 0L else D.FAST

@@ -195,9 +195,11 @@ class SettingsActivity : Activity() {
         cards.setPadding(ui.u(TopMenu.SIDE), ui.u(22), ui.u(TopMenu.SIDE), ui.u(90))
         boardScroll.addView(cards)
         // What scrolls up goes under the menu's foot, never over it.
-        board.addView(ui.clipBox(boardScroll), ui.fl(ui.match, ui.match).apply { topMargin = ui.u(TopMenu.TOP + TopMenu.HIGH + 16) })
+        val list = ui.clipBox(boardScroll)
+        board.addView(list, ui.fl(ui.match, ui.match).apply { topMargin = ui.u(TopMenu.TOP + TopMenu.HIGH + 16 - TopMenu.LIFT) })
         val menu = TopMenu.of(this, ui)
         board.addView(menu.view, menu.place())
+        menu.givesWay(list)
         return board
     }
 

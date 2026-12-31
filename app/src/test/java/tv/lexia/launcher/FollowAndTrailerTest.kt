@@ -3,8 +3,13 @@ package tv.lexia.launcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Takip: a followed person's new work by date ([Follow.fresh]); a new trailer only after the first look ([TrailerWatch]). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
 class FollowAndTrailerTest {
     private fun t(
         title: String,

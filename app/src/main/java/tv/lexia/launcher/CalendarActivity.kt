@@ -153,10 +153,11 @@ class CalendarActivity : Activity() {
         val page = ui.vbox()
         page.clipChildren = false
         page.clipToPadding = false
-        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34), ui.u(TopMenu.SIDE), 0)
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34 - TopMenu.LIFT), ui.u(TopMenu.SIDE), 0)
         frame.addView(page, ui.fl(m, m))
         val menu = TopMenu.of(this, ui)
         frame.addView(menu.view, menu.place())
+        menu.givesWay(page)
 
         // The page's name, and the month view at the line's end.
         val top = ui.hbox()
@@ -197,6 +198,7 @@ class CalendarActivity : Activity() {
         scroll.addView(col)
         below.addView(scroll, ui.fl(m, m))
         month = GlidePage(this)
+        month.isFocusable = false
         month.isVerticalScrollBarEnabled = false
         month.visibility = View.GONE
         monthGrid = ui.vbox()

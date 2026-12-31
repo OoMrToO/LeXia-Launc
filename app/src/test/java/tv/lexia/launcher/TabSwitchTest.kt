@@ -224,13 +224,14 @@ class TabSwitchTest {
         val (c, a) = explore()
         val grid = field(a, "grid") as ViewGroup
         tab(a, "tab:tv").apply { requestFocus() }.performClick()
-        val tabHas = a.window.decorView.findFocus()
         settle(120)
         val all = rows(grid)
         assertEquals("$all", 10, all["Bu haftanın en çok izlenenleri"]?.size)
         assertEquals("$all", 20, all["Yeni başlayan diziler"]?.size)
         assertEquals("$all", 18, all["Baştan sona izle: biten diziler"]?.size)
-        assertSame("the remote stays where it is", tabHas, a.window.decorView.findFocus())
+        // Chosen, the section takes the remote (31 Aralık), and it stays there while the rest comes.
+        val has = a.window.decorView.findFocus()
+        assertTrue("the remote is in the page: $has", has != null && !(field(a, "topMenu") as TopMenu).holds(has))
         c.pause().stop().destroy()
     }
 

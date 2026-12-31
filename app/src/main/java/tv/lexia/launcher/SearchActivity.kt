@@ -36,8 +36,8 @@ class SearchActivity : Activity() {
 
     companion object {
         private const val FIELD = 88
-        private const val FIELD_TOP = 122
-        private const val BODY_TOP = 254
+        private const val FIELD_TOP = 122 - TopMenu.LIFT
+        private const val BODY_TOP = 254 - TopMenu.LIFT
         private const val KEYS_WIDE = 532
         private const val KEY_GAP = 11
         /** Where the results begin, and how far to the left of it they are cut as they slide. */
@@ -191,12 +191,15 @@ class SearchActivity : Activity() {
         page.clipToPadding = false
         page.setPadding(0, ui.u(4), 0, ui.u(60))
         shelves = GlidePage(this)
+        shelves.isFocusable = false
         shelves.isVerticalScrollBarEnabled = false
         shelves.overScrollMode = View.OVER_SCROLL_NEVER
         shelves.addView(page)
         val at = ui.fl(m, m)
         at.setMargins(ui.u(RESULTS_X - EDGE), ui.u(BODY_TOP - 4), 0, 0)
-        frame.addView(ui.clipBox(shelves), at)
+        val found = ui.clipBox(shelves)
+        frame.addView(found, at)
+        menu.givesWay(field, left, found)
 
         val statusLine = ui.hbox()
         statusLine.clipChildren = false

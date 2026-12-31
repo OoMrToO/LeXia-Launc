@@ -414,27 +414,36 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
     }
 
     /** The trailer is on screen: the name comes after [delay] (the "Sıradaki" card's time), then goes. */
-    fun up(delay: Long) {
+    fun up(delay: Long, ms: Long = 900) {
         if (film == null) return
+        going = false
         removeCallbacks(leave)
         visibility = View.VISIBLE
         animate().cancel()
         row.animate().cancel()
         row.translationX = -ui.uf(18)
-        animate().alpha(1f).setStartDelay(delay).setDuration(900).start()
-        row.animate().translationX(0f).setStartDelay(delay).setDuration(1100)
+        animate().alpha(1f).setStartDelay(delay).setDuration(ms).start()
+        row.animate().translationX(0f).setStartDelay(delay).setDuration(ms + 200)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         postDelayed(leave, delay + STAY_MS)
     }
 
-    fun hide(now: Boolean = false) {
+    /** ⓘ on the remote: the line comes at once and goes by itself as always; pressed while it stands, it goes. */
+    fun asked() {
+        if (visibility == View.VISIBLE && alpha > 0.5f && !going) hide(ms = 350) else up(0, 350)
+    }
+
+    private var going = false
+
+    fun hide(now: Boolean = false, ms: Long = 1200) {
+        going = true
         removeCallbacks(leave)
         animate().cancel()
         if (now || visibility != View.VISIBLE) {
             alpha = 0f
             visibility = View.GONE
         } else {
-            animate().alpha(0f).setStartDelay(0).setDuration(1200).withEndAction { visibility = View.GONE }.start()
+            animate().alpha(0f).setStartDelay(0).setDuration(ms).withEndAction { visibility = View.GONE }.start()
         }
     }
 

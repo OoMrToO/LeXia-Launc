@@ -101,6 +101,46 @@ internal class TopMenu(private val a: Activity, private val ui: Ui, here: String
     /** Whether [v] is one of the bar's own. */
     fun holds(v: View?): Boolean = generateSequence(v?.parent) { it.parent }.any { it === view }
 
+    /** The menu is up and away: the remote is in the page. */
+    var away = false
+        private set
+    private var parts: List<View> = emptyList()
+    private val leaving = Runnable { move(true) }
+
+    /**
+     * Once the remote is in the page the menu glides away over the screen's edge, and the page ([body]) up into its
+     * place; ▲ at the page's top brings both back (kullanıcı, 31 Aralık). The page is laid out for its place without
+     * the menu ([LIFT] higher) and only moved: nothing is measured again. The menu keeps its own place for the remote.
+     * A page that has just come shows its section for a moment first.
+     */
+    fun givesWay(vararg body: View) {
+        parts = body.toList()
+        for (v in parts) v.translationY = ui.uf(LIFT)
+        var seen = false
+        view.viewTreeObserver.addOnGlobalFocusChangeListener { was, now ->
+            if (now == null) return@addOnGlobalFocusChangeListener
+            view.removeCallbacks(leaving)
+            if (holds(now)) {
+                seen = true
+                val back = away
+                move(false)
+                // Out of sight nobody could aim at one of them: the remote comes to the page's own section.
+                if (back && !holds(was)) current?.takeIf { it !== now }?.requestFocus()
+            } else if (!away && parts.any { p -> p === now || generateSequence(now.parent) { it.parent }.any { it === p } }) {
+                if (seen) move(true) else view.postDelayed(leaving, FIRST_MS)
+                seen = true
+            }
+        }
+    }
+
+    private fun move(up: Boolean) {
+        if (up == away) return
+        away = up
+        Motion.to(view, Motion.AWAY_Y, if (up) -ui.uf(TOP + HIGH + 14) else 0f, pull = Motion.PAGE)
+        Motion.to(view, Motion.SHOW, if (up) 0f else 1f)
+        for (v in parts) Motion.to(v, Motion.AWAY_Y, if (up) 0f else ui.uf(LIFT), pull = Motion.PAGE)
+    }
+
     /** A round button: only its mark at rest, white under the remote with its name below. */
     fun tool(icon: Int, name: String, click: () -> Unit): FrameLayout {
         val box = FrameLayout(a)
@@ -164,6 +204,9 @@ internal class TopMenu(private val a: Activity, private val ui: Ui, here: String
         val SECTIONS = listOf(HOME to "Ana Ekran", "movie" to "Filmler", "tv" to "Diziler", "plat" to "Platformlar", "yerli" to "Yerli Diziler", LIBRARY to "Kütüphanem")
         const val HIGH = 56
         const val TOP = 26
+        /** How much higher a page stands without the menu. */
+        const val LIFT = 74
+        private const val FIRST_MS = 900L
         /** Every page's edge on the left and the right. */
         const val SIDE = 84
     }

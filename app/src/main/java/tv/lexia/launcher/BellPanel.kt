@@ -67,6 +67,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
 
     /** The page of notices: with a group's first one its heading is shown too. */
     private inner class Page : GlidePage(a) {
+        // (With no news in it the list took the remote itself, and nothing showed where the remote was.)
+        init { isFocusable = false }
         override val reads get() = false
         public override fun place(rect: Rect): Int {
             val at = (0 until box.childCount).firstOrNull { box.getChildAt(it).let { v -> rect.centerY() - box.top in v.top..v.bottom } } ?: return super.place(rect)

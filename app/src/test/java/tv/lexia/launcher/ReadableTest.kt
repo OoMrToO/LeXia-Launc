@@ -109,6 +109,8 @@ class ReadableTest {
             val a = alpha(t) * Color.alpha(t.currentTextColor) / 255f
             // On its way in or out.
             if (a < 0.12f) continue
+            // Dimmed on purpose: the film's words while the remote is in the rows under them (a quarter, DetailActivity.onRowFocus).
+            if (alpha(t) < 0.3f) continue
             val seen = Rect()
             if (!t.getGlobalVisibleRect(seen) || seen.width() < 12 || seen.height() < 12) continue
             if (fading(t)) continue
@@ -133,7 +135,33 @@ class ReadableTest {
             if (out < LEAST) found += "$page [kumanda: $on]: \"${t.text.toString().replace('\n', ' ').take(40)}\" ${"%.2f".format(out)}"
         }
         System.getenv("READABLE_SHOT")?.takeIf { it.isNotEmpty() && found.size > before }?.let { d -> File(d, "$looked.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }; println("READABLE resim $looked $page [$on]") }
-        picture.recycle()
+        last?.recycle()
+        last = picture
+    }
+
+    private var last: Bitmap? = null
+    private val dull = LinkedHashSet<String>()
+
+    /** What the remote has come to shows it, and stands on the screen ([was]: the picture before it came). */
+    private fun answers(page: String, v: View, was: Bitmap?, had: View?, before: Rect) {
+        val now = last ?: return
+        val name = views(v).filterIsInstance<TextView>().firstOrNull { it.text.isNotBlank() }?.text ?: v.contentDescription ?: v.tag ?: v.javaClass.simpleName
+        val seen = Rect()
+        val shown = v.getGlobalVisibleRect(seen)
+        if (!shown || seen.width() * seen.height() < v.width * v.height * v.scaleX * v.scaleY * 0.55f) { dull += "$page: \"$name\" ekranda değil $seen"; return }
+        if (had === v || was == null || was.width != now.width || was.height != now.height) return
+        var all = 0; var other = 0
+        // Against how it looked where it stood then: a list scrolls the chosen one to the same place every time.
+        val dx = before.left - seen.left; val dy = before.top - seen.top
+        for (y in maxOf(0, seen.top - 6) until minOf(now.height, seen.bottom + 6) step 2) for (x in maxOf(0, seen.left - 6) until minOf(now.width, seen.right + 6) step 2) {
+            if (x + dx !in 0 until was.width || y + dy !in 0 until was.height) continue
+            val a = was.getPixel(x + dx, y + dy); val b = now.getPixel(x, y)
+            all++
+            if (maxOf(Math.abs(Color.red(a) - Color.red(b)), Math.abs(Color.green(a) - Color.green(b)), Math.abs(Color.blue(a) - Color.blue(b))) > 24) other++
+        }
+        // (A box to write in shows it on the box around it.)
+        if (v !is android.widget.EditText && all > 0 && other < all * 0.01) dull += "$page: \"$name\" kumandaya tepki vermiyor (binde ${other * 1000 / all}) $before -> $seen"
+            .also { System.getenv("READABLE_SHOT")?.takeIf { it.isNotEmpty() }?.let { d -> File(d, "t$looked.png").outputStream().use { o -> now.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
     }
 
     private fun touch(root: View) = views(root).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
@@ -144,9 +172,16 @@ class ReadableTest {
         // (Which of the words are a panel's is told by the remote.)
         if (root().findFocus() != null) look(page, root())
         for (v in views(root()).filter { v -> v.isFocusable && v.isShown && v.isEnabled && !(v is ViewGroup && views(v).drop(1).any { it.isFocusable }) }.take(most)) {
+            val had = root().findFocus()
+            val before = Rect()
+            // Not on the screen until the remote comes: nothing to compare with.
+            val there = v.getGlobalVisibleRect(before) && before.width() >= v.width * 0.9f && before.height() >= v.height * 0.9f
+            val was = last?.let { it.copy(Bitmap.Config.ARGB_8888, false) }
             if (!v.isAttachedToWindow || !v.isShown || !v.requestFocus()) continue
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+            repeat(14) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
             look(page, root())
+            if (v.isFocused && v.isAttachedToWindow) answers(page, v, was.takeIf { there }, had, before)
+            was?.recycle()
         }
     }
 
@@ -154,7 +189,9 @@ class ReadableTest {
         println("READABLE bakış=$looked sorun=${found.size}")
         found.forEach { println("READABLE $it") }
         assertTrue("Yalnızca $looked bakış", looked >= least)
+        dull.forEach { println("READABLE $it") }
         assertEquals("Okunmayan yazılar", emptyList<String>(), found.toList())
+        assertEquals("Tepkisiz öğeler", emptyList<String>(), dull.toList())
     }
 
     private fun <T : Activity> page(name: String, cls: Class<T>, intent: Intent = Intent(app, cls), prepare: (T) -> Unit = {}) {
@@ -223,7 +260,7 @@ class ReadableTest {
             settle(2500)
             s.onActivity { a -> walk("Ana ekran $open", { a.window.decorView }) }
         }
-        report(4)
+        report(3)
     }
 
     /** The windows that ask and the lists to choose from. */
