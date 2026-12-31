@@ -373,21 +373,41 @@ internal object HomeLook {
         cell.minimumWidth = ui.u(CAPSULE)
     }
 
-    /** [round] as a circle with only its mark; under the remote it opens and says its name. (After its other listeners.) */
-    fun fold(ui: Ui, cell: LinearLayout) {
-        val name = cell.getChildAt(1)
-        val own = cell.onFocusChangeListener
-        cell.minimumWidth = ui.u(CAPSULE)
-        fun open(f: Boolean) {
-            name.visibility = if (f) View.VISIBLE else View.GONE
-            cell.setPadding(ui.u(if (f) 26 else 0), 0, ui.u(if (f) 28 else 0), 0)
-        }
-        open(cell.isFocused)
-        cell.setOnFocusChangeListener { v, f ->
-            open(f)
-            own?.onFocusChange(v, f)
-        }
+    /**
+     * The smaller row under a film's main buttons: what else can be done with it, each with its name (31 Aralık,
+     * kullanıcı: marks alone did not say what they were). One dark strip holds them, so they read on any picture.
+     */
+    fun strip(ui: Ui): LinearLayout {
+        val row = ui.hbox()
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.clipChildren = false
+        row.clipToPadding = false
+        row.setPadding(ui.u(5), 0, ui.u(5), 0)
+        row.background = ui.round(Color.argb(148, 11, 12, 14), SMALL / 2 + 5, 1, Color.argb(26, 255, 255, 255))
+        return row
     }
+
+    /** [round] as a part of the [strip]: smaller, with no glass of its own. */
+    fun small(ui: Ui, cell: LinearLayout) {
+        val name = cell.getChildAt(1) as TextView
+        name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(18))
+        name.typeface = ui.font(700)
+        (name.layoutParams as LinearLayout.LayoutParams).leftMargin = ui.u(9)
+        cell.getChildAt(0).layoutParams.apply { width = ui.u(21); height = ui.u(21) }
+        cell.minimumHeight = ui.u(SMALL)
+        cell.setPadding(ui.u(17), 0, ui.u(19), 0)
+        val own = cell.onFocusChangeListener
+        val again = cell.getTag(R.id.lexia_style)
+        val on = ui.round(Color.WHITE, SMALL / 2)
+        fun ground() { cell.background = if (cell.isFocused) on else null }
+        cell.setTag(R.id.lexia_style, {
+            @Suppress("UNCHECKED_CAST") (again as? () -> Unit)?.invoke()
+            ground()
+        })
+        cell.setOnFocusChangeListener { v, f -> own?.onFocusChange(v, f); ground() }
+        ground()
+    }
+    private const val SMALL = 46
 
     /** The height of "İzle" and the capsules beside it. */
     const val CAPSULE = 66

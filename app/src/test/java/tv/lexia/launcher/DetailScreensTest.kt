@@ -82,8 +82,8 @@ class DetailScreensTest {
     }
 
     /**
-     * The buttons of a film opened from a row: ▶ on İzle goes to Fragman (it went to the row's next film), then along
-     * the others, each saying its name under the remote; ◀ on İzle and ▶ on the last still turn the row.
+     * The buttons of a film opened from a row: ▶ on İzle goes to Fragman (it went to the row's next film), then to
+     * Listeme ekle; past the end of either row of buttons the row's next film comes, ◀ on İzle the one before.
      */
     @Test fun theButtonsSideKeys() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -125,7 +125,13 @@ class DetailScreensTest {
             check(!a.isFinishing) { "▶ on İzle left for the row's next film" }
             check(a.window.decorView.findFocus() === button(a, "Fragman")) { "▶ on İzle went to ${a.window.decorView.findFocus()}" }
             press(a, right)
-            for (name in listOf("Listeme ekle", "Beğendim", "İzledim", "Bu akşam", "Bana önerme", "Resmini seç")) {
+            check(!a.isFinishing && a.window.decorView.findFocus() === button(a, "Listeme ekle")) { "▶ on Fragman went to ${a.window.decorView.findFocus()}" }
+            press(a, right)
+            check(a.isFinishing) { "▶ on Listeme ekle did not turn the row" }
+        }
+        launch { a ->
+            button(a, "Beğendim").requestFocus()
+            for (name in listOf("Beğendim", "İzledim", "Bu akşam izle", "Bana önerme", "Resmini değiştir")) {
                 check(!a.isFinishing && a.window.decorView.findFocus() === button(a, name)) { "$name: ▶ went to ${a.window.decorView.findFocus()}" }
                 press(a, right)
             }

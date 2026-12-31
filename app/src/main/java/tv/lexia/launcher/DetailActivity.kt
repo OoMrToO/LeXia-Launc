@@ -401,7 +401,6 @@ class DetailActivity : Activity(), Leave.Page {
         quality.visibility = View.GONE
         top.addView(meta, ui.ll(w, w, top = 18))
         top.addView(quality, ui.ll(w, w, top = 20))
-        top.addView(storyNote(), ui.ll(w, w, top = 12))
         showQuality(quality)
         Episodes.of(film)?.let {
             val ep = ui.text(Episodes.line(it), 20, C.TEXT, 600)
@@ -419,7 +418,7 @@ class DetailActivity : Activity(), Leave.Page {
             story.maxWidth = ui.u(690)
             story.maxLines = 3
             story.ellipsize = TextUtils.TruncateAt.END
-            story.setLineSpacing(0f, 1.38f)
+            story.setLineSpacing(0f, 1.26f)
             val pad = ui.u(20)
             story.setPadding(pad, ui.u(12), pad, ui.u(12))
             story.isFocusable = true
@@ -458,8 +457,7 @@ class DetailActivity : Activity(), Leave.Page {
         buttons.clipChildren = false
         buttons.clipToPadding = false
         buttons.gravity = Gravity.CENTER_VERTICAL
-        // As the home screen's film (HomeLook): İzle in lime, the main ones as glass capsules; the marks as circles
-        // that say their name under the remote.
+        // As the home screen's film (HomeLook): İzle in lime, the main ones as glass capsules.
         playBtn = HomeLook.play(ui, this, "İzle") { filmAccent }
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
@@ -569,22 +567,22 @@ class DetailActivity : Activity(), Leave.Page {
         buttons.addView(playBtn, ui.ll(w, ui.u(HomeLook.CAPSULE), right = 15))
         // A film LeXia picked for tonight: "Başka öner" right beside "İzle", no scrolling to it.
         for (b in listOf(dozeBtn, remindBtn, another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, right = 15))
-        for (b in listOf(likeBtn, watchedBtn, nightBtn, notBtn, leftBtn)) {
-            HomeLook.fold(ui, b)
-            buttons.addView(b, ui.ll(w, w, right = 12))
+        top.addView(buttons, ui.ll(w, w, top = 22))
+        // Under them the rest, smaller, each with its name.
+        val small = HomeLook.strip(ui)
+        moreButtons = small
+        val look = act("Resmini değiştir", R.drawable.ic_brush) { LookActivity.open(this, film) }
+        if (film.id <= 0) look.visibility = View.GONE
+        val lookStyle = look.onFocusChangeListener
+        look.setOnFocusChangeListener { v, f ->
+            lookStyle?.onFocusChange(v, f)
+            if (f) heroInView()
         }
-        // The film's picture, chosen by hand ([LookActivity]).
-        if (film.id > 0) {
-            val look = act("Resmini seç", R.drawable.ic_brush) { LookActivity.open(this, film) }
-            val own = look.onFocusChangeListener
-            look.setOnFocusChangeListener { v, f ->
-                own?.onFocusChange(v, f)
-                if (f) heroInView()
-            }
-            HomeLook.fold(ui, look)
-            buttons.addView(look, ui.ll(w, w))
+        for (b in listOf(likeBtn, watchedBtn, nightBtn, notBtn, leftBtn, look)) {
+            HomeLook.small(ui, b)
+            small.addView(b)
         }
-        top.addView(buttons, ui.ll(w, w, top = 26))
+        top.addView(small, ui.ll(w, ui.u(56), top = 16))
         // Quiet notes under the buttons: tonight's timing, where it streams, the found copies' voices.
         tonight = ui.text("", 18, C.TEXT2, 500)
         // (As a letter, the clock came from another font and stood there as small as a dot.)
@@ -594,11 +592,12 @@ class DetailActivity : Activity(), Leave.Page {
             tonight.setCompoundDrawables(it, null, null, null)
             tonight.compoundDrawablePadding = ui.u(10)
         }
-        // One line: when it would end, and where it streams.
+        // One line: when it would end, what it is made from, and where it streams.
         val notes = ui.hbox()
         notes.gravity = Gravity.CENTER_VERTICAL
         notes.addView(tonight, ui.ll(w, w, right = 26))
-        top.addView(notes, ui.ll(w, w, top = 20))
+        notes.addView(storyNote(), ui.ll(w, w, right = 26))
+        top.addView(notes, ui.ll(w, w, top = 14))
         updateTonight()
         // "Sana uyar": what in it is the owner's; filled off the main thread ([showSuits]).
         suitsLine = ui.text("", 18, C.TEXT2, 500)
@@ -1836,7 +1835,7 @@ class DetailActivity : Activity(), Leave.Page {
 
     private fun updateNightBtn() {
         val plan = nightPlan()
-        HomeLook.relabel(nightBtn, if (plan != null) MovieNight.day(plan.at) else "Bu akşam", R.drawable.ic_moon)
+        HomeLook.relabel(nightBtn, if (plan != null) MovieNight.day(plan.at) else "Bu akşam izle", R.drawable.ic_moon)
     }
 
     /** Plans the film for tonight; if it is already planned, change the time or cancel. */
@@ -1864,6 +1863,8 @@ class DetailActivity : Activity(), Leave.Page {
     }
 
     private var heroButtons: LinearLayout? = null
+    /** The smaller ones under them ([HomeLook.strip]). */
+    private var moreButtons: LinearLayout? = null
 
     /** The film [step] places along the row it was opened from; the page swaps to it softly. */
     private fun moveInRow(step: Int): Boolean {
@@ -1900,7 +1901,7 @@ class DetailActivity : Activity(), Leave.Page {
                 val row = heroButtons
                 // The window's own view in focus (what currentFocus gives on the TV; tests see it too).
                 val focus = window.decorView.findFocus()
-                val onRow = focus != null && row != null && focus.parent === row
+                val onRow = focus != null && (row != null && focus.parent === row || moreButtons != null && focus.parent === moreButtons)
                 if (onRow && focus != null && (!::scroll.isInitialized || scroll.goal == 0)) {
                     val dir = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
                     val target = focus.focusSearch(dir)
