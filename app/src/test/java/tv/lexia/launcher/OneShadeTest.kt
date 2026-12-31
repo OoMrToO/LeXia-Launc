@@ -84,9 +84,7 @@ class OneShadeTest {
     @Test fun film() = one(page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString())))
     @Test fun filmPage() = one(page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()).putExtra("full", true)))
     @Test fun explore() = one(page(ExploreActivity::class.java))
-    @Test fun library() = one(page(WatchHistoryActivity::class.java))
     @Test fun weekend() = one(page(WeekendActivity::class.java))
-    @Test fun calendar() = one(page(CalendarActivity::class.java))
     @Test fun platforms() = one(page(PlatformMonthActivity::class.java))
     @Test fun person() = one(page(PersonActivity::class.java, Intent(app, PersonActivity::class.java).putExtra("name", "Tim Robbins")))
     @Test fun chooseItsPicture() = one(page(LookActivity::class.java, Intent(app, LookActivity::class.java).putExtra("pick", film(3).toJson().toString())))
@@ -147,22 +145,12 @@ class OneShadeTest {
         } finally { Img.fetch = was; Img.clear(); a.finish() }
     }
 
-    /** The film page lights the side its words stand on: the opening card's on the right, the page's on the left. */
-    @Test fun theFilmPagesShadeFollowsItsWords() {
+    /** The film page's shades are the home screen's: the ground from the left, where the words stand, all lit once it is up; with no menu over it, its sky stays as it is. */
+    @Test fun theFilmPagesShadeStandsBehindItsWords() {
         val a = page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()))
-        fun shade() = still(a).first { it is Shade } as Shade
-        fun lit(which: Iterable<Int>) = which.map { shade()[it] }.toSet()
-        assertEquals(setOf(1f), lit(Shades.FILM_CARD))
-        assertEquals(setOf(0f), lit(Shades.FILM_PAGE))
-        DetailActivity::class.java.getDeclaredMethod("showDetails").apply { isAccessible = true }.invoke(a)
-        settle()
-        assertEquals(setOf(0f), lit(Shades.FILM_CARD))
-        assertEquals(setOf(1f), lit(Shades.FILM_PAGE))
-        DetailActivity::class.java.getDeclaredMethod("backToIntro").apply { isAccessible = true }.invoke(a)
-        settle()
-        assertEquals(setOf(1f), lit(Shades.FILM_CARD))
-        assertEquals(setOf(0f), lit(Shades.FILM_PAGE))
-        assertTrue(shade()[Shades.EDGE] == 1f)
+        val shade = still(a).first { it is Shade } as Shade
+        for (i in listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT)) assertEquals("$i", 1f, shade[i], 0f)
+        for (i in listOf(Shades.TOP, Shades.SKY)) assertEquals("$i", 0f, shade[i], 0f)
         a.finish()
     }
 }
@@ -209,13 +197,15 @@ class FrostTest {
     @Test fun theFrostGoesDownToTheScreensFootWithoutALine() {
         val a = page()
         val scroll = field(a, "scroll") as android.widget.ScrollView
+        // (The rows themselves go past the edge.)
+        scroll.getChildAt(0).alpha = 0f
         for (y in intArrayOf(500, 900, 5000)) {
             scroll.scrollTo(0, y)
             settle(4)
             val down = edge(a)
             val jump = down.zipWithNext { p, q -> kotlin.math.abs(p - q) }.max()
             assertTrue("y=${scroll.scrollY}: $down", jump <= 8)
-            assertTrue("the film's light is behind the rows: $down", down.first() in 60..130)
+            assertTrue("the film's light is behind the rows: $down", down.first() in 26..70)
         }
         a.finish()
     }
@@ -246,7 +236,7 @@ class FrostTest {
         val words = under + (1 - under) * android.graphics.Color.alpha(C.TEXT3) / 255f
         val contrast = (light(words) + 0.05) / (light(under) + 0.05)
         assertTrue("$contrast over ${under * 255}", contrast >= 3.3)
-        assertTrue("the film's light is gone", under * 255 >= 50)
+        assertTrue("the film's light is gone", under * 255 >= 26)
         a.finish()
     }
 

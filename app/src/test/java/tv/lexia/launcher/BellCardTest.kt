@@ -193,7 +193,7 @@ class BellCardTest {
         a.call("openNotices")
         idle(1_500)
         val bell = a.view("menu")
-        assertTrue(words(bell).any { it.text.startsWith("Gizlemek ya da izledim demek için") })
+        assertTrue(words(bell).any { it.text.startsWith("Listeme ekle, fragman ve gizle için") })
         assertEquals(emptyList<String>(), cut(words(bell)).filter { "basılı tut" in it })
         generateSequence(words(bell).first { it.text.toString() == "Geri Gelen Dizi" } as View) { it.parent as? View }.first { it.isLongClickable }.performLongClick()
         idle(400)

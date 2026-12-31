@@ -36,7 +36,7 @@ internal object TrailerAmbience {
             box.addView(line, ui.ll(ui.u(4), 0))
             box.addView(rows, ui.ll(ui.wrap, ui.wrap, left = 16))
             val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
-            lp.setMargins(ui.u(110), ui.u(70), 0, 0)
+            lp.setMargins(ui.u(TopMenu.SIDE), ui.u(70), 0, 0)
             parent.addView(box, lp)
         }
 
@@ -101,7 +101,7 @@ internal object TrailerAmbience {
         }
     }
 
-    /** The green card before the first trailer: what is coming, and for whom. */
+    /** The card before the first trailer: what is coming, and for whom. */
     class Card(private val ui: Ui, parent: FrameLayout) {
         private val card = LinearLayout(parent.context)
         private val title: TextView
@@ -113,20 +113,17 @@ internal object TrailerAmbience {
             card.orientation = LinearLayout.VERTICAL
             card.gravity = Gravity.CENTER
             card.setPadding(ui.u(70), ui.u(40), ui.u(70), ui.u(40))
-            card.background = ui.round(GREEN, 10, 3, Color.argb(230, 255, 255, 255))
+            card.background = ui.round(C.CARD, 30, 1, C.LINE)
             card.visibility = View.GONE
             card.alpha = 0f
-            val top = ui.text("ŞİMDİ GÖSTERİLECEK FRAGMAN", 18, Color.argb(225, 255, 255, 255), 700)
-            top.letterSpacing = 0.22f
-            top.gravity = Gravity.CENTER
-            card.addView(top)
+            val top = HomeLook.eyebrow(ui, "ŞİMDİ FRAGMANDA")
+            card.addView(top, ui.ll(ui.wrap, ui.wrap))
             title = ui.text("", 44, Color.WHITE, 800)
             title.gravity = Gravity.CENTER
             title.maxLines = 2
             title.ellipsize = android.text.TextUtils.TruncateAt.END
             card.addView(title, ui.ll(ui.wrap, ui.wrap, top = 18))
             age = ui.text("", 20, Color.argb(225, 255, 255, 255), 600)
-            age.letterSpacing = 0.12f
             age.gravity = Gravity.CENTER
             card.addView(age, ui.ll(ui.wrap, ui.wrap, top = 18))
             parent.addView(card, ui.fl(ui.u(1000), ui.wrap, Gravity.CENTER))
@@ -136,8 +133,8 @@ internal object TrailerAmbience {
             if (name.isBlank()) return
             title.text = name
             age.text = when {
-                cert == "Genel" -> "GENEL İZLEYİCİ İÇİN UYGUNDUR"
-                cert.endsWith("+") -> "${cert.dropLast(1)} YAŞ VE ÜZERİ İÇİN UYGUNDUR"
+                cert == "Genel" -> "Genel izleyici için uygun"
+                cert.endsWith("+") -> "${cert.dropLast(1)} yaş ve üzeri için uygun"
                 else -> ""
             }
             age.visibility = if (age.text.isEmpty()) View.GONE else View.VISIBLE
@@ -180,5 +177,4 @@ internal object TrailerAmbience {
 
     private const val HOLD_MS = 5_000L
     private const val MIN_MS = 1_800L
-    private val GREEN = Color.rgb(28, 98, 52)
 }

@@ -85,7 +85,7 @@ class RowsStandTest {
     }.map { r ->
         val box = r.parent as ViewGroup
         var i = box.indexOfChild(r)
-        while (i > 0 && box.getChildAt(i - 1).let { it is TextView && it.visibility == View.VISIBLE }) i--
+        while (i > 0 && box.getChildAt(i - 1).let { (it is TextView || it is LinearLayout && it.orientation == LinearLayout.HORIZONTAL && !it.hasFocusable() && it.getChildAt(0) is TextView) && it.visibility == View.VISIBLE }) i--
         Triple(r, top(box.getChildAt(i)), top(r) + r.height)
     }
 
@@ -100,7 +100,7 @@ class RowsStandTest {
             val edge = top(page)
             assertTrue("row $n is whole: $from..$to in $edge..${edge + page.height}", from >= edge && minOf(to, edge + page.height) - from >= minOf(to - from, 200))
             for ((r, f, t) in rows(page)) if (r !== row)
-                assertTrue("row $n chosen, another cut at the top: $f..$t under $edge", t <= edge + 2 || f >= edge)
+                assertTrue("row $n chosen, another cut at the top: $f..$t under $edge; chosen $from..$to, page ${page.scrollY} of ${page.getChildAt(0).height} in ${page.height}, all ${rows(page).map { it.second to it.third }}", t <= edge + 2 || f >= edge)
             stood += from - edge
             val was = a.window.decorView.findFocus()
             key(a, KeyEvent.KEYCODE_DPAD_DOWN, View.FOCUS_DOWN)
@@ -108,8 +108,9 @@ class RowsStandTest {
                 // The end: nothing moves on.
                 assertEquals(from, chosen()!!.second)
                 assertTrue("$n rows", n >= 2)
-                // The rows after the first all stood at one height.
-                assertTrue("$stood", stood.drop(1).max() - stood.drop(1).min() <= 2)
+                // The rows after the first all stood at one height (a low last one has the row above it whole over it).
+                val same = stood.drop(1).let { if (it.size > 1) it.dropLast(1) else it }
+                assertTrue("$stood", same.max() - same.min() <= 2)
                 return
             }
         }
@@ -178,5 +179,8 @@ class RowsStandTest {
         assertTrue("the button under them", seen(last))
         cards[1].requestFocus(); idle(600)
         assertEquals(700 + 440 - 50, page.scrollY)
+        // The row above it grows later (its titles came from the internet): it stays where it stood, none cut over it.
+        (cards[0].parent as View).run { minimumHeight = 424; requestLayout() }; idle(600)
+        assertEquals(700 + 464 - 50, page.scrollY)
     }
 }

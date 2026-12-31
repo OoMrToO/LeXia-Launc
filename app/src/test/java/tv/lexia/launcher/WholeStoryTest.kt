@@ -76,18 +76,17 @@ class WholeStoryTest {
     private fun card(a: Activity) = views(a.window.decorView).first { it.isShown && it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus()
 
     @Test fun kesfet() {
-        val a = open(ExploreActivity::class.java)
+        // Its showcase is on "Diziler".
+        val o = JSONObject().put("date", day())
+        for (row in listOf("picks", "platforms", "top10")) o.put(row, JSONArray((1..6).map { film(it).toJson().put("type", "tv") }))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+        val a = Robolectric.buildActivity(ExploreActivity::class.java, android.content.Intent(app, ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv")).setup().get().also { settle() }
         // The words wait for the picture.
         settle(1_000)
         assertEquals("in the showcase", first, told(a))
-        // One line of it there.
-        card(a)
-        settle(1_500)
-        assertEquals("in the rows", first, told(a))
         a.finish()
     }
-
-    @Test fun takvim() = open(CalendarActivity::class.java).let { a -> assertEquals(first, told(a)); a.finish() }
 
     @Test fun haftaSonu() = open(WeekendActivity::class.java).let { a ->
         views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick()

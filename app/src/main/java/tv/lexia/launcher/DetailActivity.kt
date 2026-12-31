@@ -40,10 +40,29 @@ class DetailActivity : Activity(), Leave.Page {
         private const val MOOD_DELAY_MS = 1_600L
         private const val SCENE_FADE = 1_600L
         /** The dark over the frost, so the rows read on it. */
-        private val FROST_DIM = Color.argb(120, 8, 10, 14)
+        /** The best source known of [film] that this TV can play as it is: picture, light, sound, copy; then the languages there are. Reads the disk. */
+        internal fun qualityOf(ctx: Context, film: Pick, tv: TvAbility.Ability): List<QualityBadges.Badge> {
+            // A series shows what its last episode played with (10 Aralık).
+            val key = if (film.isSeries) MediaPlaybackStore(ctx).last(film.key)
+                else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
+            if (key.isEmpty()) return emptyList()
+            val memory = SourceMemory(ctx)
+            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
+            val voices = listOfNotNull(
+                QualityBadges.turkish(dubbed = true, subtitled = false).takeIf { !film.turkishMade && all.any { it.tags.turkish == "Dublaj" } },
+                QualityBadges.turkish(dubbed = false, subtitled = true).takeIf { all.any { it.tags.turkish == "Altyazılı" } },
+                QualityBadges.Badge(R.drawable.ic_q_wave, "ORİJİNAL", "SES", QualityBadges.Tint.PLAIN)
+                    .takeIf { all.any { (it.tags.turkish.isEmpty() && !it.tags.otherDub) || (film.turkishMade && it.tags.turkish == "Dublaj") } }
+            )
+            val best = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
+                .maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
+            return best?.tags?.let { t -> listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t), QualityBadges.disc(t), QualityBadges.codec(t)) }.orEmpty() + voices
+        }
+
+        private val FROST_DIM = Color.argb(178, 11, 12, 14)
         /** How much of the film's light the frost keeps, and the most of it on a bright one (snow, sky, a white room). */
         private const val FROST_KEEP = 0.53f
-        private const val FROST_MOST = 0.25f
+        private const val FROST_MOST = 0.22f
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -51,10 +70,15 @@ class DetailActivity : Activity(), Leave.Page {
         private const val EXTRA = "film"
         private const val SURPRISE = "surprise"
         private const val WHY = "why"
-        private const val FULL = "full"
         private const val OVER = "over"
-        /** How much of the page under the first screen shows (its tabs), so the rows below are felt. */
-        private const val PEEK = 150
+        /** The film's words and buttons stand over this; the first row's heading under it, on the same screen. */
+        private const val WORDS = 702
+        /** Over each row's heading. */
+        private const val ROW_AIR = 44
+        /** How wide a person stands in "Oyuncular"; a film or an episode in its row. */
+        private const val PERSON = 206
+        private const val WIDE = 423
+        private const val TALL = 238
 
         /** Keys on pick.json's "Sinemada" and "Yakında" lists; call off the main thread (kept until the file changes). */
         fun cinemaLists(ctx: android.content.Context): Pair<Set<String>, Set<String>>? {
@@ -105,12 +129,9 @@ class DetailActivity : Activity(), Leave.Page {
             return null
         }
 
-        /**
-         * [full]: straight to the full page, no opening card (opened from a "Detaylar" button). [over]: the page
-         * it came from waits under it with the same picture ([Passage]).
-         */
+        /** [over]: the page it came from waits under it with the same picture ([Passage]). */
         fun open(
-            ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null, full: Boolean = false,
+            ctx: Context, p: Pick, surprise: Boolean = false, why: String = "", row: List<Pick>? = null,
             over: Boolean = false
         ) {
             // Opened outside a row (history, calendar…): no ◀ ▶ through an old row.
@@ -121,7 +142,6 @@ class DetailActivity : Activity(), Leave.Page {
                     .putExtra(EXTRA, Preload.better(p).toJson().toString())
                     .putExtra(SURPRISE, surprise)
                     .putExtra(WHY, why)
-                    .putExtra(FULL, full)
                     .putExtra(OVER, over)
             )
         }
@@ -140,7 +160,6 @@ class DetailActivity : Activity(), Leave.Page {
     /** "Uyuduğun yer": where the remote was last touched before the series played on by itself ([DozeWatch]). */
     private lateinit var dozeBtn: LinearLayout
     private lateinit var dozeLine: TextView
-    private var introDoze: View? = null
     private lateinit var watchedBtn: LinearLayout
     private lateinit var likeBtn: LinearLayout
     private lateinit var notBtn: LinearLayout
@@ -150,6 +169,11 @@ class DetailActivity : Activity(), Leave.Page {
     private lateinit var hero: View
     private lateinit var frame: FrameLayout
     private lateinit var back: ImageView
+    /** All that shows the film: its pictures and its trailer. */
+    private lateinit var scene: FrameLayout
+    /** What the best copy found is, as LeXia's badges ([showQuality]). */
+    private var qualityRow: LinearLayout? = null
+    private fun at(size: Float) { scene.scaleX = size; scene.scaleY = size }
     private lateinit var stuck: View
     /** Frosted glass: the film's picture blurred, coming up as the page scrolls down (Apple TV). */
     private lateinit var frost: ImageView
@@ -175,11 +199,6 @@ class DetailActivity : Activity(), Leave.Page {
     private fun lightOf(c: Int) {
         if (c == 0 || c == filmAccent) return
         filmAccent = c
-        // The opening's İzle and the film's name take its light (HomeLook).
-        if (::introPlay.isInitialized) {
-            HomeLook.stylePlay(ui, introPlay, c)
-            if (introTitle.visibility != View.GONE) HomeLook.tintTitle(introTitle, c)
-        }
         // The page's İzle and name too.
         if (::playBtn.isInitialized) stylePlay(playBtn.isFocused)
         pageTitle?.let { if (it.visibility != View.GONE) HomeLook.tintTitle(it, c) }
@@ -187,8 +206,8 @@ class DetailActivity : Activity(), Leave.Page {
         progressFills.forEach { it.setBackgroundColor(barColor()) }
         accentTexts.forEach { it.setTextColor(barColor()) }
         seasonPosters?.show(shownSeason, false)
-        shade.tone(Shades.FILM_WASH, c)
-        shade.to(Shades.FILM_WASH, 1f, 900)
+        shade.tone(Shades.WASH, c)
+        shade.to(Shades.WASH, 1f, 900)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -212,7 +231,6 @@ class DetailActivity : Activity(), Leave.Page {
                 if (isFinishing || isDestroyed || film.key != asked.key || !::trailerBtn.isInitialized) return@runOnUiThread
                 if (trailerBtn.visibility != View.VISIBLE) {
                     trailerBtn.visibility = View.VISIBLE
-                    syncIntro()
                 }
             }
         }.apply { isDaemon = true }.start()
@@ -227,9 +245,14 @@ class DetailActivity : Activity(), Leave.Page {
         val screenH = resources.displayMetrics.heightPixels
 
         // Of what stands behind the page only what can be seen is painted (Layers).
-        frame = Layers(this, Color.BLACK)
+        frame = Layers(this, C.BG)
         behind = Layers(this)
         frame.addView(behind, ui.fl(m, m))
+        // The pictures and the trailer: smaller, from the top right corner, as on the home screen. A picture the card
+        // grew into fills the screen; from there it draws back to its place.
+        scene = FrameLayout(this)
+        HomeLook.scene(scene)
+        behind.addView(scene, ui.fl(m, m))
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         // The picture the card grew into stands here from the first moment ([Passage]), as does one still in memory.
@@ -241,21 +264,26 @@ class DetailActivity : Activity(), Leave.Page {
             back.scaleY = Passage.CLOSE
             back.translationX = ui.uf(Passage.ASIDE)
         }
+        if (came == null || Fx.lite) at(HomeLook.SCENE)
+        else {
+            at(1f)
+            scene.animate().scaleX(HomeLook.SCENE).scaleY(HomeLook.SCENE).setDuration(900).setInterpolator(DecelerateInterpolator(2f)).start()
+        }
         Fx.grade(back)
-        behind.addView(back, ui.fl(m, m))
+        scene.addView(back, ui.fl(m, m))
         // The film's other scenes come over it slowly, one after another (sceneTurn).
         for (v in sceneViews) {
             v.scaleType = ImageView.ScaleType.CENTER_CROP
             v.alpha = 0f
             Fx.grade(v)
-            behind.addView(v, ui.fl(m, m))
+            scene.addView(v, ui.fl(m, m))
         }
         // The genre's air over the picture, once and briefly (FilmMood); under the trailer and the words.
         mood = FilmMood(this)
         behind.addView(mood, ui.fl(m, m))
         // The picture turns into the trailer, without sound, after a few seconds (as on the home screen).
         trailerStage = FrameLayout(this)
-        behind.addView(trailerStage, ui.fl(m, m))
+        scene.addView(trailerStage, ui.fl(m, m))
         pageTrailer = HeroTrailer(this, trailerStage)
         pageTrailer?.onShowing = { on ->
             if (on) leaveMood()
@@ -269,11 +297,9 @@ class DetailActivity : Activity(), Leave.Page {
             sceneCovered = on
             if (on) sceneMove?.pause() else if (front) sceneMove?.resume()
         }
-        // The shades that keep the words readable on any picture, with the cinema screen's edge: on the
-        // page deep on the left where they stand and gone by two thirds of the width, a light veil at the
-        // top, a long, soft fall to black under the first screen, where the rows begin; on the opening
-        // card dark from the right. The film's own colour lies softly in it (sand for Dune, green for The Matrix).
-        shade = Shade(this, Shades.FILM)
+        // The shades of the home screen's film: the page's ground from the left, where the words stand, and from the foot,
+        // where the rows begin; the film's own colour lies softly in it (sand for Dune, green for The Matrix).
+        shade = Shade(this, Shades.HOME)
         frost = ImageView(this)
         frost.scaleType = ImageView.ScaleType.CENTER_CROP
         frost.alpha = 0f
@@ -313,20 +339,19 @@ class DetailActivity : Activity(), Leave.Page {
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
-        col.setPadding(ui.u(110), 0, ui.u(110), ui.u(70))
+        col.setPadding(ui.u(TopMenu.SIDE), 0, ui.u(TopMenu.SIDE), ui.u(70))
         scroll.addView(col)
         frame.addView(scroll, ui.fl(m, m))
         Hall(scroll, col)
 
-        // First screen (as on Apple TV): the name, one line of facts, the story and the buttons on
-        // the left, sitting low; the page's tabs peek under them, so the rows below are felt.
-        // Vertical rhythm: name → facts 20, facts → story 22, story → buttons 34.
+        // The first screen (no menu over it: the picture is whole, Back leads home): the film's words and buttons on the left beside its picture, and the first row
+        // whole under them (31 Aralık; there was an opening card before it, with the same words once more).
         val top = ui.vbox()
         top.gravity = Gravity.BOTTOM
         top.clipChildren = false
         top.clipToPadding = false
-        top.setPadding(0, ui.u(90), 0, ui.u(20))
-        top.minimumHeight = screenH - ui.u(PEEK)
+        top.setPadding(0, ui.u(34), 0, 0)
+        top.minimumHeight = ui.u(WORDS)
         hero = top
         val surprise = intent.getBooleanExtra(SURPRISE, false)
         val kindName = if (film.isSeries) "DİZİ" else "FİLM"
@@ -336,7 +361,7 @@ class DetailActivity : Activity(), Leave.Page {
             upcoming -> "YAKINDA  ·  " + releaseText().uppercase(Locale("tr", "TR"))
             else -> kindName
         }
-        val tag = ui.label(tagText)
+        val tag = HomeLook.eyebrow(ui, tagText)
         top.addView(tag)
         val why = intent.getStringExtra(WHY) ?: ""
         if (surprise && why.isNotEmpty()) {
@@ -346,11 +371,11 @@ class DetailActivity : Activity(), Leave.Page {
         }
         val logo = ImageView(this)
         logo.visibility = View.GONE
-        val title = ui.text(film.title, 72, C.TEXT, 800)
-        title.letterSpacing = -0.025f
+        val title = ui.text(film.title, 70, C.TEXT, 800)
+        title.letterSpacing = -0.045f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
-        title.maxWidth = ui.u(900)
+        title.maxWidth = ui.u(760)
         title.setLineSpacing(0f, 0.92f)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
         // The name in the film's own light, as on the home screen and the opening (HomeLook).
@@ -362,34 +387,24 @@ class DetailActivity : Activity(), Leave.Page {
         val original = ui.text("", 20, C.TEXT2, 500)
         original.maxLines = 1
         original.ellipsize = TextUtils.TruncateAt.END
-        original.maxWidth = ui.u(900)
+        original.maxWidth = ui.u(700)
         original.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
         originalName = original
         showOriginalName()
-        top.addView(original, ui.ll(w, w, top = 8))
+        top.addView(original, ui.ll(w, w, top = 12))
         if (film.logo.isNotEmpty()) {
-            LogoName.of(this, ui, film, title, logo, LogoName.Place.PAGE) {
+            LogoName.of(this, ui, film, title, logo, LogoName.Place.LIST) {
                 showOriginalName()
                 if (logo.visibility == View.VISIBLE) logo.postDelayed({ Fx.shine(logo) }, 700)
             }
             showOriginalName()
         }
-        if (film.tagline.isNotEmpty()) {
-            val t = ui.text(film.tagline, 22, C.TEXT, 400)
-            t.alpha = 0.82f
-            t.maxWidth = ui.u(860)
-            t.maxLines = 2
-            t.ellipsize = TextUtils.TruncateAt.END
-            t.setShadowLayer(ui.uf(14), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
-            HomeLook.story(t, film.tagline, ui.u(860))
-            top.addView(t, ui.ll(w, w, top = 14))
-        }
-        // One line of facts: IMDb · year · length · genres · age rating, then what the best copy
-        // found is ("4K · Dolby Vision · Atmos 5.1"), when sources are known.
+        // One line of facts (score · year · length · genres · age), and under it what the best copy found is, as LeXia's
+        // own badges (4K, Dolby Vision, Atmos, dublaj), when sources are known.
         val meta = ui.hbox()
         meta.gravity = Gravity.CENTER_VERTICAL
-        if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(w, w, right = 22))
-        val facts = ui.text(film.details(), 22, C.TEXT2, 500)
+        if (film.imdb > 0) meta.addView(HomeLook.imdb(ui, film.imdb), ui.ll(w, w, right = 18))
+        val facts = ui.text(film.details(), 20, C.TEXT, 700)
         facts.maxLines = 1
         facts.ellipsize = TextUtils.TruncateAt.END
         facts.maxWidth = ui.u(720)
@@ -400,16 +415,12 @@ class DetailActivity : Activity(), Leave.Page {
         certBadge.visibility = if (film.cert.isEmpty()) View.GONE else View.VISIBLE
         meta.addView(certBadge, ui.ll(w, w, left = 20))
         val quality = ui.hbox()
+        qualityRow = quality
         quality.gravity = Gravity.CENTER_VERTICAL
         quality.visibility = View.GONE
-        meta.addView(quality, ui.ll(w, w, left = 20))
-        top.addView(meta, ui.ll(w, w, top = 20))
-        top.addView(storyNote(), ui.ll(w, w, top = 12))
-        // Which voices and subtitles the found copies have ("Türkçe dublaj · Türkçe altyazılı · Orijinal").
-        val voices = ui.hbox()
-        voices.gravity = Gravity.CENTER_VERTICAL
-        voices.visibility = View.GONE
-        showQuality(quality, voices)
+        top.addView(meta, ui.ll(w, w, top = 18))
+        top.addView(quality, ui.ll(w, w, top = 20))
+        showQuality(quality)
         Episodes.of(film)?.let {
             val ep = ui.text(Episodes.line(it), 20, C.TEXT, 600)
             // The film's own colour once its picture is in.
@@ -423,10 +434,10 @@ class DetailActivity : Activity(), Leave.Page {
             // Resting, it is plain text over the shade; chosen, the white plate with dark text, as everywhere.
             val story = ui.text(film.overview, 22, C.TEXT, 400)
             storyView = story
-            story.maxWidth = ui.u(900)
+            story.maxWidth = ui.u(690)
             story.maxLines = 3
             story.ellipsize = TextUtils.TruncateAt.END
-            story.setLineSpacing(0f, 1.38f)
+            story.setLineSpacing(0f, 1.26f)
             val pad = ui.u(20)
             story.setPadding(pad, ui.u(12), pad, ui.u(12))
             story.isFocusable = true
@@ -453,7 +464,7 @@ class DetailActivity : Activity(), Leave.Page {
                 tellStory()
             }
             // The plate's padding sits outside the words: they line up with the name above.
-            top.addView(story, ui.ll(w, w, left = -20, top = 22 - 12))
+            top.addView(story, ui.ll(w, w, left = -20, top = 18 - 12))
             // On its way: its lines are kept free, so the buttons below do not jump when it comes.
             if (storyWaits) {
                 story.minLines = 3
@@ -464,9 +475,8 @@ class DetailActivity : Activity(), Leave.Page {
         heroButtons = buttons
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        buttons.gravity = Gravity.TOP
-        // As the home screen's film and the opening (HomeLook): İzle in the film's colour, the rest
-        // round glass buttons named below; the film's own marks after a thin line.
+        buttons.gravity = Gravity.CENTER_VERTICAL
+        // As the home screen's film (HomeLook): İzle in lime, the main ones as glass capsules.
         playBtn = HomeLook.play(ui, this, "İzle") { filmAccent }
         playBtn.setOnFocusChangeListener { _, f ->
             stylePlay(f)
@@ -573,17 +583,25 @@ class DetailActivity : Activity(), Leave.Page {
                 if (f) heroInView()
             }
         }
-        buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
+        buttons.addView(playBtn, ui.ll(w, ui.u(HomeLook.CAPSULE), right = 15))
         // A film LeXia picked for tonight: "Başka öner" right beside "İzle", no scrolling to it.
-        for (b in listOf(dozeBtn, another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
-        val marks = listOf(nightBtn, watchedBtn, likeBtn, notBtn, leftBtn, remindBtn)
-        if (marks.any { it.visibility == View.VISIBLE }) {
-            val line = View(this)
-            line.setBackgroundColor(Color.argb(46, 255, 255, 255))
-            buttons.addView(line, ui.ll(maxOf(1, ui.u(2)), ui.u(44), left = 18, right = 18, top = 16))
+        for (b in listOf(dozeBtn, remindBtn, another, trailer, listBtn)) buttons.addView(b, ui.ll(w, w, right = 15))
+        top.addView(buttons, ui.ll(w, w, top = 22))
+        // Under them the rest, smaller, each with its name.
+        val small = HomeLook.strip(ui)
+        moreButtons = small
+        val look = act("Resmini değiştir", R.drawable.ic_brush) { LookActivity.open(this, film) }
+        if (film.id <= 0) look.visibility = View.GONE
+        val lookStyle = look.onFocusChangeListener
+        look.setOnFocusChangeListener { v, f ->
+            lookStyle?.onFocusChange(v, f)
+            if (f) heroInView()
         }
-        for (b in marks) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
-        top.addView(buttons, ui.ll(w, w, top = 34))
+        for (b in listOf(likeBtn, watchedBtn, nightBtn, notBtn, leftBtn, look)) {
+            HomeLook.small(ui, b)
+            small.addView(b)
+        }
+        top.addView(small, ui.ll(w, ui.u(56), top = 16))
         // Quiet notes under the buttons: tonight's timing, where it streams, the found copies' voices.
         tonight = ui.text("", 18, C.TEXT2, 500)
         // (As a letter, the clock came from another font and stood there as small as a dot.)
@@ -593,7 +611,12 @@ class DetailActivity : Activity(), Leave.Page {
             tonight.setCompoundDrawables(it, null, null, null)
             tonight.compoundDrawablePadding = ui.u(10)
         }
-        top.addView(tonight, ui.ll(w, w, top = 18))
+        // One line: when it would end, what it is made from, and where it streams.
+        val notes = ui.hbox()
+        notes.gravity = Gravity.CENTER_VERTICAL
+        notes.addView(tonight, ui.ll(w, w, right = 26))
+        notes.addView(storyNote(), ui.ll(w, w, right = 26))
+        top.addView(notes, ui.ll(w, w, top = 14))
         updateTonight()
         // "Sana uyar": what in it is the owner's; filled off the main thread ([showSuits]).
         suitsLine = ui.text("", 18, C.TEXT2, 500)
@@ -601,7 +624,7 @@ class DetailActivity : Activity(), Leave.Page {
         suitsLine?.ellipsize = TextUtils.TruncateAt.END
         suitsLine?.maxWidth = ui.u(1200)
         suitsLine?.visibility = View.GONE
-        top.addView(suitsLine, ui.ll(w, w, top = 12))
+        top.addView(suitsLine, ui.ll(w, w, top = 10))
         showSuits()
         dozeLine = ui.text("", 18, C.TEXT2, 500)
         top.addView(dozeLine, ui.ll(w, w, top = 12))
@@ -610,27 +633,8 @@ class DetailActivity : Activity(), Leave.Page {
         // Where it streams in Turkey ("Nerede izlenir"); nothing is played here.
         whereLine = ui.hbox()
         whereLine.gravity = Gravity.CENTER_VERTICAL
-        top.addView(whereLine, ui.ll(w, w, top = 10))
+        notes.addView(whereLine)
         fillWhere()
-        top.addView(voices, ui.ll(w, w, top = 8))
-        // "Hangi sağlayıcılarda aranır": the add-ons and providers a source is looked for in, for this kind.
-        if (!upcoming) {
-            val searched = ui.text("", 16, C.TEXT3, 500)
-            searched.maxLines = 1
-            searched.ellipsize = TextUtils.TruncateAt.END
-            searched.maxWidth = ui.u(1100)
-            searched.visibility = View.GONE
-            top.addView(searched, ui.ll(w, w, top = 6))
-            Thread {
-                val names = try { searchedIn(applicationContext, film.isSeries) } catch (e: Exception) { emptyList() }
-                runOnUiThread {
-                    if (isFinishing || isDestroyed || names.isEmpty()) return@runOnUiThread
-                    searched.text = "Kaynak aranacak yerler:  " + names.take(5).joinToString("  ·  ") +
-                        (if (names.size > 5) "  +${names.size - 5}" else "")
-                    searched.visibility = View.VISIBLE
-                }
-            }.start()
-        }
         // Free / ad-supported services are shown separately so subscription availability isn't confused with free viewing.
         val freePlatforms = film.free.distinct()
         if (freePlatforms.isNotEmpty()) {
@@ -664,17 +668,8 @@ class DetailActivity : Activity(), Leave.Page {
 
         // A series: its seasons and episodes on this page; an episode opens its sources.
         val hasEpisodes = film.isSeries && film.id > 0
-        // Apple TV: the page's parts as tabs, peeking at the bottom of the first screen; each scrolls to its part.
-        val tabs = ui.hbox()
-        tabs.clipChildren = false
-        tabs.clipToPadding = false
-        tabs.setPadding(ui.u(6), ui.u(10), ui.u(6), ui.u(10))
-        col.addView(tabs, ui.ll(w, w, top = 0, bottom = 20))
-        val parts = ArrayList<Pair<String, View>>()
         if (hasEpisodes) {
-            val episodesLabel = label("BÖLÜMLER")
-            parts.add("Bölümler" to episodesLabel)
-            col.addView(episodesLabel, ui.ll(w, w, top = 10))
+            col.addView(head("Bölümler"), ui.ll(w, w, top = ROW_AIR))
             episodeSummary = ui.text("", 18, C.TEXT2, 500)
             episodeSummary.visibility = View.GONE
             col.addView(episodeSummary, ui.ll(w, w, top = 6))
@@ -689,64 +684,29 @@ class DetailActivity : Activity(), Leave.Page {
             col.addView(rowOf(episodeRow), rowParams())
             loadEpisodes()
         }
-        // Empty (and their tabs away) for a title that came with little, until the rest is here ([completed]).
-        fun part(name: String, top: Int): LinearLayout {
+        // Empty for a title that came with little, until the rest is here ([completed]).
+        fun part(): LinearLayout {
             val box = ui.vbox()
             box.clipChildren = false
             box.clipToPadding = false
             box.visibility = View.GONE
-            parts.add(name to box)
-            col.addView(box, ui.ll(m, w, top = top))
+            col.addView(box, ui.ll(m, w, top = ROW_AIR))
             return box
         }
-        castBox = part("Oyuncular", if (hasEpisodes) 40 else 10)
-        similarBox = part("Benzerleri", 40)
+        castBox = part()
+        similarBox = part()
         // Film serisi ("Yüzüklerin Efendisi"): filled when TMDB answers (loadExtras).
         seriesBox = ui.vbox()
         seriesBox.visibility = View.GONE
         col.addView(seriesBox, ui.ll(m, w))
         val about = aboutBlock()
-        parts.add("Hakkında" to about)
-        col.addView(about, ui.ll(m, w, top = 46))
+        col.addView(about, ui.ll(m, w, top = ROW_AIR))
         loadExtras()
-        for ((name, target) in parts) {
-            val chip = HomeLook.segment(ui, name, false, 18)
-            chip.setOnClickListener {
-                scroll.glideTo(target.top - ui.u(170))
-            }
-            // The tabs stand on the first screen: choosing one brings the name back into full view.
-            val own = chip.onFocusChangeListener
-            chip.setOnFocusChangeListener { v, f ->
-                own?.onFocusChange(v, f)
-                if (f) heroInView()
-            }
-            tabs.addView(chip, ui.ll(w, ui.u(48), right = 4))
-            if (target.visibility == View.GONE) { chip.visibility = View.GONE; laterTabs[target] = chip }
-        }
         fillPeople()
         fillSimilar()
-        // Not a place on the page: the film's picture, chosen by hand ([LookActivity]).
-        if (film.id > 0) {
-            val chip = HomeLook.segment(ui, "Resmini seç", false, 18)
-            chip.setOnClickListener { LookActivity.open(this, film) }
-            val own = chip.onFocusChangeListener
-            chip.setOnFocusChangeListener { v, f ->
-                own?.onFocusChange(v, f)
-                if (f) heroInView()
-            }
-            tabs.addView(chip, ui.ll(w, ui.u(48), right = 4))
-        }
-        HomeLook.capsule(ui, tabs)
-
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
         stuck = stickyTitle()
         frame.addView(stuck, ui.fl(m, w, Gravity.TOP))
-        // A "Detaylar" button asked for the page itself: no opening card, Back closes it as before.
-        val full = intent.getBooleanExtra(FULL, false)
-        if (!full) {
-            intro = buildIntro(screenH)
-            frame.addView(intro, ui.fl(m, m))
-        }
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             // Going down while the picture still settles: the page's own drift takes it over.
             if (y > 0 && settle != null) {
@@ -756,7 +716,7 @@ class DetailActivity : Activity(), Leave.Page {
             }
             // Down to the cast and similar films: the trailer gives the screen back.
             if (y > 0) { stopPageTrailer(); leaveMood() } else queuePageTrailer()
-            if (homing == null) standAt(y.toFloat())
+            standAt(y.toFloat())
         }
 
         setContentView(frame)
@@ -778,200 +738,18 @@ class DetailActivity : Activity(), Leave.Page {
         Perf.later("recent-${seen.key}") { keep.addRecent(seen) }
         playBtn.requestFocus()
 
-        // The shades of what is opened: over the picture the page came with they come in softly.
-        val on = listOf(Shades.EDGE) + if (full) Shades.FILM_PAGE else Shades.FILM_CARD
-        shade.set(if (full) Shades.FILM_CARD else Shades.FILM_PAGE, 0f)
-        // The card's words stand on the right, the page's on the left (dark enough there for any picture).
-        shade.hold(Shades.FILM_BRIGHT, if (full) 0f else 1f, 0)
+        // Over the picture the page came with its shades come in softly.
+        val on = listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT)
+        // (The dark sky is for the menu's words: none here.)
+        shade.set(Shades.TOP, 0f)
+        shade.hold(Shades.SKY, 0f, 0L)
         shade.set(on, if (came != null) 0f else 1f)
         shade.to(on, 1f, 480)
-        if (full) {
-            enter(col, top)
-            return
-        }
-        // The page opens on its opening card; "Detaylar" (or ▼) brings the page above.
-        introOn = true
-        scroll.visibility = View.INVISIBLE
-        scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        introPlay.requestFocus()
-        if (Fx.lite) {
-            intro.alpha = 0f
-            intro.animate().alpha(1f).setDuration(600).start()
-        } else rise(introParts)
+        enter(col, top)
     }
 
-    // The opening card (as on Apple TV): the scene picture whole, the film's name on the right, and
-    // only İzle · Fragman · Detaylar. The full page (facts, buttons, episodes, cast) is one press away.
-    private lateinit var intro: FrameLayout
-    private lateinit var introRow: LinearLayout
-    private lateinit var introPlay: TextView
-    private lateinit var introTrailer: View
-    private lateinit var introMore: View
-    /** "Hatırlat" on the opening card of a film not out yet; null otherwise. */
-    private var introRemind: LinearLayout? = null
-    private lateinit var introTitle: TextView
-    private val introParts = ArrayList<View>()
-    private var introOn = false
-    /** Every shade of the page in one: its own, and the opening card's ([Shades.FILM]). */
+    /** Every shade of the page in one ([Shades.HOME], as the home screen's film). */
     private lateinit var shade: Shade
-
-    private fun buildIntro(screenH: Int): FrameLayout {
-        val m = ui.match
-        val w = ui.wrap
-        val box = FrameLayout(this)
-        box.clipChildren = false
-
-        val col = ui.vbox()
-        col.gravity = Gravity.CENTER_HORIZONTAL
-        col.clipChildren = false
-        col.clipToPadding = false
-        val surprise = intent.getBooleanExtra(SURPRISE, false)
-        val tag = when {
-            surprise -> "BU AKŞAM İÇİN SEÇTİM"
-            isUpcoming() -> "YAKINDA  ·  " + releaseText().uppercase(Locale("tr", "TR"))
-            else -> ""
-        }
-        if (tag.isNotEmpty()) {
-            val t = ui.label(tag)
-            t.gravity = Gravity.CENTER
-            col.addView(t, ui.ll(w, w, bottom = 18))
-            introParts.add(t)
-        }
-        // The film's logo; its name in large letters when there is none, or it is late (LogoName).
-        val name = FrameLayout(this)
-        val logo = ImageView(this)
-        logo.visibility = View.GONE
-        val title = ui.text(film.title, 84, C.TEXT, 800)
-        title.gravity = Gravity.CENTER
-        title.letterSpacing = -0.02f
-        title.maxLines = 2
-        title.ellipsize = TextUtils.TruncateAt.END
-        title.maxWidth = ui.u(840)
-        title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(140, 0, 0, 0))
-        HomeLook.tintTitle(title, filmAccent)
-        introTitle = title
-        name.addView(title, ui.fl(w, w, Gravity.CENTER))
-        name.addView(logo, ui.fl(w, w, Gravity.CENTER))
-        col.addView(name, ui.ll(w, w))
-        introParts.add(name)
-        if (film.logo.isNotEmpty()) {
-            // The same picture as the page's own logo (one copy in the cache).
-            LogoName.of(this, ui, film, title, logo, LogoName.Place.OPENING)
-        }
-        if (film.tagline.isNotEmpty()) {
-            val t = ui.text(film.tagline, 30, C.TEXT, 400)
-            t.gravity = Gravity.CENTER
-            t.maxLines = 2
-            t.ellipsize = TextUtils.TruncateAt.END
-            t.maxWidth = ui.u(840)
-            t.alpha = 0.9f
-            t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
-            HomeLook.story(t, film.tagline, ui.u(840))
-            col.addView(t, ui.ll(w, w, top = 26))
-            introParts.add(t)
-        }
-        val facts = ui.hbox()
-        facts.gravity = Gravity.CENTER_VERTICAL
-        if (film.imdb > 0) facts.addView(HomeLook.imdb(ui, film.imdb), ui.ll(w, w, right = 24))
-        val line = ui.text(film.details(1), 23, C.TEXT2, 500)
-        line.maxLines = 1
-        line.ellipsize = TextUtils.TruncateAt.END
-        factLines.add(line to 1)
-        facts.addView(line)
-        col.addView(facts, ui.ll(w, w, top = 16))
-        introParts.add(facts)
-        val note = storyNote()
-        col.addView(note, ui.ll(w, w, top = 16))
-        introParts.add(note)
-
-        introRow = ui.hbox()
-        introRow.clipChildren = false
-        introRow.clipToPadding = false
-        introRow.setPadding(ui.u(20), ui.u(16), ui.u(20), ui.u(4))
-        introRow.gravity = Gravity.TOP
-        // As the home screen's film (HomeLook): İzle in the film's colour, the rest round glass.
-        fun button(label: String, icon: Int, go: () -> Unit): View {
-            val b = HomeLook.round(ui, this, label, icon) { filmAccent }
-            b.setOnClickListener { go() }
-            introRow.addView(b, ui.ll(w, w, left = 8, right = 8))
-            return b
-        }
-        // İzle and Fragman are the page's own buttons (resume, next episode, in cinemas, trailer).
-        introPlay = HomeLook.play(ui, this, "İzle") { filmAccent }
-        introPlay.setOnClickListener { playBtn.performClick() }
-        introRow.addView(introPlay, ui.ll(w, ui.u(76), right = 30))
-        val playStyle = introPlay.onFocusChangeListener
-        introPlay.setOnFocusChangeListener { v, f ->
-            playStyle?.onFocusChange(v, f)
-            // As on "Oynat": resting on it looks the sources up, so a press starts at once.
-            playBtn.removeCallbacks(readySources)
-            if (f) playBtn.postDelayed(readySources, 2_000)
-        }
-        introDoze = button("Uyuduğun yer", R.drawable.ic_history) { wakeUp() }
-        introDoze?.visibility = dozeBtn.visibility
-        introTrailer = button("Fragman", R.drawable.ic_film) { trailerBtn.performClick() }
-        val trailerStyle = introTrailer.onFocusChangeListener
-        introTrailer.setOnFocusChangeListener { v, f ->
-            trailerStyle?.onFocusChange(v, f)
-            if (f) readyTrailer()
-        }
-        // LeXia's pick for tonight: another one is a press away here too.
-        if (intent.getBooleanExtra(SURPRISE, false)) {
-            button("Başka öner", R.drawable.ic_dice) {
-                Surprise.next(this)
-                finish()
-                overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
-            }
-        }
-        // Not out yet: Hatırlat right here, without going into the page.
-        if (remindBtn.visibility == View.VISIBLE) {
-            introRemind = button("Hatırlat", R.drawable.ic_bell) { toggleReminder() } as LinearLayout
-            updateRemindBtn()
-        }
-        introMore = button("Detaylar", R.drawable.ic_info) { showDetails() }
-        col.addView(introRow, ui.ll(w, w, top = 40))
-        introParts.add(introRow)
-        syncIntro()
-
-        val lp = FrameLayout.LayoutParams(ui.u(1000), w, Gravity.END or Gravity.CENTER_VERTICAL)
-        lp.rightMargin = ui.u(50)
-        lp.topMargin = ui.u(70)
-        box.addView(col, lp)
-        return box
-    }
-
-    /** The opening's buttons say what the page's say: "Devam et", "Sonraki", "Vizyonda"; no trailer, no Fragman. */
-    private fun syncIntro() {
-        if (!::introPlay.isInitialized) return
-        val t = playBtn.text.toString().removePrefix("▶").trim().substringBefore("  ·").trim()
-        introPlay.text = if (t.isEmpty() || t == "Oynat") "İzle" else t
-        introTrailer.visibility = trailerBtn.visibility
-    }
-
-    /** "Detaylar" or ▼: the opening card steps aside and the full page comes up, its lines rising. */
-    private fun showDetails() {
-        if (!introOn) return
-        introOn = false
-        leaveMood()
-        endEntrance()
-        intro.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        intro.animate().cancel()
-        intro.animate().alpha(0f).translationX(ui.uf(40)).setDuration(240)
-            .withEndAction { if (!introOn) intro.visibility = View.INVISIBLE }.start()
-        shade.to(Shades.FILM_CARD, 0f, 240)
-        shade.hold(Shades.FILM_BRIGHT, 0f, 240)
-        shade.to(Shades.FILM_PAGE, 1f, 360)
-        scroll.animate().cancel()
-        scroll.alpha = 1f
-        scroll.visibility = View.VISIBLE
-        scroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        hero.alpha = 1f
-        playBtn.requestFocus()
-        enter(hero.parent as View, hero as LinearLayout)
-    }
-
-    /** The picture on its way back to the first screen, while the page goes from its rows to the opening card. */
-    private var homing: android.animation.ValueAnimator? = null
 
     /** The picture, its frost and the name on top as they look with the page scrolled to [y]. */
     private fun standAt(y: Float) {
@@ -989,53 +767,24 @@ class DetailActivity : Activity(), Leave.Page {
         // Under the whole frost nothing can be seen: the TV is not made to paint it either.
         val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
         if (behind.visibility != seen) behind.visibility = seen
-        val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
-        stuck.alpha = t
-        stuck.translationY = -ui.uf(18) * (1 - t)
+        // The film's name once "İzle" has gone by: before that it stood over the buttons, half seen.
+        val gone = y > 0 && y >= playEnds() - stuck.height
+        if (gone != named) {
+            named = gone
+            if (Fx.lite) { stuck.alpha = if (gone) 1f else 0f; stuck.translationY = 0f }
+            else stuck.animate().alpha(if (gone) 1f else 0f).translationY(if (gone) 0f else -ui.uf(18)).setDuration(D.FAST).start()
+        }
     }
 
-    /** From down in the rows the picture comes back softly with the opening card (it snapped into place, 25 Aralık). */
-    private fun comeHome() {
-        homing?.cancel()
-        // Past the whole frost there is nothing to see of the way.
-        val from = minOf(scroll.scrollY.toFloat(), resources.displayMetrics.heightPixels * 0.6f)
-        if (from <= 0f || Fx.lite) return
-        val a = android.animation.ValueAnimator.ofFloat(from, 0f)
-        a.duration = 320
-        a.interpolator = DecelerateInterpolator(1.6f)
-        a.addUpdateListener { if (homing === a) standAt(it.animatedValue as Float) }
-        a.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                if (homing !== a) return
-                homing = null
-                standAt(scroll.scrollY.toFloat())
-            }
-        })
-        homing = a
-        a.start()
-    }
+    /** The strip with the film's name is out ([standAt]). */
+    private var named = false
 
-    /** Back from the full page: the opening card again, on "Detaylar". */
-    private fun backToIntro() {
-        introOn = true
-        comeHome()
-        endEntrance()
-        scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        intro.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        intro.visibility = View.VISIBLE
-        intro.animate().cancel()
-        intro.animate().alpha(1f).translationX(0f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
-        shade.to(Shades.FILM_CARD, 1f, 320)
-        shade.hold(Shades.FILM_BRIGHT, 1f, 320)
-        shade.to(Shades.FILM_PAGE, 0f, 320)
-        scroll.animate().cancel()
-        scroll.animate().alpha(0f).setDuration(220).withEndAction {
-            if (!introOn) return@withEndAction
-            scroll.visibility = View.INVISIBLE
-            scroll.scrollTo(0, 0)
-            scroll.alpha = 1f
-        }.start()
-        introMore.requestFocus()
+    /** Where the page's first line of buttons ends, from the page's own beginning. */
+    private fun playEnds(): Int {
+        var v: View = heroButtons ?: return resources.displayMetrics.heightPixels / 2
+        var y = v.height
+        while (v !== scroll) { y += v.top; v = v.parent as? View ?: break }
+        return y
     }
 
     /** The opening's moving parts; the first key ends them (nothing waits for an animation). */
@@ -1159,7 +908,7 @@ class DetailActivity : Activity(), Leave.Page {
     private fun stickyTitle(): View {
         val bar = ui.hbox()
         bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(ui.u(110), ui.u(24), ui.u(110), ui.u(24))
+        bar.setPadding(ui.u(TopMenu.SIDE), ui.u(24), ui.u(TopMenu.SIDE), ui.u(24))
         // The frost itself, a little deeper: what goes by under the strip is gone, not seen through its words.
         bar.background = android.graphics.drawable.LayerDrawable(
             arrayOf(
@@ -1216,10 +965,7 @@ class DetailActivity : Activity(), Leave.Page {
     private lateinit var certBadge: TextView
     private lateinit var castBox: LinearLayout
     private lateinit var similarBox: LinearLayout
-    /** The tabs of parts still empty. */
-    private val laterTabs = HashMap<View, View>()
-
-    /** [box] has its row now: it and its tab show. What the remote stands on below it stays where it is on the screen. */
+    /** [box] has its row now: it shows. What the remote stands on below it stays where it is on the screen. */
     private fun filled(box: LinearLayout) {
         val below = scroll.scrollY > 0 && window.decorView.findFocus()?.let { f ->
             val at = IntArray(2)
@@ -1229,7 +975,6 @@ class DetailActivity : Activity(), Leave.Page {
             y > at[1] + box.top
         } == true
         box.visibility = View.VISIBLE
-        laterTabs.remove(box)?.visibility = View.VISIBLE
         if (below) box.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                 if (b <= t) return
@@ -1240,14 +985,16 @@ class DetailActivity : Activity(), Leave.Page {
         })
     }
 
-    /** "YÖNETMEN VE OYUNCULAR": the director first (each name of a few), then the cast. */
+    /** "Oyuncular": the director first (each name of a few), then the cast. */
     private fun fillPeople() {
         if (castBox.childCount > 0 || film.cast.isEmpty() && film.director.isEmpty()) return
         val maker = if (film.isSeries) "Yaratıcı" else "Yönetmen"
-        castBox.addView(label(if (film.director.isNotEmpty()) maker.uppercase(Locale("tr", "TR")) + " VE OYUNCULAR" else "OYUNCULAR"), ui.ll(ui.wrap, ui.wrap))
+        castBox.addView(head("Oyuncular"), ui.ll(ui.wrap, ui.wrap))
         val row = ui.posterRow()
         film.director.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(2).forEach { row.addView(castCard(CastMember(it, maker, ""))) }
         for (c in film.cast) row.addView(castCard(c))
+        // The first photo stands under the heading's first letter, not the middle of its wider words.
+        (row.getChildAt(0)?.layoutParams as? LinearLayout.LayoutParams)?.leftMargin = -ui.u((PERSON - 148) / 2)
         castBox.addView(rowOf(row), rowParams())
         filled(castBox)
         showFamiliar()
@@ -1255,7 +1002,7 @@ class DetailActivity : Activity(), Leave.Page {
 
     private fun fillSimilar() {
         if (similarBox.childCount > 0 || film.similar.isEmpty()) return
-        similarBox.addView(label(if (film.isSeries) "BENZER DİZİLER" else "BENZER FİLMLER"), ui.ll(ui.wrap, ui.wrap))
+        similarBox.addView(head(if (film.isSeries) "Benzer diziler" else "Benzer filmler"), ui.ll(ui.wrap, ui.wrap))
         val row = ui.posterRow()
         // The ones that suit the owner first ([Suits.order]; the taste already worked out, nothing is waited for).
         for (s in Suits.order(film.similar, Taste.known())) row.addView(similarCard(s))
@@ -1327,7 +1074,7 @@ class DetailActivity : Activity(), Leave.Page {
                     aboutFacts.addView(ui.text(names, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
                 }
                 if (x.parts.isNotEmpty()) {
-                    seriesBox.addView(label("SERİNİN FİLMLERİ" + if (x.collection.isNotBlank()) "  ·  " + x.collection else ""), ui.ll(ui.wrap, ui.wrap, top = 40))
+                    seriesBox.addView(head("Serinin filmleri"), ui.ll(ui.wrap, ui.wrap, top = ROW_AIR))
                     val row = ui.posterRow()
                     for (p in x.parts) {
                         val card = similarCard(p)
@@ -1346,7 +1093,7 @@ class DetailActivity : Activity(), Leave.Page {
     /** "Hakkında": the whole story and the facts, in two columns, as on Apple TV's film page. */
     private fun aboutBlock(): View {
         val box = ui.vbox()
-        box.addView(label("HAKKINDA"))
+        box.addView(head("Hakkında"))
         val body = ui.hbox()
         body.gravity = Gravity.TOP
         // The two begin on one line: each word's own space above it is another size.
@@ -1354,7 +1101,11 @@ class DetailActivity : Activity(), Leave.Page {
         val story = ui.text(film.overview.ifBlank { if (storyWaits) "" else NO_STORY }, 22, Color.argb(225, 255, 255, 255), 400)
         aboutStory = story
         story.setLineSpacing(0f, 1.3f)
-        body.addView(story, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
+        val told = ui.vbox()
+        if (film.tagline.isNotEmpty()) told.addView(ui.text(film.tagline, 28, C.TEXT, 700).also { it.letterSpacing = -0.02f }, ui.ll(ui.match, ui.wrap, bottom = 14))
+        told.addView(story, ui.ll(ui.match, ui.wrap))
+        if (!isUpcoming()) told.addView(searched(), ui.ll(ui.match, ui.wrap, top = 22))
+        body.addView(told, ui.ll(0, ui.wrap, weight = 1.4f, right = 70))
         val facts = ui.vbox()
         aboutFacts = facts
         ownFacts = ui.vbox()
@@ -1364,6 +1115,22 @@ class DetailActivity : Activity(), Leave.Page {
         body.addView(facts, ui.ll(0, ui.wrap, weight = 1f))
         box.addView(body, ui.ll(ui.match, ui.wrap, top = 18))
         return box
+    }
+
+    /** "Kaynak aranacak yerler": the add-ons and providers a source is looked for in, for this kind. */
+    private fun searched(): TextView {
+        val line = ui.text("", 17, C.TEXT3, 500)
+        line.visibility = View.GONE
+        Thread {
+            Perf.belowScreen()
+            val names = try { searchedIn(applicationContext, film.isSeries) } catch (e: Exception) { emptyList() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || names.isEmpty()) return@runOnUiThread
+                line.text = "Kaynak aranacak yerler:  " + names.take(5).joinToString("  ·  ") + (if (names.size > 5) "  +${names.size - 5}" else "")
+                line.visibility = View.VISIBLE
+            }
+        }.start()
+        return line
     }
 
     private var aboutStory: TextView? = null
@@ -1380,9 +1147,8 @@ class DetailActivity : Activity(), Leave.Page {
         aboutFacts.addView(ui.text(note, 21, C.TEXT, 500), ui.ll(ui.wrap, ui.wrap, top = 4))
     }
 
-    private fun label(s: String): TextView {
-        return ui.label(s)
-    }
+    /** A row's heading: "Oyuncular." */
+    private fun head(s: String): TextView = ui.heading(s, 44)
 
     private fun rowOf(r: LinearLayout): GlideRow {
         r.clipChildren = false
@@ -1392,7 +1158,7 @@ class DetailActivity : Activity(), Leave.Page {
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false
         s.clipToPadding = false
-        s.setPadding(ui.u(30), ui.u(26), ui.u(30), ui.u(10))
+        s.setPadding(ui.u(TopMenu.SIDE), ui.u(22), ui.u(TopMenu.SIDE), ui.u(10))
         Fx.softEdges(s, ui)
         s.addView(r)
         return s
@@ -1400,8 +1166,8 @@ class DetailActivity : Activity(), Leave.Page {
 
     private fun rowParams(): LinearLayout.LayoutParams {
         val p = ui.ll(ui.match, ui.wrap)
-        p.leftMargin = -ui.u(30)
-        p.rightMargin = -ui.u(30)
+        p.leftMargin = -ui.u(TopMenu.SIDE)
+        p.rightMargin = -ui.u(TopMenu.SIDE)
         return p
     }
 
@@ -1483,52 +1249,52 @@ class DetailActivity : Activity(), Leave.Page {
         bg.shape = GradientDrawable.OVAL
         bg.setColor(Color.parseColor("#2A2B30"))
         photo.background = bg
-        photo.clipToOutline = true
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
+        // The picture itself is round, not its box: the white ring stands outside it.
+        img.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) = o.setOval(0, 0, v.width, v.height)
+        }
+        img.clipToOutline = true
         photo.addView(img, ui.fl(ui.match, ui.match))
         if (c.photo.isNotEmpty()) {
-            Img.load(this, "w185", c.photo, ui.u(150), img)
+            Img.load(this, "w185", c.photo, ui.u(148), img)
         } else {
             val initials = c.name.split(" ").filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }
             val t = ui.text(initials, 40, C.TEXT2, 600)
             t.gravity = Gravity.CENTER
             photo.addView(t, ui.fl(ui.match, ui.match))
         }
-        lateinit var nameView: TextView
         photo.setOnFocusChangeListener { v, f ->
             ui.lift(v, f, 1.1f, 24)
-            // Chosen: a thin ring in the film's colour (white before it is in) and the name lit.
-            HomeLook.ring(ui, v, filmAccent.takeIf { it != 0 } ?: Color.WHITE, f)
-            nameView.setTextColor(if (f) C.TEXT else C.TEXT2)
+            HomeLook.ring(ui, v, Color.WHITE, f)
             if (f) onRowFocus(v)
         }
         // Their page: photo, a few lines, everything they made.
         photo.isClickable = true
         photo.setOnClickListener { PersonActivity.open(this, c.name, directing = c.role == "Yönetmen" || c.role == "Yaratıcı", from = film) }
-        col.addView(photo, ui.ll(ui.u(140), ui.u(140)))
-        val name = ui.text(c.name, 18, C.TEXT2, 600)
-        nameView = name
+        col.addView(photo, ui.ll(ui.u(148), ui.u(148)))
+        val name = ui.text(c.name, 20, C.TEXT, 800)
         name.gravity = Gravity.CENTER
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
-        col.addView(name, ui.ll(ui.u(170), ui.wrap, top = 16))
+        col.addView(name, ui.ll(ui.u(PERSON), ui.wrap, top = 18))
         // The role line is always there (empty when unknown), so every card in the row stands level.
-        val role = ui.text(c.role, 16, C.TEXT3, 400)
+        val role = ui.text(c.role, 17, C.TEXT2, 500)
         role.gravity = Gravity.CENTER
         role.maxLines = 1
         role.ellipsize = TextUtils.TruncateAt.END
         if (c.role.isEmpty()) role.visibility = View.INVISIBLE
-        col.addView(role, ui.ll(ui.u(170), ui.wrap, top = 4))
+        col.addView(role, ui.ll(ui.u(PERSON), ui.wrap, top = 4))
         // "İzledin: Dexter", where the viewer knows them from; filled once looked up (showFamiliar).
-        val from = ui.text("", 16, C.TEXT, 600)
+        val from = ui.text("", 16, C.LIME, 700)
         from.gravity = Gravity.CENTER
         from.maxLines = 2
         from.ellipsize = TextUtils.TruncateAt.END
         from.visibility = View.GONE
-        col.addView(from, ui.ll(ui.u(170), ui.wrap, top = 6))
+        col.addView(from, ui.ll(ui.u(PERSON), ui.wrap, top = 6))
         familiar.add(Familiar.name(c.name) to from)
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 24)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
         return col
     }
 
@@ -1861,7 +1627,7 @@ class DetailActivity : Activity(), Leave.Page {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        EpisodeStill.fill(this, ui, card, img, ui.u(360), e.episode, e.thumbnail, film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat()) { SpareStills.of(e, it) }
+        EpisodeStill.fill(this, ui, card, img, ui.u(WIDE), e.episode, e.thumbnail, film.backdrop, film.poster, filmAccent, ui.u(D.CARD).toFloat()) { SpareStills.of(e, it) }
         val progress = playback.progress(e.id)
         val finished = progress == null && playback.isFinished(e.id)
         if (progress != null) {
@@ -1884,16 +1650,16 @@ class DetailActivity : Activity(), Leave.Page {
         val fx = Fx.decorate(ui, card, D.CARD)
         // No name yet ("TBA"), or none in Turkish: just its number.
         val name = EpisodeWords.name(e, EpisodeWords.isLocal(film))
-        val title = ui.text(if (name.isEmpty()) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + name, 18, C.TEXT, 600)
+        val title = ui.text(if (name.isEmpty()) "${e.episode}. Bölüm" else (if (e.episode > 0) "${e.episode}. " else "") + name, 21, C.TEXT, 800)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        title.alpha = 0.75f
+        title.letterSpacing = -0.02f
         val when_ = when {
             unaired -> SeriesRhythm.countdown(today, e.released.take(10))
             e.runtime > 0 -> "${e.runtime} dk"
             else -> ""
         }
-        val sub = ui.text(when_, 16, C.TEXT3, 500)
+        val sub = ui.text(when_, 17, C.TEXT2, 600)
         val coming = unaired && e.id == next
         if (unaired) col.alpha = if (coming) 0.9f else 0.6f
         // Haftalık dizi: the next one out framed in the film's colour, the newest one out marked.
@@ -1911,18 +1677,17 @@ class DetailActivity : Activity(), Leave.Page {
             card.addView(badge, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { setMargins(ui.u(10), ui.u(10), 0, 0) })
         }
         card.setOnFocusChangeListener { v, f ->
-            ui.lift(v, f, 1.08f, 30)
+            ui.lift(v, f, D.GROW_CARD, 30)
             fx(f)
-            title.animate().alpha(if (f) 1f else 0.75f).setDuration(D.FAST).start()
             if (f) onRowFocus(v)
         }
         card.setOnClickListener { MediaSourcePickerActivity.open(this, film, resumeEpisode = e.id) }
         // Held: the episode's state by hand (izlendi / izlenmedi / buraya kadar izlendi).
         card.setOnLongClickListener { episodeMenu(e); true }
-        col.addView(card, ui.ll(ui.u(360), ui.u(203)))
-        col.addView(title, ui.ll(ui.u(360), ui.wrap, top = 14))
-        if (when_.isNotBlank()) col.addView(sub, ui.ll(ui.u(360), ui.wrap, top = 4))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
+        col.addView(card, ui.ll(ui.u(WIDE), ui.u(TALL)))
+        col.addView(title, ui.ll(ui.u(WIDE), ui.wrap, top = 14))
+        if (when_.isNotBlank()) col.addView(sub, ui.ll(ui.u(WIDE), ui.wrap, top = 4))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         return col
     }
 
@@ -2025,31 +1790,30 @@ class DetailActivity : Activity(), Leave.Page {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(img, ui.fl(ui.match, ui.match))
-        Img.load(this, "w780", p.backdrop, ui.u(360), img)
+        Img.load(this, "w780", p.backdrop, ui.u(WIDE), img)
         val fx = Fx.decorate(ui, card, D.CARD)
         similarCards.add(p to card)
         // As the episode cards: the name, then a quiet line (year · IMDb).
-        val title = ui.text(p.title, 18, C.TEXT, 600)
-        title.maxLines = 2
+        val title = ui.text(p.title, 21, C.TEXT, 800)
+        title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        title.alpha = 0.75f
+        title.letterSpacing = -0.02f
         card.setOnFocusChangeListener { v, f ->
-            ui.lift(v, f, 1.08f, 30)
+            ui.lift(v, f, D.GROW_CARD, 30)
             fx(f)
-            title.animate().alpha(if (f) 1f else 0.75f).setDuration(D.FAST).start()
             if (f) onRowFocus(v)
         }
         card.setOnClickListener {
             Passage.open(this, p, card, img.drawable)
         }
-        col.addView(card, ui.ll(ui.u(360), ui.u(203)))
-        col.addView(title, ui.ll(ui.u(360), ui.wrap, top = 14))
+        col.addView(card, ui.ll(ui.u(WIDE), ui.u(TALL)))
+        col.addView(title, ui.ll(ui.u(WIDE), ui.wrap, top = 14))
         val sub = listOfNotNull(
             p.year.takeIf { it.isNotEmpty() },
             if (p.imdb > 0) "IMDb " + String.format(Locale("tr", "TR"), "%.1f", p.imdb) else null
         ).joinToString("  ·  ")
-        if (sub.isNotEmpty()) col.addView(ui.text(sub, 16, C.TEXT3, 500), ui.ll(ui.u(360), ui.wrap, top = 4))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 30)
+        if (sub.isNotEmpty()) col.addView(ui.text(sub, 17, C.TEXT2, 600), ui.ll(ui.u(WIDE), ui.wrap, top = 4))
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         return col
     }
 
@@ -2092,7 +1856,7 @@ class DetailActivity : Activity(), Leave.Page {
 
     private fun updateNightBtn() {
         val plan = nightPlan()
-        HomeLook.relabel(nightBtn, if (plan != null) MovieNight.day(plan.at) else "Bu akşam", R.drawable.ic_moon)
+        HomeLook.relabel(nightBtn, if (plan != null) MovieNight.day(plan.at) else "Bu akşam izle", R.drawable.ic_moon)
     }
 
     /** Plans the film for tonight; if it is already planned, change the time or cancel. */
@@ -2113,13 +1877,15 @@ class DetailActivity : Activity(), Leave.Page {
     }
 
     private fun updateRemindBtn() {
-        for (b in listOfNotNull(remindBtn, introRemind)) {
-            if (reminded()) HomeLook.relabel(b, "Hatırlatılacak", R.drawable.ic_check)
+        for (b in listOf(remindBtn)) {
+            if (reminded()) HomeLook.relabel(b, "Hatırlatılacak", R.drawable.ic_check, on = true)
             else HomeLook.relabel(b, "Hatırlat", R.drawable.ic_bell)
         }
     }
 
     private var heroButtons: LinearLayout? = null
+    /** The smaller ones under them ([HomeLook.strip]). */
+    private var moreButtons: LinearLayout? = null
 
     /** The film [step] places along the row it was opened from; the page swaps to it softly. */
     private fun moveInRow(step: Int): Boolean {
@@ -2147,10 +1913,6 @@ class DetailActivity : Activity(), Leave.Page {
         }
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             if (entering.isNotEmpty()) endEntrance()
-            if (introOn && event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                showDetails()
-                return true
-            }
             // ◀ on the first button, ▶ on the last (or the channel keys): the row's other films.
             val k = event.keyCode
             if (k == android.view.KeyEvent.KEYCODE_CHANNEL_UP || k == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN) {
@@ -2160,12 +1922,11 @@ class DetailActivity : Activity(), Leave.Page {
                 val row = heroButtons
                 // The window's own view in focus (what currentFocus gives on the TV; tests see it too).
                 val focus = window.decorView.findFocus()
-                val onRow = focus != null && ((row != null && focus.parent === row) || (introOn && focus.parent === introRow))
+                val onRow = focus != null && (row != null && focus.parent === row || moreButtons != null && focus.parent === moreButtons)
                 if (onRow && focus != null && (!::scroll.isInitialized || scroll.goal == 0)) {
                     val dir = if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
                     val target = focus.focusSearch(dir)
-                    // Only past the row's end: on the opening card the buttons are introRow's, not
-                    // heroButtons' (▶ on İzle went to the next film instead of Fragman).
+                    // Only past the row's end.
                     if ((target == null || target.parent !== focus.parent) && moveInRow(if (dir == View.FOCUS_LEFT) -1 else 1)) return true
                 }
             }
@@ -2186,9 +1947,9 @@ class DetailActivity : Activity(), Leave.Page {
     private fun notForMe() = prefs.disliked.containsKey(film.key)
 
     private fun updateMarks() {
-        HomeLook.relabel(watchedBtn, if (watched()) "İzlendi" else "İzledim", if (watched()) R.drawable.ic_check else R.drawable.ic_eye)
-        HomeLook.relabel(likeBtn, if (liked()) "Beğendin" else "Beğendim", if (liked()) R.drawable.ic_heart else R.drawable.ic_heart_outline)
-        HomeLook.relabel(notBtn, if (notForMe()) "Önerilmiyor" else "Bana önerme", R.drawable.ic_not)
+        HomeLook.relabel(watchedBtn, if (watched()) "İzlendi" else "İzledim", if (watched()) R.drawable.ic_check else R.drawable.ic_eye, on = watched())
+        HomeLook.relabel(likeBtn, if (liked()) "Beğendin" else "Beğendim", if (liked()) R.drawable.ic_heart else R.drawable.ic_heart_outline, on = liked())
+        HomeLook.relabel(notBtn, if (notForMe()) "Önerilmiyor" else "Bana önerme", R.drawable.ic_not, on = notForMe())
         updateLeft()
     }
 
@@ -2350,21 +2111,15 @@ class DetailActivity : Activity(), Leave.Page {
     private fun updateListBtn() {
         // A series: the list follows it for new-episode notices.
         val label = if (film.isSeries) {
-            if (inList()) "Takipte" else "Takibe al"
+            if (inList()) "Takipte" else "Takip et"
         } else {
             if (inList()) "Listemde" else "Listeme ekle"
         }
-        HomeLook.relabel(listBtn, label, if (inList()) R.drawable.ic_check else R.drawable.ic_plus)
+        HomeLook.relabel(listBtn, label, when { film.isSeries -> if (inList()) R.drawable.ic_check else R.drawable.ic_plus; inList() -> R.drawable.ic_bookmark_on; else -> R.drawable.ic_bookmark }, on = inList())
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // From the full page, back to the opening card; from there, out.
-        if (::intro.isInitialized && !introOn) {
-            Sound.event(Sound.BACK)
-            backToIntro()
-            return
-        }
         // Back from the rows first returns to the top of the page.
         if (scroll.goal > 0) {
             scroll.glideTo(0)
@@ -2432,54 +2187,17 @@ class DetailActivity : Activity(), Leave.Page {
 
     /**
      * Quality badges from the sources found lately for this film (or the one it last played from):
-     * the best copy this TV shows well, as small outlined badges. Nothing when none is known.
+     * the best copy this TV shows well and the languages there are, as LeXia's badges. Nothing when none is known.
      */
-    private fun showQuality(row: LinearLayout, voices: LinearLayout) {
-        // A series shows what its last episode played with (10 Aralık).
-        val key = if (film.isSeries) MediaPlaybackStore(this).last(film.key)
-            else film.imdbId.ifBlank { if (film.id > 0) "tmdb:${film.id}" else "" }
-        if (key.isEmpty()) return
+    private fun showQuality(row: LinearLayout) {
         val tv = TvAbility.of(this)
         Thread {
-            val memory = SourceMemory(applicationContext)
-            val all = (memory.kept(key) + listOfNotNull(memory.lastPlayed(key))).filter { !it.tags.cinemaCopy }
-            val langs = listOfNotNull(
-                "Türkçe dublaj".takeIf { !film.turkishMade && all.any { it.tags.turkish == "Dublaj" } },
-                "Türkçe altyazılı".takeIf { all.any { it.tags.turkish == "Altyazılı" } },
-                "Orijinal".takeIf { all.any { (it.tags.turkish.isEmpty() && !it.tags.otherDub) || (film.turkishMade && it.tags.turkish == "Dublaj") } }
-            )
-            if (all.isNotEmpty() && langs.isNotEmpty()) runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                // As badges, the same look as "En iyi kalite" above it (17 Aralık).
-                voices.removeAllViews()
-                val head = ui.text("DİL SEÇENEKLERİ", 14, C.TEXT2, 800)
-                head.letterSpacing = 0.14f
-                voices.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
-                val marks = langs.map { l ->
-                    when (l) {
-                        "Türkçe dublaj" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "DUBLAJ", QualityBadges.Tint.PLAIN)
-                        "Türkçe altyazılı" -> QualityBadges.Badge(R.drawable.ic_q_talk, "TR", "ALTYAZI", QualityBadges.Tint.PLAIN)
-                        else -> QualityBadges.Badge(R.drawable.ic_q_wave, "ORİJİNAL", "SES", QualityBadges.Tint.PLAIN)
-                    }
-                }
-                voices.addView(QualityBadges(this, ui, marks, ui.uf(1), 20f, gap = 20f), ui.ll(ui.wrap, ui.wrap))
-                voices.visibility = View.VISIBLE
-            }
-            val known = all.filter { it.tags.troubleOn(tv).isEmpty() && it.tags.resolution > 0 }
-            val best = known.maxWithOrNull(compareBy({ it.tags.resolution }, { it.tags.hdr.isNotEmpty() }, { it.tags.audio.isNotEmpty() }))
-                ?: return@Thread
-            val t = best.tags
-            // The same icon badges as the source page (17 Aralık): picture, light, sound.
-            val bits = listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t))
+            val bits = qualityOf(applicationContext, film, tv)
             if (bits.isEmpty()) return@Thread
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 row.removeAllViews()
-                // "En iyi kalite": the best source found that this TV can play as it is.
-                val head = ui.text("EN İYİ KALİTE", 14, C.TEXT2, 800)
-                head.letterSpacing = 0.14f
-                row.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
-                row.addView(QualityBadges(this, ui, bits, ui.uf(1), 24f, gap = 22f), ui.ll(ui.wrap, ui.wrap))
+                row.addView(QualityBadges(this, ui, bits, ui.uf(1), 20f, gap = 28f), ui.ll(ui.wrap, ui.wrap))
                 row.alpha = 0f
                 row.visibility = View.VISIBLE
                 row.animate().alpha(1f).setDuration(D.MED).start()
@@ -2638,8 +2356,8 @@ class DetailActivity : Activity(), Leave.Page {
             if (!ok || isFinishing) return@load
             target.animate().cancel()
             // Over the other scene, under everything else on the page.
-            behind.removeView(target)
-            behind.addView(target, behind.indexOfChild(back) + 2)
+            scene.removeView(target)
+            scene.addView(target, scene.indexOfChild(back) + 2)
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(SCENE_FADE).start()
             suit(Img.bitmapOf(target)?.let(shade::need), SCENE_FADE)
@@ -2706,7 +2424,6 @@ class DetailActivity : Activity(), Leave.Page {
 
     private fun trailerCame() {
         trailerBtn.visibility = View.VISIBLE
-        syncIntro()
         queuePageTrailer()
     }
 
@@ -2744,8 +2461,8 @@ class DetailActivity : Activity(), Leave.Page {
         if (kind != null && moodMay()) mood?.play(kind) { moodMay() }
     }
 
-    /** Only on the opening card, with the page in front, the full looks on and no trailer over it. */
-    private fun moodMay() = introOn && !Fx.lite && !isFinishing && hasWindowFocus() && pageTrailer?.active != true
+    /** Only on the first screen, with the page in front, the full looks on and no trailer over it. */
+    private fun moodMay() = scroll.scrollY == 0 && !Fx.lite && !isFinishing && hasWindowFocus() && pageTrailer?.active != true
 
     private fun leaveMood(now: Boolean = false) {
         if (::frame.isInitialized) frame.removeCallbacks(moodSoon)
@@ -2787,7 +2504,6 @@ class DetailActivity : Activity(), Leave.Page {
     override fun onDestroy() {
         super.onDestroy()
         settle?.cancel()
-        homing?.cancel()
         pageTrailer?.release()
     }
 
@@ -2886,9 +2602,6 @@ class DetailActivity : Activity(), Leave.Page {
         // As the home screen's (HomeLook), and the opening's own the same.
         HomeLook.cinema(ui, playBtn, state)
         HomeLook.stylePlay(ui, playBtn, filmAccent, focused)
-        if (!::introPlay.isInitialized) return
-        HomeLook.cinema(ui, introPlay, state)
-        HomeLook.stylePlay(ui, introPlay, filmAccent)
     }
 
     /** Every episode out is watched and another is coming: "Yetiştin" on the big button. */
@@ -2913,8 +2626,6 @@ class DetailActivity : Activity(), Leave.Page {
             Glass.toast(this, "3 bölüm birikince haber vereceğim; her bölümde rahatsız etmem", long = true)
         })
         rows.add("Bölümleri göster" to {
-            // On the opening card the rows are still out of the remote's reach.
-            if (introOn) showDetails()
             episodeRow.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() }
         })
         val coming = comingEpisodeId()?.let { id -> episodeList.firstOrNull { it.id == id } }
@@ -2931,7 +2642,6 @@ class DetailActivity : Activity(), Leave.Page {
         if (cinemaLocked()) {
             continueEpisode = ""
             playBtn.text = Cinemas.words(film, cinemaState)
-            syncIntro()
             return
         }
         val position = if (last.isNotBlank()) store.resumePositionMs(last) else 0L
@@ -2968,7 +2678,6 @@ class DetailActivity : Activity(), Leave.Page {
             store.isFinished(last) -> "Yeniden izle"
             else -> "İzle"
         }
-        syncIntro()
         updateDoze()
         showResume(if (position > 0L) last else "")
     }
@@ -3003,7 +2712,6 @@ class DetailActivity : Activity(), Leave.Page {
         val doze = if (film.isSeries) playback.doze(film.key) else null
         val on = if (doze != null) View.VISIBLE else View.GONE
         dozeBtn.visibility = on
-        introDoze?.visibility = on
         dozeLine.visibility = on
         if (doze == null) return
         val at = Ep.of(doze.mediaKey) ?: return
@@ -3050,8 +2758,7 @@ class DetailActivity : Activity(), Leave.Page {
                     resumeLine.visibility = View.GONE
                     return@runOnUiThread
                 }
-                val head = ui.text("KALDIĞIN KAYNAK", 14, C.TEXT2, 800)
-                head.letterSpacing = 0.14f
+                val head = ui.text("Kaldığın kaynak", 18, C.TEXT2, 600)
                 resumeLine.addView(head, ui.ll(ui.wrap, ui.wrap, right = 16))
                 resumeLine.addView(QualityBadges(this, ui, bits, ui.uf(1), 20f, gap = 20f), ui.ll(ui.wrap, ui.wrap))
                 resumeLine.alpha = 0f

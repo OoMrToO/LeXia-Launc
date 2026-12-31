@@ -113,10 +113,10 @@ class TabSwitchTest {
         // Quick presses down, one right after the other: never stuck at the end of what is built.
         val first = views(grid).first { it.getTag(R.id.lexia_pick) != null }
         first.requestFocus()
-        for (row in 1..10) {
+        for (row in 1..7) {
             press(a, KeyEvent.KEYCODE_DPAD_DOWN)
             settle(1)
-            assertEquals("row $row", "Liste ${501 + row * 4}", chosen(a))
+            assertEquals("row $row", "Liste ${501 + row * 6}", chosen(a))
         }
         settle(60)
         assertEquals((1..43).map { "Liste ${500 + it}" }, titles(grid))
@@ -130,10 +130,10 @@ class TabSwitchTest {
         tab(a, "tab:list").apply { requestFocus() }.performClick()
         settle(2)
         views(grid).first { it.getTag(R.id.lexia_pick) != null }.requestFocus()
-        repeat(8) { press(a, KeyEvent.KEYCODE_DPAD_DOWN); settle(3) }
-        assertEquals("Liste 533", chosen(a))
+        repeat(5) { press(a, KeyEvent.KEYCODE_DPAD_DOWN); settle(3) }
+        assertEquals("Liste 531", chosen(a))
         awayAndBack(c)
-        assertEquals("Liste 533", chosen(a))
+        assertEquals("Liste 531", chosen(a))
         c.pause().stop().destroy()
     }
 
@@ -190,7 +190,7 @@ class TabSwitchTest {
     private fun rows(grid: ViewGroup): Map<String, List<String>> {
         val out = LinkedHashMap<String, List<String>>()
         for (i in 1 until grid.childCount) {
-            val name = (grid.getChildAt(i - 1) as? TextView)?.text?.toString() ?: continue
+            val name = (grid.getChildAt(i - 1) as? TextView)?.text?.toString()?.trimEnd('.') ?: continue
             out[name] = titles(grid.getChildAt(i))
         }
         return out
@@ -202,8 +202,8 @@ class TabSwitchTest {
         tab(a, "tab:tv").apply { requestFocus() }.performClick()
         val atOnce = titles(grid).size
         assertTrue("built at the press: $atOnce", atOnce in 12..24)
-        val name = "YENİ BAŞLAYAN DİZİLER"
-        fun row() = grid.getChildAt((0 until grid.childCount).first { (grid.getChildAt(it) as? TextView)?.text?.toString() == name } + 1)
+        val name = "Yeni başlayan diziler"
+        fun row() = grid.getChildAt((0 until grid.childCount).first { (grid.getChildAt(it) as? TextView)?.text?.toString()?.trimEnd('.') == name } + 1)
         assertTrue("what the width shows: ${titles(row()).size}", titles(row()).size in 8..14)
         // Right along a row of 20, one quick press after another: every film in its place, none skipped.
         settle(1)
@@ -215,7 +215,7 @@ class TabSwitchTest {
         // Down through every row: they are all there.
         for (i in 1..8) { press(a, KeyEvent.KEYCODE_DPAD_DOWN); settle(1) }
         val all = rows(grid)
-        assertTrue("$all", all.keys.containsAll(listOf("BU HAFTANIN EN ÇOK İZLENENLERİ", name, "SAHNELERDEN SEÇ", "BAŞTAN SONA İZLE: BİTEN DİZİLER")))
+        assertTrue("$all", all.keys.containsAll(listOf("Bu haftanın en çok izlenenleri", name, "Sahnelerden seç", "Baştan sona izle: biten diziler")))
         c.pause().stop().destroy()
     }
 
@@ -227,9 +227,9 @@ class TabSwitchTest {
         val tabHas = a.window.decorView.findFocus()
         settle(120)
         val all = rows(grid)
-        assertEquals("$all", 10, all["BU HAFTANIN EN ÇOK İZLENENLERİ"]?.size)
-        assertEquals("$all", 20, all["YENİ BAŞLAYAN DİZİLER"]?.size)
-        assertEquals("$all", 18, all["BAŞTAN SONA İZLE: BİTEN DİZİLER"]?.size)
+        assertEquals("$all", 10, all["Bu haftanın en çok izlenenleri"]?.size)
+        assertEquals("$all", 20, all["Yeni başlayan diziler"]?.size)
+        assertEquals("$all", 18, all["Baştan sona izle: biten diziler"]?.size)
         assertSame("the remote stays where it is", tabHas, a.window.decorView.findFocus())
         c.pause().stop().destroy()
     }
@@ -251,7 +251,7 @@ class TabSwitchTest {
         val grid = field(a, "grid") as ViewGroup
         tab(a, "tab:tv").apply { requestFocus() }.performClick()
         settle(10)
-        fun row() = grid.getChildAt((0 until grid.childCount).first { (grid.getChildAt(it) as? TextView)?.text?.toString() == "YENİ BAŞLAYAN DİZİLER" } + 1)
+        fun row() = grid.getChildAt((0 until grid.childCount).first { (grid.getChildAt(it) as? TextView)?.text?.toString()?.trimEnd('.') == "Yeni başlayan diziler" } + 1)
         views(row()).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus()
         repeat(17) { press(a, KeyEvent.KEYCODE_DPAD_RIGHT); settle(1) }
         assertEquals("Yeni 5018", chosen(a))
@@ -273,7 +273,7 @@ class TabSwitchTest {
         assertTrue("built when the list came: $atOnce", atOnce in 10..40)
         views(grid).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus()
         for (i in 1..12) { press(a, KeyEvent.KEYCODE_DPAD_DOWN); settle(2) }
-        assertTrue("${rows(grid).keys}", rows(grid).keys.count { "YENİ" in it } >= names.size)
+        assertTrue("${rows(grid).keys}", rows(grid).keys.count { it.endsWith(" yeni") } >= names.size)
         c.pause().stop().destroy()
     }
 }

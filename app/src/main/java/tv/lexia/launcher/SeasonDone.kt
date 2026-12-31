@@ -44,7 +44,7 @@ internal object SeasonDone {
         var accent = 0
 
         val root = FrameLayout(a)
-        root.setBackgroundColor(Color.BLACK)
+        root.setBackgroundColor(C.BG)
         root.clipChildren = false
         val picture = ImageView(a)
         picture.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -57,15 +57,9 @@ internal object SeasonDone {
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
-        // The badge: a gold tick and the season.
-        val badge = ui.text("✓   $season. SEZON TAMAM", 17, Color.parseColor("#F2D3A2"), 700)
-        badge.letterSpacing = 0.18f
-        badge.includeFontPadding = false
-        badge.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(10))
-        badge.background = ui.round(Color.argb(46, 217, 165, 91), 24, 1, Color.argb(140, 217, 165, 91))
-        col.addView(badge, ui.ll(w, w))
+        col.addView(HomeLook.eyebrow(ui, "$season. SEZON TAMAM"), ui.ll(w, w))
         val title = ui.text(film.title, 84, C.TEXT, 800)
-        title.letterSpacing = -0.025f
+        title.letterSpacing = -0.045f
         title.maxLines = 2
         title.maxWidth = ui.u(1050)
         title.ellipsize = TextUtils.TruncateAt.END
@@ -81,7 +75,7 @@ internal object SeasonDone {
         fun stat(value: String, what: String) {
             val box = ui.vbox()
             // Its own width: without it the number was only as wide as the word under it ("6" of "6 sa 56 dk").
-            box.addView(ui.text(value, 44, C.TEXT, 800), ui.ll(w, w))
+            box.addView(ui.text(value, 44, C.LIME, 800), ui.ll(w, w))
             box.addView(ui.text(what, 18, C.TEXT2, 500), ui.ll(w, w, top = 2))
             stats.addView(box, ui.ll(w, w, right = 48))
         }
@@ -120,11 +114,11 @@ internal object SeasonDone {
         }
         if (nextLine.isNotEmpty()) col.addView(ui.text(nextLine, 24, C.TEXT, 500).also { it.alpha = 0.88f }, ui.ll(w, w, top = 34))
 
-        // As the film page (HomeLook): the main step filled with the series' colour, the rest round glass.
+        // As the film page (HomeLook): the main step in lime, the rest glass.
         val buttons = ui.hbox()
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        buttons.gravity = Gravity.TOP
+        buttons.gravity = Gravity.CENTER_VERTICAL
         var first: View? = null
         var play: android.widget.TextView? = null
         if (startNext != null) {
@@ -134,7 +128,7 @@ internal object SeasonDone {
                 d.dismiss()
                 startNext()
             }
-            buttons.addView(go, ui.ll(w, ui.u(76), right = 22))
+            buttons.addView(go, ui.ll(w, ui.u(HomeLook.CAPSULE), right = 14))
             first = go
             play = go
         } else if (day != null && prefs.watchlist.none { it.key == film.key }) {
@@ -144,7 +138,7 @@ internal object SeasonDone {
                 Glass.toast(a, "${season + 1}. Sezon yaklaşınca zilde geri sayım başlayacak")
                 d.dismiss()
             }
-            buttons.addView(tell, ui.ll(w, w, left = 8, right = 8))
+            buttons.addView(tell, ui.ll(w, w, right = 14))
             first = tell
         }
         val home = HomeLook.round(ui, a, "Ana ekran", R.drawable.ic_home) { accent }
@@ -155,12 +149,12 @@ internal object SeasonDone {
             } catch (_: Exception) {
             }
         }
-        buttons.addView(home, ui.ll(w, w, left = 8, right = 8))
+        buttons.addView(home, ui.ll(w, w, right = 14))
         if (first == null) first = home
         col.addView(buttons, ui.ll(w, w, top = 30))
 
         val lp = FrameLayout.LayoutParams(w, w, Gravity.CENTER_VERTICAL or Gravity.START)
-        lp.leftMargin = ui.u(110)
+        lp.leftMargin = ui.u(TopMenu.SIDE)
         root.addView(col, lp)
         d.setContentView(root)
         d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

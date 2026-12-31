@@ -166,37 +166,14 @@ class SaverActivity : Activity() {
         val box = FrameLayout(this)
         words = SaverWords(this, ui)
         box.addView(words, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).also {
-            it.leftMargin = ui.u(110)
-            it.bottomMargin = ui.u(90)
+            it.leftMargin = ui.u(SaverCorner.SIDE)
+            it.bottomMargin = ui.u(SaverCorner.FOOT)
         })
-        val right = ui.hbox()
-        if (prefs.saverWeather && prefs.weather && PageSaver.temp.isNotEmpty()) {
-            if (PageSaver.weatherIcon != 0) right.addView(ImageView(this).apply {
-                setImageResource(PageSaver.weatherIcon)
-                setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
-            }, ui.ll(ui.u(44), ui.u(44)))
-            right.addView(ui.text(PageSaver.temp, 40, C.TEXT, 400).apply {
-                setShadowLayer(ui.uf(20), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-            }, ui.ll(ui.wrap, ui.wrap, left = 12, right = 40))
-        }
-        if (prefs.saverClock != 0) {
-            val clock = RollingClock(this, ui, 72, 400, C.TEXT, light = true)
-            clock.use24 = prefs.clock24
-            clock.warmAtNight = true
-            clock.setShadow(ui.uf(24), ui.uf(3), Color.argb(150, 0, 0, 0))
-            if (prefs.saverClock == 2) {
-                clock.scaleX = 1.6f
-                clock.scaleY = 1.6f
-                clock.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                    v.pivotX = v.width.toFloat()
-                    v.pivotY = v.height.toFloat()
-                }
-            }
-            right.addView(clock)
-        }
+        val right = SaverCorner(this, ui, prefs)
+        right.style(prefs, PageSaver.temp, PageSaver.weatherIcon)
         box.addView(right, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.END).also {
-            it.rightMargin = ui.u(110)
-            it.bottomMargin = ui.u(80)
+            it.rightMargin = ui.u(SaverCorner.SIDE)
+            it.bottomMargin = ui.u(SaverCorner.FOOT)
         })
         corner = right
         return box
@@ -381,7 +358,7 @@ class SaverActivity : Activity() {
             main.postDelayed({
                 if (!isFinishing && films.getOrNull(index) === p) {
                     if (started++ > 0) {
-                        card.show(p, picture, prefs.watchlist.any { it.key == p.key }, words.heading)
+                        card.show(p, prefs.watchlist.any { it.key == p.key }, words.heading)
                         layer.animate().alpha(0f).setDuration(450).start()
                     }
                     nowTag.prepare(p, words.heading)

@@ -25,11 +25,11 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
 
     /** Over the film's words: tonight's plan (the home screen's). */
     val plan: TextView = ui.text("", 22, Color.parseColor("#FFD9A8"), 600)
-    private val tag = ui.label("")
+    private val tag = HomeLook.eyebrow(ui, "")
     private val logo = ImageView(a)
-    private val title = ui.text("", 44, C.TEXT, 600)
-    private val meta = ui.text("", 20, C.TEXT2, 600)
-    private val line = ui.text("", 22, C.TEXT2, 400)
+    private val title = ui.text("", 64, C.TEXT, 800).apply { letterSpacing = -0.045f; includeFontPadding = false }
+    private val meta = ui.text("", 21, C.TEXT, 700)
+    private val line = ui.text("", 22, C.TEXT2, 500)
     private val rows = listOf<View>(tag, logo, title, meta, line)
 
     /** The heading over the film on the screen, for the trailer's own card. */
@@ -56,9 +56,9 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
         addView(plan, ui.ll(ui.wrap, ui.wrap, bottom = 28))
         addView(tag)
         addView(logo, ui.ll(ui.wrap, ui.wrap, top = 16, bottom = 8))
-        addView(title, ui.ll(ui.wrap, ui.wrap, top = 10))
-        addView(meta, ui.ll(ui.wrap, ui.wrap, top = 10))
-        addView(line, ui.ll(ui.wrap, ui.wrap, top = 8))
+        addView(title, ui.ll(ui.wrap, ui.wrap, top = 14))
+        addView(meta, ui.ll(ui.wrap, ui.wrap, top = 14))
+        addView(line, ui.ll(ui.wrap, ui.wrap, top = 12))
     }
 
     private var x = 0f
@@ -107,10 +107,9 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
         translationY = y
         for (v in rows) v.animate().cancel()
         tag.text = said.heading
-        tag.setTextColor(if (colour == 0) C.TEXT2 else Fx.blend(colour, Color.WHITE, 0.62f))
         title.text = p.title
         HomeLook.tintTitle(title, colour)
-        meta.text = said.facts
+        meta.text = lit(said.facts)
         write(said)
         LogoName.name(title, logo)
         val ready = next?.takeIf { it.first == p.logo }
@@ -154,9 +153,9 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
     private fun write(said: Said) {
         val (size, weight, spacing) = when (said.look) {
             // A film you asked to be reminded of: a large countdown.
-            Look.COUNTDOWN -> Triple(64, 700, -0.02f)
-            Look.SLOGAN -> Triple(34, 400, -0.01f)
-            Look.STORY -> Triple(22, 400, 0f)
+            Look.COUNTDOWN -> Triple(64, 800, -0.04f)
+            Look.SLOGAN -> Triple(30, 600, -0.02f)
+            Look.STORY -> Triple(22, 500, 0f)
         }
         line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(size))
         line.typeface = ui.font(weight)
@@ -176,6 +175,14 @@ internal class SaverWords(private val a: Activity, private val ui: Ui) : LinearL
         /** How strong the screen's edge is in the screensaver, and its foot at least. */
         const val EDGE = 0.35f
         private val TR = Locale("tr", "TR")
+
+        /** [facts] with the film's IMDb in LeXia's lime, as everywhere else. */
+        fun lit(facts: String): CharSequence {
+            val m = Regex("IMDb \\d+,\\d").find(facts) ?: return facts
+            return android.text.SpannableString(facts).apply {
+                setSpan(android.text.style.ForegroundColorSpan(C.LIME), m.range.first, m.range.last + 1, 0)
+            }
+        }
 
         /** "12 yıl önce bugün gösterime girdi · IMDb 8,0 · 2014 · Dram". [ahead]: how long until it opens. */
         fun facts(p: Pick, ahead: String = ""): String {

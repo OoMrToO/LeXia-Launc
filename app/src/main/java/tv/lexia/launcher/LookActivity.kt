@@ -64,9 +64,10 @@ class LookActivity : Activity() {
         col.clipChildren = false
         col.clipToPadding = false
         val words = ui.vbox()
-        words.setPadding(ui.u(110), 0, ui.u(110), 0)
-        words.addView(ui.label("RESMİNİ SEÇ"))
+        words.setPadding(ui.u(TopMenu.SIDE), 0, ui.u(TopMenu.SIDE), 0)
+        words.addView(HomeLook.eyebrow(ui, "RESMİNİ SEÇ"))
         val title = ui.text(film.title, 52, C.TEXT, 800)
+        title.letterSpacing = -0.045f
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         title.setShadowLayer(ui.uf(24), 0f, ui.uf(3), Color.argb(140, 0, 0, 0))
@@ -87,7 +88,7 @@ class LookActivity : Activity() {
         s.overScrollMode = View.OVER_SCROLL_NEVER
         s.clipChildren = false
         s.clipToPadding = false
-        s.setPadding(ui.u(110), ui.u(26), ui.u(110), ui.u(56))
+        s.setPadding(ui.u(TopMenu.SIDE), ui.u(26), ui.u(TopMenu.SIDE), ui.u(56))
         s.addView(row)
         col.addView(s, ui.ll(m, w))
         frame.addView(col, ui.fl(m, w, Gravity.BOTTOM))
@@ -143,7 +144,6 @@ class LookActivity : Activity() {
         }
         val fx = Fx.decorate(ui, box, D.CARD)
         val t = ui.text(name, 17, C.TEXT2, 600)
-        t.gravity = Gravity.CENTER
         t.maxLines = 1
         box.setOnFocusChangeListener { _, f ->
             ui.lift(box, f, 1.08f, 30)

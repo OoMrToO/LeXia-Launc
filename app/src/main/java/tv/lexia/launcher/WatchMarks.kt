@@ -159,7 +159,7 @@ internal object WatchMarks {
      */
     fun dress(
         ui: Ui, card: FrameLayout, p: Pick, store: MediaPlaybackStore, watched: Set<String>, topFree: Boolean = true, found: Boolean = true,
-        narrow: Boolean = false
+        narrow: Boolean = false, inset: Int = 0
     ): Boolean {
         val mark = of(store, p)
         val seen = p.key in watched || mark?.over == true
@@ -168,10 +168,10 @@ internal object WatchMarks {
             if (kind == MARK || seen && kind == RISING) card.removeViewAt(i)
         }
         val from = card.childCount
-        if (seen) addSeen(ui, card) else add(ui, card, mark, short = narrow)
+        if (seen) addSeen(ui, card) else add(ui, card, mark, short = narrow, inset = inset)
         if (found && (seen || mark?.episode == null)) TrMarks.addBadge(ui, card, p, aboveLine = !seen && mark?.fraction != null, topFree = topFree && !seen)
         for (i in from until card.childCount) card.getChildAt(i).setTag(R.id.lexia_mark, MARK)
-        card.setTag(R.id.lexia_mark, Dressed(p, topFree, found, narrow))
+        card.setTag(R.id.lexia_mark, Dressed(p, topFree, found, narrow, inset))
         return seen
     }
 
@@ -179,14 +179,14 @@ internal object WatchMarks {
     fun dressAgain(ui: Ui, root: View, store: MediaPlaybackStore, watched: Set<String>) {
         val how = root.getTag(R.id.lexia_mark) as? Dressed
         if (root is FrameLayout && how != null) {
-            dress(ui, root, how.pick, store, watched, how.topFree, how.found, how.narrow)
+            dress(ui, root, how.pick, store, watched, how.topFree, how.found, how.narrow, how.inset)
             return
         }
         if (root is ViewGroup) for (i in 0 until root.childCount) dressAgain(ui, root.getChildAt(i), store, watched)
     }
 
     /** On a poster: how [dress] drew it, to draw it again. */
-    private class Dressed(val pick: Pick, val topFree: Boolean, val found: Boolean, val narrow: Boolean)
+    private class Dressed(val pick: Pick, val topFree: Boolean, val found: Boolean, val narrow: Boolean, val inset: Int)
 
     private const val MARK = "mark"
     /** [Ui.risingBadge]. */
@@ -213,7 +213,7 @@ internal object WatchMarks {
      * lifts them over a strip already there ("Yeni bölüm çıktı"). Nothing for a finished film.
      */
     /** Returns the watched part's bar (to take the film's colour later), or null without one. */
-    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false, short: Boolean = false): View? {
+    fun add(ui: Ui, card: FrameLayout, state: State?, aboveStrip: Boolean = false, short: Boolean = false, inset: Int = 0): View? {
         state ?: return null
         val lift = if (aboveStrip) ui.u(30) else 0
         if (state.episode != null) {
@@ -223,15 +223,15 @@ internal object WatchMarks {
             label.background = ui.round(Color.argb(215, 10, 12, 18), D.BADGE)
             label.setPadding(ui.u(8), ui.u(3), ui.u(8), ui.u(3))
             val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-            lp.setMargins(ui.u(10), 0, ui.u(10), lift + ui.u(if (state.fraction != null) 18 else 10))
+            lp.setMargins(ui.u(10 + inset), 0, ui.u(10), lift + ui.u(if (state.fraction != null) 18 else 10))
             card.addView(label, lp)
         }
         val fraction = state.fraction ?: return null
-        // A dark track the width of the poster, the watched part filled in LeXia's blue.
+        // A dark track the width of the poster, the watched part filled in LeXia's lime.
         val track = FrameLayout(card.context)
         track.background = ui.round(Color.argb(150, 0, 0, 0), 3)
         val fill = View(card.context)
-        fill.background = ui.round(Color.parseColor("#5C68F6"), 3)
+        fill.background = ui.round(C.LIME, 3)
         track.addView(fill, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
         track.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
             val w = ((r - l) * fraction).toInt().coerceAtLeast(ui.u(6))
@@ -240,7 +240,7 @@ internal object WatchMarks {
             }
         }
         val lp = ui.fl(ui.match, ui.u(5), Gravity.BOTTOM)
-        lp.setMargins(ui.u(10), 0, ui.u(10), lift + ui.u(8))
+        lp.setMargins(ui.u(10 + inset), 0, ui.u(10), lift + ui.u(8))
         card.addView(track, lp)
         return fill
     }

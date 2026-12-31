@@ -169,15 +169,15 @@ class CinemasTest {
             val i = android.content.Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString())
             val ctl = Robolectric.buildActivity(DetailActivity::class.java, i).create().start().postCreate(null).resume().visible()
             repeat(40) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
-            then(ctl.get(), held(ctl.get(), "introPlay") as TextView)
+            then(ctl.get(), held(ctl.get(), "playBtn") as TextView)
             ctl.get().finish()
         }
         val p = film(61)
         list(listOf(p))
         opening(p) { _, b ->
-            assertEquals("Vizyonda", b.text.toString())
+            assertTrue(b.text.toString(), b.text.toString().startsWith("Vizyonda  ·  ") && b.text.toString().endsWith(" beri"))
             assertEquals(null, b.compoundDrawables[0])
         }
-        opening(film(62) { put("type", "tv").put("release", day(20)).put("provider", "Apple TV+").put("added", day(20)) }) { _, b -> assertEquals("Yakında", b.text.toString()) }
+        opening(film(62) { put("type", "tv").put("release", day(20)).put("provider", "Apple TV+").put("added", day(20)) }) { _, b -> assertTrue(b.text.toString(), b.text.toString().startsWith("Yakında")) }
     }
 }

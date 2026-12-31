@@ -64,10 +64,11 @@ class PictureFitTest {
     /** The lines of the list as it opened. */
     private var shown = emptyList<AspectMode>()
 
-    /** The controls, "Diğer", "Görüntü": on the fit chosen now. */
+    /** The controls, "Görüntü" under the bar: on the fit chosen now. */
     private fun list() {
         assertTrue("the controls stayed", drawUntil { st.now.isPlaying && !st.now.showControls })
-        for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_DOWN)) { st.key(key); st.step(400) }
+        for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) { st.key(key); st.step(400) }
+        for (i in 0 until 6) { if (st.chosen().startsWith("Görüntü")) break; st.key(KeyEvent.KEYCODE_DPAD_RIGHT); st.step(200) }
         assertTrue(st.chosen(), st.chosen().startsWith("Görüntü"))
         draw(2_500)
         shown = LeXiaPictureFit.fits(st.now.aspectMode)

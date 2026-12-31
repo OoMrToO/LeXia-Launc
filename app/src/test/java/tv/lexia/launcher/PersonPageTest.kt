@@ -43,7 +43,7 @@ class PersonPageTest {
                 val views = all(a.window.decorView)
                 val texts = views.filterIsInstance<TextView>()
                 val name = texts.first { it.text.toString() == "Nuri Bilge Ceylan" }
-                check(name.getTag(R.id.lexia_title_font) == true) { "The name should wear the cinema letter at once" }
+                check(name.typeface == Ui(a).font(800)) { "The name should wear the heading's letter at once" }
                 check(texts.any { it.text.toString() == "NB" && it.visibility == View.VISIBLE }) { "The initials should stand in the photo's place" }
                 val graded = views.filterIsInstance<ImageView>().count { it.colorFilter != null }
                 check(graded >= 1) { "The picture behind should have the cinema colour" }
@@ -71,6 +71,9 @@ class PersonPageTest {
                     val films = Pick.all(org.json.JSONArray((1..9).joinToString(",", "[", "]") { """{"id":$it,"type":"movie","title":"Film $it","poster":"/a$it.jpg"}""" }))
                     PersonActivity::class.java.getDeclaredMethod("show", List::class.java).apply { isAccessible = true }.invoke(a, films)
                     a.window.decorView.findFocus()?.clearFocus()
+                    // As full as it gets: a long life story and "Takip et" (offline there is neither).
+                    PersonActivity::class.java.getDeclaredField("followBtn").apply { isAccessible = true }.get(a).let { (it as View).visibility = View.VISIBLE }
+                    all(a.window.decorView).filterIsInstance<TextView>().first { it.isFocusable && it.maxLines == 3 }.text = "Uzun bir hayat hikâyesi. ".repeat(40)
                     settle()
                     fun box(v: View) = android.graphics.Rect().also { v.getDrawingRect(it); (a.window.decorView as ViewGroup).offsetDescendantRectToMyCoords(v, it) }
                     val posters = all(a.window.decorView).filter { it.getTag(R.id.lexia_pick) != null }.map { box(it) }

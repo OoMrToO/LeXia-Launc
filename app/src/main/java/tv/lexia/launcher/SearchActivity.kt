@@ -35,6 +35,17 @@ import java.util.concurrent.Executors
 class SearchActivity : Activity() {
 
     companion object {
+        private const val FIELD = 88
+        private const val FIELD_TOP = 122
+        private const val BODY_TOP = 254
+        private const val KEYS_WIDE = 532
+        private const val KEY_GAP = 11
+        /** Where the results begin, and how far to the left of it they are cut as they slide. */
+        private const val RESULTS_X = 690
+        private const val EDGE = 74
+        /** The Turkish letters with q, w and x (names are full of them), then the digits: six rows of seven. */
+        internal const val LETTERS = "ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZ0123456789"
+
         private const val QUERY = "query"
 
         private const val KEYS_HINT = "Harflerin tuşlarına bas: 3 8 6 3 = Dune"
@@ -77,7 +88,6 @@ class SearchActivity : Activity() {
     private lateinit var retry: android.widget.TextView
     private lateinit var recentLabel: android.widget.TextView
     private lateinit var recentRow: LinearLayout
-    private lateinit var recentScroll: GlideRow
     /** "TÜRLER": while nothing is typed, genre tiles that open Keşfet on that genre. */
     private lateinit var genreLabel: android.widget.TextView
     private lateinit var genreScroll: GlideRow
@@ -95,16 +105,6 @@ class SearchActivity : Activity() {
     private var lastQuery: String? = null
     @Volatile private var backFor = ""
     private var backSoon = Runnable {}
-    /** Colours read from the posters already on screen (light mode, titles with no backdrop), by key. */
-    private val posterTones = HashMap<String, Int>()
-    /** Under the titles: the chosen one's name in its own light, IMDb and a line of facts (HomeLook). */
-    private lateinit var peek: LinearLayout
-    private lateinit var peekLogo: ImageView
-    private lateinit var peekTitle: TextView
-    private lateinit var peekMeta: LinearLayout
-    private var peekFor = ""
-    /** The colour of the picture behind the page (for [backFor]); 0 until it is read. */
-    private var backTone = 0
     /** Pressing OK on the keyboard: the remote goes down to the first result once they are in. */
     private var jumpWhenReady = false
 
@@ -117,7 +117,7 @@ class SearchActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        frame.background = ui.ground()
         for (i in 0..1) {
             val b = ImageView(this)
             b.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -126,53 +126,79 @@ class SearchActivity : Activity() {
             frame.addView(b, ui.fl(m, m))
             backs[i] = b
         }
-        turn = Dissolve(backs[0]!!, backs[1]!!, most = 0.75f)
-        val shade = View(this)
-        shade.background = ui.gradient(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            Color.argb(200, 6, 7, 9), Color.argb(150, 6, 7, 9), Color.argb(235, 0, 0, 0)
-        )
-        frame.addView(shade, ui.fl(m, m))
+        // Only a breath of the chosen title: the page's own dark ground stays.
+        turn = Dissolve(backs[0]!!, backs[1]!!, most = 0.2f)
 
-        val page = ui.vbox()
-        page.clipChildren = false
-        page.clipToPadding = false
-        page.setPadding(ui.u(110), ui.u(70), 0, 0)
-        frame.addView(page, ui.fl(m, m))
+        val menu = TopMenu.of(this, ui, search = false)
+        frame.addView(menu.view, menu.place())
 
-        // The search box: a magnifier, the words, a white edge while the remote is on it.
+        // The search box, from edge to edge: a magnifier, the words, a white ring while the remote is on it.
         val field = ui.hbox()
         field.gravity = Gravity.CENTER_VERTICAL
-        // A glass capsule, as Keşfet's tabs.
-        val idle = ui.glass(Color.argb(34, 255, 255, 255), 48, 2, 0.9f)
-        val on = ui.round(Color.argb(52, 255, 255, 255), 48, 2, Color.WHITE)
-        field.background = idle
-        field.setPadding(ui.u(34), 0, ui.u(34), 0)
+        field.background = ui.round(C.SURFACE, FIELD / 2, 1, C.LINE)
+        field.setPadding(ui.u(38), 0, ui.u(38), 0)
         val glass = ImageView(this)
         glass.setImageResource(R.drawable.ic_search)
-        glass.setColorFilter(C.TEXT2, PorterDuff.Mode.SRC_IN)
-        field.addView(glass, ui.ll(ui.u(36), ui.u(36), right = 20))
+        glass.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
+        field.addView(glass, ui.ll(ui.u(34), ui.u(34), right = 24))
         box = EditText(this)
         box.background = null
         box.isSingleLine = true
         box.hint = "Film, dizi ya da oyuncu"
         box.setTextColor(C.TEXT)
         box.setHintTextColor(C.TEXT3)
-        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(34))
-        box.typeface = ui.font(500)
+        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(33))
+        box.typeface = ui.font(700)
         box.setPadding(0, 0, 0, 0)
         box.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         // The keyboard keeps the page in view (no full-screen typing box), so results show as they come.
         box.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        // The TV's own keyboard comes with OK, not whenever the remote passes over the box.
+        box.showSoftInputOnFocus = false
         field.addView(box, ui.ll(0, w, weight = 1f))
-        box.setOnFocusChangeListener { _, f -> field.background = if (f) on else idle }
-        page.addView(field, ui.ll(ui.u(1160), ui.u(96)))
+        box.setOnFocusChangeListener { _, f -> field.foreground = if (f) HomeLook.Ring(ui, FIELD / 2) else null }
+        frame.addView(field, ui.fl(m, ui.u(FIELD)).apply { setMargins(ui.u(TopMenu.SIDE), ui.u(FIELD_TOP), ui.u(TopMenu.SIDE), 0) })
+
+        // On the left the letters, and what was searched before: one press brings it back.
+        val left = ui.vbox()
+        left.clipChildren = false
+        left.addView(keys())
+        recentLabel = HomeLook.eyebrow(ui, "SON ARAMALARIN")
+        recentLabel.visibility = View.GONE
+        left.addView(recentLabel, ui.ll(w, w, top = 24, bottom = 14))
+        recentRow = ui.vbox()
+        recentRow.clipChildren = false
+        left.addView(recentRow)
+        frame.addView(left, ui.fl(ui.u(KEYS_WIDE), w).apply { setMargins(ui.u(TopMenu.SIDE), ui.u(BODY_TOP), 0, 0) })
+
+        // On the right what was found, a shelf under a shelf.
+        val page = ui.vbox()
+        page.clipChildren = false
+        page.clipToPadding = false
+        page.setPadding(0, ui.u(4), 0, ui.u(60))
+        shelves = GlidePage(this)
+        shelves.isVerticalScrollBarEnabled = false
+        shelves.overScrollMode = View.OVER_SCROLL_NEVER
+        shelves.addView(page)
+        val at = ui.fl(m, m)
+        at.setMargins(ui.u(RESULTS_X - EDGE), ui.u(BODY_TOP - 4), 0, 0)
+        frame.addView(ui.clipBox(shelves), at)
 
         val statusLine = ui.hbox()
         statusLine.clipChildren = false
         statusLine.clipToPadding = false
-        status = ui.text("", 21, C.TEXT3, 500)
-        statusLine.addView(status, ui.ll(w, w, left = 2, right = 24))
+        status = object : TextView(this) {
+            // Nothing to say: no empty line over the shelves.
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) { visibility = if (t.isNullOrEmpty()) View.GONE else View.VISIBLE }
+        }
+        status.setTextColor(C.TEXT2)
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(21))
+        status.typeface = ui.font(600)
+        status.maxLines = 1
+        status.ellipsize = TextUtils.TruncateAt.END
+        status.maxWidth = ui.u(1140)
+        status.visibility = View.GONE
+        statusLine.addView(status, ui.ll(w, w, right = 24, top = 4, bottom = 14))
         retry = ui.pill("Tekrar dene", 52, 20, primary = true)
         retry.visibility = View.GONE
         retry.setOnClickListener {
@@ -181,60 +207,29 @@ class SearchActivity : Activity() {
             search(box.text.toString())
         }
         statusLine.addView(retry)
-        page.addView(statusLine, ui.ll(w, w, top = 18))
+        page.addView(statusLine, ui.ll(w, w, left = EDGE))
 
-        // What was searched before: typing with the remote is slow, so one press brings it back.
-        recentLabel = ui.label("SON ARAMALARIN", C.TEXT3)
-        recentLabel.visibility = View.GONE
-        page.addView(recentLabel, ui.ll(w, w, top = 30))
-        recentRow = ui.hbox()
-        recentRow.clipChildren = false
-        recentRow.clipToPadding = false
-        recentRow.setPadding(ui.u(4), ui.u(16), ui.u(110), ui.u(8))
-        recentScroll = scroller(recentRow)
-        recentScroll.visibility = View.GONE
-        page.addView(recentScroll, ui.ll(m, w))
-
-        titlesLabel = ui.label("BUGÜN POPÜLER", C.TEXT3)
-        page.addView(titlesLabel, ui.ll(w, w, top = 34, bottom = 6))
+        titlesLabel = ui.heading("Bugün popüler", 46)
+        page.addView(titlesLabel, ui.ll(w, w, left = EDGE))
         titlesRow = row()
         titlesScroll = scroller(titlesRow)
-        page.addView(titlesScroll, ui.ll(m, ui.u(370)))
-        peek = ui.vbox()
-        peekTitle = ui.text("", 50, C.TEXT, 800)
-        peekTitle.letterSpacing = -0.02f
-        peekTitle.maxLines = 1
-        peekTitle.ellipsize = TextUtils.TruncateAt.END
-        // Its logo or its name, on the same line: the rows under it stay where they are.
-        val name = FrameLayout(this)
-        name.clipChildren = false
-        peekLogo = ImageView(this)
-        peekLogo.visibility = View.GONE
-        name.addView(peekTitle, ui.fl(ui.u(1500), w, Gravity.CENTER_VERTICAL))
-        name.addView(peekLogo, ui.fl(w, w, Gravity.CENTER_VERTICAL or Gravity.START))
-        peek.clipChildren = false
-        peek.addView(name, ui.ll(m, ui.u(LogoName.Place.SLIM.tall)))
-        peekMeta = ui.hbox()
-        peekMeta.gravity = Gravity.CENTER_VERTICAL
-        peek.addView(peekMeta, ui.ll(w, w, top = 10))
-        peek.visibility = View.GONE
-        page.addView(peek, ui.ll(m, w, top = 2, bottom = 30))
+        page.addView(titlesScroll, ui.ll(m, w))
 
-        genreLabel = ui.label("TÜRLER", C.TEXT3)
-        page.addView(genreLabel, ui.ll(w, w, top = 4, bottom = 6))
+        peopleLabel = ui.heading("Kişiler", 46)
+        peopleLabel.visibility = View.GONE
+        page.addView(peopleLabel, ui.ll(w, w, left = EDGE, top = 18))
+        peopleRow = row()
+        peopleScroll = scroller(peopleRow)
+        peopleScroll.visibility = View.GONE
+        page.addView(peopleScroll, ui.ll(m, w))
+
+        genreLabel = ui.heading("Türler", 46)
+        page.addView(genreLabel, ui.ll(w, w, left = EDGE, top = 18))
         val genreRow = row()
         Prefs.GENRES.sortedBy { g -> prefs().likedGenres().indexOf(g).let { if (it < 0) 99 else it } }
             .take(12).forEach { genreRow.addView(genreTile(it)) }
         genreScroll = scroller(genreRow)
         page.addView(genreScroll, ui.ll(m, w))
-
-        peopleLabel = ui.label("KİŞİLER", C.TEXT3)
-        peopleLabel.visibility = View.GONE
-        page.addView(peopleLabel, ui.ll(w, w, top = 4, bottom = 6))
-        peopleRow = row()
-        peopleScroll = scroller(peopleRow)
-        peopleScroll.visibility = View.GONE
-        page.addView(peopleScroll, ui.ll(m, ui.u(270)))
         Hall(page)
 
         setContentView(frame)
@@ -266,7 +261,6 @@ class SearchActivity : Activity() {
         if (start.length == 1 && start[0].isDigit()) {
             // A number key on the home screen: the next ones go on here, no keyboard over the page.
             showPopular()
-            box.showSoftInputOnFocus = false
             box.requestFocus()
             type(start[0])
         } else if (start.isNotEmpty()) {
@@ -278,22 +272,72 @@ class SearchActivity : Activity() {
             search(start)
         } else {
             showPopular()
-            box.requestFocus()
-            handler.postDelayed({ if (hasWindowFocus()) showKeyboard() else keyboardWaits = true }, 250)
+            firstKey.requestFocus()
+            // (Asked before the page is on the screen it can go unheard.)
+            firstKey.post { if (currentFocus == null) firstKey.requestFocus() }
         }
     }
 
-    /**
-     * The keyboard comes with the page. Asked for before the page has the remote (it opened slowly), Android does not open
-     * it, and the page stood there without one (31 Aralık, one opening in two on Android's own emulator): asked then.
-     */
-    private var keyboardWaits = false
+    // ---------- The letters ----------
 
-    override fun onWindowFocusChanged(has: Boolean) {
-        super.onWindowFocusChanged(has)
-        if (!has || !keyboardWaits) return
-        keyboardWaits = false
-        handler.postDelayed({ if (box.hasFocus()) showKeyboard() }, 50)
+    private lateinit var firstKey: View
+    private lateinit var shelves: GlidePage
+
+    /** The page's own letters, so that typing hides nothing; the last key brings the TV's own keyboard (and its microphone). */
+    private fun keys(): View {
+        val all = ui.vbox()
+        all.clipChildren = false
+        fun place(row: LinearLayout, v: View, wide: Int, press: () -> Unit) {
+            v.isFocusable = true
+            v.isClickable = true
+            v.background = ui.round(C.SURFACE, 16, 1, C.LINE)
+            v.setOnFocusChangeListener { _, f ->
+                v.foreground = if (f) HomeLook.Ring(ui, 16) else null
+                ui.lift(v, f, 1.06f, 8)
+            }
+            v.setOnClickListener { press() }
+            val share = KEYS_WIDE + KEY_GAP
+            val from = row.getTag(R.id.lexia_mark) as? Int ?: 0
+            // From the whole width, so that seven of them end where the box begins its second half.
+            val a = share * from / 7
+            val b = share * (from + wide) / 7 - KEY_GAP
+            row.setTag(R.id.lexia_mark, from + wide)
+            row.addView(v, ui.ll(ui.u(b - a), ui.u(60), left = if (from == 0) 0 else KEY_GAP))
+        }
+        fun line() = ui.hbox().also { it.clipChildren = false; all.addView(it, ui.ll(ui.wrap, ui.wrap, bottom = KEY_GAP)) }
+        for (part in LETTERS.chunked(7)) {
+            val row = line()
+            for (c in part) {
+                val t = ui.text(c.toString(), 23, C.TEXT, 700)
+                t.gravity = Gravity.CENTER
+                t.includeFontPadding = false
+                place(row, t, 1) { write(c.toString().lowercase(tr)) }
+                if (!::firstKey.isInitialized) firstKey = t
+            }
+        }
+        val row = line()
+        fun mark(icon: Int, name: String, wide: Int, press: () -> Unit): View {
+            val i = ImageView(this)
+            i.setImageResource(icon)
+            i.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            i.scaleType = ImageView.ScaleType.FIT_CENTER
+            i.setPadding(0, ui.u(16), 0, ui.u(16))
+            i.contentDescription = name
+            place(row, i, wide, press)
+            return i
+        }
+        mark(R.drawable.ic_space, "Boşluk", 3) { write(" ") }
+        mark(R.drawable.ic_backspace, "Sil", 2) { box.text.let { if (it.isNotEmpty()) it.delete(it.length - 1, it.length) } }
+            // Held down: all of it.
+            .setOnLongClickListener { box.setText(""); true }
+        mark(R.drawable.ic_keyboard, "Klavye", 2) { showKeyboard() }
+        return all
+    }
+
+    private fun write(s: String) {
+        if (s == " " && box.text.isEmpty()) return
+        box.append(s)
+        box.setSelection(box.text.length)
     }
 
     override fun onDestroy() {
@@ -462,12 +506,11 @@ class SearchActivity : Activity() {
     private fun showPopular() {
         token++
         val list = pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20)
-        titlesLabel.text = "BUGÜN POPÜLER"
+        titlesLabel.text = "Bugün popüler"
         status.text = if (box.text.length == 1 && box.text[0].isDigit()) KEYS_HINT else ""
         showRecent(true)
         showGenres(true)
-        // Under the films there is room already; without them it follows what is above.
-        (genreLabel.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(if (list.isEmpty()) 34 else 4)
+        (genreLabel.layoutParams as LinearLayout.LayoutParams).topMargin = ui.u(if (list.isEmpty()) 0 else 18)
         titlesLabel.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
         // The first letter typed: they are there already, not built (and risen in) again.
@@ -476,7 +519,7 @@ class SearchActivity : Activity() {
         popularNow = keys
         fill(titlesRow, list.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
-        showPeek(list.firstOrNull())
+        shelves.scrollTo(0, 0)
         peopleLabel.visibility = View.GONE
         peopleScroll.visibility = View.GONE
         peopleRow.removeAllViews()
@@ -493,12 +536,12 @@ class SearchActivity : Activity() {
         }
         // Nothing found: today's popular titles stay, so the page is not empty and the remote has a row.
         val shown = if (total == 0) pool.filter { it.poster.isNotBlank() }.distinctBy { it.key }.take(20) else titles
-        titlesLabel.text = if (total == 0) "BUNLARA GÖZ AT" else "FİLMLER VE DİZİLER"
+        titlesLabel.text = if (total == 0) "Bunlara göz at" else "Sonuçlar"
         titlesLabel.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
         titlesScroll.visibility = titlesLabel.visibility
         fill(titlesRow, shown.map { titleCard(it, keep = total > 0) })
         titlesScroll.scrollTo(0, 0)
-        showPeek(shown.firstOrNull())
+        shelves.scrollTo(0, 0)
         peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
@@ -516,12 +559,12 @@ class SearchActivity : Activity() {
         popularNow = emptyList()
         val all = (if (titled) titles + wished else wished + titles).distinctBy { it.key }.take(30)
         status.text = "LeXia şöyle anladı: ${wish.label}  ·  ${wished.size} öneri"
-        titlesLabel.text = if (titled) "FİLMLER VE DİZİLER" else if (wish.decide && wish.want.isEmpty()) "LEXIA SENİN İÇİN SEÇTİ" else "SANA GÖRE"
+        titlesLabel.text = if (titled) "Sonuçlar" else if (wish.decide && wish.want.isEmpty()) "LeXia senin için seçti" else "Sana göre"
         titlesLabel.visibility = View.VISIBLE
         titlesScroll.visibility = View.VISIBLE
         fill(titlesRow, all.map { titleCard(it) })
         titlesScroll.scrollTo(0, 0)
-        showPeek(all.firstOrNull())
+        shelves.scrollTo(0, 0)
         peopleLabel.visibility = if (people.isEmpty()) View.GONE else View.VISIBLE
         peopleScroll.visibility = peopleLabel.visibility
         fill(peopleRow, people.map { personCard(it) })
@@ -570,13 +613,12 @@ class SearchActivity : Activity() {
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
         lp.setMargins(ui.u(20), 0, ui.u(16), ui.u(16))
         tile.addView(t, lp)
-        val fx = Fx.decorate(ui, tile, D.CARD)
         tile.setOnFocusChangeListener { _, f ->
-            ui.lift(tile, f, 1.08f, 30)
-            fx(f)
+            ui.lift(tile, f, D.GROW_CARD, 30)
+            tile.foreground = if (f) HomeLook.Ring(ui, D.CARD) else null
         }
         tile.setOnClickListener { ExploreActivity.openGenre(this, name) }
-        tile.layoutParams = ui.ll(ui.u(250), ui.u(130), right = 24)
+        tile.layoutParams = ui.ll(ui.u(275), ui.u(140), right = 20)
         return tile
     }
 
@@ -602,10 +644,28 @@ class SearchActivity : Activity() {
         recentRow.removeAllViews()
         val vis = if (list.isEmpty()) View.GONE else View.VISIBLE
         recentLabel.visibility = vis
-        recentScroll.visibility = vis
         if (list.isEmpty()) return
-        list.forEach { q ->
-            val b = ui.iconPill(q, R.drawable.ic_history, 58, 21)
+        // Side by side while they fit, then a line under it; three lines, "Temizle" on the last.
+        var line: LinearLayout? = null
+        var left = 0
+        var lines = 0
+        fun put(b: TextView, most: Int): Boolean {
+            b.maxWidth = ui.u(KEYS_WIDE)
+            b.ellipsize = TextUtils.TruncateAt.END
+            b.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            val w = b.measuredWidth
+            if (line == null || w > left) {
+                if (lines == most) return false
+                line = ui.hbox().also { it.clipChildren = false; recentRow.addView(it, ui.ll(ui.wrap, ui.wrap, bottom = KEY_GAP)) }
+                left = ui.u(KEYS_WIDE)
+                lines++
+            }
+            line!!.addView(b, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = KEY_GAP))
+            left -= w + ui.u(KEY_GAP)
+            return true
+        }
+        for (q in list) {
+            val b = HomeLook.chip(ui, q, false)
             b.setOnClickListener {
                 box.setText(q)
                 box.setSelection(q.length)
@@ -614,18 +674,17 @@ class SearchActivity : Activity() {
                 hideKeyboard()
                 search(q)
             }
-            recentRow.addView(b)
+            if (!put(b, 3)) break
         }
-        val clear = ui.pill("Temizle", 58, 21)
+        val clear = HomeLook.chip(ui, "Temizle", false)
         clear.setOnClickListener {
             Prefs(this).searches = ""
             Prefs(this).searchOpens = ""
             Prefs(this).searchPeople = ""
             showRecent(false)
-            box.requestFocus()
+            firstKey.requestFocus()
         }
-        recentRow.addView(clear)
-        recentScroll.scrollTo(0, 0)
+        put(clear, 4)
     }
 
     private fun jumpToResults() {
@@ -652,10 +711,10 @@ class SearchActivity : Activity() {
     // ---------- Cards ----------
 
     private fun row(): LinearLayout {
-        val r = ui.hbox()
+        val r = ui.posterRow()
         r.clipChildren = false
         r.clipToPadding = false
-        r.setPadding(0, ui.u(24), ui.u(110), ui.u(24))
+        r.setPadding(ui.u(EDGE), ui.u(24), ui.u(TopMenu.SIDE), ui.u(24))
         return r
     }
 
@@ -672,7 +731,7 @@ class SearchActivity : Activity() {
 
     /** A film or series: its poster, the name and year under it; OK opens its page. */
     private fun titleCard(p: Pick, keep: Boolean = true): View {
-        val cw = 200
+        val cw = 275
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -683,24 +742,23 @@ class SearchActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
-        Img.poster(this, ui, p, ui.u(cw), img) { ok ->
-            // No picture behind the page to read the name's colour from (light mode, or a title with
-            // only a poster): the poster just shown gives it, nothing more downloaded.
-            if (!ok || !(Fx.lite || p.backdrop.isBlank())) return@poster
-            val c = Img.bitmapOf(img)?.let { Fx.accent(it) } ?: 0
-            posterTones[p.key] = c
-            if (peekFor == p.key && c != 0) HomeLook.tintTitle(peekTitle, c)
-        }
+        Img.poster(this, ui, p, ui.u(cw), img)
+        Badges.score(ui, poster, p)
         // "4K UHD" top right and "TR Dublaj" bottom right, as in Keşfet (17 Aralık); watched, or where it was left.
-        if (!WatchMarks.dress(ui, poster, p, playback, watchedKeys)) ui.risingBadge(poster, p)
+        if (!WatchMarks.dress(ui, poster, p, playback, watchedKeys)) ui.risingBadge(poster, p, Gravity.TOP or Gravity.END)
         val fx = Fx.decorate(ui, poster, D.CARD)
-        // The name and facts show under the row for the chosen one (showPeek), not under each poster.
+        val title = ui.text(p.title, 20, C.TEXT, 800)
+        title.maxLines = 1
+        title.ellipsize = TextUtils.TruncateAt.END
+        val score = TmdbDiscover.score["${p.kind}:${p.id}"]?.takeIf { it > 0 && p.imdb <= 0 }?.let { String.format(tr, "TMDB %.1f", it) }
+        val sub = ui.text(listOfNotNull(Badges.facts(p).ifEmpty { null }, score).joinToString("  ·  "), 17, C.TEXT2, 500)
+        sub.maxLines = 1
+        sub.ellipsize = TextUtils.TruncateAt.END
         poster.contentDescription = p.title
         poster.setOnFocusChangeListener { _, f ->
-            ui.lift(poster, f, 1.08f, 30)
+            ui.lift(poster, f, 1.05f, 30)
             fx(f)
             if (f) {
-                showPeek(p)
                 backdrop(p)
                 Preload.soon(this, p)
             }
@@ -711,7 +769,8 @@ class SearchActivity : Activity() {
             DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster))
         }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        Badges.caption(ui, col, cw, title, sub, 0)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = poster
         return col
     }
@@ -741,16 +800,7 @@ class SearchActivity : Activity() {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         photo.addView(img, ui.fl(ui.match, ui.match))
         if (f.photo.isNotBlank()) Img.load(this, "w185", f.photo, ui.u(size), img)
-        // A white ring while the remote is on it.
-        val ring = View(this)
-        val r = GradientDrawable()
-        r.shape = GradientDrawable.OVAL
-        r.setColor(Color.TRANSPARENT)
-        r.setStroke(maxOf(1, ui.u(4)), Color.WHITE)
-        ring.background = r
-        ring.alpha = 0f
-        photo.addView(ring, ui.fl(ui.match, ui.match))
-        val name = ui.text(f.person, 19, C.TEXT2, 500)
+        val name = ui.text(f.person, 20, C.TEXT, 700)
         name.maxLines = 2
         name.ellipsize = TextUtils.TruncateAt.END
         name.gravity = Gravity.CENTER
@@ -758,8 +808,7 @@ class SearchActivity : Activity() {
         sub.gravity = Gravity.CENTER
         photo.setOnFocusChangeListener { _, on ->
             ui.lift(photo, on, 1.1f, 30)
-            ring.animate().alpha(if (on) 1f else 0f).setDuration(D.FAST).start()
-            name.setTextColor(if (on) C.TEXT else C.TEXT2)
+            photo.foreground = if (on) HomeLook.Ring(ui, size / 2) else null
         }
         photo.setOnClickListener {
             remember(person = f)
@@ -773,34 +822,6 @@ class SearchActivity : Activity() {
         return col
     }
 
-    /** The chosen title under the row: its name in its own light (once its picture is read), IMDb, facts. */
-    private fun showPeek(p: Pick?) {
-        if (p == null) {
-            peek.visibility = View.GONE
-            peekFor = ""
-            return
-        }
-        peek.visibility = View.VISIBLE
-        if (peekFor == p.key) return
-        peekFor = p.key
-        peekTitle.text = p.title
-        HomeLook.tintTitle(peekTitle, 0)
-        LogoName.of(this, ui, p, peekTitle, peekLogo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && peekFor == p.key })
-        peekMeta.removeAllViews()
-        if (p.imdb > 0) peekMeta.addView(HomeLook.imdb(ui, p.imdb), ui.ll(ui.wrap, ui.wrap, right = 20))
-        val score = TmdbDiscover.score["${p.kind}:${p.id}"]
-        val facts = listOfNotNull(
-            p.year.takeIf { it.isNotBlank() },
-            if (p.isSeries) "Dizi" else "Film",
-            p.genreWords(2).takeIf { it.isNotBlank() },
-            score?.takeIf { it > 0 && p.imdb <= 0 }?.let { String.format(tr, "TMDB %.1f", it) }
-        ).joinToString("  ·  ")
-        peekMeta.addView(ui.text(facts, 22, C.TEXT2, 500))
-        // Its colour comes with the picture behind the page (backdrop): nothing else is downloaded.
-        if (p.backdrop.isNotBlank() && p.backdrop == backFor && backTone != 0) HomeLook.tintTitle(peekTitle, backTone)
-        else if (Fx.lite || p.backdrop.isBlank()) posterTones[p.key]?.takeIf { it != 0 }?.let { HomeLook.tintTitle(peekTitle, it) }
-    }
-
     // ---------- The picture behind ----------
 
     /**
@@ -812,29 +833,24 @@ class SearchActivity : Activity() {
         val path = if (p == null || Fx.lite) "" else p.backdrop
         if (path == backFor) return
         backFor = path
-        backTone = 0
         handler.removeCallbacks(backSoon)
         if (p == null || path.isBlank()) {
             clearBack()
             return
         }
         if (isDestroyed || isFinishing) return
-        val key = p.key
         backSoon = Runnable {
             if (isDestroyed || isFinishing || backFor != path) return@Runnable
             pictures.execute {
                 // Waited behind another picture and the remote moved on meanwhile: not downloaded.
                 if (backFor != path) return@execute
-                var tone = 0
                 val b: Bitmap? = try {
                     backPicture("https://image.tmdb.org/t/p/w780$path", ui.u(780)) { backFor == path }
-                        ?.let { raw -> tone = Fx.accent(raw); Fx.blurred(raw, 8, 2) ?: raw }
+                        ?.let { raw -> Fx.blurred(raw, 8, 2) ?: raw }
                 } catch (e: Exception) { null }
                 runOnUiThread {
                     if (isFinishing || backFor != path) return@runOnUiThread
-                    backTone = tone
-                    if (peekFor == key) HomeLook.tintTitle(peekTitle, tone)
-                    // Nor the last title's under this one's name when it does not come.
+                    // Nor the last title's when this one's does not come.
                     if (b == null) return@runOnUiThread clearBack()
                     turn.to(android.graphics.drawable.BitmapDrawable(resources, b))
                 }

@@ -1,7 +1,6 @@
 package tv.lexia.launcher
 
 import android.app.Activity
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -170,22 +169,22 @@ internal class SaverTurn {
 }
 
 /**
- * "Sıradaki": between two trailers of the screensaver, a short card in the film's own colour with
+ * "Sıradaki": between two trailers of the screensaver, a short card low on the left, as the film pages:
  * its logo (or name), year, genres and IMDb, and the hints: Listem on the red key, past it on ▶. It stays
  * while the trailer gets ready, at least two seconds, then the trailer comes up behind it.
  */
 class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a) {
 
-    private val glow = View(a)
+    private val shade = View(a)
     private val col = ui.vbox()
-    private val label = ui.label("SIRADAKİ")
+    private val label = HomeLook.eyebrow(ui, "SIRADAKİ")
     private val logo = ImageView(a)
-    private val title = ui.text("", 56, C.TEXT, 600)
-    private val meta = ui.text("", 22, C.TEXT2, 600)
+    private val title = ui.text("", 76, C.TEXT, 800).apply { letterSpacing = -0.05f; includeFontPadding = false }
+    private val meta = ui.text("", 23, C.TEXT, 700)
     private val hint = ui.hbox()
     private val dot = View(a)
-    private val hintText = ui.text("", 18, C.TEXT2, 600)
-    private val skipText = ui.text(SaverMemory.SKIP_HINT, 18, C.TEXT2, 600)
+    private val hintText = ui.text("", 18, C.TEXT, 700)
+    private val skipText = ui.text(SaverMemory.SKIP_HINT, 18, C.TEXT, 700)
     private val tr = Locale("tr", "TR")
     private var shownAt = 0L
     private var up = false
@@ -204,14 +203,14 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
     init {
         alpha = 0f
         visibility = View.GONE
-        setBackgroundColor(Color.argb(150, 0, 0, 0))
-        addView(glow, LayoutParams(-1, -1))
-        col.gravity = Gravity.CENTER_HORIZONTAL
-        label.letterSpacing = 0.26f
+        shade.background = GradientDrawable(
+            GradientDrawable.Orientation.BL_TR,
+            intArrayOf(Color.argb(235, 11, 12, 14), Color.argb(190, 11, 12, 14), Color.argb(110, 11, 12, 14), Color.argb(70, 11, 12, 14))
+        )
+        addView(shade, LayoutParams(-1, -1))
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.maxWidth = ui.u(1400)
-        title.gravity = Gravity.CENTER
         title.maxWidth = ui.u(1200)
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -224,32 +223,32 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         for (t in listOf(title, meta, hintText, skipText)) t.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
         dot.background = ui.round(Color.parseColor("#E53935"), 7)
         hint.gravity = Gravity.CENTER_VERTICAL
-        hint.addView(dot, ui.ll(ui.u(14), ui.u(14), right = 10))
-        hint.addView(hintText)
-        hint.addView(skipText, ui.ll(ui.wrap, ui.wrap, left = 44))
+        val red = ui.hbox()
+        red.gravity = Gravity.CENTER_VERTICAL
+        red.addView(dot, ui.ll(ui.u(14), ui.u(14), right = 11))
+        red.addView(hintText)
+        // Each key on its own chip, as the chips of the pages.
+        for (v in listOf(red, skipText)) {
+            v.background = ui.round(Color.argb(30, 255, 255, 255), 23, 1, Color.argb(36, 255, 255, 255))
+            v.setPadding(ui.u(20), ui.u(10), ui.u(20), ui.u(10))
+        }
+        hint.addView(red)
+        hint.addView(skipText, ui.ll(ui.wrap, ui.wrap, left = 12))
         col.addView(label)
         col.addView(logo, ui.ll(ui.wrap, ui.wrap, top = 22))
         col.addView(title, ui.ll(ui.wrap, ui.wrap, top = 18))
         col.addView(meta, ui.ll(ui.wrap, ui.wrap, top = 18))
         col.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 34))
-        addView(col, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
+        addView(col, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { setMargins(ui.u(SaverCorner.SIDE), 0, 0, ui.u(SaverCorner.FOOT)) })
     }
 
-    /** [p] comes next; [picture] (its backdrop) gives the colour; [kind] the screensaver's heading for it. */
-    fun show(p: Pick, picture: Bitmap?, inList: Boolean, kind: String = "") {
+    /** [p] comes next; [kind] the screensaver's heading for it. */
+    fun show(p: Pick, inList: Boolean, kind: String = "") {
         film = p
         // Where it comes from: "SIRADAKİ  ·  PLATFORMA GELİYOR  ·  20 ARALIK".
         label.text = if (kind.isBlank()) "SIRADAKİ" else "SIRADAKİ  ·  " + kind.trim()
-        val c = picture?.let { Fx.accent(it) }?.takeIf { it != 0 } ?: Color.parseColor("#E8DCC8")
-        label.setTextColor(c)
-        glow.background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = ui.uf(760)
-            colors = intArrayOf(Color.argb(70, Color.red(c), Color.green(c), Color.blue(c)), Color.TRANSPARENT)
-        }
         title.text = p.title
-        // The name as on a cinema poster, in the film's light (when its logo does not come).
-        HomeLook.tintTitle(title, c)
+        HomeLook.tintTitle(title, 0)
         LogoName.name(title, logo)
         logo.setImageDrawable(null)
         if (p.logo.isNotEmpty()) LogoName.wait(title, logo)
@@ -263,7 +262,7 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         if (p.year.isNotEmpty()) bits.add(p.year)
         if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-        meta.text = bits.joinToString("   ·   ")
+        meta.text = SaverWords.lit(bits.joinToString("   ·   "))
         meta.visibility = if (bits.isEmpty()) View.GONE else View.VISIBLE
         listed(inList)
         shownAt = System.currentTimeMillis()
@@ -273,9 +272,8 @@ class SaverNextCard(private val a: Activity, private val ui: Ui) : FrameLayout(a
         postDelayed(giveUp, 6_000)
         visibility = View.VISIBLE
         animate().cancel()
-        col.scaleX = 0.96f
-        col.scaleY = 0.96f
-        col.animate().scaleX(1f).scaleY(1f).setDuration(700).start()
+        col.translationY = ui.uf(22)
+        col.animate().translationY(0f).setDuration(700).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
         animate().alpha(1f).setDuration(450).start()
     }
 
@@ -374,7 +372,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         row.addView(words, ui.ll(ui.wrap, ui.wrap))
         row.addView(skip, ui.ll(ui.wrap, ui.wrap, left = 48))
         val lp = ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START)
-        lp.setMargins(ui.u(110), ui.u(48), 0, 0)
+        lp.setMargins(ui.u(SaverCorner.SIDE), ui.u(48), 0, 0)
         addView(row, lp)
     }
 
@@ -408,7 +406,7 @@ class SaverNowTag(private val a: Activity, private val ui: Ui) : FrameLayout(a) 
         val bits = ArrayList<String>()
         if (p.year.isNotEmpty()) bits.add(p.year.take(4))
         if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-        meta.text = bits.joinToString("  ·  ")
+        meta.text = SaverWords.lit(bits.joinToString("  ·  "))
         meta.visibility = if (bits.isEmpty()) View.GONE else View.VISIBLE
         // Nothing to say beside the name: no rule standing alone.
         rule.visibility = if (k.isEmpty() && bits.isEmpty()) View.GONE else View.VISIBLE

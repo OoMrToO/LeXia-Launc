@@ -165,7 +165,7 @@ class StoryOriginTest {
             val grid = ExploreActivity::class.java.getDeclaredField("grid").apply { isAccessible = true }.get(a) as ViewGroup
             val out = LinkedHashMap<String, List<String>>()
             for (i in 0 until grid.childCount - 1) {
-                val t = grid.getChildAt(i) as? TextView ?: continue
+                val t = grid.getChildAt(i).takeIf { it.tag == null || it !is android.widget.HorizontalScrollView }?.let { views(it).firstOrNull { v -> v is TextView } as? TextView } ?: continue
                 out[t.text.toString()] = views(grid.getChildAt(i + 1)).mapNotNull { it.contentDescription?.toString() } +
                     views(grid.getChildAt(i + 1)).filterIsInstance<TextView>().map { it.text.toString() }
             }
@@ -175,14 +175,14 @@ class StoryOriginTest {
         // Enough of them: a title shows once on the page, in the highest row that has it.
         val series = (20..50).map { title(it, canceled = it % 5 == 0, based = if (it % 2 == 0) listOf("true") else emptyList()) }
         val tv = rows("tv", series)
-        val whole = tv.entries.first { "BAŞTAN SONA" in it.key }.value
+        val whole = tv.entries.first { "aştan sona" in it.key }.value
         fun numbers(words: List<String>) = words.mapNotNull { Regex("Yapım (\\d+)").find(it)?.groupValues?.get(1)?.toInt() }.distinct()
         assertTrue("$whole", numbers(whole).size >= 5 && numbers(whole).none { it % 5 == 0 })
-        val truth = tv.entries.first { "GERÇEK HİKÂYELER" in it.key }.value
+        val truth = tv.entries.first { "Gerçek hikâyeler" in it.key }.value
         assertTrue("$truth", numbers(truth).isNotEmpty() && numbers(truth).all { it % 2 == 0 })
         val films = (60..99).map { title(it, "movie", based = if (it % 2 == 0) listOf("true") else emptyList()) }
         val movie = rows("movie", films)
-        val told = movie.entries.first { "GERÇEK HİKÂYELER" in it.key }.value
+        val told = movie.entries.first { "Gerçek hikâyeler" in it.key }.value
         assertTrue("$told", numbers(told).isNotEmpty() && numbers(told).all { it % 2 == 0 })
     }
 }

@@ -59,7 +59,7 @@ class OpenPosterTrailerTest {
 
     private fun film(n: Int) = Pick(
         title = "Film $n", meta = "", overview = "Konu", backdrop = "/s$n.jpg", reason = "", trailer = "OYNAR00000$n", logo = "",
-        imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 900 + n, kind = "movie"
+        imdb = 7.0, year = "2024", genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 900 + n, kind = "tv"
     )
 
     private fun views(v: View): List<View> =
@@ -77,8 +77,8 @@ class OpenPosterTrailerTest {
         val films = List(8) { film(it) }
         File(app.filesDir, "pick.json").writeText(JSONObject()
             .put("picks", JSONArray().apply { films.forEach { put(it.toJson()) } })
-            .put("top10", JSONArray().apply { films.forEach { put(it.toJson()) } }).toString())
-        ActivityScenario.launch(ExploreActivity::class.java).use { scenario ->
+            .put("top10tv", JSONArray().apply { films.forEach { put(it.toJson()) } }).toString())
+        ActivityScenario.launch<ExploreActivity>(android.content.Intent(app, ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv")).use { scenario ->
             pass(3_000)
             lateinit var stage: ExploreStage
             lateinit var opener: OpenPoster
@@ -93,7 +93,7 @@ class OpenPosterTrailerTest {
             pass(600)
             scenario.onActivity { a ->
                 val there = views(a.window.decorView).filterIsInstance<WebView>()
-                assertEquals("the showcase plays its film's trailer", 1, there.size)
+                assertEquals("the showcase plays its film's trailer: big ${stage.big}, ${stage.current?.title}, window ${a.hasWindowFocus()}, on ${a.currentFocus}, ${stage.panel.isShown}", 1, there.size)
                 first = there.single()
                 views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
                 poster = views(a.window.decorView).first { v ->

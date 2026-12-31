@@ -98,7 +98,8 @@ class SceneActivity : Activity() {
         logo.scaleType = ImageView.ScaleType.FIT_START
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(ui.wrap, ui.wrap))
-        title = ui.text("", 30, C.TEXT, 700)
+        title = ui.text("", 34, C.TEXT, 800)
+        title.letterSpacing = -0.03f
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         col.addView(title, ui.ll(ui.u(900), ui.wrap))
@@ -109,18 +110,17 @@ class SceneActivity : Activity() {
         words = col
         val band = (resources.displayMetrics.heightPixels - picH) / 2
         frame.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = ui.u(110)
+            leftMargin = ui.u(TopMenu.SIDE)
             bottomMargin = maxOf(ui.u(18), (band - ui.u(96)) / 2)
         })
-        count = ui.label("")
-        count.letterSpacing = 0.2f
+        count = HomeLook.eyebrow(ui, "")
         frame.addView(count, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            leftMargin = ui.u(110)
+            leftMargin = ui.u(TopMenu.SIDE)
             topMargin = maxOf(ui.u(18), (band - ui.u(24)) / 2)
         })
         val hint = ui.text("◀ ▶  Sahne     ▲ ▼  Film     OK  Detaylar", 16, Color.argb(150, 255, 255, 255), 500)
         frame.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            rightMargin = ui.u(110)
+            rightMargin = ui.u(TopMenu.SIDE)
             topMargin = maxOf(ui.u(18), (band - ui.u(24)) / 2)
         })
         setContentView(frame)
@@ -129,14 +129,19 @@ class SceneActivity : Activity() {
         show(at, first = true)
     }
 
+    /** In front: the scenes change and move only then. */
+    private var here = true
+
     override fun onPause() {
         super.onPause()
+        here = false
         pics.forEach { it?.removeCallbacks(next) }
         pics.forEach { it?.animate()?.cancel() }
     }
 
     override fun onResume() {
         super.onResume()
+        here = true
         if (!::scenes.isInitialized || scenes.isEmpty()) return
         pics.forEach { it?.removeCallbacks(next) }
         pics[front]?.postDelayed(next, SCENE_MS)
@@ -155,7 +160,7 @@ class SceneActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> go(at - 1)
             KeyEvent.KEYCODE_DPAD_DOWN -> go(filmStart(scenes[at].first + 1))
             KeyEvent.KEYCODE_DPAD_UP -> go(filmStart(scenes[at].first - 1))
-            else -> if (event.repeatCount == 0) films.getOrNull(scenes[at].first)?.let { Passage.open(this, it, full = true) }
+            else -> if (event.repeatCount == 0) films.getOrNull(scenes[at].first)?.let { Passage.open(this, it) }
         }
         return true
     }
@@ -186,7 +191,7 @@ class SceneActivity : Activity() {
             if (isFinishing || at != i) return@load
             if (!ok) {
                 // A picture that would not come: on to the next, not a black screen.
-                v.postDelayed(next, 1_200)
+                if (here) v.postDelayed(next, 1_200)
                 return@load
             }
             front = back
@@ -205,13 +210,13 @@ class SceneActivity : Activity() {
             })
             fade.start()
             // A camera's slow move closer, the direction changing from scene to scene.
-            if (!lite) {
+            if (!lite && here) {
                 v.pivotX = if (i % 2 == 0) v.width * 0.35f else v.width * 0.65f
                 v.pivotY = v.height / 2f
                 v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(SCENE_MS + 1_500)
                     .setInterpolator(android.view.animation.LinearInterpolator()).start()
             }
-            v.postDelayed(next, SCENE_MS)
+            if (here) v.postDelayed(next, SCENE_MS)
         }
         if (f != shownFilm) credits(f)
     }

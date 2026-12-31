@@ -132,6 +132,25 @@ class LookScreensTest {
         sources(app, dune)
     }
 
+    /** The pages without a film of their own, and the game's end. */
+    @Test fun smallScreens() {
+        java.io.File("build/shots").mkdirs()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val films = (1..4).map { Pick.from(JSONObject().put("title", listOf("Dune: Çöl Gezegeni Bölüm İki", "Oppenheimer", "John Wick: Bölüm 4", "Barbie")[it - 1]).put("type", "movie").put("id", 9900 + it)
+            .put("imdb", 8.0).put("year", "2024").put("runtime", 140).put("overview", "Uzak bir gezegende geçen, kum ve güç üzerine destansı bir hikâye.")
+            .put("genres", JSONArray(listOf("Bilim Kurgu", "Macera"))).put("poster", "/yok$it.jpg").put("backdrop", "/yok$it.jpg")) }
+        shot(AppsActivity::class.java, "uygulamalar")
+        shot(MediaAddonsActivity::class.java, "eklentiler", 1500)
+        shot(HomeGuideActivity::class.java, "ana-tusu")
+        shot(SetupActivity::class.java, "kurulum")
+        DuelActivity.pending = films
+        shot(DuelActivity::class.java, "duello-kazanan") { a ->
+            repeat(6) { views(a.window.decorView).firstOrNull { it is android.widget.FrameLayout && it.isClickable && it.width > it.height * 1.5 }?.performClick(); settle(400) }
+        }
+        CinemaNightActivity::class.java.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, films)
+        shot(CinemaNightActivity::class.java, "sinema-gecesi-yeni", 1500)
+    }
+
     private fun stream(provider: String, name: String, title: String) = Stream(
         name = name, title = title, description = null, url = "https://example.com/$provider-${(name + title).hashCode()}.m3u8",
         ytId = null, infoHash = null, fileIdx = null, externalUrl = null, behaviorHints = null,

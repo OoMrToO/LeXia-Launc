@@ -22,28 +22,13 @@ class PlayerPassageTest {
         try { f(s) } finally { s.close() }
     }
 
-    /** The round buttons come in round, their names with them: the fade cut both off at the row's own edge. */
-    @Test fun theOptionsComeInWhole() = stage { s ->
+    /** The buttons under the bar: all of them whole on the screen, none on another, the last at the bar's own end. */
+    @Test fun theButtonsStandInOneRow() = stage { s ->
         val controls = { s.playing { it.copy(showControls = true) }; s.time(48 * min, 124 * min) }
         s.step(1500, controls)
-        s.key(KeyEvent.KEYCODE_DPAD_UP)
-        var looked = 0
-        repeat(30) {
-            controls(); s.frame()
-            val x = s.text("Kaynak")?.center?.x?.toInt() ?: return@repeat
-            val name = s.text("Kaynak")!!
-            val b = s.shot()
-            fun light(x: Int, y: Int) = Color.green(b.getPixel(x, y))
-            // White on nearly black: where the chosen circle begins, in its middle and aside.
-            fun top(x: Int) = (0 until 100).firstOrNull { light(x, it) > light(x - 70, it) + 40 }
-            val mid = top(x) ?: return@repeat
-            val side = top(x + 26) ?: return@repeat
-            looked++
-            assertTrue("frame $it: cut flat, $mid and $side", side - mid >= 4)
-            val words = (name.top.toInt()..name.bottom.toInt()).maxOf { y -> (name.left.toInt()..name.right.toInt()).maxOf { light(it, y) } }
-            assertTrue("frame $it: its name is not there yet ($words)", words > 45)
-        }
-        assertTrue("$looked frames", looked > 8)
+        val all = listOf("Altyazı", "Türkçe ses", "Görüntü", "Kaynak").map { n -> s.text(n) ?: error("no $n: ${s.texts().map { it.first }}") } + s.pictures().first { it.first == "Diğer" }.second
+        for ((a, b) in all.zip(all.drop(1))) assertTrue("$a, $b", a.right + 20 < b.left && Math.abs(a.center.y - b.center.y) < 3)
+        assertTrue("${all.last()}", all.last().right <= 1836 && all.all { it.bottom < 1020 })
     }
 
     /** What is said of the internet or the source stands clear of the bar, the times and the film's name. */

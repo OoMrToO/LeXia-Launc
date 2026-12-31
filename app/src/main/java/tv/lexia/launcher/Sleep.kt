@@ -41,13 +41,31 @@ object Sleep {
         private set
 
     val minutesLeft: Int
-        get() = if (endsAt == 0L) 0 else (((endsAt - System.currentTimeMillis()) / 60000L) + 1).toInt().coerceAtLeast(0)
+        get() = if (endsAt == 0L) 0 else ((endsAt - System.currentTimeMillis() + 59_999L) / 60000L).toInt().coerceAtLeast(0)
 
     /** "23:40" (or "11:40 ÖS"), when the timer runs out; empty when off. */
     fun endsText(clock24: Boolean): String {
         if (endsAt == 0L) return ""
         val f = if (clock24) "HH:mm" else "h:mm a"
         return SimpleDateFormat(f, Locale("tr", "TR")).format(Date(endsAt))
+    }
+
+    /** The side panel's row, OK by OK: Kapalı → 30 dk → 1 saat → film bitince → Kapalı. */
+    fun next(ctx: Context) {
+        val left = minutesLeft
+        when {
+            afterPlayback -> { afterPlayback = false; cancel() }
+            left == 0 -> start(ctx, 30)
+            left <= 30 -> start(ctx, 60)
+            else -> { cancel(); afterPlayback = true }
+        }
+    }
+
+    /** How it stands: "30 dk kaldı  ·  23:40". */
+    fun text(clock24: Boolean): String = when {
+        minutesLeft > 0 -> "$minutesLeft dk kaldı  ·  ${endsText(clock24)}"
+        afterPlayback -> "Film ya da bölüm bitince"
+        else -> "Kapalı"
     }
 
     /** "Bu film ya da bölüm bitince": the TV sleeps when what is playing ends (one-minute notice first). */

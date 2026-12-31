@@ -80,7 +80,7 @@ class PlayerKeysTest {
         alone(); st.key(DOWN); repeat(3) { st.frame() }; st.key(UP)
         // Longer than the quarter of a second on the wall's clock: what was chosen stays chosen.
         repeat(45) { st.frame(); Thread.sleep(16) }
-        assertEquals("▲ right after ▼", "Kaynak", st.chosen())
+        assertEquals("▲ right after ▼", "Durdur", st.chosen())
     }
 
     /** Geri with the button up darkened the screen and took the sound away, only to close the button and bring the film back. */
@@ -119,9 +119,11 @@ class PlayerKeysTest {
         assertEquals("Girişi atla", st.chosen())
     }
 
-    /** Up from the bar to "Diğer", open, and down to the line of this name. */
+    /** From the bar down to the buttons, right to "Diğer", open, and to the line of this name. */
     private fun other(name: String) {
-        alone(); st.key(DOWN); st.step(300); st.key(UP); st.step(200); st.key(RIGHT); st.step(200)
+        alone(); st.key(DOWN); st.step(300); st.key(DOWN); st.step(200)
+        assertEquals("Durdur", st.chosen())
+        for (i in 0 until 9) { if (st.chosen() == "Diğer") break; st.key(RIGHT); st.step(120) }
         assertEquals("Diğer", st.chosen())
         st.key(OK)
         assertTrue("the list did not take the remote: ${st.chosen()}", st.until(2000) { st.chosen().startsWith("Hız") })

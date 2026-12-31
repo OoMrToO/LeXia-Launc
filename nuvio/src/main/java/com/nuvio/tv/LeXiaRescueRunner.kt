@@ -232,7 +232,7 @@ internal fun LeXiaRescueRunner(viewModel: PlayerViewModel, context: Context, aut
 
     // Over what stands at the foot: the controls (the film's name, the bar), or the bar and its time while skipping.
     val under by remember { viewModel.uiState.map { if (it.showControls) 2 else if (it.showSeekOverlay) 1 else 0 }.distinctUntilChanged() }.collectAsState(0)
-    val lift = animateFloatAsState(when (under) { 2 -> 146f; 1 -> 58f; else -> 0f }, tween(220), label = "note")
+    val lift = animateFloatAsState(when (under) { 2 -> 146f; 1 -> 84f; else -> 0f }, tween(220), label = "note")
     Box(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value.dp.toPx() }, contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(status != null, enter = fadeIn(tween(400)), exit = fadeOut(tween(600))) {
             Text(

@@ -64,7 +64,8 @@ internal class OpenPoster(
         }
 
         fun tint(c: Int) {
-            edge.color = if (c != 0) Fx.blend(c, Color.WHITE, 0.15f) else Color.argb(220, 255, 255, 255)
+            // White as every chosen card is (31 Aralık); the film's colour is in the glow.
+            edge.color = Color.WHITE
             // The glow is the whole card's now, as a lifted poster's is its own.
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 outlineSpotShadowColor = if (c != 0) c else Color.BLACK
@@ -97,6 +98,7 @@ internal class OpenPoster(
     private lateinit var cover: ImageView
     private lateinit var filmStage: FrameLayout
     private lateinit var shade: View
+    private lateinit var logo: ImageView
     private lateinit var words: View
     private lateinit var name: android.widget.TextView
     private lateinit var facts: android.widget.TextView
@@ -254,13 +256,16 @@ internal class OpenPoster(
         closing()
         c.addView(close, ui.fl(ui.match, ui.match))
         shade = View(activity)
-        shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(215, 0, 0, 0), Color.TRANSPARENT)
-        c.addView(shade, ui.fl(ui.match, ui.u(150), Gravity.BOTTOM))
+        shade.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(228, 0, 0, 0), Color.argb(158, 0, 0, 0), Color.TRANSPARENT))
+        c.addView(shade, ui.fl(ui.match, ui.u(250), Gravity.BOTTOM))
         val lines = ui.vbox()
         words = lines
         name = ui.text("", 28, C.TEXT, 800)
         name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
+        logo = ImageView(activity)
+        logo.visibility = View.GONE
+        lines.addView(logo, ui.ll(ui.wrap, ui.wrap, bottom = 6))
         lines.addView(name)
         facts = ui.text("", 18, C.TEXT2, 600)
         facts.maxLines = 1
@@ -311,6 +316,8 @@ internal class OpenPoster(
         scene.setImageBitmap(b)
         c.tint(tone)
         name.text = p.title
+        // Its own logo in the name's place, once it is in.
+        LogoName.of(activity, ui, p, name, logo, LogoName.Place.OPENED, on = { name.text == p.title })
         facts.text = p.details(2)
         cover.setImageDrawable(picture(from))
         cover.layoutParams = (cover.layoutParams as FrameLayout.LayoutParams).also {

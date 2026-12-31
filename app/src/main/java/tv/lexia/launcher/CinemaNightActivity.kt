@@ -174,7 +174,7 @@ class CinemaNightActivity : Activity() {
             .filter { p -> p.key in listem || p.genres.none { it in down } }
         allPool = pool
 
-        frame = Layers(this, Color.BLACK)
+        frame = Layers(this, C.BG)
         build()
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
@@ -183,15 +183,22 @@ class CinemaNightActivity : Activity() {
         showNext(first = true)
     }
 
+    /** In front: nothing moves behind another page. */
+    private var here = true
+
     override fun onResume() {
         super.onResume()
+        here = true
         if (::trailer.isInitialized && !trailer.active) queueTrailer()
+        if (::statusDot.isInitialized && !Fx.lite) pulseDot()
         // Back from the film's page: when it would end is counted from now.
         film?.let { meta.text = facts(it) }
     }
 
     override fun onPause() {
         super.onPause()
+        here = false
+        if (::statusDot.isInitialized) statusDot.animate().cancel()
         stopTrailer()
     }
 
@@ -381,9 +388,9 @@ class CinemaNightActivity : Activity() {
             }
         }
         frame.addView(stage, ui.fl(m, m))
-        // Shade for the words, as on the film page: deep on the left and gone by two thirds of the
-        // width, a long soft fall at the bottom; the picture free on the right, with the cinema screen's edge.
-        shade = Shade(this, Shades.NIGHT)
+        // As the home screen: the picture at the top right, melting into the page where the words are.
+        HomeLook.scene(stage)
+        shade = Shade(this, Shades.HOME)
         behind = Behind(this, pictures[0], pictures[1], shade = shade)
         frame.addView(shade, ui.fl(m, m))
 
@@ -391,19 +398,19 @@ class CinemaNightActivity : Activity() {
         row.gravity = Gravity.CENTER_VERTICAL
         row.clipChildren = false
         row.clipToPadding = false
-        row.setPadding(ui.u(110), ui.u(70), ui.u(110), ui.u(70))
+        row.setPadding(ui.u(TopMenu.SIDE), ui.u(60), ui.u(TopMenu.SIDE), ui.u(60))
         content = row
 
         val col = ui.vbox()
         col.clipChildren = false
         col.clipToPadding = false
-        val kicker = ui.label("SİNEMA GECESİ")
+        val kicker = HomeLook.eyebrow(ui, "SİNEMA GECESİ")
         col.addView(kicker)
         logo = ImageView(this)
         logo.visibility = View.GONE
         col.addView(logo, ui.ll(w, w, top = 22))
         title = ui.text("", 72, C.TEXT, 800)
-        title.letterSpacing = -0.025f
+        title.letterSpacing = -0.045f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.setLineSpacing(0f, 0.92f)
@@ -439,12 +446,11 @@ class CinemaNightActivity : Activity() {
         statusRow.visibility = View.INVISIBLE
         col.addView(statusRow, ui.ll(w, w, top = 30))
 
-        // As the film page and the home screen (HomeLook): İzle filled with the film's colour, the rest
-        // round glass buttons named below.
+        // As the film page and the home screen (HomeLook).
         val buttons = ui.hbox()
         buttons.clipChildren = false
         buttons.clipToPadding = false
-        buttons.gravity = Gravity.TOP
+        buttons.gravity = Gravity.CENTER_VERTICAL
         buttons.setPadding(0, ui.u(10), 0, ui.u(10))
         playBtn = HomeLook.play(ui, this, "Bu filmi izle") { accent }
         playBtn.setOnClickListener { play() }
@@ -460,9 +466,9 @@ class CinemaNightActivity : Activity() {
         // "Ruh hali": a mood narrows the choice (the search understands the same words).
         val moodCell = act("Ruh hali", R.drawable.ic_sparkle) { askMood() }
         moodBtn = moodCell.getChildAt(1) as TextView
-        val details = act("Detaylar", R.drawable.ic_info) { film?.let { Passage.open(this, it, full = true) } }
-        buttons.addView(playBtn, ui.ll(w, ui.u(76), right = 22))
-        for (b in listOf(other, moodCell, details)) buttons.addView(b, ui.ll(w, w, left = 8, right = 8))
+        val details = act("Detaylar", R.drawable.ic_info) { film?.let { Passage.open(this, it) } }
+        buttons.addView(playBtn, ui.ll(w, ui.u(HomeLook.CAPSULE), right = 14))
+        for (b in listOf(other, moodCell, details)) buttons.addView(b, ui.ll(w, w, right = 14))
         col.addView(buttons, ui.ll(w, w, top = 30))
         row.addView(col, ui.ll(0, w, weight = 1f, right = 80))
 
@@ -493,18 +499,17 @@ class CinemaNightActivity : Activity() {
             film = { film },
             logo = { logo.drawable?.takeIf { logo.visibility == View.VISIBLE } },
             wordsInPicture = { trailer.wordsInPicture },
-            captionLift = { trailer.captionLift }
+            captionLift = { trailer.captionLift },
+            rest = { HomeLook.SCENE },
+            withWords = 1f to 1f
         )
     }
 
     // ---------- The trailer ----------
 
-    /** While the trailer plays the shades lighten, so it shows in its own colours. */
+    /** The trailer plays without the dark edge, as on the home screen. */
     private fun trailerLight(on: Boolean) {
-        val time = if (on) 1400L else 600L
-        shade.to(Shades.EDGE, if (on) 0f else 1f, time)
-        shade.to(Shades.SIDE, if (on) 0.7f else 1f, time)
-        shade.to(Shades.FOOT, if (on) 0.8f else 1f, time)
+        shade.to(Shades.EDGE, if (on) 0f else 1f, if (on) 1400L else 600L)
     }
 
     private fun queueTrailer() {
@@ -561,17 +566,16 @@ class CinemaNightActivity : Activity() {
         stopTrailer()
         frame.removeAllViews()
         val box = ui.vbox()
-        box.gravity = Gravity.CENTER_HORIZONTAL
-        box.addView(ui.label("SİNEMA GECESİ"))
+        box.gravity = Gravity.START
+        box.addView(HomeLook.eyebrow(ui, "SİNEMA GECESİ"))
         box.addView(ui.text("Bu akşam önerecek film kalmadı", 52, C.TEXT, 800), ui.ll(ui.wrap, ui.wrap, top = 18))
         val sub = ui.text("İzlediğin ve geçtiğin filmler bir süre gelmez. Listem'e film ekleyebilirsin; yeni filmler her sabah gelir.", 24, C.TEXT2, 500)
-        sub.gravity = Gravity.CENTER
         sub.maxWidth = ui.u(1100)
         box.addView(sub, ui.ll(ui.wrap, ui.wrap, top = 16))
         val close = ui.pill("Kapat", 72, 25, primary = true)
         close.setOnClickListener { finish() }
         box.addView(close, ui.ll(ui.wrap, ui.u(72), top = 44))
-        frame.addView(box, ui.fl(ui.match, ui.wrap, Gravity.CENTER))
+        frame.addView(box, ui.fl(ui.match, ui.wrap, Gravity.CENTER).apply { leftMargin = ui.u(TopMenu.SIDE) })
         close.requestFocus()
     }
 
@@ -649,10 +653,9 @@ class CinemaNightActivity : Activity() {
     }
 
     private fun pulseDot() {
+        if (!here || !statusText.text.endsWith("…")) return
         statusDot.animate().alpha(0.25f).setDuration(700).withEndAction {
-            statusDot.animate().alpha(1f).setDuration(700).withEndAction {
-                if (statusText.text.endsWith("…")) pulseDot()
-            }.start()
+            statusDot.animate().alpha(1f).setDuration(700).withEndAction { pulseDot() }.start()
         }.start()
     }
 
@@ -680,7 +683,7 @@ class CinemaNightActivity : Activity() {
                     if (isFinishing || isDestroyed || ticket != searchFor) return@runOnUiThread
                     when {
                         reference != null -> status("LeXia Referans  ·  ${Reference.line(reference.tags)}", QualityBadges.Tint.GOLD.idle, pulse = false)
-                        playable > 0 -> status("Gösterime hazır  ·  $playable kaynak", Color.parseColor("#34C759"), pulse = false)
+                        playable > 0 -> status("Gösterime hazır  ·  $playable kaynak", C.LIME, pulse = false)
                         found.any { it.tags.belowMin(min) } && found.all { it.tags.belowMin(min) || it.tags.troubleOn(tv).isNotEmpty() } ->
                             status("Yalnızca düşük kaliteli kaynak bulundu", Color.parseColor("#FFB020"), pulse = false)
                         found.isNotEmpty() -> status("Bulunan kaynaklar bu TV'de sorun çıkarabilir", Color.parseColor("#FFB020"), pulse = false)

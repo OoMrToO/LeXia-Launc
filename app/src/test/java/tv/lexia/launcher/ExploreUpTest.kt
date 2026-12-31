@@ -47,17 +47,17 @@ class ExploreUpTest {
         Prefs(app).heroTrailer = false
         val films = JSONArray().apply {
             for (n in 1..8) put(Pick(title = "Film $n", meta = "", overview = "Konu", backdrop = "/s$n.jpg", reason = "", trailer = "", logo = "", imdb = 7.5, year = "2026",
-                genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 960_000 + n).toJson())
+                genres = listOf("Dram"), runtime = 100, poster = "/p$n.jpg", id = 960_000 + n, kind = "tv").toJson())
         }
         // More rows under it, posters and wide ones.
         val more = JSONArray().apply {
             for (n in 1..40) put(Pick(title = "Öteki $n", meta = "", overview = "Konu", backdrop = "/o$n.jpg", reason = "", trailer = "", logo = "", imdb = 8.4, year = "2019",
-                genres = listOf(listOf("Dram", "Komedi", "Suç")[n % 3]), runtime = 100, poster = "/q$n.jpg", id = 961_000 + n, release = "2019-05-05").toJson())
+                genres = listOf(listOf("Dram", "Komedi", "Suç")[n % 3]), runtime = 100, poster = "/q$n.jpg", id = 961_000 + n, kind = "tv", seasons = 1, ended = true, based = listOf("true"), release = if (n % 4 == 0) "2099-05-05" else "2019-05-05").toJson())
         }
-        val o = JSONObject().put("picks", more).put("top10", films)
+        val o = JSONObject().put("picks", more).put("top10tv", films)
         PickFile.file(app).writeText(o.toString())
         PickFile.wrote(app, o)
-        val c = Robolectric.buildActivity(ExploreActivity::class.java)
+        val c = Robolectric.buildActivity(ExploreActivity::class.java, android.content.Intent(app, ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv"))
         c.create()
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
@@ -110,7 +110,7 @@ class ExploreUpTest {
     private fun row(): String {
         val grid = held(a, "grid") as ViewGroup
         val v = generateSequence(root.findFocus()) { it.parent as? View }.firstOrNull { it.parent === grid } ?: return ""
-        return (grid.getChildAt(grid.indexOfChild(v) - 1) as TextView).text.toString()
+        return (views(grid.getChildAt(grid.indexOfChild(v) - 1)).first { it is TextView } as TextView).text.toString()
     }
 
     /** kullanıcı, 27 Aralık: "Keşfette kumanda sürekli satırı atlıyor". A high row slid away above the page's showcase was taken for what stands over it. */

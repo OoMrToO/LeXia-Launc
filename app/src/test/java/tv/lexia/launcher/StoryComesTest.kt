@@ -116,21 +116,23 @@ class StoryComesTest {
     @Test fun kesfetBringsTheStoryIn() {
         val p = title(6)
         val o = org.json.JSONObject().put("date", "2026-12-26")
-        for (row in listOf("picks", "platforms", "top10", "cinema")) o.put(row, org.json.JSONArray((10..16).map { title(it, "Başka bir özet.").toJson() }))
+        for (row in listOf("picks", "platforms", "top10tv", "cinema")) o.put(row, org.json.JSONArray((10..16).map { title(it, "Başka bir özet.").toJson().put("type", "tv").put("backdrop", "/b$it.jpg") }))
         PickFile.file(app).writeText(o.toString())
         PickFile.wrote(app, o)
-        val a = Robolectric.buildActivity(ExploreActivity::class.java).setup().get()
+        val a = Robolectric.buildActivity(ExploreActivity::class.java, android.content.Intent(ApplicationProvider.getApplicationContext<Application>(), ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv")).setup().get()
         try {
             settle(40)
             val stage = a.get("stage") as ExploreStage
             val story = stage.get("story") as TextView
-            stage.focusOn(p)
+            stage.enterShowcase()
+            fun go(p: Pick) = ExploreStage::class.java.getDeclaredMethod("show", Pick::class.java).apply { isAccessible = true }.invoke(stage, p)
+            go(p)
             settle(60)
             assertFalse("nothing known of it yet", story.isShown)
             Preload.keep(Pick.from(p.toJson().put("overview", tale)))
-            stage.focusOn(title(12, "Başka bir özet."))
+            go(title(12, "Başka bir özet."))
             settle(40)
-            stage.focusOn(p)
+            go(p)
             settle(60)
             assertTrue(story.isShown)
             assertEquals(tale, story.text.toString())

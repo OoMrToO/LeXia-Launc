@@ -167,7 +167,7 @@ def wrong(row, x, today):
     """Why [x] cannot stand in [row], or ""."""
     out = days_from(x.get("release") or "", today)
     came = days_from(x.get("added") or "", today)
-    if row in ("picks", "top10", "top10tv", "local", "platforms") or row.startswith("tür "):
+    if row in ("picks", "top10", "top10tv", "local", "platforms") or row.startswith(("tür ", "yerli_")):
         if out is not None and out > 0:
             return f'henüz çıkmamış ({x["release"]})'
     if row in ("platforms", "platform_soon"):

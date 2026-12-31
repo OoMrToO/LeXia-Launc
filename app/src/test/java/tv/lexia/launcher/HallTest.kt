@@ -233,7 +233,7 @@ class HallTest {
         assertTrue(Motion.quiet)
     }
 
-    /** The picture comes after the remote: the card's edge and its light take the colour then. */
+    /** The picture comes after the remote: the card's light takes the colour then. */
     @Test fun aPictureThatComesLaterBringsItsColour() {
         val was = Img.start to Img.fetch
         val jobs = ArrayList<Runnable>()
@@ -250,9 +250,9 @@ class HallTest {
             jobs.single().run()
             frames(60)
             shot().at(x, y).let { assertTrue("blue now: $it", it.third > 25 && it.third > 2 * it.first) }
-            // Its edge too (the middle of the card's left side).
+            // Its ring stays white: where the remote is has one look on every film.
             val m = IntArray(2).also { card.getLocationInWindow(it) }
-            shot().at(m[0] + 1, m[1] + (card.height * card.scaleY / 2).toInt()).let { assertTrue("blue edge: $it", it.third > it.first + 60) }
+            shot().at(m[0] + 1, m[1] + (card.height * card.scaleY / 2).toInt()).let { assertTrue("white ring: $it", minOf(it.first, it.second, it.third) > 200) }
             assertTrue(Motion.quiet)
         } finally {
             Img.start = was.first

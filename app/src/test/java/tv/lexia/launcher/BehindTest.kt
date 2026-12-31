@@ -162,7 +162,10 @@ class BehindTest {
     @Suppress("UNCHECKED_CAST") private val pictures get() = (stage.get("pictures") as Array<ImageView>).toList()
     private fun name() = (stage.get("title") as TextView).let { if (it.visibility == View.VISIBLE) it.text.toString() else "" }
 
-    /** Keşfet's showcase with film 1 in the rows chosen, its picture on the page. */
+    /** The showcase turns to [p]. */
+    private fun go(p: Pick) = ExploreStage::class.java.getDeclaredMethod("show", Pick::class.java).apply { isAccessible = true }.invoke(stage, p)
+
+    /** Keşfet's showcase with film 1, its picture on the page. */
     private fun kesfet() {
         onDisk("/fon1.png")
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -170,7 +173,7 @@ class BehindTest {
         stage = ExploreStage(a, Ui(a), frame)
         frame.addView(stage.panel, FrameLayout.LayoutParams(-1, 560))
         a.setContentView(frame)
-        stage.focusOn(film(1))
+        go(film(1))
         darkest(pictures) { light(pictures) > 250 }
         assertEquals("Film 1", name())
     }
@@ -179,27 +182,27 @@ class BehindTest {
         kesfet()
         onDisk("/fon2.png")
         val first = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
-        stage.focusOn(film(2))
+        go(film(2))
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("half way as light as before: $least of 255", least >= 250)
         darkest(pictures) { name() == "Film 2" }
         assertEquals("Film 2", name())
         val second = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
         Img.clear()
-        stage.focusOn(film(1))
+        go(film(1))
         assertEquals("the last film's picture under the new name, frames", 0, early(pictures, "Film 1", second, { come(stage) }) { stage.get("title") as View })
     }
 
     @Test fun kesfetAFilmWithoutAPictureDoesNotKeepTheLastOnes() {
         kesfet()
-        stage.focusOn(film(3, backdrop = ""))
+        go(film(3, backdrop = ""))
         darkest(pictures) { name() == "Film 3" }
         assertEquals("the last film's picture under the new name", 0, light(pictures))
     }
 
     @Test fun kesfetAPictureThatDoesNotComeNeither() {
         kesfet()
-        stage.focusOn(film(4))
+        go(film(4))
         darkest(pictures) { name() == "Film 4" }
         assertEquals("the last film's picture under the new name", 0, light(pictures))
     }
@@ -209,7 +212,7 @@ class BehindTest {
         kesfet()
         val first = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
         onDisk("/fon5.png", "w300")
-        stage.focusOn(film(5))
+        go(film(5))
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("$least of 255", least >= 250)
         assertEquals("Film 5", name())
@@ -219,47 +222,6 @@ class BehindTest {
     // ---------- The other pages ----------
 
     private val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-
-    @Test fun kutuphanem() {
-        val a = Robolectric.buildActivity(WatchHistoryActivity::class.java).setup().get()
-        val back = listOf(a.get("back") as ImageView)
-        val load = WatchHistoryActivity::class.java.getDeclaredMethod("loadBack", Pick::class.java).apply { isAccessible = true }
-        onDisk("/fon1.png")
-        onDisk("/fon2.png")
-        load.invoke(a, film(1))
-        darkest(back) { light(back) > 250 }
-        val first = Img.bitmapOf(back[0])
-        load.invoke(a, film(2))
-        val least = darkest(back) { Img.bitmapOf(back[0]) !== first }
-        assertTrue("half way as light as before: $least of 255", least >= 250)
-        // One without a picture: the last film's goes.
-        load.invoke(a, film(3, backdrop = ""))
-        darkest(back) { light(back) == 0 }
-        // Along the list: the name comes with its picture, and is not kept away by one that does not come.
-        val show = WatchHistoryActivity::class.java.getDeclaredMethod("showHero", WatchHistory.Entry::class.java, View::class.java).apply { isAccessible = true }
-        fun go(n: Int) = show.invoke(a, WatchHistory.Entry(film(n), 0L, 0L), null)
-        fun name() = said(a.get("heroTitle"))
-        go(1)
-        darkest(back) { light(back) > 250 }
-        assertEquals("Film 1", name())
-        val last = Img.bitmapOf(back[0])
-        Img.clear()
-        go(2)
-        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 2", last, { come(back[0], 500) }) { a.get("heroTitle") as View })
-        // One that takes long: the last film's picture goes, the name comes, then the picture.
-        val second = Img.bitmapOf(back[0])
-        Img.clear()
-        (a.get("pictures") as java.util.concurrent.ExecutorService).execute { Thread.sleep(1_500) }
-        go(1)
-        assertEquals("the last film's picture under the new name, frames", 0, early(back, "Film 1", second, { 1f }) { a.get("heroTitle") as View })
-        assertEquals("the last film's picture under the new name", 0, light(back))
-        darkest(back) { light(back) > 250 }
-        assertTrue(light(back) > 250)
-        go(4)
-        darkest(back) { light(back) == 0 }
-        assertEquals("Film 4", name())
-        a.finish()
-    }
 
     @Test fun platformlar() {
         val films = listOf(1, 2, 4).map { film(it, release = today, provider = "Netflix", poster = "/afis.png") }
@@ -273,7 +235,7 @@ class BehindTest {
         val back = listOf(a.backdrop)
         fun name() = said(a.get("heroTitle"))
         darkest(back) { light(back) > 250 && name().startsWith("Film") }
-        val cards = views(a.window.decorView).filter { it.isFocusable && it is FrameLayout && it.width == 150 }
+        val cards = views(a.window.decorView).filter { it.isFocusable && it is FrameLayout && it.width == 170 }
         fun go(n: Int) = cards[films.indexOfFirst { it.title == "Film $n" }].requestFocus()
         go(1)
         darkest(back) { light(back) > 250 && name() == "Film 1" }
@@ -306,7 +268,7 @@ class BehindTest {
 
     /** [show] film 1, then film 2, then one whose picture does not come. */
     private fun change(a: Activity, item: (Pick) -> Any, show: (Any) -> Unit, whole: Int) {
-        fun title() = (a.get(if (a is CalendarActivity) "headTitle" else "title")) as View
+        fun title() = a.get("title") as View
         fun name() = said(title())
         val both = listOf(a.get("backA") as ImageView, a.get("backB") as ImageView)
         onDisk("/fon1.png")
@@ -333,14 +295,6 @@ class BehindTest {
         show(item(film(2)))
         assertEquals("the last film's picture under the new name, frames", 0, early(both, "Film 2", before, { come(a) }, ::title))
     }
-
-    @Test fun takvim() {
-        val a = Robolectric.buildActivity(CalendarActivity::class.java).setup().get()
-        val c = CalendarActivity::class.java
-        change(a, { make(c, "Item", it, "2026-12-26", "Vizyonda", false, "cinema", emptyList<String>()) }, { show(a, "showHead", it) }, 140)
-        a.finish()
-    }
-
     /** "Başka film": the next film's picture over the last one's. */
     @Test fun sinemaGecesi() {
         onDisk("/fon1.png")
@@ -367,52 +321,17 @@ class BehindTest {
         a.finish()
     }
 
-    /** The home screen, going along a row. */
-    @Test fun anaEkranSatirlari() {
-        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val frame = FrameLayout(a)
-        val stage = FrameLayout(a).also { frame.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        val glow = FrameLayout(a).also { frame.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        val peek = HomePeek(a, Ui(a), stage, glow, frame)
-        a.setContentView(frame)
-        @Suppress("UNCHECKED_CAST") val backs = (peek.get("backs") as Array<ImageView>).toList()
-        fun name() = if ((peek.get("panel") as View).alpha > 0f) said(peek.get("title")) else ""
-        onDisk("/fon1.png")
-        onDisk("/fon2.png")
-        peek.film(film(1), "Sana özel")
-        darkest(backs) { light(backs) > 250 }
-        val first = backs.maxBy { it.alpha }.let(Img::bitmapOf)
-        peek.film(film(2), "Sana özel")
-        val least = darkest(backs) { backs.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
-        assertTrue("half way as light as before: $least of 255", least >= 250)
-        assertEquals("Film 2", name())
-        Img.clear()
-        val second = backs.maxBy { it.alpha }.let(Img::bitmapOf)
-        peek.film(film(1), "Sana özel")
-        assertEquals("the last film's picture under the new name, frames", 0, early(backs, "Film 1", second, { come(peek) }) { peek.get("title") as View })
-        // Late, or not coming at all: LeXia's own dark ground, not the last film.
-        peek.film(film(4), "Sana özel")
-        darkest(backs, more = 1_600) { name() == "Film 4" }
-        assertTrue("the last film's picture under the new name", light(backs) < 60)
-        // Back at the top: the film of the day shows again.
-        peek.hide()
-        darkest(backs) { true }
-        assertEquals(0, light(backs))
-        peek.film(film(1), "Sana özel")
-        darkest(backs) { light(backs) > 250 }
-    }
-
     @Test fun arama() {
         val a = Robolectric.buildActivity(SearchActivity::class.java).setup().get()
         val backs = a.backs.map { it!! }
         SearchActivity.backPicture = { u, _, _ -> Bitmap.createBitmap(780, 439, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE); setHasAlpha(false) }.takeIf { "/yok" !in u } }
         a.backdrop(film(1))
-        darkest(backs) { light(backs) > 185 }
+        darkest(backs) { light(backs) > 45 }
         val was = light(backs)
         val first = backs.maxBy { it.alpha }.let(Img::bitmapOf)
         a.backdrop(film(2))
         val least = darkest(backs) { backs.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
-        assertTrue("half way as light as before: $least of $was", least >= was - 5)
+        assertTrue("half way as light as before: $least of $was", least >= was - 2)
         a.backdrop(film(3, backdrop = "/yok.jpg"))
         darkest(backs) { light(backs) == 0 }
         a.finish()

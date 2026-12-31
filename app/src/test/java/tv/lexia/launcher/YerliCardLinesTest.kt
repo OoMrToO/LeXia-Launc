@@ -56,13 +56,13 @@ class YerliCardLinesTest {
         settle(80)
         val grid = ExploreActivity::class.java.getDeclaredField("grid").apply { isAccessible = true }.get(c.get()) as ViewGroup
         fun texts(title: String): List<String> {
-            val at = (0 until grid.childCount).first { (grid.getChildAt(it) as? TextView)?.text?.toString() == title }
+            val at = (0 until grid.childCount).first { (views(grid.getChildAt(it)).firstOrNull { v -> v is TextView } as? TextView)?.text?.toString() == title }
             return views(grid.getChildAt(at + 1)).filterIsInstance<TextView>().map { it.text.toString() }.filter { "bölüm" in it }
         }
-        val aired = texts("BU HAFTA YAYINLANANLAR")
+        val aired = texts("Bu hafta kanallarda yayınlananlar")
         assertEquals("$aired", 12, aired.size)
         assertTrue("$aired", aired.all { "4. bölüm" in it })
-        val starting = texts("YENİ BAŞLAYANLAR")
+        val starting = texts("Yeni başlayanlar")
         assertTrue("$starting", starting.size == 12 && starting.all { "5. bölüm" in it })
         c.pause().stop().destroy()
     }

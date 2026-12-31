@@ -124,8 +124,8 @@ internal object NoticeCapsule {
         private val face = tall - 2 * pad
         private val body = Body(page, tall, pad, face + ui.u(18))
         private val disc = ImageView(page)
-        private val name = ui.text("", 23, C.TEXT, 700)
-        private val line = ui.text("", 17, C.TEXT2, 500)
+        private val name = ui.text("", 22, C.TEXT, 800).also { it.letterSpacing = -0.02f }
+        private val line = ui.text("", 17, C.TEXT2, 600)
         private val words = ui.vbox()
         private val moves = ArrayList<Animator>()
         val here: Boolean get() = !page.isFinishing && !page.isDestroyed && body.parent != null
@@ -147,7 +147,8 @@ internal object NoticeCapsule {
             body.words = words
             body.elevation = ui.uf(30)
             val lp = ui.fl(face + ui.u(18 + 700 + 34) + pad, tall, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            lp.topMargin = ui.u(26)
+            // Under the menu where the page has one: over it, its sections showed through.
+            lp.topMargin = ui.u(if (page.window.decorView.findViewWithTag<View>(TopMenu.TAG) != null) TopMenu.TOP + TopMenu.HIGH + 12 else 26)
             root.addView(body, lp)
         }
 
@@ -188,9 +189,9 @@ internal object NoticeCapsule {
         private fun icon() {
             disc.scaleType = ImageView.ScaleType.FIT_CENTER
             disc.setPadding(ui.u(15), ui.u(15), ui.u(15), ui.u(15))
-            disc.background = android.graphics.drawable.ColorDrawable(Color.argb(38, 255, 255, 255))
+            disc.background = android.graphics.drawable.ColorDrawable(C.LIME)
             disc.setImageResource(word.icon)
-            disc.setColorFilter(C.TEXT, PorterDuff.Mode.SRC_IN)
+            disc.setColorFilter(C.ON_LIME, PorterDuff.Mode.SRC_IN)
         }
 
         private fun move(ms: Long, wait: Long = 0L, way: TimeInterpolator = DecelerateInterpolator(1.8f), to: (Float) -> Unit) {
@@ -292,15 +293,12 @@ internal object NoticeCapsule {
         lateinit var words: View
         private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
         private val light = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private var fading: ValueAnimator? = null
 
         init {
             setWillNotDraw(false)
             clipToOutline = true
-            glass.color = Color.argb(238, 22, 22, 28)
-            rim.strokeWidth = maxOf(1f, tall / 58f)
-            rim.shader = LinearGradient(0f, 0f, 0f, tall.toFloat(), Color.argb(120, 255, 255, 255), Color.argb(26, 255, 255, 255), Shader.TileMode.CLAMP)
+            glass.color = Color.argb(240, 22, 24, 21)
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) {
                     val x = side()
@@ -355,8 +353,6 @@ internal object NoticeCapsule {
                 canvas.drawRoundRect(0f, 0f, width - 2 * x, h, h / 2, h / 2, light)
                 canvas.restore()
             }
-            val s = rim.strokeWidth / 2
-            canvas.drawRoundRect(x + s, s, width - x - s, h - s, h / 2 - s, h / 2 - s, rim)
         }
     }
 }

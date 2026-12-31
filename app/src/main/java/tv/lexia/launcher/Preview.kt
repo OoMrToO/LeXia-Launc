@@ -85,7 +85,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
 
     private fun frame(): FrameLayout {
         val box = FrameLayout(a)
-        box.background = ui.round(Color.parseColor("#0E1014"), 22)
+        box.background = ui.round(C.BG, 22, 1, C.LINE)
         box.clipToOutline = true
         box.elevation = ui.uf(16)
         return box
@@ -220,7 +220,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
             Img.load(a, "w780", film.backdrop, ui.u(W), img)
         } else {
             val g = View(a)
-            g.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#2A3448"), Color.parseColor("#0A0B0E"))
+            g.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1D2029"), C.BG)
             box.addView(g, ui.fl(ui.match, ui.match))
         }
         // The preview is about a third of the screen: the subtitle shrinks with it.
@@ -246,49 +246,44 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
     private fun art(key: String, read: () -> android.graphics.drawable.Drawable?) =
         arts.getOrPut(key) { try { read() } catch (e: Exception) { null } }
 
-    /** The home screen in small, with the background, greeting, clock, weather and card size. */
+    /** The home screen in small: the menu, the film of the day, clock, weather and the apps in their size. */
     fun home(): View {
         stop()
         val box = frame()
         val film = films.firstOrNull()
         if (prefs.background == "film" && film != null) {
+            // As the real one: at the top right, melting into the ground where the words and the apps are.
             val img = ImageView(a)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             box.addView(img, ui.fl(ui.match, ui.match))
+            HomeLook.scene(img)
+            img.pivotX = ui.uf(W)
             Img.load(a, "w780", film.backdrop, ui.u(W), img)
+            box.addView(Shade(a, Shades.HOME), ui.fl(ui.match, ui.match))
         } else {
             val g = View(a)
-            g.background = ui.gradient(
-                GradientDrawable.Orientation.TL_BR,
-                Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
-            )
+            g.background = ui.gradient(GradientDrawable.Orientation.TOP_BOTTOM, Color.parseColor("#1D2029"), C.BG, C.BG)
             box.addView(g, ui.fl(ui.match, ui.match))
         }
-        scrim(box, true)
 
         val top = ui.hbox()
-        val left = ui.vbox()
-        if (prefs.greet) {
-            val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            val hello = when {
-                h < 5 -> "İyi geceler"
-                h < 12 -> "Günaydın"
-                h < 18 -> "İyi günler"
-                else -> "İyi akşamlar"
-            }
-            val g = ui.miniText(if (prefs.name.isEmpty()) hello else "$hello, ${prefs.name}", 15, C.TEXT, 600)
-            g.maxLines = 1
-            g.ellipsize = TextUtils.TruncateAt.END
-            left.addView(g)
+        top.gravity = Gravity.CENTER_VERTICAL
+        // LeXia's mark and the menu, the current tab in its capsule.
+        val mark = ImageView(a)
+        mark.setImageResource(R.drawable.ic_launcher)
+        top.addView(mark, ui.ll(ui.u(16), ui.u(16), right = 5))
+        top.addView(ui.miniText("LeXia", 11, C.TEXT, 800), ui.ll(0, ui.wrap, weight = 1f))
+        for ((i, name) in listOf("Ana Ekran", "Filmler", "Diziler", "Platformlar").withIndex()) {
+            val t = ui.miniText(name, 7, C.TEXT, 700)
+            t.setPadding(ui.u(7), ui.u(3), ui.u(7), ui.u(3))
+            if (i == 0) t.background = ui.round(Color.argb(40, 255, 255, 255), 8)
+            top.addView(t)
         }
-        val date = ui.miniText(SimpleDateFormat("d MMMM EEEE", tr).format(Calendar.getInstance().time).uppercase(tr), 8, C.TEXT3, 600)
-        date.letterSpacing = 0.18f
-        left.addView(date, ui.ll(ui.wrap, ui.wrap, top = 2))
-        top.addView(left, ui.ll(0, ui.wrap, weight = 1f))
-        if (prefs.weather) weather(14)?.let { top.addView(it, ui.ll(ui.wrap, ui.wrap, right = 12)) }
-        top.addView(clock(15))
+        top.addView(View(a), ui.ll(0, 1, weight = 1f))
+        if (prefs.weather) weather(10)?.let { top.addView(it, ui.ll(ui.wrap, ui.wrap, right = 8)) }
+        top.addView(clock(11))
         val tlp = ui.fl(ui.match, ui.wrap, Gravity.TOP)
-        tlp.setMargins(ui.u(22), ui.u(18), ui.u(22), 0)
+        tlp.setMargins(ui.u(22), ui.u(12), ui.u(22), 0)
         box.addView(top, tlp)
 
         val bottom = ui.vbox()
@@ -296,11 +291,16 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
             val t = ui.miniText(film.title, 22, C.TEXT, 800)
             t.maxLines = 1
             t.ellipsize = TextUtils.TruncateAt.END
-            t.maxWidth = ui.u(380)
+            t.letterSpacing = -0.04f
+            t.maxWidth = ui.u(300)
             bottom.addView(t)
             val m = ui.miniText(film.details(2), 9, C.TEXT2, 500)
             m.maxLines = 1
-            bottom.addView(m, ui.ll(ui.wrap, ui.wrap, top = 3, bottom = 12))
+            bottom.addView(m, ui.ll(ui.wrap, ui.wrap, top = 3))
+            val play = ui.miniText("İzle", 9, C.ON_LIME, 800)
+            play.setPadding(ui.u(12), ui.u(4), ui.u(12), ui.u(4))
+            play.background = ui.round(C.LIME, 12)
+            bottom.addView(play, ui.ll(ui.wrap, ui.wrap, top = 8, bottom = 14))
         }
         val apps = LinearLayout(a)
         apps.orientation = LinearLayout.HORIZONTAL
@@ -310,7 +310,7 @@ class Preview(private val a: Activity, private val ui: Ui, private val prefs: Pr
         val w = if (icons) cw * 9 / 16 else cw
         for (app in Apps.shown(a, prefs).take(if (icons) 12 else 8)) {
             val card = FrameLayout(a)
-            card.background = ui.round(Color.parseColor("#2A2B30"), when (prefs.appShape) { "sharp" -> 1; "circle" -> w / 2; "square" -> w / 4; else -> 6 })
+            card.background = ui.round(C.CARD, when (prefs.appShape) { "sharp" -> 1; "circle" -> w / 2; "square" -> w / 4; else -> 6 })
             card.clipToOutline = true
             val img = ImageView(a)
             val banner = if (icons) null else art("b/${app.key}") { app.info.loadBanner(pm) }

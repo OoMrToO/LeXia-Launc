@@ -125,7 +125,7 @@ class OwnerPagesTest {
 
     /** The card of [name] in the calendar: its words, the date first. */
     private fun card(root: View, name: String): List<String>? =
-        texts(root).firstOrNull { it.text.toString() == name && it.parent !== null && (it.parent as ViewGroup).childCount == 3 }
+        texts(root).firstOrNull { it.text.toString() == name && it.isShown && (it.parent as? ViewGroup)?.getChildAt(0)?.getTag(R.id.lexia_pick) != null }
             ?.let { said(it.parent as View) }
 
     @Test fun theCalendarKnowsTheSeriesWatchedAndWhatWasMissed() {
@@ -150,14 +150,14 @@ class OwnerPagesTest {
 
         val (c, a) = open(CalendarActivity::class.java)
         val said = said(a.page)
-        assertTrue("$said", card(a.page, "İzlenen Dizi")!!.last() == "10. sezon 13. bölüm  ·  İzliyorsun")
+        assertTrue("$said", card(a.page, "İzlenen Dizi")!!.last() == "S10 · B13  ·  İzliyorsun")
         assertTrue("$said", card(a.page, "Günün Dizisi")!!.last() == "3. sezon 2. bölüm")
-        assertTrue("$said", card(a.page, "Listedeki Dizi")!!.last() == "1. sezon 1. bölüm  ·  Listem'de")
+        assertTrue("$said", card(a.page, "Listedeki Dizi")!!.last() == "S1 · B1  ·  Listem'de")
         assertTrue("yours first on its day: $said", said.indexOf("İzlenen Dizi") < said.indexOf("Günün Dizisi"))
-        assertTrue("$said", card(a.page, "Kaçan Dizi")!!.last() == "2 bölüm seni bekliyor")
-        assertTrue("missed, before a film: $said", said.indexOf("Kaçan Dizi") < said.indexOf("Yeni Film"))
+        assertTrue("$said", texts(a.page).any { it.text.toString() == "2 bölüm seni bekliyor" && "Kaçan Dizi" in said(it.parent as View) })
+        assertTrue("missed, before a film: $said", said.lastIndexOf("Kaçan Dizi") < said.indexOf("Yeni Film"))
         for (gone in listOf("Bu Akşamki Dizi", "Bırakılan Dizi", "Bıraktığım Dizi", "İzlenmiş Film")) assertTrue("$gone: $said", gone !in said)
-        assertEquals(emptyList<String>(), cut(a.page).filter { "bölüm" in it })
+        assertEquals(emptyList<String>(), cut(a.page).filter { "bölüm" in it || " · B" in it })
 
         // "Seninkiler": only these.
         texts(a.page).first { it.text.toString() == "Seninkiler" }.performClick()
@@ -166,15 +166,15 @@ class OwnerPagesTest {
         assertTrue("$mine", "İzlenen Dizi" in mine && "Kaçan Dizi" in mine && "Listedeki Dizi" in mine && "Günün Dizisi" !in mine && "Yeni Film" !in mine)
 
         // Both watched from its page: gone when the calendar is back, the remote still on a card.
-        fun cardOf(name: String) = (texts(a.page).first { it.text.toString() == name && (it.parent as ViewGroup).childCount == 3 }.parent as ViewGroup)
+        fun cardOf(name: String) = (texts(a.page).first { it.text.toString() == name && (it.parent as? ViewGroup)?.getChildAt(0)?.getTag(R.id.lexia_pick) != null }.parent as ViewGroup)
         assertTrue(cardOf("Kaçan Dizi").getChildAt(0).requestFocus())
         c.pause()
         for (e in 13..14) { store.finish("tt77002:10:$e"); store.saveLast(missed.key, "tt77002:10:$e") }
         c.resume()
         settle()
         val back = said(a.page)
-        assertTrue("$back", card(a.page, "Kaçan Dizi")!!.last() == "10. sezon 15. bölüm  ·  İzliyorsun")
-        assertTrue("$back", back.none { "KAÇIRDIKLARIN" in it })
+        assertTrue("$back", card(a.page, "Kaçan Dizi")!!.last() == "S10 · B15  ·  İzliyorsun")
+        assertTrue("$back", back.none { "Kaçırdıkların" in it })
         assertTrue("the same series: ${a.currentFocus}", cardOf("Kaçan Dizi").getChildAt(0).isFocused)
         close(c)
     }

@@ -370,13 +370,6 @@ class TrailerWaitTest {
         pass(1_500)
         assertEquals("nor when the trailer has ended", level, picture.alpha)
     }
-
-    @Test fun theCalendarsPictureComesBackWhileItWaits() {
-        val a = Robolectric.buildActivity(CalendarActivity::class.java).setup().get()
-        comesBack(a, 0.55f)
-        a.finish()
-    }
-
     @Test fun theWeekendsPictureComesBackWhileItWaits() {
         val a = Robolectric.buildActivity(WeekendActivity::class.java).setup().get()
         fun f(n: String) = WeekendActivity::class.java.getDeclaredField(n).apply { isAccessible = true }

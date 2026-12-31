@@ -106,36 +106,32 @@ class CleanEdgesTest {
 
     // ---------- The numbers ----------
 
-    /** Dots of [t]'s outline that lie inside the number, away from its edge. */
-    private fun inside(t: TextView): Int {
-        val pad = 20
-        val w = t.width + 2 * pad
-        val h = t.height + 2 * pad
-        fun drawn(draw: (Canvas) -> Unit): IntArray {
-            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            draw(Canvas(b).apply { translate(pad.toFloat(), pad.toFloat()) })
-            return IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
-        }
-        val line = drawn { t.draw(it) }
-        val full = drawn { it.drawText(t.text.toString(), t.totalPaddingLeft.toFloat(), t.baseline.toFloat(), Paint(t.paint).apply { style = Paint.Style.FILL; shader = null; color = Color.BLACK }) }
-        assertTrue("${t.text}: nothing drawn", line.any { Color.alpha(it) > 100 })
-        val r = ceil(t.paint.strokeWidth / 2).toInt() + 3
+    /** Inside a figure of metal: no seam where the letter's own parts lie over each other ([RankMark]). */
+    private fun seams(v: View): Int {
+        val pad = 40
+        val b = Bitmap.createBitmap(v.width + 2 * pad, 260, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b).apply { translate(pad.toFloat(), 260f - v.height - pad) })
+        fun light(x: Int, y: Int) = b.getPixel(x, y).let { if (Color.alpha(it) < 250) -1 else (Color.red(it) + Color.green(it) + Color.blue(it)) / 3 }
         var n = 0
-        for (y in r until h - r) for (x in r until w - r) {
-            if (Color.alpha(line[y * w + x]) < 60 || Color.alpha(full[y * w + x]) < 255) continue
-            var deep = true
-            var dy = -r
-            while (deep && dy <= r) { for (dx in -r..r) if (Color.alpha(full[(y + dy) * w + x + dx]) < 255) { deep = false; break }; dy++ }
-            if (deep) n++
+        // A thin line has both its sides alike and is unlike them (its own edges have the dark rim on one side).
+        for (y in 4 until b.height - 4) for (x in 4 until b.width - 4) {
+            val here = light(x, y)
+            for ((dx, dy) in listOf(3 to 0, 0 to 3)) {
+                val one = light(x - dx, y - dy)
+                val two = light(x + dx, y + dy)
+                // (The bright line along the figure's own edge is meant.)
+                if (listOf(-13 to 0, 13 to 0, 0 to -13, 0 to 13, -9 to -9, 9 to 9, -9 to 9, 9 to -9).any { (a, c) -> (x + a !in 0 until b.width || y + c !in 0 until b.height) || light(x + a, y + c) < 70 }) continue
+                if (one > 110 && two > 110 && here >= 0 && abs(one - two) < 12 && abs(here - one) > 40) n++
+            }
         }
         return n
     }
 
     private fun numbers(a: Activity) {
-        val all = views(a.window.decorView).filterIsInstance<TextView>().filter { it.paint.style == Paint.Style.STROKE && it.text.matches(Regex("\\d+")) && it.width > 0 }
-        assertTrue("numbers: ${all.map { it.text }}", all.map { it.text.toString() }.containsAll(listOf("1", "2", "3", "4", "5")))
-        val bad = all.associate { it.text.toString() to inside(it) }.filter { it.value > 0 }
-        assertTrue("${a.javaClass.simpleName}: lines inside the numbers $bad", bad.isEmpty())
+        val all = views(a.window.decorView).filterIsInstance<RankMark>().filter { it.width > 0 }
+        assertTrue("numbers: ${all.size}", all.size >= 5)
+        val bad = all.take(5).map { seams(it) }
+        assertTrue("${a.javaClass.simpleName}: lines inside the numbers $bad", bad.all { it < 25 })
         a.finish()
     }
     @Test fun kesfetinSayilari() { films(); numbers(page(ExploreActivity::class.java)) }
@@ -180,22 +176,9 @@ class CleanEdgesTest {
 
     // ---------- Shades without a line ----------
 
-    /** Takvim's picture ends above the page's foot: nothing of it is left there, not even of a white one. */
-    @Test fun takviminResmiCizgisizBiter() {
-        films()
-        val a = page(CalendarActivity::class.java)
-        val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
-        a.window.decorView.draw(Canvas(b))
-        val end = (1080 * 0.72f).toInt()
-        fun row(y: Int) = (8..60).map { Color.green(b.getPixel(it, y)) }.average()
-        assertTrue("above ${row(end - 3)}, below ${row(end + 3)}", abs(row(end - 3) - row(end + 3)) <= 3)
-        a.finish()
-    }
-
     /** A shade that ends at once instead of softly drew a line through a sky, where its slope changed. */
     @Test fun perdelerIzBirakmaz() {
-        val all = mapOf("HOME" to Shades.HOME, "FILM" to Shades.FILM, "LIBRARY" to Shades.LIBRARY, "WEEKEND" to Shades.WEEKEND, "CALENDAR" to Shades.CALENDAR,
-            "PLATFORMS" to Shades.PLATFORMS, "EXPLORE" to Shades.EXPLORE, "PERSON" to Shades.PERSON, "NIGHT" to Shades.NIGHT, "TRAILER" to Shades.TRAILER)
+        val all = mapOf("HOME" to Shades.HOME, "LOOK" to Shades.LOOK, "DONE" to Shades.DONE, "TRAILER" to Shades.TRAILER)
         val hard = ArrayList<String>()
         for ((page, parts) in all) parts.forEachIndexed { i, p ->
             fun look(line: FloatArray) {
@@ -215,14 +198,14 @@ class CleanEdgesTest {
 
     /** Words in the middle of the screen stand in lines about as long as each other, not one alone under the rest. */
     @Test fun ortadakiSatirlarDengeli() {
-        films()
-        val a = page(WeekendActivity::class.java)
-        val two = views(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown && it.lineCount > 1 && it.layout != null && it.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK == android.view.Gravity.CENTER_HORIZONTAL }
-        assertTrue("no lines in the middle", two.isNotEmpty())
-        for (t in two) {
-            val wide = (0 until t.lineCount).map { t.layout.getLineWidth(it) }
-            assertTrue("${t.text}: $wide", wide.min() > wide.max() * 0.55f)
-        }
+        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val t = Ui(a).text("", 24, Color.WHITE)
+        t.gravity = android.view.Gravity.CENTER_HORIZONTAL
+        t.maxLines = 3
+        HomeLook.story(t, "Uzak bir gezegende geçen, kum ve güç üzerine destansı bir hikâye anlatılıyor bugün.", 700)
+        t.measure(View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY), 0)
+        val wide = (0 until t.lineCount).map { t.layout.getLineWidth(it) }
+        assertTrue("$wide", wide.size > 1 && wide.min() > wide.max() * 0.55f)
         a.finish()
     }
 
@@ -253,7 +236,8 @@ class CleanEdgesTest {
         val closed = t.text.toString()
         assertTrue(closed, closed.endsWith("Devamı"))
         val said = closed.removeSuffix("Devamı").trimEnd()
-        assertTrue(said, said.endsWith(".") && f.overview.startsWith(said))
+        // (A first sentence too long for three lines ends after a whole word.)
+        assertTrue(said, if (said.endsWith("…")) f.overview.startsWith(said.dropLast(1) + " ") else said.endsWith(".") && f.overview.startsWith(said))
         assertTrue("${t.lineCount} lines", t.lineCount <= 3 && t.layout.getEllipsisCount(t.lineCount - 1) == 0)
         t.performClick(); settle(300)
         assertEquals(f.overview, t.text.toString())

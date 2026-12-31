@@ -29,7 +29,6 @@ import android.widget.LinearLayout
  */
 internal object Ticket {
 
-    private val GOLD = Color.parseColor("#FFD36B")
 
     /** The ticket: its body and its stub (the part that tears off). */
     class Parts(val view: LinearLayout, val stub: View)
@@ -52,7 +51,7 @@ internal object Ticket {
         body.addView(poster, ui.ll(ui.u(146), ui.u(219), right = 30))
         Img.load(a, "w342", film.poster.ifEmpty { film.backdrop }, ui.u(146), poster)
         val col = ui.vbox()
-        col.addView(ui.label("SİNEMA BİLETİ", GOLD))
+        col.addView(ui.label("SİNEMA BİLETİ", C.LIME))
         val name = ui.text(film.title, 36, C.TEXT, 800)
         name.maxLines = 2
         name.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -68,7 +67,7 @@ internal object Ticket {
         stub.background = Shape(ui, cutLeft = true, dotted = true)
         stub.setPadding(ui.u(24), ui.u(24), ui.u(24), ui.u(24))
         stub.elevation = ui.uf(24)
-        stub.addView(ui.label("SAAT", GOLD), ui.ll(ui.wrap, ui.wrap))
+        stub.addView(ui.label("SAAT", C.LIME), ui.ll(ui.wrap, ui.wrap))
         val time = ui.text(MovieNight.time(at), 46, C.TEXT, 800)
         stub.addView(time, ui.ll(ui.wrap, ui.wrap, top = 6))
         val brand = ui.text("LeXia", 17, C.TEXT2, 700)

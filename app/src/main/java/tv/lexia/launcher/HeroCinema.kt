@@ -42,7 +42,11 @@ internal class HeroCinema(
     /** How far over the foot the trailer's Turkish lines stand at least, a part of the height ([TrailerPrompter.lift]). */
     private val captionLift: () -> Float = { 0f },
     /** The screensaver names the film itself (top-left): the logo and "OK: Detaylar" stay away. */
-    private val nameShownElsewhere: () -> Boolean = { false }
+    private val nameShownElsewhere: () -> Boolean = { false },
+    /** The picture's size on the page (1: the whole screen); the trailer's stage is always the whole screen. */
+    private val rest: () -> Float = { 1f },
+    /** The side's and the foot's shade while the trailer plays behind the page's words. */
+    private val withWords: Pair<Float, Float> = 0.7f to 0.8f
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val bandH = ui.u(BAND)
@@ -172,10 +176,12 @@ internal class HeroCinema(
                 band.visibility = View.VISIBLE
                 band.animate().translationY(0f).setStartDelay(300).setDuration(1100).setInterpolator(ease).start()
             }
-            // The picture moves slowly closer, as a camera would.
-            stage.animate().cancel()
-            stage.animate().scaleX(ZOOM).scaleY(ZOOM).setDuration(20_000).setInterpolator(DecelerateInterpolator()).start()
         }
+        stage.animate().cancel()
+        // The picture moves slowly closer, as a camera would; a small one first opens to the whole screen.
+        val closer = { if (on && !clear) stage.animate().scaleX(ZOOM).scaleY(ZOOM).setDuration(20_000).setInterpolator(DecelerateInterpolator()).withEndAction(null).start() }
+        if (stage.scaleX < 0.99f) stage.animate().scaleX(1f).scaleY(1f).setDuration(1100).setInterpolator(ease).withEndAction { closer() }.start()
+        else closer()
         // Our subtitles: inside the bottom band, both rows of them (as in a cinema), low over a picture with no bands, or
         // over the lines the picture itself has at its foot.
         TrailerCaptions.place(subtitles, if (clear) ui.uf(56) else ui.uf(FOOT), captionLift())
@@ -219,13 +225,13 @@ internal class HeroCinema(
         veilAlpha.clear()
         for (i in Shades.BRIGHT until shades.size) shades.hold(i, 1f, 450)
         // The same light as while the trailer plays (MainActivity.trailerLight).
-        if (trailerGoesOn) light(0.7f, 0.8f, 0.3f, 450)
+        if (trailerGoesOn) light(withWords.first, withWords.second, 0.3f, 450)
         top.animate().cancel()
         top.animate().translationY(-bandH.toFloat()).setStartDelay(0).setDuration(450).withEndAction { if (!on) top.visibility = View.GONE }.start()
         bottom.animate().cancel()
         bottom.animate().translationY(bandH.toFloat()).setStartDelay(0).setDuration(450).withEndAction { if (!on) bottom.visibility = View.GONE }.start()
         stage.animate().cancel()
-        stage.animate().scaleX(1f).scaleY(1f).setDuration(700).setInterpolator(ease).start()
+        stage.animate().scaleX(rest()).scaleY(rest()).setDuration(700).setInterpolator(ease).start()
         shade.animate().cancel()
         shade.animate().alpha(0f).setStartDelay(0).setDuration(300).withEndAction { if (!on) shade.visibility = View.GONE }.start()
         caption.animate().cancel()
@@ -254,7 +260,7 @@ internal class HeroCinema(
         private const val AFTER_MS = 4_000L
         /** Cinema bands: 2.39:1 on a 16:9 screen. Both rows of a subtitle fit in one ([FOOT]). */
         const val BAND = 138
-        const val FOOT = 22
+        const val FOOT = 18
         private const val ZOOM = 1.05f
     }
 }

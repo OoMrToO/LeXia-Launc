@@ -1,7 +1,5 @@
 package tv.lexia.launcher
 
-import android.animation.ArgbEvaluator
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
@@ -28,10 +26,10 @@ class PosterWallActivity : Activity() {
     companion object {
         private const val EXTRA_SERIES = "series"
         /** Posters in a row, and their size in design units (1920 wide). */
-        private const val COLS = 7
-        private const val CW = 200
-        private const val CH = 300
-        private const val GAP = 36
+        private const val COLS = 8
+        private const val CW = 201
+        private const val CH = 302
+        private const val GAP = 20
         /** Rows kept loaded around the visible ones, and how far before their pictures are let go. */
         private const val NEAR = 2
         private const val FAR = 4
@@ -49,12 +47,11 @@ class PosterWallActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var scroll: GlidePage
     private lateinit var wall: LinearLayout
-    private lateinit var glow: GradientDrawable
     private lateinit var info: LinearLayout
     private lateinit var titleText: TextView
     private lateinit var logo: ImageView
     private lateinit var metaText: TextView
-    /** The yellow IMDb box before the facts (HomeLook); hidden without a score. */
+    /** The IMDb score before the facts (HomeLook); hidden without a score. */
     private lateinit var imdbBox: LinearLayout
     private lateinit var imdbScore: TextView
     private lateinit var aboutText: TextView
@@ -66,8 +63,6 @@ class PosterWallActivity : Activity() {
     private val rows = ArrayList<List<Card>>()
     private var shownPick: Pick? = null
     private var pendingPick: Pick? = null
-    private var glowColor = Color.TRANSPARENT
-    private var glowAnim: ValueAnimator? = null
 
     private val playback by lazy { MediaPlaybackStore(this) }
     private var seenChanges = MediaPlaybackStore.changes
@@ -92,19 +87,10 @@ class PosterWallActivity : Activity() {
         val w = ui.wrap
 
         val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
-        // The film's light: a soft glow from the top right, coloured by the chosen poster.
-        val ambient = View(this)
-        glow = GradientDrawable()
-        glow.gradientType = GradientDrawable.RADIAL_GRADIENT
-        glow.setGradientCenter(0.78f, 0f)
-        glow.gradientRadius = resources.displayMetrics.widthPixels * 0.75f
-        glow.colors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT)
-        ambient.background = glow
-        frame.addView(ambient, ui.fl(m, m))
+        frame.background = ui.ground()
 
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(46), ui.u(110), 0)
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(38), ui.u(TopMenu.SIDE), 0)
         page.clipChildren = false
         page.clipToPadding = false
 
@@ -113,18 +99,19 @@ class PosterWallActivity : Activity() {
         head.gravity = Gravity.CENTER_VERTICAL
         head.clipChildren = false
         head.clipToPadding = false
-        head.addView(ui.text("Afiş duvarı", 24, C.TEXT3, 700), ui.ll(0, w, weight = 1f))
+        head.addView(ui.heading("Afiş Duvarı", 44), ui.ll(w, w))
+        head.addView(View(this), ui.ll(0, 1, weight = 1f))
         tabs = ui.hbox()
         tabs.clipChildren = false
         tabs.clipToPadding = false
-        tabs.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        tabs.background = ui.glass(Color.argb(30, 255, 255, 255), 36, 2, 0.9f)
+        HomeLook.capsule(ui, tabs)
         head.addView(tabs, ui.ll(w, w))
         page.addView(head, ui.ll(m, w))
 
         // The chosen film: one line each, so changing it never lays the page out again.
         info = ui.vbox()
-        titleText = ui.text("", 52, C.TEXT, 800)
+        titleText = ui.text("", 46, C.TEXT, 800)
+        titleText.letterSpacing = -0.04f
         titleText.setLines(1)
         titleText.ellipsize = TextUtils.TruncateAt.END
         // Its logo or its name, on a line of one height: the wall under it stays where it is.
@@ -160,7 +147,7 @@ class PosterWallActivity : Activity() {
         // Room on top keeps the first row's grown poster whole (inside the wall: the scroll clips
         // the wall to its own bounds).
         // As wide as the screen: at the page's edge the first poster's light was cut off (25 Aralık).
-        wall.setPadding(ui.u(110), ui.u(26), ui.u(110), ui.u(120))
+        wall.setPadding(ui.u(TopMenu.SIDE), ui.u(26), ui.u(TopMenu.SIDE - 20), ui.u(120))
         scroll = WallScroll()
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
@@ -169,7 +156,7 @@ class PosterWallActivity : Activity() {
         // Rows that scroll up are cut under the film's name, never drawn over it.
         val clip = FrameLayout(this)
         clip.addView(scroll, ui.fl(m, m))
-        page.addView(clip, ui.ll(m, 0, left = -110, right = -110, weight = 1f))
+        page.addView(clip, ui.ll(m, 0, left = -TopMenu.SIDE, right = -TopMenu.SIDE, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.
@@ -204,24 +191,8 @@ class PosterWallActivity : Activity() {
 
     private fun buildTabs() {
         tabs.removeAllViews()
-        // One glass capsule (as Keşfet's): the chosen tab faintly lit, white while the remote is on it.
         fun tab(label: String, value: String) {
-            val b = ui.text(label, 21, C.TEXT2, 600)
-            b.gravity = Gravity.CENTER
-            b.isFocusable = true
-            b.isClickable = true
-            b.setPadding(ui.u(28), 0, ui.u(28), 0)
-            val current = kind == value
-            fun style(f: Boolean) {
-                b.background = when {
-                    f -> ui.round(Color.WHITE, 30)
-                    current -> ui.round(Color.argb(46, 255, 255, 255), 30)
-                    else -> null
-                }
-                b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
-            }
-            style(false)
-            b.setOnFocusChangeListener { _, f -> style(f) }
+            val b = HomeLook.segment(ui, label, kind == value)
             b.tag = "tab:$value"
             b.setOnClickListener {
                 if (kind == value) return@setOnClickListener
@@ -350,8 +321,6 @@ class PosterWallActivity : Activity() {
         Img.load(this, "w342", c.pick.poster, ui.u(CW), c.img) { ok ->
             // Not found: the quiet title under it shows instead of a card shimmering for ever.
             if (!ok && c.loaded && c.img.drawable is Fx.Shimmer) c.img.setImageDrawable(null)
-            // The chosen poster's picture arrived: its colour comes with it.
-            if (ok && !isFinishing && c.box.isFocused && shownPick === c.pick) tint(c.pick)
         }
     }
 
@@ -371,10 +340,10 @@ class PosterWallActivity : Activity() {
             metaText.text = ""
             imdbBox.visibility = View.GONE
             aboutText.text = ""
-            tint(null)
             return
         }
         titleText.text = p.title
+        HomeLook.tintTitle(titleText, 0)
         LogoName.of(this, ui, p, titleText, logo, LogoName.Place.SLIM, after = LogoName.REST_MS, on = { !isFinishing && shownPick === p })
         metaText.text = meta(p)
         imdbBox.visibility = if (p.imdb > 0) View.VISIBLE else View.GONE
@@ -386,7 +355,6 @@ class PosterWallActivity : Activity() {
             info.alpha = 0.4f
             info.animate().alpha(1f).setDuration(D.FAST).start()
         }
-        tint(p)
     }
 
     /** Year · genres · score (or how many seasons). */
@@ -396,33 +364,9 @@ class PosterWallActivity : Activity() {
         if (p.genres.isNotEmpty()) bits.add(p.genreWords(2))
         if (p.seasons > 0) bits.add("${p.seasons} sezon")
         val tmdb = TmdbDiscover.score["${p.kind}:${p.id}"]
-        // IMDb has its own yellow box before the facts.
+        // IMDb's stands before the facts.
         if (p.imdb <= 0 && tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
         return bits.joinToString("   ·   ")
-    }
-
-    /** The page's light takes the chosen poster's colour (none until its picture is here). */
-    private fun tint(p: Pick?) {
-        val bmp = p?.let { pick -> rows.asSequence().flatten().firstOrNull { it.pick === pick } }
-            ?.let { Img.bitmapOf(it.img) }
-        val accent = bmp?.let { Fx.accent(it) } ?: 0
-        // The name in the film's own light, as on the home screen.
-        HomeLook.tintTitle(titleText, accent)
-        val target = if (accent != 0) Color.argb(if (Fx.lite) 60 else 78, Color.red(accent), Color.green(accent), Color.blue(accent))
-        else Color.argb(34, 255, 255, 255)
-        if (target == glowColor) return
-        glowAnim?.cancel()
-        val from = glowColor
-        glowColor = target
-        if (Fx.lite) {
-            glow.colors = intArrayOf(target, Color.TRANSPARENT)
-            return
-        }
-        glowAnim = ValueAnimator.ofObject(ArgbEvaluator(), from, target).apply {
-            duration = 450L
-            addUpdateListener { glow.colors = intArrayOf(it.animatedValue as Int, Color.TRANSPARENT) }
-            start()
-        }
     }
 
     /**
@@ -448,7 +392,6 @@ class PosterWallActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(syncPictures)
         handler.removeCallbacks(showPending)
-        glowAnim?.cancel()
         for (r in rows) for (c in r) release(c)
         super.onDestroy()
     }

@@ -82,11 +82,11 @@ class DetailFactsTest {
 
     @Test fun whatComesLaterIsPutOnThePage() = page(title(1)) { a ->
         var all = said(a)
-        assertFalse("no empty rows, no tabs to them", all.any { it in setOf("Oyuncular", "OYUNCULAR", "Benzerleri", "BENZER FİLMLER", "Platformda var") })
+        assertFalse("no empty rows", all.any { it in setOf("Oyuncular", "Benzer filmler", "Platformda var") })
         a.answered(a.film(), Pick.from(a.film().toJson().whole(listOf(title(8), title(9)))))
         settle()
         all = said(a)
-        for (w in listOf("Oyuncular", "YÖNETMEN VE OYUNCULAR", "Anthony Russo", "Joe Russo", "Kendisi", "Benzerleri", "BENZER FİLMLER", "Eksik 8", "Eksik 9", "Platformda var"))
+        for (w in listOf("Oyuncular", "Anthony Russo", "Joe Russo", "Kendisi", "Benzer filmler", "Eksik 8", "Eksik 9", "Platformda var"))
             assertEquals("$w: $all", 1, all.count { it == w })
         assertEquals("NETFLIX", after(all, "Platformda var"))
         assertEquals("Bilim Kurgu", after(all, "TÜR"))
@@ -95,15 +95,15 @@ class DetailFactsTest {
         assertEquals("13+", after(all, "YAŞ SINIRI"))
         assertEquals("Ada Oyuncu", after(all, "BAŞROLLER"))
         assertEquals("beside the facts and under Hakkında", 2, all.count { it == "13+" })
-        // The tabs in the page's own order.
-        assertEquals(listOf("Oyuncular", "Benzerleri", "Hakkında"), all.filter { it in setOf("Oyuncular", "Benzerleri", "Hakkında") })
+        // The rows in the page's own order.
+        assertEquals(listOf("Oyuncular", "Benzer filmler", "Hakkında"), all.filter { it in setOf("Oyuncular", "Benzer filmler", "Hakkında") })
     }
 
     @Test fun aWholeFilmStandsOnceFromTheStart() = page(Pick.from(title(2).toJson().whole(listOf(title(8))))) { a ->
         val before = said(a)
         a.answered(a.film(), Pick.from(a.film().toJson().put("tagline", "Slogan")))
         settle()
-        for (w in listOf("YÖNETMEN VE OYUNCULAR", "BENZER FİLMLER", "Platformda var", "SÜRE")) {
+        for (w in listOf("Oyuncular", "Benzer filmler", "Platformda var", "SÜRE")) {
             assertEquals(w, 1, before.count { it == w })
             assertEquals(w, 1, said(a).count { it == w })
         }
@@ -111,7 +111,7 @@ class DetailFactsTest {
 
     /** TMDB gives no length for a series any more: none of the list's 94 had one. Its last episode's is known. */
     @Test fun aSeriesSaysHowLongAnEpisodeIs() = page(Pick.from(title(3, "tv").toJson().put("director", "Vince Gilligan"))) { a ->
-        assertTrue(said(a).toString(), "YARATICI VE OYUNCULAR" in said(a))
+        assertTrue(said(a).toString(), "Oyuncular" in said(a) && "Yaratıcı" in said(a))
         assertEquals("Vince Gilligan", after(said(a), "YARATICI"))
         DetailActivity::class.java.getDeclaredMethod("factsCame", SeriesRhythm.Facts::class.java).apply { isAccessible = true }.invoke(a, SeriesRhythm.Facts(episodeMinutes = 47))
         settle(3)

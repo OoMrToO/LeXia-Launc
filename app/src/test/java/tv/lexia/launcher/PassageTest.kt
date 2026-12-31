@@ -325,7 +325,7 @@ class PassageTest {
         val a = page()
         // Some page shows it (the home screen's film): found without being read again.
         Img.made(address, scene, 1920)
-        Passage.open(a, film, full = true)
+        Passage.open(a, film)
         var out: Intent? = null
         var last: Bitmap? = null
         var frames = 0

@@ -134,28 +134,6 @@ object Fx {
     }
 
     /**
-     * Vibrancy (tvOS): a quiet line of text over a picture takes a little of the picture's colour
-     * instead of plain grey, keeping [base]'s see-through. [tone] 0 (no colour found) brings back
-     * [base]. The change glides; nothing on weak TVs.
-     */
-    fun vibrant(t: TextView, base: Int, tone: Int) {
-        val target = if (tone == 0 || lite) base
-            else (base and 0xFF000000.toInt()) or (blend(Color.WHITE, tone, 0.32f) and 0x00FFFFFF)
-        val from = t.currentTextColor
-        if (from == target) return
-        (t.getTag(R.id.lexia_tone) as? android.animation.ValueAnimator)?.cancel()
-        if (lite || !t.isAttachedToWindow) {
-            t.setTextColor(target)
-            return
-        }
-        val a = android.animation.ValueAnimator.ofArgb(from, target)
-        a.duration = 500
-        a.addUpdateListener { t.setTextColor(it.animatedValue as Int) }
-        t.setTag(R.id.lexia_tone, a)
-        a.start()
-    }
-
-    /**
      * A thin, slanted light crosses a film's logo once, only over its letters (as on a poster
      * catching the light). Nothing on weak TVs.
      */
@@ -333,11 +311,17 @@ object Fx {
         shine.alpha = 0f
         card.addView(shine, FrameLayout.LayoutParams(ui.u(120), FrameLayout.LayoutParams.MATCH_PARENT))
         val edge = View(card.context)
-        val e = GradientDrawable()
-        e.setColor(Color.TRANSPARENT)
-        e.cornerRadius = ui.uf(radius)
-        e.setStroke(maxOf(1, ui.u(2)), Color.argb(170, 255, 255, 255))
-        edge.background = e
+        // A white ring with a dark line inside it: the picture stands a little off the ring, inside the card's own edge
+        // (the card is cut at its corners; a ring outside it would be too).
+        val ring = GradientDrawable()
+        ring.setColor(Color.TRANSPARENT)
+        ring.cornerRadius = ui.uf(radius)
+        ring.setStroke(maxOf(2, ui.u(4)), Color.WHITE)
+        val gap = GradientDrawable()
+        gap.setColor(Color.TRANSPARENT)
+        gap.cornerRadius = ui.uf(maxOf(0, radius - 3))
+        gap.setStroke(maxOf(1, ui.u(4)), C.BG)
+        edge.background = android.graphics.drawable.LayerDrawable(arrayOf(gap, ring)).apply { ui.u(3).let { setLayerInset(0, it, it, it, it) } }
         edge.alpha = 0f
         card.addView(edge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
@@ -350,10 +334,9 @@ object Fx {
                 if (outline.alpha > 0.99f) outline.alpha = 0.99f
             }
         }
-        // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
+        // The card's own colour: its glow (its shadow) takes it while focused.
         val colour = {
             val c = poster(card) { Img.bitmapOf(it) }?.let { accent(it) } ?: 0
-            e.setStroke(maxOf(1, ui.u(if (c != 0) 3 else 2)), if (c != 0) blend(c, Color.WHITE, 0.15f) else Color.argb(170, 255, 255, 255))
             if (c != 0 && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
                 card.outlineSpotShadowColor = c
                 card.outlineAmbientShadowColor = c

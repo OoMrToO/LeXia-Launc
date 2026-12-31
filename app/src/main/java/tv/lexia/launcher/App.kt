@@ -32,6 +32,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Opening.due = true
         // First: the picture caches and threads are sized from what this TV can afford.
         Perf.init(this)
         // The day's film list starts being read now, while the home screen is built (PickFile).

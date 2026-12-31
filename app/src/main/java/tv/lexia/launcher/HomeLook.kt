@@ -14,61 +14,19 @@ import android.widget.TextView
 import java.util.Locale
 
 /**
- * The cinematic look the home screen's film, the film in the rows and the film page's opening share:
- * the words on the right, over a shade only there (the picture stays bright); the name in the film's
- * own light; "İzle" filled with the film's colour; Fragman and Detaylar as round glass, named below.
+ * The look the film's words share on every page (31 Aralık): on the left, on the page's own ground; the logo (or the
+ * name in white), a lime star with the score, "İzle" in lime and the other buttons as glass capsules beside it.
  */
 internal object HomeLook {
 
-    /** Dark from the right edge, where the words stand; nothing over the left of the picture. */
-    fun rightShade(ui: Ui): GradientDrawable = ui.gradient(
-        GradientDrawable.Orientation.RIGHT_LEFT,
-        Color.argb(205, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(55, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0)
-    )
-
-    /** The film's name in its own light: white above, its colour below. [c] 0: plain white. */
+    /** The film's name where it has no logo. ([c], the film's colour, no longer paints it.) */
     fun tintTitle(t: TextView, c: Int) {
-        // A big name with no logo, as on a cinema poster (sinematik evren): a little air between the
-        // letters and a soft halo of the film's own colour, darkened so the name still reads on a
-        // bright picture. One still drawing: nothing moves, no work for the TV.
-        val big = t.getTag(R.id.lexia_title_font) != null || t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
+        // A big name with no logo: white, close-set, with a soft edge for a bright picture (31 Aralık).
+        val big = t.textSize >= t.resources.displayMetrics.widthPixels / 1920f * 44f
         if (big) {
-            // The cinema letter (Oswald), as on posters; a little larger, it is narrower than Inter.
-            if (t.getTag(R.id.lexia_title_font) == null) {
-                t.setTag(R.id.lexia_title_font, true)
-                t.typeface = Ui(t.context).cinemaFont()
-                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * 1.12f)
-                t.setLineSpacing(0f, 0.95f)
-                // The tighter lines cut the last line's tails ("ç", "ş", "ğ", "g", "y"; TV, 17 Aralık):
-                // that bit of room is given back under the name.
-                t.setPadding(t.paddingLeft, t.paddingTop, t.paddingRight, t.paddingBottom + Math.round(t.textSize * 0.08f))
-            }
-            if (t.getTag(R.id.lexia_title_spacing) == null) t.setTag(R.id.lexia_title_spacing, t.letterSpacing)
-            val base = t.getTag(R.id.lexia_title_spacing) as Float
-            t.letterSpacing = if (c == 0) base else maxOf(base, 0.025f)
-            if (c != 0) {
-                val halo = Fx.blend(c, Color.BLACK, 0.55f)
-                t.setShadowLayer(t.textSize * 0.14f, 0f, t.textSize * 0.04f, Color.argb(180, Color.red(halo), Color.green(halo), Color.blue(halo)))
-            }
-            else t.setShadowLayer(t.textSize * 0.22f, 0f, t.textSize * 0.04f, Color.argb(150, 0, 0, 0))
+            t.setShadowLayer(t.textSize * 0.2f, 0f, t.textSize * 0.03f, Color.argb(130, 0, 0, 0))
+            fitLines(t)
         }
-        if (big) fitLines(t)
-        shade(t, c)
-        // Once laid out, the light spans the name's own height (one line or two).
-        t.post { shade(t, c) }
-    }
-
-    private fun shade(t: TextView, c: Int) {
-        if (c == 0) {
-            t.paint.shader = null
-        } else {
-            val h = (if (t.height > 0) t.height - t.paddingBottom else t.lineHeight).toFloat()
-            t.paint.shader = LinearGradient(
-                0f, t.paddingTop.toFloat(), 0f, h,
-                intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.6f), c), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
-            )
-        }
-        t.invalidate()
     }
 
     /**
@@ -98,8 +56,6 @@ internal object HomeLook {
         val steps = (first + smaller + more).iterator()
         while (!fits() && steps.hasNext()) steps.next()()
         box.requestLayout()
-        // The name's light spans the size it has now.
-        title.post { shade(title, c) }
     }
 
     /**
@@ -239,41 +195,62 @@ internal object HomeLook {
             }
     }
 
-    /** The yellow IMDb box and the score beside it. */
+    /** A lime star and the IMDb score beside it, as on every poster. */
     fun imdb(ui: Ui, score: Double): LinearLayout {
         val box = ui.hbox()
         box.gravity = Gravity.CENTER_VERTICAL
-        val tag = ui.text("IMDb", 15, Color.BLACK, 800)
-        tag.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-        tag.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
-        box.addView(tag)
-        box.addView(ui.text(String.format(Locale("tr", "TR"), "%.1f", score), 22, C.TEXT, 600), ui.ll(ui.wrap, ui.wrap, left = 12))
+        val star = ImageView(box.context)
+        star.setImageResource(R.drawable.ic_star)
+        star.setColorFilter(C.LIME)
+        box.addView(star, ui.ll(ui.u(19), ui.u(19)))
+        box.addView(ui.text(String.format(Locale("tr", "TR"), "%.1f", score), 21, C.LIME, 800), ui.ll(ui.wrap, ui.wrap, left = 7))
         return box
     }
 
-    /** No colour in the picture: a calm slate, still clearly a button. */
-    private const val SLATE = 0xFF6E7C96.toInt()
+    /** [v], as large as the screen, shows the film smaller, from the screen's top right corner (under [Shades.HOME]). */
+    fun scene(v: View) {
+        val size = v.resources.displayMetrics
+        v.pivotX = size.widthPixels.toFloat()
+        v.pivotY = 0f
+        v.scaleX = SCENE
+        v.scaleY = SCENE
+    }
+    const val SCENE = 844f / 1080f
+
+    /** The small line over a film's name ("GÜNÜN FİLMİ", "DİZİ"), after the lime bars. */
+    fun eyebrow(ui: Ui, words: String): TextView {
+        val t = ui.text(words, 16, C.TEXT, 800)
+        t.letterSpacing = 0.2f
+        t.gravity = Gravity.CENTER_VERTICAL
+        val bars = t.context.getDrawable(R.drawable.ic_bars)?.mutate()
+        bars?.setBounds(0, 0, ui.u(27), ui.u(18))
+        bars?.setTint(C.LIME)
+        t.setCompoundDrawables(bars, null, null, null)
+        t.compoundDrawablePadding = ui.u(14)
+        t.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
+        return t
+    }
+
     /** The button of a film in cinemas (warm), and of one not out yet (blue): where their colours begin. */
     private const val IN_CINEMAS = 0xFFFF9A3C.toInt()
     private const val COMING = 0xFF8F7BFF.toInt()
 
     /**
-     * "İzle": filled with the film's colour, white words. Chosen, it grows a little, a white rim
-     * comes, it glows in the film's colour and a band of light passes over it once.
+     * "İzle": LeXia's lime, dark words (31 Aralık). Chosen, a white ring stands off it, it glows, grows a little
+     * and a band of light passes over it once.
      */
     fun play(ui: Ui, ctx: Context, label: String, color: () -> Int): TextView {
-        val b = ui.text(label, 26, Color.WHITE, 700)
+        val b = ui.text(label, 22, C.ON_LIME, 800)
         b.gravity = Gravity.CENTER
         b.isFocusable = true
         b.isClickable = true
-        b.setPadding(ui.u(44), 0, ui.u(50), 0)
+        b.setPadding(ui.u(32), 0, ui.u(34), 0)
         playMark(ui, b, true)
-        b.compoundDrawablePadding = ui.u(14)
-        b.setShadowLayer(ui.uf(6), 0f, ui.uf(1), Color.argb(90, 0, 0, 0))
+        b.compoundDrawablePadding = ui.u(12)
         stylePlay(ui, b, color(), false)
         b.setOnFocusChangeListener { _, f ->
             stylePlay(ui, b, color(), f)
-            ui.lift(b, f, D.GROW_CARD, 26)
+            ui.lift(b, f, D.GROW_ROW, 26)
             if (f && !Fx.held) b.post { Fx.shine(b, ui.uf(38)) }
         }
         return b
@@ -281,7 +258,7 @@ internal object HomeLook {
 
     private fun playMark(ui: Ui, b: TextView, on: Boolean) {
         val icon = if (on) b.context.getDrawable(R.drawable.ic_play)?.mutate() else null
-        icon?.setTint(Color.WHITE)
+        icon?.setTint(C.ON_LIME)
         icon?.setBounds(0, 0, ui.u(28), ui.u(28))
         b.setCompoundDrawables(icon, null, null, null)
     }
@@ -305,66 +282,139 @@ internal object HomeLook {
     }
 
     /**
-     * Paints [b] (made by [play]) in [c]: again when the film's colour arrives or changes. The film's own
-     * hue, as deep as white words need to be read on it (25 Aralık: on a yellow film they were lost).
+     * Paints [b] (made by [play]): lime for something to watch, the cinemas' and the coming ones' own colours
+     * for a film that cannot be watched yet. ([c], the film's colour, is no longer the button's.)
      */
     fun stylePlay(ui: Ui, b: TextView, c: Int, focused: Boolean = b.isFocused) {
         val state = b.getTag(R.id.lexia_cinema) as? String ?: ""
-        val base = if (state == "now") IN_CINEMAS else if (state == "soon") COMING else if (c == 0) SLATE else c
-        val fill = when (state) {
-            "now" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, IN_CINEMAS, 0xFFE8364F.toInt(), radius = 38)
-            "soon" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, COMING, 0xFF3D8BFF.toInt(), radius = 38)
-            else -> ui.gradient(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                FilmColor.underWhite(base, 3.3f), FilmColor.underWhite(base, 6.5f), radius = 38
-            )
+        b.background = when (state) {
+            "now" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, IN_CINEMAS, 0xFFE8364F.toInt(), radius = 60)
+            "soon" -> ui.gradient(GradientDrawable.Orientation.LEFT_RIGHT, COMING, 0xFF3D8BFF.toInt(), radius = 60)
+            else -> ui.round(C.LIME, 60)
         }
-        fill.setStroke(ui.u(if (focused) 3 else 2), if (focused) Color.argb(235, 255, 255, 255) else Color.argb(70, 255, 255, 255))
-        b.background = fill
-        glow(b, base)
+        b.setTextColor(if (state.isEmpty()) C.ON_LIME else Color.WHITE)
+        b.foreground = if (focused) Ring(ui, 60) else null
+        glow(b, when (state) { "now" -> IN_CINEMAS; "soon" -> COMING; else -> C.LIME })
     }
 
     /**
-     * A round glass button with its name under it (Fragman, Detaylar). The whole cell takes the
-     * remote; chosen, the circle turns white with a dark mark, grows and glows in the film's colour.
+     * The remote's place: a white ring standing a little off what it is round. It draws past the view's own edge,
+     * so the view's parents must let it (clipChildren off), as they do for a card that grows.
+     */
+    class Ring(ui: Ui, radius: Number) : android.graphics.drawable.Drawable() {
+        private val off = ui.uf(7)
+        private val round = ui.uf(radius)
+        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = ui.uf(4)
+            color = Color.WHITE
+        }
+        private val at = android.graphics.RectF()
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            at.set(bounds)
+            at.inset(-off, -off)
+            val r = minOf(round + off, at.height() / 2f)
+            canvas.drawRoundRect(at, r, r, line)
+        }
+
+        override fun setAlpha(alpha: Int) { line.alpha = alpha }
+        override fun setColorFilter(filter: android.graphics.ColorFilter?) { line.colorFilter = filter }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * A glass capsule with a mark and its name (Fragman, Detaylar), beside "İzle". Chosen, it turns white with
+     * dark words: two dark capsules with only a thin line between them hid where the remote was.
      */
     fun round(ui: Ui, ctx: Context, label: String, icon: Int, color: () -> Int): LinearLayout {
-        val cell = ui.vbox()
-        cell.gravity = Gravity.CENTER_HORIZONTAL
-        cell.clipChildren = false
-        cell.clipToPadding = false
+        val cell = ui.hbox()
+        cell.gravity = Gravity.CENTER
         cell.isFocusable = true
         cell.isClickable = true
         cell.contentDescription = label
-        val circle = FrameLayout(ctx)
+        cell.minimumHeight = ui.u(CAPSULE)
+        cell.setPadding(ui.u(28), 0, ui.u(30), 0)
+        val mark = FrameLayout(ctx)
         val img = ImageView(ctx)
         img.setImageResource(icon)
-        circle.addView(img, ui.fl(ui.u(30), ui.u(30), Gravity.CENTER))
-        cell.addView(circle, ui.ll(ui.u(76), ui.u(76)))
-        val name = ui.text(label, 18, C.TEXT2, 600)
-        name.gravity = Gravity.CENTER
-        cell.addView(name, ui.ll(ui.wrap, ui.wrap, top = 10))
-        val on = ui.round(Color.WHITE, 38)
-        val off = ui.glass(Color.argb(70, 255, 255, 255), 38, 2, 1f)
+        mark.addView(img, ui.fl(ui.match, ui.match))
+        cell.addView(mark, ui.ll(ui.u(25), ui.u(25)))
+        val name = ui.text(label, 20, C.TEXT, 800)
+        name.maxLines = 1
+        cell.addView(name, ui.ll(ui.wrap, ui.wrap, left = 12))
+        val on = ui.round(Color.WHITE, CAPSULE / 2)
+        val off = ui.round(Color.argb(23, 255, 255, 255), CAPSULE / 2, 1, Color.argb(36, 255, 255, 255))
         fun style(f: Boolean) {
-            circle.background = if (f) on else off
-            img.setColorFilter(if (f) C.INK else Color.WHITE)
-            name.setTextColor(if (f) C.TEXT else C.TEXT2)
-            if (f) glow(circle, color().takeIf { it != 0 } ?: Color.WHITE)
+            cell.background = if (f) on else off
+            // What is on (in the list, liked) keeps its mark in lime.
+            img.setColorFilter(if (f) C.INK else if (cell.isSelected) C.LIME else C.TEXT)
+            name.setTextColor(if (f) C.INK else C.TEXT)
         }
         style(false)
+        cell.setTag(R.id.lexia_style, { style(cell.isFocused) })
         cell.setOnFocusChangeListener { _, f ->
             style(f)
-            ui.lift(circle, f, D.GROW_SMALL, 20)
+            ui.lift(cell, f, D.GROW_ROW, 20)
         }
         return cell
     }
 
+    /** Only the mark of a [round] capsule, as a circle (its name is still said aloud). */
+    fun markOnly(ui: Ui, cell: LinearLayout) {
+        cell.getChildAt(1).visibility = View.GONE
+        cell.setPadding(0, 0, 0, 0)
+        cell.minimumWidth = ui.u(CAPSULE)
+    }
+
+    /**
+     * The smaller row under a film's main buttons: what else can be done with it, each with its name (31 Aralık,
+     * kullanıcı: marks alone did not say what they were). One dark strip holds them, so they read on any picture.
+     */
+    fun strip(ui: Ui): LinearLayout {
+        val row = ui.hbox()
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.clipChildren = false
+        row.clipToPadding = false
+        row.setPadding(ui.u(5), 0, ui.u(5), 0)
+        row.background = ui.round(Color.argb(148, 11, 12, 14), SMALL / 2 + 5, 1, Color.argb(26, 255, 255, 255))
+        return row
+    }
+
+    /** [round] as a part of the [strip]: smaller, with no glass of its own. */
+    fun small(ui: Ui, cell: LinearLayout) {
+        val name = cell.getChildAt(1) as TextView
+        name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.uf(18))
+        name.typeface = ui.font(700)
+        (name.layoutParams as LinearLayout.LayoutParams).leftMargin = ui.u(9)
+        cell.getChildAt(0).layoutParams.apply { width = ui.u(21); height = ui.u(21) }
+        cell.minimumHeight = ui.u(SMALL)
+        cell.setPadding(ui.u(17), 0, ui.u(19), 0)
+        val own = cell.onFocusChangeListener
+        val again = cell.getTag(R.id.lexia_style)
+        val on = ui.round(Color.WHITE, SMALL / 2)
+        fun ground() { cell.background = if (cell.isFocused) on else null }
+        cell.setTag(R.id.lexia_style, {
+            @Suppress("UNCHECKED_CAST") (again as? () -> Unit)?.invoke()
+            ground()
+        })
+        cell.setOnFocusChangeListener { v, f -> own?.onFocusChange(v, f); ground() }
+        ground()
+    }
+    private const val SMALL = 46
+
+    /** The height of "İzle" and the capsules beside it. */
+    const val CAPSULE = 66
+
     /** A [round] button's new name and mark ("Listeme ekle" → "Listemde"); the chosen colours stay. */
-    fun relabel(cell: LinearLayout, label: String, icon: Int) {
+    fun relabel(cell: LinearLayout, label: String, icon: Int, on: Boolean = false) {
+        cell.isSelected = on
         (cell.getChildAt(1) as? TextView)?.text = label
         ((cell.getChildAt(0) as? FrameLayout)?.getChildAt(0) as? ImageView)?.setImageResource(icon)
         cell.contentDescription = label
+        @Suppress("UNCHECKED_CAST")
+        (cell.getTag(R.id.lexia_style) as? () -> Unit)?.invoke()
     }
 
     /** The shadow under a lifted view takes [c] (Android 9 and later). */
@@ -374,18 +424,14 @@ internal object HomeLook {
         v.outlineAmbientShadowColor = c
     }
 
-    /** A thin ring in the film's colour, over a chosen round button of the top bar. */
+    /** A white ring off a chosen round button. */
     fun ring(ui: Ui, v: View, c: Int, on: Boolean) {
         if (android.os.Build.VERSION.SDK_INT < 23) return
         if (!on || c == 0) {
             v.foreground = null
             return
         }
-        val r = GradientDrawable()
-        r.shape = GradientDrawable.OVAL
-        r.setStroke(ui.u(3), Fx.blend(c, Color.WHITE, 0.15f))
-        v.foreground = r
-        glow(v, c)
+        v.foreground = Ring(ui, 60)
     }
 
     /** The platform's logo on TMDB, and whether it keeps its own colours; null: its name is written. */
@@ -406,15 +452,90 @@ internal object HomeLook {
     @Volatile
     internal var moreLogos: Map<String, String> = emptyMap()
 
+    /**
+     * A choice over a list (31 Aralık): dark at rest, lime while it is [on], white with dark words under the remote.
+     * [opens]: a list of choices comes, a small arrow after its words.
+     */
+    fun chip(ui: Ui, label: String, on: Boolean, opens: Boolean = false): TextView {
+        val t = ui.text(label, 19, C.TEXT, 700)
+        t.gravity = Gravity.CENTER
+        t.maxLines = 1
+        t.isFocusable = true
+        t.isClickable = true
+        t.setPadding(ui.u(23), 0, ui.u(if (opens) 19 else 23), 0)
+        val arrow = if (opens) t.context.getDrawable(R.drawable.ic_chevron_down)?.mutate()?.apply { setBounds(0, 0, ui.u(17), ui.u(17)) } else null
+        t.compoundDrawablePadding = ui.u(9)
+        t.setCompoundDrawables(null, null, arrow, null)
+        val white = ui.round(Color.WHITE, CHIP / 2)
+        val rest = if (on) ui.round(C.LIME, CHIP / 2) else ui.round(C.BUTTON, CHIP / 2, 1, C.LINE)
+        fun style(f: Boolean) {
+            t.background = if (f) white else rest
+            val ink = if (f) C.INK else if (on) C.ON_LIME else C.TEXT
+            t.setTextColor(ink)
+            arrow?.setTint(ink)
+        }
+        style(false)
+        t.setOnFocusChangeListener { v, f ->
+            style(f)
+            ui.lift(v, f, D.GROW_ROW, 12)
+        }
+        return t
+    }
+
+    const val CHIP = 52
+
+    /**
+     * A platform's [chip]: its logo in its own colours, dark on lime while chosen or on white under the remote, with
+     * how many titles it has ([count]); and what lights it or puts it out.
+     */
+    fun platformChip(ui: Ui, a: android.app.Activity, name: String, on: Boolean, count: Int = 0): Pair<View, (Boolean) -> Unit> {
+        val b = ui.hbox()
+        b.gravity = Gravity.CENTER
+        b.isFocusable = true
+        b.isClickable = true
+        b.contentDescription = name
+        val word = ui.text(name, 19, C.TEXT, 700)
+        word.maxLines = 1
+        b.addView(word, ui.ll(ui.wrap, ui.wrap))
+        val logo = ImageView(a)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.adjustViewBounds = true
+        logo.maxHeight = ui.u(24)
+        logo.maxWidth = ui.u(104)
+        logo.visibility = View.GONE
+        b.addView(logo, ui.ll(ui.wrap, ui.wrap))
+        val n = if (count > 0) ui.text("$count", 17, C.TEXT2, 700).also { b.addView(it, ui.ll(ui.wrap, ui.wrap, left = 11)) } else null
+        b.minimumHeight = ui.u(CHIP)
+        b.setPadding(ui.u(21), 0, ui.u(21), 0)
+        val white = ui.round(Color.WHITE, CHIP / 2)
+        val chosen = ui.round(C.LIME, CHIP / 2)
+        val rest = ui.round(C.BUTTON, CHIP / 2, 1, C.LINE)
+        var lit = on
+        fun style(f: Boolean) {
+            b.background = if (f) white else if (lit) chosen else rest
+            val ink = if (f) C.INK else C.ON_LIME
+            word.setTextColor(if (f || lit) ink else C.TEXT)
+            n?.setTextColor(if (f || lit) ink else C.TEXT2)
+            if (f || lit) logo.setColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_IN) else logo.clearColorFilter()
+        }
+        style(false)
+        PlatformMark.into(a, name, logo) { word.visibility = View.GONE }
+        b.setOnFocusChangeListener { v, f ->
+            style(f)
+            ui.lift(v, f, D.GROW_ROW, 12)
+        }
+        return b to { now -> lit = now; style(b.isFocused) }
+    }
+
     /** The glass capsule a row of [segment]s sits in (Keşfet's top bar, the screens' tabs). */
     fun capsule(ui: Ui, row: LinearLayout) {
         row.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        row.background = ui.glass(Color.argb(30, 255, 255, 255), 32, 2, 0.9f)
+        row.background = ui.round(C.BUTTON, 32, 1, C.LINE)
     }
 
-    /** One part of a [capsule]: the current one faintly lit, white with dark words while chosen. */
+    /** One part of a [capsule]: the current one lime, white with dark words while chosen. */
     fun segment(ui: Ui, label: String, current: Boolean, size: Int = 20): TextView {
-        val b = ui.text(label, size, C.TEXT2, 600)
+        val b = ui.text(label, size, C.TEXT, 700)
         b.gravity = Gravity.CENTER
         b.isFocusable = true
         b.isClickable = true
@@ -422,10 +543,10 @@ internal object HomeLook {
         fun style(f: Boolean) {
             b.background = when {
                 f -> ui.round(Color.WHITE, 26)
-                current -> ui.round(Color.argb(46, 255, 255, 255), 26)
+                current -> ui.round(C.LIME, 26)
                 else -> null
             }
-            b.setTextColor(if (f) C.INK else if (current) C.TEXT else C.TEXT2)
+            b.setTextColor(if (f) C.INK else if (current) C.ON_LIME else C.TEXT)
         }
         style(false)
         b.setOnFocusChangeListener { _, f -> style(f) }

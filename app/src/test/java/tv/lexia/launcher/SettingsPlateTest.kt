@@ -38,6 +38,9 @@ class SettingsPlateTest {
         frames(4)
         c.topActivityResumed(true).windowFocusChanged(true)
         frames(60)
+        // The first page is a board of cards (31 Aralık): the plate is on the pages behind them.
+        rows.first { it.tag.get("title") == "Oynatma" }.performClick()
+        frames(60)
     }
 
     @After fun back() {

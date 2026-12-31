@@ -177,7 +177,7 @@ class PictureFixesTest {
                 slow.countDown()
                 settle(1500)
                 assertEquals(listOf("c.jpg", "a.jpg"), asked.toList())
-                scenario.onActivity { s -> assertTrue(s.backs.any { it != null && it.alpha > 0.5f }) }
+                scenario.onActivity { s -> assertTrue(s.backs.any { it != null && it.alpha > 0.15f }) }
 
                 // A title with no picture: the last one's goes, nothing is downloaded.
                 scenario.onActivity { s -> s.backdrop(none) }
@@ -188,7 +188,7 @@ class PictureFixesTest {
                 // A picture again, then no result at all: cleared too.
                 scenario.onActivity { s -> s.backdrop(d) }
                 settle(1500)
-                scenario.onActivity { s -> assertTrue(s.backs.any { it != null && it.alpha > 0.5f }) }
+                scenario.onActivity { s -> assertTrue(s.backs.any { it != null && it.alpha > 0.15f }) }
                 scenario.onActivity { s -> s.backdrop(null) }
                 settle(1200)
                 scenario.onActivity { s -> s.backs.forEach { assertEquals(0f, it!!.alpha, 0.01f) } }

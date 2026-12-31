@@ -16,16 +16,28 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/** Shared colors. White focus plates on dark glass, like tvOS. */
+/** Shared colors: warm black, white words, one bright lime (31 Aralık, "afterlight" look). */
 object C {
+    /** The ground every page stands on. */
+    val BG = Color.parseColor("#0B0C0E")
+    /** Panels and cards on it, and buttons on those. */
+    val SURFACE = Color.parseColor("#16171A")
+    val BUTTON = Color.parseColor("#191A1D")
+    val LINE = Color.argb(20, 255, 255, 255)
+    /** LeXia's own light: "İzle", the full stop after a heading, progress, the current tab's dot. */
+    val LIME = Color.parseColor("#D2FC58")
+    /** Words and marks on [LIME]. */
+    val ON_LIME = Color.parseColor("#151A09")
+    /** The star beside a score on a poster. */
+    val STAR = Color.parseColor("#FFBF47")
     val INK = Color.parseColor("#0B0B0D")
-    val TEXT = Color.WHITE
+    val TEXT = Color.parseColor("#F9F9F6")
     val TEXT2 = Color.parseColor("#B8FFFFFF")
     val TEXT3 = Color.parseColor("#78FFFFFF")
     // Dark glass reads on bright and dark pictures alike.
     val GLASS = Color.parseColor("#6B1C1C22")
     val STROKE = Color.parseColor("#33FFFFFF")
-    val CARD = Color.parseColor("#1C1C1F")
+    val CARD = Color.parseColor("#191A1D")
     /** Small highlighted words: soft white, as on Apple TV (the film's own colour is Fx.accent). */
     val ACCENT = Color.parseColor("#E6FFFFFF")
     val INK2 = Color.parseColor("#99000000")
@@ -39,7 +51,7 @@ object D {
     /** Small badges: IMDb, age rating, dates. */
     const val BADGE = 6
     /** Every picture card: app tiles, posters, film cards. */
-    const val CARD = 16
+    const val CARD = 20
     /** Focus plates on lists (settings rows). */
     const val PLATE = 18
     /** Glass panels and cards that float over the screen. */
@@ -105,7 +117,7 @@ class Ui(private val ctx: Context) {
     fun u(n: Number): Int = (n.toFloat() * scale).roundToInt()
     fun uf(n: Number): Float = n.toFloat() * scale
 
-    /** Inter, bundled in assets; falls back to the system font. */
+    /** Manrope (SIL Open Font License, assets/fonts/Manrope_OFL.txt), bundled in assets; falls back to the system font. */
     /**
      * The cinema letter for big names (film names, page names, the screensaver): Oswald, tall and
      * narrow as on posters (SIL Open Font License, assets/fonts/Oswald_OFL.txt). Medium weight where
@@ -123,11 +135,11 @@ class Ui(private val ctx: Context) {
 
     fun font(weight: Int): Typeface {
         val file = when {
-            weight >= 800 -> "Inter_800ExtraBold"
-            weight >= 700 -> "Inter_700Bold"
-            weight >= 600 -> "Inter_600SemiBold"
-            weight >= 500 -> "Inter_500Medium"
-            else -> "Inter_400Regular"
+            weight >= 800 -> "Manrope_800ExtraBold"
+            weight >= 700 -> "Manrope_700Bold"
+            weight >= 600 -> "Manrope_600SemiBold"
+            weight >= 500 -> "Manrope_500Medium"
+            else -> "Manrope_400Regular"
         }
         return fonts.getOrPut(file) {
             try {
@@ -182,9 +194,8 @@ class Ui(private val ctx: Context) {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(size) * textScale)
         t.setTextColor(color)
         t.typeface = font(weight)
-        // Big titles sit a little tighter, as Apple sets its display type (Inter's own tracking
-        // curve, from 28 up; body text keeps its natural spacing for reading across the room).
-        if (size >= 28f) t.letterSpacing = (-0.0223f + 0.185f * kotlin.math.exp(-0.1745f * size)).coerceAtLeast(-0.025f)
+        // Manrope sits close: words a little, big headings much (31 Aralık, the approved drawings).
+        t.letterSpacing = if (size >= 36f) -0.04f else if (size >= 28f) -0.025f else if (size >= 22f) -0.01f else 0f
         return t
     }
 
@@ -271,26 +282,32 @@ class Ui(private val ctx: Context) {
         val col = v.parent as? LinearLayout ?: return
         if (col.orientation != LinearLayout.VERTICAL || v.height < u(110)) return
         for (i in col.indexOfChild(v) + 1 until col.childCount) {
-            val words = (col.getChildAt(i) as? TextView)?.takeIf { !it.isFocusable } ?: return
+            // (A line of them too: the time left with its badges, a place with the name beside it.)
+            val words = col.getChildAt(i).takeIf { (it is TextView || it is LinearLayout && it.orientation == LinearLayout.HORIZONTAL) && !it.hasFocusable() } ?: return
             Motion.to(words, Motion.AWAY_Y, by, pull = Motion.FIRM)
         }
     }
 
     /** Rounded text button. Primary is a light plate, the rest glass; focus turns both white. */
     fun pill(label: String, height: Int = 72, size: Int = 26, primary: Boolean = false, onPicture: Boolean = false): TextView {
-        val t = text(label, size, C.TEXT, 600)
+        val t = text(label, size, C.TEXT, 800)
         t.gravity = Gravity.CENTER
         t.setPadding(u(height * 0.6f), 0, u(height * 0.6f), 0)
         t.isFocusable = true
         t.isClickable = true
         // Made once per button and swapped on focus (not built anew at every move of the remote).
         val on = round(Color.WHITE, height / 2)
-        val clear = if (primary) glass(Color.argb(64, 255, 255, 255), height / 2, 2, 1.25f) else glass(C.GLASS, height / 2, 2, 0.8f)
+        // The main one is LeXia's lime at all times and wears the white ring under the remote, as "İzle" does.
+        val clear = if (primary) round(C.LIME, height / 2) else round(Color.argb(23, 255, 255, 255), height / 2, 1, Color.argb(36, 255, 255, 255))
         // Right on a bright picture the words need a darker ground under the glass.
-        val off = if (onPicture) android.graphics.drawable.LayerDrawable(arrayOf(round(Color.argb(if (primary) 70 else 120, 0, 0, 0), height / 2), clear)) else clear
+        val off = if (onPicture && !primary) android.graphics.drawable.LayerDrawable(arrayOf(round(Color.argb(120, 0, 0, 0), height / 2), clear)) else clear
         fun style(f: Boolean) {
-            // Only the selected button is white: a "main" one is a brighter glass with a white rim
-            // (a near-white plate looked selected, and the remote's place was lost; TV, 24 Kasım).
+            if (primary) {
+                t.background = off
+                t.foreground = if (f) HomeLook.Ring(this, height / 2) else null
+                t.setTextColor(C.ON_LIME)
+                return
+            }
             t.background = if (f) on else off
             t.setTextColor(if (f) C.INK else C.TEXT)
         }
@@ -321,6 +338,47 @@ class Ui(private val ctx: Context) {
         d.setTint(if (t.isFocused) C.INK else C.TEXT)
         t.setCompoundDrawables(d, null, null, null)
         t.compoundDrawablePadding = u(12)
+    }
+
+    /**
+     * A section's heading: large, close-set, with LeXia's lime full stop. The stop is drawn, not written, so the
+     * heading's text stays what it says ([Heading]).
+     */
+    fun heading(s: String, size: Number = 50): TextView = build(s, size.toFloat(), C.TEXT, 800, Heading(ctx)).also {
+        it.letterSpacing = -0.055f
+        it.includeFontPadding = false
+        it.maxLines = 1
+        it.ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
+    /** A [heading] with a quiet word beside it, on the same line: "Oyuncular. Yönetmen: Greta Gerwig". */
+    fun headed(s: String, beside: String, size: Number = 44): LinearLayout {
+        val row = hbox()
+        row.addView(heading(s, size))
+        val t = text(beside, size.toFloat() * 0.46f, C.TEXT2, 600)
+        t.maxLines = 1
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.maxWidth = u(900)
+        if (beside.isNotEmpty()) row.addView(t, ll(wrap, wrap, left = 18))
+        return row
+    }
+
+    /** A mark on a plate of its own colour, [size] wide (Ayarlar's cards, the side panel). On LeXia's lime the mark is dark. */
+    fun sign(icon: Int, tone: Int, size: Int): android.widget.ImageView = android.widget.ImageView(ctx).also {
+        it.setImageResource(icon)
+        it.setColorFilter(if (tone == C.LIME) C.ON_LIME else Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+        u(size * 0.24f).let { p -> it.setPadding(p, p, p, p) }
+        it.background = gradient(
+            GradientDrawable.Orientation.TL_BR, Fx.blend(tone, Color.WHITE, 0.08f), Fx.blend(tone, Color.BLACK, if (tone == C.LIME) 0.2f else 0.52f), radius = size * 0.3f
+        ).apply { setStroke(maxOf(1, u(1.5f)), Color.argb(54, 255, 255, 255)) }
+    }
+
+    /** The ground of a page without a film behind it: the warm black with a little cold light from above, as the home screen's rows stand on. */
+    fun ground(): GradientDrawable = gradient(GradientDrawable.Orientation.TOP_BOTTOM, C.BG, C.BG).apply {
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(Color.parseColor("#1D2029"), Color.parseColor("#12141A"), C.BG)
+        setGradientCenter(0.6f, 0f)
+        gradientRadius = uf(1150)
     }
 
     /** Small spaced capitals over a row or section: "BU HAFTANIN TOP 10 FİLMİ". */
@@ -355,7 +413,7 @@ class Ui(private val ctx: Context) {
         val n = name.lowercase()
         // Each platform's own colour; text dark on light colours.
         val (bg, ink) = when {
-            name.isEmpty() -> Color.parseColor("#FF4D8D") to Color.WHITE
+            name.isEmpty() -> C.LIME to C.ON_LIME
             "netflix" in n -> Color.parseColor("#E50914") to Color.WHITE
             "disney" in n -> Color.parseColor("#113CCF") to Color.WHITE
             "prime" in n || "amazon" in n -> Color.parseColor("#00A8E1") to Color.WHITE
@@ -376,11 +434,10 @@ class Ui(private val ctx: Context) {
     /** "↑ Yükselişte" on a card whose title is climbing fast ([TmdbDiscover.rising]); nothing otherwise. */
     fun risingBadge(card: FrameLayout, p: Pick, gravity: Int = Gravity.TOP or Gravity.START) {
         if (p.id <= 0 || "${p.kind}:${p.id}" !in TmdbDiscover.rising) return
-        val t = text("↑ Yükselişte", 14, C.INK, 800)
+        val t = text("↑ Yükselişte", 15, C.ON_LIME, 800)
         t.includeFontPadding = false
         t.setPadding(u(10), u(5), u(10), u(5))
-        t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
-        t.elevation = uf(4)
+        t.background = round(C.LIME, 10)
         t.setTag(R.id.lexia_mark, WatchMarks.RISING)
         val lp = fl(wrap, wrap, gravity)
         lp.setMargins(u(10), u(10), u(10), 0)
@@ -465,33 +522,29 @@ class Ui(private val ctx: Context) {
     /** LeXia's Liquid Glass plate: translucent, a sheen at the top, a rim of light (see [LiquidGlass]). */
     fun glass(fill: Int, radius: Number, rim: Number = 2, strength: Float = 1f): LiquidGlass =
         LiquidGlass(fill, uf(radius), maxOf(1f, uf(rim)), strength = strength)
-
-    fun iconButton(res: Int, size: Int = 64): FrameLayout {
-        val box = FrameLayout(ctx)
-        box.isFocusable = true
-        box.isClickable = true
-        val img = ImageView(ctx)
-        img.setImageResource(res)
-        val pad = u(size * 0.24f)
-        img.setPadding(pad, pad, pad, pad)
-        box.addView(img, fl(match, match))
-        val on = round(Color.WHITE, size / 2)
-        val off = glass(C.GLASS, size / 2, 2, 0.8f)
-        fun style(f: Boolean) {
-            box.background = if (f) on else off
-            img.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
-        }
-        style(false)
-        box.setOnFocusChangeListener { _, f ->
-            style(f)
-            lift(box, f, 1.12f, 16)
-        }
-        box.layoutParams = ll(u(size), u(size), left = 18)
-        return box
-    }
 }
 
 /** [s] in Turkish capitals, a platform's name as it writes itself: "NETFLIX · DÜN GELDİ" (tabii is Turkish: "TABİİ"). */
 internal fun capitals(s: String): String = FOREIGN.fold(s.uppercase(java.util.Locale("tr", "TR"))) { t, name -> t.replace(name.replace('I', 'İ'), name) }
 
 private val FOREIGN = listOf("NETFLIX", "DISNEY", "PRIME VIDEO", "MUBI", "DISCOVERY", "BEIN", "FILMBOX")
+
+/** A heading that ends in a lime full stop ([Ui.heading]); none while it says nothing. */
+internal class Heading(ctx: Context) : TextView(ctx) {
+    private val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = C.LIME }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val room = Math.round(textSize * 0.24f)
+        if (paddingRight != room) setPadding(paddingLeft, paddingTop, room, paddingBottom)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val lines = layout ?: return
+        if (text.isNullOrEmpty()) return
+        val last = lines.lineCount - 1
+        val r = textSize * 0.082f
+        canvas.drawCircle(totalPaddingLeft + lines.getLineRight(last) + r * 1.35f, totalPaddingTop + lines.getLineBaseline(last) - r, r, dot)
+    }
+}

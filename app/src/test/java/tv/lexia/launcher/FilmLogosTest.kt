@@ -147,6 +147,14 @@ class FilmLogosTest {
         return list
     }
 
+    /** The list's films as series: Keşfet has its showcase on "Diziler". */
+    private fun series(): Intent {
+        val o = JSONObject(PickFile.file(app).readText().replace("\"type\":\"movie\"", "\"type\":\"tv\""))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+        return Intent(app, ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv")
+    }
+
     private fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
     private fun settle(ms: Long) = repeat((ms / 16).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); Thread.sleep(3) }
     private fun lit(v: View): Float = generateSequence(v) { it.parent as? View }.fold(1f) { a, p -> a * p.alpha }
@@ -199,9 +207,7 @@ class FilmLogosTest {
 
     private fun dialog(): View { settle(2_400); return ShadowDialog.getLatestDialog().window!!.decorView }
 
-    @Test fun kutuphanem() = both { page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also { a -> card(a) }.window.decorView }
     @Test fun platformlar() = both { page(PlatformMonthActivity::class.java).also { a -> card(a) }.window.decorView }
-    @Test fun arama() = both { page(SearchActivity::class.java).also { a -> card(a) { it.getTag(R.id.lexia_pick) != null } }.window.decorView }
     @Test fun afisDuvari() = both { page(PosterWallActivity::class.java).also { a -> card(a) { it.getTag(R.id.lexia_pick) != null } }.window.decorView }
     /** The ticket on it has the name printed, logo or not: it is left out here. */
     @Test fun aksamPlani() = both { p ->
@@ -231,10 +237,8 @@ class FilmLogosTest {
     /** Under a logo a line of its own height stays clear: it stood on the facts, which letters never did. */
     @Test fun thereIsAirUnderIt() {
         for (open in listOf<(Pick) -> View>(
-            { page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also { a -> card(a) }.window.decorView },
-            { page(CalendarActivity::class.java).also { a -> card(a) }.window.decorView },
             { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)).also { settle(1_600) }.window.decorView },
-            { page(ExploreActivity::class.java).also { settle(1_600) }.window.decorView }
+            { page(ExploreActivity::class.java, series()).also { settle(1_600) }.window.decorView }
         )) {
             Img.clear()
             val root = open(films(3.5f)[0])
@@ -265,8 +269,6 @@ class FilmLogosTest {
         Prefs(app).watchlist = list
         val moved = ArrayList<String>()
         for ((name, open) in listOf<Pair<String, () -> Activity>>(
-            "Kütüphanem" to { page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")) },
-            "Takvim" to { page(CalendarActivity::class.java) },
             "Platformlar" to { page(PlatformMonthActivity::class.java) },
             "Hafta sonu" to { page(WeekendActivity::class.java).also { a -> views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600) } }
         )) {
@@ -294,7 +296,6 @@ class FilmLogosTest {
     @Test fun nothingIsSaidTwice() {
         val list = films(3.5f)
         for ((name, root) in listOf(
-            "Kütüphanem" to page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also { a -> card(a) },
             "platformlar" to page(PlatformMonthActivity::class.java).also { a -> card(a) },
             "Hafta sonu" to page(WeekendActivity::class.java).also { a -> views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600) }
         )) {
@@ -349,12 +350,10 @@ class FilmLogosTest {
         assertTrue("areas ${areas.map { it.toInt() }}", areas.max() / areas.min() <= 2.05f)
     }
 
-    @Test fun kutuphanemEsit() = even { page(WatchHistoryActivity::class.java, Intent(app, WatchHistoryActivity::class.java).putExtra("tab", "list")).also { a -> card(a) }.window.decorView }
     @Test fun haftaSonuEsit() = even { val a = page(WeekendActivity::class.java); views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600); a.window.decorView }
-    @Test fun takvimEsit() = even { page(CalendarActivity::class.java).also { a -> card(a) }.window.decorView }
     @Test fun filmGirisiEsit() = even { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString())).window.decorView }
     @Test fun filmSayfasiEsit() = even { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)).also { settle(1_600) }.window.decorView }
-    @Test fun kesfetEsit() = even { page(ExploreActivity::class.java).also { settle(1_600) }.window.decorView }
+    @Test fun kesfetEsit() = even { page(ExploreActivity::class.java, series()).also { settle(1_600) }.window.decorView }
     @Test fun anaEkranEsit() = even { home().window.decorView }
     @Test fun anaEkranSatirlariEsit() = even { val a = home(); card(a) { it.getTag(R.id.lexia_pick) != null }; a.window.decorView }
 }

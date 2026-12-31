@@ -118,7 +118,7 @@ class ExploreTest {
             settle(1000)
             scenario.onActivity { a ->
                 val st = stage(a)
-                check(!st.big && st.buttons.visibility == android.view.View.GONE) { "a card: the showcase is not small" }
+                check(!st.big && st.buttons.visibility != android.view.View.VISIBLE) { "a card: the showcase is not small" }
                 small = st.panel.layoutParams.height
             }
             // The tab for a moment, then the card again, in the same breath.
@@ -131,7 +131,7 @@ class ExploreTest {
                 val st = stage(a)
                 check(a.window.decorView.findFocus() === card) { "the card lost the remote" }
                 check(!st.big) { "the showcase thinks it has the remote" }
-                check(st.buttons.visibility == android.view.View.GONE) { "İzle and Fragman show while the remote is on the rows" }
+                check(st.buttons.visibility != android.view.View.VISIBLE) { "İzle and Fragman show while the remote is on the rows" }
                 check(st.panel.layoutParams.height == small) { "the showcase grew: ${st.panel.layoutParams.height} (small is $small)" }
             }
             // Up to the tab for real: the showcase grows with its buttons.
