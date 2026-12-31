@@ -296,7 +296,7 @@ class ExploreActivity : Activity() {
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> Cinemas.play(this, p) }
         stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
-        stage.onDetails = { p -> Passage.open(this, p, full = true) }
+        stage.onDetails = { p -> Passage.open(this, p) }
 
         val page = ui.vbox()
         page.setPadding(0, ui.u(TopMenu.TOP + TopMenu.HIGH + 16), 0, 0)

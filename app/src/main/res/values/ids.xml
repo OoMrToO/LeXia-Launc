@@ -32,4 +32,6 @@
     <item name="lexia_again" type="id" />
     <!-- "İzle" on a film only in cinemas ("now") or not out yet ("soon"): it tells that instead (HomeLook.forFilm). -->
     <item name="lexia_cinema" type="id" />
+    <!-- A round button: draws itself again, chosen or not (HomeLook.relabel). -->
+    <item name="lexia_style" type="id" />
 </resources>

@@ -52,13 +52,6 @@ class UpdateCapsuleTest {
 
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    /** Its pictures are drawn on another thread; without them it does not come in. */
-    private fun lit() {
-        val end = System.nanoTime() + 20_000_000_000L
-        while (view.tag != UpdateCapsule.LIT && System.nanoTime() < end) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }
-        assertEquals("no light", UpdateCapsule.LIT, view.tag)
-    }
-
     /** Frames come every 16 ms of the clock [pass] moves; by default each frame moves it itself and an animation is over at once. */
     private fun realFrames() {
         ShadowChoreographer.setPaused(true)
@@ -76,6 +69,32 @@ class UpdateCapsuleTest {
     }
 
     private fun light(c: Int) = Color.red(c) + Color.green(c) + Color.blue(c)
+
+    /** Drawn for looking at (build/shots/guncelleme.png): waiting, chosen, coming, being put in, stopped. */
+    @Test fun itsFaces() {
+        Fx.lite = true
+        val a = view.context as Activity
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(70, 60, 52)); setPadding(60, 40, 60, 40) }
+        fun one(then: (UpdateCapsule) -> Unit) {
+            val c = UpdateCapsule(Ui(a))
+            col.addView(c.view, LinearLayout.LayoutParams(-2, c.view.layoutParams.height).apply { bottomMargin = 40 })
+            then(c)
+        }
+        one { it.waiting(345) }
+        one { it.waiting(345); it.view.isFocusableInTouchMode = true }
+        one { it.progress("İndiriliyor %42", 345) }
+        one { it.progress("Kuruluyor…", 345) }
+        one { it.progress("Tekrar dene", 345) }
+        a.setContentView(col)
+        pass(500)
+        col.getChildAt(1).requestFocus()
+        pass(1_000)
+        val b = Bitmap.createBitmap(700, 900, Bitmap.Config.ARGB_8888)
+        col.draw(Canvas(b))
+        java.io.File("build/shots").mkdirs()
+        java.io.File("build/shots/guncelleme.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertEquals(5, col.childCount)
+    }
 
     @Test fun noLineRoundTheGlass() {
         Fx.lite = true
@@ -116,7 +135,6 @@ class UpdateCapsuleTest {
     @Test fun comesInOnceThenStandsStill() {
         capsule.waiting(260)
         assertTrue(view.alpha < 1f)
-        lit()
         pass(4_000)
         assertEquals(1f, view.alpha)
         assertEquals(0f, view.translationX)
@@ -131,28 +149,16 @@ class UpdateCapsuleTest {
     /** How far the glass reaches in the middle row. */
     private fun reach(b: Bitmap) = (b.width - 1 downTo 0).first { Color.alpha(b.getPixel(it, b.height / 2)) > 60 }
 
-    /** The lens lights up alone and its light opens the note (kullanıcı, 25 Aralık: Makinist ışığı). */
-    @Test fun itOpensOutOfItsLens() {
+    /** LeXia's disc comes alone and the note opens out of it. */
+    @Test fun itOpensOutOfItsMark() {
         realFrames()
         capsule.waiting(260)
-        lit()
         pass(200)
         assertTrue("${reach(picture())}", reach(picture()) < view.width * 0.6f)
         assertEquals(0, Color.alpha(view.currentTextColor))
         pass(4_000)
         assertTrue("${reach(picture())} ${view.width}", reach(picture()) > view.width - 10)
         assertEquals(C.TEXT, view.currentTextColor)
-    }
-
-    /** Gone and back while its light is still being drawn: it comes in all the same. */
-    @Test fun itComesWhenItsLightIsReadyLater() {
-        capsule.waiting(260)
-        capsule.hide()
-        capsule.waiting(260)
-        lit()
-        pass(4_000)
-        assertEquals(1f, view.alpha)
-        assertEquals(View.VISIBLE, view.visibility)
     }
 
     /** Under the remote it says what OK does, and the bar does not move for it. */
@@ -178,24 +184,24 @@ class UpdateCapsuleTest {
         }
     }
 
-    /** The light runs along the glass with the download. */
-    @Test fun theLightGoesAsFarAsTheDownload() {
+    /** The ring round the mark goes as far as the download. */
+    @Test fun theRingGoesAsFarAsTheDownload() {
+        fun lime() = picture().let { b -> (0 until b.height).sumOf { y -> (0 until b.height).count { x -> b.getPixel(x, y).let { Color.green(it) > 200 && Color.blue(it) < 140 } } } }
         capsule.progress("İndiriliyor %20", 260)
-        lit()
         pass(100)
-        fun warm(x: Float) = picture().let { b -> (b.height / 4 until b.height * 3 / 4).sumOf { y -> light(b.getPixel((b.width * x).toInt(), y)) } / (b.height / 2) }
-        val dark = warm(0.6f)
+        val little = lime()
         capsule.progress("İndiriliyor %90", 260)
-        assertTrue("$dark ${warm(0.6f)}", warm(0.6f) > dark + 25)
+        pass(100)
+        assertTrue("$little ${lime()}", lime() > little * 1.3)
         capsule.progress("İndiriliyor %20", 260)
-        assertEquals(dark, warm(0.6f))
+        pass(100)
+        assertEquals(little, lime())
     }
 
     /** The great number at its end turns from the version here to the new one. */
     @Test fun theNewVersionStandsAtItsEnd() {
         Fx.lite = true
         capsule.waiting(260)
-        lit()
         pass(100)
         val first = picture()
         capsule.waiting(261)
@@ -218,12 +224,11 @@ class UpdateCapsuleTest {
         pass(100)
         view.isFocusableInTouchMode = true
         assertTrue(view.requestFocus())
-        assertEquals(C.INK, view.currentTextColor)
-        lit()
+        assertEquals(C.ON_LIME, view.currentTextColor)
         pass(4_000)
         assertEquals(1f, view.alpha)
-        assertEquals(C.INK, view.currentTextColor)
-        assertTrue(light(picture().getPixel(view.width * 6 / 10, 6)) > 740)
+        assertEquals(C.ON_LIME, view.currentTextColor)
+        assertEquals("chosen it is lime", C.LIME, picture().getPixel(view.width * 6 / 10, 6))
     }
 
     @Test fun leavingWhileInstallingStopsTheBreath() {
@@ -267,7 +272,7 @@ class UpdateCapsuleTest {
         assertTrue(view.isFocusable)
         view.isFocusableInTouchMode = true
         assertTrue(view.requestFocus())
-        assertEquals(C.INK, view.currentTextColor)
+        assertEquals(C.ON_LIME, view.currentTextColor)
         view.clearFocus()
         assertEquals(C.TEXT, view.currentTextColor)
         pass(600)

@@ -108,6 +108,63 @@ class HomeShotsTest {
     @Test fun onePlatform() = section("plat", "quick:Netflix")
     @Test fun turkishSeries() = section("yerli")
 
+    /** The page of a film or a series of the day's list: as it opens, on its circles, and down in its rows. */
+    private fun film(name: String, ok: (Pick) -> Boolean) {
+        ready()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val all = JSONObject(File(System.getenv("LEXIA_LIST")!!).readText())
+        val o = all.getJSONArray(if (name == "dizi") "top10tv" else "picks")
+        val p = (0 until o.length()).map { Pick.from(o.getJSONObject(it)) }.first(ok)
+        val key = p.imdbId.ifBlank { "tmdb:${p.id}" }
+        ActivityScenario.launch<DetailActivity>(android.content.Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString())).use { s ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            settle(1000)
+            s.onActivity { a ->
+                val row = DetailActivity::class.java.getDeclaredField("qualityRow").apply { isAccessible = true }.get(a) as android.widget.LinearLayout
+                val t = StreamTags.of("Film.2026.2160p.BluRay.DV.HDR.HEVC.TrueHD.Atmos.7.1 $key")
+                row.addView(QualityBadges(a, Ui(a), listOfNotNull(QualityBadges.picture(t), QualityBadges.hdr(t), QualityBadges.sound(t), QualityBadges.disc(t), QualityBadges.codec(t), QualityBadges.turkish(true, false)), Ui(a).uf(1), 20f, gap = 28f))
+                row.visibility = View.VISIBLE
+            }
+            settle(7000)
+            s.onActivity { a -> views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                (DetailActivity::class.java.getDeclaredField("playBtn").apply { isAccessible = true }.get(a) as View).requestFocus() }
+            settle(900)
+            s.shot("$name-1")
+            s.onActivity { a -> views(a.window.decorView).first { it.isShown && it.contentDescription == "Beğendim" }.requestFocus() }
+            settle(700)
+            s.shot("$name-2")
+            s.onActivity { a -> val all = views(a.window.decorView)
+                (all.firstOrNull { (it.tag as? String)?.startsWith("episode:") == true } ?: all.first { it.isFocusable && it.height == it.width && it.height > 120 && it.isShown }).requestFocus() }
+            settle(2500)
+            s.shot("$name-3")
+            s.onActivity { a -> (DetailActivity::class.java.getDeclaredField("scroll").apply { isAccessible = true }.get(a) as android.widget.ScrollView).let { it.scrollTo(0, 9000) } }
+            settle(1500)
+            s.shot("$name-4")
+        }
+    }
+
+    @Test fun filmPage() = film("film") { !it.isSeries && it.cast.size > 4 && it.similar.size > 3 }
+    @Test fun seriesPage() = film("dizi") { it.isSeries && it.cast.size > 4 }
+
+    /** An actor's page, opened from a film: as it comes, and in its rows. */
+    @Test fun person() {
+        ready()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        ActivityScenario.launch<PersonActivity>(android.content.Intent(app, PersonActivity::class.java).putExtra("name", "Zendaya")).use { s ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            settle(12000)
+            s.onActivity { a -> views(a.window.decorView).filter { it.isFocusable }.forEach { it.isFocusableInTouchMode = true }
+                views(a.window.decorView).firstOrNull { it.contentDescription == "Takip et" }?.requestFocus() }
+            settle(800)
+            s.shot("kisi-1")
+            s.onActivity { a -> views(a.window.decorView).filter { it.getTag(R.id.lexia_pick) is Pick }.getOrNull(9)?.requestFocus() }
+            settle(2500)
+            s.shot("kisi-2")
+        }
+    }
+
     @Test fun home() {
         ready()
         ActivityScenario.launch(MainActivity::class.java).use { s ->

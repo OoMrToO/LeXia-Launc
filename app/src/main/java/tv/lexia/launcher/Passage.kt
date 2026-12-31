@@ -51,10 +51,10 @@ internal object Passage {
      * film's scene comes over the page when it is in memory. Light mode, and a film with nothing to show yet:
      * the page at once.
      */
-    fun open(a: Activity, p: Pick, from: View? = null, picture: Drawable? = null, row: List<Pick>? = null, full: Boolean = false) =
-        grow(a, p, from, picture, { DetailActivity.open(a, p, row = row, full = full) }) { film, top, sharp ->
+    fun open(a: Activity, p: Pick, from: View? = null, picture: Drawable? = null, row: List<Pick>? = null) =
+        grow(a, p, from, picture, { DetailActivity.open(a, p, row = row) }) { film, top, sharp ->
             carried = Carried(film.key, top, sharp)
-            DetailActivity.open(a, p, row = row, full = full, over = true)
+            DetailActivity.open(a, p, row = row, over = true)
         }
 
     /**

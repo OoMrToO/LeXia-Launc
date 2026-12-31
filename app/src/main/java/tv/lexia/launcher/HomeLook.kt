@@ -201,16 +201,39 @@ internal object HomeLook {
             }
     }
 
-    /** The yellow IMDb box and the score beside it. */
+    /** A lime star and the IMDb score beside it, as on every poster. */
     fun imdb(ui: Ui, score: Double): LinearLayout {
         val box = ui.hbox()
         box.gravity = Gravity.CENTER_VERTICAL
-        val tag = ui.text("IMDb", 15, Color.BLACK, 800)
-        tag.setPadding(ui.u(9), ui.u(3), ui.u(9), ui.u(3))
-        tag.background = ui.round(Color.parseColor("#F5C518"), D.BADGE)
-        box.addView(tag)
-        box.addView(ui.text(String.format(Locale("tr", "TR"), "%.1f", score), 22, C.TEXT, 600), ui.ll(ui.wrap, ui.wrap, left = 12))
+        val star = ImageView(box.context)
+        star.setImageResource(R.drawable.ic_star)
+        star.setColorFilter(C.LIME)
+        box.addView(star, ui.ll(ui.u(19), ui.u(19)))
+        box.addView(ui.text(String.format(Locale("tr", "TR"), "%.1f", score), 21, C.LIME, 800), ui.ll(ui.wrap, ui.wrap, left = 7))
         return box
+    }
+
+    /** [v], as large as the screen, shows the film smaller, from the screen's top right corner (under [Shades.HOME]). */
+    fun scene(v: View) {
+        val size = v.resources.displayMetrics
+        v.pivotX = size.widthPixels.toFloat()
+        v.pivotY = 0f
+        v.scaleX = SCENE
+        v.scaleY = SCENE
+    }
+    const val SCENE = 844f / 1080f
+
+    /** The small line over a film's name ("GÜNÜN FİLMİ", "DİZİ"), after the lime bars. */
+    fun eyebrow(ui: Ui, words: String): TextView {
+        val t = ui.text(words, 16, C.TEXT, 800)
+        t.letterSpacing = 0.2f
+        t.gravity = Gravity.CENTER_VERTICAL
+        val bars = t.context.getDrawable(R.drawable.ic_bars)?.mutate()
+        bars?.setBounds(0, 0, ui.u(27), ui.u(18))
+        t.setCompoundDrawables(bars, null, null, null)
+        t.compoundDrawablePadding = ui.u(14)
+        t.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
+        return t
     }
 
     /** The button of a film in cinemas (warm), and of one not out yet (blue): where their colours begin. */
@@ -330,10 +353,12 @@ internal object HomeLook {
         val off = ui.round(Color.argb(23, 255, 255, 255), CAPSULE / 2, 1, Color.argb(36, 255, 255, 255))
         fun style(f: Boolean) {
             cell.background = if (f) on else off
-            img.setColorFilter(if (f) C.INK else C.TEXT)
+            // What is on (in the list, liked) keeps its mark in lime.
+            img.setColorFilter(if (f) C.INK else if (cell.isSelected) C.LIME else C.TEXT)
             name.setTextColor(if (f) C.INK else C.TEXT)
         }
         style(false)
+        cell.setTag(R.id.lexia_style, { style(cell.isFocused) })
         cell.setOnFocusChangeListener { _, f ->
             style(f)
             ui.lift(cell, f, D.GROW_ROW, 20)
@@ -348,14 +373,33 @@ internal object HomeLook {
         cell.minimumWidth = ui.u(CAPSULE)
     }
 
+    /** [round] as a circle with only its mark; under the remote it opens and says its name. (After its other listeners.) */
+    fun fold(ui: Ui, cell: LinearLayout) {
+        val name = cell.getChildAt(1)
+        val own = cell.onFocusChangeListener
+        cell.minimumWidth = ui.u(CAPSULE)
+        fun open(f: Boolean) {
+            name.visibility = if (f) View.VISIBLE else View.GONE
+            cell.setPadding(ui.u(if (f) 26 else 0), 0, ui.u(if (f) 28 else 0), 0)
+        }
+        open(cell.isFocused)
+        cell.setOnFocusChangeListener { v, f ->
+            open(f)
+            own?.onFocusChange(v, f)
+        }
+    }
+
     /** The height of "İzle" and the capsules beside it. */
     const val CAPSULE = 66
 
     /** A [round] button's new name and mark ("Listeme ekle" → "Listemde"); the chosen colours stay. */
-    fun relabel(cell: LinearLayout, label: String, icon: Int) {
+    fun relabel(cell: LinearLayout, label: String, icon: Int, on: Boolean = false) {
+        cell.isSelected = on
         (cell.getChildAt(1) as? TextView)?.text = label
         ((cell.getChildAt(0) as? FrameLayout)?.getChildAt(0) as? ImageView)?.setImageResource(icon)
         cell.contentDescription = label
+        @Suppress("UNCHECKED_CAST")
+        (cell.getTag(R.id.lexia_style) as? () -> Unit)?.invoke()
     }
 
     /** The shadow under a lifted view takes [c] (Android 9 and later). */

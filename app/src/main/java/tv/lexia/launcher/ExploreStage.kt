@@ -99,8 +99,8 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         // As the home screen's picture: at the top right, melting into the page.
         scene.pivotX = activity.resources.displayMetrics.widthPixels.toFloat()
         scene.pivotY = 0f
-        scene.scaleX = SCENE
-        scene.scaleY = SCENE
+        scene.scaleX = HomeLook.SCENE
+        scene.scaleY = HomeLook.SCENE
         back.addView(scene, ui.fl(ui.match, ui.match))
         back.addView(Shade(activity, Shades.HOME), ui.fl(ui.match, ui.match))
         back.alpha = 0f
@@ -516,7 +516,6 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         private const val WORDS_W = 680
         private const val STORY_W = 600
         /** The picture's size, a part of the screen's (as the home screen's). */
-        private const val SCENE = 844f / 1080f
         /** The lines' box: past İzle, Fragman and Detaylar (design units). */
         private const val LINES_LEFT = 700
         private const val LINES_HIGH = 200

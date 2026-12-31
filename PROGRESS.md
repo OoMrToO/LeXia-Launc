@@ -10,11 +10,15 @@ Kullanıcı afterlight.stream'in görünümünü beğendi, 13 çizimi onayladı 
 - Platform kartında gerçek logo (`PlatformMark`; kullanıcı istedi). pick.json'daki "HBO Max" logosu BluTV'nin, kullanılmaz.
 
 ## Durum
-1. [x] Ana ekran, uygulama çekmecesi (solda, standart). Kodu bitti, testler uyarlanıyor.
-2. [ ] Filmler (başlık + hazır süzgeçler + afişler), Diziler (üstte vitrin), Platformlar, Yerli: `ExploreActivity`, `ExploreStage` (vitrin kalır), `TopMenu`.
-3. [ ] Film sayfası, kaynaklar.
-4. [ ] Arama, Kütüphanem, Takvim, Ayarlar, oynatıcı, Sinema Gecesi, Hafta Sonu, Afiş Duvarı, kişi sayfası, bildirimler.
-5. [ ] Ayarlar'daki yazı tipi teşekkürü (Inter → Manrope), CLAUDE.md'nin görünüm kuralları, HISTORY.
+Kullanıcı (31 Aralık): "görünümü değişmeyen yer kalmasın, her yer daha iyi olmalı"; durmadan, beklemeden; hiçbir özellik atlanmaz, geliştirilebilir. "Takip et" düğmeleri görünür olacak.
+- [x] Ana ekran, uygulama çekmecesi, Filmler, Diziler, Platformlar, Yerli Diziler
+- [~] "Güncelleme geldi" düğmesi (`UpdateCapsule`) ve bildirim şeridi (`NoticeCapsule`)
+- [~] Film/dizi sayfası (`DetailActivity`): açılış kartı kalktı, tek sayfa, `Shades.HOME`; Takip et adıyla durur
+- [ ] Kaynaklar (`MediaSourcePickerActivity`), kişi sayfası, fragman sayfası, film oynatıcısı (`LeXiaPlayerUi.kt`)
+- [ ] Arama, Kütüphanem, Takvim, Ayarlar, bildirim paneli, pencereler (`Dialogs`, `Glass`)
+- [ ] Uyku ekranı (`SaverActivity`, `SaverExtras`, `SaverWords`, `PageSaver`)
+- [ ] Sinema Gecesi, Hafta Sonu, Afiş Duvarı, Düello, Sahne, Resmini seç, Platformda bu ay, Eklentiler, Kurulum, Ana ekran rehberi, SafeActivity, `AppsActivity`, uygulama değiştirici
+- [ ] CLAUDE.md görünüm kuralları, HISTORY, bütün testler, yayın, kullanıcıya kısa anlatım
 
 Çizim: `LEXIA_LIST=pick.json … --tests '*HomeShotsTest'` → `app/build/shots/ana-*.png`.
 

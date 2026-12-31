@@ -54,23 +54,23 @@ class PersonActivity : Activity() {
     private lateinit var ui: Ui
     private val tr = Locale("tr", "TR")
     private lateinit var grid: LinearLayout
-    private lateinit var label: TextView
+    private lateinit var label: LinearLayout
     /** The rows under the first two, built once the page stands. */
     private lateinit var later: LaterCards
     private val playback by lazy { MediaPlaybackStore(this) }
     /** The picture of their best-known work, behind the page. */
     private lateinit var back: ImageView
+    private lateinit var shade: Shade
     /** How much of the picture behind has come (0 to 1), and how much of it the rows over it leave. */
     private var came = 0f
     private var left = 1f
     private lateinit var photo: FrameLayout
-    private var name_: TextView? = null
     /** Their initials in the photo's place, until the photo comes (or for good, when there is none). */
     private var initials: TextView? = null
     /** Films watched to the end (İzlediklerim) and titles marked "İzledim"; a series only when all of it is watched ([WatchMarks.State.over]). */
     private var watched: Set<String> = emptySet()
 
-    private lateinit var followBtn: TextView
+    private lateinit var followBtn: LinearLayout
     /** "Birlikte yaptıkları": their other work with the people of the film they were opened from. */
     private lateinit var together: LinearLayout
 
@@ -82,17 +82,19 @@ class PersonActivity : Activity() {
         val m = ui.match
         val w = ui.wrap
         val frame = FrameLayout(this)
-        frame.background = ui.gradient(GradientDrawable.Orientation.TL_BR, Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK)
+        frame.background = android.graphics.drawable.ColorDrawable(C.BG)
         val screenH = resources.displayMetrics.heightPixels
-        // Behind, as on the film page: the picture of their best-known work, dark on the left where the
-        // words are and falling softly to black under the first screen. It dims as the page goes down.
+        // Behind, as on the film page: the picture of their best-known work at the top right, melting into the page's
+        // ground on the left, where the words are, and under the first screen. It dims as the page goes down.
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP
         back.alpha = 0f
+        HomeLook.scene(back)
         Fx.grade(back)
         frame.addView(back, ui.fl(m, m))
-        // With the cinema screen's edge, as on the film page.
-        frame.addView(Shade(this, Shades.PERSON), ui.fl(m, m))
+        shade = Shade(this, Shades.HOME)
+        shade.set(Shades.BRIGHT, 0f)
+        frame.addView(shade, ui.fl(m, m))
         val scroll = RowPage(this, ui.u(60), pair = true)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
@@ -102,7 +104,7 @@ class PersonActivity : Activity() {
         page.clipChildren = false
         page.clipToPadding = false
         // The room under it lets the last row stand at the top as the others do (RowPage).
-        page.setPadding(ui.u(110), 0, ui.u(110), ui.u(620))
+        page.setPadding(ui.u(TopMenu.SIDE), 0, ui.u(TopMenu.SIDE), ui.u(620))
         scroll.addView(page)
         frame.addView(scroll, ui.fl(m, m))
         Hall(scroll, page)
@@ -122,24 +124,21 @@ class PersonActivity : Activity() {
         val info = ui.vbox()
         info.clipChildren = false
         info.clipToPadding = false
-        info.addView(ui.label(if (directing) "YÖNETMEN" else "OYUNCU"))
-        val title = ui.text(name, 72, C.TEXT, 800)
-        title.letterSpacing = -0.025f
+        info.addView(HomeLook.eyebrow(ui, if (directing) "YÖNETMEN" else "OYUNCU"))
+        val title = ui.text(name, 84, C.TEXT, 800)
+        title.letterSpacing = -0.045f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         title.setLineSpacing(0f, 0.92f)
         title.setShadowLayer(ui.uf(30), 0f, ui.uf(4), Color.argb(130, 0, 0, 0))
-        // The cinema letter from the start: no jump to it when their film's picture comes.
-        HomeLook.tintTitle(title, 0)
-        name_ = title
         info.addView(title, ui.ll(w, w, top = 12))
-        val facts = ui.text(if (directing) "Yönetmen" else "Oyuncu", 22, C.TEXT2, 500)
+        val facts = ui.text(if (directing) "Yönetmen" else "Oyuncu", 21, C.TEXT, 700)
         facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         info.addView(facts, ui.ll(w, w, top = 20))
-        val bio = ui.text("Hazırlanıyor…", 22, C.TEXT, 400)
+        val bio = ui.text("Hazırlanıyor…", 22, C.TEXT, 500)
         bio.maxLines = 4
         bio.ellipsize = TextUtils.TruncateAt.END
-        bio.maxWidth = ui.u(900)
+        bio.maxWidth = ui.u(820)
         bio.setLineSpacing(0f, 1.38f)
         // Plain words over the shade; chosen, the white plate with dark text (OK opens it all).
         val pad = ui.u(20)
@@ -164,9 +163,9 @@ class PersonActivity : Activity() {
         }
         info.addView(bio, ui.ll(w, w, left = -20, top = 22 - 12))
         // Takip et: their new work comes to the home screen ("Takip ettiklerin"); shown once TMDB knows who it is.
-        followBtn = ui.iconPill("Takip et", R.drawable.ic_plus, 54, 20)
+        followBtn = HomeLook.round(ui, this, "Takip et", R.drawable.ic_plus) { 0 }
         followBtn.visibility = View.GONE
-        info.addView(followBtn, ui.ll(w, ui.u(54), top = 18))
+        info.addView(followBtn, ui.ll(w, w, top = 18))
         head.addView(info, ui.ll(0, w, weight = 1f, right = 60))
         val photo = FrameLayout(this)
         photo.background = ui.round(C.CARD, D.CARD)
@@ -175,7 +174,6 @@ class PersonActivity : Activity() {
         this.photo = photo
         // Until (or when there is no) photo: their initials, large and quiet, not an empty grey card.
         val initials = ui.text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase(tr) }, 72, C.TEXT3, 700)
-        initials.typeface = ui.cinemaFont()
         initials.gravity = Gravity.CENTER
         photo.addView(initials, ui.fl(m, m))
         val img = ImageView(this)
@@ -189,8 +187,9 @@ class PersonActivity : Activity() {
         together.clipChildren = false
         together.clipToPadding = false
         page.addView(together, ui.ll(m, w))
-        label = ui.label("FİLMLERİ VE DİZİLERİ")
-        page.addView(label, ui.ll(w, w, top = 40, bottom = 18))
+        label = ui.vbox()
+        label.addView(ui.headed("Filmleri ve dizileri", ""))
+        page.addView(label, ui.ll(w, w, top = 34, bottom = 20))
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
@@ -251,10 +250,7 @@ class PersonActivity : Activity() {
                 facts.text = factsOf(person, directing)
                 val who = Follow.Person(person.optInt("id"), person.optString("name").ifBlank { name }, directing)
                 if (who.id > 0) {
-                    fun mark(on: Boolean) {
-                        followBtn.text = if (on) "Takipte" else "Takip et"
-                        ui.setPillIcon(followBtn, if (on) R.drawable.ic_check else R.drawable.ic_plus)
-                    }
+                    fun mark(on: Boolean) = HomeLook.relabel(followBtn, if (on) "Takipte" else "Takip et", if (on) R.drawable.ic_check else R.drawable.ic_plus, on)
                     mark(Follow.follows(this, who.id))
                     followBtn.setOnClickListener {
                         val on = Follow.toggle(this, who)
@@ -290,8 +286,8 @@ class PersonActivity : Activity() {
             }
             val c = bmp?.let { Fx.accent(it) } ?: 0
             if (c == 0) return@load
-            name_?.let { HomeLook.tintTitle(it, c) }
-            HomeLook.glow(photo, c)
+            shade.tone(Shades.WASH, c)
+            shade.to(Shades.WASH, 1f, 700)
         }
     }
 
@@ -332,10 +328,10 @@ class PersonActivity : Activity() {
     /** One row for each: "BİRLİKTE YAPTIKLARI · Christopher Nolan". */
     private fun showTogether(shared: List<Pair<TmdbDiscover.Partner, List<Pick>>>, best: List<Pick>) {
         together.removeAllViews()
-        val rows = (if (best.isEmpty()) emptyList() else listOf("SANA EN UYGUN" to best)) +
-            shared.map { (who, films) -> "BİRLİKTE YAPTIKLARI  ·  ${who.name}" to films }
-        for ((name, films) in rows) {
-            together.addView(ui.label(name), ui.ll(ui.wrap, ui.wrap, top = 40, bottom = 18))
+        val rows = (if (best.isEmpty()) emptyList() else listOf(Triple("Sana en uygun", "", best))) +
+            shared.map { (who, films) -> Triple("Birlikte yaptıkları", who.name, films) }
+        for ((name, under, films) in rows) {
+            together.addView(ui.headed(name, under), ui.ll(ui.wrap, ui.wrap, top = 34, bottom = 20))
             val row = ui.posterRow()
             row.clipChildren = false
             row.clipToPadding = false
@@ -352,7 +348,7 @@ class PersonActivity : Activity() {
         }
         // How many of them the viewer has watched to the end (the posters carry "İzledin").
         val seen = works.count { it.key in watched || WatchMarks.of(playback, it)?.over == true }
-        if (seen > 0) label.text = "FİLMLERİ VE DİZİLERİ  ·  $seen TANESİNİ İZLEDİN"
+        if (seen > 0) { label.removeAllViews(); label.addView(ui.headed("Filmleri ve dizileri", "$seen tanesini izledin")) }
         val cols = 7
         var row: LinearLayout? = null
         var first: View? = null
@@ -374,8 +370,8 @@ class PersonActivity : Activity() {
     }
 
     private fun card(p: Pick): View {
-        // Seven of them from the words' edge to the photo's (they ended 140 short of it until 25 Aralık).
-        val cw = 220
+        // Seven of them from edge to edge.
+        val cw = 234
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -392,24 +388,24 @@ class PersonActivity : Activity() {
         WatchMarks.dress(ui, poster, p, playback, watched)
         val fx = Fx.decorate(ui, poster, D.CARD)
         // The whole name on two lines, not sliding (TV, 16 Aralık).
-        val title = ui.text(p.title, 19, C.TEXT2, 500)
+        val title = ui.text(p.title, 20, C.TEXT, 800)
+        title.letterSpacing = -0.02f
         title.maxLines = 2
         title.ellipsize = TextUtils.TruncateAt.END
         val score = TmdbDiscover.score["${p.kind}:${p.id}"]
         val sub = ui.text(listOfNotNull(p.year.takeIf { it.isNotBlank() }, if (p.isSeries) "Dizi" else null,
-            score?.takeIf { it > 0 }?.let { String.format(tr, "TMDB %.1f", it) }).joinToString("  ·  "), 16, C.TEXT3, 500)
+            score?.takeIf { it > 0 }?.let { String.format(tr, "TMDB %.1f", it) }).joinToString("  ·  "), 17, C.TEXT2, 600)
         sub.maxLines = 1
         poster.setOnFocusChangeListener { _, f ->
-            ui.lift(poster, f, 1.08f, 30)
+            ui.lift(poster, f, D.GROW_CARD, 30)
             fx(f)
-            title.setTextColor(if (f) C.TEXT else C.TEXT2)
         }
         poster.setTag(R.id.lexia_pick, p)
         poster.setOnClickListener { DetailActivity.grow(this, p, poster, DetailActivity.rowAround(poster)) }
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
         col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
         col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
-        col.layoutParams = ui.ll(ui.u(cw), ui.wrap, right = 26)
+        col.layoutParams = ui.ll(ui.u(cw), ui.wrap, right = 19)
         col.tag = poster
         return col
     }

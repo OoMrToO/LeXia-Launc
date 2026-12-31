@@ -318,6 +318,8 @@ internal object Shades {
     const val BRIGHT = 4
     /** The focused app's or the film's own colour, a hint from the corner. */
     const val WASH = 5
+    /** Behind the menu's words, on a bright sky. */
+    const val SKY = 6
     /** The page's own ground, which the picture melts into. */
     private val ground = Color.rgb(0x0B, 0x0C, 0x0E)
     val HOME: List<Shade.Part> = listOf(
@@ -339,17 +341,6 @@ internal object Shades {
     const val SAVER_FOOT = 1
     val SAVER: List<Shade.Part> = listOf(HOME[EDGE], HOME[FOOT])
 
-    /** The film page: its opening card is dark on the right, the page itself on the left. */
-    val FILM_PAGE = 1..3
-    val FILM_WASH = 4
-    val FILM_CARD = 5..6
-    const val FILM_BRIGHT = 7
-    val FILM: List<Shade.Part> = listOf(
-        edge, left, Shade.Side(Shade.From.TOP, 0.22f, 110, 0), fall,
-        Shade.Slant(true, 95, 35, 0),
-        words, Shade.Side(Shade.From.BOTTOM, 0.3f, 150, 0), wordsBright()
-    )
-
     /**
      * Under the trailer page's controls, over the lower [TRAILER_HIGH] of the screen: a foot for the bar and
      * the times, and with the options up ([TRAILER_WORDS]) as far as their words reach, deepest on the left
@@ -366,7 +357,6 @@ internal object Shades {
 
     /** The screen's edge alone. */
     val PLAIN: List<Shade.Part> = listOf(edge)
-    val PERSON: List<Shade.Part> = listOf(edge, left, fall)
     val NIGHT: List<Shade.Part> = listOf(edge, left, Shade.Side(Shade.From.BOTTOM, 560 / HIGH, 255, 200, 70, 0))
     val LIBRARY: List<Shade.Part> = listOf(
         edge, words, Shade.Side(Shade.From.BOTTOM, 640 / HIGH, 245, 170, 0), Shade.Side(Shade.From.TOP, 300 / HIGH, 190, 0),

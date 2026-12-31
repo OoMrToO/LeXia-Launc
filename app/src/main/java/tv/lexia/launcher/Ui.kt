@@ -346,6 +346,18 @@ class Ui(private val ctx: Context) {
         it.ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
+    /** A [heading] with a quiet word beside it, on the same line: "Oyuncular. Yönetmen: Greta Gerwig". */
+    fun headed(s: String, beside: String, size: Number = 44): LinearLayout {
+        val row = hbox()
+        row.addView(heading(s, size))
+        val t = text(beside, size.toFloat() * 0.46f, C.TEXT2, 600)
+        t.maxLines = 1
+        t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.maxWidth = u(900)
+        if (beside.isNotEmpty()) row.addView(t, ll(wrap, wrap, left = 18))
+        return row
+    }
+
     /** Small spaced capitals over a row or section: "BU HAFTANIN TOP 10 FİLMİ". */
     fun label(s: String, color: Int = C.TEXT2): TextView {
         val t = text(s, 17, color, 600)

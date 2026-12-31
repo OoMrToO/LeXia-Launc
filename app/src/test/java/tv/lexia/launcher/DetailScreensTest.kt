@@ -82,10 +82,10 @@ class DetailScreensTest {
     }
 
     /**
-     * The opening card (İzle · Fragman · Detaylar) of a film opened from a row: ▶ on İzle goes to
-     * Fragman (it went to the row's next film), ◀ on İzle and ▶ on Detaylar still turn the row.
+     * The buttons of a film opened from a row: ▶ on İzle goes to Fragman (it went to the row's next film), then along
+     * the others, each saying its name under the remote; ◀ on İzle and ▶ on the last still turn the row.
      */
-    @Test fun openingCardSideKeys() {
+    @Test fun theButtonsSideKeys() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         fun film(name: String, id: Int) = Pick(
             title = name, meta = "", overview = "Bir hikâye.", backdrop = "/b$id.jpg", reason = "", trailer = "aBcDeFgHiJk", logo = "",
@@ -125,10 +125,12 @@ class DetailScreensTest {
             check(!a.isFinishing) { "▶ on İzle left for the row's next film" }
             check(a.window.decorView.findFocus() === button(a, "Fragman")) { "▶ on İzle went to ${a.window.decorView.findFocus()}" }
             press(a, right)
-            check(!a.isFinishing && a.window.decorView.findFocus() === button(a, "Detaylar")) { "▶ on Fragman went to ${a.window.decorView.findFocus()}" }
+            for (name in listOf("Listeme ekle", "Beğendim", "İzledim", "Bu akşam", "Bana önerme", "Resmini seç")) {
+                check(!a.isFinishing && a.window.decorView.findFocus() === button(a, name)) { "$name: ▶ went to ${a.window.decorView.findFocus()}" }
+                press(a, right)
+            }
             // Past the last button: the row's next film, as before.
-            press(a, right)
-            check(a.isFinishing) { "▶ on Detaylar did not turn the row" }
+            check(a.isFinishing) { "▶ on the last button did not turn the row" }
         }
         launch { a ->
             button(a, "İzle").requestFocus()

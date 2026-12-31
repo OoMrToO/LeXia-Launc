@@ -613,7 +613,7 @@ class MainActivity : Activity(), Leave.Page {
         val heroLp = ui.fl(ui.u(960), ui.u(556), Gravity.TOP or Gravity.START)
         heroLp.topMargin = ui.u(130)
         first.addView(heroBlock(), heroLp)
-        strip = HomeStrip(this, ui, show = ::showFilm, open = { i -> picks.getOrNull(i)?.let { openDetail(it, null, null, full = true) } }) { held ->
+        strip = HomeStrip(this, ui, show = ::showFilm, open = { i -> picks.getOrNull(i)?.let { openDetail(it, null, null) } }) { held ->
             heroHeld = held
             if (held) { progressAnim?.cancel(); progressFill?.scaleX = 1f }
             schedule()
@@ -1098,7 +1098,7 @@ class MainActivity : Activity(), Leave.Page {
         listBtn = ui.pill("+   Listeme ekle", 64, 23)
         listBtn.setOnClickListener { toggleList() }
         val infoBtn = ui.pill("Detaylar", 64, 23)
-        infoBtn.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null, full = true) } }
+        infoBtn.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null) } }
         val nextBtn = ui.pill("Sonraki", 64, 23)
         nextBtn.setOnClickListener { next() }
         // On screen: İzle in LeXia's lime, then Fragman, Detaylar and Listem's mark as glass capsules (HomeLook).
@@ -1108,7 +1108,7 @@ class MainActivity : Activity(), Leave.Page {
         heroTrailerRound = HomeLook.round(ui, this, "Fragman", R.drawable.ic_film) { filmColor() }
         heroTrailerRound.setOnClickListener { picks.getOrNull(pickIndex)?.let { trailer(it) } }
         val infoRound = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { filmColor() }
-        infoRound.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null, full = true) } }
+        infoRound.setOnClickListener { picks.getOrNull(pickIndex)?.let { openDetail(it, null, null) } }
         heroList = HomeLook.round(ui, this, "Listeme ekle", R.drawable.ic_bookmark) { filmColor() }
         HomeLook.markOnly(ui, heroList)
         heroList.setOnClickListener { toggleList() }
@@ -1714,13 +1714,13 @@ class MainActivity : Activity(), Leave.Page {
     }
 
     /** Opens a film page: the card's picture grows and turns into it ([Passage]); from a button, the film's scene stays. */
-    private fun openDetail(p: Pick, from: View?, img: ImageView?, full: Boolean = false) {
+    private fun openDetail(p: Pick, from: View?, img: ImageView?) {
         idleOff()
         // Which row it came from, for Ayarlar › Satırlar ("30 günde 5 kez"); the home never reorders itself.
         if (level > 0) prefs.rowOrder.getOrNull(level - 1)?.let { Taste.rowUsed(this, it) }
         // The row it was opened from: ◀ ▶ on the film page go along it.
         val row = DetailActivity.rowAround(from)
-        Passage.open(this, p, from, img?.drawable, row, full)
+        Passage.open(this, p, from, img?.drawable, row)
     }
 
     // ---------- Bell: notices ----------
@@ -2820,7 +2820,7 @@ class MainActivity : Activity(), Leave.Page {
         if (plan != null && !ahead && prefs.movieNightShown != plan.at && now < plan.at + 2 * 3600_000L) {
             if (idle) exitIdle()
             closeMenu(false)
-            MovieNight.card(this, ui, plan) { openDetail(it, null, null, full = true) }
+            MovieNight.card(this, ui, plan) { openDetail(it, null, null) }
             refreshReminder()
         } else if (!ahead && remindPill.tag == "night") {
             refreshReminder()
@@ -3858,7 +3858,7 @@ class MainActivity : Activity(), Leave.Page {
             showMenu(
                 p.title,
                 listOf(
-                    "Detaylar" to { closeMenu(false); openDetail(p, card, img, full = true) },
+                    "Detaylar" to { closeMenu(false); openDetail(p, card, img) },
                     "Öne çıkar" to { closeMenu(false); feature(p) },
                     (if (next) "Sıradakinden çıkar" else "Sıradaki yap") to {
                         closeMenu(false)
@@ -6157,7 +6157,7 @@ class MainActivity : Activity(), Leave.Page {
     private fun playHero(p: Pick) {
         when {
             p.key == resumeKey -> resume(p)
-            Cinemas.only(this, p) -> openDetail(p, null, null, full = true)
+            Cinemas.only(this, p) -> openDetail(p, null, null)
             else -> MediaSourcePickerActivity.open(this, p)
         }
     }

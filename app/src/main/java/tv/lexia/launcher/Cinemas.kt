@@ -59,6 +59,6 @@ object Cinemas {
 
     /** The button pressed: the sources; for what is not to be watched at home yet, the film's page (it looks for them, and reminds). */
     fun play(a: Activity, p: Pick) {
-        if (only(a, p)) Passage.open(a, p, full = true) else MediaSourcePickerActivity.open(a, p)
+        if (only(a, p)) Passage.open(a, p) else MediaSourcePickerActivity.open(a, p)
     }
 }

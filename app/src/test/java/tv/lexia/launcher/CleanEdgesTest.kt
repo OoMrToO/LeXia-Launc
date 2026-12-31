@@ -188,8 +188,8 @@ class CleanEdgesTest {
 
     /** A shade that ends at once instead of softly drew a line through a sky, where its slope changed. */
     @Test fun perdelerIzBirakmaz() {
-        val all = mapOf("HOME" to Shades.HOME, "FILM" to Shades.FILM, "LIBRARY" to Shades.LIBRARY, "WEEKEND" to Shades.WEEKEND, "CALENDAR" to Shades.CALENDAR,
-            "PLATFORMS" to Shades.PLATFORMS, "PERSON" to Shades.PERSON, "NIGHT" to Shades.NIGHT, "TRAILER" to Shades.TRAILER)
+        val all = mapOf("HOME" to Shades.HOME, "LIBRARY" to Shades.LIBRARY, "WEEKEND" to Shades.WEEKEND, "CALENDAR" to Shades.CALENDAR,
+            "PLATFORMS" to Shades.PLATFORMS, "NIGHT" to Shades.NIGHT, "TRAILER" to Shades.TRAILER)
         val hard = ArrayList<String>()
         for ((page, parts) in all) parts.forEachIndexed { i, p ->
             fun look(line: FloatArray) {

@@ -169,7 +169,7 @@ class CinemasTest {
             val i = android.content.Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString())
             val ctl = Robolectric.buildActivity(DetailActivity::class.java, i).create().start().postCreate(null).resume().visible()
             repeat(40) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
-            then(ctl.get(), held(ctl.get(), "introPlay") as TextView)
+            then(ctl.get(), held(ctl.get(), "playBtn") as TextView)
             ctl.get().finish()
         }
         val p = film(61)

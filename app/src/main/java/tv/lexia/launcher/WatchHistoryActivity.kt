@@ -144,7 +144,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         heroPlay = HomeLook.play(ui, this, "İzle") { tint }
         heroPlay.setOnClickListener { heroFor?.let { heroWatch(it) } }
         heroInfo = HomeLook.round(ui, this, "Detaylar", R.drawable.ic_info) { tint }
-        heroInfo.setOnClickListener { heroFor?.let { Passage.open(this, it.pick, full = true) } }
+        heroInfo.setOnClickListener { heroFor?.let { Passage.open(this, it.pick) } }
         heroMore = HomeLook.round(ui, this, "Seçenekler", R.drawable.ic_list) { tint }
         heroMore.setOnClickListener { heroPoster?.performLongClick() }
         buttons.addView(heroPlay, ui.ll(w, ui.u(76), right = 14))
