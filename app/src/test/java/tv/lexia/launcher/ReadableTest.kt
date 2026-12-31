@@ -97,7 +97,11 @@ class ReadableTest {
         looked++
         val before = found.size
         val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // Drawn by software (the TV does not), a row's cut moves along with its scrolling and hides half of the row.
+        val cut = views(root).filterIsInstance<GlideRow>().map { it to it.clipBounds }
+        cut.forEach { it.first.clipBounds = null }
         root.draw(Canvas(picture))
+        cut.forEach { it.first.clipBounds = it.second }
         val on = root.findFocus()?.let { f -> views(f).filterIsInstance<TextView>().firstOrNull { it.text.isNotBlank() }?.text }
         val opening = root.findFocus()?.takeIf { it.getTag(R.id.lexia_pick) is Pick }
         for (t in views(words(root)).filterIsInstance<TextView>()) {
@@ -108,8 +112,6 @@ class ReadableTest {
             val seen = Rect()
             if (!t.getGlobalVisibleRect(seen) || seen.width() < 12 || seen.height() < 12) continue
             if (fading(t)) continue
-            // A card that still leans as the remote comes to it: this drawing (not the TV's) cuts such ones off.
-            if (generateSequence(t as View) { it.parent as? View }.any { it.rotationX != 0f || it.rotationY != 0f }) continue
             // The poster under the remote opens over its own card ([OpenPoster]).
             if (opening != null && generateSequence(t.parent) { it.parent }.any { it === opening }) continue
             // Only half on the screen: scrolled away.
