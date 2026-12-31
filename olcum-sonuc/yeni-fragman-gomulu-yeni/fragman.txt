@@ -1,0 +1,21 @@
+   0.0 webview ['versionName=113.0.5672.136'] fragman-gomulu-yeni
+  11.8 ilk hareket - |  | çözücü 1
+  13.5 ilk hareket 26.4 |  | çözücü 1
+  16.0 ilk hareket 0.0 |  | çözücü 1
+  21.3 ilk hareket 0.0 |  | çözücü 1
+  26.2 ilk hareket 62.1 |  | çözücü 1
+  31.4 ilk hareket 4.7 | WebView{5ef246b V.EDHVC.. | çözücü 1
+  36.2 ilk hareket 4.6 | WebView{5ef246b V.EDHVC.. | çözücü 1
+  41.4 ilk hareket 4.5 | WebView{5ef246b V.EDHVC.. | çözücü 1
+  46.8 ilk hareket 3.7 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  51.4 ilk hareket 62.1 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  60.5 satir hareket - | WebView{5ef246b I.EDHVC.. | çözücü 1
+  65.9 satir hareket 92.9 | WebView{5ef246b V.EDHVC.. | çözücü 1
+  73.8 vitrin hareket - | WebView{5ef246b V.EDHVC.. | çözücü 1
+  78.4 vitrin hareket 2.9 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  83.2 vitrin hareket 2.6 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  88.9 vitrin hareket 79.3 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  93.8 vitrin hareket 32.5 | WebView{5ef246b I.EDHVC.. | çözücü 1
+  98.8 vitrin hareket 18.7 | WebView{5ef246b I.EDHVC.. | çözücü 1
+ 103.4 vitrin hareket 7.8 | WebView{5ef246b I.EDHVC.. | çözücü 1
+ 107.6 vitrin hareket 81.0 | WebView{5ef246b V.EDHVC.. | çözücü 1
