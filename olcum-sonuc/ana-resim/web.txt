@@ -1,0 +1,13 @@
+    versionName=83.0.4103.106
+w1a WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w1b WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w1c WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w2a WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w2b WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w2c WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w3a WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w3b WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w3c WebView{f67bcf9 I.EDHVC.. ........ 0,0-1920,1080}  çözücü: 0
+w4a  çözücü: 0
+w4b  çözücü: 0
+w4c  çözücü: 0
