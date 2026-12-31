@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: python3 scripts/episode_trailers.py --yeni
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
@@ -39,6 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: mkdir -p "$RUNNER_TEMP/before" && cp pick.json platform_seen.json "$RUNNER_TEMP/before/"
       - run: python3 scripts/pick.py
         env:

@@ -26,6 +26,8 @@ jobs:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY || secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate settings keys
         run: python3 scripts/check_prefs.py
       # Slow work where a page opens or is left makes the TV stutter (14 Aralık).
@@ -44,7 +46,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: 8.13
       # The providers' own script engine, run for real by LeXiaPluginGuardTest (without it those tests are left out).

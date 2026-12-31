@@ -37,6 +37,8 @@ jobs:
       LEXIA_CERT_SHA256: 0ea616ba328d94c37477710d5d3fc600db9de3708a6f10b5ce57bdb28074b7ce
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Secrets
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -109,7 +111,7 @@ jobs:
           test -n "$HOST"
           echo "LEXIA_SITE=https://$HOST" >> "$GITHUB_ENV"
           echo "Site: https://$HOST"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: 8.13
       # One APK at a time: shrinking both together (R8) ran the 7 GB machine out of memory (#57, #58).
@@ -162,7 +164,7 @@ jobs:
           path: app/build/outputs/mapping/fullRelease/mapping.txt
           if-no-files-found: warn
           retention-days: 3
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: latest
           name: Son sürüm

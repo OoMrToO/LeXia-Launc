@@ -15,19 +15,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # As in build.yml: each secret is given only to the step that uses it. Wrangler (npm) and the actions do not see the rest.
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PROJECT: lexia-tv
       WRANGLER: wrangler@3.99.0
-      DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
-      GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+      HAS_COPY: ${{ secrets.DIST_TOKEN != '' }}
       DIST_REPO: exxsss/Lxialnch
       DIST_BRANCH: qe46fjffumnk
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -87,6 +86,10 @@ jobs:
             fi
           done
       - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
         run: |
           npx -y $WRANGLER pages project create $PROJECT --production-branch main 2>/dev/null || true
           # The Gemini key lives only here, as the site's own secret: the TV asks /ai (functions/ai.js).
@@ -100,7 +103,9 @@ jobs:
       # repository, on its own branch (an unguessable name) (its "main" belongs to the first LeXia): one commit, replaced
       # each time. Skipped while the DIST_TOKEN secret is missing.
       - name: Copy for TVs that cannot open pages.dev
-        if: env.DIST_TOKEN != ''
+        if: env.HAS_COPY == 'true'
+        env:
+          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
           set -e
           # A pasted secret often carries a space or line break; git rejects the URL then.
@@ -122,6 +127,9 @@ jobs:
           curl -sS -o /dev/null -w "kopya version.txt %{http_code}\n" "https://raw.githubusercontent.com/${DIST_REPO}/${DIST_BRANCH}/version.txt" || true
       # Checks from outside that a TV can get the files (address, status, size).
       - name: Check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           HOST=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT" |
