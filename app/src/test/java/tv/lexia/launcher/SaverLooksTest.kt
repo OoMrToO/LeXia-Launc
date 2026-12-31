@@ -357,18 +357,20 @@ class SaverLooksTest {
      *  comes again and goes again, and the trailer goes on; without a trailer it wakes as any key does. */
     @Test fun theInfoKeyBringsTheFilmsLineOverTheTrailer() = over(films(3), { scene(40 + 40 * it) }) { root ->
         assertTrue(until(4_000) { names[0] in said(root) })
+        // Frame by frame: in one leap an animation does not get on here.
+        fun step(ms: Long) { for (t in 0 until ms step 50) { pass(50); Thread.sleep(1) } }
         fun of(n: String) = SaverActivity::class.java.getDeclaredField(n).apply { isAccessible = true }
         val line = of("nowTag").get(page) as SaverNowTag
         line.prepare(films(1)[0])
         of("trailerShowing").setBoolean(page, true)
-        press(KeyEvent.KEYCODE_INFO); pass(1_000)
-        assertTrue("it stands", line.isShown && line.alpha > 0.95f)
-        press(KeyEvent.KEYCODE_INFO); pass(1_000)
-        assertFalse("it went", line.isShown)
-        press(KeyEvent.KEYCODE_INFO); pass(1_000)
-        assertTrue("it stands again", line.isShown)
-        pass(SaverNowTag.STAY_MS + 1_500)
-        assertFalse("it goes by itself", line.isShown)
+        press(KeyEvent.KEYCODE_INFO); step(1_000)
+        assertTrue("it stands: ${seen(line)} görünür=${line.visibility} alpha=${line.alpha} film=${said(root)} bitti=${page!!.isFinishing}", seen(line) > 0.95f)
+        press(KeyEvent.KEYCODE_INFO); step(1_000)
+        assertEquals("it went", 0f, seen(line))
+        press(KeyEvent.KEYCODE_INFO); step(1_000)
+        assertTrue("it stands again", seen(line) > 0.95f)
+        step(SaverNowTag.STAY_MS + 1_500)
+        assertEquals("it goes by itself", 0f, seen(line))
         assertFalse("the screensaver goes on", page!!.isFinishing)
         of("trailerShowing").setBoolean(page, false)
         press(KeyEvent.KEYCODE_INFO)
