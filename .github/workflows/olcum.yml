@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        dal: [ana, yeni]
+        dal: [yeni]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +29,8 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.13 }
+      # Yalnız bu geçici derlemede: sanal Android'in kendi işlemcisi (yayındaki sürüm değişmez).
+      - run: sed -i 's/listOf("armeabi-v7a")/listOf("x86", "x86_64")/' app/build.gradle.kts && grep -n abiFilters app/build.gradle.kts
       - run: gradle --no-daemon -q :app:assembleFullDebug
       - run: cp $(find app/build/outputs/apk -name '*.apk' | head -1) app.apk && ls -la app.apk
       - uses: actions/upload-artifact@v4
@@ -40,9 +42,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kip: [islemci, resim]
+        api: [30, 34]
     env:
-      KIP: ${{ matrix.kip }}
+      KIP: fragman${{ matrix.api }}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
@@ -54,9 +56,9 @@ jobs:
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: ${{ matrix.api }}
           target: google_apis
-          arch: x86
+          arch: ${{ matrix.api == 30 && 'x86' || 'x86_64' }}
           profile: tv_1080p
           cores: 4
           ram-size: 2048M
@@ -64,15 +66,13 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
-          script: bash scripts/olcum/ikisi.sh
+          script: cp apk/apk-yeni/app.apk app.apk && bash scripts/olcum/fragman.sh
       - name: Results
         if: always()
         run: |
           pip install -q pillow || true
           git pull -q --rebase origin "$GITHUB_REF_NAME" || true
-          for DAL in ana yeni; do
-            [ -d out-$DAL ] || continue
-            rm -rf out; mv out-$DAL out
+          for DAL in yeni; do
             python3 scripts/olcum/iz.py || true
             S=olcum-sonuc/$DAL-$KIP; rm -rf $S; mkdir -p $S
             cp out/*.txt $S/ || true

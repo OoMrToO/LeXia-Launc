@@ -55,6 +55,7 @@ film() { for _ in 1 2 3; do key $OK 3; key $BACK 2.5; key $RIGHT 0.6; done; }
 kes() { keys 6 $DOWN 0.45; keys 6 $RIGHT 0.35; keys 6 $UP 0.45; }
 bos() { sleep 5; }
 
+[ "$KIP" = kur ] && exit 0
 web() { echo "$1 $(adb shell dumpsys activity top | grep -o 'WebView{[^}]*}' | tr '\n' ' ') çözücü: $(adb shell dumpsys media.resource_manager | grep -c 'video-codec')" >> out/web.txt; shot "$1"; }
 if [ "$KIP" = resim ]; then
   # Fragman gerçekten oynuyor mu (dinlenip kalkan oynatıcıda da), arama klavyesi açılıyor mu.
