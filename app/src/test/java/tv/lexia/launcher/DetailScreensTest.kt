@@ -96,10 +96,10 @@ class DetailScreensTest {
         try { DetailActivity.open(app, row[1], row = row) } catch (e: Exception) { }
         fun views(v: android.view.View): List<android.view.View> =
             listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
-        fun button(a: DetailActivity, label: String): android.view.View = views(a.window.decorView).first { v ->
+        fun button(a: DetailActivity, label: String): android.view.View = views(a.window.decorView).filter { v ->
             v.isFocusable && v.isShown && (if (v is android.widget.TextView) v.text.toString() == label
                 else views(v).any { it is android.widget.TextView && it.text.toString() == label })
-        }
+        }.minBy { views(it).size }
         // As the TV's window does: the page sees the key first; unused, the focus moves that way.
         fun press(a: DetailActivity, key: Int) {
             val used = a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
@@ -123,7 +123,7 @@ class DetailScreensTest {
             button(a, "İzle").requestFocus()
             press(a, right)
             check(!a.isFinishing) { "▶ on İzle left for the row's next film" }
-            check(a.window.decorView.findFocus() === button(a, "Fragman")) { "▶ on İzle went to ${a.window.decorView.findFocus()}" }
+            check(a.window.decorView.findFocus() === button(a, "Fragman")) { "▶ on İzle went to ${(a.window.decorView.findFocus() as? android.widget.TextView)?.text}, next ${a.window.decorView.findFocus()?.focusSearch(android.view.View.FOCUS_RIGHT)}, asked ${button(a, "Fragman")}" }
             press(a, right)
             check(!a.isFinishing && a.window.decorView.findFocus() === button(a, "Listeme ekle")) { "▶ on Fragman went to ${a.window.decorView.findFocus()}" }
             press(a, right)

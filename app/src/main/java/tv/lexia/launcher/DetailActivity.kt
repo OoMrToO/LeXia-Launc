@@ -43,7 +43,7 @@ class DetailActivity : Activity(), Leave.Page {
         private val FROST_DIM = Color.argb(178, 11, 12, 14)
         /** How much of the film's light the frost keeps, and the most of it on a bright one (snow, sky, a white room). */
         private const val FROST_KEEP = 0.53f
-        private const val FROST_MOST = 0.25f
+        private const val FROST_MOST = 0.23f
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L

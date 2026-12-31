@@ -105,21 +105,21 @@ class SourceRowsTest {
         }
     }
 
-    /** The page opens on "Senin için en iyi kaynak": its white rim is seen on all four sides. */
+    /** The page opens on the recommended source: its white ring is seen on all four sides. */
     @Test fun theBestSourcesRimIsWhole() = page(5) { p, _ ->
         val card = p.chosen
         val at = IntArray(2).also { card.getLocationOnScreen(it) }
         val w = (card.width * card.scaleX).toInt()
         val h = (card.height * card.scaleY).toInt()
-        assertTrue("the wide card is chosen", w > 1_600)
+        assertTrue("the first card, marked, is chosen", words(card).any { it.text.toString() == "Önerilen" })
         val screen = onScreen(p.a.window.decorView)
         fun white(x: Int, y: Int) = screen.getPixel(x, y).let { minOf(Color.red(it), Color.green(it), Color.blue(it)) > 200 }
         val y = at[1] + h / 2
         val x = at[0] + w / 2
-        assertTrue("left", (at[0] - 2..at[0] + 8).any { white(it, y) })
-        assertTrue("right", (at[0] + w - 8..at[0] + w + 2).any { white(it, y) })
-        assertTrue("above", (at[1] - 2..at[1] + 8).any { white(x, it) })
-        assertTrue("below", (at[1] + h - 8..at[1] + h + 2).any { white(x, it) })
+        assertTrue("left", (at[0] - 14..at[0] - 4).any { white(it, y) })
+        assertTrue("right", (at[0] + w + 4..at[0] + w + 14).any { white(it, y) })
+        assertTrue("above", (at[1] - 14..at[1] - 4).any { white(x, it) })
+        assertTrue("below", (at[1] + h + 4..at[1] + h + 14).any { white(x, it) })
     }
 
     /** While the sources are looked for there is nothing to go to: ▼ does not push the page under its own words. */
@@ -132,10 +132,11 @@ class SourceRowsTest {
         assertEquals(0, p.scroll.scrollY)
     }
 
-    /** On the white plate the site's name, the card's main word, is as dark as on the other chosen buttons. */
-    @Test fun theChosenSourcesNameIsDark() = page(5) { p, press ->
+    /** The chosen card stays dark in its white ring: the site's name on it stays white. */
+    @Test fun theChosenSourcesNameIsRead() = page(5) { p, press ->
         repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
         val name = words(p.chosen).first { it.text.startsWith("Site") }
-        assertEquals("alpha ${Color.alpha(name.currentTextColor)}", C.INK, name.currentTextColor)
+        assertEquals(C.TEXT, name.currentTextColor)
+        assertTrue("its ring", p.chosen.foreground is HomeLook.Ring)
     }
 }
