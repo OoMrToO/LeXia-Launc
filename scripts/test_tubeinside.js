@@ -18,7 +18,7 @@ const answer = (id, o = {}) => ({
   ...o,
 });
 
-function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
+function frame({ path = "/embed/AAAAAAAAAAA", top = false, decodes = /avc1|vp0?9|av01|mp4a|opus/ } = {}) {
   const heard = [], page = [], app = [], timers = [];
   let now = null;
   const video = { currentTime: 0, tracks: [], addTextTrack(kind) {
@@ -49,6 +49,9 @@ function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
     CSSStyleSheet: class { replaceSync(t) { this.text = t; } },
     VTTCue: class { constructor(from, to, text) { this.from = from; this.to = to; this.text = text; } },
     setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; },
+    MediaSource: class { static isTypeSupported(m) { return decodes.test(m); } },
+    HTMLMediaElement: class { canPlayType(m) { return decodes.test(m) ? "probably" : ""; } },
+    navigator: { mediaCapabilities: { decodingInfo: async (q) => ({ supported: decodes.test(q.video.contentType), smooth: true, powerEfficient: true }) } },
   };
   ctx.window = ctx;
   ctx.top = top ? ctx : {};
@@ -56,6 +59,11 @@ function frame({ path = "/embed/AAAAAAAAAAA", top = false } = {}) {
   vm.runInContext(FRAME, ctx);
   return {
     app, page, video, player, classes, document, asked,
+    /** Whether YouTube's player is told that the web engine takes [codec], the three ways it asks. */
+    async takes(codec, type = "video/mp4") {
+      const m = type + '; codecs="' + codec + '"', caps = await ctx.navigator.mediaCapabilities.decodingInfo({ type: "media-source", video: { contentType: m } });
+      return [ctx.MediaSource.isTypeSupported(m), new ctx.HTMLMediaElement().canPlayType(m) !== "", caps.supported];
+    },
     /** What the video has, and the page around it saying how sharp it is to be. */
     has(l) { levels = [...l, "auto"]; },
     wants(q, source = parent) { for (const f of ears) f({ data: "lexia-q|" + q, source }); },
@@ -201,4 +209,19 @@ test("behind a page the picture is let go again after the screensaver held it at
   assert.strictEqual(f.asked.length, 2, "said once");
   f.wants("hd1440");
   assert.deepStrictEqual(f.asked.at(-1), ["hd1440", "hd1440"]);
+});
+
+// 31 Aralık (kullanıcı: "Fragmanlar hala kasıyor açmıyor hızlıca"): held at 1080p, YouTube sent AV1 or VP9, which a web
+// engine may work out on the processor. H.264 is what every TV's picture chip takes, and it has the same 1080p.
+test("YouTube sends the picture the TV's chip takes, not the one the processor works out", async () => {
+  const f = frame();
+  assert.deepStrictEqual(await f.takes("av01.0.08M.08"), [false, false, false]);
+  assert.deepStrictEqual(await f.takes("vp9", "video/webm"), [false, false, false]);
+  assert.deepStrictEqual(await f.takes("vp09.00.50.08", "video/webm"), [false, false, false]);
+  assert.deepStrictEqual(await f.takes("avc1.640028"), [true, true, true]);
+  assert.strictEqual((await f.takes("opus", "audio/webm"))[0], true, "the sound is left as it was");
+});
+
+test("a web engine without H.264 keeps what it has", async () => {
+  assert.deepStrictEqual(await frame({ decodes: /vp0?9|opus/ }).takes("vp9", "video/webm"), [true, true, true]);
 });
