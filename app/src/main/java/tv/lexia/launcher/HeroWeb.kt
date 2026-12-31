@@ -88,6 +88,9 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
 
     /** The page's YouTube player is ready ("r"); until then a new trailer only waits in `want`. */
     private var ready = false
+    /** Nothing plays in it: stopped, or only made ready ([prepare]). */
+    private var idle = false
+    private var resting = false
     private var loadedAt = 0L
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -123,7 +126,10 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
                 val t = raw?.substringBeforeLast('#')
                 when {
                     t == null -> Unit
-                    t == "r" -> ready = true
+                    t == "r" -> {
+                        ready = true
+                        rest()
+                    }
                     t.startsWith("p|") -> onPlaying?.invoke(t.substring(2))
                     t.startsWith("t:") -> {
                         val parts = t.substring(2).split(':')
@@ -147,6 +153,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         }
         stage.addView(w, FrameLayout.LayoutParams(-1, -1))
         view = w
+        resting = false
         return w
     }
 
@@ -192,6 +199,10 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         playing = key
         quality = ""
         coming = false
+        idle = false
+        // Before anything is asked of it.
+        if (resting) w.onResume()
+        resting = false
         w.animate().cancel()
         w.alpha = 0f
         fit(w, stage, if (height > 0) 1f else shrink)
@@ -216,6 +227,7 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
     fun prepare() {
         if (loaded || System.currentTimeMillis() < restUntil) return
         val w = ensure() ?: return
+        idle = true
         w.alpha = 0f
         load(w, "null", false, "")
         stage.removeCallbacks(idleRelease)
@@ -266,9 +278,26 @@ internal class HeroWeb(private val activity: Activity, private var stage: FrameL
         onLine = null
         unwatch()
         w.evaluateJavascript("halt()", null)
+        idle = true
         w.animate().cancel()
-        if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { w.visibility = View.INVISIBLE }.start()
-        else w.visibility = View.INVISIBLE
+        if (w.alpha > 0f) w.animate().alpha(0f).setDuration(600).withEndAction { hide(w) }.start()
+        else hide(w)
+    }
+
+    private fun hide(w: WebView) {
+        w.visibility = View.INVISIBLE
+        rest()
+    }
+
+    /**
+     * Out of sight, it does no work at all until the next [play]. Hidden alone, Android's web view goes on as if it were
+     * seen: its page kept a tenth to a fifth of the main thread, on every frame, for the 45 seconds it waits here, just
+     * while the remote went through the rows (31 Aralık, "Çok kasıyor"). Not before YouTube's player is there: it loads.
+     */
+    private fun rest() {
+        if (!idle || !ready || resting) return
+        resting = true
+        view?.onPause()
     }
 
     fun release() {
