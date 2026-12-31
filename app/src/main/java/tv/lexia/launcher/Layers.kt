@@ -68,22 +68,35 @@ internal class Layers(ctx: Context) : FrameLayout(ctx) {
         return -1
     }
 
-    /** [v] stands in front of everything under it: nothing of that can be seen. */
+    /** [v] stands in front of everything under it: nothing of that can be seen. Asked before every frame: the cheap questions first. */
     private fun covers(v: View): Boolean {
-        if (v.visibility != View.VISIBLE || v.alpha < 1f || v.animation != null || v.clipBounds != null || width == 0 || height == 0) return false
-        if (v.rotation != 0f || v.rotationX != 0f || v.rotationY != 0f) return false
-        area.set(0f, 0f, v.width.toFloat(), v.height.toFloat())
-        v.matrix.mapRect(area)
-        area.offset(v.left.toFloat(), v.top.toFloat())
-        if (area.left > 0f || area.top > 0f || area.right < width || area.bottom < height) return false
-        if (v.background?.let { it.opacity == PixelFormat.OPAQUE && it.alpha == 255 } == true) return true
-        if (v is Layers) return v.ground?.opacity == PixelFormat.OPAQUE || v.covering() >= 0
-        if (v !is ImageView || v.scaleType != ImageView.ScaleType.CENTER_CROP || v.imageAlpha != 255) return false
-        if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) return false
+        if (v.visibility != View.VISIBLE || v.alpha < 1f || v.width == 0 || width == 0 || height == 0) return false
+        val ground = v.background
+        val whole = if (ground != null && ground.opacity == PixelFormat.OPAQUE && ground.alpha == 255) true
+        else if (v is Layers) v.ground?.opacity == PixelFormat.OPAQUE || v.covering() >= 0
+        else v is ImageView && whole(v)
+        return whole && v.animation == null && v.clipBounds == null && fills(v)
+    }
+
+    /** Its picture has no see-through place, and reaches all its edges. */
+    private fun whole(v: ImageView): Boolean {
         val d = v.drawable ?: return false
+        if (v.scaleType != ImageView.ScaleType.CENTER_CROP || v.imageAlpha != 255) return false
         // Two pictures giving way to each other, both see-through meanwhile ([Fx.fadeIn]).
         if ((d as? TransitionDrawable)?.isCrossFadeEnabled == true) return false
+        if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) return false
         return d.opacity == PixelFormat.OPAQUE && d.alpha == 255 && d.intrinsicWidth != 0 && d.intrinsicHeight != 0
+    }
+
+    /** Where it is drawn (it may be moved, or a little larger than life) is over all of this. */
+    private fun fills(v: View): Boolean {
+        if (v.rotation != 0f || v.rotationX != 0f || v.rotationY != 0f) return false
+        val m = v.matrix
+        if (m.isIdentity) return v.left <= 0 && v.top <= 0 && v.right >= width && v.bottom >= height
+        area.set(0f, 0f, v.width.toFloat(), v.height.toFloat())
+        m.mapRect(area)
+        area.offset(v.left.toFloat(), v.top.toFloat())
+        return area.left <= 0f && area.top <= 0f && area.right >= width && area.bottom >= height
     }
 
     /** What is painted, bottom first: the children's places, -1 for the ground (tests). */

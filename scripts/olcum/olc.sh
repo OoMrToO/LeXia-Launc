@@ -55,13 +55,27 @@ film() { for _ in 1 2 3; do key $OK 3; key $BACK 2.5; key $RIGHT 0.6; done; }
 kes() { keys 6 $DOWN 0.45; keys 6 $RIGHT 0.35; keys 6 $UP 0.45; }
 bos() { sleep 5; }
 
+if [ "$KIP" = resim ]; then
+  # Sayfaların resmi: görsel kusura bakılır.
+  adb shell am start -W -n $P/.MainActivity | tee out/start.txt
+  sleep 14; shot r01_ev
+  for i in 2 3 4 5 6; do key $DOWN 0.3; [ $i = 2 ] || sleep 2.2; [ $i = 2 ] || shot r0${i}_ev_satir; done
+  key $OK 4; shot r07_film; key $DOWN 2.5; shot r08_film_sayfa; keys 2 $DOWN 0.5; sleep 2; shot r09_film_alt
+  keys 2 $BACK 1.5
+  n=10
+  for a in ExploreActivity WatchHistoryActivity SearchActivity CalendarActivity WeekendActivity PlatformMonthActivity AppsActivity CinemaNightActivity PosterWallActivity SettingsActivity; do
+    page $a 5; shot r${n}_$a; keys 2 $DOWN 0.4; sleep 2; shot r${n}_${a}_alt; key $BACK 1.2; n=$((n+1))
+  done
+  adb logcat -d -b crash > out/cokme.txt
+  exit 0
+fi
 if [ "$KIP" = islemci ]; then
   # Küçük ekran: ekran kartının yükü az, ana iş parçacığının kendi işi görünür.
   adb shell wm size 640x360; adb shell wm density 107
   adb shell am start -W --start-profiler /data/local/tmp/acilis.trace --sampling 1000 -n $P/.MainActivity | tee out/start.txt
   sleep 15; adb shell am profile stop "$(adb shell pidof $P)"; sleep 2; adb pull /data/local/tmp/acilis.trace out/ > /dev/null
   adb logcat -d -v threadtime | grep -E "Looper|QueuedWork|Choreographer|art  |ANR" > out/acilis.log
-  sleep 15
+  sleep 5
   iz ev_asagi asagi
   keys 3 $DOWN 0.6
   iz ev_saga saga
@@ -73,12 +87,11 @@ if [ "$KIP" = islemci ]; then
   iz sayfalar ac
 else
   adb shell am start -W -n $P/.MainActivity | tee out/start.txt
-  sleep 30
+  sleep 16
   kare ev_bos bos; kat ev_bos
+  keys 2 $RIGHT 0.5; key $OK 5; kat film; key $DOWN 1.5; kare film_gez kes; key $BACK 1.5; key $BACK 2.5; keys 3 $UP 0.3
   keys 3 $DOWN 0.6; sleep 2
   kare ev_saga saga; sleep 2; kat ev_satir
-  key $OK 6; kat film; kare film_gez saga
-  key $BACK 3
   page ExploreActivity 6; kat kesfet; kare kesfet_gez kes
   keys 2 $DOWN 0.6; sleep 1.5; kat kesfet_satir
   key $BACK 2; key $BACK 2

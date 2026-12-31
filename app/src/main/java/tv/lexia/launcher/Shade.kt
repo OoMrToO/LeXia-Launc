@@ -1,5 +1,7 @@
 package tv.lexia.launcher
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -27,6 +29,20 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         internal open val across: FloatArray? get() = null
         internal open val down: FloatArray? get() = null
         internal open val whole: FloatArray? get() = null
+
+        /** The same at half the places each way, for a shade on the move ([melt]). */
+        internal val acrossHalf by lazy(LazyThreadSafetyMode.NONE) { across?.let(::halved) }
+        internal val downHalf by lazy(LazyThreadSafetyMode.NONE) { down?.let(::halved) }
+        internal val wholeHalf by lazy(LazyThreadSafetyMode.NONE) {
+            whole?.let { a ->
+                FloatArray(a.size / 4) { k ->
+                    val at = k / (ACROSS / 2) * 2 * ACROSS + k % (ACROSS / 2) * 2
+                    (a[at] + a[at + 1] + a[at + ACROSS] + a[at + ACROSS + 1]) / 4
+                }
+            }
+        }
+
+        private fun halved(a: FloatArray) = FloatArray(a.size / 2) { (a[2 * it] + a[2 * it + 1]) / 2 }
 
         /** Where the words stand that this part is there for on a bright picture (parts of the screen); null: it is always there. */
         internal var place: RectF? = null
@@ -82,9 +98,11 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
     private val moves = arrayOfNulls<ValueAnimator>(parts.size)
     private val holds = arrayOfNulls<ValueAnimator>(parts.size)
 
-    // Two, in turn: while a part moves, the TV may still be reading the last one.
-    private val pictures = arrayOfNulls<Bitmap>(2)
+    // Two, in turn: while a part moves, the TV may still be reading the last one. The next two are the small ones ([rough]).
+    private val pictures = arrayOfNulls<Bitmap>(4)
     private var shown = 0
+    /** Drawn while a part moved: worked out at a quarter of the places, as nobody can tell on the way. */
+    private var rough = false
     private var stale = true
     private var empty = false
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -118,6 +136,12 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         else if (of[i] != s) by[i] = ValueAnimator.ofFloat(of[i], s).apply {
             duration = ms
             addUpdateListener { put(of, i, it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) {
+                    // It stands now: worked out in full, in this same frame.
+                    if (rough) again()
+                }
+            })
             start()
         }
     }
@@ -165,11 +189,17 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
         canvas.drawBitmap(b, null, place, paint)
     }
 
-    /** All parts, each over the ones before it, into one small picture. */
+    /**
+     * All parts, each over the ones before it, into one small picture. From one film to the next a bright one's part comes
+     * and goes over many frames, and each was worked out anew on the main thread: then at a quarter of the places (31 Aralık).
+     */
     private fun melt() {
         stale = false
-        val n = ACROSS * DOWN
-        java.util.Arrays.fill(through, 1f)
+        rough = moves.any { it?.isStarted == true } || holds.any { it?.isStarted == true }
+        val wide = if (rough) ACROSS / 2 else ACROSS
+        val high = if (rough) DOWN / 2 else DOWN
+        val n = wide * high
+        java.util.Arrays.fill(through, 0, n, 1f)
         var coloured = false
         empty = true
         for ((i, p) in parts.withIndex()) {
@@ -180,25 +210,28 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
             val own = c and 0xFFFFFF != 0
             if (own && !coloured) {
                 coloured = true
-                java.util.Arrays.fill(red, 0f)
-                java.util.Arrays.fill(green, 0f)
-                java.util.Arrays.fill(blue, 0f)
+                java.util.Arrays.fill(red, 0, n, 0f)
+                java.util.Arrays.fill(green, 0, n, 0f)
+                java.util.Arrays.fill(blue, 0, n, 0f)
             }
-            val across = p.across
-            val down = p.down
-            val whole = p.whole
+            val across = if (rough) p.acrossHalf else p.across
+            val down = if (rough) p.downHalf else p.down
+            val whole = if (rough) p.wholeHalf else p.whole
+            val r = Color.red(c).toFloat()
+            val g = Color.green(c).toFloat()
+            val b = Color.blue(c).toFloat()
             var k = 0
-            for (y in 0 until DOWN) {
+            for (y in 0 until high) {
                 val row = if (down != null) down[y] * s else 0f
-                if (down != null && row == 0f) { k += ACROSS; continue }
-                for (x in 0 until ACROSS) {
+                if (down != null && row == 0f) { k += wide; continue }
+                for (x in 0 until wide) {
                     val a = if (across != null) across[x] * s else if (whole != null) whole[k] * s else row
                     val keep = 1f - a
                     through[k] *= keep
                     if (coloured) {
-                        red[k] = red[k] * keep + Color.red(c) * a
-                        green[k] = green[k] * keep + Color.green(c) * a
-                        blue[k] = blue[k] * keep + Color.blue(c) * a
+                        red[k] = red[k] * keep + r * a
+                        green[k] = green[k] * keep + g * a
+                        blue[k] = blue[k] * keep + b * a
                     }
                     k++
                 }
@@ -213,9 +246,9 @@ internal class Shade(ctx: Context, private val parts: List<Part>) : View(ctx) {
                 Color.argb(a, minOf(255, (red[k] * up + 0.5f).toInt()), minOf(255, (green[k] * up + 0.5f).toInt()), minOf(255, (blue[k] * up + 0.5f).toInt()))
             }
         }
-        shown = 1 - shown
-        val b = pictures[shown] ?: Bitmap.createBitmap(ACROSS, DOWN, Bitmap.Config.ARGB_8888).also { pictures[shown] = it }
-        b.setPixels(dots, 0, ACROSS, 0, 0, ACROSS, DOWN)
+        shown = (if (rough) 2 else 0) + 1 - shown % 2
+        val b = pictures[shown] ?: Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888).also { pictures[shown] = it }
+        b.setPixels(dots, 0, wide, 0, 0, wide, high)
     }
 
     companion object {

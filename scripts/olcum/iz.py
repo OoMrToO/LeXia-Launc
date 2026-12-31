@@ -90,6 +90,10 @@ def main(path, out):
     for own, dur, at, tree in net[:16]:
         w(f"- {own/1000:.0f} ms (bekleyişle {dur/1000:.0f}) @ {at/1000:.0f}\n")
         dump(tree, dur, w, 1, dur)
+    def web(tree): return sum(v[0] if k.startswith(("J.N.", "KR.")) else web(v[1]) for k, v in tree.items())
+    sec = collections.Counter()
+    for dur, cpu, at, tree in segs: sec[int(at // 1e6)] += web(tree)
+    w("Web motoru (saniye: ms): " + " ".join(f"{k}:{v/1000:.0f}" for k, v in sorted(sec.items()) if v > 2000) + "\n")
     WATCH = ("android.app.QueuedWork.waitToFinish", "android.view.ViewRootImpl.performMeasure", "android.view.ViewRootImpl.performLayout",
         "android.view.ViewRootImpl.performDraw", "android.view.ThreadedRenderer.updateRootDisplayList", "android.graphics.HardwareRenderer.nSyncAndDrawFrame",
         "android.view.Choreographer.doFrame", "android.view.Choreographer.doCallbacks", "android.view.LayoutInflater.inflate", "android.media.SoundPool.play",
