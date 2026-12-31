@@ -1,0 +1,52 @@
+name: Olcum (gecici)
+
+# Geçici: yayındaki uygulama sanal Android'de gezilir, geciken kareler ölçülür. PR'dan önce silinir.
+on:
+  push:
+    branches: [claude/relaxed-hawking-t8w4bz]
+    paths: ["scripts/olcum/**", ".github/workflows/olcum.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: olcum
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: App
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . scripts/olcum/surum.env
+          gh release download latest -p "app-$SURUM.apk" -O app.apk
+          ls -la app.apk
+      - name: Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86
+          profile: tv_1080p
+          cores: 4
+          ram-size: 2048M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: false
+          script: bash scripts/olcum/olc.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: olcum
+          path: out
+          retention-days: 2
