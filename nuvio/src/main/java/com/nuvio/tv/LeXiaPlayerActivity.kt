@@ -2085,6 +2085,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
             addonName: String? = null,
             streamDescription: String? = null,
             filename: String? = null,
+            /** What the provider says the source is ("hls"), for an address that does not show it. */
+            streamType: String? = null,
             bingeGroup: String? = null,
             startFromBeginning: Boolean = false,
             /** Subtitles that come with this source, offered beside the add-on ones (as Nuvio does). */
@@ -2114,7 +2116,8 @@ class LeXiaPlayerActivity : ComponentActivity() {
                 "episodeTitle" to episodeTitle,
                 "addonName" to addonName,
                 "streamDescription" to streamDescription,
-                "filename" to filename
+                "filename" to filename,
+                "streamType" to streamType
             )
             return Intent(context, LeXiaPlayerActivity::class.java).apply {
                 raw.forEach { (key, value) -> if (!value.isNullOrEmpty()) putExtra(key, value) }

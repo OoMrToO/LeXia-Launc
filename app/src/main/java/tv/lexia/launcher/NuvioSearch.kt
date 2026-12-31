@@ -195,6 +195,7 @@ internal object NuvioSearch {
                 if (sub.url.toHttpUrlOrNull() == null) null else MediaSubtitle(sub.url, sub.lang, sub.getDisplayLanguage())
             },
             quality = stream.quality.orEmpty(),
+            streamType = stream.declaredType.orEmpty(),
             fileName = hints?.filename.orEmpty(),
             sizeBytes = hints?.videoSize ?: 0L,
             audioDelayMs = hints?.audioDelayMs?.toLong(),

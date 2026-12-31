@@ -507,7 +507,8 @@ private fun LeXiaRescue.Option.toStream(): Stream = Stream(
         filename = fileName.ifBlank { null }
     ),
     addonName = addonName,
-    addonLogo = null
+    addonLogo = null,
+    declaredType = streamType.ifBlank { null }
 )
 
 /**

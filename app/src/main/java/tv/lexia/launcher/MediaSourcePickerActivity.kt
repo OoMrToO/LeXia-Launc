@@ -2078,6 +2078,7 @@ class MediaSourcePickerActivity : Activity() {
             addonName = stream.addonName,
             streamDescription = stream.description.takeIf { it.isNotBlank() },
             filename = stream.fileName.takeIf { it.isNotBlank() },
+            streamType = stream.streamType.takeIf { it.isNotBlank() },
             subtitles = subtitles
         )
         // A remembered source ("Devam et") gets 12 s to show the picture; then the list opens instead.
@@ -2117,7 +2118,7 @@ class MediaSourcePickerActivity : Activity() {
         rescueChoices(ranked(pool), on).take(6).map { s ->
             com.nuvio.tv.LeXiaRescue.Option(
                 url = s.url, headers = s.headers, name = s.name, addonName = s.addonName,
-                description = s.description, sizeBytes = s.sizeBytes, fileName = s.fileName
+                description = s.description, sizeBytes = s.sizeBytes, fileName = s.fileName, streamType = s.streamType
             )
         }
     }

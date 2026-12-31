@@ -31,7 +31,9 @@ object LeXiaRescue {
         val description: String,
         /** The size in bytes when known (0): for the player's own record of the file. */
         val sizeBytes: Long = 0L,
-        val fileName: String = ""
+        val fileName: String = "",
+        /** What the provider says the source is ("hls"); empty when it does not. */
+        val streamType: String = ""
     )
 
     /**

@@ -153,6 +153,13 @@ object LeXiaPlaybackSecurity {
         }
     }
 
+    /** May the later reads of a file at [original] ask the address a redirect led to directly, with all of [headers]? */
+    fun mayGoStraight(original: String, end: String, headers: Map<String, String>): Boolean {
+        val from = original.toHttpUrlOrNull() ?: return false
+        val to = end.toHttpUrlOrNull() ?: return false
+        return keepsCredentials(from, to) || headers.all { (name, value) -> isHarmless(name, value) }
+    }
+
     /** Those of the client's own [headers] that go on this step of the request. */
     fun headersForHop(headers: Map<String, String>, chain: Interceptor.Chain): Map<String, String> =
         if (left(chain)) headers.filter { (name, value) -> isHarmless(name, value) }
