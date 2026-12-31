@@ -42,8 +42,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         fun open(p: Pick)
         /** OK held down on one of a platform's new titles. */
         fun hold(p: Pick)
-        fun app(platform: String): AppEntry?
-        fun launch(app: AppEntry)
     }
 
     val layer = FrameLayout(a)
@@ -69,6 +67,8 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
 
     /** The page of notices: with a group's first one its heading is shown too. */
     private inner class Page : GlidePage(a) {
+        // (With no news in it the list took the remote itself, and nothing showed where the remote was.)
+        init { isFocusable = false }
         override val reads get() = false
         public override fun place(rect: Rect): Int {
             val at = (0 until box.childCount).firstOrNull { box.getChildAt(it).let { v -> rect.centerY() - box.top in v.top..v.bottom } } ?: return super.place(rect)
@@ -843,15 +843,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             Fx.fitName(t, w)
             col.addView(t, ui.ll(w, ui.wrap, top = 8))
             strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
-        }
-        host.app(name)?.let { app ->
-            cell(TrailerActivity.accusative(name) + " aç", {
-                ImageView(a).also {
-                    it.scaleType = ImageView.ScaleType.FIT_CENTER
-                    it.setImageDrawable(Apps.icon(a, app))
-                    addView(it, ui.fl(ui.u(64), ui.u(64), Gravity.CENTER))
-                }
-            }) { host.leave { host.launch(app) } }
         }
         for (f in row.n.films) cell(f.title, {
             ImageView(a).also {

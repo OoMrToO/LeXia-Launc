@@ -50,4 +50,25 @@ class SearchEmptyTest {
         assertTrue("${top(label) - above} points over Türler", top(label) - above >= Ui(a).u(24))
         assertEquals("the box says it already", 0, words.count { it !is android.widget.EditText && "oyuncu" in it.text })
     }
+
+    /** 31 Aralık: "Son aramalarımı temizle" was a last chip at the foot of the screen, and was not found. */
+    @Test fun clearingTheSearchesIsInSight() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Prefs(app).searches = listOf("Yüzüklerin Efendisi", "Karayip Korsanları", "Eşref Tek", "Harry Potter", "Interstellar", "Taşacak Bu Deniz", "Dune", "Leyla").joinToString("\n")
+        val a = Robolectric.buildActivity(SearchActivity::class.java).setup().get()
+        repeat(30) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+        fun shown() = views(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown }
+        val clear = shown().single { it.text.toString() == "Temizle" }
+        fun top(v: View) = IntArray(2).also(v::getLocationInWindow)[1]
+        val first = shown().single { it.text.toString() == "Yüzüklerin Efendisi" }
+        assertTrue("over the searches", top(clear) + clear.height <= top(first))
+        val last = shown().filter { it.isFocusable && it.text.toString() in Prefs(app).searches }.maxOf { top(it) + it.height }
+        assertTrue("the last search is on the screen: $last", last <= a.window.decorView.height)
+        assertTrue(clear.isFocusable)
+        clear.performClick()
+        assertEquals("", Prefs(app).searches)
+        assertTrue(shown().none { it.text.toString() == "Temizle" || it.text.toString() == "Dune" })
+        assertEquals("the remote is on the letters", "A", (a.window.decorView.findFocus() as? TextView)?.text?.toString())
+    }
 }

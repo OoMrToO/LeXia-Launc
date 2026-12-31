@@ -138,7 +138,7 @@ class LookScreensTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val films = (1..4).map { Pick.from(JSONObject().put("title", listOf("Dune: Çöl Gezegeni Bölüm İki", "Oppenheimer", "John Wick: Bölüm 4", "Barbie")[it - 1]).put("type", "movie").put("id", 9900 + it)
             .put("imdb", 8.0).put("year", "2024").put("runtime", 140).put("overview", "Uzak bir gezegende geçen, kum ve güç üzerine destansı bir hikâye.")
-            .put("genres", JSONArray(listOf("Bilim Kurgu", "Macera"))).put("poster", "/yok$it.jpg").put("backdrop", "/yok$it.jpg")) }
+            .put("genres", JSONArray(listOf(listOf("Bilim-Kurgu", "Macera"), listOf("Dram", "Tarih"), listOf("Aksiyon", "Gerilim"), listOf("Komedi"))[it - 1])).put("poster", "/yok$it.jpg").put("backdrop", "/yok$it.jpg")) }
         shot(AppsActivity::class.java, "uygulamalar")
         shot(MediaAddonsActivity::class.java, "eklentiler", 1500)
         shot(HomeGuideActivity::class.java, "ana-tusu")
@@ -149,6 +149,18 @@ class LookScreensTest {
         }
         CinemaNightActivity::class.java.declaredFields.first { it.name == "pending" }.apply { isAccessible = true }.set(null, films)
         shot(CinemaNightActivity::class.java, "sinema-gecesi-yeni", 1500)
+        OfferActivity.pending = OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim",
+            OfferActivity.threes(films, listOf(films[2]), setOf(films[1].key)), undecided = true)
+        shot(OfferActivity::class.java, "karar", 3000)
+        OfferActivity.pending = OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim",
+            OfferActivity.threes(films, listOf(films[2]), setOf(films[1].key)), undecided = true)
+        shot(OfferActivity::class.java, "karar-secildi", 2500) { a ->
+            views(a.window.decorView).first { it.contentDescription == "Sen seç" || it is android.widget.TextView && it.text == "Sen seç" }
+                .let { if (it.isClickable) it else it.parent as android.view.View }.performClick()
+            settle(3500)
+        }
+        OfferActivity.pending = OfferActivity.news("Netflix'te", films)
+        shot(OfferActivity::class.java, "platform-yeni", 1500)
     }
 
     private fun stream(provider: String, name: String, title: String) = Stream(

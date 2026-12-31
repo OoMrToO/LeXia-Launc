@@ -187,6 +187,8 @@ class SaverActivity : Activity() {
     private var started = 0
     private lateinit var card: SaverNextCard
     private lateinit var nowTag: SaverNowTag
+    /** ⓘ is down: its release is ours too. */
+    private var infoKey = false
 
     private fun mark(cut: Boolean) {
         if (marked || !trailerShown) return
@@ -415,6 +417,12 @@ class SaverActivity : Activity() {
         // ▶: past this film, the screensaver goes on.
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && films.size > 1) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skip()
+            return true
+        }
+        // ⓘ while a trailer plays: which film it is comes down again, the trailer goes on (31 Aralık).
+        if (event.keyCode == KeyEvent.KEYCODE_INFO && (trailerShowing || infoKey)) {
+            infoKey = event.action == KeyEvent.ACTION_DOWN
+            if (infoKey && event.repeatCount == 0) nowTag.asked()
             return true
         }
         // OK while a trailer plays: that film, as on the home screen's own (27 Aralık).

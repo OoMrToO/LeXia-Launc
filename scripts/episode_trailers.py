@@ -412,6 +412,28 @@ def merge(old, new, opens=lambda video: True):
     return list(have.values()), came
 
 
+EACH = "episode_videos"
+KEEP = 8
+
+
+def remember(d, before=None):
+    """{"337372:1:3": the trailer's video}: which video belongs to which episode, also of the episodes before the newest one.
+    The TV takes a frame out of it for an episode nobody has put up a picture of (31 Aralık: Eşref Tek's third). [before]:
+    yesterday's list; the day's one is made anew and knows nothing of it. The last [KEEP] of each series."""
+    out = {**((before or {}).get(EACH) or {}), **(d.get(EACH) or {})}
+    for t in ((before or {}).get("episode_trailers") or []) + (d.get("episode_trailers") or []):
+        of = t.get("of") or ({"season": t["season"], "episode": t["episode"]} if t.get("season") else None)
+        if of and ID.match(t["video"]):
+            out[f'{t["id"]}:{of["season"]}:{of["episode"]}'] = t["video"]
+    # The last ones of each series: what is older has its picture, or never will.
+    per = {}
+    for k in sorted(out, key=lambda k: [int(x) for x in k.split(":")], reverse=True):
+        if len(per.setdefault(k.split(":")[0], [])) < KEEP:
+            per[k.split(":")[0]].append(k)
+    d[EACH] = {k: out[k] for ks in per.values() for k in sorted(ks)}
+    return len(d[EACH])
+
+
 def refresh(now, tmdb=tmdb, search=search, pages=promo_pages, opens=None, feed=None):
     """Through the day (kullanıcı, 28 Aralık: Eşref Tek's trailer came in the morning, the list was made in the night
     before): only the trailers are looked for, and pick.json is written only when there is a new one. How many."""
@@ -432,6 +454,7 @@ def refresh(now, tmdb=tmdb, search=search, pages=promo_pages, opens=None, feed=N
         print(f'  {t["title"]}: {t["episode"]}. bölüm, {t["part"]}. fragman, {t["video"]}')
     if came:
         d["episode_trailers"] = all_now
+        remember(d)
         with open(PICK, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
     return len(came)
@@ -460,6 +483,14 @@ def main():
         print(f'  {t["title"]}: {t["episode"]}. bölüm, {t["part"]}. fragman', f'= {of["season"]}x{of["episode"]} {of["date"]}' if of else "= ?")
     if not answered:
         print("::warning::Bölüm fragmanları alınamadı; YouTube yanıt vermedi.")
+    before = None
+    if len(sys.argv) > 1:
+        try:
+            with open(sys.argv[1], encoding="utf-8") as f:
+                before = json.load(f)
+        except (OSError, ValueError) as e:
+            print("::warning::Dünkü liste okunamadı:", type(e).__name__)
+    print(remember(d, before), "bölümün fragmanı biliniyor")
     with open(PICK, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
 

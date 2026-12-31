@@ -30,6 +30,26 @@ internal fun digitalReleasesThisMonth(picks: List<Pick>, from: String, through: 
     ).map { it.first }.reversed()
 
 /**
+ * The day [p] is new since, for "Yeni" (its latest one gone by); null when it is not new: it came out in the last 90
+ * days, or came to a platform in them within a year of coming out, or with a new season. An old film that changed
+ * platforms is not (kullanıcı, 31 Aralık: Kara Şövalye, 2008, stood first).
+ */
+internal fun newSince(p: Pick): String? {
+    fun ago(day: String) = Episodes.daysUntil(day)?.let { -it }?.takeIf { it >= 0 }
+    val out = listOf(p.release, p.digital).filter { ago(it) != null }.maxOrNull()
+    val came = p.added.takeIf { ago(it) != null }
+    val young = ago(p.release)?.let { it <= 365 } == true || p.newSeason
+    return listOfNotNull(out, came.takeIf { young }).maxOrNull()?.takeIf { ago(it)!! <= 90 }
+}
+
+/** "Yeni"s three parts, by the day [p] is new since. */
+internal fun newBand(p: Pick): String = when (newSince(p)?.let { Episodes.daysUntil(it) }?.let { -it } ?: 99) {
+    in 0..6 -> "Bu hafta"
+    in 7..30 -> "Bu ay"
+    else -> "Daha önce"
+}
+
+/**
  * Keşfet: films and series in two tabs, as rows to scroll (where you left off, new, most watched,
  * best scored, Turkish, one row per genre; a row's end brings more from TMDB). "Süz" narrows them
  * to a grid by genre, years, score and order.
@@ -204,8 +224,12 @@ class ExploreActivity : Activity() {
         private const val GRID_COLS = 6
         /** A poster: six stand side by side. */
         private const val CARD_W = 275
+        /** A poster in the rows: larger, in the room the menu leaves (31 Aralık). */
+        private const val ROW_W = 300
         /** The page's name and choices, down to the first posters. */
         private const val HEADER = 158
+        /** A section's posters have come in ([TabFlow]). */
+        private const val SETTLE_MS = 450L
         private const val SOON = "soon"
         private const val GRID_NOW = 2
         /** The longest "Süz" waits for the titles' countries and languages. */
@@ -297,7 +321,7 @@ class ExploreActivity : Activity() {
         stage.onDetails = { p -> Passage.open(this, p) }
 
         val page = ui.vbox()
-        page.setPadding(0, ui.u(TopMenu.TOP + TopMenu.HIGH + 16), 0, 0)
+        page.setPadding(0, ui.u(TopMenu.TOP + TopMenu.HIGH + 16 - TopMenu.LIFT), 0, 0)
         page.clipChildren = false
         page.clipToPadding = false
         countText = ui.text("", 20, C.TEXT2, 500)
@@ -327,6 +351,7 @@ class ExploreActivity : Activity() {
         page.addView(clip, ui.ll(m, 0, weight = 1f))
         frame.addView(page, ui.fl(m, m))
         frame.addView(menu(), topMenu.place())
+        topMenu.givesWay(page)
         opener = OpenPoster(this, ui, rows, prefs, stage.web)
         setContentView(frame)
         // Up at the menu or at the choices over the list: the showcase stands again, the list is at its beginning.
@@ -512,7 +537,7 @@ class ExploreActivity : Activity() {
     /** Filmler's ready choices: in cinemas, new in the last 90 days, this week's most watched. */
     private fun matchesReady(p: Pick): Boolean = when (quick) {
         "cinema" -> from(p, "cinema")
-        "new" -> (Episodes.daysUntil(maxOf(p.release, p.digital, p.added)) ?: 999) in -90..0
+        "new" -> newSince(p) != null
         "top" -> from(p, if (kind == "tv") "top10tv" else "top10")
         else -> true
     }
@@ -569,6 +594,13 @@ class ExploreActivity : Activity() {
         return topMenu.view
     }
 
+    /** Into the section just chosen, as soon as it has something to stand on (Platformlar and Yerli Diziler read theirs first). */
+    private fun goIn(tries: Int) {
+        if (isFinishing || topMenu.current?.isFocused != true) return
+        begin()
+        if (topMenu.current?.isFocused == true && tries > 0) grid.postDelayed({ goIn(tries - 1) }, 100)
+    }
+
     private fun turnTo(value: String) {
         val way = TABS.indexOf(value).compareTo(TABS.indexOf(currentTab()))
         channels = value == "yerli"
@@ -579,7 +611,10 @@ class ExploreActivity : Activity() {
         quick = ""
         buildFilters()
         TabFlow.turn(grid, way) { show() }
+        // Chosen: the remote goes into the page, and the menu gives way.
         topMenu.current?.requestFocus()
+        // (Once the posters have flowed in: the rows ahead of the remote are built then, not while everything moves.)
+        grid.postDelayed({ goIn(20) }, if (Fx.lite) 0L else SETTLE_MS)
     }
 
     /** Diziler and Yerli Diziler begin with a showcase; the pages that are lists to choose from, with their name and choices. */
@@ -1133,7 +1168,8 @@ class ExploreActivity : Activity() {
 
     private fun ordered(list: List<Pick>): List<Pick> = when (sort) {
         // Years chosen and no order: the newest year first (the better scored first within it).
-        "" -> if (years.isNotEmpty()) list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { scoreOf(it) })
+        "" -> if (quick == "new") list.sortedWith(compareByDescending<Pick> { newSince(it).orEmpty() }.thenByDescending { it.imdb })
+            else if (years.isNotEmpty()) list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { scoreOf(it) })
             else list.sortedByDescending { it.imdb }
         "new" -> list.sortedWith(compareBy<Pick> { val d = days(it); if (d == null || d > 0) Int.MAX_VALUE else -d }
             .thenByDescending { yearOf(it) }.thenByDescending { it.imdb })
@@ -1174,6 +1210,8 @@ class ExploreActivity : Activity() {
         cardsFrom = grid.childCount
         local = smart?.second ?: all.filter { matches(it) && inGenrePage(it) }
         found = if (smart != null) local else ordered(local)
+        // "Yeni" stands by day: each card says its own.
+        if (quick == "new") for (p in found) tvLine[seenKey(p)] = newLine(p)
         tmdbPage = 0
         tmdbBusy = false
         tmdbDone = smart != null || !askTmdb()
@@ -1786,7 +1824,7 @@ class ExploreActivity : Activity() {
         start.forEach { p -> seen.add(seenKey(p)); pageSeen?.add(seenKey(p)) }
         // "Yerli Diziler": a show's line changes from row to row, so its card is made with its row.
         if (channels) start.forEach { line.addView(make(it)) }
-        else if (start.isNotEmpty()) fill(line, (if (style == Style.WIDE) WIDE_W else CARD_W) + 20, start.map { p -> { make(p) } })
+        else if (start.isNotEmpty()) fill(line, (if (style == Style.WIDE) WIDE_W else ROW_W) + 20, start.map { p -> { make(p) } })
         val page0 = pageSeen
         fun newOnes(next: List<Pick>) = next.filter {
             val k = seenKey(it)
@@ -1796,7 +1834,7 @@ class ExploreActivity : Activity() {
         var page = 1
         var moreCard: View? = null
         fun addMoreCard() {
-            moreCard = moreCard(0, wide = style == Style.WIDE).also { c ->
+            moreCard = moreCard(0, wide = style == Style.WIDE, w = ROW_W).also { c ->
                 (c.tag as View).setOnClickListener { _ ->
                     val g = gen
                     val box = c.tag as View
@@ -1886,20 +1924,30 @@ class ExploreActivity : Activity() {
         shown = minOf(found.size, shown + MAX)
         countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
         val list = found
-        val lines = (from until shown).groupBy { it / GRID_COLS }.values.toList()
+        // "Yeni" stands under "Bu hafta", "Bu ay" and "Daha önce", each beginning a row of its own (31 Aralık).
+        val bands = list.take(shown).map(::band)
+        fun col(i: Int) = (i - bands.indexOf(bands[i])) % GRID_COLS
+        fun head(i: Int) {
+            if (bands[i].isNotEmpty() && bands.indexOf(bands[i]) == i) grid.addView(ui.heading(bands[i], 40), ui.ll(ui.wrap, ui.wrap, left = TopMenu.SIDE, top = if (i == 0) 0 else 14, bottom = 10))
+        }
+        val lines = ArrayList<ArrayList<Int>>()
+        for (i in from until shown) if (i == from || col(i) == 0) lines.add(arrayListOf(i)) else lines.last().add(i)
+        endCol = if (shown > 0) (col(shown - 1) + 1) % GRID_COLS else 0
         var first: View? = null
         for (i in lines.take(GRID_NOW).flatten()) {
             // The row the last ones ended in goes on.
-            val line = row?.takeIf { i % GRID_COLS != 0 } ?: newLine()
-            val c = card(list[i])
+            head(i)
+            val line = row?.takeIf { col(i) != 0 } ?: newLine()
+            val c = card(list[i], cw = CARD_W)
             line.addView(c, if (old?.parent === line) line.indexOfChild(old) else -1)
             if (first == null) first = c.tag as? View
         }
         val left = lines.drop(GRID_NOW)
         rowsWait = left.isNotEmpty()
         for (these in left) later.rows(grid, GRID_NOW, Int.MAX_VALUE) {
+            head(these.first())
             val line = newLine()
-            later.row(line, GRID_COLS, GRID_COLS, these.map { i -> { line.addView(card(list[i])) } })
+            later.row(line, GRID_COLS, GRID_COLS, these.map { i -> { line.addView(card(list[i], cw = CARD_W)) } })
             if (these === left.last()) later.last(line) {
                 rowsWait = false
                 addMoreCard()
@@ -1911,6 +1959,12 @@ class ExploreActivity : Activity() {
         if (held) first?.requestFocus()
         letGo(old)
     }
+
+    /** The card after the last one goes to this place of its row. */
+    private var endCol = 0
+
+    /** Under which name [p] stands in "Yeni"; "" on every other list. */
+    private fun band(p: Pick): String = if (quick != "new" || sort.isNotEmpty()) "" else newBand(p)
 
     /** A "daha göster" card goes, and the row it had to itself. */
     private fun letGo(card: View?) {
@@ -1948,7 +2002,7 @@ class ExploreActivity : Activity() {
             letGo(old)
             return
         }
-        val line = row?.takeIf { shown % GRID_COLS != 0 } ?: newLine()
+        val line = row?.takeIf { endCol != 0 } ?: newLine()
         val m = moreCard(if (found.size > shown) minOf(MAX, found.size - shown) else 0)
         (m.tag as? View)?.setOnClickListener {
             if (found.size > shown) addMore() else if (!tmdbBusy) fetchTmdb(gen, andShow = true)
@@ -2053,8 +2107,8 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private fun moreCard(n: Int, wide: Boolean = false): View {
-        val cw = if (wide) WIDE_W else CARD_W
+    private fun moreCard(n: Int, wide: Boolean = false, w: Int = CARD_W): View {
+        val cw = if (wide) WIDE_W else w
         val ch = if (wide) WIDE_H else cw * 3 / 2
         val col = ui.vbox()
         col.clipChildren = false
@@ -2105,8 +2159,7 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private fun card(p: Pick, subtitle: String? = null, rank: Int = 0): View {
-        val cw = CARD_W
+    private fun card(p: Pick, subtitle: String? = null, rank: Int = 0, cw: Int = ROW_W): View {
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -2242,6 +2295,18 @@ class ExploreActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = box
         return col
+    }
+
+    /** "25 Aralık  ·  Netflix": since when it is new, and where. */
+    private fun newLine(p: Pick): String {
+        val day = newSince(p).orEmpty()
+        val where = when {
+            p.newSeason && day == p.added -> "Yeni sezon"
+            day == p.added && p.provider.isNotEmpty() -> p.provider
+            from(p, "cinema") -> "Sinemada"
+            else -> if (p.isSeries) "Dizi" else "Film"
+        }
+        return "${SeriesRhythm.date(day)}  ·  $where"
     }
 
     private fun platformArrivalLine(p: Pick): String {

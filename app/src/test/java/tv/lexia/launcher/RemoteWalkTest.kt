@@ -325,6 +325,10 @@ class RemoteWalkTest {
         page("Afiş duvarı", PosterWallActivity::class.java)
         // The duel takes its films once, as it opens.
         page("Film düellosu", DuelActivity::class.java, before = { DuelActivity.pending = films })
+        page("Karar veremedin mi?", OfferActivity::class.java, before = {
+            OfferActivity.pending = OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim",
+                OfferActivity.threes(films.filter { !it.isSeries }, emptyList(), emptySet()), undecided = true)
+        })
         page("Ayarlar", SettingsActivity::class.java)
         page("Kütüphanem", WatchHistoryActivity::class.java)
         page("Hafta sonu", WeekendActivity::class.java) { a ->

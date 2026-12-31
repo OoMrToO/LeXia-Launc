@@ -192,8 +192,11 @@ class Prefs(ctx: Context) {
     // Feel
     /** Soft tick when moving with the remote. */
     var navSound: Boolean get() = bool("navSound", true); set(v) = putBool("navSound", v)
-    /** Sounds: "soft" (soft tick + open, back and add sounds), "classic" (the old tick + the same sounds). Off is [navSound] false. */
-    var soundSet: String get() = p.getString("soundSet", "soft") ?: "soft"; set(v) = putStr("soundSet", v)
+    /**
+     * Sounds: "cinema" (31 Aralık, the owner's choice: deep, in a hall, with open, back and add sounds of its own), "soft"
+     * and "classic" (the older ticks). Off is [navSound] false. A key of its own, so the new one is on for whoever had the older.
+     */
+    var soundTone: String get() = p.getString("soundTone", "cinema") ?: "cinema"; set(v) = putStr("soundTone", v)
     /** Light mode: no blur, tilt, light sweep, Ken Burns or rain/snow, for slower TVs. */
     var lite: Boolean get() = bool("lite", false); set(v) = putBool("lite", v)
     /** The light-mode suggestion for TVs with little memory was shown (once). */
@@ -450,6 +453,8 @@ class Prefs(ctx: Context) {
     var weekendSeen: String get() = str("weekendSeen"); set(v) = putStr("weekendSeen", v)
     /** Hafta sonu programı: this week's films for Friday evening, Saturday and Sunday (JSON). */
     var weekendPlan: String get() = str("weekendPlan"); set(v) = putStr("weekendPlan", v)
+    /** What the weekend guide has shown, and on how many days ([WeekendTurn]). */
+    var weekendShown: String get() = str("weekendShown"); set(v) = putStr("weekendShown", v)
     /** Arama: the last searches whose results were opened, newest first, one per line (at most 8). */
     var searches: String get() = str("searches"); set(v) = putStr("searches", v)
 

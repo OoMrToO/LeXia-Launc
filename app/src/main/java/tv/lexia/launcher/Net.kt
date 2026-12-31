@@ -403,8 +403,23 @@ object Net {
      */
     private val decoding = java.util.concurrent.Semaphore((Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3))
 
+    /**
+     * At the end of a picture's address: only its middle is wanted. A frame of a channel's trailer has the channel's sign in
+     * its corner, the day and the hour along its foot, and often black bars: none of them in the middle (31 Aralık).
+     */
+    const val MIDDLE = "#orta"
+    private const val MIDDLE_SIZE = 0.57f
+    private const val MIDDLE_TOP = 0.13f
+
+    private fun middle(b: Bitmap): Bitmap {
+        val w = (b.width * MIDDLE_SIZE).toInt()
+        val h = (b.height * MIDDLE_SIZE).toInt()
+        return if (w < 1 || h < 1) b else Bitmap.createBitmap(b, (b.width - w) / 2, (b.height * MIDDLE_TOP).toInt(), w, h)
+    }
+
     /** Decode an image, shrunk to roughly the given width. */
     fun bitmap(address: String, maxWidth: Int, opaque: Boolean, fullColour: Boolean = false, wanted: () -> Boolean = { true }): Bitmap? {
+        if (address.endsWith(MIDDLE)) return bitmap(address.removeSuffix(MIDDLE), (maxWidth / MIDDLE_SIZE).toInt(), opaque, fullColour, wanted)?.let(::middle)
         val data = cachedBytes(raster(address)) ?: return null
         // No longer wanted (the remote moved on while it downloaded): kept on disk, not decoded. A
         // full-screen picture decodes to about 8 MB, which a weak TV feels when several pile up.

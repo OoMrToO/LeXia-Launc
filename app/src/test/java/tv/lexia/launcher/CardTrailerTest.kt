@@ -280,7 +280,7 @@ class CardTrailerTest {
     @Test fun theOpenedPosterClosesTheSameWay() {
         val p = film(8)
         kept(p)
-        val poster = card("card", p, null, 0)
+        val poster = card("card", p, null, 0, 300)
         assertTrue(comesFor(p))
         val o = opener
         assertNotNull("the poster is open", o.open)

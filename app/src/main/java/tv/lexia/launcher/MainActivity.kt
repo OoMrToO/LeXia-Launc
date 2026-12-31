@@ -88,13 +88,13 @@ class MainActivity : Activity(), Leave.Page {
         private const val SAVER_MISSED = 3
         /** A row from its heading's air to the next row's: posters, the wide "Devam et" cards, Listem. */
         private const val SHELF_H = 390
-        private const val POSTER_H = 624
+        private const val POSTER_H = 660
         private const val CONT_H = 474
         /** A poster in the rows; six and a little of the seventh stand across the screen. */
-        private const val POSTER_W = 276
+        private const val POSTER_W = 300
         /** Air over a row's heading; the heading of the row with the remote stands at [HEAD_AT]. */
         private const val HEAD_AIR = 50
-        private const val HEAD_AT = 134
+        private const val HEAD_AT = 134 - TopMenu.LIFT
         /** The shortcuts (or the apps) under the film: where they begin, how high they are. */
         private const val QUICK_TOP = 772
         private const val QUICK_H = 98
@@ -468,6 +468,10 @@ class MainActivity : Activity(), Leave.Page {
     /** "Sıradaki" between the screensaver's trailers; made the first time it is needed. */
     private var saverCard: SaverNextCard? = null
     private var saverTag: SaverNowTag? = null
+    /** The screensaver's trailer is on the screen now. */
+    private var saverUp = false
+    /** ⓘ is down on it: its release is ours too. */
+    private var saverInfoKey = false
     private val saverTrailer = Runnable { startSaverTrailer() }
     /** Hands the screen back to the TV's own screensaver and sleep setting. */
     private val holdRelease = Runnable {
@@ -957,6 +961,8 @@ class MainActivity : Activity(), Leave.Page {
             // The trailer behind the film plays only while the film's buttons are chosen: moving to the
             // menu, a panel or the strip brings the picture back (TV, 25 Kasım: it kept playing).
             if (now != null && ::buttons.isInitialized && !isInside(now, buttons)) stopHeroTrailer()
+            // Away while the remote is in the rows: whatever brings it to the menu brings the menu too.
+            if (now != null && level > 0 && isInBar(now)) shiftTo(0)
         }
         return bar
     }
@@ -2151,43 +2157,44 @@ class MainActivity : Activity(), Leave.Page {
     private val undecidedCheck = Runnable { maybeUndecided() }
     private var undecidedShownAt = 0L
 
+    /** Nothing else is on the home screen, and it is in front. */
+    private fun mayAskUndecided() =
+        !isFinishing && inFront && !idle && menu == null && updateWall == null && morning == null && hasWindowFocus() && Taste.undecided()
+
     /**
      * Five minutes of looking at pages and trailers and nothing played: three films to choose from,
-     * two that fit the owner best and one out of the bubble. Once an evening (six hours).
+     * two that fit the owner best and one out of the bubble ([OfferActivity]). Once an evening (six hours).
+     * They are chosen, and their pictures fetched, off the main thread; the page opens when all is there.
      */
     private fun maybeUndecided() {
-        if (!Taste.undecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
-        // Left unanswered, LeXia waits longer before asking again (6 h, 12 h, a day… up to a week).
-        if (!Taste.mayNudge(this, "undecided", 6 * 60 * 60 * 1000L)) return
-        if (idle || menu != null || updateWall != null || morning != null || !hasWindowFocus()) return
-        val taste = Taste.cached(this)
-        val tired = Taste.fatigue(this)
-        // One film once: Listem's copy and the day's list's may carry different pictures (their key),
-        // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
-        val pool = oneEach(prefs.watchlist + allPicks)
-            .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skipNow && !playback.isDone(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
-            .filter { p -> p.genres.none { it in taste.disliked } }
-        if (pool.size < 3) return
-        val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
-        val other = Taste.outside(pool, taste).firstOrNull { o -> oneEach(best.take(2) + o).size == 3 }
-        val three = if (other != null) best.take(2) + other else best.take(3)
-        undecidedShownAt = System.currentTimeMillis()
-        // The taste notes are written off the main thread: this opens on a key press.
+        if (!mayAskUndecided() || System.currentTimeMillis() - undecidedShownAt < 6 * 60 * 60 * 1000L) return
         val app = applicationContext
-        val keys = three.map { it.key }
-        val exploreKey = other?.key
-        Perf.later("undecided-notes") {
-            Taste.nudged(app, "undecided")
-            keys.forEach { Taste.offered(app, it) }
-            if (exploreKey != null) Taste.exploreShown(app, exploreKey)
-        }
-        val rows = three.map { p ->
-            val bits = listOfNotNull(p.year.take(4).ifEmpty { null }, p.genreWords(1).ifEmpty { null }, p.imdb.takeIf { it > 0 }?.let { String.format(tr, "IMDb %.1f", it) })
-            p.title to (if (p === other) "Alıştığından farklı · " else "") + bits.joinToString(" · ")
-        }
-        Dialogs.list(this, "Kararsız görünüyorsun", rows, subtitle = "Bu üçünden birini deneyebilirsin", icon = R.drawable.ic_film) { i ->
-            Taste.nudgeUsed(this, "undecided")
-            three.getOrNull(i)?.let { openDetail(it, null, null) }
+        val listem = prefs.watchlist
+        val films = listem + allPicks
+        val skip = skipNow
+        val wide = resources.displayMetrics.widthPixels
+        Perf.fetch("undecided") {
+            // Left unanswered, LeXia waits longer before asking again (6 h, 12 h, a day… up to a week).
+            if (!Taste.mayNudge(app, "undecided", 6 * 60 * 60 * 1000L)) return@fetch
+            val taste = Taste.cached(app)
+            val tired = Taste.fatigue(app)
+            // One film once: Listem's copy and the day's list's may carry different pictures (their key),
+            // so the TMDB id (else name and year) decides (TV photo, 2 Aralık: Odyssey twice).
+            val pool = oneEach(films)
+                .filter { !it.isSeries && it.poster.isNotEmpty() && it.key !in skip && !playback.isDone(it.key) && Surprise.watchable(it) && !Remote.isHidden(it) }
+                .filter { p -> p.genres.none { it in taste.disliked } }
+            val best = pool.sortedByDescending { taste.fit(it) * tired(it.key) * ((if (it.imdb > 0) it.imdb else 6.5) - 5.0) }
+            val threes = OfferActivity.threes(best, Taste.outside(pool, taste), listem.map { it.key }.toSet())
+            val first = threes.firstOrNull() ?: return@fetch
+            OfferActivity.ready(first, wide)
+            runOnUiThread {
+                // Something else was begun meanwhile: not now.
+                if (!mayAskUndecided()) return@runOnUiThread
+                undecidedShownAt = System.currentTimeMillis()
+                Perf.later("undecided-asked") { Taste.nudged(app, "undecided") }
+                idleOff()
+                OfferActivity.open(this, OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim", threes, undecided = true))
+            }
         }
     }
 
@@ -2405,7 +2412,7 @@ class MainActivity : Activity(), Leave.Page {
      * name, then how many more there are.
      */
     private fun announce(unread: List<Notice>) {
-        if (unread.isEmpty() || menu != null || !hasWindowFocus() || NoticeCapsule.telling) return
+        if (unread.isEmpty() || menu != null || level > 0 || !hasWindowFocus() || NoticeCapsule.telling) return
         val told = NoticeLog.read(prefs.noticeToldAt).keys + prefs.noticesTold.map(NoticeLog::about)
         val fresh = unread.filter { n -> n.about.any { it !in told } && n.drops }
         fun tell(icon: Int, words: Pair<String, String>, pick: Pick?, of: List<Notice>) = NoticeCapsule.say(this, NoticeCapsule.Word(icon, words.first, words.second, pick) {
@@ -2436,18 +2443,10 @@ class MainActivity : Activity(), Leave.Page {
             override fun changed() = updateBell()
             override fun open(p: Pick) = openDetail(p, null, null)
             override fun hold(p: Pick) = filmWays(p).let { ways -> Dialogs.list(this@MainActivity, p.title, ways.map { it.first to "" }) { ways[it].second() } }
-            override fun app(platform: String) = platformApps[platform]
-            override fun launch(app: AppEntry) = this@MainActivity.launch(app)
         })
         bellPanel = panel
         showOverlay(panel.layer, panel.first, bell)
         panel.came()
-        // Which of the platforms have their app here: known by the time one of them is opened.
-        Perf.later("bellapps") {
-            for (n in bellList.orEmpty()) if (n.id.startsWith("plat:")) n.id.removePrefix("plat:").substringBeforeLast(':').let { name ->
-                if (!platformApps.containsKey(name)) platformApps[name] = Apps.forPlatform(this, name)
-            }
-        }
         bellDot.visibility = View.GONE
     }
 
@@ -2491,9 +2490,6 @@ class MainActivity : Activity(), Leave.Page {
             "Fragman" to { closeMenu(false); idleOff(); TrailerActivity.open(this, p) }
         )
     }
-
-    /** Platform apps on this TV, by platform name, found for the bell (null: not installed). */
-    private val platformApps = java.util.Collections.synchronizedMap(HashMap<String, AppEntry?>())
 
     // ---------- "Sana göre" genre rows ----------
 
@@ -3238,6 +3234,8 @@ class MainActivity : Activity(), Leave.Page {
         icon.setColorFilter(C.LIME, PorterDuff.Mode.SRC_IN)
         tab.addView(icon, ui.fl(ui.u(20), ui.u(20), Gravity.CENTER))
         tab.isClickable = true
+        // For a mouse alone: ◀ at the edge opens the drawer, and the remote never rests on this (nothing showed it there).
+        tab.isFocusable = false
         tab.setOnClickListener { openSideApps(currentFocus) }
         tab.setOnHoverListener { _, e ->
             if (e.action == android.view.MotionEvent.ACTION_HOVER_ENTER) openSideApps(currentFocus)
@@ -3540,47 +3538,25 @@ class MainActivity : Activity(), Leave.Page {
         return out
     }
 
-    /** First press on a card with a badge: what is new there; the app opens from the top line. */
+    /** First press on a card with a badge: what is new there, watched from LeXia's sources; the next press opens the app. */
     private fun showAppNews(app: AppEntry) {
         val (name, films) = appNews[app.key] ?: return launch(app)
         val today = prefs.pickDate
         prefs.platformSeen = prefs.platformSeen.filterNot { it.endsWith("|$name") }.toSet() + "$today|$name"
-        val rows = listOf(TrailerActivity.accusative(name) + " aç" to "") +
-            films.map { it.title to (if (it.isSeries) "Dizi" else "Film") + (if (it.imdb > 0) String.format(tr, "  ·  IMDb %.1f", it.imdb) else "") }
-        val done = {
-            handler.post {
-                appNews = appNews.filterValues { it.first != name }
-                refreshDock()
-            }
+        handler.post {
+            appNews = appNews.filterValues { it.first != name }
+            refreshDock()
         }
-        Dialogs.list(this, "${TrailerActivity.locative(name)} yeni", rows,
-            subtitle = "Bir yapıma bas, sayfası açılsın; ya da doğrudan uygulamaya geç.", icon = R.drawable.ic_tv,
-            cancel = { done() }) { i ->
-            done()
-            if (i == 0) launch(app) else openDetail(films[i - 1], null, null)
-        }
+        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films))
     }
 
-    /** From the bell's "Netflix: 4 yeni yapım": all of them in a list; one film opens its page straight away. */
+    /** From the bell's "Netflix: 4 yeni yapım": all of them on their posters; one film opens its page straight away. */
     private fun showPlatformNews(name: String, films: List<Pick>) {
         if (films.size == 1) {
             openDetail(films.first(), null, null)
             return
         }
-        Thread {
-            val app = Apps.forPlatform(this, name)
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                val head = if (app != null) listOf(TrailerActivity.accusative(name) + " aç" to "") else emptyList()
-                val rows = head + films.map {
-                    it.title to (if (it.isSeries) "Dizi" else "Film") + (if (it.imdb > 0) String.format(tr, "  ·  IMDb %.1f", it.imdb) else "")
-                }
-                Dialogs.list(this, "${TrailerActivity.locative(name)} yeni", rows,
-                    subtitle = "Bir yapıma bas, sayfası açılsın.", icon = R.drawable.ic_tv) { i ->
-                    if (app != null && i == 0) launch(app) else openDetail(films[i - head.size], null, null)
-                }
-            }
-        }.start()
+        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films))
     }
 
     /** Opens [app]; from a tile ([from]) the app grows out of it, as on Apple TV (and feels quicker). */
@@ -3960,11 +3936,16 @@ class MainActivity : Activity(), Leave.Page {
         level = target
         // Down in the rows the trailer stops; back on the film it starts again after a while.
         if (target > 0) stopHeroTrailer() else queueHeroTrailer()
+        // What the bell says stands under the menu, at the top; over the rows it lay on their posters.
+        if (target > 0) NoticeCapsule.off()
         // Down in the rows no film stands behind: the poster under the remote opens in its place.
         stage.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
         weather(true)
         heroRest()
         Motion.to(root, Motion.AWAY_Y, -rise(target).toFloat(), pull = Motion.PAGE)
+        // The menu and the clock belong to the top; down in the rows the page has their place (31 Aralık).
+        Motion.to(topBarView, Motion.AWAY_Y, if (target > 0) -ui.uf(TopMenu.TOP + TopMenu.HIGH + 14) else 0f, pull = Motion.PAGE)
+        Motion.to(topBarView, Motion.SHOW, if (target > 0) 0f else 1f)
         for (v in listOf(hero, strip.view, quick)) v.animate().alpha(if (target > 0) 0f else 1f).setDuration(D.MED).start()
         fadeRows()
     }
@@ -4424,6 +4405,12 @@ class MainActivity : Activity(), Leave.Page {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverToggleList()
             return true
         }
+        // ⓘ on the screensaver's trailer: which film it is comes down again, the trailer goes on (31 Aralık).
+        if (event.keyCode == KeyEvent.KEYCODE_INFO && (idle && saverUp || saverInfoKey)) {
+            saverInfoKey = event.action == KeyEvent.ACTION_DOWN
+            if (saverInfoKey && event.repeatCount == 0) saverTag?.asked()
+            return true
+        }
         // ▶ on the screensaver: past this film, the screensaver goes on.
         if (idle && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && savedPicks != null && picks.size > 1) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) saverSkip()
@@ -4773,6 +4760,7 @@ class MainActivity : Activity(), Leave.Page {
 
     /** The screensaver's words and clock make way for the trailer, and come back after it. */
     private fun saverTrailerShowing(on: Boolean) {
+        saverUp = on
         if (on) {
             saverShown = true
             val card = saverCard?.showing == true
@@ -4849,6 +4837,7 @@ class MainActivity : Activity(), Leave.Page {
         saverCard?.hide(now = true)
         saverTag?.hide(now = true)
         idle = false
+        saverUp = false
         saverAt = -1
         saverKeys.unwatch(this)
         handler.removeCallbacks(saverTrailer)

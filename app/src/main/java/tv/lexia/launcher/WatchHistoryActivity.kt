@@ -37,6 +37,8 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         private const val WIDE = 423
         private const val POSTER = 275
         private const val GAP = 20
+        /** "Bu akşam bitir": at most this many minutes left. */
+        private const val EVENING = 100
         private val EPISODE = Regex(":(\\d{1,9}):(\\d{1,9})$")
     }
 
@@ -78,10 +80,11 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         val page = ui.vbox()
         page.clipChildren = false
         page.clipToPadding = false
-        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34), ui.u(TopMenu.SIDE), 0)
+        page.setPadding(ui.u(TopMenu.SIDE), ui.u(TopMenu.TOP + TopMenu.HIGH + 34 - TopMenu.LIFT), ui.u(TopMenu.SIDE), 0)
         frame.addView(page, ui.fl(m, m))
         val menu = TopMenu.of(this, ui, TopMenu.LIBRARY)
         frame.addView(menu.view, menu.place())
+        menu.givesWay(page)
 
         val head = ui.hbox()
         head.addView(ui.heading("Kütüphanem", 50))
@@ -387,7 +390,19 @@ class WatchHistoryActivity : Activity(), Leave.Page {
             grid.addView(ui.emptyState(icon, title, hint), ui.ll(ui.match, ui.wrap, top = 40))
             return
         }
-        val cols = rows(list, tab, first = 2)
+        // What is nearly over first, under its own name: "Bu akşam bitir" (31 Aralık).
+        tonight = if (tab == "left") tonight(list) else emptyList()
+        val cols = if (tonight.isEmpty()) rows(list, tab, first = 2) else {
+            fun name(s: String) = grid.addView(ui.heading(s, 40), ui.ll(ui.wrap, ui.wrap, bottom = 16))
+            name("Bu akşam bitir")
+            val n = rows(tonight, tab, first = 2)
+            val rest = list - tonight.toSet()
+            if (rest.isNotEmpty()) {
+                name("Yarım kalanlar")
+                rows(rest, tab, first = 1)
+            }
+            n
+        }
         // From half watched films on to what waits in Listem, on the same page.
         val listed = if (tab == "left") prefs.watchlist else emptyList()
         // (Behind the rows of the first ones still to come.)
@@ -419,6 +434,19 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         }
         list.forEachIndexed { i, e -> if (i < first * cols) add(i, e) else later.rows(grid, ahead = 2, resting = Int.MAX_VALUE) { add(i, e) } }
         return cols
+    }
+
+    private var tonight: List<WatchHistory.Entry> = emptyList()
+
+    /** The half watched films that end within the evening, the least left first; one row of them. */
+    private fun tonight(list: List<WatchHistory.Entry>) = list.map { it to minutesLeft(it) }.filter { it.second in 1..EVENING }.sortedBy { it.second }.take(4).map { it.first }
+
+    /** Minutes of [e] still to watch; 0 when it is not known. */
+    private fun minutesLeft(e: WatchHistory.Entry): Int {
+        val key = store.last(e.pick.key)
+        val at = store.resumePositionMs(key)
+        val all = store.durationMs(key)
+        return if (at <= 0 || all <= at) 0 else ((all - at) / 60_000L).coerceAtLeast(1).toInt()
     }
 
     /** What is under way stands wide, with its bar. */
@@ -460,7 +488,7 @@ class WatchHistoryActivity : Activity(), Leave.Page {
                     else "Sırada: ${next.groupValues[1]}. Sezon ${next.groupValues[2]}. Bölüm"
                 } else listOfNotNull("$s. Sezon $n. Bölüm", left(last)).joinToString("  ·  ")
             }
-            else -> left(last) ?: ""
+            else -> if (e in tonight) "Bitmesine ${lengthText(minutesLeft(e))}" else left(last) ?: ""
         }
     }
 

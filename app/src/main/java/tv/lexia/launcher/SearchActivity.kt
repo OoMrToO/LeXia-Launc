@@ -36,8 +36,8 @@ class SearchActivity : Activity() {
 
     companion object {
         private const val FIELD = 88
-        private const val FIELD_TOP = 122
-        private const val BODY_TOP = 254
+        private const val FIELD_TOP = 122 - TopMenu.LIFT
+        private const val BODY_TOP = 254 - TopMenu.LIFT
         private const val KEYS_WIDE = 532
         private const val KEY_GAP = 11
         /** Where the results begin, and how far to the left of it they are cut as they slide. */
@@ -86,7 +86,7 @@ class SearchActivity : Activity() {
     private lateinit var status: android.widget.TextView
     /** "Tekrar dene" beside the status line, only after a search that could not reach TMDB. */
     private lateinit var retry: android.widget.TextView
-    private lateinit var recentLabel: android.widget.TextView
+    private lateinit var recentHead: LinearLayout
     private lateinit var recentRow: LinearLayout
     /** "TÜRLER": while nothing is typed, genre tiles that open Keşfet on that genre. */
     private lateinit var genreLabel: android.widget.TextView
@@ -163,9 +163,23 @@ class SearchActivity : Activity() {
         val left = ui.vbox()
         left.clipChildren = false
         left.addView(keys())
-        recentLabel = HomeLook.eyebrow(ui, "SON ARAMALARIN")
-        recentLabel.visibility = View.GONE
-        left.addView(recentLabel, ui.ll(w, w, top = 24, bottom = 14))
+        // "Temizle" beside their name: as the last of them it stood on a line of its own at the screen's foot and was not
+        // found (kullanıcı, 31 Aralık).
+        recentHead = ui.hbox()
+        recentHead.clipChildren = false
+        recentHead.gravity = Gravity.CENTER_VERTICAL
+        recentHead.visibility = View.GONE
+        recentHead.addView(HomeLook.eyebrow(ui, "SON ARAMALARIN"), ui.ll(0, w, weight = 1f))
+        val clear = HomeLook.chip(ui, "Temizle", false)
+        clear.setOnClickListener {
+            Prefs(this).searches = ""
+            Prefs(this).searchOpens = ""
+            Prefs(this).searchPeople = ""
+            firstKey.requestFocus()
+            showRecent(false)
+        }
+        recentHead.addView(clear, ui.ll(w, ui.u(HomeLook.CHIP)))
+        left.addView(recentHead, ui.ll(ui.u(KEYS_WIDE), w, top = 14, bottom = 14))
         recentRow = ui.vbox()
         recentRow.clipChildren = false
         left.addView(recentRow)
@@ -177,12 +191,15 @@ class SearchActivity : Activity() {
         page.clipToPadding = false
         page.setPadding(0, ui.u(4), 0, ui.u(60))
         shelves = GlidePage(this)
+        shelves.isFocusable = false
         shelves.isVerticalScrollBarEnabled = false
         shelves.overScrollMode = View.OVER_SCROLL_NEVER
         shelves.addView(page)
         val at = ui.fl(m, m)
         at.setMargins(ui.u(RESULTS_X - EDGE), ui.u(BODY_TOP - 4), 0, 0)
-        frame.addView(ui.clipBox(shelves), at)
+        val found = ui.clipBox(shelves)
+        frame.addView(found, at)
+        menu.givesWay(field, left, found)
 
         val statusLine = ui.hbox()
         statusLine.clipChildren = false
@@ -638,24 +655,24 @@ class SearchActivity : Activity() {
         Prefs(this).searches = list.take(8).joinToString("\n")
     }
 
-    /** The row of earlier searches, shown while the box is empty; the last one clears it. */
+    /** The row of earlier searches, shown while the box is empty. */
     private fun showRecent(on: Boolean) {
         val list = if (on) recent() else emptyList()
         recentRow.removeAllViews()
         val vis = if (list.isEmpty()) View.GONE else View.VISIBLE
-        recentLabel.visibility = vis
+        recentHead.visibility = vis
         if (list.isEmpty()) return
-        // Side by side while they fit, then a line under it; three lines, "Temizle" on the last.
+        // Side by side while they fit, then a line under it; three lines.
         var line: LinearLayout? = null
         var left = 0
         var lines = 0
-        fun put(b: TextView, most: Int): Boolean {
+        fun put(b: TextView): Boolean {
             b.maxWidth = ui.u(KEYS_WIDE)
             b.ellipsize = TextUtils.TruncateAt.END
             b.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
             val w = b.measuredWidth
             if (line == null || w > left) {
-                if (lines == most) return false
+                if (lines == 3) return false
                 line = ui.hbox().also { it.clipChildren = false; recentRow.addView(it, ui.ll(ui.wrap, ui.wrap, bottom = KEY_GAP)) }
                 left = ui.u(KEYS_WIDE)
                 lines++
@@ -674,17 +691,8 @@ class SearchActivity : Activity() {
                 hideKeyboard()
                 search(q)
             }
-            if (!put(b, 3)) break
+            if (!put(b)) break
         }
-        val clear = HomeLook.chip(ui, "Temizle", false)
-        clear.setOnClickListener {
-            Prefs(this).searches = ""
-            Prefs(this).searchOpens = ""
-            Prefs(this).searchPeople = ""
-            showRecent(false)
-            firstKey.requestFocus()
-        }
-        put(clear, 4)
     }
 
     private fun jumpToResults() {

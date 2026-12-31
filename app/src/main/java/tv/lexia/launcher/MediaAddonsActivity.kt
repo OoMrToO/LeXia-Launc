@@ -108,6 +108,8 @@ class MediaAddonsActivity : Activity() {
         root.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.u(18); bottomMargin = ui.u(14) })
 
         val scroll = GlidePage(this).apply {
+            // Empty of buttons it took the remote itself, and nothing showed where the remote was.
+            isFocusable = false
             isFillViewport = false
             isVerticalScrollBarEnabled = false
             clipToPadding = false

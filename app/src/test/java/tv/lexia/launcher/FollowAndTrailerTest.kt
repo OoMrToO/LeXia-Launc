@@ -3,8 +3,13 @@ package tv.lexia.launcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Takip: a followed person's new work by date ([Follow.fresh]); a new trailer only after the first look ([TrailerWatch]). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
 class FollowAndTrailerTest {
     private fun t(
         title: String,
@@ -68,5 +73,23 @@ class FollowAndTrailerTest {
         assertTrue(TrailerWatch.added(null, got).isEmpty())
         assertTrue(TrailerWatch.added(setOf("abc123def"), got).isEmpty())
         assertEquals(setOf("abc123def"), TrailerWatch.added(setOf("old"), got).keys)
+    }
+
+    /** "Yeni" (TV photo, 31 Aralık): Kara Şövalye of 2008, on Netflix since three days, stood first. */
+    @Test
+    fun anOldFilmOnANewPlatformIsNotNew() {
+        fun day(ago: Int) = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Istanbul")).minusDays(ago.toLong()).toString()
+        fun p(release: String, added: String = "", digital: String = "", season: Boolean = false, kind: String = "movie") = Pick.from(
+            org.json.JSONObject().put("title", "x").put("type", kind).put("id", 1).put("release", release).put("added", added)
+                .put("digital", digital).put("season_new", season).put("provider", "Netflix").put("backdrop", "/x.jpg").put("poster", "/x.jpg")
+        )
+        assertEquals(null, newSince(p("2008-07-25", added = day(3))))
+        assertEquals(day(3), newSince(p(day(200), added = day(3))))
+        assertEquals(day(6), newSince(p(day(6))))
+        assertEquals(day(10), newSince(p(day(40), digital = day(10))))
+        assertEquals(day(4), newSince(p("2022-10-13", added = day(4), season = true, kind = "tv")))
+        // Still to come: its earlier day counts, not the one ahead.
+        assertEquals(day(40), newSince(p(day(40), digital = day(-5))))
+        assertEquals(null, newSince(p(day(-5))))
     }
 }

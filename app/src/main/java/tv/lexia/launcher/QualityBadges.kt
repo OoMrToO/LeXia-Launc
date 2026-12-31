@@ -108,6 +108,11 @@ internal class QualityBadges(
             val c = if (on) tint.chosen else tint.idle
             icon.setColorFilter(c)
             texts.forEach { it.setTextColor(c) }
+            // What this TV cannot do stays soft, but on white it was too faint to read (31 Aralık).
+            if (icon.alpha < 1f) {
+                icon.alpha = if (on) 0.7f else 0.4f
+                (texts.firstOrNull()?.parent as? View)?.alpha = icon.alpha
+            }
         }
     }
 

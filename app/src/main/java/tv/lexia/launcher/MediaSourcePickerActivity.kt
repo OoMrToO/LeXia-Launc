@@ -919,7 +919,7 @@ class MediaSourcePickerActivity : Activity() {
         frame.addView(still, android.widget.FrameLayout.LayoutParams(-1, -1))
         card.addView(frame, LinearLayout.LayoutParams(dp(256), dp(144)).apply { rightMargin = dp(22) })
         // No still yet (a series just out): the series' own picture dimmed, or a title card ([EpisodeStill]).
-        EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat()) { SpareStills.of(episode, it) }
+        EpisodeStill.fill(this, ui, frame, still, dp(256), episode.episode, episode.thumbnail, film.backdrop, film.poster, filmAccent, dp(12).toFloat()) { SpareStills.of(episode, film.id, it) }
         val progress = playback.progress(episode.id)
         val finished = progress == null && playback.isFinished(episode.id)
         // A soft shade at the bottom of the still, for the bar on it.
