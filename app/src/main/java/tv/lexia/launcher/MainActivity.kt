@@ -3258,6 +3258,8 @@ class MainActivity : Activity(), Leave.Page {
         panel.elevation = ui.uf(40)
         panel.clipChildren = false
         panel.setPadding(ui.u(42), ui.u(44), ui.u(42), ui.u(36))
+        // "Tüm uygulamalar" grows past the panel's own edge room when chosen: its round ends were cut off.
+        panel.clipToPadding = false
         panel.addView(ui.heading("Uygulamalar", 44), ui.ll(ui.wrap, ui.wrap, bottom = 14))
 
         // Apple TV style: the apps as picture tiles, two to a row; the selected one rises
@@ -3302,6 +3304,7 @@ class MainActivity : Activity(), Leave.Page {
             if (first == null) first = item
         }
         val scroll = GlidePage(this)
+        scroll.isFocusable = false
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         scroll.clipChildren = false

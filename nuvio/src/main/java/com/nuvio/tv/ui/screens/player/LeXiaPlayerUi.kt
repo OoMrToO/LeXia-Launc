@@ -694,14 +694,21 @@ private fun BarBubble(time: State<PlaybackTimelineState>, words: (PlaybackTimeli
 
 /** The bar with the time on its left and the film's length on its right. Each is written anew only when it says something else. */
 @Composable
-private fun BarTimes(time: State<PlaybackTimelineState>, modifier: Modifier = Modifier, bar: @Composable (Modifier) -> Unit) {
+private fun BarTimes(
+    time: State<PlaybackTimelineState>,
+    modifier: Modifier = Modifier,
+    /** The list of "Diğer" stands over the film's length: half of it showed at the list's corner. */
+    covered: Boolean = false,
+    bar: @Composable (Modifier) -> Unit
+) {
+    val length by animateFloatAsState(if (covered) 0f else 1f, tween(140), label = "length")
     val now by remember(time) { derivedStateOf { formatTime(time.value.currentPosition) } }
     val all by remember(time) { derivedStateOf { time.value.duration.let { if (it > 0) formatTime(it) else "" } } }
     Row(modifier.fillMaxWidth().height(BarTall), verticalAlignment = Alignment.CenterVertically) {
         // As wide as the film's length from the first second on: the bar does not move as the figures grow.
         Box { Text(all, style = TimeStyle, modifier = Modifier.alpha(0f).clearAndSetSemantics { }); Text(now, style = TimeStyle, maxLines = 1, softWrap = false) }
         bar(Modifier.weight(1f).padding(horizontal = 13.dp))
-        if (all.isNotEmpty()) Text(all, style = TimeStyle, maxLines = 1)
+        if (all.isNotEmpty()) Text(all, style = TimeStyle, maxLines = 1, modifier = Modifier.graphicsLayer { alpha = length })
     }
 }
 
@@ -1044,7 +1051,7 @@ internal fun LeXiaPlayerControls(
                         .focusable()
                 ) {
                     val marks = barMarks(viewModel, time)
-                    BarTimes(time) { place -> LeXiaBar(
+                    BarTimes(time, covered = moreOpen) { place -> LeXiaBar(
                         time, uiState.chapters, accent, barFocused,
                         seekDelta.takeIf { it != 0L }?.let { by ->
                             { t ->

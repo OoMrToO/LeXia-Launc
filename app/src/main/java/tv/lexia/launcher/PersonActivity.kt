@@ -260,7 +260,7 @@ class PersonActivity : Activity() {
                     }
                     followBtn.visibility = View.VISIBLE
                 }
-                bio.text = person.optString("biography").ifBlank { "Hakkında bir yazı yok." }
+                bio.text = StoryWords.clean(person.optString("biography")).ifBlank { "Hakkında bir yazı yok." }
                 watched = seen
                 showBehind(works)
                 showTogether(shared, best)

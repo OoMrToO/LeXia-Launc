@@ -344,7 +344,9 @@ internal object Shades {
 
     /** The screen's edge alone. */
     val PLAIN: List<Shade.Part> = listOf(edge)
-    val LOOK: List<Shade.Part> = listOf(edge, Shade.Side(Shade.From.BOTTOM, 0.55f, 235, 150, 0))
+    val LOOK: List<Shade.Part> = listOf(edge, Shade.Side(Shade.From.BOTTOM, 0.55f, 235, 150, 0),
+        // (Behind the words alone, on the left: "RESMİNİ SEÇ" was faint on snow and sky; the picture to choose stays clear.)
+        Shade.Round(0f, 0.72f, 0.5f, 165, 140, 80, 25, 0))
     /** A film or a season watched to its end: the words on the left, over its picture. */
     const val DONE_BRIGHT = 3
     val DONE: List<Shade.Part> = listOf(

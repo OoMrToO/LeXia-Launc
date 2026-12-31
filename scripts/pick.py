@@ -447,6 +447,19 @@ def back_again(world, turkey):
         return False
 
 
+def whole_cast(show):
+    """The players of all a series' seasons, the most seen first: TMDB's plain list is its newest season's alone, and
+    often empty while that season runs (31 Aralık: Güller ve Günahlar)."""
+    try:
+        people = tmdb(f"tv/{show}/aggregate_credits", language="tr-TR").get("cast") or []
+    except Exception:
+        return []
+    return [
+        {"name": p["name"], "role": next((r["character"] for r in p.get("roles") or [] if r.get("character")), ""), "photo": p.get("profile_path") or ""}
+        for p in people[:10] if p.get("name")
+    ]
+
+
 def details_of(c):
     """Runtime, tagline, director, cast and similar films for the detail page."""
     try:
@@ -460,6 +473,8 @@ def details_of(c):
         for p in (credits.get("cast") or [])[:10]
         if p.get("name")
     ]
+    if c["type"] == "tv" and not cast:
+        cast = whole_cast(c["id"])
     if c["type"] == "tv":
         director = ", ".join(p.get("name", "") for p in (d.get("created_by") or [])[:2] if p.get("name"))
     else:

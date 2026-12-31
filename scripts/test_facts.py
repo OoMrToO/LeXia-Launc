@@ -179,6 +179,20 @@ class PolishTest(unittest.TestCase):
         self.assertEqual("Geri dönüyor", facts.tidy("Geri dönüyor"))
         self.assertEqual("", facts.tidy("", story=True))
 
+    def test_slips_of_the_pen(self):
+        """31 Aralık (the user: "yazım hatası var mı"), the day's own stories: Direniş, Just Mercy, Devrim Arabaları."""
+        for wrong, right in (
+            ("Bir adam itirafte bulunmak için gelir.", "Bir adam itirafta bulunmak için gelir."),
+            ("Kanıt bulunmamasına arağmen", "Kanıt bulunmamasına rağmen"),
+            ("Üç yahudi kardeş, 1200 yahudinin hayatını", "Üç Yahudi kardeş, 1200 Yahudinin hayatını"),
+            ("Cumhuriyet Bayramı’ na kadar", "Cumhuriyet Bayramı’na kadar"),
+            ("Türk istibarat teşkilatından birgün", "Türk istihbarat teşkilatından bir gün"),
+            ("olduğunu farkeden, onunla şavaşmak", "olduğunu fark eden, onunla savaşmak"),
+        ):
+            self.assertEqual(right, facts.prose(wrong))
+        for well in ("Savaş her şeyi değiştirir.", "'Baba' ne dedi?", "Hiçbir gün aynı değil.", "“Babam’ ve ben”"):
+            self.assertEqual(well, facts.prose(well))
+
     def test_sentences_stand_apart(self):
         """29 Aralık, the day's own stories: 12 Maymun, U-571, Nuh'un Gemisi."""
         for raw, said in (("kurarak yaşamaya başlar.Bu virüsün", "kurarak yaşamaya başlar. Bu virüsün."),
