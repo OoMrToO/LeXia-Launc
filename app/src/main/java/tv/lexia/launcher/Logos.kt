@@ -15,6 +15,15 @@ internal object Logos {
     /** What is asked of TMDB for a title kept from before: every language its mark may be in that has to go. */
     private val ALL = "tr,en,null," + UNREAD.joinToString(",")
 
+    /**
+     * Marks that do not say the title's name as it is here (pick.py, WRONG_LOGOS): "YENİ DİZİ | 25 ARALIK | HBO max" for
+     * Harry Potter, and the Azerbaijani "Minyonlar və Canavarlar" kept as Turkish (31 Aralık).
+     */
+    private val WRONG = setOf("/pxyhtqspBwOcq8LxAsxaB5QNQEr", "/zdPNBEnIFqePBJB7ndFZ5yam156")
+
+    /** [path], or nothing when that mark is known to be wrong: the name is written then. */
+    fun good(path: String): String = if (path.substringBeforeLast('.') in WRONG) "" else path
+
     /** Titles kept with a mark that is not theirs: "movie:438631" to the right one, or to nothing. */
     @Volatile private var right: Map<String, String> = emptyMap()
 
@@ -47,7 +56,7 @@ internal object Logos {
         /** Too few points for its place; 0: TMDB does not say. */
         val small get() = width in 1 until ENOUGH
         /** A picture a title can stand in: with a clear ground, and not taller than wide. */
-        val usable get() = path.startsWith("/") && path.endsWith(".png", ignoreCase = true) && !(aspect > 0 && aspect < 1.2)
+        val usable get() = good(path).startsWith("/") && path.endsWith(".png", ignoreCase = true) && !(aspect > 0 && aspect < 1.2)
     }
 
     private fun marks(images: JSONObject?): List<Mark> {

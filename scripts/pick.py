@@ -225,6 +225,12 @@ def in_english(c, en):
 OTHER_LETTERS = set("am ar be bg bn cn el fa gu he hi hy ja ka kk km kn ko ky lo mk ml mn mr my ne pa ps ru si sr ta te tg th uk ur zh".split())
 
 
+# TMDB's marks that do not say the title's name as it is here, by their file's name (31 Aralık, all 349 of the day's
+# looked at): "YENİ DİZİ | 25 ARALIK | HBO max" for Harry Potter, and the Azerbaijani "Minyonlar və Canavarlar" kept as
+# Turkish. The same list is in the app (Logos.kt, WRONG).
+WRONG_LOGOS = {"/pxyhtqspBwOcq8LxAsxaB5QNQEr", "/zdPNBEnIFqePBJB7ndFZ5yam156"}
+
+
 def choose_logo(logos, turkish=False, original="", english=False):
     """Choose a usable title mark; SVG and wrong-language wordmarks are not used.
 
@@ -241,6 +247,8 @@ def choose_logo(logos, turkish=False, original="", english=False):
         path = x.get("file_path") or ""
         lang = (x.get("iso_639_1") or "").lower()
         if not path.startswith("/") or not path.lower().endswith((".png", ".jpg", ".jpeg")):
+            continue
+        if path.rsplit(".", 1)[0] in WRONG_LOGOS:
             continue
         if turkish and lang not in ("", "tr"):
             continue

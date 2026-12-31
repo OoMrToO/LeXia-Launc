@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kip: [islemci, ekran, resim]
+        kip: [islemci, resim]
     env:
       KIP: ${{ matrix.kip }}
     steps:

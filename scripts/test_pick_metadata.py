@@ -155,6 +155,14 @@ class PickMetadataTest(unittest.TestCase):
         ]
         self.assertEqual("/turkish.png", pick.choose_logo(logos, turkish=True))
 
+    def test_logo_that_is_an_advert_or_another_language_is_passed_over(self):
+        # 31 Aralık: Harry Potter stood under "YENİ DİZİ | 25 ARALIK | HBO max", the Minions under their Azerbaijani name.
+        for wrong in ("/pxyhtqspBwOcq8LxAsxaB5QNQEr.png", "/zdPNBEnIFqePBJB7ndFZ5yam156.png"):
+            logos = [{"file_path": wrong, "iso_639_1": "tr", "aspect_ratio": 3.0, "vote_average": 9.0}]
+            self.assertEqual("", pick.choose_logo(logos, original="en"))
+            logos.append({"file_path": "/name.png", "iso_639_1": "en", "aspect_ratio": 3.0, "vote_average": 1.0})
+            self.assertEqual("/name.png", pick.choose_logo(logos, original="en"))
+
     def test_logo_foreign_film_gets_no_english_mark(self):
         logos = [{"file_path": "/proxies.png", "iso_639_1": "en", "aspect_ratio": 3.0, "vote_average": 5.0}]
         self.assertEqual("", pick.choose_logo(logos, original="es"))

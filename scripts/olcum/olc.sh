@@ -55,17 +55,17 @@ film() { for _ in 1 2 3; do key $OK 3; key $BACK 2.5; key $RIGHT 0.6; done; }
 kes() { keys 6 $DOWN 0.45; keys 6 $RIGHT 0.35; keys 6 $UP 0.45; }
 bos() { sleep 5; }
 
+web() { echo "$1 $(adb shell dumpsys activity top | grep -o 'WebView{[^}]*}' | tr '\n' ' ') çözücü: $(adb shell dumpsys media.resource_manager | grep -c 'video-codec')" >> out/web.txt; shot "$1"; }
 if [ "$KIP" = resim ]; then
-  # Sayfaların resmi: görsel kusura bakılır.
+  # Fragman gerçekten oynuyor mu (dinlenip kalkan oynatıcıda da), arama klavyesi açılıyor mu.
+  adb shell dumpsys package com.google.android.webview | grep -m1 versionName > out/web.txt
   adb shell am start -W -n $P/.MainActivity | tee out/start.txt
-  sleep 14; shot r01_ev
-  for i in 2 3 4 5 6; do key $DOWN 0.3; [ $i = 2 ] || sleep 2.2; [ $i = 2 ] || shot r0${i}_ev_satir; done
-  key $OK 4; shot r07_film; key $DOWN 2.5; shot r08_film_sayfa; keys 2 $DOWN 0.5; sleep 2; shot r09_film_alt
-  keys 2 $BACK 1.5
-  n=10
-  for a in ExploreActivity WatchHistoryActivity SearchActivity CalendarActivity WeekendActivity PlatformMonthActivity AppsActivity CinemaNightActivity PosterWallActivity SettingsActivity; do
-    page $a 5; shot r${n}_$a; keys 2 $DOWN 0.4; sleep 2; shot r${n}_${a}_alt; key $BACK 1.2; n=$((n+1))
-  done
+  sleep 12; key $DOWN 0.4; keys 2 $DOWN 1
+  adb logcat -c
+  for t in 1 2 3 4; do sleep 9; web "w${t}a"; sleep 4; web "w${t}b"; key $RIGHT 3; web "w${t}c"; done
+  adb logcat -d | grep -i "chromium\|cr_\|MediaCodec\|ACodec\|YouTube" | cut -c1-260 | tail -150 > out/webgunluk.txt
+  page SearchActivity 5; shot arama1; key $BACK 1; key $BACK 1.5
+  page SearchActivity 5; shot arama2
   adb logcat -d -b crash > out/cokme.txt
   exit 0
 fi
@@ -79,12 +79,9 @@ if [ "$KIP" = islemci ]; then
   iz ev_asagi asagi
   keys 3 $DOWN 0.6
   iz ev_saga saga
-  iz ev_film film; shot ev_film
   page ExploreActivity 6
   iz kesfet kes; shot kesfet
   key $BACK 2
-  ac() { for a in WatchHistoryActivity SettingsActivity ExploreActivity; do page $a 3; key $BACK 2; done; }
-  iz sayfalar ac
 else
   adb shell am start -W -n $P/.MainActivity | tee out/start.txt
   sleep 16
