@@ -227,7 +227,7 @@ class ExploreActivity : Activity() {
         private const val SCENE_W = 520
         private const val SCENE_H = 236
         /** Room under the last row, for it to stand at the list's top as the others do ([RowPage]). */
-        private const val ROOM = 360
+        private const val ROOM = 620
     }
 
     override fun onDestroy() {

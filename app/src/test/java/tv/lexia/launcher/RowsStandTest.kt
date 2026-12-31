@@ -100,7 +100,7 @@ class RowsStandTest {
             val edge = top(page)
             assertTrue("row $n is whole: $from..$to in $edge..${edge + page.height}", from >= edge && minOf(to, edge + page.height) - from >= minOf(to - from, 200))
             for ((r, f, t) in rows(page)) if (r !== row)
-                assertTrue("row $n chosen, another cut at the top: $f..$t under $edge", t <= edge + 2 || f >= edge)
+                assertTrue("row $n chosen, another cut at the top: $f..$t under $edge; chosen $from..$to, page ${page.scrollY} of ${page.getChildAt(0).height} in ${page.height}, all ${rows(page).map { it.second to it.third }}", t <= edge + 2 || f >= edge)
             stood += from - edge
             val was = a.window.decorView.findFocus()
             key(a, KeyEvent.KEYCODE_DPAD_DOWN, View.FOCUS_DOWN)
