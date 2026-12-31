@@ -34,7 +34,7 @@ def xml(name, m):
 j = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
 hist, lst = films[:70], films[50:95]
 xml("launcher", {
-    "setupStarted": True, "setupDone": True, "defaultsDone": True, "homeNudgeOff": True,
+    "setupStarted": True, "setupDone": True, "defaultsDone": True, "homeNudgeOff": True, "liteAsked": True,
     "watch": j(lst), "listAdded": j({p["backdrop"]: now - i * DAY for i, p in enumerate(lst)}),
     "recentFilms": j(hist[:12]), "remind": j(films[95:101]),
     "liked": j({p["backdrop"]: p.get("genres", []) for p in hist[:25]}),
@@ -52,3 +52,9 @@ for i, p in enumerate(hist):
         pb |= {f"{h}_position": 1500000, f"{h}_duration": 3600000 if n > 1 else 7200000, f"{h}_updated": now - i * DAY // 2}
 xml("media_playback", pb)
 xml("taste", {"tastePlays": j([{"key": p["backdrop"], "series": p.get("type") == "tv", "g": p.get("genres", []), "dow": 1 + i % 7, "h": 19 + i % 5, "at": now - i * DAY // 4} for i, p in enumerate(hist * 2)])})
+kept = {}
+for p in hist + lst + films[95:101]:
+    n = p.get("id")
+    if n and p["backdrop"].startswith("/"): kept[("tv:" if p.get("type") == "tv" else "movie:") + str(n)] = p["backdrop"]
+    if str(p.get("imdb_id", "")).startswith("tt"): kept[p["imdb_id"]] = p["backdrop"]
+xml("title_ids", {"titleSeed": (1,), "ids": j(kept)})

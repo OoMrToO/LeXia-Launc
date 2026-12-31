@@ -15,30 +15,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  derle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        dal: [ana, yeni]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.dal == 'ana' && 'main' || github.sha }}
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.13 }
+      - run: gradle --no-daemon -q :app:assembleFullDebug
+      - run: cp $(find app/build/outputs/apk -name '*.apk' | head -1) app.apk && ls -la app.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "apk-${{ matrix.dal }}", path: app.apk, retention-days: 1, overwrite: true }
   measure:
+    needs: derle
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         kip: [islemci, ekran]
+        dal: [ana, yeni]
     env:
       KIP: ${{ matrix.kip }}
+      DAL: ${{ matrix.dal }}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: App
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          . scripts/olcum/surum.env
-          gh release download latest -p "app-$SURUM.apk" -O app.apk
-          ls -la app.apk
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mapping-$SURUM" --jq '.artifacts[0].id' > id
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(cat id)/zip" > m.zip && unzip -qo m.zip && ls -la mapping.txt || true
+      - uses: actions/download-artifact@v4
+        with: { name: "apk-${{ matrix.dal }}" }
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -59,7 +73,7 @@ jobs:
           pip install -q pillow || true
           python3 scripts/olcum/iz.py || true
           git pull -q --rebase origin "$GITHUB_REF_NAME" || true
-          S=olcum-sonuc/$KIP; rm -rf $S; mkdir -p $S
+          S=olcum-sonuc/$DAL-$KIP; rm -rf $S; mkdir -p $S
           cp out/*.txt $S/ || true; for f in out/*.agac; do gzip -c $f > $S/$(basename $f).gz || true; done
           S=$S python3 -c "
           import glob,os
@@ -68,7 +82,7 @@ jobs:
               try: Image.open(f).convert('RGB').resize((960,540)).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
               except Exception as e: print(f,e)
           "
-                    git config user.name "github-actions[bot]"
+          git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f $S && git commit -qm "Geçici: ölçüm sonucu ($KIP)"
+          git add -f $S && git commit -qm "Geçici: ölçüm sonucu ($DAL $KIP)"
           for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; sleep 3; done

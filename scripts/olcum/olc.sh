@@ -12,6 +12,7 @@ U=$(adb shell dumpsys package $P | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2)
 adb shell setprop log.looper.$U.main.slow 8
 adb shell dumpsys package dexopt | grep -A4 "\[$P\]" | tee out/dexopt.txt
 adb logcat -G 16M
+adb shell cmd package compile -m speed -f $P
 
 key() { adb shell input keyevent "$1"; sleep "${2:-0.25}"; }
 keys() { n=$1; k=$2; w=${3:-0.25}; for _ in $(seq "$n"); do key "$k" "$w"; done; }
