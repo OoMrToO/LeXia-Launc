@@ -665,6 +665,16 @@ class SeriesFactsTest(unittest.TestCase):
         self.assertEqual(["Genel", "6+", "7+", "10+", "13+", "13+", "13+", "16+", "16+", "18+", "18+", ""],
                          [pick.age_band(v) for v in ("Genel İzleyici", "6A", "7+", "10+", "12", "13A", "14+", "15", "16+", "18", "21", "NR")])
 
+    def test_a_series_whose_new_season_lists_nobody_has_its_players(self):
+        """31 Aralık: Güller ve Günahlar stood with no cast at all."""
+        def asked(path, **_):
+            if path.endswith("aggregate_credits"):
+                return {"cast": [{"name": "A", "roles": [{"character": ""}, {"character": "Zeynep"}], "profile_path": "/a.jpg"}, {"name": "B"}]}
+            return {"credits": {"cast": []}}
+        with patch.object(pick, "tmdb", side_effect=asked):
+            got = pick.details_of({"type": "tv", "id": 300388})["cast"]
+        self.assertEqual([{"name": "A", "role": "Zeynep", "photo": "/a.jpg"}, {"name": "B", "role": "", "photo": ""}], got)
+
     def test_a_film_by_two_says_both(self):
         crew = [{"job": "Director", "name": "Anthony Russo"}, {"job": "Writer", "name": "X"}, {"job": "Director", "name": "Joe Russo"}, {"job": "Director", "name": "C"}]
         with patch.object(pick, "tmdb", return_value={"credits": {"crew": crew}}):

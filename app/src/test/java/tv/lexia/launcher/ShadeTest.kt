@@ -241,7 +241,9 @@ class ShadeTest {
     @Test fun theOtherPagesShadesLookAsBefore() {
         val edge = Old(round(0.5f, 0.42f, 0.8f, 0, 0, 120), 0, 0, w, h)
         val pages: Map<String, Pair<List<Old>, List<Shade.Part>>> = mapOf(
-            "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 150, 0), 0, h - (h * 0.55f).toInt(), w, h)) to Shades.LOOK),
+            // (And behind the words on the left: they were faint on a bright picture, 31 Aralık.)
+            "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 150, 0), 0, h - (h * 0.55f).toInt(), w, h),
+                Old(round(0f, 0.72f, 0.5f, 165, 140, 80, 25, 0), 0, 0, w, h)) to Shades.LOOK),
         )
         for ((name, p) in pages) same(name, p.first, Shade(app, p.second))
     }

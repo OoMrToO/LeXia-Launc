@@ -187,6 +187,10 @@ class SafeActivity : Activity() {
         col.addView(status, lp(px(30)))
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
+        // The chosen button grows past the row's edges.
+        row.clipChildren = false
+        col.clipChildren = false
+        col.clipToPadding = false
         update = button("Güncellemeyi denetle", main = true) { look() }
         row.addView(update, blp())
         row.addView(button("Yeniden dene") { retry() }, blp())

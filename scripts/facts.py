@@ -111,10 +111,25 @@ def tidy(text, story=False):
     return text + "." if story and text and text[-1].isalnum() else text
 
 
+# Slips in TMDB's Turkish stories, found by a dictionary over the whole list (31 Aralık). Only words that are never right.
+SLIPS = [(re.compile(r"(?<!\w)" + wrong), right) for wrong, right in (
+    (r"arağmen\b", "rağmen"), (r"itirafte\b", "itirafta"), (r"istibarat", "istihbarat"), (r"hoşgeldin", "hoş geldin"),
+    (r"canayakın", "cana yakın"), (r"birgün\b", "bir gün"), (r"birşey", "bir şey"), (r"herşey", "her şey"), (r"hiçbirşey", "hiçbir şey"),
+    (r"yanısıra\b", "yanı sıra"), (r"farkede", "fark ede"), (r"farketti", "fark etti"), (r"farketm", "fark etm"),
+    (r"adadadır", "adadır"), (r"şavaş", "savaş"), (r"yükseliğinde", "yüksekliğinde"), (r"yüreyece", "yürüyece"),
+    (r"gelitirir\b", "getirir"), (r"yahudi", "Yahudi"), (r"herkez", "herkes"), (r"yanlız", "yalnız"), (r"süpriz", "sürpriz"),
+    (r"orjinal", "orijinal"), (r"ünvan", "unvan"))]
+# "Bayramı’ na": the ending stands by its word.
+APART = re.compile(r"(?<=\w[’']) (?=(?:na|nın|nin|nun|nün|nda|nde|ndan|nden)\b)")
+
+
 def prose(text, story=False):
     """[tidy], and the spaces between sentences: "yapar.Bu virüsün" and "yolcuların , müziği" (29 Aralık) are not so
     written. A word of three small letters stands before the full stop: "Ph.D" and "S.W.A.T" are left."""
     text = re.sub(r"\s+([,;!?.])(?=\s|$)", r"\1", tidy(text, story))
+    for wrong, right in SLIPS:
+        text = wrong.sub(right, text)
+    text = APART.sub("", text)
     return re.sub(r"(?<=[a-zçğıöşü]{3})([.!?])(?=[A-ZÇĞİÖŞÜ](?:[a-zçğıöşü]|\.\s))", r"\1 ", text)
 
 

@@ -381,6 +381,8 @@ class TrailerActivity : Activity() {
     private lateinit var pauseLogo: ImageView
     private lateinit var pauseTitle: TextView
     /** While a trailer loads, in the same place: the film's logo (or name), [status] under it. */
+    /** The film's name in the middle while its trailer loads; away while the options (its name too) are up. */
+    private lateinit var waitBox: View
     private lateinit var waitLogo: ImageView
     private lateinit var waitTitle: TextView
     /** "+30 sn" while skipping with the arrows held. */
@@ -863,7 +865,8 @@ class TrailerActivity : Activity() {
 
         status = ui.text("", 26, C.TEXT, 500)
         status.setShadowLayer(ui.uf(18), 0f, ui.uf(2), Color.argb(150, 0, 0, 0))
-        middle(status).let { (_, logo, name) ->
+        middle(status).let { (box, logo, name) ->
+            waitBox = box
             waitLogo = logo
             waitTitle = name
         }
@@ -2155,6 +2158,7 @@ class TrailerActivity : Activity() {
         trayOpen = open
         val ease = android.view.animation.DecelerateInterpolator(2.2f)
         tray.animate().cancel()
+        waitBox.animate().alpha(if (open) 0f else 1f).setDuration(D.MED).start()
         if (open) {
             tray.visibility = View.VISIBLE
             tray.alpha = 0f
